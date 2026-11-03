@@ -61,7 +61,7 @@ import type {
   WalletTransactionScope,
 } from './VaultTransaction.js';
 import { withLock } from './withLock.js';
-import type { MutuallyExclusiveCallback } from './withLock.js';
+import type { LogContext, MutuallyExclusiveCallback } from './withLock.js';
 
 /** Options for a transaction that snapshots the whole wallet. */
 type WalletTransactionOptions = {
@@ -75,6 +75,7 @@ type KeyringTransactionOptions = {
   v2: boolean;
   select: () => Promise<KeyringEntry | undefined>;
   create: () => Promise<KeyringEntry | undefined>;
+  setLogContext: (context: LogContext) => void;
 };
 
 /**
@@ -3051,22 +3052,35 @@ export class KeyringController<
     keyring: AtomicKeyring,
     action: () => void | Promise<void>,
   ): Promise<void> {
-    await this.#withControllerLock('atomicUpdate', async () => {
-      // Reject stale updates queued before locking or restoring the wallet.
-      // Only the currently registered instance may update the vault.
-      const keyringRef: object = keyring;
-      if (!this.#keyrings.some((entry) => entry.keyring === keyringRef)) {
-        throw new KeyringControllerError(
-          KeyringControllerErrorMessage.AtomicUpdateKeyringDetached,
+    await this.#withControllerLock(
+      'atomicUpdate',
+      async ({ setLogContext }) => {
+        // Reject stale updates queued before locking or restoring the wallet.
+        // Only the currently registered instance may update the vault.
+        const keyringRef: object = keyring;
+        const entry = this.#keyrings.find(
+          (candidate) => candidate.keyring === keyringRef,
         );
-      }
+        if (!entry) {
+          throw new KeyringControllerError(
+            KeyringControllerErrorMessage.AtomicUpdateKeyringDetached,
+          );
+        }
+        setLogContext({
+          keyring: {
+            type: entry.keyring.type,
+            kind: 'commit',
+            id: entry.metadata.id,
+          },
+        });
 
-      const transaction = await this.#beginWalletTransaction(
-        persistWhenSessionChanged,
-      );
-      await action();
-      await transaction.commit();
-    });
+        const transaction = await this.#beginWalletTransaction(
+          persistWhenSessionChanged,
+        );
+        await action();
+        await transaction.commit();
+      },
+    );
   }
 
   /**
@@ -3310,8 +3324,13 @@ export class KeyringController<
       transaction?: VaultTransaction,
     ) => Promise<Result>,
   ): Promise<Result> {
-    const outcome = await this.#withTransaction<TransactionOutcome<Result>>(v2 ? 'withKeyringV2' : 'withKeyring', 
-      { type: 'keyring', v2, select, create },
+    let logContext: LogContext | undefined;
+    const outcome = await this.#withTransaction<TransactionOutcome<Result>>(
+      v2 ? 'withKeyringV2' : 'withKeyring',
+      {
+        type: 'keyring', v2, select, create,
+        setLogContext: (context) => { logContext = context; },
+      },
       async (transaction, entry) => {
         if (transaction.scope.type === 'atomic') {
           // Defer execution until after commit releases the controller lock.
@@ -3356,6 +3375,7 @@ export class KeyringController<
       // take the controller lock.
       const startedAt = performance.now();
       const details = {
+        ...logContext,
         id: this.#nextAtomicOperationId,
         operation: v2 ? 'withKeyringV2' : 'withKeyring',
       };
@@ -3399,12 +3419,14 @@ export class KeyringController<
    * @param select - Selects the keyring entry to operate on, if any.
    * @param create - Creates the keyring entry to operate on when selection
    *   found nothing, if needed.
+   * @param setLogContext - Adds the selected identity to subsequent lock logs.
    * @returns The transaction, and the operated entry.
    */
   async #beginKeyringTransaction(
     { v2 }: { v2: boolean },
     select: () => Promise<KeyringEntry | undefined>,
     create: () => Promise<KeyringEntry | undefined>,
+    setLogContext: (context: LogContext) => void,
   ): Promise<{
     transaction: VaultTransaction;
     setup: KeyringEntry;
@@ -3417,6 +3439,14 @@ export class KeyringController<
         KeyringControllerErrorMessage.KeyringNotFound,
       );
     }
+
+    setLogContext({
+      keyring: {
+        type: entry.keyring.type,
+        kind: v2 ? 'v2' : 'v1',
+        id: entry.metadata.id,
+      },
+    });
 
     if (v2 && !entry.keyringV2) {
       throw new KeyringControllerError(
@@ -3497,6 +3527,7 @@ export class KeyringController<
    * controller untouched — and committed after the function succeeds, or
    * rolled back if it throws.
    *
+   * @param label - A non-sensitive operation label for lock diagnostics.
    * @param options - The transaction scope and setup or persistence options.
    * @param run - Runs the operation with the transaction and, for keyring
    *   transactions, the selected entry.
@@ -3525,7 +3556,7 @@ export class KeyringController<
           entry: KeyringEntry,
         ) => Promise<Result>),
   ): Promise<Result> {
-    return this.#withControllerLock(label, async () => {
+    return this.#withControllerLock(label, async ({ setLogContext }) => {
       let transaction: VaultTransaction;
       let operation: () => Promise<Result>;
       if (options.type === 'keyring') {
@@ -3533,6 +3564,10 @@ export class KeyringController<
           { v2: options.v2 },
           options.select,
           options.create,
+          (context) => {
+            options.setLogContext(context);
+            setLogContext(context);
+          },
         );
         transaction = begun.transaction;
         operation = async (): Promise<Result> =>
