@@ -38,7 +38,6 @@ import {
   remove0x,
 } from '@metamask/utils';
 import { Mutex } from 'async-mutex';
-import type { MutexInterface } from 'async-mutex';
 import * as ethereumjsWallet from 'ethereumjs-wallet';
 import type { Patch } from 'immer';
 // When generating a ULID within the same millisecond, monotonicFactory provides some guarantees regarding sort order.
@@ -47,6 +46,7 @@ import { ulid } from 'ulid';
 import { KeyringControllerErrorMessage } from './constants.js';
 import { KeyringControllerError } from './errors.js';
 import type { KeyringControllerMethodActions } from './KeyringController-method-action-types.js';
+import { projectLogger as log } from './logger.js';
 import type {
   Eip7702AuthorizationParams,
   Credentials,
@@ -60,6 +60,8 @@ import type {
   VaultSession,
   WalletTransactionScope,
 } from './VaultTransaction.js';
+import { withLock } from './withLock.js';
+import type { MutuallyExclusiveCallback } from './withLock.js';
 
 /** Options for a transaction that snapshots the whole wallet. */
 type WalletTransactionOptions = {
@@ -630,18 +632,6 @@ export type KeyringV2Builder = {
 };
 
 /**
- * A function executed within a mutually exclusive lock, with a mutex
- * releaser in its option bag.
- *
- * @param releaseLock - A function to release the lock.
- */
-type MutuallyExclusiveCallback<Result> = ({
-  releaseLock,
-}: {
-  releaseLock: MutexInterface.Releaser;
-}) => Promise<Result>;
-
-/**
  * Get builder function for `Keyring`
  *
  * Returns a builder function for `Keyring` with a `type` property.
@@ -865,6 +855,8 @@ export class KeyringController<
 
   readonly #vaultOperationMutex = new Mutex();
 
+  #nextAtomicOperationId = 0;
+
   readonly #keyringBuilders: KeyringBuilder[];
 
   readonly #keyringV2Builders: KeyringV2Builder[];
@@ -969,7 +961,7 @@ export class KeyringController<
 
     // TODO: Migrate this to `#withKeyringOrRollback` so that only the
     // operated keyring is snapshotted and diffed.
-    return this.#withTransaction({ type: 'wallet' }, async () => {
+    return this.#withTransaction('addNewAccount', { type: 'wallet' }, async () => {
       const primaryKeyring = this.getKeyringsByType('HD Key Tree')[0] as
         | EthKeyring
         | undefined;
@@ -1063,7 +1055,7 @@ export class KeyringController<
     password: string,
     seed: Uint8Array,
   ): Promise<void> {
-    return this.#withTransaction({ type: 'wallet' }, async (transaction) => {
+    return this.#withTransaction('createNewVaultAndRestore', { type: 'wallet' }, async (transaction) => {
       assertIsValidPassword(password);
 
       await this.#createNewVaultWithKeyring(transaction, password, {
@@ -1086,7 +1078,7 @@ export class KeyringController<
    * @returns Promise resolving when the operation ends successfully.
    */
   async createNewVaultAndKeychain(password: string): Promise<void> {
-    return this.#withTransaction({ type: 'wallet' }, async (transaction) => {
+    return this.#withTransaction('createNewVaultAndKeychain', { type: 'wallet' }, async (transaction) => {
       const accounts = await this.#getAccountsFromKeyrings();
       if (!accounts.length) {
         await this.#createNewVaultWithKeyring(transaction, password, {
@@ -1113,7 +1105,7 @@ export class KeyringController<
     // TODO: Migrate this to `#withKeyringOrRollback` so that only the
     // operated keyring is snapshotted and diffed.
     return this.#getKeyringMetadata(
-      await this.#withTransaction({ type: 'wallet' }, async () =>
+      await this.#withTransaction('addNewKeyring', { type: 'wallet' }, async () =>
         this.#newKeyring(type, opts),
       ),
     );
@@ -1404,6 +1396,7 @@ export class KeyringController<
    */
   async persistAllKeyrings(): Promise<boolean> {
     return this.#withTransaction(
+      'persistAllKeyrings',
       // The deprecated method's contract is an unconditional vault write.
       { type: 'wallet', persist: () => true },
       async () => {
@@ -1432,7 +1425,7 @@ export class KeyringController<
 
     // TODO: Migrate this to `#withKeyringOrRollback` so that only the
     // operated keyring is snapshotted and diffed.
-    return this.#withTransaction({ type: 'wallet' }, async () => {
+    return this.#withTransaction('importAccountWithStrategy', { type: 'wallet' }, async () => {
       let privateKey;
       switch (strategy) {
         case AccountImportStrategy.privateKey: {
@@ -1548,7 +1541,7 @@ export class KeyringController<
           await transaction.remove(entry);
         } else if (shouldRemoveKeyring) {
           // Atomic execution is unlocked. Reacquire the lock for deregistration.
-          await this.#withTransaction({ type: 'wallet' }, async (cleanup) => {
+          await this.#withTransaction('removeAccount:cleanup', { type: 'wallet' }, async (cleanup) => {
             if (
               this.#keyrings.includes(entry) &&
               !this.#isPrimaryKeyring(entry, this.#keyrings) &&
@@ -1577,6 +1570,7 @@ export class KeyringController<
     this.#assertIsUnlocked();
 
     return this.#withTransaction(
+      'setLocked',
       // Locking clears the session without rewriting the vault, and the
       // encryption key is gone by commit time anyway.
       { type: 'wallet', persist: () => false },
@@ -1855,7 +1849,7 @@ export class KeyringController<
   changePassword(password: string): Promise<void> {
     this.#assertIsUnlocked();
 
-    return this.#withTransaction({ type: 'wallet' }, async () => {
+    return this.#withTransaction('changePassword', { type: 'wallet' }, async () => {
       assertIsValidPassword(password);
       await this.#deriveAndSetEncryptionKey(password, {
         ignoreExistingVault: true,
@@ -1876,7 +1870,7 @@ export class KeyringController<
     encryptionKey: string,
     encryptionSalt?: string,
   ): Promise<void> {
-    const { hasChanged } = await this.#withTransaction(
+    const { hasChanged } = await this.#withTransaction('submitEncryptionKey', 
       // Unlock without persisting; upgrade below only if restoration changed state.
       { type: 'wallet', persist: () => false },
       async (transaction) => {
@@ -1892,7 +1886,7 @@ export class KeyringController<
     try {
       // Persist changes made during restoration, such as new metadata.
       if (hasChanged) {
-        await this.#withTransaction(
+        await this.#withTransaction('submitEncryptionKey:upgradeVault', 
           { type: 'wallet', persist: () => true },
           async () => undefined,
         );
@@ -1912,7 +1906,7 @@ export class KeyringController<
   async exportEncryptionKey(): Promise<string> {
     this.#assertIsUnlocked();
 
-    return await this.#withControllerLock(async () => {
+    return await this.#withControllerLock('exportEncryptionKey', async () => {
       assertIsEncryptionKeySet(this.#encryptionKey?.serialized);
       return this.#encryptionKey.serialized;
     });
@@ -1927,6 +1921,7 @@ export class KeyringController<
    */
   async submitPassword(password: string): Promise<void> {
     const { hasChanged } = await this.#withTransaction(
+      'submitPassword',
       // The unlock transaction is a rollback safety net: whether to
       // upgrade the vault is the next transaction's decision.
       { type: 'wallet', persist: () => false },
@@ -1942,6 +1937,7 @@ export class KeyringController<
       // if the keyring state has changed during deserialization, we
       // can attempt to upgrade the vault.
       await this.#withTransaction(
+        'submitPassword:upgradeVault',
         // The criterion combines the restoration's change flag from the
         // unlock above — not this transaction's own session diff — with
         // the available encryption params, and gates the re-derivation
@@ -1980,7 +1976,7 @@ export class KeyringController<
   async verifySeedPhrase(keyringId?: string): Promise<Uint8Array> {
     this.#assertIsUnlocked();
 
-    return this.#withControllerLock(async () =>
+    return this.#withControllerLock('verifySeedPhrase', async () =>
       this.#verifySeedPhrase(keyringId),
     );
   }
@@ -2339,7 +2335,7 @@ export class KeyringController<
   ): Promise<CallbackResult> {
     this.#assertIsUnlocked();
 
-    return this.#withTransaction({ type: 'wallet' }, async (transaction) => {
+    return this.#withTransaction('withController', { type: 'wallet' }, async (transaction) => {
       // Track created and removed keyrings during the operation execution.
       const createdEntries = new Set<KeyringEntry>();
       const removedEntries = new Set<KeyringEntry>();
@@ -2849,7 +2845,7 @@ export class KeyringController<
     keyrings: { keyring: EthKeyring; metadata: KeyringMetadata }[];
     hasChanged: boolean;
   }> {
-    return this.#withVaultLock(async () => {
+    return this.#withVaultLock('unlockKeyrings', async () => {
       if (!this.state.vault) {
         throw new KeyringControllerError(
           KeyringControllerErrorMessage.VaultError,
@@ -2908,7 +2904,7 @@ export class KeyringController<
    * @returns A promise resolving to `true` if the operation is successful.
    */
   #updateVault(): Promise<boolean> {
-    return this.#withVaultLock(async () => {
+    return this.#withVaultLock('updateVault', async () => {
       // Ensure no duplicate accounts are persisted.
       await this.#assertNoDuplicateAccounts();
 
@@ -3055,7 +3051,7 @@ export class KeyringController<
     keyring: AtomicKeyring,
     action: () => void | Promise<void>,
   ): Promise<void> {
-    await this.#withControllerLock(async () => {
+    await this.#withControllerLock('atomicUpdate', async () => {
       // Reject stale updates queued before locking or restoring the wallet.
       // Only the currently registered instance may update the vault.
       const keyringRef: object = keyring;
@@ -3314,7 +3310,7 @@ export class KeyringController<
       transaction?: VaultTransaction,
     ) => Promise<Result>,
   ): Promise<Result> {
-    const outcome = await this.#withTransaction<TransactionOutcome<Result>>(
+    const outcome = await this.#withTransaction<TransactionOutcome<Result>>(v2 ? 'withKeyringV2' : 'withKeyring', 
       { type: 'keyring', v2, select, create },
       async (transaction, entry) => {
         if (transaction.scope.type === 'atomic') {
@@ -3358,7 +3354,28 @@ export class KeyringController<
       // The selected (or transaction-created) keyring is atomic: the
       // operation runs unlocked, so the keyring's `update` commits can
       // take the controller lock.
-      return outcome.run();
+      const startedAt = performance.now();
+      const details = {
+        id: this.#nextAtomicOperationId,
+        operation: v2 ? 'withKeyringV2' : 'withKeyring',
+      };
+      this.#nextAtomicOperationId += 1;
+      let success = false;
+      log(
+        'Atomic keyring operation started (outside controller lock)',
+        details,
+      );
+      try {
+        const result = await outcome.run();
+        success = true;
+        return result;
+      } finally {
+        log('Atomic keyring operation finished (outside controller lock)', {
+          ...details,
+          durationMs: performance.now() - startedAt,
+          success,
+        });
+      }
     }
 
     return outcome.result;
@@ -3486,10 +3503,12 @@ export class KeyringController<
    * @returns The result of the operation.
    */
   async #withTransaction<Result>(
+    label: string,
     options: WalletTransactionOptions,
     run: (transaction: VaultTransaction) => Promise<Result>,
   ): Promise<Result>;
   async #withTransaction<Result>(
+    label: string,
     options: KeyringTransactionOptions,
     run: (
       transaction: VaultTransaction,
@@ -3497,6 +3516,7 @@ export class KeyringController<
     ) => Promise<Result>,
   ): Promise<Result>;
   async #withTransaction<Result>(
+    label: string,
     options: WalletTransactionOptions | KeyringTransactionOptions,
     run:
       | ((transaction: VaultTransaction) => Promise<Result>)
@@ -3505,7 +3525,7 @@ export class KeyringController<
           entry: KeyringEntry,
         ) => Promise<Result>),
   ): Promise<Result> {
-    return this.#withControllerLock(async () => {
+    return this.#withControllerLock(label, async () => {
       let transaction: VaultTransaction;
       let operation: () => Promise<Result>;
       if (options.type === 'keyring') {
@@ -3623,13 +3643,19 @@ export class KeyringController<
    * controller and that changes its state is executed in a mutually exclusive way,
    * preventing unsafe concurrent access that could lead to unpredictable behavior.
    *
+   * @param operation - A non-sensitive operation label for lock diagnostics.
    * @param callback - The function to execute while the controller mutex is locked.
    * @returns The result of the function.
    */
   async #withControllerLock<Result>(
+    operation: string,
     callback: MutuallyExclusiveCallback<Result>,
   ): Promise<Result> {
-    return withLock(this.#controllerOperationMutex, callback);
+    return withLock(
+      this.#controllerOperationMutex,
+      { lock: 'controller', operation },
+      callback,
+    );
   }
 
   /**
@@ -3640,37 +3666,21 @@ export class KeyringController<
    * This ensures that each operation that interacts with the vault
    * is executed in a mutually exclusive way.
    *
+   * @param operation - A non-sensitive operation label for lock diagnostics.
    * @param callback - The function to execute while the vault mutex is locked.
    * @returns The result of the function.
    */
   async #withVaultLock<Result>(
+    operation: string,
     callback: MutuallyExclusiveCallback<Result>,
   ): Promise<Result> {
     this.#assertControllerMutexIsLocked();
 
-    return withLock(this.#vaultOperationMutex, callback);
-  }
-}
-
-/**
- * Lock the given mutex before executing the given function,
- * and release it after the function is resolved or after an
- * error is thrown.
- *
- * @param mutex - The mutex to lock.
- * @param callback - The function to execute while the mutex is locked.
- * @returns The result of the function.
- */
-async function withLock<Result>(
-  mutex: Mutex,
-  callback: MutuallyExclusiveCallback<Result>,
-): Promise<Result> {
-  const releaseLock = await mutex.acquire();
-
-  try {
-    return await callback({ releaseLock });
-  } finally {
-    releaseLock();
+    return withLock(
+      this.#vaultOperationMutex,
+      { lock: 'vault', operation },
+      callback,
+    );
   }
 }
 
