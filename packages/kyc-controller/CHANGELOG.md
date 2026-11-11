@@ -7,23 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.0]
-
 ### Added
 
-- `KycController` accepts an optional `trace` callback and records one `KYC Provider Flow` span per `launchProviderFlow` attempt (`result`: `submitted`, `abandoned`, or `failed`). A failure to emit the span is logged and does not change the launch outcome ([#11627](https://github.com/MetaMask/core/pull/11627))
+- Add `KycFlowController`, which follows the onboarding step kyc-api decides for a vendor ([#11440](https://github.com/MetaMask/core/pull/11440))
+  - State is `vendors[vendor] = { step, sessionId }`. Terms, consents and account link state stay on the server
+  - Actions: `refreshStep`, `acceptTerms`, `startAccountLink`, `verifyAccountLink`, `submitPhone`, `submitPhoneCode`, `submitEmailCode`, `resendEmailCode`, `markProviderSubmitted` and `reset`
+  - The device-signed account link calls are supplied by the client through the `accountLinkAdapters` option
+  - It shares `KycService` with `KycController` and does not touch `KycController` state
+- Add `KycService.getStep`, `acceptVendorTerms`, `markProviderSubmitted` and `postOnboardingStep`, with the matching `KycService:*` messenger actions ([#11440](https://github.com/MetaMask/core/pull/11440))
+- Add the `KYC_STEPS` list, the `KycStep` and `KycFlowVendor` types, and `toKycStep`, which turns a step the client does not know into `error` ([#11440](https://github.com/MetaMask/core/pull/11440))
 
 ### Changed
 
 - **BREAKING:** `generateKeyPair`, `decryptCredentials`, `deriveClientMaterial`, `signStorageAccessToken` and `mintUkycTestToken` are now async ([#10798](https://github.com/MetaMask/core/pull/10798))
-  - Await the result of each of these functions wherever they are called
-- Replace `tweetnacl` with `@metamask/cryptography` and `@noble/ciphers` for UKYC encryption-key wrapping ([#11794](https://github.com/MetaMask/core/pull/11794))
+- `KycService.fetchVendorDisclaimers` and `getSessionStatusForVendor` accept the `kalshi` vendor ([#11440](https://github.com/MetaMask/core/pull/11440))
 - Replace the JS cryptography with `@metamask/cryptography` ([#10798](https://github.com/MetaMask/core/pull/10798))
-- Bump `@metamask/profile-sync-controller` from `^36.0.0` to `^36.1.3` ([#11396](https://github.com/MetaMask/core/pull/11396), [#11419](https://github.com/MetaMask/core/pull/11419), [#11474](https://github.com/MetaMask/core/pull/11474), [#11800](https://github.com/MetaMask/core/pull/11800))
-- Bump `@metamask/utils` from `^12.0.1` to `^12.1.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
+- Bump `@metamask/profile-sync-controller` from `^36.0.0` to `^36.1.2` ([#11396](https://github.com/MetaMask/core/pull/11396), [#11419](https://github.com/MetaMask/core/pull/11419), [#11474](https://github.com/MetaMask/core/pull/11474))
+- Bump `@metamask/utils` from `^12.0.1` to `^12.0.2` ([#11474](https://github.com/MetaMask/core/pull/11474))
 - Bump `@metamask/authenticated-user-storage` from `^4.1.0` to `^4.2.0` ([#11488](https://github.com/MetaMask/core/pull/11488))
-- Bump `@scure/base` from `^1.2.6` to `^2.4.0` ([#10596](https://github.com/MetaMask/core/pull/10596))
-- Bump `@tanstack/query-core` from `^5.103.2` to `^5.107.1` ([#11645](https://github.com/MetaMask/core/pull/11645))
 
 ### Fixed
 
@@ -286,8 +287,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial Release ([#10145](https://github.com/MetaMask/core/pull/10145))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.0.0...HEAD
-[1.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.16.0...@metamask/kyc-controller@1.0.0
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.16.0...HEAD
 [0.16.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.15.0...@metamask/kyc-controller@0.16.0
 [0.15.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.14.0...@metamask/kyc-controller@0.15.0
 [0.14.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.13.0...@metamask/kyc-controller@0.14.0
