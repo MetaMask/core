@@ -9,8 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** Remove all runtime validation of data received from the Social backend over HTTP (`SocialService`) and WebSocket (`SocialRealtimeService`) ([#11667](https://github.com/MetaMask/core/pull/11667))
+  - `SocialService` methods now return parsed JSON responses directly without schema validation or item filtering.
+  - `SocialRealtimeService` and `parseRealtimeFeedItem` no longer validate WebSocket event envelopes or payloads; raw hydrated positions are still normalized into `FeedItem`.
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.1.3` ([#11800](https://github.com/MetaMask/core/pull/11800))
+
+### Removed
+
+- **BREAKING:** Remove `TradeStruct` export, internal superstruct schemas, `*_INVALID_RESPONSE` constants from `SocialServiceErrorMessage`, and the `@metamask/superstruct` dependency ([#11667](https://github.com/MetaMask/core/pull/11667))
 
 ## [3.24.1]
 
@@ -33,11 +40,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add optional `verified` to `ProfileIdentity` and `ProfileIdentityStruct` ([#11670](https://github.com/MetaMask/core/pull/11670))
   - Every profile shape that carries the Profile API identity gets it: `ProfileSummary`, `FeedActorSummary`, `LeaderboardEntry` and `TraderProfile`, including realtime feed actors.
   - Responses without it still validate. Treat a missing or `null` value as not verified.
-
-### Changed
-
-- Bump `@metamask/profile-sync-controller` from `^36.1.1` to `^36.1.2` ([#11474](https://github.com/MetaMask/core/pull/11474))
-- Bump `@metamask/utils` from `^12.0.1` to `^12.0.2` ([#11474](https://github.com/MetaMask/core/pull/11474))
 
 ## [3.22.0]
 
