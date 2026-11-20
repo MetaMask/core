@@ -99,6 +99,9 @@
     },
     {
       "path": "../type-utils"
+    },
+    {
+      "path": "../json-rpc-middleware-stream"
     }
   ],
   "include": ["../../types", "./src"]

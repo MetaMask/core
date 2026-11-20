@@ -103,6 +103,9 @@
     },
     {
       "path": "../type-utils/tsconfig.build.json"
+    },
+    {
+      "path": "../json-rpc-middleware-stream/tsconfig.build.json"
     }
   ],
   "include": ["../../types", "./src"]

@@ -103,6 +103,9 @@
     },
     {
       "path": "../type-utils/tsconfig.lint.json"
+    },
+    {
+      "path": "../json-rpc-middleware-stream/tsconfig.lint.json"
     }
   ]
 }
