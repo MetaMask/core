@@ -97,6 +97,9 @@
     },
     {
       "path": "../core-backend/tsconfig.lint.json"
+    },
+    {
+      "path": "../json-rpc-middleware-stream/tsconfig.lint.json"
     }
   ]
 }

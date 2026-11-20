@@ -93,6 +93,9 @@
     },
     {
       "path": "../core-backend"
+    },
+    {
+      "path": "../json-rpc-middleware-stream"
     }
   ],
   "include": ["../../types", "./src"]
