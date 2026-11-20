@@ -68,6 +68,7 @@
     "@metamask/gas-fee-controller": "^27.1.1",
     "@metamask/geolocation-controller": "^2.0.0",
     "@metamask/json-rpc-engine": "^11.0.0",
+    "@metamask/json-rpc-middleware-stream": "^9.0.0",
     "@metamask/keyring-controller": "^28.2.2",
     "@metamask/logging-controller": "^10.0.0",
     "@metamask/messenger": "^3.0.0",
