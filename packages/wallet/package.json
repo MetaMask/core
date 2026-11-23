@@ -65,6 +65,7 @@
     "@metamask/connectivity-controller": "^1.0.0",
     "@metamask/controller-utils": "^13.0.0",
     "@metamask/core-backend": "^15.0.0",
+    "@metamask/eth-json-rpc-filters": "^9.0.0",
     "@metamask/gas-fee-controller": "^27.1.1",
     "@metamask/geolocation-controller": "^2.0.0",
     "@metamask/json-rpc-engine": "^11.0.0",
