@@ -1,5 +1,7 @@
+import type { Base58 } from '@metamask/transaction-controller';
 import type { CaipAssetType, Hex } from '@metamask/utils';
 
+import type { SolanaTransactionInstructions } from '../../utils/solana.js';
 import type { TradeType } from '../../utils/trade-type.js';
 
 /** Token amount with its CAIP-19 asset ID. */
@@ -38,24 +40,17 @@ export type ServerSignatureStep = {
 };
 
 /**
- * A transfer between Lighter accounts, signed with the Lighter API key and
- * sent to Lighter. It is how funds are withdrawn from Lighter.
+ * Solana transaction for the sender to compile with a recent blockhash, sign
+ * and broadcast.
  */
-export type ServerLighterTransferStep = {
-  amount: number;
-  assetIndex: number;
-  fromRouteType: number;
-  memo: Hex;
-  toAccountIndex: number;
-  toRouteType: number;
-  type: 'lighterTransfer';
-  usdcFee: number;
+export type ServerSolanaTransactionStep = SolanaTransactionInstructions & {
+  type: 'solanaTransaction';
 };
 
 export type ServerStep =
-  | ServerLighterTransferStep
+  | ServerTransactionStep
   | ServerSignatureStep
-  | ServerTransactionStep;
+  | ServerSolanaTransactionStep;
 
 /** A call to include in the quote request (for delegation flows). */
 export type ServerCall = {
@@ -85,12 +80,14 @@ export type ServerQuoteRequest = {
   amount: string;
   tradeType: TradeType;
 
-  /** Address of the sender, or the index of the Lighter account to withdraw from. */
-  sender: string;
+  /** Sender on the source chain, a base58 address for a Solana source. */
+  sender: Hex | Base58;
 
   /** Address of the recipient, or another identifier such as a Lighter account index. */
   recipient: string;
-  refundTo?: Hex;
+
+  /** Refund address on the source chain, a base58 address for a Solana source. */
+  refundTo?: Hex | Base58;
   slippage?: number;
   providers?: string[];
   calls?: ServerCall[];
@@ -192,8 +189,21 @@ export type ServerQuote = {
   client: ServerQuoteClient;
   steps: ServerStep[];
   gasless: boolean;
+
   /** Opaque value to send back unchanged when submitting the quote. */
   signature?: string;
+
+  /** Solana source details, set when the quote is paid with a Solana asset. */
+  solana?: ServerSolanaQuote;
+};
+
+/** Solana source details of a server quote, all amounts in lamports. */
+export type ServerSolanaQuote = {
+  /** Network fee of the compiled source transaction. */
+  feeRaw: string;
+
+  /** Rent-exempt reserve kept in the source account. */
+  rentReserveRaw: string;
 };
 
 /** Log from the source transaction receipt sent to POST /status. */
@@ -217,7 +227,7 @@ export enum ServerStatus {
 /** Response body from POST /status. */
 export type ServerStatusResponse = {
   status: ServerStatus;
-  sourceHash?: Hex;
+  sourceHash?: Hex | Base58;
   targetHash?: Hex;
   error?: string;
 };
