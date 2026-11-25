@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **BREAKING:** Add `bindingMigrations` to `MoneyAccountLifecycleControllerState`, recording the status of each registered binding migrator while the Money Account is migrating or migrated ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+- Add `registerBindingMigrator` method, also exposed through the messenger, so integrations bound to the Money Account address can be moved to the MPC Money Account during `startMigration` ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+
 ### Changed
 
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
