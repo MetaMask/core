@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Attempt V2 keyring destruction even when V1 destruction fails, preserving the first failure when errors are not ignored ([#TODO](https://github.com/MetaMask/core/pull/TODO))
+- Attempt V2 keyring destruction even when V1 destruction fails, preserving the first failure when errors are not ignored ([#11821](https://github.com/MetaMask/core/pull/11821))
 
 ## [28.2.2]
 
