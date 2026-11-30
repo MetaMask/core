@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **BREAKING:** Remove source amounts from controller state, deriving them on demand from the required tokens when building quote requests ([#PR_NUMBER](https://github.com/MetaMask/core/pull/PR_NUMBER))
+- **BREAKING:** Remove source amounts from controller state, deriving them on demand from the required tokens when building quote requests ([#11819](https://github.com/MetaMask/core/pull/11819))
   - Remove `sourceAmounts` from `TransactionData` and the `TransactionPaySourceAmount` type.
   - Invoke the `getBalance` callback when building quote requests rather than inside a state update.
   - A payment token balance change alone no longer updates the transaction data.
