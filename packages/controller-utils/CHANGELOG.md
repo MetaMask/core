@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `detectSIWE` now parses `data` that is not valid, even-length hex as plain text ([#PLACEHOLDER](https://github.com/MetaMask/core/pull/PLACEHOLDER))
+- `detectSIWE` now parses `data` that is not valid, even-length hex as plain text ([#11820](https://github.com/MetaMask/core/pull/11820))
   - Previously, plain text Sign-In With Ethereum messages were decoded as hex and were not detected.
   - Hex data with an odd length or trailing non-hex characters is no longer partially decoded and detected as a Sign-In With Ethereum message.
 
