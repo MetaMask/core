@@ -8543,7 +8543,7 @@ __metadata:
     "@metamask/controller-utils": "npm:^13.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/profile-sync-controller": "npm:^36.1.3"
-    "@metamask/signature-controller": "npm:^40.1.1"
+    "@metamask/signature-controller": "npm:^40.1.2"
     "@metamask/transaction-controller": "npm:^74.5.1"
     "@metamask/utils": "npm:^12.1.0"
     "@tanstack/query-core": "npm:^5.107.1"
@@ -8560,7 +8560,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/signature-controller@npm:^40.1.1, @metamask/signature-controller@workspace:packages/signature-controller":
+"@metamask/signature-controller@npm:^40.1.2, @metamask/signature-controller@workspace:packages/signature-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/signature-controller@workspace:packages/signature-controller"
   dependencies:
@@ -9213,7 +9213,7 @@ __metadata:
     "@metamask/seedless-onboarding-controller": "npm:^13.0.0"
     "@metamask/selected-network-controller": "npm:^27.1.1"
     "@metamask/shield-controller": "npm:^7.1.2"
-    "@metamask/signature-controller": "npm:^40.1.1"
+    "@metamask/signature-controller": "npm:^40.1.2"
     "@metamask/storage-service": "npm:^2.0.0"
     "@metamask/subscription-controller": "npm:^16.0.1"
     "@metamask/transaction-controller": "npm:^74.5.1"
