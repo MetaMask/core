@@ -20,21 +20,12 @@ import {
   MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
   SUBSCRIPTION_DELEGATION_HASH,
   SUCCESSOR_ADDRESS,
+  buildCryptoSubscription,
   buildLinkedIdentityResponse,
   getLifecycle,
   withController,
 } from '../tests/helpers.js';
 import type { MoneyAccountLifecycleController } from './money-account-lifecycle-controller.js';
-
-function buildCryptoSubscription(payerAddress: Hex): Subscription {
-  return {
-    ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
-    paymentMethod: {
-      type: 'crypto',
-      crypto: { payerAddress, chainId: '0x8f', tokenSymbol: 'mUSD' },
-    },
-  };
-}
 
 describe('MoneyAccountLifecycleController', () => {
   describe('startMigration', () => {
@@ -597,7 +588,7 @@ describe('MoneyAccountLifecycleController', () => {
           expect(mocks.prepareDelegation).toHaveBeenCalledWith({
             product: 'money_account_plus',
             recurringInterval: 'month',
-            payerAddress: MFA_ACCOUNT_ADDRESS,
+            payerAddress: MFA_ACCOUNT_ADDRESS.toLowerCase(),
             isTrialRequested: false,
           });
           expect(mocks.updatePaymentMethod).toHaveBeenCalledTimes(1);
@@ -605,7 +596,7 @@ describe('MoneyAccountLifecycleController', () => {
             paymentType: 'crypto',
             subscriptionId: MONEY_ACCOUNT_PLUS_SUBSCRIPTION.id,
             chainId: '0x8f',
-            payerAddress: MFA_ACCOUNT_ADDRESS,
+            payerAddress: MFA_ACCOUNT_ADDRESS.toLowerCase(),
             tokenSymbol: 'mUSD',
             recurringInterval: 'month',
             billingCycles: 12,
@@ -771,13 +762,13 @@ describe('MoneyAccountLifecycleController', () => {
             await controller.startMigration();
 
             expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledWith(
-              MONEY_ACCOUNT_ADDRESS,
+              MONEY_ACCOUNT_KEY,
             );
             expect(mocks.prepareDelegation).toHaveBeenCalledTimes(1);
             expect(mocks.prepareDelegation).toHaveBeenCalledWith({
               product: 'money_account_plus',
               recurringInterval: 'month',
-              payerAddress: MFA_ACCOUNT_ADDRESS,
+              payerAddress: MFA_ACCOUNT_ADDRESS.toLowerCase(),
               isTrialRequested: false,
             });
             expect(mocks.updatePaymentMethod).not.toHaveBeenCalled();
@@ -827,7 +818,7 @@ describe('MoneyAccountLifecycleController', () => {
               mocks.getSubscriptions.mockResolvedValue(subscriptions);
 
               await expect(controller.startMigration()).rejects.toThrow(
-                `The premium migration of Money Account ${MONEY_ACCOUNT_ADDRESS} needs an active Money Account Plus subscription paid in crypto by it or by ${MFA_ACCOUNT_ADDRESS}`,
+                'money-account-plus-payer (pending: The premium migration needs an active Money Account Plus subscription paid in crypto by the Money Account or the MPC Money Account)',
               );
               expect(mocks.prepareDelegation).not.toHaveBeenCalled();
               expect(mocks.registerMigrationIntents).not.toHaveBeenCalled();
@@ -931,7 +922,9 @@ describe('MoneyAccountLifecycleController', () => {
           const error = new Error('Failed to update the payment method');
           mocks.updatePaymentMethod.mockRejectedValueOnce(error);
 
-          await expect(controller.startMigration()).rejects.toThrow(error);
+          await expect(controller.startMigration()).rejects.toThrow(
+            error.message,
+          );
           expect(mocks.registerMigrationIntents).not.toHaveBeenCalled();
           expect(mocks.startFundsTransfer).not.toHaveBeenCalled();
           expect(getLifecycle(controller)).toStrictEqual({
