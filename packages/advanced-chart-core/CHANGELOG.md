@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING:** Remove `useIndex` from legend overlay indicator plot config; plots are now matched to TradingView export columns by `tvTitle` ([#0000](https://github.com/MetaMask/core/pull/0000))
+  - Hosts that set `useIndex` must provide the TradingView plot title in `tvTitle` instead
+- Add `valueFormat`, `negativeColor` and `negativeColorPlot` options to legend overlay plot config ([#0000](https://github.com/MetaMask/core/pull/0000))
+- Hide TradingView's native legend edit buttons when the legend overlay is enabled ([#0000](https://github.com/MetaMask/core/pull/0000))
+
+### Fixed
+
+- Fix technical indicator legend showing wrong or stale values ([#0000](https://github.com/MetaMask/core/pull/0000))
+  - Legend values follow the crosshair (throttled to one update per animation frame) and revert to the last bar when the crosshair is dismissed
+  - Realtime ticks refresh the legend at most once per second, silently, keeping the last good values when an export returns no data
+  - Legend exports only the last bar instead of the full series, falling back to a full export when the slice is empty
+  - Settle ownership is only claimed when the legend overlay is enabled
+- Fix indicator study presets ([#0000](https://github.com/MetaMask/core/pull/0000))
+  - MACD histogram colors all four TradingView histogram slots
+  - RSI uses a length of 14
+  - Bollinger Bands median line is themed
+  - MA200 is themed like the other moving averages
+  - `createStudy` resolving `null` is reported as a study error instead of being treated as success
+
 ## [2.1.0]
 
 ### Fixed
