@@ -6,7 +6,6 @@ import {
   EthAccountType,
   BtcAccountType,
   SolAccountType,
-  EthScope,
   TrxAccountType,
 } from '@metamask/keyring-api';
 import type {
@@ -27,15 +26,11 @@ import type {
   NetworkControllerRemoveNetworkAction,
   NetworkControllerFindNetworkClientIdByChainIdAction,
 } from '@metamask/network-controller';
-import { KnownCaipNamespace } from '@metamask/utils';
-import type { CaipAccountId } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 import type { Mock, MockInstance } from 'vitest';
 
 import { createMockInternalAccount } from '../../tests/utils.js';
-import type { ActiveNetworksResponse } from '../api/accounts-api.js';
 import { getDefaultMultichainNetworkControllerState } from '../constants.js';
-import type { AbstractMultichainNetworkService } from '../MultichainNetworkService/AbstractMultichainNetworkService.js';
 import type { MultichainNetworkControllerMessenger } from '../types.js';
 import { MultichainNetworkController } from './MultichainNetworkController.js';
 
@@ -44,24 +39,6 @@ type TestKeyringAccountType = Exclude<
   KeyringAccountType,
   `${AnyAccountType.Account}`
 >;
-
-/**
- * Creates a mock network service for testing.
- *
- * @param mockResponse - The mock response to return from fetchNetworkActivity
- * @returns A mock network service that implements the MultichainNetworkService interface.
- */
-function createMockNetworkService(
-  mockResponse: ActiveNetworksResponse = { activeNetworks: [] },
-): AbstractMultichainNetworkService {
-  return {
-    fetchNetworkActivity: vi
-      .fn<(accountIds: CaipAccountId[]) => Promise<ActiveNetworksResponse>>()
-      .mockResolvedValue(mockResponse),
-  };
-}
-
-const controllerName = 'MultichainNetworkController';
 
 type AllMultichainNetworkControllerActions =
   MessengerActions<MultichainNetworkControllerMessenger>;
@@ -75,6 +52,8 @@ type RootMessenger = Messenger<
   AllMultichainNetworkControllerEvents,
   RootMessenger
 >;
+
+const controllerName = 'MultichainNetworkController';
 
 /**
  * Creates and returns a root messenger for testing
@@ -97,7 +76,6 @@ function getRootMessenger(): RootMessenger {
  * @param args.removeNetwork - Mock for NetworkController:removeNetwork action.
  * @param args.getSelectedChainId - Mock for NetworkController:getSelectedChainId action.
  * @param args.findNetworkClientIdByChainId - Mock for NetworkController:findNetworkClientIdByChainId action.
- * @param args.mockNetworkService - Mock for MultichainNetworkService.
  * @returns A collection of test controllers and mocks.
  */
 function setupController({
@@ -107,7 +85,6 @@ function setupController({
   removeNetwork,
   getSelectedChainId,
   findNetworkClientIdByChainId,
-  mockNetworkService,
 }: {
   options?: Partial<
     ConstructorParameters<typeof MultichainNetworkController>[0]
@@ -121,7 +98,6 @@ function setupController({
   findNetworkClientIdByChainId?: Mock<
     NetworkControllerFindNetworkClientIdByChainIdAction['handler']
   >;
-  mockNetworkService?: AbstractMultichainNetworkService;
 } = {}): {
   messenger: RootMessenger;
   controller: MultichainNetworkController;
@@ -138,7 +114,6 @@ function setupController({
   >;
   publishSpy: MockInstance<MultichainNetworkControllerMessenger['publish']>;
   triggerSelectedAccountChange: (accountType: TestKeyringAccountType) => void;
-  networkService: AbstractMultichainNetworkService;
 } {
   const messenger = getRootMessenger();
 
@@ -199,12 +174,9 @@ function setupController({
       'NetworkController:removeNetwork',
       'NetworkController:getSelectedChainId',
       'NetworkController:findNetworkClientIdByChainId',
-      'AccountsController:listMultichainAccounts',
     ],
     events: ['AccountsController:selectedAccountChange'],
   });
-
-  const defaultNetworkService = createMockNetworkService();
 
   const controller = new MultichainNetworkController({
     messenger: options.messenger ?? controllerMessenger,
@@ -213,7 +185,6 @@ function setupController({
       isEvmSelected: true,
       ...options.state,
     },
-    networkService: mockNetworkService ?? defaultNetworkService,
   });
 
   const triggerSelectedAccountChange = (
@@ -255,7 +226,6 @@ function setupController({
     mockFindNetworkClientIdByChainId,
     publishSpy,
     triggerSelectedAccountChange,
-    networkService: mockNetworkService ?? defaultNetworkService,
   };
 }
 
@@ -608,70 +578,6 @@ describe('MultichainNetworkController', () => {
       await expect(controller.removeNetwork(BtcScope.Mainnet)).rejects.toThrow(
         'Removal of non-EVM networks is not supported',
       );
-    });
-  });
-
-  describe('getNetworksWithTransactionActivityByAccounts', () => {
-    const MOCK_EVM_ADDRESS = '0x1234567890123456789012345678901234567890';
-    const MOCK_EVM_CHAIN_1 = '1';
-    const MOCK_EVM_CHAIN_137 = '137';
-
-    it('returns empty object when no accounts exist', async () => {
-      const { controller, messenger } = setupController({
-        getSelectedChainId: vi.fn().mockReturnValue('0x1'),
-      });
-
-      messenger.registerActionHandler(
-        'AccountsController:listMultichainAccounts',
-        () => [],
-      );
-
-      const result =
-        await controller.getNetworksWithTransactionActivityByAccounts();
-      expect(result).toStrictEqual({});
-    });
-
-    it('fetches and formats network activity for EVM accounts', async () => {
-      const mockResponse: ActiveNetworksResponse = {
-        activeNetworks: [
-          `${KnownCaipNamespace.Eip155}:${MOCK_EVM_CHAIN_1}:${MOCK_EVM_ADDRESS}`,
-          `${KnownCaipNamespace.Eip155}:${MOCK_EVM_CHAIN_137}:${MOCK_EVM_ADDRESS}`,
-        ],
-      };
-
-      const mockNetworkService = createMockNetworkService(mockResponse);
-      await mockNetworkService.fetchNetworkActivity([
-        `${KnownCaipNamespace.Eip155}:${MOCK_EVM_CHAIN_1}:${MOCK_EVM_ADDRESS}`,
-      ]);
-
-      const { controller, messenger } = setupController({
-        mockNetworkService,
-      });
-
-      messenger.registerActionHandler(
-        'AccountsController:listMultichainAccounts',
-        () => [
-          createMockInternalAccount({
-            type: EthAccountType.Eoa,
-            address: MOCK_EVM_ADDRESS,
-            scopes: [EthScope.Eoa],
-          }),
-        ],
-      );
-
-      const result =
-        await controller.getNetworksWithTransactionActivityByAccounts();
-
-      expect(mockNetworkService.fetchNetworkActivity).toHaveBeenCalledWith([
-        `${KnownCaipNamespace.Eip155}:0:${MOCK_EVM_ADDRESS}`,
-      ]);
-
-      expect(result).toStrictEqual({
-        [MOCK_EVM_ADDRESS]: {
-          namespace: KnownCaipNamespace.Eip155,
-          activeChains: [MOCK_EVM_CHAIN_1, MOCK_EVM_CHAIN_137],
-        },
-      });
     });
   });
 

@@ -17,18 +17,6 @@ export type MultichainNetworkControllerSetActiveNetworkAction = {
 };
 
 /**
- * Returns the active networks for the available EVM addresses (non-EVM networks will be supported in the future).
- * Fetches the data from the API and caches it in state.
- *
- * @returns A promise that resolves to the active networks for the available addresses
- */
-export type MultichainNetworkControllerGetNetworksWithTransactionActivityByAccountsAction =
-  {
-    type: `MultichainNetworkController:getNetworksWithTransactionActivityByAccounts`;
-    handler: MultichainNetworkController['getNetworksWithTransactionActivityByAccounts'];
-  };
-
-/**
  * Removes a network from the list of networks.
  * It only supports EVM networks.
  *
@@ -45,5 +33,4 @@ export type MultichainNetworkControllerRemoveNetworkAction = {
  */
 export type MultichainNetworkControllerMethodActions =
   | MultichainNetworkControllerSetActiveNetworkAction
-  | MultichainNetworkControllerGetNetworksWithTransactionActivityByAccountsAction
   | MultichainNetworkControllerRemoveNetworkAction;
