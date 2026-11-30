@@ -291,13 +291,17 @@ function validateDelegation({
 
   const delegator = (data.message as Record<string, Json>)[DELEGATOR_FIELD];
 
-  // Only a `delegator` that is signed as an address can identify an internal
-  // account, and missing or null values are not encoded as addresses.
-  if (!isDelegatorAddress || delegator === undefined || delegator === null) {
+  // Missing and null values are not encoded as addresses.
+  if (delegator === undefined || delegator === null) {
     return;
   }
 
-  if (!isCanonicalAddress(delegator)) {
+  // An `address` value is signed as the encoded address rather than the
+  // string, so it must be in the format that is compared below.
+  if (
+    typeof delegator !== 'string' ||
+    (isDelegatorAddress && !isCanonicalAddress(delegator))
+  ) {
     throw new Error(
       `External signature requests must specify the delegator as a hex address.`,
     );

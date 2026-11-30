@@ -571,20 +571,12 @@ describe('Validation Utils', () => {
             ['no delegator', buildDelegationData()],
             ['a null delegator', buildDelegationData(null)],
             [
-              'a delegator that is not an address type',
-              buildDelegationData(INTERNAL_ACCOUNT_MOCK, 'string'),
+              'a non-hex delegator that is not an address type',
+              buildDelegationData('alice', 'string'),
             ],
             [
-              'no delegator field in the type',
-              buildDelegationData(INTERNAL_ACCOUNT_MOCK, null),
-            ],
-            [
-              'no delegation type definition',
-              {
-                ...buildDelegationData(INTERNAL_ACCOUNT_MOCK),
-                types: (JSON.parse(DATA_TYPED_MOCK) as MessageParamsTypedData)
-                  .types,
-              },
+              'a non-hex delegator without a delegator type',
+              buildDelegationData('alice', null),
             ],
           ])(
             'does not throw if external origin and delegation has %s',
@@ -598,6 +590,63 @@ describe('Validation Utils', () => {
                   version,
                 }),
               ).not.toThrow();
+            },
+          );
+
+          it.each([
+            [
+              'is not an address type',
+              buildDelegationData(INTERNAL_ACCOUNT_MOCK, 'string'),
+            ],
+            [
+              'has no delegator type',
+              buildDelegationData(INTERNAL_ACCOUNT_MOCK, null),
+            ],
+            [
+              'has no delegation type definition',
+              {
+                ...buildDelegationData(INTERNAL_ACCOUNT_MOCK),
+                types: (JSON.parse(DATA_TYPED_MOCK) as MessageParamsTypedData)
+                  .types,
+              },
+            ],
+          ])(
+            'throws if external origin and delegation from internal account %s',
+            (_title, data) => {
+              expect(() =>
+                validateTypedSignatureRequest({
+                  currentChainId: CHAIN_ID_MOCK,
+                  internalAccounts: ['0x1234', INTERNAL_ACCOUNT_MOCK],
+                  messageData: { data, from: FROM_MOCK },
+                  request: { origin: ORIGIN_MOCK } as OriginalRequest,
+                  version,
+                }),
+              ).toThrow(
+                'External signature requests cannot sign delegations for internal accounts.',
+              );
+            },
+          );
+
+          it.each([
+            ['number', 123],
+            ['array', [FROM_MOCK]],
+            ['boolean', true],
+          ])(
+            'throws if external origin and delegator that is not an address type is a %s',
+            (_title, delegator) => {
+              const data = buildDelegationData(delegator, 'string');
+
+              expect(() =>
+                validateTypedSignatureRequest({
+                  currentChainId: CHAIN_ID_MOCK,
+                  internalAccounts: ['0x1234', INTERNAL_ACCOUNT_MOCK],
+                  messageData: { data, from: FROM_MOCK },
+                  request: { origin: ORIGIN_MOCK } as OriginalRequest,
+                  version,
+                }),
+              ).toThrow(
+                'External signature requests must specify the delegator as a hex address.',
+              );
             },
           );
 
