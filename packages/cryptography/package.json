@@ -87,8 +87,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.3.8",
-    "vitest": "5.1.1"
+    "vite": "^8.4.0",
+    "vitest": "5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"
