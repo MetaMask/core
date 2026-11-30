@@ -1,8 +1,13 @@
 import { toHex } from '@metamask/controller-utils';
 import type { KeyringControllerGetStateAction } from '@metamask/keyring-controller';
-import { TransactionType } from '@metamask/transaction-controller';
+import {
+  TransactionType,
+  generateEIP7702BatchTransaction,
+} from '@metamask/transaction-controller';
 import type {
   GasFeeToken,
+  TransactionControllerEstimateGasBatchAction,
+  TransactionControllerGetGasFeeTokensAction,
   TransactionMeta,
 } from '@metamask/transaction-controller';
 import type { Hex } from '@metamask/utils';
@@ -46,7 +51,11 @@ import {
 } from '../../utils/token.js';
 import { getRelayQuotes } from './relay-quotes.js';
 import { validateRelayQuotes } from './relay-validation.js';
-import type { RelayQuote, RelayTransactionStep } from './types.js';
+import type {
+  RelayQuote,
+  RelayQuoteRequest,
+  RelayTransactionStep,
+} from './types.js';
 
 vi.mock(import('../../utils/token.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
@@ -219,6 +228,12 @@ describe('Relay Quotes Utils', () => {
   const keyringStateMock = getKeyringControllerStateMock as MockedFunction<
     KeyringControllerGetStateAction['handler']
   >;
+  const gasBatchMock = estimateGasBatchMock as MockedFunction<
+    TransactionControllerEstimateGasBatchAction['handler']
+  >;
+  const gasFeeTokensMock = getGasFeeTokensMock as MockedFunction<
+    TransactionControllerGetGasFeeTokensAction['handler']
+  >;
 
   messenger.registerActionHandler(
     'TransactionPayController:getAmountData',
@@ -387,7 +402,7 @@ describe('Relay Quotes Utils', () => {
       );
 
       expect(body.originGasOverhead).toBeUndefined();
-      expect(body.metamask).toBeUndefined();
+      expect(body.metamask).toStrictEqual({ executeVersion: 2 });
     });
 
     it('includes originGasOverhead when relay execute is enabled on EIP-7702 chain', async () => {
@@ -540,6 +555,68 @@ describe('Relay Quotes Utils', () => {
         }),
       );
       expect(result[0].dust).toStrictEqual({ fiat: '0', usd: '0' });
+    });
+
+    it('sends a true exact output request to the transfer recipient when isTrueExactOutput is set', async () => {
+      successfulFetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => QUOTE_MOCK,
+      });
+
+      const result = await getRelayQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
+        transaction: {
+          ...TRANSACTION_META_MOCK,
+          txParams: {
+            data: TOKEN_TRANSFER_DATA_MOCK,
+            from: FROM_MOCK,
+          },
+          type: TransactionType.simpleSend,
+        },
+      });
+
+      const [, init] = successfulFetchMock.mock.calls[0] as [
+        string,
+        RequestInit,
+      ];
+      const body = JSON.parse(init.body as string) as RelayQuoteRequest;
+
+      expect(body).toStrictEqual(
+        expect.objectContaining({
+          amount: QUOTE_REQUEST_MOCK.targetAmountMinimum,
+          enableTrueExactOutput: true,
+          tradeType: 'EXACT_OUTPUT',
+        }),
+      );
+      expect(body.txs).toBeUndefined();
+      expect(result[0].isInputBased).toBe(false);
+      expect(result[0].dust).toStrictEqual({ fiat: '0', usd: '0' });
+    });
+
+    it('omits enableTrueExactOutput when isTrueExactOutput is not set', async () => {
+      successfulFetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => QUOTE_MOCK,
+      });
+
+      await getRelayQuotes({
+        accountSupports7702: true,
+        from: FROM_MOCK,
+        messenger,
+        requests: [QUOTE_REQUEST_MOCK],
+        transaction: TRANSACTION_META_MOCK,
+      });
+
+      const [, init] = successfulFetchMock.mock.calls[0] as [
+        string,
+        RequestInit,
+      ];
+      const body = JSON.parse(init.body as string) as RelayQuoteRequest;
+
+      expect(body).not.toHaveProperty('enableTrueExactOutput');
     });
 
     it('sends request with EXACT_INPUT trade type for nested token transfers', async () => {
@@ -777,6 +854,7 @@ describe('Relay Quotes Utils', () => {
         amount: QUOTE_REQUEST_MOCK.sourceTokenAmount,
         destinationChainId: 2,
         destinationCurrency: QUOTE_REQUEST_MOCK.targetTokenAddress,
+        metamask: { executeVersion: 2 },
         originChainId: 1,
         originCurrency: SOURCE_TOKEN_ADDRESS_MOCK,
         recipient: QUOTE_REQUEST_MOCK.from,
@@ -3072,16 +3150,20 @@ describe('Relay Quotes Utils', () => {
         expect(getGasFeeTokensMock).not.toHaveBeenCalled();
       });
 
-      it('using estimated gas fee token cost if insufficient native balance and batch', async () => {
+      it('simulates multiple relay params as an EIP-7702 batch if insufficient native balance', async () => {
         const quote = cloneDeep(QUOTE_MOCK);
+        const firstItem = quote.steps[0].items[0].data;
+
+        firstItem.data = '0x1234';
+        firstItem.to = '0x0000000000000000000000000000000000000002';
 
         quote.steps[0].items.push({
           data: {
             chainId: 1,
-            data: '0x456' as Hex,
+            data: '0x4567' as Hex,
             from: FROM_MOCK,
             gas: '21000',
-            to: '0x3' as Hex,
+            to: '0x0000000000000000000000000000000000000003' as Hex,
           },
         } as never);
 
@@ -3104,14 +3186,92 @@ describe('Relay Quotes Utils', () => {
           transaction: TRANSACTION_META_MOCK,
         });
 
+        const batch = generateEIP7702BatchTransaction(FROM_MOCK, [
+          {
+            data: '0x1234',
+            to: '0x0000000000000000000000000000000000000002',
+            value: toHex(firstItem.value as string),
+          },
+          {
+            data: '0x4567',
+            to: '0x0000000000000000000000000000000000000003',
+            value: '0x0',
+          },
+        ]);
+
+        expect(getGasFeeTokensMock).toHaveBeenCalledWith({
+          chainId: '0x1',
+          data: batch.data,
+          from: FROM_MOCK,
+          to: FROM_MOCK,
+          value: '0x0',
+        });
         expect(calculateGasFeeTokenCostMock).toHaveBeenCalledWith(
-          expect.objectContaining({
-            gasFeeToken: {
-              ...GAS_FEE_TOKEN_MOCK,
-              amount: toHex(1230000 * 2),
-            },
-          }),
+          expect.objectContaining({ gasFeeToken: GAS_FEE_TOKEN_MOCK }),
         );
+      });
+
+      it('includes the original transaction in the gas station batch for post-quote flows', async () => {
+        const ORIGINAL_TO_MOCK = '0x0000000000000000000000000000000000000009';
+        const quote = cloneDeep(QUOTE_MOCK);
+        const firstItem = quote.steps[0].items[0].data;
+
+        firstItem.data = '0x1234';
+        firstItem.to = '0x0000000000000000000000000000000000000002';
+
+        successfulFetchMock.mockResolvedValue({
+          ok: true,
+          json: async () => quote,
+        });
+        gasBatchMock.mockResolvedValue({
+          gasLimits: [21000, 21000],
+          mode: 'separate',
+          totalGasLimit: 42000,
+        });
+
+        getTokenBalanceMock.mockReturnValue('1724999999999999');
+        gasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
+
+        await getRelayQuotes({
+          accountSupports7702: true,
+          from: FROM_MOCK,
+          messenger,
+          requests: [
+            {
+              ...QUOTE_REQUEST_MOCK,
+              isPostQuote: true,
+              targetAmountMinimum: '0',
+            },
+          ],
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            chainId: '0x1',
+            txParams: {
+              data: '0xaaaa',
+              from: FROM_MOCK,
+              gas: '0x5208',
+              to: ORIGINAL_TO_MOCK,
+              value: '0x0',
+            },
+          },
+        });
+
+        const batch = generateEIP7702BatchTransaction(FROM_MOCK, [
+          { data: '0xaaaa', to: ORIGINAL_TO_MOCK, value: '0x0' },
+          {
+            data: '0x1234',
+            to: '0x0000000000000000000000000000000000000002',
+            value: toHex(firstItem.value as string),
+          },
+        ]);
+
+        expect(getGasFeeTokensMock).toHaveBeenCalledWith({
+          chainId: '0x1',
+          data: batch.data,
+          from: FROM_MOCK,
+          to: FROM_MOCK,
+          value: '0x0',
+        });
       });
 
       it('uses proxy simulation and scales gas fee token amount for post-quote with a single relay param', async () => {
