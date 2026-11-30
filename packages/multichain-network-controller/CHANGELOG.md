@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- **BREAKING:** Remove `getNetworksWithTransactionActivityByAccounts()` and its `MultichainNetworkController:getNetworksWithTransactionActivityByAccounts` messenger action, along with the `MultichainNetworkControllerGetNetworksWithTransactionActivityByAccountsAction` type export, the `networkService` constructor option, and the `networksWithTransactionActivity` state property ([#XXXX](https://github.com/MetaMask/core/pull/XXXX))
+- **BREAKING:** Remove `getNetworksWithTransactionActivityByAccounts()` and its `MultichainNetworkController:getNetworksWithTransactionActivityByAccounts` messenger action, along with the `MultichainNetworkControllerGetNetworksWithTransactionActivityByAccountsAction` type export, the `networkService` constructor option, and the `networksWithTransactionActivity` state property ([#11817](https://github.com/MetaMask/core/pull/11817))
 
 ## [4.1.1]
 
