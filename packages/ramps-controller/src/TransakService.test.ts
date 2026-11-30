@@ -314,8 +314,15 @@ function nockTranslation(
         return false;
       }
       if (queryOverrides) {
-        return Object.entries(queryOverrides).every(
-          ([key, value]) => query[key] === value,
+        // Match the exact query so a test proves no other params were sent.
+        const expected = {
+          action: query.action,
+          context: query.context,
+          ...queryOverrides,
+        };
+        return (
+          Object.keys(query).length === Object.keys(expected).length &&
+          Object.entries(expected).every(([key, value]) => query[key] === value)
         );
       }
       return true;
@@ -1322,9 +1329,52 @@ describe('TransakService', () => {
       await flushPromises();
 
       await expect(promise).rejects.toThrow(
-        "Transak does not support this currency, asset or network. Missing cryptoCurrency, network for fiat currency 'USD', asset 'eip155:999/erc20:0xdead' and chain 'eip155:999'.",
+        "Transak does not support this currency, asset or network. Missing cryptoCurrency and network for fiat currency 'USD', asset 'eip155:999/erc20:0xdead' and chain 'eip155:999'.",
       );
       expect(quoteScope.isDone()).toBe(false);
+    });
+
+    it('lists every missing field in the error', async () => {
+      nockTranslation(PAYMENT_METHOD_ONLY_TRANSLATION);
+      const { service } = getService();
+
+      const promise = service.getBuyQuote(
+        'USD',
+        MUSD_MONAD_ASSET_ID,
+        'eip155:143',
+        'credit_debit_card',
+        '100',
+      );
+      promise.catch(() => undefined);
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      await expect(promise).rejects.toThrow(
+        'Missing fiatCurrency, cryptoCurrency and network for',
+      );
+    });
+
+    it('sends the quote request when a translated field is an empty string', async () => {
+      nockTranslation({ ...FULL_TRANSLATION, cryptoCurrency: '' });
+      const quoteScope = nock(STAGING_TRANSAK_BASE)
+        .get('/api/v2/lookup/quotes')
+        .query((query) => query.cryptoCurrency === '')
+        .reply(200, { data: MOCK_BUY_QUOTE });
+
+      const { service } = getService();
+
+      const promise = service.getBuyQuote(
+        'USD',
+        MUSD_MONAD_ASSET_ID,
+        'eip155:143',
+        'credit_debit_card',
+        '100',
+      );
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      expect(await promise).toBeDefined();
+      expect(quoteScope.isDone()).toBe(true);
     });
 
     it.each(['fiatCurrency', 'cryptoCurrency', 'network'] as const)(
@@ -1446,6 +1496,26 @@ describe('TransakService', () => {
         paymentMethod: 'credit_debit_card',
         cryptoCurrency: 42,
       });
+
+      const { service } = getService();
+
+      const promise = service.getTranslation({
+        paymentMethod: 'credit_debit_card',
+      });
+      promise.catch(() => undefined);
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      await expect(promise).rejects.toThrow(
+        'Query function for "TransakService:getTranslation" returned an unexpected response',
+      );
+    });
+
+    it('still rejects a translation body that is an array', async () => {
+      nock(STAGING_ORDERS_BASE)
+        .get(`${STAGING_PROVIDER_PATH}/native/translate`)
+        .query(true)
+        .reply(200, []);
 
       const { service } = getService();
 
