@@ -480,6 +480,22 @@ describe('SecurityAlertsApiService', () => {
       );
     });
 
+    it('calls the default fetch bound to globalThis', async () => {
+      const fetchMock = vi.fn<typeof fetch>(
+        async () => new Response(JSON.stringify(buildResponse())),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+      try {
+        const { service } = createService();
+
+        await service.getApprovalDashboard(REQUEST);
+
+        expect(fetchMock.mock.contexts[0]).toBe(globalThis);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
     it('shares one request between identical concurrent calls', async () => {
       const scope = mockEndpoint().reply(200, buildResponse());
       const { service } = createService();

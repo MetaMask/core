@@ -164,18 +164,40 @@ export type ApprovalDashboardRequest = {
   forceFresh?: boolean;
 };
 
+/** Every `ApprovalDashboardError` code. */
+export const APPROVAL_DASHBOARD_ERROR_CODES = [
+  'invalid_request',
+  'http_error',
+  'network_error',
+  'timeout',
+  'invalid_response',
+  'incompatible_schema',
+  'service_unavailable',
+] as const;
+
 export type ApprovalDashboardErrorCode =
-  | 'invalid_request'
-  | 'http_error'
-  | 'network_error'
-  | 'timeout'
-  | 'invalid_response'
-  | 'incompatible_schema'
-  | 'service_unavailable';
+  (typeof APPROVAL_DASHBOARD_ERROR_CODES)[number];
 
 /**
- * Thrown by `SecurityAlertsApiService:getApprovalDashboard` for any failure. A failed call never
- * resolves to an empty inventory.
+ * Whether a value is an `ApprovalDashboardError` code. Useful when the error
+ * has crossed a serialization boundary and is no longer an instance; for
+ * example, over the Extension's background-to-UI RPC the original error's
+ * fields, including `code`, arrive under `data.cause`.
+ *
+ * @param value - The value to check.
+ * @returns Whether `value` is a known error code.
+ */
+export function isApprovalDashboardErrorCode(
+  value: unknown,
+): value is ApprovalDashboardErrorCode {
+  return APPROVAL_DASHBOARD_ERROR_CODES.includes(
+    value as ApprovalDashboardErrorCode,
+  );
+}
+
+/**
+ * Thrown by `SecurityAlertsApiService:getApprovalDashboard` for any failure.
+ * A failed call never resolves to an empty inventory.
  */
 export class ApprovalDashboardError extends Error {
   readonly code: ApprovalDashboardErrorCode;
@@ -328,4 +350,67 @@ export function parseApprovalDashboardResponse(
   }
 
   return response;
+}
+
+/**
+ * How a record's risk should be presented. `error` collapses into `unknown`.
+ */
+export type ApprovalRiskLevel = 'malicious' | 'warning' | 'benign' | 'unknown';
+
+/**
+ * Get a record's presentable risk level. Only an explicit `benign` verdict is
+ * `benign`; `unknown` and `error` must never be shown as safe.
+ *
+ * @param record - The approval record.
+ * @returns The risk level.
+ */
+export function getApprovalRiskLevel(
+  record: Pick<ApprovalDashboardRecord, 'risk'>,
+): ApprovalRiskLevel {
+  const { verdict } = record.risk;
+  return verdict === 'error' ? 'unknown' : verdict;
+}
+
+/** Per-chain completeness of a dashboard response. */
+export type ApprovalDashboardCoverage = {
+  /**
+   * Chains whose inventory may be missing approvals: any status other than
+   * `success`, or `success` that is not `verified`. Never render these as
+   * having no approvals.
+   */
+  incomplete: ApprovalDashboardChainResult[];
+  /** Chains the server does not check. Never "no approvals" either. */
+  unsupported: ApprovalDashboardChainResult[];
+  /** Whether retrying may complete any incomplete chain. */
+  retryable: boolean;
+};
+
+/**
+ * Summarize per-chain completeness. A chain is complete only when its status
+ * is `success` and its completeness is `verified`.
+ *
+ * @param response - The dashboard response.
+ * @param response.chainResults - The per-chain results.
+ * @returns The coverage.
+ */
+export function getApprovalDashboardCoverage({
+  chainResults,
+}: Pick<ApprovalDashboardResponse, 'chainResults'>): ApprovalDashboardCoverage {
+  const incomplete: ApprovalDashboardChainResult[] = [];
+  const unsupported: ApprovalDashboardChainResult[] = [];
+  for (const result of chainResults) {
+    if (result.status === 'unsupported') {
+      unsupported.push(result);
+    } else if (
+      result.status !== 'success' ||
+      result.completeness !== 'verified'
+    ) {
+      incomplete.push(result);
+    }
+  }
+  return {
+    incomplete,
+    unsupported,
+    retryable: incomplete.some(({ retryable }) => retryable),
+  };
 }

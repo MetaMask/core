@@ -1,6 +1,12 @@
 export * from './PhishingController.js';
 export { findSimilarAddresses } from './address-poisoning.js';
-export { ApprovalDashboardError } from './approval-dashboard.js';
+export {
+  APPROVAL_DASHBOARD_ERROR_CODES,
+  ApprovalDashboardError,
+  getApprovalDashboardCoverage,
+  getApprovalRiskLevel,
+  isApprovalDashboardErrorCode,
+} from './approval-dashboard.js';
 export { SecurityAlertsApiService } from './SecurityAlertsApiService.js';
 export type {
   SecurityAlertsApiServiceActions,
@@ -11,10 +17,12 @@ export type {
 export type { SecurityAlertsApiServiceGetApprovalDashboardAction } from './SecurityAlertsApiService-method-action-types.js';
 export type {
   ApprovalDashboardChainResult,
+  ApprovalDashboardCoverage,
   ApprovalDashboardErrorCode,
   ApprovalDashboardRecord,
   ApprovalDashboardRequest,
   ApprovalDashboardResponse,
+  ApprovalRiskLevel,
 } from './approval-dashboard.js';
 export type {
   LegacyPhishingDetectorList,

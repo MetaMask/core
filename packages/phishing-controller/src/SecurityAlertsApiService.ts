@@ -51,7 +51,11 @@ export type SecurityAlertsApiServiceMessenger = Messenger<
 export type SecurityAlertsApiServiceOptions = {
   /** The messenger suited for this service. */
   messenger: SecurityAlertsApiServiceMessenger;
-  /** The `fetch` function to use for requests. Defaults to the global `fetch`. */
+  /**
+   * The `fetch` function to use for requests. Defaults to the global `fetch`,
+   * bound to `globalThis` (an unbound `fetch` throws "Illegal invocation" in
+   * browsers).
+   */
   fetch?: typeof fetch;
   /** Security Alerts API base URL. Defaults to production. */
   baseUrl?: string;
@@ -87,7 +91,7 @@ export class SecurityAlertsApiService extends BaseDataService<
    */
   constructor({
     messenger,
-    fetch: fetchFunction = globalThis.fetch,
+    fetch: fetchFunction = globalThis.fetch.bind(globalThis),
     baseUrl = SECURITY_ALERTS_BASE_URL,
     policyOptions = {},
   }: SecurityAlertsApiServiceOptions) {

@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Identical concurrent calls share one HTTP request, bounded by a 15-second timeout.
   - Constructor accepts `messenger`, `fetch`, `baseUrl`, and `policyOptions` (retries are off by default).
   - Export `SecurityAlertsApiService`, its messenger, action, event, and options types, `ApprovalDashboardError`, and the `ApprovalDashboardRequest`, `ApprovalDashboardResponse`, `ApprovalDashboardRecord`, `ApprovalDashboardChainResult` and `ApprovalDashboardErrorCode` types.
+- Add approval dashboard helpers so clients share the contract's semantics ([#11628](https://github.com/MetaMask/core/pull/11628))
+  - `getApprovalDashboardCoverage` splits chain results into incomplete (anything but `success` + `verified`) and unsupported chains, plus whether a retry may help.
+  - `getApprovalRiskLevel` maps a record's verdict to `malicious`, `warning`, `benign` or `unknown`; `error` becomes `unknown`, never `benign`.
+  - `APPROVAL_DASHBOARD_ERROR_CODES` and `isApprovalDashboardErrorCode` identify error codes after an error has been serialized.
+  - Export the `ApprovalDashboardCoverage` and `ApprovalRiskLevel` types.
 - Add `@metamask/base-data-service` `^2.1.0`, `@metamask/superstruct` `^3.4.1` and `@metamask/utils` `^12.0.2` dependencies ([#11628](https://github.com/MetaMask/core/pull/11628))
 
 ### Changed
