@@ -700,7 +700,9 @@ export class KycController extends BaseController<
       externalUserId = sessionStatus.externalUserId;
     }
 
-    return await this.messenger.call('KycService:getDataShares', { externalUserId });
+    return await this.messenger.call('KycService:getDataShares', {
+      externalUserId,
+    });
   }
 
   /**
@@ -1278,7 +1280,10 @@ export class KycController extends BaseController<
     vendor?: KycVendor;
     country: string;
   }): Promise<KycDisclaimer[]> {
-    return await this.messenger.call('KycService:fetchVendorDisclaimers', params);
+    return await this.messenger.call(
+      'KycService:fetchVendorDisclaimers',
+      params,
+    );
   }
 
   /**

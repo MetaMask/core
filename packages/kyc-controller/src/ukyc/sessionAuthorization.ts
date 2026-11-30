@@ -181,7 +181,7 @@ async function setAuthorizations(params: {
   messenger: SessionAuthorizationMessenger;
   localUserSecretStore: UkycLocalUserSecretStore;
   sessionId: string;
-  sessionClientPrivateKey: Uint8Array;
+  sessionClientPrivateKey: Uint8Array<ArrayBuffer>;
   encryptionDataKeySchema: EncryptionSchema;
   capabilityTokenSchema: EncryptionSchema;
 }): Promise<KycSessionStatus> {
@@ -201,7 +201,7 @@ async function setAuthorizations(params: {
   );
 
   const clientMaterial = await getClientMaterial(localUserSecretStore);
-  const wrappedEncryptionDataKey = wrapEncryptionKey(
+  const wrappedEncryptionDataKey = await wrapEncryptionKey(
     sessionClientPrivateKey,
     encryptionDataKeySchema.serverPublicKey.x,
     clientMaterial.dataEncryptionKey,
@@ -289,7 +289,7 @@ async function getClientMaterial(
  */
 async function wrapCapabilityToken(params: {
   clientMaterial: UkycClientMaterial;
-  sessionClientPrivateKey: Uint8Array;
+  sessionClientPrivateKey: Uint8Array<ArrayBuffer>;
   serverPublicKeyX: string;
 }): Promise<CapabilityAuthorization> {
   const ukycCapabilityToken = await signStorageAccessToken({

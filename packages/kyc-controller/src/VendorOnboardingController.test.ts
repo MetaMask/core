@@ -2572,7 +2572,7 @@ function withController<ReturnValue>(
   );
   mockAssertAttestedServerPublicKey.mockReset();
   mockWrapEncryptionKey.mockReset();
-  mockWrapEncryptionKey.mockReturnValue({ data: 'enc', nonce: 'nonce' });
+  mockWrapEncryptionKey.mockResolvedValue({ data: 'enc', nonce: 'nonce' });
 
   const controller = new VendorOnboardingController({
     messenger,
