@@ -5,6 +5,7 @@ import {
   createOriginMiddleware,
   JsonRpcEngine,
 } from '@metamask/json-rpc-engine';
+import { asLegacyMiddleware } from '@metamask/json-rpc-engine/v2';
 import { createEngineStream } from '@metamask/json-rpc-middleware-stream';
 import ObjectMultiplex from '@metamask/object-multiplex';
 import { createPermissionMiddleware } from '@metamask/permission-controller';
@@ -18,6 +19,7 @@ import {
 } from '../initialization/defaults.js';
 import { createUnsupportedMethodMiddleware } from './middleware/unsupported-methods.js';
 import { createDuplicateRequestFilterStream } from './duplicate-filter-stream.js';
+import { createDefaultApi } from './default-api.js';
 
 const METAMASK_EIP_1193_PROVIDER = 'metamask-provider';
 const METAMASK_CAIP_MULTICHAIN_PROVIDER = 'metamask-multichain-provider';
@@ -105,6 +107,8 @@ function createJsonRpcEngine({
   subscriptionManager.events.on('notification', (message) =>
     engine.emit('notification', message),
   );
+
+  engine.push(asLegacyMiddleware(...createDefaultApi({ messenger })));
 
   engine.push(providerAsMiddleware(proxyClient.provider));
 
