@@ -17,8 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `newUnsignedTypedMessage` now rejects `Delegation` typed signature requests from external origins if `delegator` is declared as an `address` and its value is not a `0x`-prefixed, 20-byte hex string, so the internal-account check always compares the signed address ([#11802](https://github.com/MetaMask/core/pull/11802), [#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
-- `newUnsignedTypedMessage` now rejects typed signature requests from external origins if `domain.verifyingContract` is not a `0x`-prefixed, 20-byte hex string, an empty string, or `cosmos`, so the internal-account check does not depend on the wallet middleware validation ([#11802](https://github.com/MetaMask/core/pull/11802), [#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+- `newUnsignedTypedMessage` now rejects `Delegation` typed signature requests from external origins if `delegator` is declared as an `address` and its value is not a `0x`-prefixed, 20-byte hex string, so the internal-account check always compares the signed address ([#11802](https://github.com/MetaMask/core/pull/11802), [#11811](https://github.com/MetaMask/core/pull/11811))
+- `newUnsignedTypedMessage` now rejects typed signature requests from external origins if `domain.verifyingContract` is not a `0x`-prefixed, 20-byte hex string, an empty string, or `cosmos`, so the internal-account check does not depend on the wallet middleware validation ([#11802](https://github.com/MetaMask/core/pull/11802), [#11811](https://github.com/MetaMask/core/pull/11811))
 
 ## [40.1.1]
 
