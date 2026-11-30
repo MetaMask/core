@@ -33,6 +33,12 @@
       "path": "../base-controller/tsconfig.build.json"
     },
     {
+      "path": "../chain-agnostic-permission/tsconfig.build.json"
+    },
+    {
+      "path": "../json-rpc-engine/tsconfig.build.json"
+    },
+    {
       "path": "../connectivity-controller/tsconfig.build.json"
     },
     {
