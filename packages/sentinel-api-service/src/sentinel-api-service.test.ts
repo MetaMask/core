@@ -1562,6 +1562,26 @@ describe('SentinelApiService', () => {
         vi.useRealTimers();
       }
     });
+
+    it('aborts a stalled registry lookup after 10 seconds', async () => {
+      vi.useFakeTimers();
+      const fetchMock = vi
+        .fn<typeof fetch>()
+        .mockImplementationOnce(async () => await new Promise(() => undefined));
+      const { service } = createService({ fetch: fetchMock });
+
+      try {
+        const result = service
+          .getVaultWhitelistSignature(request)
+          .catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(10_000);
+        expect(await result).toMatchObject({ name: 'AbortError' });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+      } finally {
+        service.destroy();
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe('submitTransactions', () => {

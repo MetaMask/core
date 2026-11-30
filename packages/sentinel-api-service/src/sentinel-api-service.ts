@@ -565,6 +565,47 @@ export class SentinelApiService extends BaseDataService<
   async getVaultWhitelistSignature(
     request: SentinelVaultWhitelistSignRequest,
   ): Promise<SentinelVaultWhitelistSignResponse> {
+    const controller = new AbortController();
+    const timeout = setTimeout(
+      () => controller.abort(),
+      VAULT_WHITELIST_SIGN_TIMEOUT_MS,
+    );
+    // The registry lookup and auth token do not take a signal, so race them too.
+    const timedOut = new Promise<never>((_resolve, reject) => {
+      controller.signal.addEventListener(
+        'abort',
+        () =>
+          reject(
+            new DOMException(
+              'Sentinel API: vault-whitelist-sign request timed out',
+              'AbortError',
+            ),
+          ),
+        { once: true },
+      );
+    });
+
+    try {
+      return await Promise.race([
+        this.#requestVaultWhitelistSignature(request, controller.signal),
+        timedOut,
+      ]);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  /**
+   * Performs the vault signature request for `getVaultWhitelistSignature`.
+   *
+   * @param request - The chain, participants, and raw deposit amount.
+   * @param signal - Aborts the request when the call times out.
+   * @returns The signature and deadline, or an ineligible result.
+   */
+  async #requestVaultWhitelistSignature(
+    request: SentinelVaultWhitelistSignRequest,
+    signal: AbortSignal,
+  ): Promise<SentinelVaultWhitelistSignResponse> {
     const { chainId, sender, recipient, amount } = request;
     const network = await this.#getRegistryEntry(chainId);
     if (!network) {
@@ -573,67 +614,55 @@ export class SentinelApiService extends BaseDataService<
 
     const url = `${this.#buildUrl(network.network)}${ENDPOINT_VAULT_WHITELIST_SIGN}`;
     // Signatures are single-use, so concurrent identical requests must not share one.
-    const result = await this.executeMutation({
+    return await this.executeMutation({
       mutationKey: [`${this.name}:getVaultWhitelistSignature`],
       mutationFn: async (): Promise<SentinelVaultWhitelistSignResponse> => {
         const headers = await this.#getHeaders();
-        const controller = new AbortController();
-        const timeout = setTimeout(
-          () => controller.abort(),
-          VAULT_WHITELIST_SIGN_TIMEOUT_MS,
-        );
-
-        try {
-          const response = await this.#fetch(url, {
-            method: 'POST',
-            headers: { ...headers, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sender, recipient, amount }),
-            signal: controller.signal,
-          });
-          const data = await readJsonBody(response, controller.signal);
-          if (!response.ok) {
-            if (
-              response.status === 403 &&
-              data &&
-              typeof data === 'object' &&
-              !Array.isArray(data) &&
-              data.error === 'neither sender nor recipient is a subscriber'
-            ) {
-              return { eligible: false };
-            }
-
-            const error = new HttpError(
-              response.status,
-              `Sentinel API: vault-whitelist-sign request failed with status '${response.status}'`,
-            );
-            if (data !== undefined) {
-              Object.assign(error, { data });
-            }
-            throw error;
+        const response = await this.#fetch(url, {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ sender, recipient, amount }),
+          signal,
+        });
+        const data = await readJsonBody(response, signal);
+        if (!response.ok) {
+          if (
+            response.status === 403 &&
+            data &&
+            typeof data === 'object' &&
+            !Array.isArray(data) &&
+            data.error === 'neither sender nor recipient is a subscriber'
+          ) {
+            return { eligible: false };
           }
 
-          const [error, payload] = validate(
-            data,
-            SentinelVaultWhitelistSignResponseStruct,
+          const error = new HttpError(
+            response.status,
+            `Sentinel API: vault-whitelist-sign request failed with status '${response.status}'`,
           );
-          if (error) {
-            throw new SentinelApiResponseValidationError(
-              `Sentinel API: Malformed response from /api/vault-whitelist-sign endpoint: ${error.message}`,
-            );
+          if (data !== undefined) {
+            Object.assign(error, { data });
           }
-
-          return {
-            eligible: true,
-            deadline: payload.deadline,
-            signature: payload.signature,
-          };
-        } finally {
-          clearTimeout(timeout);
+          throw error;
         }
+
+        const [error, payload] = validate(
+          data,
+          SentinelVaultWhitelistSignResponseStruct,
+        );
+        if (error) {
+          throw new SentinelApiResponseValidationError(
+            `Sentinel API: Malformed response from /api/vault-whitelist-sign endpoint: ${error.message}`,
+          );
+        }
+
+        return {
+          eligible: true,
+          deadline: payload.deadline,
+          signature: payload.signature,
+        };
       },
     });
-
-    return result;
   }
 
   /**
