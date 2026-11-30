@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Align `MAP_CAIP_CURRENCIES.xrp` with CAIP-2 XRPL mainnet (`xrpl:0/slip44:144`) so snap `OnAssetsConversion` / historical price `to` matches `@metamask/keyring-api` `XrpScope.Mainnet`
+
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.8.0` ([#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997))
