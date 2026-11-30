@@ -4,7 +4,7 @@ import type {
   MessengerEvents,
   MockAnyNamespace,
 } from '@metamask/messenger';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, MockedFunction } from 'vitest';
 
 import { flushPromises } from '../../../tests/vitest/helpers.js';
@@ -2365,6 +2365,164 @@ describe('VendorOnboardingController', () => {
         );
       },
     );
+  });
+
+  describe('decision polling', () => {
+    const waiting = {
+      vendors: {
+        kalshi: {
+          ...VENDOR_DEFAULTS,
+          step: 'decision' as const,
+          status: 'pending' as const,
+        },
+      },
+    };
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('reads an open decision again, then slows down', async () => {
+      vi.useFakeTimers();
+      await withController(
+        { options: { state: waiting } },
+        async ({ handlers }) => {
+          handlers.getStep.mockResolvedValue({
+            step: 'decision',
+            status: 'pending',
+            sessionId: 'sid-1',
+          });
+
+          expect(handlers.getStep).not.toHaveBeenCalled();
+
+          for (let read = 0; read < 12; read += 1) {
+            await vi.advanceTimersByTimeAsync(5_000);
+          }
+          expect(handlers.getStep).toHaveBeenCalledTimes(12);
+
+          await vi.advanceTimersByTimeAsync(14_000);
+          expect(handlers.getStep).toHaveBeenCalledTimes(12);
+          await vi.advanceTimersByTimeAsync(1_000);
+          expect(handlers.getStep).toHaveBeenCalledTimes(13);
+
+          for (let read = 0; read < 23; read += 1) {
+            await vi.advanceTimersByTimeAsync(15_000);
+          }
+          expect(handlers.getStep).toHaveBeenCalledTimes(36);
+
+          await vi.advanceTimersByTimeAsync(29_000);
+          expect(handlers.getStep).toHaveBeenCalledTimes(36);
+          await vi.advanceTimersByTimeAsync(1_000);
+          expect(handlers.getStep).toHaveBeenCalledTimes(37);
+          expect(handlers.getStep).toHaveBeenCalledWith('kalshi', {});
+        },
+      );
+    });
+
+    it.each([
+      ['approves', { step: 'decision' as const, status: 'approved' as const }],
+      ['rejects', { step: 'decision' as const, status: 'rejected' as const }],
+      ['moves on', { step: 'sumsub' as const, status: 'none' as const }],
+    ])('stops once kyc-api %s', async (_label, answer) => {
+      vi.useFakeTimers();
+      await withController(
+        { options: { state: waiting } },
+        async ({ controller, handlers }) => {
+          handlers.getStep.mockResolvedValue({
+            ...answer,
+            sessionId: 'sid-1',
+          });
+
+          await vi.advanceTimersByTimeAsync(5_000);
+
+          expect(handlers.getStep).toHaveBeenCalledTimes(1);
+          expect(controller.state.vendors.kalshi).toMatchObject(answer);
+
+          await vi.advanceTimersByTimeAsync(60_000);
+          expect(handlers.getStep).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('keeps the saved step and reads again when a read fails', async () => {
+      vi.useFakeTimers();
+      await withController(
+        { options: { state: waiting } },
+        async ({ controller, handlers }) => {
+          handlers.getStep.mockRejectedValue(new Error('offline'));
+
+          await vi.advanceTimersByTimeAsync(5_000);
+          await vi.advanceTimersByTimeAsync(5_000);
+
+          expect(handlers.getStep).toHaveBeenCalledTimes(2);
+          expect(controller.state.vendors.kalshi).toMatchObject({
+            step: 'decision',
+            status: 'pending',
+          });
+        },
+      );
+    });
+
+    it('stops when the vendor is forgotten', async () => {
+      vi.useFakeTimers();
+      await withController(
+        { options: { state: waiting } },
+        async ({ controller, handlers }) => {
+          handlers.getStep.mockResolvedValue({
+            step: 'decision',
+            status: 'pending',
+            sessionId: 'sid-1',
+          });
+
+          await vi.advanceTimersByTimeAsync(5_000);
+          controller.reset({ vendor: 'kalshi' });
+          await vi.advanceTimersByTimeAsync(60_000);
+
+          expect(handlers.getStep).toHaveBeenCalledTimes(1);
+          expect(controller.state.vendors.kalshi).toBeUndefined();
+        },
+      );
+    });
+
+    it('starts after a refresh lands on an open decision', async () => {
+      vi.useFakeTimers();
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep.mockResolvedValue({
+          step: 'decision',
+          status: 'none',
+          sessionId: null,
+        });
+
+        await controller.refreshStep({ vendor: 'kalshi' });
+        expect(handlers.getStep).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(5_000);
+        expect(handlers.getStep).toHaveBeenCalledTimes(2);
+      });
+    });
+
+    it('does not read a decision that is already finished', async () => {
+      vi.useFakeTimers();
+      await withController(
+        {
+          options: {
+            state: {
+              vendors: {
+                kalshi: {
+                  ...VENDOR_DEFAULTS,
+                  step: 'decision',
+                  status: 'approved',
+                },
+              },
+            },
+          },
+        },
+        async ({ handlers }) => {
+          await vi.advanceTimersByTimeAsync(60_000);
+          expect(handlers.getStep).not.toHaveBeenCalled();
+        },
+      );
+    });
   });
 
   describe('messenger actions', () => {
