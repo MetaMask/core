@@ -655,7 +655,7 @@ export class VendorOnboardingController extends BaseController<
     vendor: OnboardingVendor;
   }): Promise<KycSessionDisclaimers> {
     const sessionId = await this.#getSessionId(vendor);
-    return this.messenger.call(
+    return await this.messenger.call(
       'KycService:fetchSessionDisclaimersBySessionId',
       {
         sessionId,
@@ -1033,7 +1033,7 @@ export class VendorOnboardingController extends BaseController<
       'AuthenticatedUserStorageService:putIdentitySharingConsent',
       { audience, granted: true },
     );
-    return this.messenger.call(
+    return await this.messenger.call(
       'AuthenticationController:getPartnerIdentityToken',
       ['email'],
       audience,
@@ -1080,7 +1080,7 @@ export class VendorOnboardingController extends BaseController<
   ): Promise<KycStepInfo> {
     const inflight = this.#readStepPromises[vendor];
     if (!supersede && inflight) {
-      return inflight;
+      return await inflight;
     }
     // `let` so the closure can see the promise it is assigning. The binding
     // is written once, before the first await resumes.
@@ -1108,7 +1108,7 @@ export class VendorOnboardingController extends BaseController<
       }
     })();
     this.#readStepPromises[vendor] = read;
-    return read;
+    return await read;
   }
 
   #write(

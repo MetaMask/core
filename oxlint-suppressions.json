@@ -3668,34 +3668,9 @@
       "count": 1
     }
   },
-  "packages/kyc-controller/src/KycController.ts": {
-    "typescript/return-await": {
-      "count": 10
-    }
-  },
-  "packages/kyc-controller/src/KycService.ts": {
-    "typescript/return-await": {
-      "count": 3
-    }
-  },
-  "packages/kyc-controller/src/crypto.ts": {
-    "typescript/return-await": {
-      "count": 1
-    }
-  },
-  "packages/kyc-controller/src/ukyc/deriveClientMaterial.ts": {
-    "typescript/return-await": {
-      "count": 1
-    }
-  },
   "packages/kyc-controller/src/ukyc/localUserSecret.test.ts": {
     "typescript/no-unsafe-argument": {
       "count": 1
-    }
-  },
-  "packages/kyc-controller/src/ukyc/localUserSecret.ts": {
-    "typescript/return-await": {
-      "count": 2
     }
   },
   "packages/kyc-controller/src/ukyc/testToken.test.ts": {

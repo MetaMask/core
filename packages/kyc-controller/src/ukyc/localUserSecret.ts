@@ -169,7 +169,7 @@ export async function getOrCreateLocalUserSecret(
 
   const pending = inFlightCreations.get(cacheKey);
   if (pending) {
-    return pending;
+    return await pending;
   }
 
   const creation = (async (): Promise<Uint8Array<ArrayBuffer>> => {

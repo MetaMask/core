@@ -114,7 +114,7 @@ export async function createUkycSession(params: {
     }),
   })) as UkycSessionResponse;
 
-  return setAuthorizations({
+  return await setAuthorizations({
     messenger,
     localUserSecretStore,
     sessionId,
@@ -154,7 +154,7 @@ export async function refreshAuthorizations(params: {
     sessionClientPublicKey,
   })) as UkycSessionResponse;
 
-  return setAuthorizations({
+  return await setAuthorizations({
     messenger,
     localUserSecretStore,
     sessionId,
@@ -273,7 +273,7 @@ async function getClientMaterial(
   store: UkycLocalUserSecretStore,
 ): Promise<UkycClientMaterial> {
   const localUserSecret = await getOrCreateLocalUserSecret(store);
-  return deriveClientMaterial(localUserSecret);
+  return await deriveClientMaterial(localUserSecret);
 }
 
 /**
@@ -299,7 +299,7 @@ async function wrapCapabilityToken(params: {
     operations: ['read', 'write'],
     expiresAt: new Date(Date.now() + UKYC_CAPABILITY_TOKEN_TTL_MS),
   });
-  return wrapEncryptionKey(
+  return await wrapEncryptionKey(
     params.sessionClientPrivateKey,
     params.serverPublicKeyX,
     stringToBytes(encodeStorageAccessTokenForHeader(ukycCapabilityToken)),

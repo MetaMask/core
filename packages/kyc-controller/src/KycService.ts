@@ -807,7 +807,7 @@ export class KycService extends BaseDataService<
       throw new Error(missingConfigMessage);
     }
     const url = new URL(UKYC_JWKS_PATH, baseUrl);
-    return this.fetchQuery({
+    return await this.fetchQuery({
       queryKey: [`${serviceName}:fetchWellKnownJwks`, url.toString()],
       queryFn: async () => {
         const data = await this.#requestJson(
@@ -837,7 +837,7 @@ export class KycService extends BaseDataService<
    * @returns The JWKS keys.
    */
   async fetchIdosEnclaveJwks(): Promise<JwksResponse> {
-    return this.#fetchWellKnownJwks(
+    return await this.#fetchWellKnownJwks(
       this.#idosEnclaveBaseUrl,
       'idOS enclave JWKS',
       'KycService: idosEnclaveBaseUrl is not configured; cannot fetch JWKS to verify the encryptionDataKey schema.',
@@ -855,7 +855,7 @@ export class KycService extends BaseDataService<
    * @returns The JWKS keys.
    */
   async fetchIdosRelayJwks(): Promise<JwksResponse> {
-    return this.#fetchWellKnownJwks(
+    return await this.#fetchWellKnownJwks(
       this.#idosRelayBaseUrl,
       'idOS relay JWKS',
       'KycService: idosRelayBaseUrl is not configured; cannot fetch JWKS to verify the ukycCapabilityToken schema.',
@@ -1225,7 +1225,7 @@ export class KycService extends BaseDataService<
     sessionId: string;
     signedRequest?: KycSignedRequest;
   }): Promise<KycSessionStatus> {
-    return this.#postOnboarding(
+    return await this.#postOnboarding(
       params.sessionId,
       'email/resend-otp',
       params.signedRequest ? { signedRequest: params.signedRequest } : {},
@@ -1250,7 +1250,7 @@ export class KycService extends BaseDataService<
     otp?: string;
     signedRequest?: KycSignedRequest;
   }): Promise<KycSessionStatus> {
-    return this.#postOnboarding(params.sessionId, 'email/verify-otp', {
+    return await this.#postOnboarding(params.sessionId, 'email/verify-otp', {
       ...(params.otp === undefined ? {} : { otp: params.otp }),
       ...(params.signedRequest === undefined
         ? {}
@@ -1271,7 +1271,7 @@ export class KycService extends BaseDataService<
     sessionId: string;
     phoneNumber: string;
   }): Promise<KycSessionStatus> {
-    return this.#postOnboarding(params.sessionId, 'phone/send-otp', {
+    return await this.#postOnboarding(params.sessionId, 'phone/send-otp', {
       phoneNumber: params.phoneNumber,
     });
   }
@@ -1289,7 +1289,7 @@ export class KycService extends BaseDataService<
     sessionId: string;
     otp: string;
   }): Promise<KycSessionStatus> {
-    return this.#postOnboarding(params.sessionId, 'phone/verify-otp', {
+    return await this.#postOnboarding(params.sessionId, 'phone/verify-otp', {
       otp: params.otp,
     });
   }
