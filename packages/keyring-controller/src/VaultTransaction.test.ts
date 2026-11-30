@@ -123,7 +123,7 @@ describe('VaultTransaction', () => {
       const transaction = new VaultTransaction({ type: 'wallet' });
 
       await expect(transaction.destroy(entry)).rejects.toBe(error);
-      expect(consoleErrorSpy).not.toHaveBeenCalled();
+      expect(consoleErrorSpy).toHaveBeenCalledExactlyOnceWith(error);
 
       expect(keyringDestroy).toHaveBeenCalledTimes(1);
       expect(keyringV2Destroy).toHaveBeenCalledTimes(1);
@@ -133,7 +133,7 @@ describe('VaultTransaction', () => {
       expect(transaction.isDestroyed(entry)).toBe(true);
     });
 
-    it('throws the first failure and logs the second when both destructors fail', async () => {
+    it('logs both failures and throws the first when both destructors fail', async () => {
       const consoleErrorSpy = vi
         .spyOn(console, 'error')
         .mockImplementation(() => undefined);
@@ -154,7 +154,9 @@ describe('VaultTransaction', () => {
       const transaction = new VaultTransaction({ type: 'wallet' });
 
       await expect(transaction.destroy(entry)).rejects.toBe(firstError);
-      expect(consoleErrorSpy).toHaveBeenCalledExactlyOnceWith(secondError);
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(2);
+      expect(consoleErrorSpy).toHaveBeenNthCalledWith(1, firstError);
+      expect(consoleErrorSpy).toHaveBeenNthCalledWith(2, secondError);
 
       expect(transaction.isDestroyed(entry)).toBe(true);
     });

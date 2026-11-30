@@ -73,8 +73,8 @@ export class VaultTransaction {
    * destroyed by this transaction — even when the destruction fails
    * partway, as the rollback must rebuild it rather than keep it, whatever
    * resources it already released.
-   * Both destructors are attempted in order. When errors are not ignored,
-   * the first failure is thrown after cleanup and any later failure is logged.
+   * Both destructors are attempted in order and all failures are logged.
+   * When errors are not ignored, the first failure is thrown after cleanup.
    *
    * @param entry - The keyring entry to destroy.
    * @param options - Destroy options.
@@ -96,11 +96,13 @@ export class VaultTransaction {
     }
     this.#destroyedKeyrings.add(entry.keyring);
 
-    for (const error of ignoreErrors ? errors : errors.slice(1)) {
-      console.error(error);
-    }
-    if (!ignoreErrors && errors.length > 0) {
-      throw errors[0];
+    if (errors.length > 0) {
+      for (const error of errors) {
+        console.error(error);
+      }
+      if (!ignoreErrors) {
+        throw errors[0];
+      }
     }
   }
 
