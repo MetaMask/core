@@ -9,8 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `TransakService.getBuyQuote` now rejects with an error naming the missing fields when the translation has no `fiatCurrency`, `cryptoCurrency` or `network`, without sending the quote request ([#NNNNN](https://github.com/MetaMask/core/pull/NNNNN))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.1.3` ([#11800](https://github.com/MetaMask/core/pull/11800))
+
+### Fixed
+
+- Fix `TransakService.createOrder`, `getUserLimits` and `confirmPayment` (and the matching `RampsController` methods) failing with `Query function for "TransakService:getTranslation" returned an unexpected response` when the translate endpoint returns only `paymentMethod` ([#NNNNN](https://github.com/MetaMask/core/pull/NNNNN))
+  - `TransakService.getTranslation` no longer requires `cryptoCurrency`, `network` or `fiatCurrency` in the response. The endpoint returns only the fields that were requested and that it could map, so callers must not assume they are present.
+  - This broke adding funds and manual bank transfer orders with Transak since 30.0.0.
 
 ## [31.0.0]
 

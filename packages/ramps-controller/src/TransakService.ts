@@ -250,6 +250,13 @@ export type TransakOrder = {
   completedAt: string;
 };
 
+/**
+ * The translate endpoint returns only the fields that were requested and
+ * that it could map. A request with only `paymentMethod` gets back only
+ * `paymentMethod`, so `region`, `cryptoCurrency`, `network` and
+ * `fiatCurrency` can be missing at runtime even though they are typed as
+ * strings. Check them before use.
+ */
 export type TransakQuoteTranslation = {
   region: string;
   paymentMethod: string | undefined;
@@ -689,9 +696,9 @@ const OttStruct = looseObject({ ott: string() });
 const TranslationStruct: Struct<any> = looseObject({
   region: optional(string()),
   paymentMethod: optional(string()),
-  cryptoCurrency: string(),
-  network: string(),
-  fiatCurrency: string(),
+  cryptoCurrency: optional(string()),
+  network: optional(string()),
+  fiatCurrency: optional(string()),
 });
 
 const IdProofStatusStruct = looseObject({
@@ -1237,11 +1244,25 @@ export class TransakService extends BaseDataService<
 
     const translation = await this.getTranslation(translationRequest);
 
+    const { fiatCurrency, cryptoCurrency, network } = translation;
+    if (!fiatCurrency || !cryptoCurrency || !network) {
+      const missingFields = Object.entries({
+        fiatCurrency,
+        cryptoCurrency,
+        network,
+      })
+        .filter(([, value]) => !value)
+        .map(([key]) => key);
+      throw new Error(
+        `Transak does not support this currency, asset or network. Missing ${missingFields.join(', ')} for fiat currency '${genericFiatCurrency}', asset '${genericCryptoCurrency}' and chain '${genericNetwork}'.`,
+      );
+    }
+
     const params: Record<string, string> = {
-      fiatCurrency: translation.fiatCurrency,
-      cryptoCurrency: translation.cryptoCurrency,
+      fiatCurrency,
+      cryptoCurrency,
       isBuyOrSell: 'BUY',
-      network: translation.network,
+      network,
       fiatAmount,
     };
 
