@@ -2,7 +2,7 @@ import type { KeyringControllerGetStateAction } from '@metamask/keyring-controll
 import { TransactionStatus } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { BatchTransaction } from '@metamask/transaction-controller';
-import type { CaipAccountId, CaipAssetType, Hex, Json } from '@metamask/utils';
+import type { CaipAssetType, Hex, Json } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockedFunction } from 'vitest';
@@ -13,7 +13,6 @@ import { TransactionPayStrategy } from '../constants.js';
 import type {
   GetBalanceCallback,
   QuoteRequest,
-  TransactionPaySourceAmount,
   TransactionData,
   TransactionPayControllerGetStateAction,
   TransactionPayControllerMessenger,
@@ -29,10 +28,10 @@ import {
   getEvmAccountOverride,
 } from './account.js';
 import type { AssetAccount } from './account.js';
+import { buildQuoteRequests } from './quote-requests.js';
 import type { UpdateQuotesRequest } from './quotes.js';
 import { refreshQuotes, updateQuotes } from './quotes.js';
 import { QuoteRoutingHelper } from './quotes.js';
-import { updateSourceAmounts } from './source-amounts.js';
 import {
   checkStrategyQuoteSupport,
   checkStrategySupport,
@@ -49,7 +48,7 @@ import { calculateTotals } from './totals.js';
 import { getTransaction, updateTransaction } from './transaction.js';
 import { QuoteError } from './validation.js';
 
-vi.mock(import('./source-amounts.js'));
+vi.mock(import('./quote-requests.js'));
 vi.mock(import('./account.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
     'accountRequiresMfa',
@@ -89,9 +88,7 @@ const PAYMENT_TOKEN_MOCK: TransactionPaymentToken = {
   symbol: 'ETH',
 };
 
-const SOLANA_CHAIN_ID_MOCK = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
 const SOLANA_ADDRESS_MOCK = '7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z';
-const SOLANA_CAIP_ACCOUNT_ID_MOCK: CaipAccountId = `${SOLANA_CHAIN_ID_MOCK}:${SOLANA_ADDRESS_MOCK}`;
 const SOLANA_WALLET_ACCOUNT_ID_MOCK = 'solana-account-uuid';
 const SOLANA_ACCOUNT_ID_MOCK = 'selected-solana-account-uuid';
 const SOLANA_ASSET_ID_MOCK: CaipAssetType =
@@ -110,11 +107,6 @@ const NON_EVM_PAYMENT_TOKEN_MOCK: TransactionPaymentToken = {
 const TRANSACTION_DATA_MOCK: TransactionData = {
   isLoading: false,
   paymentToken: PAYMENT_TOKEN_MOCK,
-  sourceAmounts: [
-    {
-      sourceAmountRaw: '1000000000000000000',
-    } as TransactionPaySourceAmount,
-  ],
   tokens: [{} as TransactionPayRequiredToken],
 };
 
@@ -123,6 +115,18 @@ const TRANSACTION_META_MOCK = {
   status: TransactionStatus.unapproved,
   txParams: { from: '0xabc' },
 } as TransactionMeta;
+
+const QUOTE_REQUEST_MOCK: QuoteRequest = {
+  from: TRANSACTION_META_MOCK.txParams.from as Hex,
+  isMaxAmount: false,
+  sourceAccountId: `eip155:291:${TRANSACTION_META_MOCK.txParams.from}`,
+  sourceAssetId: PAYMENT_TOKEN_MOCK.assetId,
+  sourceBalanceRaw: '5000000',
+  sourceTokenAmount: '1000000000000000000',
+  targetAmountMinimum: '1000000',
+  targetChainId: '0x1',
+  targetTokenAddress: '0x456',
+};
 
 const QUOTE_MOCK = {
   dust: {
@@ -165,7 +169,7 @@ describe('Quotes Utils', () => {
     getMessengerMock();
   const updateTransactionDataMock = vi.fn();
   const getStrategyByNameMock = vi.mocked(getStrategyByName);
-  const updateSourceAmountsMock = vi.mocked(updateSourceAmounts);
+  const buildQuoteRequestsMock = vi.mocked(buildQuoteRequests);
   const getStrategiesByNameMock = vi.mocked(getStrategiesByName);
   const checkStrategyQuoteSupportMock = vi.mocked(checkStrategyQuoteSupport);
   const checkStrategySupportMock = vi.mocked(checkStrategySupport);
@@ -264,6 +268,8 @@ describe('Quotes Utils', () => {
     });
 
     getControllerStateMock.mockReturnValue({ transactionData: {} });
+
+    buildQuoteRequestsMock.mockReturnValue([QUOTE_REQUEST_MOCK]);
   });
 
   describe('updateQuotes', () => {
@@ -318,13 +324,10 @@ describe('Quotes Utils', () => {
       });
     });
 
-    it('stores no-op quote in state if no source amounts and payment token selected', async () => {
-      await run({
-        transactionData: {
-          ...TRANSACTION_DATA_MOCK,
-          sourceAmounts: undefined,
-        },
-      });
+    it('stores no-op quote in state if no quote requests and payment token selected', async () => {
+      buildQuoteRequestsMock.mockReturnValue([]);
+
+      await run();
 
       const transactionDataMock = {
         quotes: [QUOTE_MOCK],
@@ -344,12 +347,9 @@ describe('Quotes Utils', () => {
     });
 
     it('excludes no-op quote from totals', async () => {
-      await run({
-        transactionData: {
-          ...TRANSACTION_DATA_MOCK,
-          sourceAmounts: undefined,
-        },
-      });
+      buildQuoteRequestsMock.mockReturnValue([]);
+
+      await run();
 
       expect(calculateTotalsMock).toHaveBeenCalledWith(
         expect.objectContaining({ quotes: [] }),
@@ -357,11 +357,12 @@ describe('Quotes Utils', () => {
     });
 
     it('does not store no-op quote if quote always required', async () => {
+      buildQuoteRequestsMock.mockReturnValue([]);
+
       await run({
         transactionData: {
           ...TRANSACTION_DATA_MOCK,
           isQuoteRequired: true,
-          sourceAmounts: undefined,
         },
       });
 
@@ -401,12 +402,13 @@ describe('Quotes Utils', () => {
         symbol: 'TEST',
       };
 
+      buildQuoteRequestsMock.mockReturnValue([]);
+
       await run({
         transactionData: {
           ...TRANSACTION_DATA_MOCK,
           isPostQuote: true,
           isMaxAmount: true,
-          sourceAmounts: [],
           tokens: [zeroAmountToken],
         },
       });
@@ -430,12 +432,13 @@ describe('Quotes Utils', () => {
     });
 
     it('stores no-op quote for genuine direct route in post-quote non-max flow', async () => {
+      buildQuoteRequestsMock.mockReturnValue([]);
+
       await run({
         transactionData: {
           ...TRANSACTION_DATA_MOCK,
           isPostQuote: true,
           isMaxAmount: false,
-          sourceAmounts: undefined,
         },
       });
 
@@ -462,14 +465,14 @@ describe('Quotes Utils', () => {
     });
 
     it('fetches real quote once amount is encoded for post-quote max flow', async () => {
-      const sourceAmount: TransactionPaySourceAmount = {
-        sourceAmountHuman: '1.0',
-        sourceAmountRaw: '1000000',
-        sourceBalanceRaw: '2000000',
-        sourceChainId: '0x1',
-        sourceTokenAddress: '0x789',
-        targetTokenAddress: '0x123',
-      };
+      buildQuoteRequestsMock.mockReturnValue([
+        {
+          ...QUOTE_REQUEST_MOCK,
+          isMaxAmount: true,
+          isPostQuote: true,
+          sourceTokenAmount: '1000000',
+        },
+      ]);
 
       const encodedToken: TransactionPayRequiredToken = {
         address: '0x789',
@@ -493,7 +496,6 @@ describe('Quotes Utils', () => {
           ...TRANSACTION_DATA_MOCK,
           isPostQuote: true,
           isMaxAmount: true,
-          sourceAmounts: [sourceAmount],
           tokens: [encodedToken],
         },
       });
@@ -526,14 +528,14 @@ describe('Quotes Utils', () => {
       });
     });
 
-    it('clears quotes in state if no source amounts and fiat payment selected without quotes', async () => {
+    it('clears quotes in state if no quote requests and fiat payment selected without quotes', async () => {
+      buildQuoteRequestsMock.mockReturnValue([]);
       getQuotesMock.mockResolvedValue([]);
 
       await run({
         transactionData: {
           ...TRANSACTION_DATA_MOCK,
           fiatPayment: { selectedPaymentMethodId: 'card-123' },
-          sourceAmounts: undefined,
         },
       });
 
@@ -1139,6 +1141,8 @@ describe('Quotes Utils', () => {
     });
 
     it('clears state if no payment token and no fiat payment', async () => {
+      buildQuoteRequestsMock.mockReturnValue([]);
+
       await run({
         transactionData: {
           ...TRANSACTION_DATA_MOCK,
@@ -1162,6 +1166,8 @@ describe('Quotes Utils', () => {
     });
 
     it('still invokes strategies when no payment token but fiat payment method is set', async () => {
+      buildQuoteRequestsMock.mockReturnValue([]);
+
       await run({
         transactionData: {
           ...TRANSACTION_DATA_MOCK,
@@ -1174,6 +1180,8 @@ describe('Quotes Utils', () => {
     });
 
     it('does not invoke strategies when no payment token and no fiat payment method', async () => {
+      buildQuoteRequestsMock.mockReturnValue([]);
+
       await run({
         transactionData: {
           ...TRANSACTION_DATA_MOCK,
@@ -1204,23 +1212,49 @@ describe('Quotes Utils', () => {
         accountSupports7702: true,
         from: TRANSACTION_META_MOCK.txParams.from,
         messenger,
-        requests: [
-          {
-            isMaxAmount: false,
-            from: TRANSACTION_META_MOCK.txParams.from,
-            sourceAccountId: `eip155:291:${TRANSACTION_META_MOCK.txParams.from}`,
-            sourceAssetId: PAYMENT_TOKEN_MOCK.assetId,
-            sourceBalanceRaw: '5000000',
-            sourceTokenAmount:
-              TRANSACTION_DATA_MOCK.sourceAmounts?.[0].sourceAmountRaw,
-            targetAmountMinimum: TRANSACTION_DATA_MOCK.tokens?.[0].amountRaw,
-            targetChainId: TRANSACTION_DATA_MOCK.tokens?.[0].chainId,
-            targetTokenAddress: TRANSACTION_DATA_MOCK.tokens?.[0].address,
-          },
-        ],
+        requests: [QUOTE_REQUEST_MOCK],
         signal: expect.any(AbortSignal),
         transaction: TRANSACTION_META_MOCK,
       });
+    });
+
+    it('builds quote requests from the transaction data', async () => {
+      const transactionData = cloneDeep(TRANSACTION_DATA_MOCK);
+
+      await run({ transactionData });
+
+      expect(buildQuoteRequestsMock).toHaveBeenCalledWith({
+        accountOverride: undefined,
+        from: TRANSACTION_META_MOCK.txParams.from,
+        getBalance: undefined,
+        messenger,
+        paymentToken: expect.objectContaining({
+          assetId: PAYMENT_TOKEN_MOCK.assetId,
+        }),
+        sourceAddress: TRANSACTION_META_MOCK.txParams.from,
+        transaction: TRANSACTION_META_MOCK,
+        transactionData,
+      });
+    });
+
+    it('forwards getBalance when building quote requests', async () => {
+      const getBalanceMock = vi.fn<GetBalanceCallback>();
+
+      await run({ getBalance: getBalanceMock });
+
+      expect(buildQuoteRequestsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ getBalance: getBalanceMock }),
+      );
+    });
+
+    it('does not fetch quotes if no quote requests are built and quote is required', async () => {
+      buildQuoteRequestsMock.mockReturnValue([]);
+
+      await run({
+        transactionData: { ...TRANSACTION_DATA_MOCK, isQuoteRequired: true },
+      });
+
+      expect(getQuotesMock).not.toHaveBeenCalled();
     });
 
     it('resolves strategies via getStrategiesByName', async () => {
@@ -1230,33 +1264,6 @@ describe('Quotes Utils', () => {
         [TransactionPayStrategy.Across],
         expect.any(Function),
       );
-    });
-
-    it('gets quotes with no minimum if allowUnderMinimum is true', async () => {
-      await run({
-        transactionData: {
-          ...TRANSACTION_DATA_MOCK,
-          tokens: [
-            {
-              ...TRANSACTION_DATA_MOCK.tokens?.[0],
-              allowUnderMinimum: true,
-            },
-          ],
-        },
-      });
-
-      expect(getQuotesMock).toHaveBeenCalledWith({
-        accountSupports7702: true,
-        from: TRANSACTION_META_MOCK.txParams.from,
-        messenger,
-        requests: [
-          expect.objectContaining({
-            targetAmountMinimum: '0',
-          }),
-        ],
-        signal: expect.any(AbortSignal),
-        transaction: TRANSACTION_META_MOCK,
-      });
     });
 
     it('updates totals in state', async () => {
@@ -1445,6 +1452,8 @@ describe('Quotes Utils', () => {
     });
 
     it('updates metrics in metadata for fiat payment with no payment token', async () => {
+      buildQuoteRequestsMock.mockReturnValue([]);
+
       await run({
         transactionData: {
           ...TRANSACTION_DATA_MOCK,
@@ -1536,24 +1545,31 @@ describe('Quotes Utils', () => {
       ).toBe('9000000');
     });
 
-    it('requests quotes with the source amounts re-derived by the balance refresh', async () => {
-      getControllerStateMock.mockReturnValue({
-        transactionData: {
-          [TRANSACTION_ID_MOCK]: {
-            ...TRANSACTION_DATA_MOCK,
-            sourceAmounts: [
-              { sourceAmountRaw: '5855729' } as TransactionPaySourceAmount,
-            ],
-          },
-        },
-      });
+    it('builds quote requests with the refreshed payment token balance', async () => {
+      getLiveTokenBalanceMock.mockResolvedValue('5855729');
 
       await run();
 
-      expect(getQuotesMock).toHaveBeenCalledWith(
+      expect(buildQuoteRequestsMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          requests: [expect.objectContaining({ sourceTokenAmount: '5855729' })],
+          paymentToken: {
+            ...PAYMENT_TOKEN_MOCK,
+            balanceFiat: '4.97736965',
+            balanceHuman: '5.855729',
+            balanceRaw: '5855729',
+            balanceUsd: '5.855729',
+          },
         }),
+      );
+    });
+
+    it('builds quote requests with the original payment token if balance refresh fails', async () => {
+      getLiveTokenBalanceMock.mockRejectedValue(new Error('RPC timeout'));
+
+      await run();
+
+      expect(buildQuoteRequestsMock).toHaveBeenCalledWith(
+        expect.objectContaining({ paymentToken: PAYMENT_TOKEN_MOCK }),
       );
     });
 
@@ -1607,6 +1623,8 @@ describe('Quotes Utils', () => {
     });
 
     it('does not refresh balance if no payment token', async () => {
+      buildQuoteRequestsMock.mockReturnValue([]);
+
       await run({
         transactionData: {
           ...TRANSACTION_DATA_MOCK,
@@ -2034,13 +2052,6 @@ describe('Quotes Utils', () => {
     const NON_EVM_TRANSACTION_DATA: TransactionData = {
       isLoading: false,
       paymentToken: NON_EVM_PAYMENT_TOKEN_MOCK,
-      sourceAmounts: [
-        {
-          sourceAmountHuman: '0.5',
-          sourceAmountRaw: '500000000',
-          targetTokenAddress: TARGET_TOKEN_MOCK.address,
-        },
-      ],
       tokens: [TARGET_TOKEN_MOCK],
     };
 
@@ -2057,29 +2068,22 @@ describe('Quotes Utils', () => {
       getAssetFiatRateMock.mockReturnValue({ fiatRate: '85', usdRate: '100' });
     });
 
-    it('builds quote requests with the CAIP source asset and account', async () => {
+    it('builds quote requests with the asset account address and refreshed payment token', async () => {
       await run({ transactionData: NON_EVM_TRANSACTION_DATA });
 
-      expect(getQuotesMock).toHaveBeenCalledWith({
-        accountSupports7702: true,
-        from: TRANSACTION_META_MOCK.txParams.from,
-        messenger,
-        requests: [
-          {
-            from: TRANSACTION_META_MOCK.txParams.from,
-            isMaxAmount: false,
-            sourceAccountId: SOLANA_CAIP_ACCOUNT_ID_MOCK,
-            sourceAssetId: SOLANA_ASSET_ID_MOCK,
-            sourceBalanceRaw: '3000000000',
-            sourceTokenAmount: '500000000',
-            targetAmountMinimum: TARGET_TOKEN_MOCK.amountRaw,
-            targetChainId: TARGET_TOKEN_MOCK.chainId,
-            targetTokenAddress: TARGET_TOKEN_MOCK.address,
+      expect(buildQuoteRequestsMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          from: TRANSACTION_META_MOCK.txParams.from,
+          paymentToken: {
+            ...NON_EVM_PAYMENT_TOKEN_MOCK,
+            balanceFiat: '255',
+            balanceHuman: '3',
+            balanceRaw: '3000000000',
+            balanceUsd: '300',
           },
-        ],
-        signal: expect.any(AbortSignal),
-        transaction: TRANSACTION_META_MOCK,
-      });
+          sourceAddress: SOLANA_ADDRESS_MOCK,
+        }),
+      );
     });
 
     it('resolves the source account from the transaction account', async () => {
@@ -2180,9 +2184,9 @@ describe('Quotes Utils', () => {
     });
 
     it('does not build a no-op quote when no conversion is required', async () => {
-      await run({
-        transactionData: { ...NON_EVM_TRANSACTION_DATA, sourceAmounts: [] },
-      });
+      buildQuoteRequestsMock.mockReturnValue([]);
+
+      await run({ transactionData: NON_EVM_TRANSACTION_DATA });
 
       expect(getQuotesMock).not.toHaveBeenCalled();
 
@@ -2194,29 +2198,12 @@ describe('Quotes Utils', () => {
 
       expect(transactionDataMock.quotes).toStrictEqual([]);
     });
-
-    it('builds no requests if source amounts are missing', async () => {
-      await run({
-        transactionData: {
-          ...NON_EVM_TRANSACTION_DATA,
-          sourceAmounts: undefined,
-        },
-      });
-
-      expect(getQuotesMock).not.toHaveBeenCalled();
-    });
-
-    it('builds no requests in post-quote flows', async () => {
-      await run({
-        transactionData: { ...NON_EVM_TRANSACTION_DATA, isPostQuote: true },
-      });
-
-      expect(getQuotesMock).not.toHaveBeenCalled();
-    });
   });
 
   describe('refreshQuotes', () => {
     it('updates quotes after refresh interval', async () => {
+      buildQuoteRequestsMock.mockReturnValue([]);
+
       getControllerStateMock.mockReturnValue({
         transactionData: {
           [TRANSACTION_ID_MOCK]: {
@@ -2234,7 +2221,7 @@ describe('Quotes Utils', () => {
         getStrategiesMock,
       );
 
-      expect(updateTransactionDataMock).toHaveBeenCalledTimes(5);
+      expect(updateTransactionDataMock).toHaveBeenCalledTimes(4);
 
       const transactionDataMock = {};
       updateTransactionDataMock.mock.calls.map((call) =>
@@ -2251,6 +2238,8 @@ describe('Quotes Utils', () => {
     });
 
     it('updates quotes after refresh interval if no last updated', async () => {
+      buildQuoteRequestsMock.mockReturnValue([]);
+
       getControllerStateMock.mockReturnValue({
         transactionData: {
           [TRANSACTION_ID_MOCK]: {
@@ -2267,7 +2256,7 @@ describe('Quotes Utils', () => {
         getStrategiesMock,
       );
 
-      expect(updateTransactionDataMock).toHaveBeenCalledTimes(5);
+      expect(updateTransactionDataMock).toHaveBeenCalledTimes(4);
 
       const transactionDataMock = {};
       updateTransactionDataMock.mock.calls.map((call) =>
@@ -2346,7 +2335,7 @@ describe('Quotes Utils', () => {
       expect(updateTransactionDataMock).toHaveBeenCalledTimes(0);
     });
 
-    describe('source amount refresh', () => {
+    describe('requote', () => {
       const typedMessenger = messenger as TransactionPayControllerMessenger;
       const typedGetControllerStateMock =
         getControllerStateMock as MockedFunction<
@@ -2408,7 +2397,7 @@ describe('Quotes Utils', () => {
         ['max amount', true],
         ['non-max amount', false],
       ])(
-        'refreshes source amounts before requoting for %s',
+        'builds quote requests from the latest state and getBalance for %s',
         async (_title, isMaxAmount) => {
           const getBalanceMock = vi.fn<GetBalanceCallback>();
           const transactionData: TransactionData = {
@@ -2429,22 +2418,48 @@ describe('Quotes Utils', () => {
             getBalanceMock,
           );
 
-          const draft = cloneDeep(transactionData);
-          typedUpdateTransactionDataMock.mock.calls[0][1](draft);
-
-          expect(updateSourceAmountsMock).toHaveBeenCalledWith(
-            TRANSACTION_ID_MOCK,
-            draft,
-            typedMessenger,
-            getBalanceMock,
+          expect(buildQuoteRequestsMock).toHaveBeenCalledTimes(1);
+          expect(buildQuoteRequestsMock).toHaveBeenCalledWith(
+            expect.objectContaining({
+              getBalance: getBalanceMock,
+              transactionData,
+            }),
           );
-          expect(
-            typedUpdateTransactionDataMock.mock.invocationCallOrder[0],
-          ).toBeLessThan(getQuotesMock.mock.invocationCallOrder[0]);
         },
       );
 
-      it('does not refresh source amounts if quotes are not expired', async () => {
+      it('reads the latest transaction data after earlier refreshes', async () => {
+        const staleTransactionData: TransactionData = {
+          ...cloneDeep(TRANSACTION_DATA_MOCK),
+          quotes: [QUOTE_MOCK],
+          quotesLastUpdated: 1,
+        };
+
+        const latestTransactionData: TransactionData = {
+          ...staleTransactionData,
+          isMaxAmount: true,
+        };
+
+        typedGetControllerStateMock
+          .mockReturnValueOnce({
+            transactionData: { [TRANSACTION_ID_MOCK]: staleTransactionData },
+          })
+          .mockReturnValue({
+            transactionData: { [TRANSACTION_ID_MOCK]: latestTransactionData },
+          });
+
+        await refreshQuotes(
+          typedMessenger,
+          typedUpdateTransactionDataMock,
+          typedGetStrategiesMock,
+        );
+
+        expect(buildQuoteRequestsMock).toHaveBeenCalledWith(
+          expect.objectContaining({ transactionData: latestTransactionData }),
+        );
+      });
+
+      it('does not build quote requests if quotes are not expired', async () => {
         typedGetControllerStateMock.mockReturnValue({
           transactionData: {
             [TRANSACTION_ID_MOCK]: {
@@ -2462,7 +2477,33 @@ describe('Quotes Utils', () => {
           vi.fn<GetBalanceCallback>(),
         );
 
-        expect(updateSourceAmountsMock).not.toHaveBeenCalled();
+        expect(buildQuoteRequestsMock).not.toHaveBeenCalled();
+      });
+
+      it('does not build quote requests if transaction is no longer unapproved', async () => {
+        getTransactionMock.mockReturnValue({
+          ...TRANSACTION_META_MOCK,
+          status: TransactionStatus.confirmed,
+        });
+
+        typedGetControllerStateMock.mockReturnValue({
+          transactionData: {
+            [TRANSACTION_ID_MOCK]: {
+              ...cloneDeep(TRANSACTION_DATA_MOCK),
+              quotes: [QUOTE_MOCK],
+              quotesLastUpdated: 1,
+            },
+          },
+        });
+
+        await refreshQuotes(
+          typedMessenger,
+          typedUpdateTransactionDataMock,
+          typedGetStrategiesMock,
+        );
+
+        expect(buildQuoteRequestsMock).not.toHaveBeenCalled();
+        expect(typedUpdateTransactionDataMock).not.toHaveBeenCalled();
       });
     });
   });
@@ -2492,6 +2533,17 @@ describe('Quotes Utils', () => {
         ],
       });
     }
+
+    beforeEach(() => {
+      buildQuoteRequestsMock.mockImplementation(({ from, transactionData }) => [
+        {
+          ...QUOTE_REQUEST_MOCK,
+          atomic: transactionData.atomic,
+          from,
+          ...(transactionData.isPostQuote ? { isPostQuote: true } : {}),
+        },
+      ]);
+    });
 
     it.each([
       ['an explicit hint', true],
@@ -2525,16 +2577,6 @@ describe('Quotes Utils', () => {
             ...(TRANSACTION_DATA_MOCK.paymentToken as TransactionPaymentToken),
             assetId: 'eip155:291/erc20:0xdef',
           },
-          sourceAmounts: [
-            {
-              sourceAmountHuman: '1',
-              sourceAmountRaw: '1000',
-              sourceBalanceRaw: '2000',
-              sourceChainId: '0x1',
-              sourceTokenAddress: '0x456',
-              targetTokenAddress: '0xdef',
-            },
-          ],
         },
       });
 
@@ -2609,10 +2651,8 @@ describe('Quotes Utils', () => {
   });
 
   describe('post-quote (withdrawal) flow', () => {
-    const DESTINATION_TOKEN_ADDRESS_MOCK = '0xdef' as Hex;
-
     const DESTINATION_TOKEN_MOCK: TransactionPaymentToken = {
-      assetId: `eip155:56/erc20:${DESTINATION_TOKEN_ADDRESS_MOCK}`,
+      assetId: 'eip155:56/erc20:0xdef',
       balanceFiat: '100.00',
       balanceHuman: '1.00',
       balanceRaw: '1000000000000000000',
@@ -2636,85 +2676,8 @@ describe('Quotes Utils', () => {
       isLoading: false,
       isPostQuote: true,
       paymentToken: DESTINATION_TOKEN_MOCK,
-      sourceAmounts: [
-        {
-          sourceAmountHuman: '10',
-          sourceAmountRaw: '10000000',
-          sourceBalanceRaw: SOURCE_TOKEN_MOCK.balanceRaw,
-          sourceChainId: SOURCE_TOKEN_MOCK.chainId,
-          sourceTokenAddress: SOURCE_TOKEN_MOCK.address,
-          targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
-        },
-      ],
       tokens: [SOURCE_TOKEN_MOCK],
     };
-
-    it('builds post-quote request with paymentToken as target', async () => {
-      await run({
-        transactionData: POST_QUOTE_TRANSACTION_DATA,
-      });
-
-      expect(getQuotesMock).toHaveBeenCalledWith({
-        accountSupports7702: true,
-        from: TRANSACTION_META_MOCK.txParams.from,
-        messenger,
-        requests: [
-          {
-            from: TRANSACTION_META_MOCK.txParams.from,
-            isMaxAmount: false,
-            isPostQuote: true,
-            sourceAccountId: `eip155:137:${TRANSACTION_META_MOCK.txParams.from}`,
-            sourceAssetId: 'eip155:137/erc20:0x456',
-            sourceBalanceRaw: SOURCE_TOKEN_MOCK.balanceRaw,
-            sourceTokenAmount: '10000000',
-            targetAmountMinimum: '0',
-            targetChainId: '0x38',
-            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
-          },
-        ],
-        signal: expect.any(AbortSignal),
-        transaction: TRANSACTION_META_MOCK,
-      });
-    });
-
-    it('includes refundTo in post-quote request when set in transaction data', async () => {
-      const refundTo = '0xsafe000000000000000000000000000000000001' as Hex;
-
-      await run({
-        transactionData: {
-          ...POST_QUOTE_TRANSACTION_DATA,
-          refundTo,
-        },
-      });
-
-      expect(getQuotesMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          requests: [
-            expect.objectContaining({
-              isPostQuote: true,
-              refundTo,
-            }),
-          ],
-        }),
-      );
-    });
-
-    it('omits refundTo from post-quote request when not set', async () => {
-      await run({
-        transactionData: POST_QUOTE_TRANSACTION_DATA,
-      });
-
-      expect(getQuotesMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          requests: [
-            expect.objectContaining({
-              isPostQuote: true,
-              refundTo: undefined,
-            }),
-          ],
-        }),
-      );
-    });
 
     it.each([
       ['no account override', undefined, undefined],
@@ -2726,35 +2689,31 @@ describe('Quotes Utils', () => {
     ])(
       'uses the transaction account as from for post-quote flow with %s',
       async (_title, accountOverride, overrideAddress) => {
-        const refundTo = '0xsafe000000000000000000000000000000000001' as Hex;
-
         getEvmAccountOverrideMock.mockReturnValue(overrideAddress);
 
         await run({
           transactionData: {
             ...POST_QUOTE_TRANSACTION_DATA,
             accountOverride,
-            refundTo,
           },
         });
 
-        const [{ from, requests }] = getQuotesMock.mock.calls[0] as [
+        const [{ from }] = getQuotesMock.mock.calls[0] as [
           PayStrategyGetQuotesRequest,
         ];
 
         expect(from).toBe(TRANSACTION_META_MOCK.txParams.from);
-        expect(requests).toStrictEqual([
-          expect.objectContaining({
-            from: TRANSACTION_META_MOCK.txParams.from,
-            isPostQuote: true,
-            refundTo,
-          }),
-        ]);
         expect(getEvmAccountOverrideMock).toHaveBeenCalledWith(
           messenger,
           accountOverride,
         );
-        expect(requests[0].accountOverride).toBe(overrideAddress);
+        expect(buildQuoteRequestsMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            accountOverride: overrideAddress,
+            from: TRANSACTION_META_MOCK.txParams.from,
+            sourceAddress: TRANSACTION_META_MOCK.txParams.from,
+          }),
+        );
       },
     );
 
@@ -2777,129 +2736,39 @@ describe('Quotes Utils', () => {
         accountOverride,
         TRANSACTION_META_MOCK.txParams.from,
       );
-
-      expect(getQuotesMock).toHaveBeenCalledWith(
+      expect(getEvmAccountOverrideMock).not.toHaveBeenCalled();
+      expect(buildQuoteRequestsMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          requests: [
-            expect.objectContaining({
-              from: overrideAddress,
-            }),
-          ],
+          accountOverride: undefined,
+          from: overrideAddress,
+          sourceAddress: overrideAddress,
         }),
+      );
+      expect(getQuotesMock).toHaveBeenCalledWith(
+        expect.objectContaining({ from: overrideAddress }),
       );
     });
 
-    it('passes isTrueExactOutput through to the quote request', async () => {
-      await run({
-        transactionData: {
-          ...TRANSACTION_DATA_MOCK,
-          isTrueExactOutput: true,
-        },
-      });
+    it('does not fetch quotes if no paymentToken', async () => {
+      buildQuoteRequestsMock.mockReturnValue([]);
 
-      expect(getQuotesMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          requests: [expect.objectContaining({ isTrueExactOutput: true })],
-        }),
-      );
-    });
-
-    it('omits isTrueExactOutput from the quote request when not set', async () => {
-      await run();
-
-      const [{ requests }] = getQuotesMock.mock.calls[0] as [
-        PayStrategyGetQuotesRequest,
-      ];
-
-      expect(requests[0]).not.toHaveProperty('isTrueExactOutput');
-    });
-
-    it('passes isHyperliquidSource through to post-quote request', async () => {
       await run({
         transactionData: {
           ...POST_QUOTE_TRANSACTION_DATA,
-          isHyperliquidSource: true,
+          paymentToken: undefined,
         },
       });
 
-      expect(getQuotesMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          requests: [
-            expect.objectContaining({
-              isPostQuote: true,
-              isHyperliquidSource: true,
-            }),
-          ],
-        }),
-      );
-    });
-
-    it('does not fetch quotes when sourceAmounts is empty (same-token filtered in source-amounts)', async () => {
-      const sameTokenData: TransactionData = {
-        ...POST_QUOTE_TRANSACTION_DATA,
-        // Same-token-same-chain cases are filtered out in source-amounts.ts,
-        // so sourceAmounts would be empty
-        sourceAmounts: [],
-      };
-
-      await run({
-        transactionData: sameTokenData,
-      });
-
-      // When requests array is empty, getQuotes is not called
       expect(getQuotesMock).not.toHaveBeenCalled();
     });
 
-    it('does not fetch quotes if sourceAmounts missing required fields', async () => {
-      const noSourceTokenData: TransactionData = {
-        ...POST_QUOTE_TRANSACTION_DATA,
-        sourceAmounts: [
-          {
-            sourceAmountHuman: '10',
-            sourceAmountRaw: '10000000',
-            // Missing sourceTokenAddress, sourceChainId, sourceBalanceRaw
-            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
-          },
-        ],
-      };
+    it('does not fetch quotes if no quote requests are built', async () => {
+      buildQuoteRequestsMock.mockReturnValue([]);
 
       await run({
-        transactionData: noSourceTokenData,
+        transactionData: POST_QUOTE_TRANSACTION_DATA,
       });
 
-      // When sourceAmounts missing required fields, requests array is empty
-      expect(getQuotesMock).not.toHaveBeenCalled();
-    });
-
-    it('returns empty requests if no paymentToken', async () => {
-      const noPaymentTokenData: TransactionData = {
-        ...POST_QUOTE_TRANSACTION_DATA,
-        paymentToken: undefined,
-      };
-
-      await run({
-        transactionData: noPaymentTokenData,
-      });
-
-      expect(getQuotesMock).not.toHaveBeenCalled();
-    });
-
-    it('does not fetch quotes when no matching sourceAmount found', async () => {
-      const noMatchingSourceAmountData: TransactionData = {
-        ...POST_QUOTE_TRANSACTION_DATA,
-        sourceAmounts: [
-          {
-            sourceAmountRaw: '99999',
-            targetTokenAddress: '0xdifferent' as Hex,
-          } as TransactionPaySourceAmount,
-        ],
-      };
-
-      await run({
-        transactionData: noMatchingSourceAmountData,
-      });
-
-      // When no matching sourceAmount is found, requests array is empty
       expect(getQuotesMock).not.toHaveBeenCalled();
     });
   });

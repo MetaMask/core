@@ -7519,10 +7519,10 @@
       "count": 5
     },
     "typescript/no-unsafe-call": {
-      "count": 31
+      "count": 29
     },
     "typescript/no-unsafe-member-access": {
-      "count": 8
+      "count": 7
     },
     "typescript/no-unsafe-return": {
       "count": 21
@@ -7532,9 +7532,6 @@
     }
   },
   "packages/transaction-pay-controller/src/utils/quotes.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 1
-    },
     "typescript/no-unsafe-assignment": {
       "count": 1
     }
@@ -7563,14 +7560,6 @@
   "packages/transaction-pay-controller/src/utils/simulation.ts": {
     "no-unused-vars": {
       "count": 1
-    }
-  },
-  "packages/transaction-pay-controller/src/utils/source-amounts.test.ts": {
-    "typescript/no-unsafe-call": {
-      "count": 4
-    },
-    "typescript/no-unsafe-member-access": {
-      "count": 4
     }
   },
   "packages/transaction-pay-controller/src/utils/strategy.ts": {

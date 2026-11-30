@@ -27,7 +27,6 @@ export type {
   PayStrategyResumeRequest,
   TransactionPayQuote,
   TransactionPayRequiredToken,
-  TransactionPaySourceAmount,
   TransactionPayTotals,
   UpdateFiatPaymentRequest,
   UpdatePaymentTokenRequest,

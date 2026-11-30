@@ -268,11 +268,10 @@ export type GetBalanceResponse = {
 
 /**
  * Optional client-supplied callback that overrides the built-in
- * pay-token / required-token balance lookup used for `isMaxAmount`
- * source-amount calculation. Enables alternate balance sources
- * (perps, predict, money-account, post-quote, etc.) without adding
- * conditional branches inside the controller. MUST be synchronous:
- * it runs inside the controller state-update block.
+ * pay-token / required-token balance lookup used for the `isMaxAmount`
+ * source amount when building quote requests. Enables alternate balance
+ * sources (perps, predict, money-account, post-quote, etc.) without adding
+ * conditional branches inside the controller.
  * Return `undefined` to fall back to the built-in token balance.
  */
 export type GetBalanceCallback = (
@@ -441,9 +440,6 @@ export type TransactionData = {
   /** Timestamp of when quotes were last updated. */
   quotesLastUpdated?: number;
 
-  /** Amounts of payment token required for each required token. */
-  sourceAmounts?: TransactionPaySourceAmount[];
-
   /** Tokens required by the transaction. */
   tokens: TransactionPayRequiredToken[];
 
@@ -512,27 +508,6 @@ export type TransactionPayRequiredToken = {
 
   /** Symbol of the required token. */
   symbol: string;
-};
-
-/** Amount of payment token required by a required token. */
-export type TransactionPaySourceAmount = {
-  /** Amount of payment token required in the selected currency. */
-  sourceAmountHuman: string;
-
-  /** Amount of payment token required in atomic format without factoring token decimals. */
-  sourceAmountRaw: string;
-
-  /** Balance of the source token in atomic format (for post-quote flows). */
-  sourceBalanceRaw?: string;
-
-  /** Chain ID of the source token (for post-quote flows). */
-  sourceChainId?: Hex;
-
-  /** Address of the source token (for post-quote flows). */
-  sourceTokenAddress?: Hex;
-
-  /** Address of the target token. */
-  targetTokenAddress: Hex;
 };
 
 /**

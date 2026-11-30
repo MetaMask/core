@@ -20,13 +20,11 @@ import { deriveFiatAssetForFiatPayment } from './strategy/fiat/utils.js';
 import type {
   TransactionPayControllerMessenger,
   TransactionPayControllerOptions,
-  TransactionPaySourceAmount,
   TransactionPaymentToken,
   UpdateTransactionDataCallback,
 } from './types.js';
 import { getStrategyOrder } from './utils/feature-flags.js';
 import { updateQuotes } from './utils/quotes.js';
-import { updateSourceAmounts } from './utils/source-amounts.js';
 import {
   getTransaction,
   subscribeAssetChanges,
@@ -38,7 +36,6 @@ vi.mock(import('./actions/update-payment-token.js'));
 vi.mock(import('./strategy/fiat/utils.js'));
 vi.mock(import('./helpers/QuoteRefresher.js'));
 vi.mock(import('./helpers/resume-pay-transactions.js'));
-vi.mock(import('./utils/source-amounts.js'));
 vi.mock(import('./utils/quotes.js'));
 vi.mock(import('./utils/transaction.js'));
 vi.mock(import('./utils/feature-flags.js'));
@@ -75,7 +72,6 @@ describe('TransactionPayController', () => {
     deriveFiatAssetForFiatPayment,
   );
   const getTransactionMock = vi.mocked(getTransaction);
-  const updateSourceAmountsMock = vi.mocked(updateSourceAmounts);
   const updateQuotesMock = vi.mocked(updateQuotes);
   const subscribeTransactionChangesMock = vi.mocked(
     subscribeTransactionChanges,
@@ -308,21 +304,19 @@ describe('TransactionPayController', () => {
       ).toBe(true);
     });
 
-    it('triggers a quotes update without a source amounts update when only isTrueExactOutput changes', () => {
+    it('triggers a quotes update when only isTrueExactOutput changes', () => {
       const controller = createController();
 
       controller.setTransactionConfig(TRANSACTION_ID_MOCK, () => {
         // no-op, just initializes
       });
 
-      updateSourceAmountsMock.mockClear();
       updateQuotesMock.mockClear();
 
       controller.setTransactionConfig(TRANSACTION_ID_MOCK, (config) => {
         config.isTrueExactOutput = true;
       });
 
-      expect(updateSourceAmountsMock).not.toHaveBeenCalled();
       expect(updateQuotesMock).toHaveBeenCalledTimes(1);
     });
 
@@ -338,7 +332,7 @@ describe('TransactionPayController', () => {
       ).toBe(PaymentOverride.MoneyAccount);
     });
 
-    it('triggers source amounts and quotes update when only isPostQuote changes', () => {
+    it('triggers a quotes update when only isPostQuote changes', () => {
       const controller = createController();
 
       // First call creates the entry with defaults
@@ -346,7 +340,6 @@ describe('TransactionPayController', () => {
         // no-op, just initializes
       });
 
-      updateSourceAmountsMock.mockClear();
       updateQuotesMock.mockClear();
 
       // Second call only changes isPostQuote
@@ -354,11 +347,10 @@ describe('TransactionPayController', () => {
         config.isPostQuote = true;
       });
 
-      expect(updateSourceAmountsMock).toHaveBeenCalledTimes(1);
       expect(updateQuotesMock).toHaveBeenCalledTimes(1);
     });
 
-    it('triggers source amounts and quotes update when accountOverride changes', () => {
+    it('triggers a quotes update when accountOverride changes', () => {
       const controller = createController();
       const accountOverride =
         '0xdeadbeef00000000000000000000000000000002' as Hex;
@@ -367,14 +359,12 @@ describe('TransactionPayController', () => {
         // no-op, just initializes
       });
 
-      updateSourceAmountsMock.mockClear();
       updateQuotesMock.mockClear();
 
       controller.setTransactionConfig(TRANSACTION_ID_MOCK, (config) => {
         config.accountOverride = accountOverride;
       });
 
-      expect(updateSourceAmountsMock).toHaveBeenCalledTimes(1);
       expect(updateQuotesMock).toHaveBeenCalledTimes(1);
     });
 
@@ -1055,9 +1045,7 @@ describe('TransactionPayController', () => {
       const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
 
       updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
-        data.sourceAmounts = [
-          { sourceAmountHuman: '1.23' } as TransactionPaySourceAmount,
-        ];
+        data.isMaxAmount = true;
       });
 
       expect(
@@ -1065,12 +1053,12 @@ describe('TransactionPayController', () => {
       ).toStrictEqual({
         fiatPayment: {},
         isLoading: false,
-        sourceAmounts: [{ sourceAmountHuman: '1.23' }],
+        isMaxAmount: true,
         tokens: [],
       });
     });
 
-    it('updates source amounts and quotes', () => {
+    it('updates quotes', () => {
       const controller = createController();
 
       controller.updatePaymentToken({
@@ -1081,32 +1069,22 @@ describe('TransactionPayController', () => {
       const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
 
       updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
-        data.sourceAmounts = [
-          { sourceAmountHuman: '1.23' } as TransactionPaySourceAmount,
-        ];
+        data.isMaxAmount = true;
       });
 
-      expect(updateSourceAmountsMock).toHaveBeenCalledWith(
-        TRANSACTION_ID_MOCK,
-        expect.objectContaining({
-          sourceAmounts: [{ sourceAmountHuman: '1.23' }],
-        }),
-        messenger,
-        undefined,
-      );
-
       expect(updateQuotesMock).toHaveBeenCalledWith({
+        getBalance: undefined,
         getStrategies: expect.any(Function),
         messenger,
         transactionData: expect.objectContaining({
-          sourceAmounts: [{ sourceAmountHuman: '1.23' }],
+          isMaxAmount: true,
         }),
         transactionId: TRANSACTION_ID_MOCK,
         updateTransactionData: expect.any(Function),
       });
     });
 
-    it('forwards getBalance callback to updateSourceAmounts', () => {
+    it('forwards getBalance callback to updateQuotes', () => {
       const getBalance = vi.fn().mockReturnValue({ balanceRaw: '9900000' });
       const controller = createController({ getBalance });
 
@@ -1121,15 +1099,12 @@ describe('TransactionPayController', () => {
         data.isMaxAmount = true;
       });
 
-      expect(updateSourceAmountsMock).toHaveBeenCalledWith(
-        TRANSACTION_ID_MOCK,
-        expect.any(Object),
-        messenger,
-        getBalance,
+      expect(updateQuotesMock).toHaveBeenCalledWith(
+        expect.objectContaining({ getBalance }),
       );
     });
 
-    it('updates source amounts without quotes when payment token balance changes on max amount', () => {
+    it('ignores payment token balance change when max amount', () => {
       const controller = createController();
 
       controller.updatePaymentToken({
@@ -1144,18 +1119,16 @@ describe('TransactionPayController', () => {
         data.paymentToken = PAYMENT_TOKEN_MOCK;
       });
 
-      updateSourceAmountsMock.mockClear();
       updateQuotesMock.mockClear();
 
       updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
         data.paymentToken = { ...PAYMENT_TOKEN_MOCK, balanceRaw: '5855729' };
       });
 
-      expect(updateSourceAmountsMock).toHaveBeenCalledTimes(1);
       expect(updateQuotesMock).not.toHaveBeenCalled();
     });
 
-    it('updates source amounts and quotes when switching from a non-EVM to an EVM payment token', () => {
+    it('updates quotes when switching from a non-EVM to an EVM payment token', () => {
       const controller = createController();
 
       controller.updatePaymentToken({
@@ -1169,18 +1142,16 @@ describe('TransactionPayController', () => {
         data.paymentToken = NON_EVM_PAYMENT_TOKEN_MOCK;
       });
 
-      updateSourceAmountsMock.mockClear();
       updateQuotesMock.mockClear();
 
       updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
         data.paymentToken = PAYMENT_TOKEN_MOCK;
       });
 
-      expect(updateSourceAmountsMock).toHaveBeenCalledTimes(1);
       expect(updateQuotesMock).toHaveBeenCalledTimes(1);
     });
 
-    it('updates source amounts and quotes when the non-EVM account override changes', () => {
+    it('updates quotes when the non-EVM account override changes', () => {
       const controller = createController();
 
       controller.updatePaymentToken({
@@ -1194,14 +1165,12 @@ describe('TransactionPayController', () => {
         data.paymentToken = NON_EVM_PAYMENT_TOKEN_MOCK;
       });
 
-      updateSourceAmountsMock.mockClear();
       updateQuotesMock.mockClear();
 
       updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
         data.accountOverride = '7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z';
       });
 
-      expect(updateSourceAmountsMock).toHaveBeenCalledTimes(1);
       expect(updateQuotesMock).toHaveBeenCalledTimes(1);
     });
 
@@ -1219,14 +1188,12 @@ describe('TransactionPayController', () => {
         data.paymentToken = PAYMENT_TOKEN_MOCK;
       });
 
-      updateSourceAmountsMock.mockClear();
       updateQuotesMock.mockClear();
 
       updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
         data.paymentToken = { ...PAYMENT_TOKEN_MOCK, balanceRaw: '5855729' };
       });
 
-      expect(updateSourceAmountsMock).not.toHaveBeenCalled();
       expect(updateQuotesMock).not.toHaveBeenCalled();
     });
 
@@ -1246,14 +1213,12 @@ describe('TransactionPayController', () => {
         data.paymentToken = PAYMENT_TOKEN_MOCK;
       });
 
-      updateSourceAmountsMock.mockClear();
       updateQuotesMock.mockClear();
 
       updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
         data.paymentToken = { ...PAYMENT_TOKEN_MOCK, balanceRaw: '5855729' };
       });
 
-      expect(updateSourceAmountsMock).not.toHaveBeenCalled();
       expect(updateQuotesMock).not.toHaveBeenCalled();
     });
   });
@@ -1270,9 +1235,7 @@ describe('TransactionPayController', () => {
       const { updateTransactionData } = updatePaymentTokenMock.mock.calls[0][1];
 
       updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
-        data.sourceAmounts = [
-          { sourceAmountHuman: '1.23' } as TransactionPaySourceAmount,
-        ];
+        data.isMaxAmount = true;
       });
 
       expect(
@@ -1400,9 +1363,7 @@ describe('TransactionPayController', () => {
         getControllerAndUpdateTransactionData();
 
       updateTransactionData(TRANSACTION_ID_MOCK, (data) => {
-        data.sourceAmounts = [
-          { sourceAmountHuman: '1.23' } as TransactionPaySourceAmount,
-        ];
+        data.isMaxAmount = true;
       });
 
       expect(

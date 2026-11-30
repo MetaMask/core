@@ -12,6 +12,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the optional `secondLeg` flag to `GetAmountDataRequest`, set only when encoding calls for the settled amount in the non-atomic second leg ([#11787](https://github.com/MetaMask/core/pull/11787)).
 - Add the optional `to` field to `GetAmountDataResponse` updates; the second leg uses it to retarget a call (e.g. a Money Account premium teller deposit) ([#11787](https://github.com/MetaMask/core/pull/11787)).
 
+### Changed
+
+- **BREAKING:** Remove source amounts from controller state, deriving them on demand from the required tokens when building quote requests ([#PR_NUMBER](https://github.com/MetaMask/core/pull/PR_NUMBER))
+  - Remove `sourceAmounts` from `TransactionData` and the `TransactionPaySourceAmount` type.
+  - Invoke the `getBalance` callback when building quote requests rather than inside a state update.
+  - A payment token balance change alone no longer updates the transaction data.
+
 ## [33.4.0]
 
 ### Changed
