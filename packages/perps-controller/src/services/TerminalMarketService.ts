@@ -45,6 +45,12 @@ const VALID_MARKET_TYPES = new Set<string>(Object.values(MarketCategory));
 const GLOBAL_SNAPSHOT_SCHEMA_VERSION = 4;
 const GLOBAL_SNAPSHOT_CONSUMER_MAX_AGE_MS = 30_000;
 const GLOBAL_SNAPSHOT_MAX_PAYLOAD_BYTES = 1_048_576;
+/**
+ * Markets checked against the schema before yielding to the event loop. The
+ * check costs time per market, so one pass over a large snapshot blocks the
+ * JS thread for hundreds of milliseconds on a phone.
+ */
+const GLOBAL_SNAPSHOT_VALIDATION_BATCH_SIZE = 25;
 const GLOBAL_SNAPSHOT_PERCENT_TOLERANCE = 0.01;
 const GLOBAL_SNAPSHOT_MAX_FUTURE_CLOCK_SKEW_MS = 5_000;
 const MINIMUM_EPOCH_MILLISECONDS = Date.UTC(2000, 0, 1);
@@ -357,12 +363,49 @@ export class TerminalMarketService {
       } catch {
         throw new Error('Terminal global snapshot returned invalid JSON');
       }
-      if (!is(body, GlobalSnapshotStruct)) {
-        throw new Error('Terminal global snapshot failed schema validation');
-      }
-      return this.#validateAndMapGlobalSnapshot(body, identity, Date.now());
+      const snapshot = await this.#parseGlobalSnapshot(body);
+      return this.#validateAndMapGlobalSnapshot(snapshot, identity, Date.now());
     } finally {
       clearTimeout(timeoutId);
+    }
+  }
+
+  /**
+   * Check a response body against `GlobalSnapshotStruct`, a batch of markets
+   * at a time, yielding to the event loop between batches. Each batch is
+   * checked together with the top-level fields, which are cheap, so the schema
+   * and its error stay as they are. An empty market list is still checked once.
+   *
+   * @param body - The parsed response body.
+   * @returns The body, typed as a snapshot.
+   */
+  async #parseGlobalSnapshot(body: unknown): Promise<GlobalSnapshot> {
+    const markets = (body as { markets?: unknown } | null)?.markets;
+    if (!Array.isArray(markets)) {
+      this.#assertGlobalSnapshot(body);
+      return body as GlobalSnapshot;
+    }
+
+    let start = 0;
+    do {
+      this.#assertGlobalSnapshot({
+        ...(body as object),
+        markets: markets.slice(
+          start,
+          start + GLOBAL_SNAPSHOT_VALIDATION_BATCH_SIZE,
+        ),
+      });
+      start += GLOBAL_SNAPSHOT_VALIDATION_BATCH_SIZE;
+      if (start < markets.length) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+    } while (start < markets.length);
+    return body as GlobalSnapshot;
+  }
+
+  #assertGlobalSnapshot(candidate: unknown): void {
+    if (!is(candidate, GlobalSnapshotStruct)) {
+      throw new Error('Terminal global snapshot failed schema validation');
     }
   }
 

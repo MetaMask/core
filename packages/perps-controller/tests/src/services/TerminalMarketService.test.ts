@@ -548,6 +548,99 @@ describe('TerminalMarketService', () => {
       };
     });
 
+    describe('validation of large snapshots', () => {
+      const request = {
+        provider: 'hyperliquid' as const,
+        network: 'mainnet' as const,
+        enabledDexes: ['main'],
+      };
+
+      const createMarkets = (count: number): Record<string, unknown>[] =>
+        Array.from({ length: count }, (_value, index) =>
+          createSnapshotMarket({
+            id: `market-${String(index)}`,
+            symbol: `M${String(index)}`,
+          }),
+        );
+
+      const mockSnapshot = (snapshot: unknown): void => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+          okJsonResponse(snapshot),
+        );
+      };
+
+      it('lets other tasks run while it validates many markets', async () => {
+        mockSnapshot(createGlobalSnapshot({ markets: createMarkets(120) }));
+        const order: string[] = [];
+        setTimeout(() => order.push('other task'), 0);
+
+        await service.fetchGlobalSnapshot(request);
+        order.push('snapshot');
+
+        expect(order).toStrictEqual(['other task', 'snapshot']);
+      });
+
+      it.each([1, 25, 26, 50, 120])(
+        'maps all %i markets in order',
+        async (count) => {
+          mockSnapshot(createGlobalSnapshot({ markets: createMarkets(count) }));
+
+          const result = await service.fetchGlobalSnapshot(request);
+
+          expect(result.markets.map((market) => market.id)).toStrictEqual(
+            createMarkets(count).map((market) => market.id),
+          );
+        },
+      );
+
+      it('rejects a snapshot whose invalid market is in a later batch', async () => {
+        const markets = createMarkets(120);
+        markets[100] = createSnapshotMarket({
+          id: 'market-100',
+          symbol: 'M100',
+          maxLeverage: '50',
+        });
+        const fetchSpy = vi
+          .spyOn(globalThis, 'fetch')
+          .mockResolvedValue(okJsonResponse(createGlobalSnapshot({ markets })));
+
+        await expect(service.fetchGlobalSnapshot(request)).rejects.toThrow(
+          'Terminal global snapshot failed schema validation',
+        );
+        await expect(service.fetchGlobalSnapshot(request)).rejects.toThrow(
+          'Terminal global snapshot failed schema validation',
+        );
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+      });
+
+      it.each([
+        ['an invalid field with no markets', { markets: [], complete: 'yes' }],
+        ['markets that are not an array', { markets: 'markets' }],
+        ['a missing markets field', { markets: undefined }],
+        ['an invalid field with many markets', { complete: 'yes' }],
+      ])('rejects %s', async (_name, overrides) => {
+        mockSnapshot(
+          createGlobalSnapshot({ markets: createMarkets(60), ...overrides }),
+        );
+
+        await expect(service.fetchGlobalSnapshot(request)).rejects.toThrow(
+          'Terminal global snapshot failed schema validation',
+        );
+      });
+
+      it.each([
+        ['null', null],
+        ['an array', []],
+        ['a string', 'snapshot'],
+      ])('rejects a body that is %s', async (_name, body) => {
+        mockSnapshot(body);
+
+        await expect(service.fetchGlobalSnapshot(request)).rejects.toThrow(
+          'Terminal global snapshot failed schema validation',
+        );
+      });
+    });
+
     it('validates and maps a fresh v4 snapshot', async () => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(
         okJsonResponse(createGlobalSnapshot()),
