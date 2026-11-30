@@ -22,7 +22,6 @@ import type {
   NetworkClientId,
 } from '@metamask/network-controller';
 
-import type { ActiveNetworksByAddress } from './api/accounts-api.js';
 import type { MultichainNetworkControllerMethodActions } from './MultichainNetworkController/MultichainNetworkController-method-action-types.js';
 
 export const MULTICHAIN_NETWORK_CONTROLLER_NAME = 'MultichainNetworkController';
@@ -118,10 +117,6 @@ export type MultichainNetworkControllerState = {
    * Whether EVM or non-EVM network is selected
    */
   isEvmSelected: boolean;
-  /**
-   * The active networks for the available EVM addresses (non-EVM networks will be supported in the future).
-   */
-  networksWithTransactionActivity: ActiveNetworksByAddress;
 };
 
 /**

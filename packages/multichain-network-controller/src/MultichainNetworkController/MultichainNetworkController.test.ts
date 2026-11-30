@@ -674,7 +674,6 @@ describe('MultichainNetworkController', () => {
               "nativeCurrency": "tron:728126428/slip44:195",
             },
           },
-          "networksWithTransactionActivity": {},
           "selectedMultichainNetworkChainId": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
         }
       `);
@@ -772,7 +771,6 @@ describe('MultichainNetworkController', () => {
               "nativeCurrency": "tron:728126428/slip44:195",
             },
           },
-          "networksWithTransactionActivity": {},
           "selectedMultichainNetworkChainId": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
         }
       `);
@@ -870,7 +868,6 @@ describe('MultichainNetworkController', () => {
               "nativeCurrency": "tron:728126428/slip44:195",
             },
           },
-          "networksWithTransactionActivity": {},
           "selectedMultichainNetworkChainId": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
         }
       `);
@@ -968,7 +965,6 @@ describe('MultichainNetworkController', () => {
               "nativeCurrency": "tron:728126428/slip44:195",
             },
           },
-          "networksWithTransactionActivity": {},
           "selectedMultichainNetworkChainId": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp",
         }
       `);
