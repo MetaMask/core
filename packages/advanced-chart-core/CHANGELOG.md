@@ -7,26 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `valueFormat`, `negativeColor` and `negativeColorPlot` options to legend overlay indicator config ([#11818](https://github.com/MetaMask/core/pull/11818))
+  - `valueFormat: 'compact'` shows K/M/B abbreviated values (e.g. Volume); the default `'tv'` shows values exactly as TradingView formats them
+  - `negativeColor` is applied to the plot whose `tvTitle` equals `negativeColorPlot` when its value is negative (e.g. MACD histogram)
+
 ### Changed
 
-- **BREAKING:** Remove `useIndex` from legend overlay indicator plot config; plots are now matched to TradingView export columns by `tvTitle` ([#0000](https://github.com/MetaMask/core/pull/0000))
-  - Hosts that set `useIndex` must provide the TradingView plot title in `tvTitle` instead
-- Add `valueFormat`, `negativeColor` and `negativeColorPlot` options to legend overlay plot config ([#0000](https://github.com/MetaMask/core/pull/0000))
-- Hide TradingView's native legend edit buttons when the legend overlay is enabled ([#0000](https://github.com/MetaMask/core/pull/0000))
+- Disable TradingView's `edit_buttons_in_legend` feature when the legend overlay is enabled ([#11818](https://github.com/MetaMask/core/pull/11818))
+
+### Removed
+
+- **BREAKING:** Remove `useIndex` from legend overlay indicator config ([#11818](https://github.com/MetaMask/core/pull/11818))
+  - Plots are always matched to TradingView export and crosshair values by `tvTitle`; hosts that set `useIndex` must ensure `tvTitle` matches the TradingView v30.1.0 plot title (e.g. `Volume`, not `Vol`)
 
 ### Fixed
 
-- Fix technical indicator legend showing wrong or stale values ([#0000](https://github.com/MetaMask/core/pull/0000))
-  - Legend values follow the crosshair (throttled to one update per animation frame) and revert to the last bar when the crosshair is dismissed
-  - Realtime ticks refresh the legend at most once per second, silently, keeping the last good values when an export returns no data
-  - Legend exports only the last bar instead of the full series, falling back to a full export when the slice is empty
-  - Settle ownership is only claimed when the legend overlay is enabled
-- Fix indicator study presets ([#0000](https://github.com/MetaMask/core/pull/0000))
-  - MACD histogram colors all four TradingView histogram slots
-  - RSI uses a length of 14
-  - Bollinger Bands median line is themed
-  - MA200 is themed like the other moving averages
-  - `createStudy` resolving `null` is reported as a study error instead of being treated as success
+- Fix technical indicator legend showing values under the wrong label (e.g. MACD, Signal and Histogram, and Bollinger Bands Upper, Median and Lower, were swapped) ([#11818](https://github.com/MetaMask/core/pull/11818))
+- Fix technical indicator legend not following the crosshair or live price updates ([#11818](https://github.com/MetaMask/core/pull/11818))
+  - While scrubbing, the legend shows the hovered bar's values (at most once per animation frame) and reverts to the last bar when the crosshair is dismissed
+  - Realtime ticks refresh the legend at most once per second without emitting `LEGEND_RENDERED`, keeping the last rendered values when an export fails or is empty
+- Reduce legend refresh cost by exporting only the last bar, falling back to a full export when the slice is empty ([#11818](https://github.com/MetaMask/core/pull/11818))
+- Fix legend refresh retrying indefinitely or blocking layout settle ([#11818](https://github.com/MetaMask/core/pull/11818))
+  - Studies that fire `onStudyError`, and moving averages longer than the loaded history, no longer trigger retries for empty values
+  - Layout settle ownership is only claimed when the legend overlay is enabled, since only the overlay releases it
+- Fix legend crashing when a study is removed while it is rendering, as TradingView v30.1.0 `getStudyById` throws for unknown ids ([#11818](https://github.com/MetaMask/core/pull/11818))
+- Fix sub-pane legend pills overlapping the price scale by deriving its width from the time scale width ([#11818](https://github.com/MetaMask/core/pull/11818))
+- Fix indicator study presets that TradingView v30.1.0 silently ignored ([#11818](https://github.com/MetaMask/core/pull/11818))
+  - MACD histogram colors all four palette slots, so bars above zero but falling are no longer painted with the negative color
+  - RSI sets its length through the `length` input instead of `in_0`
+  - Bollinger Bands middle line is themed through `Median.color` instead of `Basis.color`
+  - MA200 uses the same themed preset as the other moving averages
+- Reject `createIndicatorStudy` when TradingView's `createStudy` resolves `null`, instead of tracking a `null` study id ([#11818](https://github.com/MetaMask/core/pull/11818))
 
 ## [2.1.0]
 
