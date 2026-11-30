@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add support for a Tron fee estimation copy in `TronTradeData` so non-EVM fee estimation can simulate unapproved swaps ([#11812](https://github.com/MetaMask/core/pull/11812))
+
 ### Changed
 
 - Bump `@metamask/profile-sync-controller` from `^36.1.1` to `^36.1.2` ([#11474](https://github.com/MetaMask/core/pull/11474))

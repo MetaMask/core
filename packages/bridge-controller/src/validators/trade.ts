@@ -36,6 +36,11 @@ export const BitcoinTradeDataSchema = type({
 export const TronTradeDataSchema = type({
   raw_data_hex: string(),
   visible: optional(boolean()),
+  /**
+   * Fee simulation copy of `raw_data_hex` with the reference owner, so the
+   * snap can estimate unapproved Tron swaps. Submission must ignore this field.
+   */
+  feeEstimateRawDataHex: optional(string()),
   raw_data: optional(
     nullable(
       type({

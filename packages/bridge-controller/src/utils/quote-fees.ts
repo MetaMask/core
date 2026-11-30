@@ -1,5 +1,6 @@
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type { TransactionController } from '@metamask/transaction-controller';
+import { bytesToBase64, hexToBytes } from '@metamask/utils';
 import type { CaipChainId } from '@metamask/utils';
 
 import { CHAIN_IDS } from '../constants/chains.js';
@@ -123,7 +124,10 @@ const appendNonEvmFees = async <
       }
 
       try {
-        const transaction = extractTradeData(trade);
+        const transaction =
+          isTronTrade(trade) && trade.feeEstimateRawDataHex
+            ? bytesToBase64(hexToBytes(trade.feeEstimateRawDataHex))
+            : extractTradeData(trade);
 
         // Tron trades need the visible flag and contract type to be included in the request options
         const options = isTronTrade(trade)
