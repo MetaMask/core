@@ -16,11 +16,11 @@ import type {
   JwksResponse,
   UkycSessionResponse,
 } from '../KycService.js';
+import type { KycSessionStatus } from '../types.js';
 import type {
-  KycSessionStatus,
   KycSignedRequest,
   OnboardingVendor,
-} from '../types.js';
+} from '../VendorOnboardingTypes.js';
 import { deriveClientMaterial } from './deriveClientMaterial.js';
 import type { UkycClientMaterial } from './deriveClientMaterial.js';
 import { assertAttestedServerPublicKey } from './jwtChain.js';

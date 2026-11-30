@@ -27,22 +27,25 @@ import type { QueryClientConfig } from '@tanstack/query-core';
 import { alpha2ToAlpha3 } from './countryCodes.js';
 import { KycApiError } from './KycApiError.js';
 import type { KycServiceMethodActions } from './KycService-method-action-types.js';
-import { patchKycSessionStatus, toKycStep, toKycStepStatus } from './types.js';
+import { patchKycSessionStatus } from './types.js';
 import type {
   KycConsentRecord,
   KycDataShare,
   KycDisclaimer,
   KycDisclaimersCatalog,
-  OnboardingVendor,
   KycSessionDisclaimers,
   KycSessionStatus,
-  KycClientContext,
-  KycSignedRequest,
-  KycStepInfo,
   KycVendor,
   KycVendorSigning,
 } from './types.js';
 import { UKYC_JWKS_PATH } from './ukyc/constants.js';
+import { toKycStep, toKycStepStatus } from './VendorOnboardingTypes.js';
+import type {
+  KycClientContext,
+  KycSignedRequest,
+  KycStepInfo,
+  OnboardingVendor,
+} from './VendorOnboardingTypes.js';
 
 // === GENERAL ===
 

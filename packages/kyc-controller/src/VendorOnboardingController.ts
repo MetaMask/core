@@ -22,25 +22,27 @@ import {
   isSumSubSubmissionStatus,
 } from './providers/sumsub.js';
 import type { KycSumSubLauncher } from './providers/sumsub.js';
-import { KYC_SIGNED_REQUEST_LIMITS, KYC_VENDOR_SIGN_PATHS } from './types.js';
-import type {
-  KalshiRequestSigner,
-  KycClientContext,
-  KycConsentRecord,
-  KycSignedRequest,
-  KycVendorSignRequest,
-  OnboardingVendor,
-  KycSessionDisclaimers,
-  KycStep,
-  KycStepInfo,
-  KycStepStatus,
-} from './types.js';
+import type { KycConsentRecord, KycSessionDisclaimers } from './types.js';
 import { UkycLocalUserSecretStore } from './ukyc/localUserSecret.js';
 import {
   createUkycSession,
   refreshAuthorizations,
 } from './ukyc/sessionAuthorization.js';
 import type { VendorOnboardingControllerMethodActions } from './VendorOnboardingController-method-action-types.js';
+import {
+  KYC_SIGNED_REQUEST_LIMITS,
+  KYC_VENDOR_SIGN_PATHS,
+} from './VendorOnboardingTypes.js';
+import type {
+  KalshiRequestSigner,
+  KycClientContext,
+  KycSignedRequest,
+  KycStep,
+  KycStepInfo,
+  KycStepStatus,
+  KycVendorSignRequest,
+  OnboardingVendor,
+} from './VendorOnboardingTypes.js';
 
 // === GENERAL ===
 

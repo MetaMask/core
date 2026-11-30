@@ -11,14 +11,7 @@ import { flushPromises } from '../../../tests/vitest/helpers.js';
 import { KycApiError } from './KycApiError.js';
 import type { CreateUkycSessionParams } from './KycService.js';
 import type { KycSumSubLaunchParams } from './providers/sumsub.js';
-import { KYC_SIGNED_REQUEST_LIMITS, KYC_VENDOR_SIGN_PATHS } from './types.js';
-import type {
-  KycSessionStatus,
-  KycSignedRequest,
-  KycStepInfo,
-  KalshiRequestSigner,
-  KycVendorSignOperation,
-} from './types.js';
+import type { KycSessionStatus } from './types.js';
 import { assertAttestedServerPublicKey } from './ukyc/jwtChain.js';
 import { wrapEncryptionKey } from './ukyc/wrapEncryptionKey.js';
 import {
@@ -29,6 +22,16 @@ import type {
   VendorOnboardingControllerMessenger,
   VendorOnboardingControllerOptions,
 } from './VendorOnboardingController.js';
+import {
+  KYC_SIGNED_REQUEST_LIMITS,
+  KYC_VENDOR_SIGN_PATHS,
+} from './VendorOnboardingTypes.js';
+import type {
+  KalshiRequestSigner,
+  KycSignedRequest,
+  KycStepInfo,
+  KycVendorSignOperation,
+} from './VendorOnboardingTypes.js';
 
 vi.mock(import('./ukyc/jwtChain.js'), async (importOriginal) => ({
   ...(await importOriginal()),

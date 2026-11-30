@@ -2,7 +2,7 @@ import { HttpError } from '@metamask/controller-utils';
 import { describe, expect, it } from 'vitest';
 
 import { getKycKalshiErrorCode, KycApiError } from './KycApiError.js';
-import { KYC_KALSHI_ERROR_CODES } from './types.js';
+import { KYC_KALSHI_ERROR_CODES } from './VendorOnboardingTypes.js';
 
 describe('KycApiError', () => {
   it('is an HttpError that carries the status and the code', () => {

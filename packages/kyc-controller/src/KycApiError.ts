@@ -1,7 +1,7 @@
 import { HttpError } from '@metamask/controller-utils';
 
-import { KYC_KALSHI_ERROR_CODES } from './types.js';
-import type { KycKalshiErrorCode } from './types.js';
+import { KYC_KALSHI_ERROR_CODES } from './VendorOnboardingTypes.js';
+import type { KycKalshiErrorCode } from './VendorOnboardingTypes.js';
 
 /**
  * A failed kyc-api call. `code` is the error code kyc-api answered with,
