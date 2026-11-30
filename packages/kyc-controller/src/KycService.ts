@@ -1140,14 +1140,14 @@ export class KycService extends BaseDataService<
    * about the user, so the answer is the same on every device.
    *
    * @param vendor - The vendor to get the step for.
-   * @param client - What only this device knows, sent so kyc-api can use it
-   * for this answer. kyc-api stores none of it.
+   * @param clientContext - What only this device knows, sent so kyc-api can
+   * use it for this answer. kyc-api stores none of it.
    * @returns The step, how verification is going, and the vendor's relay
    * session id (`null` when there is none).
    */
   async getStep(
     vendor: OnboardingVendor,
-    client: KycClientContext = {},
+    clientContext: KycClientContext = {},
   ): Promise<KycStepInfo> {
     const url = new URL(
       `/vendors/${encodeURIComponent(vendor)}/step`,
@@ -1155,16 +1155,16 @@ export class KycService extends BaseDataService<
     );
     // What only this device knows. kyc-api reads it for one answer and
     // stores none of it.
-    if (client.vendorTermsAcceptedLocally) {
+    if (clientContext.vendorTermsAcceptedLocally) {
       url.searchParams.set('vendorTermsAcceptedLocally', 'true');
     }
-    if (client.acceptedDisclaimerIds?.length) {
+    if (clientContext.acceptedDisclaimerIds?.length) {
       url.searchParams.set(
         'acceptedDisclaimerIds',
-        client.acceptedDisclaimerIds.join(','),
+        clientContext.acceptedDisclaimerIds.join(','),
       );
     }
-    if (client.mfaCompleted) {
+    if (clientContext.mfaCompleted) {
       url.searchParams.set('mfaCompleted', 'true');
     }
     const data = await this.#requestJson(url, { method: 'GET' });
