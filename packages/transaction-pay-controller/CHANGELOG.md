@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Configure the server strategy via a dedicated `confirmations_pay_server` remote feature flag ([#11804](https://github.com/MetaMask/core/pull/11804))
+  - Read `enabled`, `enabledTransactionTypes`, `baseUrl`, `gaslessEnabled`, `pollingInterval` and `validationEnabled` from `confirmations_pay_server`, ignoring `confirmations_pay_extended.payStrategies.server`, so server support can be versioned independently of other pay flags.
+
 ## [33.3.0]
 
 ### Added
