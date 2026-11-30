@@ -17,6 +17,7 @@ import {
   NETWORKS_SUBDOMAIN,
   RPC_METHOD_SEND_RELAY,
   RPC_METHOD_SIMULATE,
+  VAULT_WHITELIST_SIGN_INELIGIBLE_ERROR,
   VAULT_WHITELIST_SIGN_TIMEOUT_MS,
   serviceName,
 } from './constants.js';
@@ -626,12 +627,14 @@ export class SentinelApiService extends BaseDataService<
         });
         const data = await readJsonBody(response, signal);
         if (!response.ok) {
+          // This 403 is the expected "not eligible" result, which callers
+          // route to the base vault, so it is returned rather than thrown.
           if (
             response.status === 403 &&
             data &&
             typeof data === 'object' &&
             !Array.isArray(data) &&
-            data.error === 'neither sender nor recipient is a subscriber'
+            data.error === VAULT_WHITELIST_SIGN_INELIGIBLE_ERROR
           ) {
             return { eligible: false };
           }

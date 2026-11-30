@@ -78,6 +78,10 @@ export const ENDPOINT_SMART_TRANSACTIONS = 'smart-transactions';
 /** The REST path used to request a vault deposit signature. */
 export const ENDPOINT_VAULT_WHITELIST_SIGN = 'api/vault-whitelist-sign';
 
+/** The error Sentinel returns with a 403 when neither participant is a subscriber. */
+export const VAULT_WHITELIST_SIGN_INELIGIBLE_ERROR =
+  'neither sender nor recipient is a subscriber';
+
 /** Maximum time for a whole `getVaultWhitelistSignature` call. */
 export const VAULT_WHITELIST_SIGN_TIMEOUT_MS = 10_000;
 
