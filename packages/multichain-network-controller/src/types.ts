@@ -1,4 +1,3 @@
-import type { AccountsControllerListMultichainAccountsAction } from '@metamask/accounts-controller';
 import type {
   ControllerGetStateAction,
   ControllerStateChangeEvent,
@@ -98,8 +97,7 @@ export type EvmNetworkConfiguration = CommonNetworkConfiguration & {
 };
 
 export type MultichainNetworkConfiguration =
-  | EvmNetworkConfiguration
-  | NonEvmNetworkConfiguration;
+  EvmNetworkConfiguration | NonEvmNetworkConfiguration;
 
 /**
  * State used by the {@link MultichainNetworkController} to cache network configurations.
@@ -168,7 +166,6 @@ export type MultichainNetworkControllerEvents =
 type AllowedActions =
   | NetworkControllerGetStateAction
   | NetworkControllerSetActiveNetworkAction
-  | AccountsControllerListMultichainAccountsAction
   | NetworkControllerRemoveNetworkAction
   | NetworkControllerGetSelectedChainIdAction
   | NetworkControllerFindNetworkClientIdByChainIdAction;
