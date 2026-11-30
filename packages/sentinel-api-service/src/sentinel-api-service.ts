@@ -619,6 +619,9 @@ export class SentinelApiService extends BaseDataService<
       mutationKey: [`${this.name}:getVaultWhitelistSignature`],
       mutationFn: async (): Promise<SentinelVaultWhitelistSignResponse> => {
         const headers = await this.#getHeaders();
+
+        log('getVaultWhitelistSignature', 'Request', url, request);
+
         const response = await this.#fetch(url, {
           method: 'POST',
           headers: { ...headers, 'Content-Type': 'application/json' },
@@ -636,6 +639,7 @@ export class SentinelApiService extends BaseDataService<
             !Array.isArray(data) &&
             data.error === VAULT_WHITELIST_SIGN_INELIGIBLE_ERROR
           ) {
+            log('getVaultWhitelistSignature', 'Response', { eligible: false });
             return { eligible: false };
           }
 
@@ -658,6 +662,12 @@ export class SentinelApiService extends BaseDataService<
             `Sentinel API: Malformed response from /api/vault-whitelist-sign endpoint: ${error.message}`,
           );
         }
+
+        // The signature is a single-use deposit authorization, so keep it out of logs.
+        log('getVaultWhitelistSignature', 'Response', {
+          eligible: true,
+          deadline: payload.deadline,
+        });
 
         return {
           eligible: true,
