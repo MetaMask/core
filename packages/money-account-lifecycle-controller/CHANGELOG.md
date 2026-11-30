@@ -15,11 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Export `BindingMigrationIncompleteError`, `getBindingMigrationId` and the binding migrator types ([#11782](https://github.com/MetaMask/core/pull/11782))
 - Add optional `checkBeforeLink` to binding migrators, so `startMigration` throws `BindingMigrationRefusedError` before freezing the Money Account when a migrator could not complete the migration ([#11782](https://github.com/MetaMask/core/pull/11782))
 - Add `@metamask/money-account-utils`, `@noble/hashes` and `reselect` dependencies ([#11782](https://github.com/MetaMask/core/pull/11782))
+- Export `MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_ID` ([#11814](https://github.com/MetaMask/core/pull/11814))
 
 ### Changed
 
 - **BREAKING:** `startMigration` runs the registered binding migrators of each phase and throws `BindingMigrationIncompleteError` when any of them is pending or blocked ([#11782](https://github.com/MetaMask/core/pull/11782))
   - Clients should handle `BindingMigrationIncompleteError` and call `startMigration` again while `selectHasUnfinishedBindingMigrations` is true.
+- **BREAKING:** `MoneyAccountLifecycleControllerMessenger` now requires the `SubscriptionController:getState` action ([#11814](https://github.com/MetaMask/core/pull/11814))
+- **BREAKING:** `startMigration` moves the Money Account Plus subscription with a built-in `money-account-plus-payer` binding migrator in the `afterLink` phase, so a premium migration without an eligible subscription, a missing price, a failure while moving the subscription, or a move that takes longer than 5 minutes now throws `BindingMigrationIncompleteError` ([#11814](https://github.com/MetaMask/core/pull/11814))
+  - The subscription is no longer moved once the funds transfer has started.
 - `startMigration` no longer throws for a Money Account that has already migrated; it runs the `afterDone` binding migrators instead ([#11782](https://github.com/MetaMask/core/pull/11782))
 - `startMigration` waits up to a minute for the funds to move when `afterDone` binding migrators are registered, and resolves whatever happens once it has started the funds transfer ([#11782](https://github.com/MetaMask/core/pull/11782))
 - `startMigration` joins a migration in flight and shares its outcome, instead of throwing ([#11782](https://github.com/MetaMask/core/pull/11782))
