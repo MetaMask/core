@@ -87,7 +87,7 @@ describe('VaultTransaction', () => {
       expect(keyringV2Destroy).toHaveBeenCalledTimes(1);
     });
 
-    it('is a no-op for keyrings without a destroy method', async () => {
+    it('marks the entry as destroyed even without a destroy method', async () => {
       const keyring = buildFakeKeyring();
       const entry = buildEntry(keyring);
       const transaction = new VaultTransaction({ type: 'wallet' });
@@ -97,11 +97,120 @@ describe('VaultTransaction', () => {
     });
 
     it('marks the entry as destroyed', async () => {
-      const entry = buildEntry(buildFakeKeyring());
+      const destroy = vi.fn(async () => undefined);
+      const entry = buildEntry(buildFakeKeyring({ destroy }));
       const transaction = new VaultTransaction({ type: 'wallet' });
 
       await transaction.destroy(entry);
 
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(transaction.isDestroyed(entry)).toBe(true);
+    });
+
+    it('attempts V2 destruction before propagating a V1 failure', async () => {
+      const consoleErrorSpy = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      const error = new Error('V1 destroy failed');
+      const keyringDestroy = vi.fn(async () => {
+        throw error;
+      });
+      const keyringV2Destroy = vi.fn(async () => undefined);
+      const entry = buildEntry(
+        buildFakeKeyring({ destroy: keyringDestroy }),
+        buildFakeKeyringV2({ destroy: keyringV2Destroy }),
+      );
+      const transaction = new VaultTransaction({ type: 'wallet' });
+
+      await expect(transaction.destroy(entry)).rejects.toBe(error);
+      expect(consoleErrorSpy).not.toHaveBeenCalled();
+
+      expect(keyringDestroy).toHaveBeenCalledTimes(1);
+      expect(keyringV2Destroy).toHaveBeenCalledTimes(1);
+      expect(keyringDestroy.mock.invocationCallOrder[0]).toBeLessThan(
+        keyringV2Destroy.mock.invocationCallOrder[0],
+      );
+      expect(transaction.isDestroyed(entry)).toBe(true);
+    });
+
+    it('throws the first failure and logs the second when both destructors fail', async () => {
+      const consoleErrorSpy = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      const firstError = new Error('V1 destroy failed');
+      const secondError = new Error('V2 destroy failed');
+      const entry = buildEntry(
+        buildFakeKeyring({
+          destroy: async () => {
+            throw firstError;
+          },
+        }),
+        buildFakeKeyringV2({
+          destroy: async () => {
+            throw secondError;
+          },
+        }),
+      );
+      const transaction = new VaultTransaction({ type: 'wallet' });
+
+      await expect(transaction.destroy(entry)).rejects.toBe(firstError);
+      expect(consoleErrorSpy).toHaveBeenCalledExactlyOnceWith(secondError);
+
+      expect(transaction.isDestroyed(entry)).toBe(true);
+    });
+
+    it('attempts V2 destruction when a V1 failure is ignored', async () => {
+      const consoleErrorSpy = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      const error = new Error('V1 destroy failed');
+      const keyringV2Destroy = vi.fn(async () => undefined);
+      const entry = buildEntry(
+        buildFakeKeyring({
+          destroy: async () => {
+            throw error;
+          },
+        }),
+        buildFakeKeyringV2({ destroy: keyringV2Destroy }),
+      );
+      const transaction = new VaultTransaction({ type: 'wallet' });
+
+      expect(
+        await transaction.destroy(entry, { ignoreErrors: true }),
+      ).toBeUndefined();
+
+      expect(keyringV2Destroy).toHaveBeenCalledTimes(1);
+      expect(consoleErrorSpy).toHaveBeenCalledExactlyOnceWith(error);
+      expect(transaction.isDestroyed(entry)).toBe(true);
+    });
+
+    it('logs both failures when destruction errors are ignored', async () => {
+      const consoleErrorSpy = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      const firstError = new Error('V1 destroy failed');
+      const secondError = new Error('V2 destroy failed');
+      const entry = buildEntry(
+        buildFakeKeyring({
+          destroy: async () => {
+            throw firstError;
+          },
+        }),
+        buildFakeKeyringV2({
+          destroy: async () => {
+            throw secondError;
+          },
+        }),
+      );
+      const transaction = new VaultTransaction({ type: 'wallet' });
+
+      expect(
+        await transaction.destroy(entry, { ignoreErrors: true }),
+      ).toBeUndefined();
+
+      expect(consoleErrorSpy).toHaveBeenCalledTimes(2);
+      expect(consoleErrorSpy).toHaveBeenNthCalledWith(1, firstError);
+      expect(consoleErrorSpy).toHaveBeenNthCalledWith(2, secondError);
       expect(transaction.isDestroyed(entry)).toBe(true);
     });
 
