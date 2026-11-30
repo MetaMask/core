@@ -7399,7 +7399,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/money-account-lifecycle-controller@workspace:packages/money-account-lifecycle-controller":
+"@metamask/money-account-lifecycle-controller@npm:^1.1.1, @metamask/money-account-lifecycle-controller@workspace:packages/money-account-lifecycle-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/money-account-lifecycle-controller@workspace:packages/money-account-lifecycle-controller"
   dependencies:
@@ -7412,7 +7412,6 @@ __metadata:
     "@metamask/money-account-upgrade-controller": "npm:^7.0.0"
     "@metamask/money-account-utils": "npm:^2.2.1"
     "@metamask/remote-feature-flag-controller": "npm:^7.0.0"
-    "@metamask/subscription-controller": "npm:^16.0.1"
     "@metamask/utils": "npm:^12.1.0"
     "@noble/hashes": "npm:^1.8.0"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -7501,6 +7500,7 @@ __metadata:
     "@ethersproject/abstract-provider": "npm:^5.8.0"
     "@ethersproject/contracts": "npm:^5.8.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
+    "@metamask/chomp-api-service": "npm:^7.1.0"
     "@metamask/transaction-controller": "npm:^74.6.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -8898,6 +8898,7 @@ __metadata:
     "@metamask/keyring-controller": "npm:^28.2.2"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/money-account-balance-service": "npm:^3.2.2"
+    "@metamask/money-account-lifecycle-controller": "npm:^1.1.1"
     "@metamask/money-account-upgrade-controller": "npm:^7.0.0"
     "@metamask/money-account-utils": "npm:^2.2.1"
     "@metamask/polling-controller": "npm:^17.0.0"

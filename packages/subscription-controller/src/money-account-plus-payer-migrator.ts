@@ -1,27 +1,36 @@
-import type { DerivedIdentityMigration } from '@metamask/chomp-api-service';
+import type {
+  ChompApiServiceGetDerivedIdentityByAddressAction,
+  DerivedIdentityMigration,
+} from '@metamask/chomp-api-service';
+import type { Messenger } from '@metamask/messenger';
+import type {
+  BindingMigrationContext,
+  BindingMigrationResult,
+  BindingMigrator,
+  BindingMigratorStatus,
+} from '@metamask/money-account-lifecycle-controller';
+import type { Hex } from '@metamask/utils';
+
+import type { SubscriptionDelegationServicePrepareDelegationAction } from './subscription-delegation/SubscriptionDelegationService-method-action-types.js';
+import type {
+  SubscriptionControllerGetPricingAction,
+  SubscriptionControllerGetSubscriptionsAction,
+  SubscriptionControllerUpdatePaymentMethodAction,
+} from './SubscriptionController-method-action-types.js';
+import type { SubscriptionControllerGetStateAction } from './SubscriptionController.js';
 import {
   CRYPTO_AUTH_METHODS,
   PAYMENT_TYPES,
   PRODUCT_TYPES,
   SUBSCRIPTION_STATUSES,
-} from '@metamask/subscription-controller';
+} from './types.js';
 import type {
   PricingResponse,
   ProductPrice,
   RecurringInterval,
   Subscription,
   SubscriptionCryptoPaymentMethod,
-} from '@metamask/subscription-controller';
-import type { Hex } from '@metamask/utils';
-
-import type {
-  BindingMigrationContext,
-  BindingMigrationResult,
-  BindingMigrator,
-  BindingMigratorStatus,
-} from './binding-migration.js';
-import type { MoneyAccountLifecycle } from './get-money-account-lifecycle.js';
-import type { MoneyAccountLifecycleControllerMessenger } from './money-account-lifecycle-controller.js';
+} from './types.js';
 
 export const MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_ID = 'money-account-plus-payer';
 
@@ -38,6 +47,23 @@ const ACTIVE_SUBSCRIPTION_STATUSES: string[] = [
 
 const NO_ELIGIBLE_SUBSCRIPTION_REASON =
   'The premium migration needs an active Money Account Plus subscription paid in crypto by the Money Account or the MPC Money Account';
+
+type AllowedActions =
+  | ChompApiServiceGetDerivedIdentityByAddressAction
+  | SubscriptionControllerGetPricingAction
+  | SubscriptionControllerGetStateAction
+  | SubscriptionControllerGetSubscriptionsAction
+  | SubscriptionControllerUpdatePaymentMethodAction
+  | SubscriptionDelegationServicePrepareDelegationAction;
+
+/**
+ * The messenger of the migrator from
+ * {@link createMoneyAccountPlusPayerMigrator}.
+ */
+export type MoneyAccountPlusPayerMigratorMessenger = Messenger<
+  'MoneyAccountPlusPayerMigrator',
+  AllowedActions
+>;
 
 type MoneyAccountPlusCryptoPayment = {
   subscription: Subscription;
@@ -58,25 +84,24 @@ type MoneyAccountPlusCryptoPayment = {
  * instead of one, `reconcile` reads the payer fresh first and only moves a
  * subscription the Money Account still pays.
  *
+ * Register it with `MoneyAccountLifecycleController:registerBindingMigrator`
+ * before calling `startMigration`. Until then it does nothing.
+ *
  * @param args - The arguments.
- * @param args.messenger - The messenger of `MoneyAccountLifecycleController`.
- * @param args.getLifecycle - Returns the recorded lifecycle of a Money
- * Account address.
+ * @param args.messenger - The messenger of the migrator.
  * @returns The binding migrator.
  */
 export function createMoneyAccountPlusPayerMigrator({
   messenger,
-  getLifecycle,
 }: {
-  messenger: MoneyAccountLifecycleControllerMessenger;
-  getLifecycle: (address: string) => MoneyAccountLifecycle | undefined;
+  messenger: MoneyAccountPlusPayerMigratorMessenger;
 }): BindingMigrator {
   return {
     id: MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_ID,
     phase: 'afterLink',
     timeoutMs: MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_TIMEOUT_MS,
     reconcile: async (context) => await reconcile(messenger, context),
-    getStatus: (context) => getStatus(messenger, getLifecycle, context),
+    getStatus: (context) => getStatus(messenger, context),
   };
 }
 
@@ -89,12 +114,12 @@ export function createMoneyAccountPlusPayerMigrator({
  * again. A missing price for the subscription interval needs a fix, so it is
  * blocked.
  *
- * @param messenger - The messenger of `MoneyAccountLifecycleController`.
+ * @param messenger - The messenger of the migrator.
  * @param context - The binding migration context.
  * @returns The result of the run.
  */
 async function reconcile(
-  messenger: MoneyAccountLifecycleControllerMessenger,
+  messenger: MoneyAccountPlusPayerMigratorMessenger,
   context: BindingMigrationContext,
 ): Promise<BindingMigrationResult> {
   const { previousAddress, currentAddress } = context;
@@ -159,8 +184,8 @@ async function reconcile(
 }
 
 /**
- * Reads the status from `SubscriptionController`'s state and the recorded
- * identity of the Money Account, without calling any backend. The migrator is
+ * Reads the status from `SubscriptionController`'s state and the migration
+ * recorded in the context, without calling any backend. The migrator is
  * only completed once the MPC Money Account pays and CHOMP no longer reports
  * its subscription intent missing. While the Money Account pays, it is
  * blocked when the cached pricing has no Money Account Plus price for the
@@ -169,15 +194,12 @@ async function reconcile(
  * pays, the status is `unknown`, as the cached subscriptions may not have
  * been fetched yet.
  *
- * @param messenger - The messenger of `MoneyAccountLifecycleController`.
- * @param getLifecycle - Returns the recorded lifecycle of a Money Account
- * address.
+ * @param messenger - The messenger of the migrator.
  * @param context - The binding migration context.
  * @returns The status.
  */
 function getStatus(
-  messenger: MoneyAccountLifecycleControllerMessenger,
-  getLifecycle: (address: string) => MoneyAccountLifecycle | undefined,
+  messenger: MoneyAccountPlusPayerMigratorMessenger,
   context: BindingMigrationContext,
 ): BindingMigratorStatus {
   const { previousAddress, currentAddress } = context;
@@ -192,10 +214,7 @@ function getStatus(
     return { status: isPriceMissing ? 'blocked' : 'pending' };
   }
 
-  const lifecycle = getLifecycle(previousAddress);
-  const isIntentMissing = isSubscriptionIntentMissing(
-    lifecycle?.type === 'migrating' ? lifecycle.identity.migration : null,
-  );
+  const isIntentMissing = isSubscriptionIntentMissing(context.migration);
   if (payment?.payerAddress === currentAddress) {
     return { status: isIntentMissing ? 'pending' : 'completed' };
   }
@@ -240,7 +259,7 @@ function isSubscriptionIntentMissing(
 }
 
 async function prepareSubscriptionDelegation(
-  messenger: MoneyAccountLifecycleControllerMessenger,
+  messenger: MoneyAccountPlusPayerMigratorMessenger,
   payerAddress: Hex,
   recurringInterval: RecurringInterval,
 ): Promise<Hex> {

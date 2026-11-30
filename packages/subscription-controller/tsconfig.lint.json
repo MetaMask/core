@@ -45,6 +45,9 @@
       "path": "../money-account-balance-service/tsconfig.lint.json"
     },
     {
+      "path": "../money-account-lifecycle-controller/tsconfig.lint.json"
+    },
+    {
       "path": "../money-account-upgrade-controller/tsconfig.lint.json"
     },
     {

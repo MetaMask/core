@@ -109,15 +109,6 @@ export type MoneyAccountLifecycleControllerUpgradeMoneyAccountAction = {
  * registers the intents the Money Account signs for the migration. Both
  * only do the work CHOMP reports missing.
  *
- * Before registering those intents, the built-in `money-account-plus-payer`
- * binding migrator moves an active Money Account Plus subscription paid by
- * the Money Account to the MFA address, in the `afterLink` phase, because
- * CHOMP only accepts the intents of a premium migration once the successor
- * holds the premium eligibility. If no such subscription is
- * paid by either address for a premium migration, that migrator is
- * pending until one is. A subscription the Money Account starts paying for
- * once the funds transfer has started is not moved.
- *
  * Finally, asks CHOMP to start moving the funds of the Money Account to the
  * MFA address. From then on, the migration can no longer be cancelled.
  * CHOMP refuses while a step is missing, for example while the MFA address
