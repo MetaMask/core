@@ -287,6 +287,7 @@ async function buildServerQuoteRequest(
   const {
     atomic,
     from,
+    isTrueExactOutput,
     isMaxAmount,
     isPolymarketDepositWallet,
     isPostQuote,
@@ -459,10 +460,15 @@ async function buildServerQuoteRequest(
 
   const pricing = getQuotePricing({
     hasCalls: Boolean(body.calls?.length),
+    isTrueExactOutput,
     sourceTokenAmount,
     targetAmountMinimum,
     transaction,
   });
+
+  if (isTrueExactOutput) {
+    body.useTrueExactOutput = true;
+  }
 
   return {
     ...body,
@@ -770,6 +776,7 @@ async function normalizeQuote(
       input: quote.input,
       output: quote.output,
       provider: result.provider,
+      ...(quote.signature ? { signature: quote.signature } : {}),
       steps: quote.steps,
     },
     request: quoteRequest,

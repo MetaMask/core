@@ -11,6 +11,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Prioritize deposit tx when matching txMeta to txHistory items to unblock publishing post-deposit Completed event ([#11772](https://github.com/MetaMask/core/pull/11772))
 
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.5.0` to `^74.5.1` ([#11789](https://github.com/MetaMask/core/pull/11789))
+- Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
+- Bump `@metamask/assets-controller` from `^22.0.0` to `^22.0.1` ([#11797](https://github.com/MetaMask/core/pull/11797))
+- Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.1.3` ([#11800](https://github.com/MetaMask/core/pull/11800))
+- Bump `@metamask/transaction-pay-controller` from `^33.2.0` to `^33.4.0` ([#11807](https://github.com/MetaMask/core/pull/11807), [#11810](https://github.com/MetaMask/core/pull/11810))
+
+## [79.0.3]
+
+### Changed
+
+- Bump `@metamask/assets-controller` from `^21.0.0` to `^22.0.0` ([#11784](https://github.com/MetaMask/core/pull/11784))
+- Bump `@metamask/bridge-controller` from `^84.0.0` to `^84.0.1` ([#11784](https://github.com/MetaMask/core/pull/11784))
+- Bump `@metamask/transaction-controller` from `^74.4.1` to `^74.5.0` ([#11784](https://github.com/MetaMask/core/pull/11784))
+- Bump `@metamask/transaction-pay-controller` from `^33.1.1` to `^33.2.0` ([#11784](https://github.com/MetaMask/core/pull/11784))
+
 ## [79.0.2]
 
 ### Changed
@@ -1814,7 +1831,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#5317](https://github.com/MetaMask/core/pull/5317))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.2...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.3...HEAD
+[79.0.3]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.2...@metamask/bridge-status-controller@79.0.3
 [79.0.2]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.1...@metamask/bridge-status-controller@79.0.2
 [79.0.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.0...@metamask/bridge-status-controller@79.0.1
 [79.0.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@78.1.0...@metamask/bridge-status-controller@79.0.0

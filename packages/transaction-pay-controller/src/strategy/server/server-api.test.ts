@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 
 import { TransactionPayClientId } from '../../constants.js';
-import type { PayStrategiesConfig } from '../../utils/feature-flags.js';
-import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
+import { getServerBaseUrl } from '../../utils/feature-flags.js';
 import { TradeType } from '../../utils/trade-type.js';
 import {
   fetchServerQuote,
@@ -16,7 +15,7 @@ import type { ServerQuoteRequest, ServerSubmitRequest } from './types.js';
 
 vi.mock(import('../../utils/feature-flags.js'));
 
-const getPayStrategiesConfigMock = vi.mocked(getPayStrategiesConfig);
+const getServerBaseUrlMock = vi.mocked(getServerBaseUrl);
 
 let fetchMock: MockInstance;
 
@@ -48,13 +47,7 @@ describe('server-api', () => {
       call: callMock,
     } as unknown as Parameters<typeof fetchServerQuote>[0];
 
-    getPayStrategiesConfigMock.mockReturnValue({
-      server: {
-        enabled: true,
-        baseUrl: BASE_URL_MOCK,
-        pollingInterval: 1000,
-      },
-    } as PayStrategiesConfig);
+    getServerBaseUrlMock.mockReturnValue(BASE_URL_MOCK);
   });
 
   afterEach(() => {
@@ -291,6 +284,21 @@ describe('server-api', () => {
           hash: '0xdeadbeef',
           logs,
         }),
+      });
+    });
+
+    it('includes elapsedMs in the body when provided', async () => {
+      mockOkResponse(STATUS_RESPONSE_MOCK);
+
+      await getServerStatus(MESSENGER_MOCK, {
+        ...STATUS_PARAMS_MOCK,
+        elapsedMs: 0,
+      });
+
+      expect(fetchMock).toHaveBeenCalledWith(`${BASE_URL_MOCK}/status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ provider: 'relay', id: '0xabc', elapsedMs: 0 }),
       });
     });
 
