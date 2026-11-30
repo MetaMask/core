@@ -73,6 +73,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After a Lighter signer reset, report the interrupted orders stream through `onError` and stop replaying its cached orders in both direct and multi-venue subscriptions until a fresh authenticated snapshot arrives. ([#11746](https://github.com/MetaMask/core/pull/11746))
 - Keep Lighter order updates flowing after a malformed frame on an initialized stream. Request a fresh authenticated orders snapshot without reconnecting unrelated channels or reporting an unconfirmed empty list. If the repair token refresh fails, keep known open orders visible in both direct and multi-venue subscriptions and retry on the next orders update. Report `onError` when no orders can be replayed, including when the repaired snapshot is malformed too. ([#11746](https://github.com/MetaMask/core/pull/11746))
 - Reduce the JS-thread block when validating the Terminal global snapshot: market `trend` data is now checked with a single struct instead of per-point tuples ([TAT-4706](https://consensyssoftware.atlassian.net/browse/TAT-4706)) ([#11757](https://github.com/MetaMask/core/pull/11757))
+- Validate the Terminal global snapshot markets in batches of 25, yielding to the event loop between batches, so a large snapshot no longer blocks the JS thread in one piece ([TAT-4706](https://consensyssoftware.atlassian.net/browse/TAT-4706)) ([#11816](https://github.com/MetaMask/core/pull/11816))
 
 ## [26.2.0]
 
