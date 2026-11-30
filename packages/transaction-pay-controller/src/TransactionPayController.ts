@@ -33,7 +33,6 @@ import type {
 } from './types.js';
 import { getStrategyOrder } from './utils/feature-flags.js';
 import { updateQuotes } from './utils/quotes.js';
-import { updateSourceAmounts } from './utils/source-amounts.js';
 import { getEvmPaymentToken } from './utils/token.js';
 import {
   subscribeAssetChanges,
@@ -207,8 +206,7 @@ export class TransactionPayController extends BaseController<
    * Updates the payment token for a transaction.
    *
    * Resolves token metadata and balances, then stores the new payment token
-   * in the transaction data. This triggers recalculation of source amounts
-   * and quote retrieval.
+   * in the transaction data. This triggers quote retrieval.
    *
    * @param request - The payment token update request containing the
    * transaction ID, token address, and chain ID.
@@ -390,9 +388,6 @@ export class TransactionPayController extends BaseController<
       const isPaymentTokenUpdated =
         current.paymentToken?.assetId !== originalPaymentToken?.assetId;
 
-      const isPaymentTokenBalanceUpdated =
-        current.paymentToken?.balanceRaw !== originalPaymentToken?.balanceRaw;
-
       const isTokensUpdated = current.tokens !== originalTokens;
       const isIsMaxUpdated = current.isMaxAmount !== originalIsMaxAmount;
       const isPostQuoteUpdated = current.isPostQuote !== originalIsPostQuote;
@@ -403,59 +398,23 @@ export class TransactionPayController extends BaseController<
       const isFiatPaymentMethodUpdated =
         current.fiatPayment?.selectedPaymentMethodId !==
         originalFiatPaymentMethodId;
+      const isTrueExactOutputUpdated =
+        current.isTrueExactOutput !== originalIsTrueExactOutput;
 
-      if (
+      shouldUpdateQuotes =
         isPaymentTokenUpdated ||
         isIsMaxUpdated ||
         isTokensUpdated ||
         isPostQuoteUpdated ||
-        isAccountOverrideUpdated
-      ) {
-        updateSourceAmounts(
-          transactionId,
-          /* oxlint-disable typescript/no-unnecessary-type-assertion */
-          current as never,
-          /* oxlint-enable typescript/no-unnecessary-type-assertion */
-          this.messenger,
-          this.#getBalance,
-        );
-
-        shouldUpdateQuotes = true;
-      } else if (
-        isPaymentTokenBalanceUpdated &&
-        current.isMaxAmount &&
-        !current.isPostQuote
-      ) {
-        // On max the source amount is the payment token balance, so a
-        // refreshed balance must re-derive it, otherwise the amount stays at
-        // whatever the balance was when the token was selected. Quotes are not
-        // requested again here: the balance is refreshed by `updateQuotes`
-        // itself, which reads the re-derived amounts before building requests.
-        updateSourceAmounts(
-          transactionId,
-          /* oxlint-disable typescript/no-unnecessary-type-assertion */
-          current as never,
-          /* oxlint-enable typescript/no-unnecessary-type-assertion */
-          this.messenger,
-          this.#getBalance,
-        );
-      }
-
-      // The source amounts do not depend on the pricing basis, but the quotes do.
-      const isTrueExactOutputUpdated =
-        current.isTrueExactOutput !== originalIsTrueExactOutput;
-
-      if (
+        isAccountOverrideUpdated ||
         isFiatAmountUpdated ||
         isFiatPaymentMethodUpdated ||
-        isTrueExactOutputUpdated
-      ) {
-        shouldUpdateQuotes = true;
-      }
+        isTrueExactOutputUpdated;
     });
 
     if (shouldUpdateQuotes) {
       updateQuotes({
+        getBalance: this.#getBalance,
         getStrategies: this.#getStrategiesWithFallback.bind(this),
         messenger: this.messenger,
         transactionData: this.state.transactionData[transactionId],
