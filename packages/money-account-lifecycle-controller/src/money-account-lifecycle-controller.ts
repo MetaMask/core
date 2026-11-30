@@ -578,11 +578,11 @@ export class MoneyAccountLifecycleController extends BaseController<
   async startMigration(): Promise<void> {
     const inFlight = this.#migrationInFlight;
     if (inFlight?.generation === this.#generation) {
-      return inFlight.promise;
+      return await inFlight.promise;
     }
     if (inFlight) {
       await inFlight.promise.catch(() => undefined);
-      return this.startMigration();
+      return await this.startMigration();
     }
 
     if (this.#upgradesInFlight.size > 0) {
@@ -593,7 +593,7 @@ export class MoneyAccountLifecycleController extends BaseController<
       this.#migrationInFlight = undefined;
     });
     this.#migrationInFlight = { promise, generation: this.#generation };
-    return promise;
+    return await promise;
   }
 
   /**
@@ -1037,17 +1037,17 @@ export class MoneyAccountLifecycleController extends BaseController<
     const key = `${migrator.id}:${context.migrationId}`;
     const inFlight = this.#reconcilesInFlight.get(key);
     if (inFlight) {
-      return inFlight;
+      return await inFlight;
     }
 
     const reconciling = (async (): Promise<unknown> =>
-      migrator.reconcile(context))();
+      await migrator.reconcile(context))();
     this.#reconcilesInFlight.set(key, reconciling);
     const forget = (): void => {
       this.#reconcilesInFlight.delete(key);
     };
     reconciling.finally(forget).catch(() => undefined);
-    return reconciling;
+    return await reconciling;
   }
 
   async #startFundsTransfer(moneyAccountAddress: Hex): Promise<void> {
