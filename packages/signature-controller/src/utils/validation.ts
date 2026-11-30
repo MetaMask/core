@@ -27,12 +27,6 @@ export const DELEGATOR_FIELD = 'delegator';
 const CANONICAL_ADDRESS_REGEX = /^0x[0-9a-fA-F]{40}$/u;
 
 /**
- * Non-address `verifyingContract` value that is accepted by the wallet
- * middleware for compatibility with some Cosmos EVM adapters.
- */
-const COSMOS_VERIFYING_CONTRACT = 'cosmos';
-
-/**
  * Validate a personal signature request.
  *
  * @param messageData - The message data to validate.
@@ -239,19 +233,6 @@ function validateVerifyingContract({
 }): void {
   const verifyingContract = data?.domain?.verifyingContract;
   const isExternal = origin && origin !== ORIGIN_METAMASK;
-
-  // Matches the format check of the wallet middleware, so the comparison below
-  // does not depend on that check being applied first.
-  if (
-    isExternal &&
-    verifyingContract &&
-    verifyingContract !== COSMOS_VERIFYING_CONTRACT &&
-    !isCanonicalAddress(verifyingContract)
-  ) {
-    throw new Error(
-      `External signature requests must specify the verifying contract as a hex address.`,
-    );
-  }
 
   if (
     verifyingContract &&

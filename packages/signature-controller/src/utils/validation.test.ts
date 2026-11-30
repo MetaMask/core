@@ -43,20 +43,6 @@ const DATA_TYPED_MOCK =
 const REQUEST_MOCK = {} as OriginalRequest;
 
 /**
- * Build typed data with the given verifying contract.
- *
- * @param verifyingContract - The verifying contract.
- * @returns The typed data.
- */
-function buildVerifyingContractData(
-  verifyingContract: Json,
-): MessageParamsTypedData {
-  const data = JSON.parse(DATA_TYPED_MOCK) as MessageParamsTypedData;
-  data.domain.verifyingContract = verifyingContract;
-  return data;
-}
-
-/**
  * Build delegation typed data with the given delegator.
  *
  * @param delegator - The delegator, or undefined to omit it.
@@ -447,59 +433,6 @@ describe('Validation Utils', () => {
               }),
             ).not.toThrow();
           });
-
-          it.each(NON_CANONICAL_INTERNAL_ACCOUNTS_MOCK)(
-            'throws if external origin and verifying contract is internal account as %s',
-            (_title, verifyingContract) => {
-              const data = buildVerifyingContractData(verifyingContract);
-
-              expect(() =>
-                validateTypedSignatureRequest({
-                  currentChainId: CHAIN_ID_MOCK,
-                  internalAccounts: ['0x1234', INTERNAL_ACCOUNT_MOCK],
-                  messageData: { data, from: FROM_MOCK },
-                  request: { origin: ORIGIN_MOCK } as OriginalRequest,
-                  version,
-                }),
-              ).toThrow(
-                /^External signature requests (must specify the verifying contract as a hex address|cannot use internal accounts as the verifying contract)\.$/u,
-              );
-            },
-          );
-
-          it.each(['', 'cosmos'])(
-            'does not throw if external origin and verifying contract is %j',
-            (verifyingContract) => {
-              const data = buildVerifyingContractData(verifyingContract);
-
-              expect(() =>
-                validateTypedSignatureRequest({
-                  currentChainId: CHAIN_ID_MOCK,
-                  internalAccounts: ['0x1234', INTERNAL_ACCOUNT_MOCK],
-                  messageData: { data, from: FROM_MOCK },
-                  request: { origin: ORIGIN_MOCK } as OriginalRequest,
-                  version,
-                }),
-              ).not.toThrow();
-            },
-          );
-
-          it.each(NON_CANONICAL_INTERNAL_ACCOUNTS_MOCK)(
-            'does not throw if internal origin and verifying contract is internal account as %s',
-            (_title, verifyingContract) => {
-              const data = buildVerifyingContractData(verifyingContract);
-
-              expect(() =>
-                validateTypedSignatureRequest({
-                  currentChainId: CHAIN_ID_MOCK,
-                  internalAccounts: ['0x1234', INTERNAL_ACCOUNT_MOCK],
-                  messageData: { data, from: FROM_MOCK },
-                  request: { origin: ORIGIN_METAMASK } as OriginalRequest,
-                  version,
-                }),
-              ).not.toThrow();
-            },
-          );
 
           it('does not throw if no origin and verifying contract is internal account', () => {
             const data = JSON.parse(DATA_TYPED_MOCK);
