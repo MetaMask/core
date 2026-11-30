@@ -189,10 +189,12 @@ async function reconcile(
  * only completed once the MPC Money Account pays and CHOMP no longer reports
  * its subscription intent missing. While the Money Account pays, it is
  * blocked when the cached pricing has no Money Account Plus price for the
- * subscription interval, so it is pending again once the pricing is fetched
- * with that price. When CHOMP reports the intent missing and neither account
- * pays, the status is `unknown`, as the cached subscriptions may not have
- * been fetched yet.
+ * subscription interval. It stays blocked until the cached pricing has that
+ * price and `MoneyAccountLifecycleController` records the statuses again.
+ * When CHOMP reports the intent missing and neither account pays, the status
+ * is `unknown`, as the cached subscriptions may not have been fetched yet.
+ * It is also `unknown` while the Money Account migrates without a recorded
+ * migration, as whether the migration is premium is not known yet.
  *
  * @param messenger - The messenger of the migrator.
  * @param context - The binding migration context.
@@ -202,7 +204,8 @@ function getStatus(
   messenger: MoneyAccountPlusPayerMigratorMessenger,
   context: BindingMigrationContext,
 ): BindingMigratorStatus {
-  const { previousAddress, currentAddress } = context;
+  const { previousAddress, currentAddress, identityStatus, migration } =
+    context;
   const { subscriptions, pricing } = messenger.call(
     'SubscriptionController:getState',
   );
@@ -214,7 +217,10 @@ function getStatus(
     return { status: isPriceMissing ? 'blocked' : 'pending' };
   }
 
-  const isIntentMissing = isSubscriptionIntentMissing(context.migration);
+  if (identityStatus === 'MIGRATING' && !migration) {
+    return { status: 'unknown' };
+  }
+  const isIntentMissing = isSubscriptionIntentMissing(migration);
   if (payment?.payerAddress === currentAddress) {
     return { status: isIntentMissing ? 'pending' : 'completed' };
   }

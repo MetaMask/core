@@ -594,10 +594,18 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
         status: 'not_required',
       },
       {
-        description: 'no migration is recorded yet',
+        description:
+          'no eligible subscription is cached and no migration is recorded yet, as the migration may be premium',
         subscriptions: [],
         context: CONTEXT,
-        status: 'not_required',
+        status: 'unknown',
+      },
+      {
+        description:
+          'the MPC Money Account pays and no migration is recorded yet, as CHOMP may still report its subscription intent missing',
+        subscriptions: [buildCryptoSubscription(MPC_ADDRESS)],
+        context: CONTEXT,
+        status: 'unknown',
       },
       {
         description:
@@ -605,6 +613,13 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
         subscriptions: [buildCryptoSubscription(MPC_ADDRESS)],
         context: { ...CONTEXT, identityStatus: 'DONE' },
         status: 'completed',
+      },
+      {
+        description:
+          'the money account has migrated and no eligible subscription is cached',
+        subscriptions: [],
+        context: { ...CONTEXT, identityStatus: 'DONE' },
+        status: 'not_required',
       },
     ])(
       'is $status when $description',
