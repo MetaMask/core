@@ -234,7 +234,12 @@ export type GetAmountDataRequest = {
 
 export type GetAmountDataResponse = {
   /** Per-nested-call data updates; empty when no update is needed. */
-  updates: { nestedTransactionIndex: number; data: Hex; to?: Hex }[];
+  updates: {
+    nestedTransactionIndex: number;
+    data: Hex;
+    /** New target for the call. Only applied by the non-atomic second leg. */
+    to?: Hex;
+  }[];
 };
 
 /**
