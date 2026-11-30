@@ -9,19 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **BREAKING:** Add `bindingMigrations` to `MoneyAccountLifecycleControllerState`, recording the migration this wallet can drive and the status of each registered binding migrator, or `null` when there is none ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
-- Add `registerBindingMigrator` method, also exposed through the messenger, so integrations bound to the Money Account address can be moved to the MPC Money Account during `startMigration` ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
-- Add `moneyAccountLifecycleControllerSelectors`, with `selectHasUnfinishedBindingMigrations`, which tells clients to call `startMigration` again, `selectBlockedBindingMigrations` and `selectSkippedBindingMigrations` ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
-- Export `BindingMigrationIncompleteError`, `getBindingMigrationId` and the binding migrator types ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
-- Add `@noble/hashes` and `reselect` dependencies ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+- **BREAKING:** Add `bindingMigrations` to `MoneyAccountLifecycleControllerState`, recording the migration this wallet can drive and the status of each registered binding migrator, or `null` when there is none ([#11782](https://github.com/MetaMask/core/pull/11782))
+- Add `registerBindingMigrator` method, also exposed through the messenger, so integrations bound to the Money Account address can be moved to the MPC Money Account during `startMigration` ([#11782](https://github.com/MetaMask/core/pull/11782))
+- Add `moneyAccountLifecycleControllerSelectors`, with `selectHasUnfinishedBindingMigrations`, which tells clients to call `startMigration` again, `selectBlockedBindingMigrations` and `selectSkippedBindingMigrations` ([#11782](https://github.com/MetaMask/core/pull/11782))
+- Export `BindingMigrationIncompleteError`, `getBindingMigrationId` and the binding migrator types ([#11782](https://github.com/MetaMask/core/pull/11782))
+- Add `@noble/hashes` and `reselect` dependencies ([#11782](https://github.com/MetaMask/core/pull/11782))
 
 ### Changed
 
-- **BREAKING:** `startMigration` runs the registered binding migrators of each phase and throws `BindingMigrationIncompleteError` when any of them is pending or blocked ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+- **BREAKING:** `startMigration` runs the registered binding migrators of each phase and throws `BindingMigrationIncompleteError` when any of them is pending or blocked ([#11782](https://github.com/MetaMask/core/pull/11782))
   - Clients should handle `BindingMigrationIncompleteError` and call `startMigration` again while `selectHasUnfinishedBindingMigrations` is true.
-- `startMigration` no longer throws for a Money Account that has already migrated; it runs the `afterDone` binding migrators instead ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
-- `startMigration` waits up to a minute for the funds to move when `afterDone` binding migrators are registered ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
-- `startMigration` joins a migration in flight and shares its outcome, instead of throwing ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+- `startMigration` no longer throws for a Money Account that has already migrated; it runs the `afterDone` binding migrators instead ([#11782](https://github.com/MetaMask/core/pull/11782))
+- `startMigration` waits up to a minute for the funds to move when `afterDone` binding migrators are registered ([#11782](https://github.com/MetaMask/core/pull/11782))
+- `startMigration` joins a migration in flight and shares its outcome, instead of throwing ([#11782](https://github.com/MetaMask/core/pull/11782))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/subscription-controller` from `^16.0.0` to `^16.0.1` ([#11800](https://github.com/MetaMask/core/pull/11800))
 
