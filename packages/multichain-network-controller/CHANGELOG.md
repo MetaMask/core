@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/utils` from `^12.0.1` to `^12.0.2` ([#11474](https://github.com/MetaMask/core/pull/11474))
 - Remove the unused `@solana/addresses` dependency ([#11595](https://github.com/MetaMask/core/pull/11595))
 
+### Removed
+
+- **BREAKING:** Remove `getNetworksWithTransactionActivityByAccounts()` and its `MultichainNetworkController:getNetworksWithTransactionActivityByAccounts` messenger action, along with the `MultichainNetworkControllerGetNetworksWithTransactionActivityByAccountsAction` type export, the `networkService` constructor option, and the `networksWithTransactionActivity` state property ([#XXXX](https://github.com/MetaMask/core/pull/XXXX))
+
 ## [4.1.1]
 
 ### Changed
