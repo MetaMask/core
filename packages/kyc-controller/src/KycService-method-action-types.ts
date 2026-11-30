@@ -300,8 +300,8 @@ export type KycServiceGetSessionStatusForVendorAction = {
  * about the user, so the answer is the same on every device.
  *
  * @param vendor - The vendor to get the step for.
- * @param client - What only this device knows, sent so kyc-api can use it
- * for this answer. kyc-api stores none of it.
+ * @param clientContext - What only this device knows, sent so kyc-api can
+ * use it for this answer. kyc-api stores none of it.
  * @returns The step, how verification is going, and the vendor's relay
  * session id (`null` when there is none).
  */
