@@ -204,8 +204,10 @@ export function isPerpsBalanceAsset(assetId: string | undefined): boolean {
  * CAIP-19 asset type of Arbitrum USDC, which stands in for the Hyperliquid
  * perps balance where the quote request needs an EVM asset.
  */
-export const HYPERLIQUID_USDC_STAND_IN_ASSET_ID =
-  'eip155:42161/erc20:0xaf88d065e77c8cC2239327C5EDb3A432268e5831' as CaipAssetType;
+export const HYPERLIQUID_USDC_STAND_IN_ASSET_ID = buildCaipAssetType(
+  CHAIN_ID_ARBITRUM,
+  ARBITRUM_USDC_ADDRESS,
+);
 
 /**
  * Get the EVM asset that stands in for a perps balance: mainnet USDC for the
@@ -247,9 +249,9 @@ export function getPostQuoteDestinationToken(
     return getEvmPaymentToken(paymentToken);
   }
 
-  const standIn = isLighterAsset(paymentToken.assetId)
-    ? getEvmAsset(LIGHTER_USDC_STAND_IN_ASSET_ID)
-    : { address: ARBITRUM_USDC_ADDRESS, chainId: CHAIN_ID_ARBITRUM };
+  const standIn = getEvmAsset(
+    getPerpsBalanceStandInAssetId(paymentToken.assetId),
+  );
 
   return standIn && { ...paymentToken, ...standIn };
 }

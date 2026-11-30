@@ -11,6 +11,7 @@ import {
 } from './server-support.js';
 
 const LIGHTER_ASSET_ID_MOCK = 'lighter:mainnet/perps:usdc' as CaipAssetType;
+const EVM_ASSET_ID_MOCK = 'eip155:1/slip44:60' as CaipAssetType;
 
 const TRANSACTION_MOCK = {
   type: TransactionType.perpsDeposit,
@@ -215,9 +216,7 @@ describe('server-support', () => {
       expect(
         getServerUnsupportedReason({
           enabledTransactionTypes: [],
-          requests: [
-            { sourceAssetId: 'lighter:mainnet/perps:usdc' } as QuoteRequest,
-          ],
+          requests: [{ sourceAssetId: LIGHTER_ASSET_ID_MOCK } as QuoteRequest],
           transaction: {
             type: TransactionType.perpsDeposit,
           } as TransactionMeta,
@@ -241,7 +240,7 @@ describe('server-support', () => {
       expect(
         getServerUnsupportedReason({
           enabledTransactionTypes: [],
-          requests: [{ sourceAssetId: 'eip155:1/slip44:60' } as QuoteRequest],
+          requests: [{ sourceAssetId: EVM_ASSET_ID_MOCK } as QuoteRequest],
           transaction: {
             type: TransactionType.perpsDeposit,
           } as TransactionMeta,
