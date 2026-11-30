@@ -6362,7 +6362,7 @@ describe('KeyringController', () => {
                 reader.getKeyringsByType(MockShallowKeyring.type).length,
             );
           }
-          return super.deserialize(state);
+          return await super.deserialize(state);
         }
       }
 

@@ -2901,7 +2901,7 @@ export class KeyringController<
   async #getAccountsFromKeyrings(
     additionalKeyrings: EthKeyring[] = [],
   ): Promise<string[]> {
-    return getAccountsFromKeyrings([
+    return await getAccountsFromKeyrings([
       ...this.#keyrings.map(({ keyring }) => keyring),
       ...additionalKeyrings,
     ]);
@@ -3329,9 +3329,9 @@ export class KeyringController<
   #vaultOperations(): VaultOperations {
     return {
       createKeyring: async (type, data, metadata) =>
-        this.#createKeyring(type, data, metadata),
+        await this.#createKeyring(type, data, metadata),
       assertNoDuplicateAccounts: async (keyrings) =>
-        assertNoDuplicateAccounts(keyrings),
+        await assertNoDuplicateAccounts(keyrings),
     };
   }
 
