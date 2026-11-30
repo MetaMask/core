@@ -1,0 +1,623 @@
+import type {
+  AddressIdentityResponse,
+  DerivedIdentityMigration,
+} from '@metamask/chomp-api-service';
+import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
+import type { MessengerActions, MockAnyNamespace } from '@metamask/messenger';
+import type { BindingMigrationContext } from '@metamask/money-account-lifecycle-controller';
+import type { Hex } from '@metamask/utils';
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_ID,
+  createMoneyAccountPlusPayerMigrator,
+} from './money-account-plus-payer-migrator.js';
+import type { MoneyAccountPlusPayerMigratorMessenger } from './money-account-plus-payer-migrator.js';
+import type {
+  PreparedSubscriptionDelegation,
+  PrepareSubscriptionDelegationRequest,
+} from './subscription-delegation/types.js';
+import { getDefaultSubscriptionControllerState } from './SubscriptionController.js';
+import type { SubscriptionControllerState } from './SubscriptionController.js';
+import type {
+  PricingResponse,
+  Subscription,
+  UpdatePaymentMethodCardResponse,
+  UpdatePaymentMethodOpts,
+} from './types.js';
+
+const MONEY_ACCOUNT_ADDRESS: Hex = '0x00000000000000000000000000000000000000AA';
+
+const MPC_ADDRESS: Hex = '0x00000000000000000000000000000000000000BB';
+
+const OTHER_ADDRESS: Hex = '0x00000000000000000000000000000000000000ee';
+
+const DELEGATION_HASH: Hex =
+  '0x1111111111111111111111111111111111111111111111111111111111111111';
+
+const MONEY_ACCOUNT_PLUS_SUBSCRIPTION: Subscription = {
+  id: 'money-account-plus-subscription-id',
+  products: [
+    {
+      name: 'money_account_plus',
+      currency: 'usd',
+      unitAmount: 999,
+      unitDecimals: 2,
+    },
+  ],
+  currentPeriodStart: '2026-11-01T00:00:00Z',
+  currentPeriodEnd: '2026-12-01T00:00:00Z',
+  status: 'active',
+  interval: 'month',
+  paymentMethod: {
+    type: 'crypto',
+    crypto: {
+      payerAddress: MONEY_ACCOUNT_ADDRESS,
+      chainId: '0x8f',
+      tokenSymbol: 'mUSD',
+    },
+  },
+  cancelType: 'allowed_at_period_end',
+  isEligibleForSupport: true,
+};
+
+const MONEY_ACCOUNT_PLUS_PRICING: PricingResponse = {
+  products: [
+    {
+      name: 'shield',
+      prices: [
+        {
+          interval: 'month',
+          unitAmount: 999,
+          unitDecimals: 2,
+          currency: 'usd',
+          trialPeriodDays: 0,
+          minBillingCycles: 1,
+          minBillingCyclesForBalance: 1,
+        },
+      ],
+    },
+    {
+      name: 'money_account_plus',
+      prices: [
+        {
+          interval: 'year',
+          unitAmount: 9999,
+          unitDecimals: 2,
+          currency: 'usd',
+          trialPeriodDays: 0,
+          minBillingCycles: 1,
+          minBillingCyclesForBalance: 1,
+        },
+        {
+          interval: 'month',
+          unitAmount: 999,
+          unitDecimals: 2,
+          currency: 'usd',
+          trialPeriodDays: 0,
+          minBillingCycles: 12,
+          minBillingCyclesForBalance: 3,
+        },
+      ],
+    },
+  ],
+  paymentMethods: [],
+};
+
+const NO_PRICING: PricingResponse = { products: [], paymentMethods: [] };
+
+const PREMIUM_MIGRATION: DerivedIdentityMigration = {
+  from: MONEY_ACCOUNT_ADDRESS.toLowerCase() as Hex,
+  to: MPC_ADDRESS.toLowerCase() as Hex,
+  steps: [
+    { step: 'SUCCESSOR_SUBSCRIPTION_INTENT', completed: false },
+    { step: 'ROOT_DELEGATION', completed: false },
+  ],
+  transfer: null,
+  premiumTransfer: null,
+};
+
+const STANDARD_MIGRATION: DerivedIdentityMigration = {
+  ...PREMIUM_MIGRATION,
+  steps: [{ step: 'ROOT_DELEGATION', completed: false }],
+};
+
+const CONTEXT: BindingMigrationContext = {
+  migrationId:
+    '0x10715ad7eb270b0d8c7fbb3859a25e442e8f640f03b5db0d5857d7acc092681e',
+  previousAddress: MONEY_ACCOUNT_ADDRESS.toLowerCase() as Hex,
+  currentAddress: MPC_ADDRESS.toLowerCase() as Hex,
+  identityStatus: 'MIGRATING',
+  migration: null,
+};
+
+/**
+ * Builds the Money Account Plus subscription paid in crypto by an address.
+ *
+ * @param payerAddress - The address paying for the subscription.
+ * @returns The subscription.
+ */
+function buildCryptoSubscription(payerAddress: Hex): Subscription {
+  return {
+    ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+    paymentMethod: {
+      type: 'crypto',
+      crypto: { payerAddress, chainId: '0x8f', tokenSymbol: 'mUSD' },
+    },
+  };
+}
+
+/**
+ * Builds what CHOMP returns for the Money Account while it is migrating.
+ *
+ * @param migration - The migration of the identity.
+ * @returns The response.
+ */
+function buildIdentityResponse(
+  migration: DerivedIdentityMigration | null,
+): AddressIdentityResponse {
+  return {
+    identity: {
+      currentAddress: MONEY_ACCOUNT_ADDRESS.toLowerCase() as Hex,
+      previousAddresses: [],
+      status: 'MIGRATING',
+      migration,
+    },
+    address: {
+      address: MONEY_ACCOUNT_ADDRESS.toLowerCase() as Hex,
+      role: 'CURRENT',
+      predecessor: null,
+      successor: MPC_ADDRESS.toLowerCase() as Hex,
+    },
+  };
+}
+
+/**
+ * Creates the migrator with mocked actions.
+ *
+ * @returns The migrator and the mocks.
+ */
+function setup(): {
+  migrator: ReturnType<typeof createMoneyAccountPlusPayerMigrator>;
+  mocks: {
+    getSubscriptions: ReturnType<typeof vi.fn<() => Promise<Subscription[]>>>;
+    getPricing: ReturnType<typeof vi.fn<() => Promise<PricingResponse>>>;
+    getState: ReturnType<typeof vi.fn<() => SubscriptionControllerState>>;
+    updatePaymentMethod: ReturnType<
+      typeof vi.fn<
+        (
+          opts: UpdatePaymentMethodOpts,
+        ) => Promise<UpdatePaymentMethodCardResponse | Subscription[]>
+      >
+    >;
+    prepareDelegation: ReturnType<
+      typeof vi.fn<
+        (
+          request: PrepareSubscriptionDelegationRequest,
+        ) => Promise<PreparedSubscriptionDelegation>
+      >
+    >;
+    getDerivedIdentityByAddress: ReturnType<
+      typeof vi.fn<(address: Hex) => Promise<AddressIdentityResponse | null>>
+    >;
+  };
+} {
+  const mocks = {
+    getSubscriptions: vi
+      .fn<() => Promise<Subscription[]>>()
+      .mockResolvedValue([]),
+    getPricing: vi
+      .fn<() => Promise<PricingResponse>>()
+      .mockResolvedValue(MONEY_ACCOUNT_PLUS_PRICING),
+    getState: vi
+      .fn<() => SubscriptionControllerState>()
+      .mockReturnValue(getDefaultSubscriptionControllerState()),
+    updatePaymentMethod: vi
+      .fn<
+        (
+          opts: UpdatePaymentMethodOpts,
+        ) => Promise<UpdatePaymentMethodCardResponse | Subscription[]>
+      >()
+      .mockResolvedValue([]),
+    prepareDelegation: vi
+      .fn<
+        (
+          request: PrepareSubscriptionDelegationRequest,
+        ) => Promise<PreparedSubscriptionDelegation>
+      >()
+      .mockResolvedValue({
+        delegationHash: DELEGATION_HASH,
+        disposition: 'created',
+      }),
+    getDerivedIdentityByAddress: vi
+      .fn<(address: Hex) => Promise<AddressIdentityResponse | null>>()
+      .mockResolvedValue(buildIdentityResponse(STANDARD_MIGRATION)),
+  };
+
+  const rootMessenger = new Messenger<
+    MockAnyNamespace,
+    MessengerActions<MoneyAccountPlusPayerMigratorMessenger>
+  >({ namespace: MOCK_ANY_NAMESPACE });
+  rootMessenger.registerActionHandler(
+    'SubscriptionController:getSubscriptions',
+    mocks.getSubscriptions,
+  );
+  rootMessenger.registerActionHandler(
+    'SubscriptionController:getPricing',
+    mocks.getPricing,
+  );
+  rootMessenger.registerActionHandler(
+    'SubscriptionController:getState',
+    mocks.getState,
+  );
+  rootMessenger.registerActionHandler(
+    'SubscriptionController:updatePaymentMethod',
+    mocks.updatePaymentMethod,
+  );
+  rootMessenger.registerActionHandler(
+    'SubscriptionDelegationService:prepareDelegation',
+    mocks.prepareDelegation,
+  );
+  rootMessenger.registerActionHandler(
+    'ChompApiService:getDerivedIdentityByAddress',
+    mocks.getDerivedIdentityByAddress,
+  );
+
+  const messenger: MoneyAccountPlusPayerMigratorMessenger = new Messenger({
+    namespace: 'MoneyAccountPlusPayerMigrator',
+    parent: rootMessenger,
+  });
+  rootMessenger.delegate({
+    messenger,
+    actions: [
+      'SubscriptionController:getSubscriptions',
+      'SubscriptionController:getPricing',
+      'SubscriptionController:getState',
+      'SubscriptionController:updatePaymentMethod',
+      'SubscriptionDelegationService:prepareDelegation',
+      'ChompApiService:getDerivedIdentityByAddress',
+    ],
+  });
+
+  return {
+    migrator: createMoneyAccountPlusPayerMigrator({ messenger }),
+    mocks,
+  };
+}
+
+describe('createMoneyAccountPlusPayerMigrator', () => {
+  it('creates the afterLink migrator, leaving several minutes for the 2FA prompt', () => {
+    const { migrator, mocks } = setup();
+
+    expect(migrator).toMatchObject({
+      id: MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_ID,
+      phase: 'afterLink',
+      timeoutMs: 5 * 60_000,
+    });
+    expect(mocks.getSubscriptions).not.toHaveBeenCalled();
+    expect(mocks.getState).not.toHaveBeenCalled();
+  });
+
+  describe('reconcile', () => {
+    it('moves a subscription the money account pays to the MPC Money Account', async () => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue([
+        MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+      ]);
+
+      expect(await migrator.reconcile(CONTEXT)).toStrictEqual({
+        status: 'completed',
+      });
+      expect(mocks.prepareDelegation).toHaveBeenCalledWith({
+        product: 'money_account_plus',
+        recurringInterval: 'month',
+        payerAddress: CONTEXT.currentAddress,
+        isTrialRequested: false,
+      });
+      expect(mocks.updatePaymentMethod).toHaveBeenCalledWith({
+        paymentType: 'crypto',
+        subscriptionId: MONEY_ACCOUNT_PLUS_SUBSCRIPTION.id,
+        chainId: '0x8f',
+        payerAddress: CONTEXT.currentAddress,
+        tokenSymbol: 'mUSD',
+        recurringInterval: 'month',
+        billingCycles: 12,
+        cryptoAuthMethod: 'delegation',
+        delegationHash: DELEGATION_HASH,
+      });
+      expect(mocks.prepareDelegation.mock.invocationCallOrder[0]).toBeLessThan(
+        mocks.updatePaymentMethod.mock.invocationCallOrder[0],
+      );
+      expect(mocks.getDerivedIdentityByAddress).not.toHaveBeenCalled();
+    });
+
+    it('uses the billing cycles of the subscription interval', async () => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue([
+        { ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION, interval: 'year' },
+      ]);
+
+      await migrator.reconcile(CONTEXT);
+
+      expect(mocks.prepareDelegation).toHaveBeenCalledWith(
+        expect.objectContaining({ recurringInterval: 'year' }),
+      );
+      expect(mocks.updatePaymentMethod).toHaveBeenCalledWith(
+        expect.objectContaining({
+          recurringInterval: 'year',
+          billingCycles: 1,
+        }),
+      );
+    });
+
+    it.each(['trialing', 'provisional'] as const)(
+      'moves a subscription that is %s',
+      async (status) => {
+        const { migrator, mocks } = setup();
+        mocks.getSubscriptions.mockResolvedValue([
+          { ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION, status },
+        ]);
+
+        await migrator.reconcile(CONTEXT);
+
+        expect(mocks.updatePaymentMethod).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('moves the active Money Account Plus subscription when there are several subscriptions', async () => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue([
+        {
+          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+          id: 'canceled-subscription-id',
+          status: 'canceled',
+        },
+        MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+      ]);
+
+      await migrator.reconcile(CONTEXT);
+
+      expect(mocks.updatePaymentMethod).toHaveBeenCalledWith(
+        expect.objectContaining({
+          subscriptionId: MONEY_ACCOUNT_PLUS_SUBSCRIPTION.id,
+        }),
+      );
+    });
+
+    it('is blocked without moving the subscription when Money Account Plus has no price for the subscription interval', async () => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue([
+        MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+      ]);
+      mocks.getPricing.mockResolvedValue(NO_PRICING);
+
+      expect(await migrator.reconcile(CONTEXT)).toStrictEqual({
+        status: 'blocked',
+        reason: "Money Account Plus has no 'month' price",
+      });
+      expect(mocks.prepareDelegation).not.toHaveBeenCalled();
+      expect(mocks.updatePaymentMethod).not.toHaveBeenCalled();
+    });
+
+    it('throws when moving the subscription fails, so the run is pending', async () => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue([
+        MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+      ]);
+      const error = new Error('Failed to update the payment method');
+      mocks.updatePaymentMethod.mockRejectedValue(error);
+
+      await expect(migrator.reconcile(CONTEXT)).rejects.toThrow(error);
+    });
+
+    describe('when the MPC Money Account already pays', () => {
+      it('prepares its subscription delegation again, without updating the payment method, while CHOMP reports its subscription intent missing', async () => {
+        const { migrator, mocks } = setup();
+        mocks.getSubscriptions.mockResolvedValue([
+          buildCryptoSubscription(MPC_ADDRESS),
+        ]);
+        mocks.getDerivedIdentityByAddress.mockResolvedValue(
+          buildIdentityResponse(PREMIUM_MIGRATION),
+        );
+
+        expect(await migrator.reconcile(CONTEXT)).toStrictEqual({
+          status: 'completed',
+        });
+        expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledWith(
+          CONTEXT.previousAddress,
+        );
+        expect(mocks.prepareDelegation).toHaveBeenCalledWith({
+          product: 'money_account_plus',
+          recurringInterval: 'month',
+          payerAddress: CONTEXT.currentAddress,
+          isTrialRequested: false,
+        });
+        expect(mocks.updatePaymentMethod).not.toHaveBeenCalled();
+      });
+
+      it('does nothing once CHOMP reports its subscription intent complete', async () => {
+        const { migrator, mocks } = setup();
+        mocks.getSubscriptions.mockResolvedValue([
+          buildCryptoSubscription(MPC_ADDRESS),
+        ]);
+
+        expect(await migrator.reconcile(CONTEXT)).toStrictEqual({
+          status: 'completed',
+        });
+        expect(mocks.prepareDelegation).not.toHaveBeenCalled();
+        expect(mocks.updatePaymentMethod).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when neither account pays for an active Money Account Plus subscription in crypto', () => {
+      it.each<{ description: string; subscriptions: Subscription[] }>([
+        { description: 'there is no subscription', subscriptions: [] },
+        {
+          description: 'the subscription is past due',
+          subscriptions: [
+            { ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION, status: 'past_due' },
+          ],
+        },
+        {
+          description: 'the subscription is for another product',
+          subscriptions: [
+            {
+              ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+              products: [
+                {
+                  name: 'shield',
+                  currency: 'usd',
+                  unitAmount: 999,
+                  unitDecimals: 2,
+                },
+              ],
+            },
+          ],
+        },
+        {
+          description: 'the subscription is paid by card',
+          subscriptions: [
+            {
+              ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+              paymentMethod: {
+                type: 'card',
+                card: { brand: 'visa', last4: '4242', displayBrand: 'Visa' },
+              },
+            },
+          ],
+        },
+        {
+          description: 'another address pays for the subscription',
+          subscriptions: [buildCryptoSubscription(OTHER_ADDRESS)],
+        },
+      ])(
+        'is pending for a premium migration when $description, as the user can subscribe again',
+        async ({ subscriptions }) => {
+          const { migrator, mocks } = setup();
+          mocks.getSubscriptions.mockResolvedValue(subscriptions);
+          mocks.getDerivedIdentityByAddress.mockResolvedValue(
+            buildIdentityResponse(PREMIUM_MIGRATION),
+          );
+
+          expect(await migrator.reconcile(CONTEXT)).toStrictEqual({
+            status: 'pending',
+            reason:
+              'The premium migration needs an active Money Account Plus subscription paid in crypto by the Money Account or the MPC Money Account',
+          });
+          expect(mocks.prepareDelegation).not.toHaveBeenCalled();
+          expect(mocks.updatePaymentMethod).not.toHaveBeenCalled();
+        },
+      );
+
+      it.each<[string, AddressIdentityResponse | null]>([
+        [
+          'a migration without a subscription intent',
+          buildIdentityResponse(STANDARD_MIGRATION),
+        ],
+        ['an identity without a migration', buildIdentityResponse(null)],
+        ['no identity', null],
+      ])('is not required for %s', async (_description, response) => {
+        const { migrator, mocks } = setup();
+        mocks.getDerivedIdentityByAddress.mockResolvedValue(response);
+
+        expect(await migrator.reconcile(CONTEXT)).toStrictEqual({
+          status: 'not_required',
+        });
+      });
+    });
+  });
+
+  describe('getStatus', () => {
+    it.each<{
+      description: string;
+      subscriptions: Subscription[];
+      pricing?: PricingResponse;
+      context: BindingMigrationContext;
+      status: string;
+    }>([
+      {
+        description: 'the money account still pays and no pricing is cached',
+        subscriptions: [buildCryptoSubscription(MONEY_ACCOUNT_ADDRESS)],
+        context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
+        status: 'pending',
+      },
+      {
+        description:
+          'the money account still pays and the cached pricing has a price for the subscription interval',
+        subscriptions: [buildCryptoSubscription(MONEY_ACCOUNT_ADDRESS)],
+        pricing: MONEY_ACCOUNT_PLUS_PRICING,
+        context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
+        status: 'pending',
+      },
+      {
+        description:
+          'the money account still pays and the cached pricing has no price for the subscription interval',
+        subscriptions: [buildCryptoSubscription(MONEY_ACCOUNT_ADDRESS)],
+        pricing: NO_PRICING,
+        context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
+        status: 'blocked',
+      },
+      {
+        description:
+          'the MPC Money Account pays but CHOMP reports its subscription intent missing',
+        subscriptions: [buildCryptoSubscription(MPC_ADDRESS)],
+        context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
+        status: 'pending',
+      },
+      {
+        description:
+          'the MPC Money Account pays and no subscription intent is missing',
+        subscriptions: [buildCryptoSubscription(MPC_ADDRESS)],
+        pricing: NO_PRICING,
+        context: { ...CONTEXT, migration: STANDARD_MIGRATION },
+        status: 'completed',
+      },
+      {
+        description:
+          'no eligible subscription is cached while CHOMP reports the subscription intent missing, as the cache may not be loaded yet',
+        subscriptions: [],
+        context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
+        status: 'unknown',
+      },
+      {
+        description:
+          'another address pays while CHOMP reports the subscription intent missing',
+        subscriptions: [buildCryptoSubscription(OTHER_ADDRESS)],
+        context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
+        status: 'unknown',
+      },
+      {
+        description:
+          'no eligible subscription is cached for a migration without a subscription intent',
+        subscriptions: [],
+        context: { ...CONTEXT, migration: STANDARD_MIGRATION },
+        status: 'not_required',
+      },
+      {
+        description: 'no migration is recorded yet',
+        subscriptions: [],
+        context: CONTEXT,
+        status: 'not_required',
+      },
+      {
+        description:
+          'the money account has migrated and the MPC Money Account pays',
+        subscriptions: [buildCryptoSubscription(MPC_ADDRESS)],
+        context: { ...CONTEXT, identityStatus: 'DONE' },
+        status: 'completed',
+      },
+    ])(
+      'is $status when $description',
+      ({ subscriptions, pricing, context, status }) => {
+        const { migrator, mocks } = setup();
+        mocks.getState.mockReturnValue({
+          ...getDefaultSubscriptionControllerState(),
+          subscriptions,
+          pricing,
+        });
+
+        expect(migrator.getStatus(context)).toStrictEqual({ status });
+      },
+    );
+  });
+});

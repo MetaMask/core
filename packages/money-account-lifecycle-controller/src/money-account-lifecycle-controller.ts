@@ -45,13 +45,6 @@ import type {
   RemoteFeatureFlagControllerGetStateAction,
   RemoteFeatureFlagControllerStateChangeEvent,
 } from '@metamask/remote-feature-flag-controller';
-import type {
-  SubscriptionControllerGetPricingAction,
-  SubscriptionControllerGetStateAction,
-  SubscriptionControllerGetSubscriptionsAction,
-  SubscriptionControllerUpdatePaymentMethodAction,
-  SubscriptionDelegationServicePrepareDelegationAction,
-} from '@metamask/subscription-controller';
 import { getErrorMessage } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import deepEqual from 'fast-deep-equal';
@@ -78,7 +71,6 @@ import {
 } from './get-money-account-lifecycle.js';
 import type { MoneyAccountLifecycle } from './get-money-account-lifecycle.js';
 import type { MoneyAccountLifecycleControllerMethodActions } from './money-account-lifecycle-controller-method-action-types.js';
-import { createMoneyAccountPlusPayerMigrator } from './money-account-plus-payer-migrator.js';
 
 const CONTROLLER_NAME = 'MoneyAccountLifecycleController';
 
@@ -191,12 +183,7 @@ type AllowedActions =
   | MoneyAccountUpgradeControllerRegisterMigrationIntentsAction
   | MoneyAccountUpgradeControllerUpgradeAccountAction
   | MoneyAccountUpgradeControllerUpgradeSuccessorAccountAction
-  | RemoteFeatureFlagControllerGetStateAction
-  | SubscriptionControllerGetPricingAction
-  | SubscriptionControllerGetStateAction
-  | SubscriptionControllerGetSubscriptionsAction
-  | SubscriptionControllerUpdatePaymentMethodAction
-  | SubscriptionDelegationServicePrepareDelegationAction;
+  | RemoteFeatureFlagControllerGetStateAction;
 
 export type MoneyAccountLifecycleControllerStateChangedEvent =
   ControllerStateChangedEvent<
@@ -288,13 +275,6 @@ export class MoneyAccountLifecycleController extends BaseController<
     });
 
     this.#isEnabled = hooks.isEnabled;
-
-    // TODO: move to @metamask/subscription-controller.
-    const payerMigrator = createMoneyAccountPlusPayerMigrator({
-      messenger: this.messenger,
-      getLifecycle: (address) => this.state.moneyAccounts[address],
-    });
-    this.#bindingMigrators.set(payerMigrator.id, payerMigrator);
 
     this.messenger.registerMethodActionHandlers(
       this,
@@ -536,15 +516,6 @@ export class MoneyAccountLifecycleController extends BaseController<
    * registers the intents the Money Account signs for the migration. Both
    * only do the work CHOMP reports missing.
    *
-   * Before registering those intents, the built-in `money-account-plus-payer`
-   * binding migrator moves an active Money Account Plus subscription paid by
-   * the Money Account to the MFA address, in the `afterLink` phase, because
-   * CHOMP only accepts the intents of a premium migration once the successor
-   * holds the premium eligibility. If no such subscription is
-   * paid by either address for a premium migration, that migrator is
-   * pending until one is. A subscription the Money Account starts paying for
-   * once the funds transfer has started is not moved.
-   *
    * Finally, asks CHOMP to start moving the funds of the Money Account to the
    * MFA address. From then on, the migration can no longer be cancelled.
    * CHOMP refuses while a step is missing, for example while the MFA address
@@ -671,7 +642,10 @@ export class MoneyAccountLifecycleController extends BaseController<
   }
 
   #recordBindingMigratorStatuses(moneyAccountAddress: string): void {
-    const context = this.#getBindingMigrationContext(moneyAccountAddress);
+    const context =
+      this.#bindingMigrators.size > 0
+        ? this.#getBindingMigrationContext(moneyAccountAddress)
+        : undefined;
     this.#setBindingMigrations(
       context ? this.#buildBindingMigrations(context) : null,
     );
@@ -768,6 +742,7 @@ export class MoneyAccountLifecycleController extends BaseController<
         migration.from,
         migration.to,
         'MIGRATING',
+        migration,
       );
     }
     if (mpcAddress !== lifecycle.identity.currentAddress.toLowerCase()) {
@@ -813,6 +788,7 @@ export class MoneyAccountLifecycleController extends BaseController<
       moneyAccountAddress,
       successorAddress,
       'MIGRATING',
+      migration,
     );
     const runnablePhases = getRunnableBindingMigrationPhases(lifecycle);
 

@@ -16,17 +16,7 @@ Turning on MFA moves the Money Account from the SFA (SRP-derived) address to a n
 
 Other integrations are bound to the Money Account address, and that binding is not changed by CHOMP: for example, the VBA deposit destination address, the card allowance, and the rewards destination address. Each integration registers a binding migrator with `MoneyAccountLifecycleController` at runtime, so the controller does not know about each binding. The controller provides the migration context and the phase ordering; each migrator owns its own logic, persists its own state, and guarantees idempotency.
 
-### The Money Account Plus payer migrator
-
-The controller registers one migrator itself, `money-account-plus-payer` (exported as `MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_ID`), in the `afterLink` phase, so it runs before the migration intents are registered. It moves an active Money Account Plus subscription paid in crypto by the Money Account to the MPC Money Account: the MPC Money Account signs a new subscription delegation, which also registers its subscription intent with CHOMP, and becomes the payer. CHOMP only accepts the intents of a premium migration once the MPC Money Account holds the premium eligibility, so a premium migration without such a subscription paid by either account is `pending` until the user subscribes again. A subscription whose interval Money Account Plus has no price for is `blocked`.
-
-- It is `completed` once the MPC Money Account pays and CHOMP no longer reports its subscription intent missing.
-- It is registered before any other migrator, so it runs first in `afterLink`. Like every migrator of a phase, it runs even when another `afterLink` migrator is incomplete.
-- Signing the subscription delegation needs a 2FA prompt, unlike the rule below, so its timeout is 5 minutes, and clients should only run it while the user is present.
-- `getStatus` cannot tell a missing subscription from one `SubscriptionController` has not fetched yet, so it reports `unknown` there. While the Money Account pays, it reports `blocked` when the pricing `SubscriptionController` has cached has no price for the subscription's interval, and `pending` again once the pricing is fetched with that price.
-- A subscription the Money Account starts paying for once the funds transfer has started is not moved, as the phase has passed.
-
-Its `getStatus` reads `SubscriptionController`'s state and the identity the controller has recorded. `SubscriptionController:updatePaymentMethod` takes no idempotency key, so instead of one, `reconcile` reads the payer fresh first and only moves a subscription the Money Account still pays.
+The Money Account Plus subscription is one of these bindings: `@metamask/subscription-controller` provides its migrator, `createMoneyAccountPlusPayerMigrator`, which clients register like any other. CHOMP only accepts the intents of a premium migration once the MPC Money Account pays for the subscription, so without it a premium migration stops at `registerMigrationIntents`.
 
 ### Registering a migrator
 
@@ -98,6 +88,7 @@ checkBeforeLink: async ({ previousAddress }) =>
 - `migrationId`: deterministic, derived from the previous and current addresses (lowercased).
 - `previousAddress`: the SRP Money Account.
 - `currentAddress`: the MPC successor.
+- `migration`: the migration CHOMP reported for the identity when the identities were last fetched, while it is `MIGRATING`, for example its `steps`. `null` once it is `DONE`, or before the successor is first linked. It can be stale, so use it to report a status rather than to decide what to change.
 
 Only one migration, from the SRP Money Account to the MPC Money Account, is supported.
 
@@ -122,7 +113,7 @@ Every migrator must follow these rules:
 
 ### State and clients
 
-While the Money Account is migrating or migrated, and this wallet can drive that migration, `bindingMigrations` in the controller state records the migration's `migrationId`, `previousAddress` and `currentAddress`, and for each migrator its `phase`, `status`, `details`, `lastResult` and `lastError`. It is `null` otherwise. As the controller registers its own migrator, it is never `null` for a migration this wallet can drive. It is not persisted: it is refreshed from `getStatus` when a migrator registers, after each identity fetch and after each run, and cleared on lock and by `clearState`.
+While the Money Account is migrating or migrated, and this wallet can drive that migration, `bindingMigrations` in the controller state records the migration's `migrationId`, `previousAddress` and `currentAddress`, and for each migrator its `phase`, `status`, `details`, `lastResult` and `lastError`. It is `null` otherwise, including when no migrator is registered. It is not persisted: it is refreshed from `getStatus` when a migrator registers, after each identity fetch and after each run, and cleared on lock and by `clearState`.
 
 The controller does not run migrators by itself. Clients call `startMigration` again when `moneyAccountLifecycleControllerSelectors.selectHasUnfinishedBindingMigrations` is true: a migrator that `startMigration` can still run is `pending` or `unknown`. Blocked migrators need investigation rather than another run, and as `startMigration` stops at a blocked migrator's phase, the selector also ignores migrators from that phase onwards; `selectBlockedBindingMigrations` lists their ids. It also ignores `afterDone` migrators while the funds transfer is in progress, as `startMigration` could only wait for it to finish. While the Money Account migrates and the funds transfer has not started, the selector is true once no `afterLink` or `beforeFundsTransfer` migrator holds the migration back, even when every migrator has finished: they can finish outside a run, for example when a timed-out `reconcile` settles, and `startMigration` still has to register the migration intents and start the funds transfer. A migrator counts as blocked when `getStatus` reports `blocked`, or when its last run for the recorded migration returned `blocked` and `getStatus` still reports `pending` or `unknown`. A migrator whose local state can be stale can therefore leave deciding that it is blocked to `reconcile`, and report `pending` from `getStatus`. A blocked last run is forgotten on lock, so the next unlock lets clients try again. A call made while a migration is in flight joins it and gets its outcome.
 

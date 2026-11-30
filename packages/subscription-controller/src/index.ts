@@ -225,3 +225,8 @@ export {
   CASH_SUBSCRIPTION_DELEGATION_TYPE,
   SUBSCRIPTION_DELEGATION_POLICY_VERSION,
 } from './subscription-delegation/types.js';
+export {
+  MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_ID,
+  createMoneyAccountPlusPayerMigrator,
+} from './money-account-plus-payer-migrator.js';
+export type { MoneyAccountPlusPayerMigratorMessenger } from './money-account-plus-payer-migrator.js';
