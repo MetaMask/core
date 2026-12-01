@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [36.2.0]
+
 ### Added
 
 - Add `kalshi` to `OidcTokenAudience`, so `getPartnerIdentityToken` can mint a token for the Kalshi audience ([#11824](https://github.com/MetaMask/core/pull/11824))
@@ -1165,7 +1167,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.1.3...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.2.0...HEAD
+[36.2.0]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.1.3...@metamask/profile-sync-controller@36.2.0
 [36.1.3]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.1.2...@metamask/profile-sync-controller@36.1.3
 [36.1.2]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.1.1...@metamask/profile-sync-controller@36.1.2
 [36.1.1]: https://github.com/MetaMask/core/compare/@metamask/profile-sync-controller@36.1.0...@metamask/profile-sync-controller@36.1.1
