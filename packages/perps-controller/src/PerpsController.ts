@@ -3585,8 +3585,9 @@ export class PerpsController extends BaseController<
       // CLIENT_REINITIALIZING refusal.
       return this.getActiveProvider();
     }
-    await this.#awaitProviderLifecycle();
-    return this.getActiveProvider();
+    return await this.#awaitProviderLifecycleThen(() =>
+      this.getActiveProvider(),
+    );
   }
 
   /**
@@ -3608,17 +3609,27 @@ export class PerpsController extends BaseController<
 
   /**
    * Wait for in-flight disconnect, initialization and reinitialization to
-   * settle, and give a reconnect's initialization a bounded window to start.
+   * settle, and give a reconnect's initialization a bounded window to start,
+   * then run `select` in the same turn as the final lifecycle check.
    *
-   * Unlike `#getActiveProviderWhenReady`, this resolves without resolving a
-   * provider and never writes home state: callers that resolve their provider
-   * from the registry rather than the active route must not publish an
-   * active-provider error. The context the action was issued under is
-   * checked the same way — a client reconnect (disconnect then init) that
-   * switches account, network or provider must not carry the action into the
-   * new context.
+   * Running the selection here — not one promise turn later — keeps a
+   * transition that starts immediately after the wait (for example a second
+   * toggle chained on the first's completion) from slipping between the
+   * check and the lookup.
+   *
+   * Unlike `#getActiveProviderWhenReady`, this never writes home state:
+   * callers that resolve their provider from the registry rather than the
+   * active route must not publish an active-provider error. The context the
+   * action was issued under is checked the same way — a client reconnect
+   * (disconnect then init) that switches account, network or provider must
+   * not carry the action into the new context.
+   *
+   * @param select - The provider selection to run at the settled point.
+   * @returns The selection's result.
    */
-  async #awaitProviderLifecycle(): Promise<void> {
+  async #awaitProviderLifecycleThen<Selected>(
+    select: () => Selected,
+  ): Promise<Selected> {
     const issuedContext = this.#getActionContext();
     let awaitedDisconnect = false;
     let awaitedInitializationStart = false;
@@ -3666,7 +3677,9 @@ export class PerpsController extends BaseController<
         throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
       }
 
-      return;
+      // The settled point: run the selection here, in the same turn as the
+      // final checks.
+      return select();
     }
   }
 
@@ -6498,34 +6511,34 @@ export class PerpsController extends BaseController<
         ? params
         : stripAccountStateRoute(params);
     if (providerId !== undefined) {
-      if (!this.#isLifecycleSettled()) {
-        // Wait for in-flight lifecycle transitions without resolving the
-        // active provider: a registry read must not publish an
-        // active-provider error into home state.
-        await this.#awaitProviderLifecycle();
-      }
-      // When settled, fall through without awaiting: the readiness checks
-      // and the registry lookup below must run in the caller's turn, or a
-      // reinitialization that starts right after this call would turn a
-      // ready read into a spurious refusal.
-      // Mirror getActiveProvider's readiness rejections, but report them
-      // only to the caller.
-      if (this.isCurrentlyReinitializing()) {
-        throw new Error(PERPS_ERROR_CODES.CLIENT_REINITIALIZING);
-      }
-      if (
-        this.state.initializationState !== InitializationState.Initialized ||
-        !this.isInitialized
-      ) {
-        throw new Error(PERPS_ERROR_CODES.CLIENT_NOT_INITIALIZED);
-      }
-      if (!isPerpsProviderType(providerId)) {
-        throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
-      }
-      const routedProvider = this.providers.get(providerId);
-      if (!routedProvider) {
-        throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
-      }
+      // The route is consumed here: quiet readiness checks and the registry
+      // lookup. They must run in the same turn as the lifecycle settle — a
+      // transition that starts right after the wait would otherwise turn a
+      // ready read into a spurious refusal — and never write home state.
+      const selectRoutedProvider = (): PerpsProvider => {
+        // Mirror getActiveProvider's readiness rejections, but report them
+        // only to the caller.
+        if (this.isCurrentlyReinitializing()) {
+          throw new Error(PERPS_ERROR_CODES.CLIENT_REINITIALIZING);
+        }
+        if (
+          this.state.initializationState !== InitializationState.Initialized ||
+          !this.isInitialized
+        ) {
+          throw new Error(PERPS_ERROR_CODES.CLIENT_NOT_INITIALIZED);
+        }
+        if (!isPerpsProviderType(providerId)) {
+          throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+        }
+        const routedProvider = this.providers.get(providerId);
+        if (!routedProvider) {
+          throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+        }
+        return routedProvider;
+      };
+      const routedProvider = this.#isLifecycleSettled()
+        ? selectRoutedProvider()
+        : await this.#awaitProviderLifecycleThen(selectRoutedProvider);
       // No state manager and no account-data context: an off-venue read is a
       // plain data result and must not overwrite the active account snapshot
       // or the home last-error state.

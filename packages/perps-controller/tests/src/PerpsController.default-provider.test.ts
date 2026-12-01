@@ -1105,6 +1105,23 @@ describe('PerpsController default provider', () => {
       await toggling;
     });
 
+    it('captures the provider when an awaited toggle settles, before a chained toggle starts', async () => {
+      await controller.init();
+
+      // The read is issued during the first toggle, so it waits on the
+      // lifecycle instead of taking the settled fast path.
+      const firstToggle = controller.toggleTestnet();
+      const read = controller.getAccountSupport();
+
+      // A second toggle starts as soon as the first completes.
+      const secondToggle = firstToggle.then(() => controller.toggleTestnet());
+
+      // The read captured its provider in the same turn the wait settled —
+      // the second toggle starts one turn later and cannot refuse it.
+      await expect(read).resolves.toStrictEqual({ isSupported: true });
+      await secondToggle;
+    });
+
     it('rejects missing providers on both reads without answering from another venue', async () => {
       setupAggregatedMode('hyperliquid');
       controller.testUpdate((state) => {
