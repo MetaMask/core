@@ -9,12 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `SecurityAlertsApiService` with a `getApprovalDashboard` method and messenger action, for the Security Alerts API's multi-chain approval inventory ([#11628](https://github.com/MetaMask/core/pull/11628))
-  - Takes `{ address, chainIds, forceFresh? }` with hex `chainIds` (at most 20).
-  - Rejects with an `ApprovalDashboardError` on any failure instead of returning an empty inventory.
-  - Unknown chain statuses are treated as `failed` + `unverified`, and unknown risk verdicts as `unknown`.
-- Add `getApprovalDashboardCoverage`, `getApprovalRiskLevel` and `isApprovalDashboardErrorCode` helpers, plus `APPROVAL_DASHBOARD_ERROR_CODES` ([#11628](https://github.com/MetaMask/core/pull/11628))
-- Add `@metamask/base-data-service`, `@metamask/superstruct` and `@metamask/utils` dependencies ([#11628](https://github.com/MetaMask/core/pull/11628))
+- Add `SecurityAlertsApiService` with a `getApprovalDashboard` method and messenger action to fetch the multi-chain token approval inventory from the security alerts API ([#11628](https://github.com/MetaMask/core/pull/11628))
+- Add `getApprovalDashboardCoverage`, `getApprovalRiskLevel` and `isApprovalDashboardErrorCode` utilities for approval dashboard responses ([#11628](https://github.com/MetaMask/core/pull/11628))
+- Add `@metamask/base-data-service`, `@metamask/superstruct` and `@metamask/utils` as dependencies ([#11628](https://github.com/MetaMask/core/pull/11628))
 
 ### Changed
 
