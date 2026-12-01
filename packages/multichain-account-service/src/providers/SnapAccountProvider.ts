@@ -67,6 +67,13 @@ export type SnapAccountProviderConfig = {
      * The value might have to be adapted when the Snap supports batching.
      */
     timeoutMs: number;
+    /**
+     * Maximum number of accounts requested per `keyring_createAccounts` call
+     * when a `bip44:derive-index-range` request covers more indices. Each
+     * chunk gets its own `timeoutMs` budget, so large ranges do not time out
+     * extension-side while the Snap keeps creating accounts. Defaults to 100.
+     */
+    maxBatchSize?: number;
   };
   resyncAccounts?: {
     /**
@@ -77,6 +84,13 @@ export type SnapAccountProviderConfig = {
     autoRemoveExtraSnapAccounts?: boolean;
   };
 };
+
+/**
+ * Default maximum number of accounts requested per `keyring_createAccounts`
+ * call when a `bip44:derive-index-range` request covers more indices, see
+ * {@link SnapAccountProviderConfig.createAccounts.maxBatchSize}.
+ */
+const DEFAULT_CREATE_ACCOUNTS_MAX_BATCH_SIZE = 100;
 
 export abstract class SnapAccountProvider extends BaseBip44AccountProvider {
   readonly snapId: SnapId;
@@ -376,20 +390,34 @@ export abstract class SnapAccountProvider extends BaseBip44AccountProvider {
     return this.withMaxConcurrency(async () => {
       const { entropySource } = options;
 
-      const snapAccounts = await withTimeout(
-        () =>
-          this.trace(
-            {
-              name: TraceName.ProviderCreateAccounts,
-              data: {
-                provider: this.getName(),
-                ...toCreateAccountsV2DataTraces(options),
-              },
-            },
-            () => keyring.createAccounts(options),
-          ),
-        this.config.createAccounts.timeoutMs,
-      );
+      // Large ranges are chunked so each chunk gets its own timeout budget: a
+      // single batch covering hundreds of indices exceeds `timeoutMs`, which
+      // times out extension-side while the Snap keeps creating accounts and
+      // desyncs the two account lists.
+      const requests =
+        options.type === `${AccountCreationType.Bip44DeriveIndexRange}`
+          ? this.#getChunkedCreateAccountRequests(options)
+          : [options];
+
+      const snapAccounts: KeyringAccount[] = [];
+      for (const request of requests) {
+        snapAccounts.push(
+          ...(await withTimeout(
+            () =>
+              this.trace(
+                {
+                  name: TraceName.ProviderCreateAccounts,
+                  data: {
+                    provider: this.getName(),
+                    ...toCreateAccountsV2DataTraces(request),
+                  },
+                },
+                () => keyring.createAccounts(request),
+              ),
+            this.config.createAccounts.timeoutMs,
+          )),
+        );
+      }
 
       const groupIndexOffset =
         options.type === `${AccountCreationType.Bip44DeriveIndexRange}`
@@ -407,6 +435,37 @@ export abstract class SnapAccountProvider extends BaseBip44AccountProvider {
         return account;
       });
     });
+  }
+
+  /**
+   * Splits a `bip44:derive-index-range` request into requests of at most
+   * `maxBatchSize` indices each, preserving the requested order.
+   *
+   * @param options - The range request to split.
+   * @returns The chunked range requests.
+   */
+  #getChunkedCreateAccountRequests(
+    options: CreateAccountBip44DeriveIndexRangeOptions,
+  ): CreateAccountBip44DeriveIndexRangeOptions[] {
+    const maxBatchSize = Math.max(
+      1,
+      this.config.createAccounts.maxBatchSize ??
+        DEFAULT_CREATE_ACCOUNTS_MAX_BATCH_SIZE,
+    );
+
+    const { from: rangeFrom, to: rangeTo } = options.range;
+    const requests: CreateAccountBip44DeriveIndexRangeOptions[] = [];
+    for (let from = rangeFrom; from <= rangeTo; from += maxBatchSize) {
+      requests.push({
+        ...options,
+        range: {
+          from,
+          to: Math.min(from + maxBatchSize - 1, rangeTo),
+        },
+      });
+    }
+
+    return requests;
   }
 
   async createAccounts(

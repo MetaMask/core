@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Chunk `bip44:derive-index-range` account creation requests larger than `SnapAccountProviderConfig.createAccounts.maxBatchSize` (default 100) into multiple `keyring_createAccounts` requests, each with its own `createAccounts.timeoutMs` budget, so large ranges no longer time out extension-side while the Snap keeps creating accounts ([#11829](https://github.com/MetaMask/core/pull/11829))
 - Stop publishing the `tests` directory, which was never reachable through the package's `exports` field ([#10916](https://github.com/MetaMask/core/pull/10916))
 - Bump `lodash-es` from `^4.17.21` to `^4.18.1` ([#10447](https://github.com/MetaMask/core/pull/10447))
 - Bump `@metamask/keyring-internal-api` from `^12.0.0` to `^12.1.2` ([#10733](https://github.com/MetaMask/core/pull/10733), [#10792](https://github.com/MetaMask/core/pull/10792), [#10844](https://github.com/MetaMask/core/pull/10844))
