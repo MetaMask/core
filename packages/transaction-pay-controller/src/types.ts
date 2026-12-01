@@ -800,15 +800,15 @@ export type PayStrategyGetQuoteRequest = {
   /** Controller messenger. */
   messenger: TransactionPayControllerMessenger;
 
+  /** Required tokens for the transaction. */
+  requiredTokens: TransactionPayRequiredToken[];
+
   /**
    * Signal that aborts when a newer quote request supersedes this one.
    * Strategies that perform their own network IO should forward this to
    * their fetch calls so cancelled requests release network resources.
    */
   signal?: AbortSignal;
-
-  /** Tokens required by the transaction. */
-  tokens: TransactionPayRequiredToken[];
 
   /** Metadata of the original target transaction. */
   transaction: TransactionMeta;
@@ -855,22 +855,22 @@ export type QuoteRequestsContext = {
   transaction: TransactionMeta;
 };
 
-/** Request to submit a quote for a transaction. */
-export type PayStrategyExecuteRequest<OriginalQuote> = {
+/**
+ * Request to submit a quote for a transaction, including the same inputs
+ * used to retrieve the quote.
+ */
+export type PayStrategyExecuteRequest<OriginalQuote> = Omit<
+  PayStrategyGetQuoteRequest,
+  'signal'
+> & {
   /** Whether the account supports EIP-7702 authorization signing. */
   accountSupports7702: boolean;
 
   /** Callback to determine if the transaction is a smart transaction. */
   isSmartTransaction: (chainId: Hex) => boolean;
 
-  /** Controller messenger. */
-  messenger: TransactionPayControllerMessenger;
-
   /** Quote to be submitted. */
   quote: TransactionPayQuote<OriginalQuote>;
-
-  /** Metadata of the original target transaction. */
-  transaction: TransactionMeta;
 };
 
 /** Internal request to submit per-token quotes for a transaction. */
@@ -900,32 +900,25 @@ export type PayStrategyResumeRequest = {
   transaction: TransactionMeta;
 };
 
-/** Request to get batch transactions for quotes. */
-export type PayStrategyGetBatchRequest<OriginalQuote> = {
-  /** Controller messenger. */
-  messenger: TransactionPayControllerMessenger;
+/**
+ * Request to get batch transactions for a quote, including the same inputs
+ * used to retrieve the quote.
+ */
+export type PayStrategyGetBatchRequest<OriginalQuote> =
+  PayStrategyGetQuoteRequest & {
+    /** Quote for the transaction. */
+    quote: TransactionPayQuote<OriginalQuote>;
+  };
 
-  /** Quote for the transaction. */
-  quote: TransactionPayQuote<OriginalQuote>;
-
-  /** Signal that aborts when a newer quote request supersedes this one. */
-  signal?: AbortSignal;
-};
-
-/** Request to check whether retrieved quotes can be executed by a strategy. */
-export type PayStrategyCheckQuoteSupportRequest<OriginalQuote> = {
-  /** Controller messenger. */
-  messenger: TransactionPayControllerMessenger;
-
-  /** Quote returned by the strategy. */
-  quote: TransactionPayQuote<OriginalQuote>;
-
-  /** Signal that aborts when a newer quote request supersedes this one. */
-  signal?: AbortSignal;
-
-  /** Metadata of the original target transaction. */
-  transaction: TransactionMeta;
-};
+/**
+ * Request to check whether a retrieved quote can be executed by a strategy,
+ * including the same inputs used to retrieve the quote.
+ */
+export type PayStrategyCheckQuoteSupportRequest<OriginalQuote> =
+  PayStrategyGetQuoteRequest & {
+    /** Quote returned by the strategy. */
+    quote: TransactionPayQuote<OriginalQuote>;
+  };
 
 /** Request to get refresh interval for a specific strategy. */
 export type PayStrategyGetRefreshIntervalRequest = {

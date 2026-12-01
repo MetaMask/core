@@ -107,7 +107,19 @@ export async function getAggregatedQuote<OriginalQuote>(
 export function toTokenQuotesExecuteRequest<OriginalQuote>(
   request: PayStrategyExecuteRequest<TokenQuote<OriginalQuote>[]>,
 ): TokenQuotesExecuteRequest<OriginalQuote> {
-  const { quote, ...rest } = request;
+  const {
+    accountSupports7702,
+    isSmartTransaction,
+    messenger,
+    quote,
+    transaction,
+  } = request;
 
-  return { ...rest, quotes: quote.original };
+  return {
+    accountSupports7702,
+    isSmartTransaction,
+    messenger,
+    quotes: quote.original,
+    transaction,
+  };
 }

@@ -160,7 +160,7 @@ describe('Quote Requests Utils', () => {
 
     return buildGetQuoteRequest({
       messenger,
-      tokens: data.tokens,
+      requiredTokens: data.tokens,
       transaction: TRANSACTION_MOCK,
       transactionData: data,
     });
@@ -213,7 +213,7 @@ describe('Quote Requests Utils', () => {
 
       const requests = getQuoteRequests({
         ...request,
-        tokens: [{ ...TARGET_TOKEN_MOCK, allowUnderMinimum: true }],
+        requiredTokens: [{ ...TARGET_TOKEN_MOCK, allowUnderMinimum: true }],
       });
 
       expect(requests[0].targetAmountMinimum).toBe('0');

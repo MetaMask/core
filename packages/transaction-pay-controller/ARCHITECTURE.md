@@ -30,7 +30,7 @@ The mechanism by which the tokens are provided on the target chain is abstracted
 
 Each `PayStrategy` dictates how a quote is retrieved, which details the associated fees and strategy specific data, and how that quote is actioned or "submitted".
 
-A strategy receives a single request containing the transaction, its transaction data, and the required tokens, and returns a single `TransactionPayQuote` covering the entire operation, or `undefined` if no quote is available. Strategies that quote per required token build the per-token `QuoteRequest`s with `utils/quote-requests.ts` and aggregate the resulting per-token quotes into one quote with `utils/quote-aggregation.ts`.
+A strategy receives a single request containing the transaction, its transaction data, and the required tokens, and returns a single `TransactionPayQuote` covering the entire operation, or `undefined` if no quote is available. The same request is passed, together with the quote, to the strategy's `checkQuoteSupport`, `getBatchTransactions`, and `execute`, so later phases see the same inputs used for quoting. Strategies that quote per required token build the per-token `QuoteRequest`s with `utils/quote-requests.ts` and aggregate the resulting per-token quotes into one quote with `utils/quote-aggregation.ts`.
 
 `TransactionPayController` provides an ordered strategy list via internal `getStrategies` callback configuration.
 The quote flow iterates strategies in order, applies `supports(...)` compatibility checks when present, and falls back to the next compatible strategy if quote retrieval fails or returns no quote.

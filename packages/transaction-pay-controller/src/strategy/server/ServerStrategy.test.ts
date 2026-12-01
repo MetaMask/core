@@ -207,11 +207,12 @@ describe('ServerStrategy', () => {
   describe('execute', () => {
     it('calls util', async () => {
       await new ServerStrategy().execute({
+        ...buildGetQuoteRequest({
+          transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+        }),
         accountSupports7702: false,
         isSmartTransaction: () => false,
-        messenger: {} as TransactionPayControllerMessenger,
         quote: buildTransactionPayQuote({ original: [QUOTE_MOCK] }),
-        transaction: { txParams: { from: '0x1' } } as TransactionMeta,
       });
 
       expect(submitServerQuotesMock).toHaveBeenCalledTimes(1);
@@ -228,11 +229,12 @@ describe('ServerStrategy', () => {
 
       await expect(
         new ServerStrategy().execute({
+          ...buildGetQuoteRequest({
+            transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+          }),
           accountSupports7702: false,
           isSmartTransaction: () => false,
-          messenger: {} as TransactionPayControllerMessenger,
           quote: buildTransactionPayQuote({ original: [QUOTE_MOCK] }),
-          transaction: { txParams: { from: '0x1' } } as TransactionMeta,
         }),
       ).rejects.toThrow('Server submit: boom');
     });
@@ -242,11 +244,12 @@ describe('ServerStrategy', () => {
 
       await expect(
         new ServerStrategy().execute({
+          ...buildGetQuoteRequest({
+            transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+          }),
           accountSupports7702: false,
           isSmartTransaction: () => false,
-          messenger: {} as TransactionPayControllerMessenger,
           quote: buildTransactionPayQuote({ original: [QUOTE_MOCK] }),
-          transaction: { txParams: { from: '0x1' } } as TransactionMeta,
         }),
       ).rejects.toThrow('Server submit: plain string error');
     });

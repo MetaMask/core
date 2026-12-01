@@ -7,8 +7,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessengerMock } from '../../tests/messenger-mock.js';
 import { TransactionPayStrategy } from '../index.js';
 import type {
+  TransactionData,
   TransactionPayControllerState,
   TransactionPayQuote,
+  TransactionPayRequiredToken,
 } from '../types.js';
 import { getStrategyByName } from '../utils/strategy.js';
 import { TransactionPayPublishHook } from './TransactionPayPublishHook.js';
@@ -25,6 +27,12 @@ const TRANSACTION_META_MOCK = {
 const QUOTE_MOCK = {
   strategy: TransactionPayStrategy.Across,
 } as TransactionPayQuote<unknown>;
+
+const TRANSACTION_DATA_MOCK = {
+  isLoading: false,
+  quote: QUOTE_MOCK,
+  tokens: [{} as TransactionPayRequiredToken],
+} as TransactionData;
 
 describe('TransactionPayPublishHook', () => {
   const isSmartTransactionMock = vi.fn();
@@ -78,9 +86,7 @@ describe('TransactionPayPublishHook', () => {
 
     getControllerStateMock.mockReturnValue({
       transactionData: {
-        [TRANSACTION_META_MOCK.id]: {
-          quote: QUOTE_MOCK,
-        },
+        [TRANSACTION_META_MOCK.id]: TRANSACTION_DATA_MOCK,
       },
     });
 
@@ -92,12 +98,15 @@ describe('TransactionPayPublishHook', () => {
   it('executes strategy with quote', async () => {
     await runHook();
 
-    expect(executeMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        accountSupports7702: true,
-        quote: QUOTE_MOCK,
-      }),
-    );
+    expect(executeMock).toHaveBeenCalledWith({
+      accountSupports7702: true,
+      isSmartTransaction: isSmartTransactionMock,
+      messenger,
+      quote: QUOTE_MOCK,
+      requiredTokens: TRANSACTION_DATA_MOCK.tokens,
+      transaction: TRANSACTION_META_MOCK,
+      transactionData: TRANSACTION_DATA_MOCK,
+    });
   });
 
   it('selects strategy from quote', async () => {

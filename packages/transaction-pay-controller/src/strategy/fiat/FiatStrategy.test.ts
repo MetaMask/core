@@ -124,10 +124,12 @@ describe('FiatStrategy', () => {
       submitFiatQuotesMock.mockResolvedValue({ transactionHash: '0x1234' });
 
       await new FiatStrategy().execute({
+        ...buildGetQuoteRequest({
+          transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+        }),
+        accountSupports7702: false,
         isSmartTransaction: () => false,
-        messenger: {} as TransactionPayControllerMessenger,
         quote: buildTransactionPayQuote({ original: [QUOTE_MOCK] }),
-        transaction: { txParams: { from: '0x1' } } as TransactionMeta,
       });
 
       expect(submitFiatQuotesMock).toHaveBeenCalledTimes(1);
@@ -145,10 +147,12 @@ describe('FiatStrategy', () => {
 
       const thrown = await new FiatStrategy()
         .execute({
+          ...buildGetQuoteRequest({
+            transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+          }),
+          accountSupports7702: false,
           isSmartTransaction: () => false,
-          messenger: {} as TransactionPayControllerMessenger,
           quote: buildTransactionPayQuote({ original: [QUOTE_MOCK] }),
-          transaction: { txParams: { from: '0x1' } } as TransactionMeta,
         })
         .catch((caught) => caught);
 
@@ -161,10 +165,12 @@ describe('FiatStrategy', () => {
 
       await expect(
         new FiatStrategy().execute({
+          ...buildGetQuoteRequest({
+            transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+          }),
+          accountSupports7702: false,
           isSmartTransaction: () => false,
-          messenger: {} as TransactionPayControllerMessenger,
           quote: buildTransactionPayQuote({ original: [QUOTE_MOCK] }),
-          transaction: { txParams: { from: '0x1' } } as TransactionMeta,
         }),
       ).rejects.toThrow('Fiat: Missing transaction hash');
     });
@@ -178,10 +184,12 @@ describe('FiatStrategy', () => {
 
       await expect(
         new FiatStrategy().execute({
+          ...buildGetQuoteRequest({
+            transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+          }),
+          accountSupports7702: false,
           isSmartTransaction: () => false,
-          messenger: {} as TransactionPayControllerMessenger,
           quote: buildTransactionPayQuote({ original: [QUOTE_MOCK] }),
-          transaction: { txParams: { from: '0x1' } } as TransactionMeta,
         }),
       ).rejects.toThrow(
         'Fiat: Post-Ramp: Direct mUSD: Second leg: Vault: Missing transaction hash',

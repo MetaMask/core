@@ -53,11 +53,12 @@ describe('RelayStrategy', () => {
       submitRelayQuotesMock.mockResolvedValue({ transactionHash: '0x1234' });
 
       await new RelayStrategy().execute({
+        ...buildGetQuoteRequest({
+          transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+        }),
         accountSupports7702: false,
         isSmartTransaction: () => false,
-        messenger: {} as TransactionPayControllerMessenger,
         quote: buildTransactionPayQuote({ original: [QUOTE_MOCK] }),
-        transaction: { txParams: { from: '0x1' } } as TransactionMeta,
       });
 
       expect(submitRelayQuotesMock).toHaveBeenCalledTimes(1);

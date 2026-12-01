@@ -2,6 +2,7 @@ import type { TransactionMeta } from '@metamask/transaction-controller';
 import { describe, expect, it } from 'vitest';
 
 import {
+  buildGetQuoteRequest,
   buildTokenQuote,
   buildTransactionPayQuote,
 } from '../../tests/quote-factories.js';
@@ -259,13 +260,12 @@ describe('Quote Aggregation Utils', () => {
       const transaction = { id: 'tx-1' } as TransactionMeta;
 
       const request: PayStrategyExecuteRequest<TokenQuote<string>[]> = {
+        ...buildGetQuoteRequest({ messenger, transaction }),
         accountSupports7702: true,
         isSmartTransaction,
-        messenger,
         quote: buildTransactionPayQuote({
           original: [QUOTE_1_MOCK, QUOTE_2_MOCK],
         }),
-        transaction,
       };
 
       expect(toTokenQuotesExecuteRequest(request)).toStrictEqual({

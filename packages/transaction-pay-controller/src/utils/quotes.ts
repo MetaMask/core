@@ -226,8 +226,8 @@ export async function updateQuotes(
 
     const quoteRequest: PayStrategyGetQuoteRequest = {
       messenger,
+      requiredTokens: tokens,
       signal,
-      tokens,
       transaction,
       transactionData: {
         ...transactionData,
@@ -658,7 +658,7 @@ async function getQuote(
   error?: QuoteErrorInfo;
   quote?: TransactionPayQuote<Json>;
 }> {
-  const { messenger, signal, tokens, transaction, transactionData } = request;
+  const { requiredTokens, signal, transaction, transactionData } = request;
   const {
     fiatPayment,
     isMaxAmount,
@@ -695,7 +695,7 @@ async function getQuote(
       isPostQuote,
       isMaxAmount: isMaxAmount ?? false,
       requests,
-      tokens,
+      tokens: requiredTokens,
     });
 
     const noOpQuote =
@@ -741,10 +741,8 @@ async function getQuote(
       }
 
       const isQuoteSupported = await checkStrategyQuoteSupport(strategy, {
-        messenger,
+        ...request,
         quote,
-        signal,
-        transaction,
       });
 
       if (!isQuoteSupported) {
@@ -759,9 +757,8 @@ async function getQuote(
 
       const batchTransactions = strategy.getBatchTransactions
         ? await strategy.getBatchTransactions({
-            messenger,
+            ...request,
             quote,
-            signal,
           })
         : [];
 

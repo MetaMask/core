@@ -1022,10 +1022,8 @@ describe('Quotes Utils', () => {
 
       expect(unsupportedStrategy.getQuote).toHaveBeenCalled();
       expect(unsupportedStrategy.checkQuoteSupport).toHaveBeenCalledWith({
-        messenger,
+        ...unsupportedStrategy.getQuote.mock.calls[0][0],
         quote: QUOTE_MOCK,
-        signal: expect.any(AbortSignal),
-        transaction: TRANSACTION_META_MOCK,
       });
       expect(unsupportedStrategy.getBatchTransactions).not.toHaveBeenCalled();
       expect(supportedStrategy.getQuote).toHaveBeenCalled();
@@ -1210,8 +1208,8 @@ describe('Quotes Utils', () => {
 
       expect(getQuoteMock).toHaveBeenCalledWith({
         messenger,
+        requiredTokens: TRANSACTION_DATA_MOCK.tokens,
         signal: expect.any(AbortSignal),
-        tokens: TRANSACTION_DATA_MOCK.tokens,
         transaction: TRANSACTION_META_MOCK,
         transactionData: expect.objectContaining({
           paymentToken: expect.objectContaining({ balanceRaw: '5000000' }),
@@ -2189,11 +2187,12 @@ describe('Quotes Utils', () => {
 
       expect(checkStrategyQuoteSupportMock).toHaveBeenCalledWith(
         expect.anything(),
-        expect.objectContaining({ quote: QUOTE_MOCK }),
+        { ...getQuoteMock.mock.calls[0][0], quote: QUOTE_MOCK },
       );
-      expect(getBatchTransactionsMock).toHaveBeenCalledWith(
-        expect.objectContaining({ quote: QUOTE_MOCK }),
-      );
+      expect(getBatchTransactionsMock).toHaveBeenCalledWith({
+        ...getQuoteMock.mock.calls[0][0],
+        quote: QUOTE_MOCK,
+      });
 
       const transactionDataMock: Partial<TransactionData> = {};
 

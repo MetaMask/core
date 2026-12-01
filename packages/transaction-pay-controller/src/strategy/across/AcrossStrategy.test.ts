@@ -399,9 +399,11 @@ describe('AcrossStrategy', () => {
     } as TokenQuote<AcrossQuote>;
 
     const result = strategy.checkQuoteSupport({
-      messenger,
+      ...buildGetQuoteRequest({
+        messenger,
+        transaction: TRANSACTION_META_MOCK,
+      }),
       quote: buildTransactionPayQuote({ original: [quote] }),
-      transaction: TRANSACTION_META_MOCK,
     });
 
     expect(result).toBe(false);
@@ -410,7 +412,13 @@ describe('AcrossStrategy', () => {
   it('supports source 7702 authorization lists for Predict withdraw post-quote quotes without Across actions', () => {
     const strategy = new AcrossStrategy();
     const request = {
-      messenger,
+      ...buildGetQuoteRequest({
+        messenger,
+        transaction: {
+          ...TRANSACTION_META_MOCK,
+          type: TransactionType.predictWithdraw,
+        },
+      }),
       quote: buildTransactionPayQuote({
         original: [
           {
@@ -422,10 +430,6 @@ describe('AcrossStrategy', () => {
           },
         ],
       }),
-      transaction: {
-        ...TRANSACTION_META_MOCK,
-        type: TransactionType.predictWithdraw,
-      } as TransactionMeta,
     } as PayStrategyCheckQuoteSupportRequest<TokenQuote<AcrossQuote>[]>;
 
     expect(strategy.checkQuoteSupport(request)).toBe(true);
@@ -434,14 +438,16 @@ describe('AcrossStrategy', () => {
   it('does not support first-time 7702 authorization lists for non-post-quote Across quotes', () => {
     const strategy = new AcrossStrategy();
     const request = {
-      messenger,
+      ...buildGetQuoteRequest({
+        messenger,
+        transaction: {
+          ...TRANSACTION_META_MOCK,
+          type: TransactionType.predictWithdraw,
+        },
+      }),
       quote: buildTransactionPayQuote({
         original: [quoteWithAuthorizationList],
       }),
-      transaction: {
-        ...TRANSACTION_META_MOCK,
-        type: TransactionType.predictWithdraw,
-      } as TransactionMeta,
     } as PayStrategyCheckQuoteSupportRequest<TokenQuote<AcrossQuote>[]>;
 
     expect(strategy.checkQuoteSupport(request)).toBe(false);
@@ -450,7 +456,13 @@ describe('AcrossStrategy', () => {
   it('does not support first-time 7702 authorization lists when the Across quote has embedded destination actions', () => {
     const strategy = new AcrossStrategy();
     const request = {
-      messenger,
+      ...buildGetQuoteRequest({
+        messenger,
+        transaction: {
+          ...TRANSACTION_META_MOCK,
+          type: TransactionType.predictWithdraw,
+        },
+      }),
       quote: buildTransactionPayQuote({
         original: [
           {
@@ -477,10 +489,6 @@ describe('AcrossStrategy', () => {
           },
         ],
       }),
-      transaction: {
-        ...TRANSACTION_META_MOCK,
-        type: TransactionType.predictWithdraw,
-      } as TransactionMeta,
     } as PayStrategyCheckQuoteSupportRequest<TokenQuote<AcrossQuote>[]>;
 
     expect(strategy.checkQuoteSupport(request)).toBe(false);
@@ -499,9 +507,11 @@ describe('AcrossStrategy', () => {
 
     expect(
       strategy.checkQuoteSupport({
-        messenger,
+        ...buildGetQuoteRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+        }),
         quote: buildTransactionPayQuote({ original: [quote] }),
-        transaction: TRANSACTION_META_MOCK,
       }),
     ).toBe(true);
   });
@@ -558,10 +568,12 @@ describe('AcrossStrategy', () => {
     const strategy = new AcrossStrategy();
     const tokenQuote = buildTokenQuote<AcrossQuote>();
     const request = {
+      ...buildGetQuoteRequest({
+        messenger,
+        transaction: TRANSACTION_META_MOCK,
+      }),
       isSmartTransaction: vi.fn(),
-      messenger,
       quote: buildTransactionPayQuote({ original: [tokenQuote] }),
-      transaction: TRANSACTION_META_MOCK,
     } as PayStrategyExecuteRequest<TokenQuote<AcrossQuote>[]>;
 
     submitAcrossQuotesMock.mockResolvedValue({ transactionHash: '0xhash' });

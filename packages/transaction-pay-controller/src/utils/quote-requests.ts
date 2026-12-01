@@ -87,19 +87,19 @@ export function getQuoteRequestsContext(
  *
  * @param request - Request parameters.
  * @param request.messenger - Controller messenger.
- * @param request.tokens - Required tokens for the transaction.
+ * @param request.requiredTokens - Required tokens for the transaction.
  * @param request.transaction - Metadata of the target transaction.
  * @param request.transactionData - Pay data for the transaction.
  * @returns Array of quote requests.
  */
 function buildQuoteRequests({
   messenger,
-  tokens,
+  requiredTokens,
   transaction,
   transactionData,
 }: {
   messenger: TransactionPayControllerMessenger;
-  tokens: TransactionPayRequiredToken[];
+  requiredTokens: TransactionPayRequiredToken[];
   transaction: TransactionMeta;
   transactionData: TransactionData;
 }): QuoteRequest[] {
@@ -163,7 +163,7 @@ function buildQuoteRequests({
 
   // Standard flow: source = paymentToken, target = required tokens
   const requests = (sourceAmounts ?? []).map((sourceAmount) => {
-    const token = tokens.find(
+    const token = requiredTokens.find(
       (singleToken) => singleToken.address === sourceAmount.targetTokenAddress,
     ) as TransactionPayRequiredToken;
 

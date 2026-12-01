@@ -28,7 +28,7 @@ export function buildGetQuoteRequest(
 ): PayStrategyGetQuoteRequest {
   return {
     messenger: {} as TransactionPayControllerMessenger,
-    tokens: [],
+    requiredTokens: [],
     transaction: {
       id: 'tx-1',
       txParams: { from: FROM_MOCK },

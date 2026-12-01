@@ -982,11 +982,6 @@
       "count": 9
     }
   },
-  "packages/transaction-pay-controller/src/strategy/fiat/FiatStrategy.test.ts": {
-    "TS2741": {
-      "count": 4
-    }
-  },
   "packages/transaction-pay-controller/src/strategy/fiat/fiat-quotes.test.ts": {
     "TS2304": {
       "count": 1

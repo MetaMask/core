@@ -78,7 +78,7 @@ export class TransactionPayPublishHook {
       transactionData?.fiatPayment?.selectedPaymentMethodId,
     );
 
-    if (!executableQuote) {
+    if (!transactionData || !executableQuote) {
       if (isFiatSelected) {
         throw new Error('Fiat: Missing quote');
       }
@@ -107,7 +107,9 @@ export class TransactionPayPublishHook {
       isSmartTransaction: this.#isSmartTransaction,
       messenger: this.#messenger,
       quote: executableQuote,
+      requiredTokens: transactionData.tokens,
       transaction: transactionMeta,
+      transactionData,
     });
   }
 }
