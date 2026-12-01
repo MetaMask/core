@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Remove empty path segments (trailing or repeated slashes) from the `url` parameter that `scanUrl` sends to the dapp-scanning API for path-based hosts (e.g. `sites.google.com`, IPFS gateways), so `example/path/`, `example//path//` and `example/path` are all scanned as `example/path` ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Remove empty path segments (trailing or repeated slashes) from the `url` parameter that `scanUrl` sends to the dapp-scanning API for path-based hosts (e.g. `sites.google.com`, IPFS gateways), so `example/path/`, `example//path//` and `example/path` are all scanned as `example/path` ([#11846](https://github.com/MetaMask/core/pull/11846))
   - This matches the normalization already applied to the local `blocklistPaths` trie.
 
 ## [18.3.2]
