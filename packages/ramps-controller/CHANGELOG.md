@@ -7,9 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [31.0.1]
+
 ### Changed
 
-- `TransakService.getBuyQuote` now rejects with an error naming the missing fields when the translation has no `fiatCurrency`, `cryptoCurrency` or `network`, without sending the quote request ([#11813](https://github.com/MetaMask/core/pull/11813))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.1.3` ([#11800](https://github.com/MetaMask/core/pull/11800))
 
@@ -18,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fix `TransakService.createOrder`, `getUserLimits` and `confirmPayment` (and the matching `RampsController` methods) failing with `Query function for "TransakService:getTranslation" returned an unexpected response` when the translate endpoint returns only `paymentMethod` ([#11813](https://github.com/MetaMask/core/pull/11813))
   - `TransakService.getTranslation` no longer requires `cryptoCurrency`, `network` or `fiatCurrency` in the response. The endpoint returns only the fields that were requested and that it could map, so callers must not assume they are present.
   - This broke adding funds and manual bank transfer orders with Transak since 30.0.0.
+- Fix `TransakService.getBuyQuote` rejecting with the generic `unexpected response` error when the translation has no `fiatCurrency`, `cryptoCurrency` or `network`. It now rejects with an error naming the missing fields, without sending the quote request ([#11813](https://github.com/MetaMask/core/pull/11813))
 
 ## [31.0.0]
 
@@ -902,7 +904,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Add `OnRampService` for interacting with the OnRamp API
   - Add geolocation detection via IP address lookup
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.0.1...HEAD
+[31.0.1]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.0.0...@metamask/ramps-controller@31.0.1
 [31.0.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@30.1.0...@metamask/ramps-controller@31.0.0
 [30.1.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@30.0.0...@metamask/ramps-controller@30.1.0
 [30.0.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@29.0.0...@metamask/ramps-controller@30.0.0
