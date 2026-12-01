@@ -21,7 +21,7 @@ import {
 } from '@metamask/superstruct';
 import type { Infer } from '@metamask/superstruct';
 import type { Json } from '@metamask/utils';
-import { CaipAccountIdStruct } from '@metamask/utils';
+import { CaipAccountIdStruct, Duration, inMilliseconds } from '@metamask/utils';
 
 import { readProfileApiError } from './errors/parseErrorResponse.js';
 import { ProfileServiceError } from './errors/ProfileServiceError.js';
@@ -51,6 +51,7 @@ export const ProfileServiceErrorMessage = {
   CONNECT_X_FAILED: 'ProfileService: failed to connect X account',
   GET_X_ACCOUNT_FAILED: 'ProfileService: failed to get X account',
   DISCONNECT_X_FAILED: 'ProfileService: failed to disconnect X account',
+  SEARCH_PROFILES_FAILED: 'ProfileService: failed to search profiles',
 } as const;
 
 // ---------------------------------------------------------------------------
@@ -115,6 +116,19 @@ const CreateProfileResponseStruct = intersection([
   structType({ x_profile: optional(ConnectXResponseStruct) }),
 ]);
 
+const ProfileSearchResultStruct = structType({
+  profile_id: string(),
+  username: string(),
+  display_name: string(),
+  avatar_url: nullable(string()),
+  verified: boolean(),
+});
+
+const SearchProfilesResponseStruct = structType({
+  results: array(ProfileSearchResultStruct),
+  next_cursor: nullable(string()),
+});
+
 const ConnectXParamsStruct = structType({
   code: sensitive(string()),
   state: sensitive(string()),
@@ -166,6 +180,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'connectX',
   'getXAccount',
   'disconnectX',
+  'searchProfiles',
 ] as const;
 
 /** The shape of a profile returned by the MetaMask Profile API. */
@@ -193,6 +208,27 @@ export type XAuthUrlResponse = Infer<typeof XAuthUrlResponseStruct>;
 
 /** Alias for {@link ConnectXResponse} returned when fetching the linked X account. */
 export type XAccountResponse = ConnectXResponse;
+
+/** A public profile summary returned by a profile search. */
+export type ProfileSearchResult = Infer<typeof ProfileSearchResultStruct>;
+
+/** The response shape for a profile search page. */
+export type SearchProfilesResponse = Infer<typeof SearchProfilesResponseStruct>;
+
+/** Parameters for searching public profiles. */
+export type SearchProfilesParams = {
+  /**
+   * The text to match against usernames and display names. The API trims,
+   * lowercases and strips a leading `@`, and requires 2 to 50 characters
+   * after normalization.
+   */
+  query: string;
+  /**
+   * The opaque `next_cursor` from a previous response, to fetch the next page.
+   * A cursor is only valid for the query that produced it.
+   */
+  cursor?: string;
+};
 
 /** Parameters for creating a new MetaMask profile. */
 export type CreateProfileParams = Infer<typeof CreateProfileParamsStruct>;
@@ -685,6 +721,44 @@ export class ProfileService extends BaseDataService<
     // The cached profile no longer reflects `connected_to_x`.
     await this.invalidateQueries({
       queryKey: [`${this.name}:getProfile`, profileId],
+    });
+  }
+
+  /**
+   * Searches public profiles by fuzzy-matching usernames and display names.
+   * Results are ranked by the API and returned 10 at a time; pass the returned
+   * `next_cursor` back as `cursor` to fetch the next page. The API caps the
+   * total depth per query, after which `next_cursor` is `null`.
+   *
+   * The search text is sent as typed; the API normalizes it. Responses are
+   * cached for 30 seconds, matching the API's `Cache-Control` header.
+   *
+   * @param params - The search parameters.
+   * @param params.query - The text to search for (2 to 50 characters after
+   * normalization).
+   * @param params.cursor - The `next_cursor` from the previous page, if any.
+   * @returns A page of profile summaries and the cursor for the next page, or
+   * `null` when there are no more results.
+   * @throws {ProfileServiceError} If the API returns a non-2xx response (for
+   * example `400` for an invalid query or cursor, or `429` when throttled).
+   * @throws {StructError} If the response does not match the expected shape.
+   */
+  async searchProfiles({
+    query,
+    cursor,
+  }: SearchProfilesParams): Promise<SearchProfilesResponse> {
+    return this.fetchQuery({
+      queryKey: [`${this.name}:searchProfiles`, query, cursor ?? null],
+      staleTime: inMilliseconds(30, Duration.Second),
+      responseStruct: SearchProfilesResponseStruct,
+      queryFn: async () =>
+        this.#fetch<SearchProfilesResponse>('profiles/search', {
+          error: ProfileServiceErrorMessage.SEARCH_PROFILES_FAILED,
+          searchParams: {
+            q: query,
+            ...(cursor === undefined ? {} : { cursor }),
+          },
+        }),
     });
   }
 }
