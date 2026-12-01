@@ -398,6 +398,24 @@ describe('formatNumberWithHermesFallbacks', () => {
       expect(formatPercentWithMinThreshold(-0.00001)).toBe('-<0.01%');
     });
 
+    it('drops zero decimals from whole compact amounts', async () => {
+      const { createFormatters } = await loadWithRuntime(IosHermesNumberFormat);
+      const english = createFormatters({
+        locale: 'en',
+        currencyDisplay: 'narrowSymbol',
+        trailingZeroDisplay: 'stripIfInteger',
+      });
+      const german = createFormatters({
+        locale: 'de',
+        trailingZeroDisplay: 'stripIfInteger',
+      });
+
+      expect(english.formatCurrencyCompact(2_000_000, 'CAD')).toBe('$2M');
+      expect(english.formatCurrency(-28, 'CAD')).toBe('-$28');
+      expect(german.formatCurrencyCompact(2_000_000, 'EUR')).toBe('2M\u00a0€');
+      expect(german.formatCurrency(28, 'EUR')).toBe('28\u00a0€');
+    });
+
     it('handles bigint, numeric strings, and extreme values', async () => {
       const { createFormatters } = await loadWithRuntime(IosHermesNumberFormat);
       const { formatCurrency, formatCompact, formatNumber } = createFormatters({

@@ -19,12 +19,24 @@ const threeSignificantDigits = {
 
 const numberFormatCache: Record<string, Intl.NumberFormat> = {};
 const dateTimeFormatCache: Record<string, Intl.DateTimeFormat> = {};
+const zeroFractionPatternCache: Record<string, RegExp> = {};
 
 type Value = number | bigint | `${number}`;
+
+/**
+ * Whether whole currency amounts keep their zero decimals (`$28.00`, the
+ * default) or drop them (`$28`).
+ */
+export type TrailingZeroDisplay = 'auto' | 'stripIfInteger';
+
+type CurrencyOptions = Intl.NumberFormatOptions & {
+  trailingZeroDisplay?: TrailingZeroDisplay;
+};
 
 type FormattersConfig = {
   locale: string;
   currencyDisplay?: Intl.NumberFormatOptions['currencyDisplay'];
+  trailingZeroDisplay?: TrailingZeroDisplay;
 };
 
 function getCachedNumberFormat(
@@ -98,6 +110,31 @@ function withLessThan(signed: string, unsigned: string): string {
   return `<${signed}`;
 }
 
+/**
+ * Get a pattern for a decimal separator followed only by zeros, such as `.00`
+ * in `$28.00` or `,00` in `28,00 €`.
+ *
+ * @param locale - The locale.
+ * @returns The pattern.
+ */
+function getZeroFractionPattern(locale: string): RegExp {
+  if (!zeroFractionPatternCache[locale]) {
+    const separator = getCachedNumberFormat(locale, {
+      style: 'currency',
+      currency: 'USD',
+    })
+      .format(1.5)
+      .replace(/^[^\p{Nd}]*\p{Nd}/u, '')
+      .replace(/\p{Nd}+[^\p{Nd}]*$/u, '');
+    const escapedSeparator = separator.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    zeroFractionPatternCache[locale] = new RegExp(
+      `${escapedSeparator}0+(?!\\p{Nd})`,
+      'u',
+    );
+  }
+  return zeroFractionPatternCache[locale];
+}
+
 function formatNumber(
   config: FormattersConfig,
   value: Value,
@@ -119,13 +156,18 @@ function formatCurrency(
   config: FormattersConfig,
   value: Value,
   currency: Intl.NumberFormatOptions['currency'],
-  options: Intl.NumberFormatOptions = {},
+  options: CurrencyOptions = {},
 ): string {
   if (!Number.isFinite(Number(value))) {
     return '';
   }
 
-  return formatNumberWithHermesFallbacks(
+  // Hermes ignores `trailingZeroDisplay`, so it never reaches `Intl` and the
+  // zeros are stripped from the output on every runtime instead.
+  const { trailingZeroDisplay = config.trailingZeroDisplay, ...intlOptions } =
+    options;
+
+  const formatted = formatNumberWithHermesFallbacks(
     getCachedNumberFormat,
     config.locale,
     {
@@ -134,10 +176,14 @@ function formatCurrency(
       ...(config.currencyDisplay
         ? { currencyDisplay: config.currencyDisplay }
         : {}),
-      ...options,
+      ...intlOptions,
     },
     value,
   );
+
+  return trailingZeroDisplay === 'stripIfInteger'
+    ? formatted.replace(getZeroFractionPattern(config.locale), '')
+    : formatted;
 }
 
 function formatCurrencyCompact(
@@ -379,7 +425,7 @@ export type Formatters = {
   formatCurrency: (
     value: Value,
     currency: Intl.NumberFormatOptions['currency'],
-    options?: Intl.NumberFormatOptions,
+    options?: CurrencyOptions,
   ) => string;
   formatCurrencyCompact: (
     value: Value,
@@ -414,11 +460,13 @@ export type Formatters = {
 export function createFormatters({
   locale = FALLBACK_LOCALE,
   currencyDisplay,
+  trailingZeroDisplay,
 }: {
   locale?: string;
   currencyDisplay?: Intl.NumberFormatOptions['currencyDisplay'];
+  trailingZeroDisplay?: TrailingZeroDisplay;
 }): Formatters {
-  const config = { locale, currencyDisplay };
+  const config = { locale, currencyDisplay, trailingZeroDisplay };
   return {
     formatNumber: formatNumber.bind(null, config),
     formatCurrency: formatCurrency.bind(null, config),
@@ -439,3 +487,5 @@ export function createFormatters({
     formatDateTime: formatDateTime.bind(null, config),
   };
 }
+
+export type { Value as FormatterValue };

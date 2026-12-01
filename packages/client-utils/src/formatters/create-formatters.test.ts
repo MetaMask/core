@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createFormatters } from './create-formatters.js';
+import type { TrailingZeroDisplay } from './create-formatters.js';
 
 const locale = 'en-US';
 
@@ -155,6 +156,124 @@ describe('currencyDisplay shared config', () => {
     }).format(0.01)}`;
     expect(formatCurrencyWithMinThreshold(0.001, 'USD')).toBe(
       expectedThreshold,
+    );
+  });
+});
+
+describe('trailingZeroDisplay shared config', () => {
+  const languages = ['de', 'el', 'en', 'es', 'fr', 'hi', 'id', 'ja', 'ko'];
+  const moreLanguages = ['pt', 'ru', 'fil', 'tr', 'vi', 'zh', 'nl', 'en-IN'];
+  const currencies = ['USD', 'EUR', 'JPY', 'INR', 'KWD', 'CHF'];
+  const values = [0, 28, -28, 28.5, 28.05, 27.999, 1234, 1_000_000, 0.001];
+
+  it('matches native stripIfInteger output', () => {
+    const actualResults: string[] = [];
+    const expectedResults: string[] = [];
+
+    for (const language of [...languages, ...moreLanguages]) {
+      const { formatCurrency, formatCurrencyCompact } = createFormatters({
+        locale: language,
+        trailingZeroDisplay: 'stripIfInteger',
+      });
+      for (const currency of currencies) {
+        for (const value of values) {
+          const cases: {
+            actual: string;
+            options: Intl.NumberFormatOptions;
+          }[] = [
+            { actual: formatCurrency(value, currency), options: {} },
+            {
+              actual: formatCurrencyCompact(value, currency),
+              options: {
+                notation: 'compact',
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              },
+            },
+          ];
+          for (const { actual, options } of cases) {
+            // ES2022 types lack `trailingZeroDisplay`, but Node supports it.
+            const nativeOptions: Intl.NumberFormatOptions & {
+              trailingZeroDisplay: TrailingZeroDisplay;
+            } = {
+              style: 'currency',
+              currency,
+              trailingZeroDisplay: 'stripIfInteger',
+              ...options,
+            };
+            const expected = new Intl.NumberFormat(
+              language,
+              nativeOptions,
+            ).format(value);
+            const label = `${language} ${currency} ${value}`;
+            actualResults.push(`${label}: ${actual}`);
+            expectedResults.push(`${label}: ${expected}`);
+          }
+        }
+      }
+    }
+
+    expect(actualResults).toStrictEqual(expectedResults);
+  });
+
+  it('drops zero decimals only from whole amounts', () => {
+    const { formatCurrency } = createFormatters({
+      locale,
+      trailingZeroDisplay: 'stripIfInteger',
+    });
+
+    expect(formatCurrency(28, 'USD')).toBe('$28');
+    expect(formatCurrency(-1234, 'USD')).toBe('-$1,234');
+    expect(formatCurrency(28.5, 'USD')).toBe('$28.50');
+    expect(formatCurrency(28.05, 'USD')).toBe('$28.05');
+    expect(formatCurrency(1000, 'JPY')).toBe('¥1,000');
+  });
+
+  it('applies to every currency helper', () => {
+    const {
+      formatCurrencyCompact,
+      formatCurrencyWithMinThreshold,
+      formatCurrencyTokenPrice,
+    } = createFormatters({ locale, trailingZeroDisplay: 'stripIfInteger' });
+
+    expect(formatCurrencyCompact(2_000_000, 'USD')).toBe('$2M');
+    expect(formatCurrencyCompact(2_500_000, 'USD')).toBe('$2.50M');
+    expect(formatCurrencyWithMinThreshold(0, 'USD')).toBe('$0');
+    expect(formatCurrencyWithMinThreshold(0.001, 'USD')).toBe('<$0.01');
+    expect(formatCurrencyWithMinThreshold(-0.001, 'USD')).toBe('-<$0.01');
+    expect(formatCurrencyTokenPrice(0.9996, 'USD')).toBe('$1');
+    expect(formatCurrencyTokenPrice(0.5, 'USD')).toBe('$0.500');
+  });
+
+  it('can be turned off for a single call', () => {
+    const { formatCurrency } = createFormatters({
+      locale,
+      trailingZeroDisplay: 'stripIfInteger',
+    });
+
+    expect(formatCurrency(28, 'USD', { trailingZeroDisplay: 'auto' })).toBe(
+      '$28.00',
+    );
+  });
+
+  it('can be turned on for a single call', () => {
+    const { formatCurrency } = createFormatters({ locale });
+
+    expect(formatCurrency(28, 'USD')).toBe('$28.00');
+    expect(
+      formatCurrency(28, 'USD', { trailingZeroDisplay: 'stripIfInteger' }),
+    ).toBe('$28');
+  });
+
+  it('leaves non-currency helpers alone', () => {
+    const { formatNumber, formatToken } = createFormatters({
+      locale,
+      trailingZeroDisplay: 'stripIfInteger',
+    });
+
+    expect(formatNumber(28, { minimumFractionDigits: 2 })).toBe('28.00');
+    expect(formatToken(28, 'ETH', { minimumFractionDigits: 2 })).toBe(
+      '28.00 ETH',
     );
   });
 });
