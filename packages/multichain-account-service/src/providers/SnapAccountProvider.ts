@@ -71,7 +71,7 @@ export type SnapAccountProviderConfig = {
      * Maximum number of accounts requested per `keyring_createAccounts` call
      * when a `bip44:derive-index-range` request covers more indices. Each
      * chunk gets its own `timeoutMs` budget, so large ranges do not time out
-     * extension-side while the Snap keeps creating accounts. Defaults to 100.
+     * client-side while the Snap keeps creating accounts. Defaults to 100.
      */
     maxBatchSize?: number;
   };
@@ -390,10 +390,7 @@ export abstract class SnapAccountProvider extends BaseBip44AccountProvider {
     return this.withMaxConcurrency(async () => {
       const { entropySource } = options;
 
-      // Large ranges are chunked so each chunk gets its own timeout budget: a
-      // single batch covering hundreds of indices exceeds `timeoutMs`, which
-      // times out extension-side while the Snap keeps creating accounts and
-      // desyncs the two account lists.
+      // Large ranges are chunked so each chunk gets its own timeout budget
       const requests =
         options.type === `${AccountCreationType.Bip44DeriveIndexRange}`
           ? this.#getChunkedCreateAccountRequests(options)
