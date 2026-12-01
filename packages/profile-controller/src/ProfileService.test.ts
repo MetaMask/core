@@ -1,3 +1,9 @@
+import {
+  ConstantBackoff,
+  DEFAULT_MAX_RETRIES,
+  handleAll,
+} from '@metamask/base-data-service';
+import type { CreateServicePolicyOptions } from '@metamask/base-data-service';
 import { HttpError } from '@metamask/controller-utils';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type {
@@ -264,6 +270,91 @@ describe('ProfileService', () => {
 
       expect(result).toStrictEqual(mockProfileResponse);
       expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('retry policy', () => {
+    function createServiceWithPolicy(
+      policyOptions: CreateServicePolicyOptions = {},
+    ): ProfileService {
+      return new ProfileService({
+        messenger: createMessenger(),
+        baseUrl: BASE_URL,
+        policyOptions: {
+          backoff: new ConstantBackoff(0),
+          ...policyOptions,
+        },
+      });
+    }
+
+    it.each([400, 401, 403, 404])(
+      'does not retry a %s response',
+      async (status) => {
+        mockFetch.mockResolvedValue({ ok: false, status });
+
+        await expect(
+          createServiceWithPolicy().getProfile('profile-123'),
+        ).rejects.toThrow(`: ${status}`);
+
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([408, 429])('retries a %s response', async (status) => {
+      mockFetch.mockResolvedValue({ ok: false, status });
+
+      await expect(
+        createServiceWithPolicy().getProfile('profile-123'),
+      ).rejects.toThrow(`: ${status}`);
+
+      expect(mockFetch).toHaveBeenCalledTimes(DEFAULT_MAX_RETRIES + 1);
+    });
+
+    it('retries a 500 response', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 500 });
+
+      await expect(
+        createServiceWithPolicy().getProfile('profile-123'),
+      ).rejects.toThrow(': 500');
+
+      expect(mockFetch).toHaveBeenCalledTimes(DEFAULT_MAX_RETRIES + 1);
+    });
+
+    it('retries a network failure', async () => {
+      mockFetch.mockRejectedValue(new TypeError('Network request failed'));
+
+      await expect(
+        createServiceWithPolicy().getProfile('profile-123'),
+      ).rejects.toThrow('Network request failed');
+
+      expect(mockFetch).toHaveBeenCalledTimes(DEFAULT_MAX_RETRIES + 1);
+    });
+
+    it('succeeds when a transient failure is followed by a success', async () => {
+      mockFetch
+        .mockResolvedValueOnce({ ok: false, status: 503 })
+        .mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: () => Promise.resolve(mockProfileResponse),
+        });
+
+      const result = await createServiceWithPolicy().getProfile('profile-123');
+
+      expect(result).toStrictEqual(mockProfileResponse);
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it('lets callers override the retry filter policy', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 404 });
+
+      await expect(
+        createServiceWithPolicy({ retryFilterPolicy: handleAll }).getProfile(
+          'profile-123',
+        ),
+      ).rejects.toThrow(': 404');
+
+      expect(mockFetch).toHaveBeenCalledTimes(DEFAULT_MAX_RETRIES + 1);
     });
   });
 
