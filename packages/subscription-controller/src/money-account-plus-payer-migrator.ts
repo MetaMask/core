@@ -8,7 +8,7 @@ import type {
   BindingMigrationResult,
   BindingMigrator,
   BindingMigratorStatus,
-} from '@metamask/money-account-lifecycle-controller';
+} from '@metamask/money-account-utils';
 import type { Hex } from '@metamask/utils';
 
 import type { SubscriptionDelegationServicePrepareDelegationAction } from './subscription-delegation/SubscriptionDelegationService-method-action-types.js';

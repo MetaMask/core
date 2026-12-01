@@ -4,7 +4,7 @@ import type {
 } from '@metamask/chomp-api-service';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type { MessengerActions, MockAnyNamespace } from '@metamask/messenger';
-import type { BindingMigrationContext } from '@metamask/money-account-lifecycle-controller';
+import type { BindingMigrationContext } from '@metamask/money-account-utils';
 import type { Hex } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 

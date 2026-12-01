@@ -7399,7 +7399,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/money-account-lifecycle-controller@npm:^1.1.1, @metamask/money-account-lifecycle-controller@workspace:packages/money-account-lifecycle-controller":
+"@metamask/money-account-lifecycle-controller@workspace:packages/money-account-lifecycle-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/money-account-lifecycle-controller@workspace:packages/money-account-lifecycle-controller"
   dependencies:
@@ -8898,7 +8898,6 @@ __metadata:
     "@metamask/keyring-controller": "npm:^28.2.2"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/money-account-balance-service": "npm:^3.2.2"
-    "@metamask/money-account-lifecycle-controller": "npm:^1.1.1"
     "@metamask/money-account-upgrade-controller": "npm:^7.0.0"
     "@metamask/money-account-utils": "npm:^2.2.1"
     "@metamask/polling-controller": "npm:^17.0.0"

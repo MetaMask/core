@@ -29,9 +29,6 @@
       "path": "../money-account-balance-service"
     },
     {
-      "path": "../money-account-lifecycle-controller"
-    },
-    {
       "path": "../money-account-upgrade-controller"
     },
     {
