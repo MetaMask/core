@@ -7,21 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- chore(deps): bump the external-non-major group across 1 directory with 17 updates ([#11815](https://github.com/MetaMask/core/pull/11815))
-- Release 1468.0.0 ([#11840](https://github.com/MetaMask/core/pull/11840))
-- Release 1460.0.0 ([#11789](https://github.com/MetaMask/core/pull/11789))
-- Release 1459.0.0 ([#11784](https://github.com/MetaMask/core/pull/11784))
-- Release 1455.0.0 ([#11761](https://github.com/MetaMask/core/pull/11761))
-- Release 1449.0.0 ([#11732](https://github.com/MetaMask/core/pull/11732))
-- Release 1441.0.0 ([#11669](https://github.com/MetaMask/core/pull/11669))
-- chore: add vite as a devDependency to packages using vitest ([#11661](https://github.com/MetaMask/core/pull/11661))
-- Revert "Release 1441.0.0 (#11653)" ([#11665](https://github.com/MetaMask/core/pull/11665))
-- Release 1441.0.0 ([#11653](https://github.com/MetaMask/core/pull/11653))
-- chore(deps): bump the external-non-major group across 1 directory with 23 updates ([#11645](https://github.com/MetaMask/core/pull/11645))
-- chore: bump vitest stack to 5.1.1 ([#11607](https://github.com/MetaMask/core/pull/11607))
-
 ### Added
 
 - Whitelist MetaMask Rewards mUSD claims from the Money Account ([#11731](https://github.com/MetaMask/core/pull/11731))
