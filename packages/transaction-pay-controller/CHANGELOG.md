@@ -14,6 +14,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the optional `secondLeg` flag to `GetAmountDataRequest`, set only when encoding calls for the settled amount in the non-atomic second leg. ([#11787](https://github.com/MetaMask/core/pull/11787))
 - Add the optional `to` field to `GetAmountDataResponse` updates; the second leg uses it to retarget a call (e.g. a Money Account premium teller deposit). ([#11787](https://github.com/MetaMask/core/pull/11787))
 
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.5.1` to `^74.6.0` ([#11840](https://github.com/MetaMask/core/pull/11840))
+
 ## [33.4.0]
 
 ### Changed
