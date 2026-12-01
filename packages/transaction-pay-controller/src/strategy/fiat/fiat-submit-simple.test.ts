@@ -6,8 +6,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TransactionPayStrategy } from '../../constants.js';
 import type {
   QuoteRequest,
-  TokenQuote,
   TokenQuotesExecuteRequest,
+  TransactionPayQuote,
 } from '../../types.js';
 import { getFiatMaxRateDriftPercent } from '../../utils/feature-flags.js';
 import { getServerQuotesForRequests } from '../server/server-quotes.js';
@@ -65,9 +65,9 @@ const RELAY_QUOTE_MOCK = {
   },
   strategy: TransactionPayStrategy.Relay,
   targetAmount: { fiat: '4.85', usd: '4.85' },
-} as TokenQuote<ServerQuote>;
+} as TransactionPayQuote<ServerQuote>;
 
-function buildFiatQuote(): TokenQuote<FiatQuote> {
+function buildFiatQuote(): TransactionPayQuote<FiatQuote> {
   return {
     ...RELAY_QUOTE_MOCK,
     original: {

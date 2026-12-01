@@ -11,9 +11,9 @@ import { projectLogger } from '../../logger.js';
 import type {
   QuoteRequest,
   QuoteRequestsContext,
-  TokenQuote,
   TransactionFiatPayment,
   TransactionPayControllerMessenger,
+  TransactionPayQuote,
   TransactionPayRequiredToken,
 } from '../../types.js';
 import { getCaipAccountId } from '../../utils/account.js';
@@ -57,7 +57,7 @@ type FiatQuotePipelineOptions = {
  */
 export async function getFiatQuotesForRequests(
   request: QuoteRequestsContext,
-): Promise<TokenQuote<FiatQuote>[]> {
+): Promise<TransactionPayQuote<FiatQuote>[]> {
   const { messenger, transaction } = request;
 
   const state = messenger.call('TransactionPayController:getState');
@@ -104,7 +104,7 @@ export async function getFiatQuotesForRequests(
 async function executeFiatQuotePipeline(
   request: QuoteRequestsContext,
   options: FiatQuotePipelineOptions,
-): Promise<TokenQuote<FiatQuote>[]> {
+): Promise<TransactionPayQuote<FiatQuote>[]> {
   const {
     accountSupports7702,
     from: walletAddress,
@@ -321,8 +321,8 @@ function combineQuotes({
   adjustedAmountFiat: string;
   amountFiat: string;
   fiatQuote: RampsQuote;
-  relayQuote: TokenQuote<ServerQuote>;
-}): TokenQuote<FiatQuote> {
+  relayQuote: TransactionPayQuote<ServerQuote>;
+}): TransactionPayQuote<FiatQuote> {
   const rampsProviderFee = getRampsProviderFee(fiatQuote);
   const totalProviderFee = new BigNumber(relayQuote.fees.provider.usd)
     .plus(rampsProviderFee)
@@ -372,14 +372,18 @@ function getRampsProviderFee(fiatQuote: RampsQuote): BigNumber {
   );
 }
 
-function getRelayTotalFeeUsd(relayQuote: TokenQuote<ServerQuote>): BigNumber {
+function getRelayTotalFeeUsd(
+  relayQuote: TransactionPayQuote<ServerQuote>,
+): BigNumber {
   return new BigNumber(relayQuote.fees.provider.usd)
     .plus(relayQuote.fees.sourceNetwork.estimate.usd)
     .plus(relayQuote.fees.targetNetwork.usd)
     .plus(relayQuote.fees.metaMask.usd);
 }
 
-function getNonGasRelayFeeUsd(relayQuote: TokenQuote<ServerQuote>): BigNumber {
+function getNonGasRelayFeeUsd(
+  relayQuote: TransactionPayQuote<ServerQuote>,
+): BigNumber {
   return new BigNumber(relayQuote.fees.provider.usd)
     .plus(relayQuote.fees.targetNetwork.usd)
     .plus(relayQuote.fees.metaMask.usd);

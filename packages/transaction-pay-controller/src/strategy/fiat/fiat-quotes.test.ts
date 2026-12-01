@@ -15,9 +15,9 @@ import {
 } from '../../constants.js';
 import type {
   QuoteRequestsContext,
-  TokenQuote,
   TransactionFiatPayment,
   TransactionPayControllerMessenger,
+  TransactionPayQuote,
   TransactionPayRequiredToken,
 } from '../../types.js';
 import {
@@ -116,7 +116,7 @@ function getRelayQuoteMock({
   providerUsd?: string;
   sourceNetworkUsd?: string;
   targetNetworkUsd?: string;
-} = {}): TokenQuote<ServerQuote> {
+} = {}): TransactionPayQuote<ServerQuote> {
   return {
     dust: { fiat: '0', usd: '0' },
     estimatedDuration: 1,

@@ -6,7 +6,6 @@ import { BigNumber } from 'bignumber.js';
 import { createModuleLogger, projectLogger } from '../logger.js';
 import type {
   QuoteErrorInfo,
-  TokenQuote,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../types.js';
@@ -31,7 +30,7 @@ const erc20Interface = new Interface(abiERC20);
 
 export type QuoteExecutionRequest = {
   messenger: TransactionPayControllerMessenger;
-  quote: TokenQuote<unknown>;
+  quote: TransactionPayQuote<unknown>;
   signal?: AbortSignal;
   simulation: QuoteSimulation;
 };
@@ -42,10 +41,10 @@ export type ValidateQuotesRequest<QuoteType> = {
    * validating it.
    */
   buildSimulation: (
-    quote: TokenQuote<QuoteType>,
+    quote: TransactionPayQuote<QuoteType>,
   ) => Promise<QuoteSimulation | undefined>;
   messenger: TransactionPayControllerMessenger;
-  quotes: TokenQuote<QuoteType>[];
+  quotes: TransactionPayQuote<QuoteType>[];
   signal?: AbortSignal;
 };
 
@@ -57,7 +56,7 @@ export type QuoteErrorOptions = {
   quote?: TransactionPayQuote<unknown>;
 
   /** Per-token quotes to keep alongside the error. */
-  quotes?: TokenQuote<unknown>[];
+  quotes?: TransactionPayQuote<unknown>[];
 };
 
 export class QuoteError extends Error {
@@ -65,7 +64,7 @@ export class QuoteError extends Error {
 
   readonly quote?: TransactionPayQuote<unknown>;
 
-  readonly quotes?: TokenQuote<unknown>[];
+  readonly quotes?: TransactionPayQuote<unknown>[];
 
   constructor(
     info: QuoteErrorInfo,
@@ -174,7 +173,7 @@ export async function validateQuoteExecution({
 
 async function validateSimulation(
   messenger: TransactionPayControllerMessenger,
-  quote: TokenQuote<unknown>,
+  quote: TransactionPayQuote<unknown>,
   simulation: QuoteSimulation,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -227,7 +226,7 @@ export function isQuoteError(error: unknown): error is QuoteError {
  */
 function formatBalanceShortfall(
   messenger: TransactionPayControllerMessenger,
-  quote: TokenQuote<unknown>,
+  quote: TransactionPayQuote<unknown>,
   required: string,
   balance: string,
 ): string[] {
@@ -277,7 +276,7 @@ function formatTokenAmount(
  * request failed.
  */
 async function getLiveSourceBalance(
-  quote: TokenQuote<unknown>,
+  quote: TransactionPayQuote<unknown>,
   messenger: TransactionPayControllerMessenger,
 ): Promise<string | undefined> {
   const { from } = quote.request;
@@ -299,7 +298,7 @@ async function getLiveSourceBalance(
 
 function validateRequiredSourceAmount(
   messenger: TransactionPayControllerMessenger,
-  quote: TokenQuote<unknown>,
+  quote: TransactionPayQuote<unknown>,
   liveBalance: string | undefined,
 ): void {
   if (liveBalance === undefined) {
@@ -337,7 +336,7 @@ function validateRequiredSourceAmount(
 
 function validateDecodedSourceTransfers(
   messenger: TransactionPayControllerMessenger,
-  quote: TokenQuote<unknown>,
+  quote: TransactionPayQuote<unknown>,
   liveBalance: string | undefined,
   transactions: SimulationTransaction[],
 ): void {
@@ -390,7 +389,7 @@ function validateDecodedSourceTransfers(
 }
 
 function isSourceTokenTransfer(
-  quote: TokenQuote<unknown>,
+  quote: TransactionPayQuote<unknown>,
   transaction: SimulationTransaction | undefined,
 ): boolean {
   if (!transaction?.to || !transaction.data) {

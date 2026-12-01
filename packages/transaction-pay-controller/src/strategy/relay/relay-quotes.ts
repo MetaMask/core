@@ -25,8 +25,8 @@ import type {
   FiatRates,
   QuoteRequest,
   QuoteRequestsContext,
-  TokenQuote,
   TransactionPayControllerMessenger,
+  TransactionPayQuote,
 } from '../../types.js';
 import { withNonAtomicRequests } from '../../utils/account.js';
 import { getFiatValueFromUsd } from '../../utils/amounts.js';
@@ -103,7 +103,7 @@ type RelayQuoteRequestDraft = Omit<RelayQuoteRequest, 'amount' | 'tradeType'> &
  */
 export async function getRelayQuotesForRequests(
   fullRequest: QuoteRequestsContext,
-): Promise<TokenQuote<RelayQuote>[]> {
+): Promise<TransactionPayQuote<RelayQuote>[]> {
   // `getQuoteRequestsContext` already forces non-atomic requests; repeat it so
   // any context not built there still respects MFA signing accounts.
   const request = withNonAtomicRequests(fullRequest);
@@ -166,7 +166,7 @@ export async function getRelayQuotesForRequests(
 async function getQuoteWithMaxAmountHandling(
   request: QuoteRequest,
   fullRequest: QuoteRequestsContext,
-): Promise<TokenQuote<RelayQuote>> {
+): Promise<TransactionPayQuote<RelayQuote>> {
   const { isMaxAmount } = request;
 
   if (!isMaxAmount) {
@@ -208,7 +208,7 @@ async function getQuoteWithMaxAmountHandling(
 async function getQuoteWithPostQuoteGasHandling(
   request: QuoteRequest,
   fullRequest: QuoteRequestsContext,
-): Promise<TokenQuote<RelayQuote>> {
+): Promise<TransactionPayQuote<RelayQuote>> {
   const phase1Quote = await getSingleQuote(request, fullRequest);
 
   if (!request.isPostQuote) {
@@ -235,7 +235,7 @@ async function getQuoteWithPostQuoteGasHandling(
 async function getSingleQuote(
   request: QuoteRequest,
   fullRequest: QuoteRequestsContext,
-): Promise<TokenQuote<RelayQuote>> {
+): Promise<TransactionPayQuote<RelayQuote>> {
   const {
     accountSupports7702: supports7702,
     messenger,
@@ -533,7 +533,7 @@ function normalizeRequest(
 }
 
 /**
- * Normalizes a Relay quote into a TokenQuote.
+ * Normalizes a Relay quote into a TransactionPayQuote.
  *
  * @param quote - Relay quote.
  * @param request - Original quote request.
@@ -544,7 +544,7 @@ async function normalizeQuote(
   quote: RelayQuote,
   request: QuoteRequest,
   fullRequest: QuoteRequestsContext,
-): Promise<TokenQuote<RelayQuote>> {
+): Promise<TransactionPayQuote<RelayQuote>> {
   const { messenger } = fullRequest;
   const { details } = quote;
   const { currencyIn, currencyOut } = details;
@@ -735,7 +735,7 @@ async function calculateSourceNetworkCost(
   transaction: TransactionMeta,
   accountSupports7702: boolean | undefined,
 ): Promise<
-  TokenQuote<RelayQuote>['fees']['sourceNetwork'] & {
+  TransactionPayQuote<RelayQuote>['fees']['sourceNetwork'] & {
     gasLimits: number[];
     isGasFeeToken?: boolean;
     is7702: boolean;
@@ -984,7 +984,7 @@ function isStablecoin(
 
 function getRelayMaxQuoteDetails({
   original,
-}: TokenQuote<RelayQuote>): MaxQuoteDetails {
+}: TransactionPayQuote<RelayQuote>): MaxQuoteDetails {
   const gasStationTransactions = original.steps
     .filter((step): step is RelayTransactionStep => step.kind === 'transaction')
     .flatMap((step) => step.items)

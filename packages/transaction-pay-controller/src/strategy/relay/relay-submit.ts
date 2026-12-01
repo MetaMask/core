@@ -14,9 +14,9 @@ import { BigNumber } from 'bignumber.js';
 
 import { projectLogger } from '../../logger.js';
 import type {
-  TokenQuote,
   TokenQuotesExecuteRequest,
   TransactionPayControllerMessenger,
+  TransactionPayQuote,
 } from '../../types.js';
 import { accountSupports7702 } from '../../utils/account.js';
 import { prefixError } from '../../utils/error-prefix.js';
@@ -98,7 +98,7 @@ export async function getRelaySubmitCalls({
   transaction,
 }: {
   messenger: TransactionPayControllerMessenger;
-  quote: TokenQuote<RelayQuote>;
+  quote: TransactionPayQuote<RelayQuote>;
   transaction: TransactionMeta;
 }): Promise<RelaySubmitCalls> {
   const { allParams } = await buildRelaySubmitParams({
@@ -147,7 +147,7 @@ async function submitRelayQuotesInternal(
  * @returns An object containing the transaction hash if available.
  */
 async function executeSingleQuote(
-  quote: TokenQuote<RelayQuote>,
+  quote: TransactionPayQuote<RelayQuote>,
   messenger: TransactionPayControllerMessenger,
   transaction: TransactionMeta,
 ): Promise<{ transactionHash?: Hex }> {
@@ -284,7 +284,7 @@ async function submitPostNonAtomic({
 }: {
   completion: RelayCompletionOutcome;
   messenger: TransactionPayControllerMessenger;
-  quote: TokenQuote<RelayQuote>;
+  quote: TransactionPayQuote<RelayQuote>;
   submittedSourceHash?: Hex;
   transaction: TransactionMeta;
 }): Promise<{ transactionHash?: Hex }> {
@@ -332,7 +332,7 @@ async function buildPostQuoteDepositCalls({
   transaction,
 }: {
   messenger: TransactionPayControllerMessenger;
-  quote: TokenQuote<RelayQuote>;
+  quote: TransactionPayQuote<RelayQuote>;
   sourceAmountRaw: string;
   transaction: TransactionMeta;
 }): Promise<BatchTransactionParams[]> {
@@ -380,7 +380,7 @@ function getSettlementHash({
   submittedSourceHash,
 }: {
   completion: RelayCompletionOutcome;
-  quote: TokenQuote<RelayQuote>;
+  quote: TransactionPayQuote<RelayQuote>;
   submittedSourceHash?: Hex;
 }): Hex | undefined {
   if (completion.targetHash && completion.targetHash !== FALLBACK_HASH) {
@@ -539,7 +539,7 @@ function normalizeParams(
  * @param messenger - Controller messenger.
  */
 async function validateSourceBalance(
-  quote: TokenQuote<RelayQuote>,
+  quote: TransactionPayQuote<RelayQuote>,
   messenger: TransactionPayControllerMessenger,
 ): Promise<void> {
   const { from } = quote.request;
@@ -606,7 +606,7 @@ async function validateSourceBalance(
  * @returns Hash of the last submitted transaction.
  */
 async function submitTransactions(
-  quote: TokenQuote<RelayQuote>,
+  quote: TransactionPayQuote<RelayQuote>,
   transaction: TransactionMeta,
   messenger: TransactionPayControllerMessenger,
 ): Promise<Hex> {
@@ -642,7 +642,7 @@ async function submitTransactions(
 }
 
 function getRelayTransactionStepData(
-  quote: TokenQuote<RelayQuote>,
+  quote: TransactionPayQuote<RelayQuote>,
 ): RelayTransactionStep['items'][0]['data'][] {
   const { steps } = quote.original;
   const supportedStepKinds = ['transaction', 'signature'];
@@ -672,7 +672,7 @@ async function buildRelaySubmitParams({
   transaction,
 }: {
   messenger: TransactionPayControllerMessenger;
-  quote: TokenQuote<RelayQuote>;
+  quote: TransactionPayQuote<RelayQuote>;
   transaction: TransactionMeta;
 }): Promise<RelaySubmitParams> {
   const params = getRelayTransactionStepData(quote);
@@ -801,7 +801,7 @@ async function buildDelegatedOriginalParams(
  * @returns Hash of the last submitted transaction.
  */
 async function submitViaTransactionController(
-  quote: TokenQuote<RelayQuote>,
+  quote: TransactionPayQuote<RelayQuote>,
   transaction: TransactionMeta,
   messenger: TransactionPayControllerMessenger,
   normalizedParams: TransactionParams[],
@@ -990,7 +990,7 @@ function buildRelayTransactionBatchRequest({
   gasPayment: GasPayment;
   messenger: TransactionPayControllerMessenger;
   normalizedParams: TransactionParams[];
-  quote: TokenQuote<RelayQuote>;
+  quote: TransactionPayQuote<RelayQuote>;
   transaction: TransactionMeta;
 }): TransactionBatchRequest {
   const { from } = quote.request;
@@ -1063,7 +1063,9 @@ function buildRelayBatchTransactions({
   });
 }
 
-function getGasLimit7702(quote: TokenQuote<RelayQuote>): Hex | undefined {
+function getGasLimit7702(
+  quote: TransactionPayQuote<RelayQuote>,
+): Hex | undefined {
   const { gasLimits, is7702 } = quote.original.metamask;
   const gasLimit = gasLimits[0];
 

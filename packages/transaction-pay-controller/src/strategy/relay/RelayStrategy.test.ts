@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   buildGetQuoteRequest,
-  buildTokenQuote,
   buildTransactionPayQuote,
 } from '../../../tests/quote-factories.js';
 import { TransactionPayStrategy } from '../../constants.js';
@@ -11,7 +10,7 @@ import type {
   PayStrategyExecuteRequest,
   QuoteRequest,
   QuoteRequestsContext,
-  TokenQuote,
+  TransactionPayQuote,
 } from '../../types.js';
 import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
@@ -35,7 +34,7 @@ describe('RelayStrategy', () => {
 
   const messenger = {} as never;
 
-  const TOKEN_QUOTE = buildTokenQuote<RelayQuote>();
+  const TOKEN_QUOTE = buildTransactionPayQuote<RelayQuote>();
 
   const nonEvmQuoteRequest = {
     from: '0xabc' as Hex,
@@ -115,7 +114,7 @@ describe('RelayStrategy', () => {
   });
 
   it('returns aggregated quote from getQuote', async () => {
-    const quote = buildTokenQuote<RelayQuote>({
+    const quote = buildTransactionPayQuote<RelayQuote>({
       strategy: TransactionPayStrategy.Relay,
     });
 
@@ -204,7 +203,7 @@ describe('RelayStrategy', () => {
       messenger,
       quote: buildTransactionPayQuote({ original: [TOKEN_QUOTE] }),
       transaction: request.transaction,
-    } as PayStrategyExecuteRequest<TokenQuote<RelayQuote>[]>;
+    } as PayStrategyExecuteRequest<TransactionPayQuote<RelayQuote>[]>;
 
     submitRelayQuotesMock.mockResolvedValue({ transactionHash: '0xhash' });
 
@@ -226,7 +225,7 @@ describe('RelayStrategy', () => {
       messenger,
       quote: buildTransactionPayQuote({ original: [TOKEN_QUOTE] }),
       transaction: request.transaction,
-    } as PayStrategyExecuteRequest<TokenQuote<RelayQuote>[]>;
+    } as PayStrategyExecuteRequest<TransactionPayQuote<RelayQuote>[]>;
     const error = new Error('Insufficient liquidity');
 
     submitRelayQuotesMock.mockRejectedValue(error);
@@ -246,7 +245,7 @@ describe('RelayStrategy', () => {
       messenger,
       quote: buildTransactionPayQuote({ original: [TOKEN_QUOTE] }),
       transaction: request.transaction,
-    } as PayStrategyExecuteRequest<TokenQuote<RelayQuote>[]>;
+    } as PayStrategyExecuteRequest<TransactionPayQuote<RelayQuote>[]>;
 
     submitRelayQuotesMock.mockRejectedValue(
       new Error('Relay: Execute: 422 - Insufficient liquidity'),

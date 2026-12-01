@@ -13,7 +13,10 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getMessengerMock } from '../../../tests/messenger-mock.js';
 import { PaymentOverride } from '../../constants.js';
-import type { TokenQuote, TokenQuotesExecuteRequest } from '../../types.js';
+import type {
+  TokenQuotesExecuteRequest,
+  TransactionPayQuote,
+} from '../../types.js';
 import {
   getServerPollingInterval,
   getSlippage,
@@ -174,7 +177,7 @@ const QUOTE_MOCK = {
   sourceAmount: { fiat: '1', human: '1', raw: '1230000', usd: '1' },
   strategy: 'server',
   targetAmount: { fiat: '1', usd: '1' },
-} as TokenQuote<ServerQuote>;
+} as TransactionPayQuote<ServerQuote>;
 
 const DELEGATION_MOCK = {
   authorizationList: [
@@ -1885,7 +1888,7 @@ describe('submitServerQuotes', () => {
 
   describe('buildTransactionParams', () => {
     const buildRequest = (
-      overrides: Partial<TokenQuote<ServerQuote>> = {},
+      overrides: Partial<TransactionPayQuote<ServerQuote>> = {},
     ): TokenQuotesExecuteRequest<ServerQuote> => {
       const quote = { ...cloneDeep(QUOTE_MOCK), ...overrides };
       quote.original.gasless = false;

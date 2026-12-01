@@ -13,9 +13,9 @@ import { projectLogger } from '../../logger.js';
 import type {
   QuoteRequest,
   QuoteRequestsContext,
-  TokenQuote,
   TransactionPayControllerMessenger,
   TransactionPayFees,
+  TransactionPayQuote,
 } from '../../types.js';
 import { getFiatValueFromUsd } from '../../utils/amounts.js';
 import {
@@ -123,7 +123,7 @@ function isTransactionStep(
  */
 export async function getServerQuotesForRequests(
   request: QuoteRequestsContext,
-): Promise<TokenQuote<ServerQuote>[]> {
+): Promise<TransactionPayQuote<ServerQuote>[]> {
   const quoteRequests = request.requests.filter(shouldRequestQuote);
 
   log('Fetching quotes', { quoteRequests });
@@ -151,7 +151,7 @@ export async function getServerQuotesForRequests(
 async function getQuotesForRequest(
   quoteRequest: QuoteRequest,
   fullRequest: QuoteRequestsContext,
-): Promise<TokenQuote<ServerQuote>[]> {
+): Promise<TransactionPayQuote<ServerQuote>[]> {
   try {
     if (quoteRequest.isMaxAmount) {
       return await getMaxQuotes({
@@ -196,7 +196,7 @@ async function requoteProvider(
   quoteRequest: QuoteRequest,
   fullRequest: QuoteRequestsContext,
   { provider }: ServerQuote,
-): Promise<TokenQuote<ServerQuote>> {
+): Promise<TransactionPayQuote<ServerQuote>> {
   const [quote] = await fetchQuotes(quoteRequest, fullRequest, provider);
 
   if (!quote) {
@@ -210,7 +210,7 @@ async function fetchQuotes(
   quoteRequest: QuoteRequest,
   fullRequest: QuoteRequestsContext,
   provider?: string,
-): Promise<TokenQuote<ServerQuote>[]> {
+): Promise<TransactionPayQuote<ServerQuote>[]> {
   const { accountSupports7702, messenger, signal, transaction } = fullRequest;
 
   // Normalize Lighter requests up front before other normalization
@@ -695,7 +695,7 @@ async function normalizeQuote(
   transaction: TransactionMeta,
   accountSupports7702: boolean,
   requiresSecondLeg: boolean,
-): Promise<TokenQuote<ServerQuote>> {
+): Promise<TransactionPayQuote<ServerQuote>> {
   const { quote } = result;
   const { gasless } = quote;
   const isInputBased = body.tradeType === TradeType.ExactInput;
@@ -972,7 +972,7 @@ async function calculateSourceNetworkCost({
 
 function getServerMaxQuoteDetails({
   original,
-}: TokenQuote<ServerQuote>): MaxQuoteDetails {
+}: TransactionPayQuote<ServerQuote>): MaxQuoteDetails {
   const transactionSteps = original.steps.filter(isTransactionStep);
   const [firstStep] = transactionSteps;
 

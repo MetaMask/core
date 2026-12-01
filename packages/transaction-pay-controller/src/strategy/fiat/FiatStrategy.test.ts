@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   buildGetQuoteRequest,
-  buildTokenQuote,
   buildTransactionPayQuote,
 } from '../../../tests/quote-factories.js';
 import type { TransactionPayControllerMessenger } from '../../index.js';
@@ -24,7 +23,9 @@ vi.mock(import('./fiat-resume.js'));
 vi.mock(import('./fiat-submit.js'));
 vi.mock(import('../../utils/quote-requests.js'));
 
-const QUOTE_MOCK = buildTokenQuote<FiatQuote>({ estimatedDuration: 5 });
+const QUOTE_MOCK = buildTransactionPayQuote<FiatQuote>({
+  estimatedDuration: 5,
+});
 
 const MESSENGER_MOCK = {
   call: vi.fn().mockReturnValue({ remoteFeatureFlags: {} }),

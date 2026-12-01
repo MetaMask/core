@@ -1,7 +1,13 @@
-import type { Json } from '@metamask/utils';
+import type { Hex, Json } from '@metamask/utils';
 
 import { TransactionPayStrategy } from '../constants.js';
-import type { Amount, FiatValue, TransactionPayQuote } from '../types.js';
+import type {
+  Amount,
+  EvmPaymentToken,
+  FiatValue,
+  TransactionPayQuote,
+} from '../types.js';
+import { getCaipAccountId } from './account.js';
 
 function zeroFiat(): FiatValue {
   return { fiat: '0', usd: '0' };
@@ -21,9 +27,14 @@ function zeroAmount(): Amount {
  * `TransactionPayStrategy.None` strategy, cannot be executed, and must be
  * ignored by fee totals and quote refreshes.
  *
+ * @param from - Resolved wallet address for the transaction.
+ * @param paymentToken - Selected EVM payment token.
  * @returns The no-op quote.
  */
-export function buildNoOpQuote(): TransactionPayQuote<Json> {
+export function buildNoOpQuote(
+  from: Hex,
+  paymentToken: EvmPaymentToken,
+): TransactionPayQuote<Json> {
   return {
     dust: zeroFiat(),
     estimatedDuration: 0,
@@ -38,6 +49,16 @@ export function buildNoOpQuote(): TransactionPayQuote<Json> {
     },
     isInputBased: false,
     original: null,
+    request: {
+      from,
+      sourceAccountId: getCaipAccountId(paymentToken.assetId, from),
+      sourceAssetId: paymentToken.assetId,
+      sourceBalanceRaw: paymentToken.balanceRaw,
+      sourceTokenAmount: '0',
+      targetAmountMinimum: '0',
+      targetChainId: paymentToken.chainId,
+      targetTokenAddress: paymentToken.address,
+    },
     sourceAmount: zeroAmount(),
     strategy: TransactionPayStrategy.None,
     targetAmount: zeroFiat(),

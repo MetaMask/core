@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessengerMock } from '../../tests/messenger-mock.js';
 import { mockModuleExcept } from '../../tests/mock-module-except.js';
 import { buildTransactionPayQuote } from '../../tests/quote-factories.js';
-import type { TokenQuote } from '../types.js';
+import type { TransactionPayQuote } from '../types.js';
 import {
   simulateQuoteTransactions,
   TransactionPaySimulationError,
@@ -39,9 +39,9 @@ const RECIPIENT_MOCK = '0x3333333333333333333333333333333333333333' as Hex;
 const TRANSFER_DATA_MOCK = `0xa9059cbb${RECIPIENT_MOCK.slice(2).padStart(64, '0')}${BigInt(500).toString(16).padStart(64, '0')}`;
 
 function buildQuote(
-  overrides: Partial<TokenQuote<unknown>['request']> = {},
+  overrides: Partial<TransactionPayQuote<unknown>['request']> = {},
   sourceAmountRaw = '500',
-): TokenQuote<unknown> {
+): TransactionPayQuote<unknown> {
   return {
     ...buildTransactionPayQuote(),
     request: {

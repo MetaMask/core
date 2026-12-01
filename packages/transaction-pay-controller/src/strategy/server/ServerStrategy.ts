@@ -6,7 +6,6 @@ import type {
   PayStrategyExecuteRequest,
   PayStrategyGetQuoteRequest,
   PayStrategyGetRefreshIntervalRequest,
-  TokenQuote,
   TransactionPayQuote,
 } from '../../types.js';
 import {
@@ -34,7 +33,9 @@ const log = createModuleLogger(projectLogger, 'server-strategy');
  * `confirmations_pay_server.enabled` remote feature flag, then narrowed per flow
  * by `confirmations_pay_server.enabledTransactionTypes`.
  */
-export class ServerStrategy implements PayStrategy<TokenQuote<ServerQuote>[]> {
+export class ServerStrategy implements PayStrategy<
+  TransactionPayQuote<ServerQuote>[]
+> {
   supports(request: PayStrategyGetQuoteRequest): boolean {
     if (!isServerEnabled(request.messenger)) {
       return false;
@@ -68,7 +69,9 @@ export class ServerStrategy implements PayStrategy<TokenQuote<ServerQuote>[]> {
 
   async getQuote(
     request: PayStrategyGetQuoteRequest,
-  ): Promise<TransactionPayQuote<TokenQuote<ServerQuote>[]> | undefined> {
+  ): Promise<
+    TransactionPayQuote<TransactionPayQuote<ServerQuote>[]> | undefined
+  > {
     return getAggregatedQuote(() =>
       getServerQuotesForRequests(getQuoteRequestsContext(request)),
     );
@@ -85,8 +88,8 @@ export class ServerStrategy implements PayStrategy<TokenQuote<ServerQuote>[]> {
   }
 
   async execute(
-    request: PayStrategyExecuteRequest<TokenQuote<ServerQuote>[]>,
-  ): ReturnType<PayStrategy<TokenQuote<ServerQuote>[]>['execute']> {
+    request: PayStrategyExecuteRequest<TransactionPayQuote<ServerQuote>[]>,
+  ): ReturnType<PayStrategy<TransactionPayQuote<ServerQuote>[]>['execute']> {
     try {
       return await submitServerQuotes(toTokenQuotesExecuteRequest(request));
     } catch (error) {

@@ -13,9 +13,9 @@ import { getMessengerMock } from '../../../tests/messenger-mock.js';
 import { mockModuleExcept } from '../../../tests/mock-module-except.js';
 import { PaymentOverride } from '../../constants.js';
 import type {
-  TokenQuote,
   TokenQuotesExecuteRequest,
   TransactionPayControllerMessenger,
+  TransactionPayQuote,
 } from '../../types.js';
 import type { FeatureFlags } from '../../utils/feature-flags.js';
 import {
@@ -139,7 +139,7 @@ const REQUEST_MOCK: TokenQuotesExecuteRequest<RelayQuote> = {
         fiat: '1',
         usd: '1',
       },
-    } as TokenQuote<RelayQuote>,
+    } as TransactionPayQuote<RelayQuote>,
   ],
   messenger: {} as TransactionPayControllerMessenger,
   isSmartTransaction: () => false,

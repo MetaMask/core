@@ -7,8 +7,8 @@ import type {
   GetAmountDataRequest,
   QuoteRequest,
   QuoteRequestsContext,
-  TokenQuote,
   TransactionPayControllerMessenger,
+  TransactionPayQuote,
 } from '../types.js';
 import { accountRequiresMfa } from './account.js';
 import {
@@ -41,7 +41,7 @@ type OriginalQuoteMock = {
   targetAmountRaw: string;
 };
 
-type QuoteMock = TokenQuote<OriginalQuoteMock>;
+type QuoteMock = TransactionPayQuote<OriginalQuoteMock>;
 
 const AMOUNT_DATA_MOCK = '0xabcdef' as Hex;
 

@@ -1,6 +1,5 @@
 import type {
   PayStrategyExecuteRequest,
-  TokenQuote,
   TokenQuotesExecuteRequest,
   TransactionPayQuote,
 } from '../types.js';
@@ -15,8 +14,8 @@ import { isQuoteError, QuoteError } from './validation.js';
  * @returns Aggregated quote, or `undefined` if there are no quotes.
  */
 export function aggregateTokenQuotes<OriginalQuote>(
-  quotes: TokenQuote<OriginalQuote>[],
-): TransactionPayQuote<TokenQuote<OriginalQuote>[]> | undefined {
+  quotes: TransactionPayQuote<OriginalQuote>[],
+): TransactionPayQuote<TransactionPayQuote<OriginalQuote>[]> | undefined {
   if (!quotes.length) {
     return undefined;
   }
@@ -62,6 +61,7 @@ export function aggregateTokenQuotes<OriginalQuote>(
     },
     isInputBased: quotes.every((quote) => quote.isInputBased === true),
     original: quotes,
+    request: quotes[0].request,
     requiresSecondLeg: quotes.some((quote) => quote.requiresSecondLeg === true),
     sourceAmount: sumAmounts(quotes.map((quote) => quote.sourceAmount)),
     strategy: quotes[0].strategy,
@@ -80,8 +80,10 @@ export function aggregateTokenQuotes<OriginalQuote>(
  * @returns Aggregated quote, or `undefined` if there are no quotes.
  */
 export async function getAggregatedQuote<OriginalQuote>(
-  getTokenQuotes: () => Promise<TokenQuote<OriginalQuote>[]>,
-): Promise<TransactionPayQuote<TokenQuote<OriginalQuote>[]> | undefined> {
+  getTokenQuotes: () => Promise<TransactionPayQuote<OriginalQuote>[]>,
+): Promise<
+  TransactionPayQuote<TransactionPayQuote<OriginalQuote>[]> | undefined
+> {
   try {
     return aggregateTokenQuotes(await getTokenQuotes());
   } catch (error) {
@@ -105,7 +107,7 @@ export async function getAggregatedQuote<OriginalQuote>(
  * @returns Request to submit the per-token quotes.
  */
 export function toTokenQuotesExecuteRequest<OriginalQuote>(
-  request: PayStrategyExecuteRequest<TokenQuote<OriginalQuote>[]>,
+  request: PayStrategyExecuteRequest<TransactionPayQuote<OriginalQuote>[]>,
 ): TokenQuotesExecuteRequest<OriginalQuote> {
   const {
     accountSupports7702,

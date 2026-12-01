@@ -8,9 +8,9 @@ import type { Mock } from 'vitest';
 import { mockModuleExcept } from '../../../tests/mock-module-except.js';
 import { TransactionPayStrategy } from '../../constants.js';
 import type {
-  TokenQuote,
   TransactionFiatPayment,
   TransactionPayControllerMessenger,
+  TransactionPayQuote,
   TransactionPayRequiredToken,
 } from '../../types.js';
 import { buildCaipAssetType, getTokenInfo } from '../../utils/token.js';
@@ -136,7 +136,7 @@ describe('fiat-direct-musd', () => {
     it('returns true when quote request has the direct mUSD marker', () => {
       const quote = {
         request: { isDirectMusdMoneyAccount: true },
-      } as TokenQuote<unknown>;
+      } as TransactionPayQuote<unknown>;
 
       expect(isDirectMusdMoneyAccountQuote(quote)).toBe(true);
     });
@@ -146,7 +146,7 @@ describe('fiat-direct-musd', () => {
       expect(
         isDirectMusdMoneyAccountQuote({
           request: {},
-        } as TokenQuote<unknown>),
+        } as TransactionPayQuote<unknown>),
       ).toBe(false);
     });
   });

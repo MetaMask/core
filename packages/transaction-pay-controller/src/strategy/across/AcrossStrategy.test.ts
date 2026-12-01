@@ -8,7 +8,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   buildGetQuoteRequest,
-  buildTokenQuote,
   buildTransactionPayQuote,
 } from '../../../tests/quote-factories.js';
 import { ARBITRUM_USDC_ADDRESS, CHAIN_ID_ARBITRUM } from '../../constants.js';
@@ -16,7 +15,7 @@ import type {
   PayStrategyCheckQuoteSupportRequest,
   PayStrategyExecuteRequest,
   QuoteRequestsContext,
-  TokenQuote,
+  TransactionPayQuote,
 } from '../../types.js';
 import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
 import { getQuoteRequestsContext } from '../../utils/quote-requests.js';
@@ -92,7 +91,7 @@ describe('AcrossStrategy', () => {
         tradeType: 'exactInput',
       },
     },
-  } as TokenQuote<AcrossQuote>;
+  } as TransactionPayQuote<AcrossQuote>;
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -396,7 +395,7 @@ describe('AcrossStrategy', () => {
           requiresAuthorizationList: true,
         },
       },
-    } as TokenQuote<AcrossQuote>;
+    } as TransactionPayQuote<AcrossQuote>;
 
     const result = strategy.checkQuoteSupport({
       ...buildGetQuoteRequest({
@@ -430,7 +429,9 @@ describe('AcrossStrategy', () => {
           },
         ],
       }),
-    } as PayStrategyCheckQuoteSupportRequest<TokenQuote<AcrossQuote>[]>;
+    } as PayStrategyCheckQuoteSupportRequest<
+      TransactionPayQuote<AcrossQuote>[]
+    >;
 
     expect(strategy.checkQuoteSupport(request)).toBe(true);
   });
@@ -448,7 +449,9 @@ describe('AcrossStrategy', () => {
       quote: buildTransactionPayQuote({
         original: [quoteWithAuthorizationList],
       }),
-    } as PayStrategyCheckQuoteSupportRequest<TokenQuote<AcrossQuote>[]>;
+    } as PayStrategyCheckQuoteSupportRequest<
+      TransactionPayQuote<AcrossQuote>[]
+    >;
 
     expect(strategy.checkQuoteSupport(request)).toBe(false);
   });
@@ -489,7 +492,9 @@ describe('AcrossStrategy', () => {
           },
         ],
       }),
-    } as PayStrategyCheckQuoteSupportRequest<TokenQuote<AcrossQuote>[]>;
+    } as PayStrategyCheckQuoteSupportRequest<
+      TransactionPayQuote<AcrossQuote>[]
+    >;
 
     expect(strategy.checkQuoteSupport(request)).toBe(false);
   });
@@ -503,7 +508,7 @@ describe('AcrossStrategy', () => {
           is7702: true,
         },
       },
-    } as TokenQuote<AcrossQuote>;
+    } as TransactionPayQuote<AcrossQuote>;
 
     expect(
       strategy.checkQuoteSupport({
@@ -540,7 +545,7 @@ describe('AcrossStrategy', () => {
 
   it('returns aggregated quote from getQuote', async () => {
     const strategy = new AcrossStrategy();
-    const quote = buildTokenQuote<AcrossQuote>();
+    const quote = buildTransactionPayQuote<AcrossQuote>();
     const request = buildGetQuoteRequest({ messenger });
 
     vi.mocked(getQuoteRequestsContext).mockReturnValue(baseRequest);
@@ -566,7 +571,7 @@ describe('AcrossStrategy', () => {
 
   it('delegates execute to across submit', async () => {
     const strategy = new AcrossStrategy();
-    const tokenQuote = buildTokenQuote<AcrossQuote>();
+    const tokenQuote = buildTransactionPayQuote<AcrossQuote>();
     const request = {
       ...buildGetQuoteRequest({
         messenger,
@@ -574,7 +579,7 @@ describe('AcrossStrategy', () => {
       }),
       isSmartTransaction: vi.fn(),
       quote: buildTransactionPayQuote({ original: [tokenQuote] }),
-    } as PayStrategyExecuteRequest<TokenQuote<AcrossQuote>[]>;
+    } as PayStrategyExecuteRequest<TransactionPayQuote<AcrossQuote>[]>;
 
     submitAcrossQuotesMock.mockResolvedValue({ transactionHash: '0xhash' });
 

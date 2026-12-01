@@ -5,8 +5,8 @@ import { BigNumber } from 'bignumber.js';
 import { projectLogger } from '../../logger.js';
 import type {
   QuoteRequest,
-  TokenQuote,
   TokenQuotesExecuteRequest,
+  TransactionPayQuote,
 } from '../../types.js';
 import {
   getFiatFeeReserveMultiplier,
@@ -187,7 +187,7 @@ function calculateFeeReserve({
   feeQuote,
   multiplier,
 }: {
-  feeQuote: TokenQuote<unknown>;
+  feeQuote: TransactionPayQuote<unknown>;
   multiplier: number;
 }): BigNumber {
   const sourceRaw = new BigNumber(feeQuote.sourceAmount.raw);
@@ -219,7 +219,7 @@ function calculateFeeReserve({
  * @returns The adjusted target amount in raw target token units.
  */
 function calculateAdjustedTarget(
-  discoveryQuote: TokenQuote<ServerQuote>,
+  discoveryQuote: TransactionPayQuote<ServerQuote>,
 ): string {
   const targetMinRaw = new BigNumber(discoveryQuote.original.output.raw);
   const targetUsd = new BigNumber(discoveryQuote.targetAmount.usd);

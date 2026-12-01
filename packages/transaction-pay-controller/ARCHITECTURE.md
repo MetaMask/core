@@ -74,6 +74,6 @@ The high level interaction with the `TransactionPayController` is as follows:
 
 ## State
 
-Transient state is grouped according to the associated transaction ID in the `transactionData` property. It includes required tokens, the selected payment token, the retrieved quote, and calculated totals, and is not persisted across restarts.
+Transient state is grouped according to the associated transaction ID in the `transactionData` property. It includes required tokens, the selected payment token, the retrieved quote (also mirrored in the deprecated `quotes` array), and calculated totals, and is not persisted across restarts.
 
 The legacy `metamaskPay.chainId` and `metamaskPay.tokenAddress` fields on the target transaction only describe EVM payment tokens, and are left unset when a non-EVM payment token is selected. Execution correlation and recovery checkpoints are not part of ordinary Pay selection state.

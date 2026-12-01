@@ -11,7 +11,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDefaultRemoteFeatureFlagControllerState } from '../../../../remote-feature-flag-controller/src/remote-feature-flag-controller.js';
 import { getMessengerMock } from '../../../tests/messenger-mock.js';
 import { PaymentOverride } from '../../constants.js';
-import type { TokenQuote } from '../../types.js';
+import type { TransactionPayQuote } from '../../types.js';
 import { validateQuoteExecution } from '../../utils/validation.js';
 import type { ValidateQuotesRequest } from '../../utils/validation.js';
 import { getRelayExecuteRequest } from './relay-submit-execute.js';
@@ -96,9 +96,9 @@ const PREDICT_WITHDRAW_TRANSACTION_WITH_NESTED_MOCK = {
 } as TransactionMeta;
 
 function buildQuote(
-  overrides: Partial<TokenQuote<RelayQuote>['request']> = {},
+  overrides: Partial<TransactionPayQuote<RelayQuote>['request']> = {},
   originalOverrides: Partial<RelayQuote> = {},
-): TokenQuote<RelayQuote> {
+): TransactionPayQuote<RelayQuote> {
   return {
     original: {
       metamask: { gasLimits: [], is7702: false, isExecute: false },

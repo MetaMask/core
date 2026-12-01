@@ -10,7 +10,7 @@ import {
   NATIVE_TOKEN_ADDRESS,
   TransactionPayStrategy,
 } from '../../constants.js';
-import type { TokenQuote } from '../../types.js';
+import type { TransactionPayQuote } from '../../types.js';
 import { getNetworkClientId } from '../../utils/provider.js';
 import {
   buildCaipAssetType,
@@ -61,7 +61,7 @@ function getFiatQuoteMock({
 }: {
   isDirectMusdMoneyAccount?: boolean;
   sourceTokenAddress?: Hex;
-} = {}): TokenQuote<FiatQuote> {
+} = {}): TransactionPayQuote<FiatQuote> {
   return {
     dust: { fiat: '0', usd: '0' },
     estimatedDuration: 1,

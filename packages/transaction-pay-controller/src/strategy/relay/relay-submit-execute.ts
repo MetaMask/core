@@ -10,8 +10,8 @@ import { BigNumber } from 'bignumber.js';
 
 import { projectLogger } from '../../logger.js';
 import type {
-  TokenQuote,
   TransactionPayControllerMessenger,
+  TransactionPayQuote,
 } from '../../types.js';
 import { prefixError } from '../../utils/error-prefix.js';
 import { getNetworkClientId } from '../../utils/provider.js';
@@ -28,7 +28,7 @@ export function isSubsidizedRelayQuote(quote: RelayQuote): boolean {
 }
 
 export async function submitViaRelayExecute(
-  quote: TokenQuote<RelayQuote>,
+  quote: TransactionPayQuote<RelayQuote>,
   transaction: TransactionMeta,
   messenger: TransactionPayControllerMessenger,
   allParams: TransactionParams[],
@@ -46,7 +46,7 @@ export async function submitViaRelayExecute(
 }
 
 async function submitViaRelayExecuteInternal(
-  quote: TokenQuote<RelayQuote>,
+  quote: TransactionPayQuote<RelayQuote>,
   transaction: TransactionMeta,
   messenger: TransactionPayControllerMessenger,
   allParams: TransactionParams[],
@@ -168,7 +168,7 @@ export async function getRelayExecuteRequest({
   allParams: TransactionParams[];
   isSubsidized?: boolean;
   messenger: TransactionPayControllerMessenger;
-  quote: TokenQuote<RelayQuote>;
+  quote: TransactionPayQuote<RelayQuote>;
   regenerateBatchParams?: boolean;
   requestId: string;
   transaction: TransactionMeta;

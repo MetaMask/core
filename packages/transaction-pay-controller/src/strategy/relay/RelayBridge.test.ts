@@ -3,7 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   buildGetQuoteRequest,
-  buildTokenQuote,
   buildTransactionPayQuote,
 } from '../../../tests/quote-factories.js';
 import type { TransactionPayControllerMessenger } from '../../index.js';
@@ -18,7 +17,9 @@ vi.mock(import('./relay-quotes.js'));
 vi.mock(import('./relay-submit.js'));
 vi.mock(import('../../utils/quote-requests.js'));
 
-const QUOTE_MOCK = buildTokenQuote<RelayQuote>({ estimatedDuration: 5 });
+const QUOTE_MOCK = buildTransactionPayQuote<RelayQuote>({
+  estimatedDuration: 5,
+});
 
 describe('RelayStrategy', () => {
   const getBridgeQuotesMock = vi.mocked(getRelayQuotesForRequests);

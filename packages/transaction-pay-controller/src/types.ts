@@ -432,6 +432,13 @@ export type TransactionData = {
   /** Most relevant structured validation error from the latest quote attempt. */
   quoteError?: QuoteErrorInfo;
 
+  /**
+   * Quotes retrieved for the transaction.
+   *
+   * @deprecated Use `quote`. Contains the single `quote` when present.
+   */
+  quotes?: TransactionPayQuote<Json>[];
+
   /** Timestamp of when quotes were last updated. */
   quotesLastUpdated?: number;
 
@@ -769,6 +776,14 @@ export type TransactionPayQuote<OriginalQuote> = {
   original: OriginalQuote;
 
   /**
+   * Associated quote request.
+   *
+   * @deprecated Request of the first required token; retained for
+   * compatibility. Do not rely on it in new code.
+   */
+  request: QuoteRequest;
+
+  /**
    * Whether the target calls could not be embedded in the quote and must be
    * submitted separately, on the target chain, once the quote settles.
    *
@@ -787,12 +802,6 @@ export type TransactionPayQuote<OriginalQuote> = {
 
   /** Amount of target token provided. */
   targetAmount: FiatValue;
-};
-
-/** Internal quote to retrieve a single required token using the payment token. */
-export type TokenQuote<OriginalQuote> = TransactionPayQuote<OriginalQuote> & {
-  /** Associated per-token quote request. */
-  request: QuoteRequest;
 };
 
 /** Request to get a quote for a transaction. */
@@ -885,7 +894,7 @@ export type TokenQuotesExecuteRequest<OriginalQuote> = {
   messenger: TransactionPayControllerMessenger;
 
   /** Per-token quotes to be submitted. */
-  quotes: TokenQuote<OriginalQuote>[];
+  quotes: TransactionPayQuote<OriginalQuote>[];
 
   /** Metadata of the original target transaction. */
   transaction: TransactionMeta;

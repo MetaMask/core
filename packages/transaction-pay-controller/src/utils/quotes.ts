@@ -279,6 +279,8 @@ export async function updateQuotes(
       // oxlint-disable-next-line typescript/no-unnecessary-type-assertion
       data.quote = quote as never;
       data.quoteError = error;
+      // oxlint-disable-next-line typescript/no-unnecessary-type-assertion
+      data.quotes = (quote ? [quote] : []) as never;
       data.quotesLastUpdated = Date.now();
       data.totals = totals;
     });
@@ -670,7 +672,7 @@ async function getQuote(
   const fiatPaymentMethod = fiatPayment?.selectedPaymentMethodId;
   // Shares the cached context build with the strategies' `supports` and
   // `getQuote` calls for this same request object.
-  const { requests } = getQuoteRequestsContext(request);
+  const { from, requests } = getQuoteRequestsContext(request);
 
   const strategies = getStrategiesByName(
     getStrategies(transaction),
@@ -698,11 +700,11 @@ async function getQuote(
       tokens: requiredTokens,
     });
 
+    const evmPaymentToken = getEvmPaymentToken(paymentToken);
+
     const noOpQuote =
-      getEvmPaymentToken(paymentToken) &&
-      !isQuoteRequired &&
-      !isPendingMaxPostQuote
-        ? buildNoOpQuote()
+      evmPaymentToken && !isQuoteRequired && !isPendingMaxPostQuote
+        ? buildNoOpQuote(from, evmPaymentToken)
         : undefined;
 
     if (noOpQuote) {

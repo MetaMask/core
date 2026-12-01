@@ -3,8 +3,8 @@ import { createModuleLogger } from '@metamask/utils';
 
 import { projectLogger } from '../../logger.js';
 import type {
-  TokenQuote,
   TransactionPayControllerMessenger,
+  TransactionPayQuote,
 } from '../../types.js';
 import { isMpcMoneyAccountPayer } from '../../utils/account.js';
 import {
@@ -36,7 +36,7 @@ const log = createModuleLogger(projectLogger, 'server-validation');
 
 export type ValidateServerQuotesRequest = {
   messenger: TransactionPayControllerMessenger;
-  quotes: TokenQuote<ServerQuote>[];
+  quotes: TransactionPayQuote<ServerQuote>[];
   signal?: AbortSignal;
   transaction: TransactionMeta;
 };
@@ -70,7 +70,7 @@ export async function validateServerQuotes(
 }
 
 function shouldSkipValidation(
-  quote: TokenQuote<ServerQuote>,
+  quote: TransactionPayQuote<ServerQuote>,
   transaction: TransactionMeta,
   messenger: TransactionPayControllerMessenger,
 ): boolean {
@@ -116,7 +116,7 @@ function shouldSkipValidation(
 }
 
 async function buildServerSimulation(
-  quote: TokenQuote<ServerQuote>,
+  quote: TransactionPayQuote<ServerQuote>,
   messenger: TransactionPayControllerMessenger,
   transaction: TransactionMeta,
 ): Promise<QuoteSimulation> {

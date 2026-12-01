@@ -4,7 +4,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   buildGetQuoteRequest,
-  buildTokenQuote,
   buildTransactionPayQuote,
 } from '../../../tests/quote-factories.js';
 import type { TransactionPayControllerMessenger } from '../../index.js';
@@ -26,7 +25,9 @@ vi.mock(import('../../utils/feature-flags.js'));
 vi.mock(import('../../utils/max-quote.js'));
 vi.mock(import('../../utils/quote-requests.js'));
 
-const QUOTE_MOCK = buildTokenQuote<ServerQuote>({ estimatedDuration: 5 });
+const QUOTE_MOCK = buildTransactionPayQuote<ServerQuote>({
+  estimatedDuration: 5,
+});
 
 const QUOTE_REQUEST_MOCK = {
   from: '0x1234567890123456789012345678901234567890',

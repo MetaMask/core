@@ -8,7 +8,6 @@ import type {
   PayStrategyCheckQuoteSupportRequest,
   PayStrategyExecuteRequest,
   PayStrategyGetQuoteRequest,
-  TokenQuote,
   TransactionPayQuote,
 } from '../../types.js';
 import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
@@ -29,7 +28,9 @@ import { hasUnsupportedTransactionAuthorizationList } from './authorization-list
 import { isAcrossQuoteRequest } from './requests.js';
 import type { AcrossQuote } from './types.js';
 
-export class AcrossStrategy implements PayStrategy<TokenQuote<AcrossQuote>[]> {
+export class AcrossStrategy implements PayStrategy<
+  TransactionPayQuote<AcrossQuote>[]
+> {
   supports(request: PayStrategyGetQuoteRequest): boolean {
     const config = getPayStrategiesConfig(request.messenger);
 
@@ -102,7 +103,9 @@ export class AcrossStrategy implements PayStrategy<TokenQuote<AcrossQuote>[]> {
   }
 
   checkQuoteSupport(
-    request: PayStrategyCheckQuoteSupportRequest<TokenQuote<AcrossQuote>[]>,
+    request: PayStrategyCheckQuoteSupportRequest<
+      TransactionPayQuote<AcrossQuote>[]
+    >,
   ): boolean {
     const quotes = request.quote.original;
 
@@ -137,15 +140,17 @@ export class AcrossStrategy implements PayStrategy<TokenQuote<AcrossQuote>[]> {
 
   async getQuote(
     request: PayStrategyGetQuoteRequest,
-  ): Promise<TransactionPayQuote<TokenQuote<AcrossQuote>[]> | undefined> {
+  ): Promise<
+    TransactionPayQuote<TransactionPayQuote<AcrossQuote>[]> | undefined
+  > {
     return getAggregatedQuote(() =>
       getAcrossQuotesForRequests(getQuoteRequestsContext(request)),
     );
   }
 
   async execute(
-    request: PayStrategyExecuteRequest<TokenQuote<AcrossQuote>[]>,
-  ): ReturnType<PayStrategy<TokenQuote<AcrossQuote>[]>['execute']> {
+    request: PayStrategyExecuteRequest<TransactionPayQuote<AcrossQuote>[]>,
+  ): ReturnType<PayStrategy<TransactionPayQuote<AcrossQuote>[]>['execute']> {
     return submitAcrossQuotes(toTokenQuotesExecuteRequest(request));
   }
 }

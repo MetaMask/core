@@ -6,8 +6,8 @@ import type {
   PayStrategyGetRefreshIntervalRequest,
   QuoteRequest,
   QuoteRequestsContext,
-  TokenQuote,
   TransactionPayControllerMessenger,
+  TransactionPayQuote,
 } from '../types.js';
 import { accountRequiresMfa } from './account.js';
 import { prefixError } from './error-prefix.js';
@@ -43,7 +43,9 @@ export type MaxQuotesRequest<OriginalQuote> = {
   fullRequest: QuoteRequestsContext;
 
   /** Map a strategy quote to the details the flow needs. */
-  getQuoteDetails: (quote: TokenQuote<OriginalQuote>) => MaxQuoteDetails;
+  getQuoteDetails: (
+    quote: TransactionPayQuote<OriginalQuote>,
+  ) => MaxQuoteDetails;
 
   /**
    * Fetch quotes from every available provider.
@@ -54,14 +56,14 @@ export type MaxQuotesRequest<OriginalQuote> = {
   getQuotes: (
     request: QuoteRequest,
     transaction: TransactionMeta,
-  ) => Promise<TokenQuote<OriginalQuote>[]>;
+  ) => Promise<TransactionPayQuote<OriginalQuote>[]>;
 
   /** Fetch a quote from the same provider as an existing quote. */
   requote: (
-    quote: TokenQuote<OriginalQuote>,
+    quote: TransactionPayQuote<OriginalQuote>,
     request: QuoteRequest,
     transaction: TransactionMeta,
-  ) => Promise<TokenQuote<OriginalQuote>>;
+  ) => Promise<TransactionPayQuote<OriginalQuote>>;
 
   /** Max-amount quote request. */
   request: QuoteRequest;
@@ -72,7 +74,9 @@ export type MaxQuotesRequest<OriginalQuote> = {
    * A failure is treated as a failed atomic promotion, so the next strategy is
    * tried.
    */
-  validateAtomicQuote?: (quote: TokenQuote<OriginalQuote>) => Promise<void>;
+  validateAtomicQuote?: (
+    quote: TransactionPayQuote<OriginalQuote>,
+  ) => Promise<void>;
 };
 
 /**
@@ -95,7 +99,7 @@ export type MaxQuotesRequest<OriginalQuote> = {
  */
 export async function getMaxQuotes<OriginalQuote>(
   options: MaxQuotesRequest<OriginalQuote>,
-): Promise<TokenQuote<OriginalQuote>[]> {
+): Promise<TransactionPayQuote<OriginalQuote>[]> {
   const { fullRequest, getQuotes, request } = options;
   const { messenger, transaction } = fullRequest;
 
@@ -150,7 +154,7 @@ export function isAtomicMaxSupported({
  * @returns Whether the quote is an atomic max quote.
  */
 export function isAtomicMaxQuote(
-  quote: Pick<TokenQuote<unknown>, 'request'>,
+  quote: Pick<TransactionPayQuote<unknown>, 'request'>,
 ): boolean {
   return quote.request.isMaxAmount === true && quote.request.atomic === true;
 }
@@ -181,7 +185,7 @@ export function getMaxAmountRefreshInterval(
 
 async function getAtomicFirstQuotes<OriginalQuote>(
   options: MaxQuotesRequest<OriginalQuote>,
-): Promise<TokenQuote<OriginalQuote>[]> {
+): Promise<TransactionPayQuote<OriginalQuote>[]> {
   const {
     fullRequest,
     getQuoteDetails,
@@ -221,7 +225,7 @@ async function getAtomicFirstQuotes<OriginalQuote>(
 
 async function getPromotedQuotes<OriginalQuote>(
   options: MaxQuotesRequest<OriginalQuote>,
-): Promise<TokenQuote<OriginalQuote>[]> {
+): Promise<TransactionPayQuote<OriginalQuote>[]> {
   const {
     fullRequest,
     getQuoteDetails,
@@ -304,9 +308,9 @@ async function withAtomicPromotionFailure<Result>(
 }
 
 function withGasStation<OriginalQuote>(
-  quote: TokenQuote<OriginalQuote>,
+  quote: TransactionPayQuote<OriginalQuote>,
   { fullRequest, getQuoteDetails, requote }: MaxQuotesRequest<OriginalQuote>,
-): Promise<TokenQuote<OriginalQuote>> {
+): Promise<TransactionPayQuote<OriginalQuote>> {
   return getMaxGasStationQuote({
     getQuoteDetails,
     messenger: fullRequest.messenger,

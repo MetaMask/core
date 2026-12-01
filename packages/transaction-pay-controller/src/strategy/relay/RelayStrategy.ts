@@ -3,7 +3,6 @@ import type {
   PayStrategyExecuteRequest,
   PayStrategyGetQuoteRequest,
   PayStrategyGetRefreshIntervalRequest,
-  TokenQuote,
   TransactionPayQuote,
 } from '../../types.js';
 import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
@@ -23,7 +22,9 @@ import type { RelayQuote } from './types.js';
  * Pay strategy that quotes and submits through Relay. Only supports requests
  * with an EVM source asset.
  */
-export class RelayStrategy implements PayStrategy<TokenQuote<RelayQuote>[]> {
+export class RelayStrategy implements PayStrategy<
+  TransactionPayQuote<RelayQuote>[]
+> {
   supports(request: PayStrategyGetQuoteRequest): boolean {
     if (!getPayStrategiesConfig(request.messenger).relay.enabled) {
       return false;
@@ -38,7 +39,9 @@ export class RelayStrategy implements PayStrategy<TokenQuote<RelayQuote>[]> {
 
   async getQuote(
     request: PayStrategyGetQuoteRequest,
-  ): Promise<TransactionPayQuote<TokenQuote<RelayQuote>[]> | undefined> {
+  ): Promise<
+    TransactionPayQuote<TransactionPayQuote<RelayQuote>[]> | undefined
+  > {
     return getAggregatedQuote(() =>
       getRelayQuotesForRequests(getQuoteRequestsContext(request)),
     );
@@ -51,8 +54,8 @@ export class RelayStrategy implements PayStrategy<TokenQuote<RelayQuote>[]> {
   }
 
   async execute(
-    request: PayStrategyExecuteRequest<TokenQuote<RelayQuote>[]>,
-  ): ReturnType<PayStrategy<TokenQuote<RelayQuote>[]>['execute']> {
+    request: PayStrategyExecuteRequest<TransactionPayQuote<RelayQuote>[]>,
+  ): ReturnType<PayStrategy<TransactionPayQuote<RelayQuote>[]>['execute']> {
     return await submitRelayQuotes(toTokenQuotesExecuteRequest(request));
   }
 }

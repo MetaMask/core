@@ -4,7 +4,6 @@ import { TransactionPayStrategy } from '../src/constants.js';
 import type {
   PayStrategyGetQuoteRequest,
   QuoteRequest,
-  TokenQuote,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../src/types.js';
@@ -39,22 +38,6 @@ export function buildGetQuoteRequest(
 }
 
 /**
- * Build a per-token quote for tests, with zeroed fees and amounts.
- *
- * @param overrides - Properties to override.
- * @returns Per-token quote.
- */
-export function buildTokenQuote<OriginalQuote>(
-  overrides: Partial<TokenQuote<OriginalQuote>> = {},
-): TokenQuote<OriginalQuote> {
-  return {
-    ...buildTransactionPayQuote<OriginalQuote>(),
-    request: buildQuoteRequest(),
-    ...overrides,
-  };
-}
-
-/**
  * Build a transaction pay quote for tests, with zeroed fees and amounts.
  *
  * @param overrides - Properties to override.
@@ -73,6 +56,7 @@ export function buildTransactionPayQuote<OriginalQuote>(
       targetNetwork: ZERO_FIAT,
     },
     original: {} as OriginalQuote,
+    request: buildQuoteRequest(),
     sourceAmount: ZERO_AMOUNT,
     strategy: TransactionPayStrategy.Relay,
     targetAmount: ZERO_FIAT,

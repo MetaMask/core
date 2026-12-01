@@ -290,6 +290,7 @@ describe('Quotes Utils', () => {
 
       expect(transactionDataMock).toMatchObject({
         quote: QUOTE_MOCK,
+        quotes: [QUOTE_MOCK],
       });
     });
 
@@ -307,6 +308,7 @@ describe('Quotes Utils', () => {
       expect(transactionDataMock).toMatchObject({
         quote: undefined,
         quoteError: undefined,
+        quotes: [],
       });
     });
 
@@ -338,7 +340,7 @@ describe('Quotes Utils', () => {
         },
       });
 
-      const transactionDataMock = {
+      const transactionDataMock: Partial<TransactionData> = {
         quote: QUOTE_MOCK,
       };
 
@@ -348,9 +350,17 @@ describe('Quotes Utils', () => {
 
       expect(transactionDataMock).toMatchObject({
         quote: expect.objectContaining({
+          request: expect.objectContaining({
+            from: TRANSACTION_META_MOCK.txParams.from,
+            sourceAssetId: PAYMENT_TOKEN_MOCK.assetId,
+            sourceTokenAmount: '0',
+          }),
           strategy: TransactionPayStrategy.None,
         }),
       });
+      expect(transactionDataMock.quotes).toStrictEqual([
+        transactionDataMock.quote,
+      ]);
     });
 
     it('excludes no-op quote from totals', async () => {
@@ -612,6 +622,7 @@ describe('Quotes Utils', () => {
 
       expect(transactionDataMock).toMatchObject({
         quote: attachedQuote,
+        quotes: [attachedQuote],
         quoteError: {
           message: 'Insufficient source balance for quote',
           reason: 'insufficient-source-balance',
@@ -658,6 +669,7 @@ describe('Quotes Utils', () => {
 
       const transactionDataMock = {
         quote: QUOTE_MOCK,
+        quotes: [QUOTE_MOCK],
       };
 
       updateTransactionDataMock.mock.calls.map((call) =>
@@ -666,6 +678,7 @@ describe('Quotes Utils', () => {
 
       expect(transactionDataMock).toMatchObject({
         quote: undefined,
+        quotes: [],
       });
     });
 

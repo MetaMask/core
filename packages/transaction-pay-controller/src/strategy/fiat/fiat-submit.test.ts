@@ -13,9 +13,9 @@ import type { Mock } from 'vitest';
 import { TransactionPayStrategy } from '../../constants.js';
 import type {
   QuoteRequest,
-  TokenQuote,
   TokenQuotesExecuteRequest,
   TransactionPayFiatOptions,
+  TransactionPayQuote,
 } from '../../types.js';
 import { getEvmAccountOverride } from '../../utils/account.js';
 import { buildCaipAssetType } from '../../utils/token.js';
@@ -133,7 +133,7 @@ const RELAY_QUOTE_RESULT_MOCK = {
     fiat: '4.85',
     usd: '4.85',
   },
-} as TokenQuote<ServerQuote>;
+} as TransactionPayQuote<ServerQuote>;
 
 function getFiatOrderMock({
   cryptoAmount = '1',
@@ -165,7 +165,7 @@ function getFiatQuoteMock({
   includeRelayQuote?: boolean;
   relayQuote?: ServerQuote;
   request?: QuoteRequest;
-} = {}): TokenQuote<FiatQuote> {
+} = {}): TransactionPayQuote<FiatQuote> {
   return {
     dust: { fiat: '0', usd: '0' },
     estimatedDuration: 1,
@@ -226,7 +226,7 @@ function getRequest({
   orderId?: string;
   rampsQuote?: RampsQuote | undefined;
   order?: RampsOrder;
-  quotes?: TokenQuote<FiatQuote>[];
+  quotes?: TransactionPayQuote<FiatQuote>[];
   transaction?: TransactionMeta;
 } = {}): {
   callMock: Mock;

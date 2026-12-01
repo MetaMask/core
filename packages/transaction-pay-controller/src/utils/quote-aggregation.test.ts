@@ -3,15 +3,14 @@ import { describe, expect, it } from 'vitest';
 
 import {
   buildGetQuoteRequest,
-  buildTokenQuote,
   buildTransactionPayQuote,
 } from '../../tests/quote-factories.js';
 import { TransactionPayStrategy } from '../constants.js';
 import type {
   PayStrategyExecuteRequest,
   QuoteErrorInfo,
-  TokenQuote,
   TransactionPayControllerMessenger,
+  TransactionPayQuote,
 } from '../types.js';
 import {
   aggregateTokenQuotes,
@@ -25,7 +24,7 @@ const QUOTE_ERROR_INFO_MOCK: QuoteErrorInfo = {
   reason: 'insufficient-source-balance',
 };
 
-const QUOTE_1_MOCK = buildTokenQuote<string>({
+const QUOTE_1_MOCK = buildTransactionPayQuote<string>({
   dust: { fiat: '0.1', usd: '0.2' },
   estimatedDuration: 10,
   fees: {
@@ -43,7 +42,7 @@ const QUOTE_1_MOCK = buildTokenQuote<string>({
   targetAmount: { fiat: '19', usd: '20' },
 });
 
-const QUOTE_2_MOCK = buildTokenQuote<string>({
+const QUOTE_2_MOCK = buildTransactionPayQuote<string>({
   dust: { fiat: '0.3', usd: '0.4' },
   estimatedDuration: 20,
   fees: {
@@ -56,6 +55,10 @@ const QUOTE_2_MOCK = buildTokenQuote<string>({
     targetNetwork: { fiat: '13.5', usd: '14.5' },
   },
   original: 'original-2',
+  request: {
+    ...buildTransactionPayQuote().request,
+    targetAmountMinimum: '2',
+  },
   sourceAmount: { fiat: '15.5', human: '16.5', raw: '17', usd: '18.5' },
   strategy: TransactionPayStrategy.Across,
   targetAmount: { fiat: '19.5', usd: '20.5' },
@@ -78,6 +81,7 @@ const AGGREGATED_QUOTE_MOCK = {
   },
   isInputBased: false,
   original: [QUOTE_1_MOCK, QUOTE_2_MOCK],
+  request: QUOTE_1_MOCK.request,
   requiresSecondLeg: false,
   sourceAmount: { fiat: '30.5', human: '32.5', raw: '34', usd: '36.5' },
   strategy: TransactionPayStrategy.Across,
@@ -105,6 +109,7 @@ describe('Quote Aggregation Utils', () => {
         },
         isInputBased: false,
         original: [QUOTE_1_MOCK],
+        request: QUOTE_1_MOCK.request,
         requiresSecondLeg: false,
         sourceAmount: QUOTE_1_MOCK.sourceAmount,
         strategy: TransactionPayStrategy.Across,
@@ -220,7 +225,10 @@ describe('Quote Aggregation Utils', () => {
     });
 
     it('rethrows quote errors with the aggregated quote', async () => {
-      const quotes: TokenQuote<string>[] = [QUOTE_1_MOCK, QUOTE_2_MOCK];
+      const quotes: TransactionPayQuote<string>[] = [
+        QUOTE_1_MOCK,
+        QUOTE_2_MOCK,
+      ];
       const originalError = new QuoteError(QUOTE_ERROR_INFO_MOCK, { quotes });
 
       const result = getAggregatedQuote<string>(async () => {
@@ -259,14 +267,15 @@ describe('Quote Aggregation Utils', () => {
       const messenger = {} as TransactionPayControllerMessenger;
       const transaction = { id: 'tx-1' } as TransactionMeta;
 
-      const request: PayStrategyExecuteRequest<TokenQuote<string>[]> = {
-        ...buildGetQuoteRequest({ messenger, transaction }),
-        accountSupports7702: true,
-        isSmartTransaction,
-        quote: buildTransactionPayQuote({
-          original: [QUOTE_1_MOCK, QUOTE_2_MOCK],
-        }),
-      };
+      const request: PayStrategyExecuteRequest<TransactionPayQuote<string>[]> =
+        {
+          ...buildGetQuoteRequest({ messenger, transaction }),
+          accountSupports7702: true,
+          isSmartTransaction,
+          quote: buildTransactionPayQuote({
+            original: [QUOTE_1_MOCK, QUOTE_2_MOCK],
+          }),
+        };
 
       expect(toTokenQuotesExecuteRequest(request)).toStrictEqual({
         accountSupports7702: true,

@@ -7,8 +7,8 @@ import type { Mock } from 'vitest';
 import { TransactionPayStrategy } from '../../constants.js';
 import type {
   QuoteRequest,
-  TokenQuote,
   TokenQuotesExecuteRequest,
+  TransactionPayQuote,
 } from '../../types.js';
 import {
   getFiatFeeReserveMultiplier,
@@ -75,7 +75,7 @@ const RELAY_QUOTE_MOCK = {
   },
   strategy: TransactionPayStrategy.Relay,
   targetAmount: { fiat: '4.85', usd: '4.85' },
-} as TokenQuote<ServerQuote>;
+} as TransactionPayQuote<ServerQuote>;
 
 function buildFiatQuote({
   sourceUsd = '5.00',
@@ -83,7 +83,7 @@ function buildFiatQuote({
 }: {
   sourceUsd?: string;
   targetUsd?: string;
-} = {}): TokenQuote<FiatQuote> {
+} = {}): TransactionPayQuote<FiatQuote> {
   return {
     ...RELAY_QUOTE_MOCK,
     original: {
@@ -123,7 +123,7 @@ function buildRequest({
   transaction = TRANSACTION_MOCK,
 }: {
   callMock?: Mock;
-  quotes?: TokenQuote<FiatQuote>[];
+  quotes?: TransactionPayQuote<FiatQuote>[];
   transaction?: TransactionMeta;
 } = {}): TokenQuotesExecuteRequest<FiatQuote> {
   return {

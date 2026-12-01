@@ -5,7 +5,6 @@ import type {
   PayStrategyExecuteRequest,
   PayStrategyGetQuoteRequest,
   PayStrategyResumeRequest,
-  TokenQuote,
   TransactionPayQuote,
 } from '../../types.js';
 import { prefixError } from '../../utils/error-prefix.js';
@@ -23,22 +22,26 @@ import { isMoneyAccountDepositTransaction } from './utils.js';
 
 const ERROR_PREFIX = 'Fiat: ';
 
-export class FiatStrategy implements PayStrategy<TokenQuote<FiatQuote>[]> {
+export class FiatStrategy implements PayStrategy<
+  TransactionPayQuote<FiatQuote>[]
+> {
   supports(request: PayStrategyGetQuoteRequest): boolean {
     return getQuoteRequestsContext(request).requests.every(isEvmQuoteRequest);
   }
 
   async getQuote(
     request: PayStrategyGetQuoteRequest,
-  ): Promise<TransactionPayQuote<TokenQuote<FiatQuote>[]> | undefined> {
+  ): Promise<
+    TransactionPayQuote<TransactionPayQuote<FiatQuote>[]> | undefined
+  > {
     return getAggregatedQuote(() =>
       getFiatQuotesForRequests(getQuoteRequestsContext(request)),
     );
   }
 
   async execute(
-    request: PayStrategyExecuteRequest<TokenQuote<FiatQuote>[]>,
-  ): ReturnType<PayStrategy<TokenQuote<FiatQuote>[]>['execute']> {
+    request: PayStrategyExecuteRequest<TransactionPayQuote<FiatQuote>[]>,
+  ): ReturnType<PayStrategy<TransactionPayQuote<FiatQuote>[]>['execute']> {
     try {
       const result = await submitFiatQuotes(
         toTokenQuotesExecuteRequest(request),
@@ -75,7 +78,9 @@ export class FiatStrategy implements PayStrategy<TokenQuote<FiatQuote>[]> {
 
   async resume(
     request: PayStrategyResumeRequest,
-  ): ReturnType<NonNullable<PayStrategy<TokenQuote<FiatQuote>[]>['resume']>> {
+  ): ReturnType<
+    NonNullable<PayStrategy<TransactionPayQuote<FiatQuote>[]>['resume']>
+  > {
     try {
       const result = await resumeFiatDirectMusd(request);
 

@@ -9,8 +9,8 @@ import {
 } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type {
-  TokenQuote,
   TransactionPayControllerMessenger,
+  TransactionPayQuote,
 } from '../../types.js';
 import { RELAY_AUTHORIZE_URL } from './constants.js';
 import type { RelayQuote, RelaySignatureStep } from './types.js';
@@ -41,7 +41,7 @@ const DOMAIN_FIELD_MAP: Record<string, EIP712DomainField> = {
  * @param messenger - Controller messenger (for KeyringController:signTypedMessage).
  */
 export async function submitHyperliquidWithdraw(
-  quote: TokenQuote<RelayQuote>,
+  quote: TransactionPayQuote<RelayQuote>,
   from: Hex,
   messenger: TransactionPayControllerMessenger,
 ): Promise<void> {
