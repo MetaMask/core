@@ -144,7 +144,10 @@ export class SecurityAlertsApiService extends BaseDataService<
 
     const response = await this.fetchQuery({
       queryKey: [`${this.name}:getApprovalDashboard`, body],
+      // Share in-flight requests, but never serve or retain a settled
+      // inventory: it reveals the account's approvals.
       staleTime: 0,
+      gcTime: 0,
       queryFn: async (): Promise<Json> =>
         parseApprovalDashboardResponse(
           await this.#postApprovalDashboard(body),

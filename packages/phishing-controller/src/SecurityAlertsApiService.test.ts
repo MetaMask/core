@@ -496,6 +496,23 @@ describe('SecurityAlertsApiService', () => {
       }
     });
 
+    it('does not keep the response cached after the call settles', async () => {
+      mockEndpoint().reply(200, buildResponse());
+      const { service, rootMessenger } = createService();
+      const cacheEvents: string[] = [];
+      rootMessenger.subscribe(
+        'SecurityAlertsApiService:cacheUpdated',
+        ({ type }) => {
+          cacheEvents.push(type);
+        },
+      );
+
+      await service.getApprovalDashboard(REQUEST);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(cacheEvents.at(-1)).toBe('removed');
+    });
+
     it('shares one request between identical concurrent calls', async () => {
       const scope = mockEndpoint().reply(200, buildResponse());
       const { service } = createService();
