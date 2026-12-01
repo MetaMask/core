@@ -14,7 +14,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/assets-controller` from `^22.0.0` to `^22.0.1` ([#11797](https://github.com/MetaMask/core/pull/11797))
 - Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.2.0` ([#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851))
 - Bump `@metamask/transaction-pay-controller` from `^33.2.0` to `^33.5.0` ([#11807](https://github.com/MetaMask/core/pull/11807), [#11810](https://github.com/MetaMask/core/pull/11810), [#11840](https://github.com/MetaMask/core/pull/11840))
-- Bump `@metamask/profile-sync-controller` from `^36.1.3` to `^36.2.0` ([#11851](https://github.com/MetaMask/core/pull/11851))
 
 ### Fixed
 
