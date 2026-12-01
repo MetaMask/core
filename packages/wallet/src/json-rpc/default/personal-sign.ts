@@ -33,7 +33,7 @@ export const personalSignHandler = {
     'PermissionController:getCaveat',
     'NetworkController:getNetworkClientById',
   ],
-  implementation: async ({ request, context, messenger }) => {
+  implementation: async ({ request, context, messenger }): Promise<string> => {
     const { params } = request;
     if (!Array.isArray(params) || params.length < 2) {
       throw rpcErrors.invalidInput();

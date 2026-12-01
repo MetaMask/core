@@ -2,6 +2,8 @@ import {
   createMethodMiddleware,
   createScaffoldMiddleware,
 } from '@metamask/json-rpc-engine/v2';
+import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
+import type { Json, JsonRpcRequest } from '@metamask/utils';
 
 import type {
   DefaultActions,
@@ -25,7 +27,13 @@ export type CreateDefaultApiOptions = {
  * @param options.messenger - The root messenger.
  * @returns A list of middleware, to be run in order.
  */
-export function createDefaultApi({ messenger }: CreateDefaultApiOptions) {
+export function createDefaultApi({
+  messenger,
+}: CreateDefaultApiOptions): JsonRpcMiddleware<
+  JsonRpcRequest,
+  Json,
+  DefaultApiMiddlewareContext
+>[] {
   return [
     createScaffoldMiddleware<DefaultApiMiddlewareContext>({
       eth_syncing: false,
