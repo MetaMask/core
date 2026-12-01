@@ -587,6 +587,44 @@ describe('formatNumberWithFallbacks', () => {
     });
   });
 
+  describe('with accounting style and a forced sign', () => {
+    it('shows gains with a plus sign, not parentheses', async () => {
+      const { createFormatters } = await loadWithRuntime(IosHermesNumberFormat);
+      const actual: string[] = [];
+      const expected: string[] = [];
+
+      for (const locale of MOBILE_LANGUAGES) {
+        const { formatCurrency } = createFormatters({
+          locale,
+          currencyDisplay: 'narrowSymbol',
+        });
+        for (const signDisplay of ['always', 'exceptZero'] as const) {
+          const options: Intl.NumberFormatOptions = {
+            currencySign: 'accounting',
+            signDisplay,
+          };
+          for (const value of [1, -1, 0, 1234.5]) {
+            actual.push(formatCurrency(value, 'USD', options));
+            expected.push(
+              formatNatively(
+                locale,
+                {
+                  style: 'currency',
+                  currency: 'USD',
+                  currencyDisplay: 'narrowSymbol',
+                  ...options,
+                },
+                value,
+              ),
+            );
+          }
+        }
+      }
+
+      expect(actual).toStrictEqual(expected);
+    });
+  });
+
   describe('when the runtime omits resolved fraction digits', () => {
     const NoResolvedDigitsNumberFormat = class extends IosHermesNumberFormat {
       resolvedOptions(): Intl.ResolvedNumberFormatOptions {
@@ -668,6 +706,21 @@ describe('getNarrowCurrencySymbol', () => {
     expect(getNarrowCurrencySymbol('ja-JP', 'JPY')).toBe('￥');
     expect(getNarrowCurrencySymbol('en_US', 'cad')).toBe('$');
     expect(getNarrowCurrencySymbol('es-419', 'USD')).toBe('$');
+  });
+
+  it('finds the region after a script subtag', async () => {
+    const { getNarrowCurrencySymbol } =
+      await loadWithRuntime(NativeNumberFormat);
+
+    expect(getNarrowCurrencySymbol('zh-Hant-TW', 'TWD')).toBe(
+      getNativeNarrowSymbol('zh-TW', 'TWD'),
+    );
+    expect(getNarrowCurrencySymbol('zh-Hans-CN', 'CNY')).toBe(
+      getNativeNarrowSymbol('zh-CN', 'CNY'),
+    );
+    expect(getNarrowCurrencySymbol('zh-Hant', 'TWD')).toBe(
+      getNarrowCurrencySymbol('zh', 'TWD'),
+    );
   });
 
   it('maps Tagalog to Filipino and keeps unknown codes', async () => {

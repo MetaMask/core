@@ -67,6 +67,7 @@ const PATTERN_REFERENCE_CURRENCIES = ['EUR', 'GBP', 'USD', 'JPY', 'INR'];
 const NBSP = ' ';
 // Only a value whose last non-zero digit is 5 can be an exact tie.
 const TIE_CANDIDATE = /5\.?0*$|e/iu;
+const REGION_SUBTAG = /^(?:[A-Za-z]{2}|\d{3})$/u;
 const DIGIT = /\p{Nd}/u;
 const LAST_DIGIT = /\p{Nd}(?=[^\p{Nd}]*$)/u;
 const MINUS_SIGN = /[-−]/u;
@@ -379,10 +380,14 @@ export function getNarrowCurrencySymbol(
   locale: string,
   currency: string,
 ): string {
-  const [rawLanguage, rawRegion] = locale.split(/[-_]/u);
+  const [rawLanguage, ...subtags] = locale.split(/[-_]/u);
   const lowerLanguage = rawLanguage.toLowerCase();
   const language = LANGUAGE_ALIASES[lowerLanguage] ?? lowerLanguage;
-  const region = rawRegion?.length === 2 ? rawRegion.toUpperCase() : rawRegion;
+  // The region is the first 2-letter or 3-digit subtag, after any script
+  // (`zh-Hant-TW`, `sr-Latn-RS`).
+  const region = subtags
+    .find((subtag) => REGION_SUBTAG.test(subtag))
+    ?.toUpperCase();
   const code = currency.toUpperCase();
   return (
     (region
@@ -568,7 +573,13 @@ function getAffixes(
   // CLDR compact patterns have no negative form, so the sign goes in front
   // of the positive pattern (`-¥ 1,2K` in Dutch, not `¥ -1,2K`).
   const templateSign = compact ? 'none' : signState;
-  let template = getNumberFormat(locale, options).format(
+  // Accounting wraps negatives in parentheses, so a plus sign comes from the
+  // standard negative pattern instead (`+$1.00`, not `($1.00)`).
+  const templateOptions: Intl.NumberFormatOptions =
+    templateSign === 'plus' && options.currencySign === 'accounting'
+      ? { ...options, currencySign: 'standard' }
+      : options;
+  let template = getNumberFormat(locale, templateOptions).format(
     templateSign === 'none' ? 1 : -1,
   );
   if (templateSign === 'plus') {
