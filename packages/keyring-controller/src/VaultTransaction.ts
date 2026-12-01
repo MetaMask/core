@@ -281,7 +281,7 @@ export class VaultTransaction {
     const scope = this.#scope;
 
     if (scope.type === 'wallet') {
-      return this.#hasWalletChanged();
+      return await this.#hasWalletChanged();
     }
 
     const { entry, created } = scope;
