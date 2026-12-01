@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `compact` and `minThreshold` options to `formatCurrency` and `formatToken` ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+  - `compact: true` shortens amounts like `$1.5M` or `2.5K USDC`, with up to 2 decimals and no trailing zeros unless the call sets its own digit options
+  - `minThreshold` shows non-zero amounts below it as `<$0.01` or `<0.01 USDC`, keeping the sign in front (`-<$0.01`). For currencies, `minThreshold: true` uses the currency's smallest unit
+  - Both are removed before calling `Intl.NumberFormat`
+- Export the `CurrencyFormatOptions` and `TokenFormatOptions` types ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.5.0` to `^74.6.0` ([#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840))

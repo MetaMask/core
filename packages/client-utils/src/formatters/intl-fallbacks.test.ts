@@ -479,6 +479,40 @@ describe('formatNumberWithHermesFallbacks', () => {
     });
   });
 
+  describe('with the compact and minThreshold presets', () => {
+    it.each([
+      ['iOS', IosHermesNumberFormat],
+      ['Android', AndroidHermesNumberFormat],
+    ])('matches V8 on %s Hermes', async (_platform, runtime) => {
+      const { createFormatters } = await loadWithRuntime(runtime);
+      const { formatCurrency, formatToken } = createFormatters({
+        locale: 'en',
+        currencyDisplay: 'narrowSymbol',
+      });
+      const compactCurrency: Intl.NumberFormatOptions = {
+        style: 'currency',
+        currency: 'CAD',
+        currencyDisplay: 'narrowSymbol',
+        notation: 'compact',
+        maximumFractionDigits: 2,
+      };
+
+      expect(
+        [1_500_000, 1_234_567, -15_000_000, 999.5].map((value) =>
+          formatCurrency(value, 'CAD', { compact: true }),
+        ),
+      ).toStrictEqual(
+        [1_500_000, 1_234_567, -15_000_000, 999.5].map((value) =>
+          formatNatively('en', compactCurrency, value),
+        ),
+      );
+      expect(formatToken(2_500, 'USDC', { compact: true })).toBe('2.5K USDC');
+      expect(formatCurrency(-0.004, 'CAD', { minThreshold: true })).toBe(
+        '-<$0.01',
+      );
+    });
+  });
+
   describe('when only rounding is off', () => {
     const RoundingOnlyNumberFormat = class extends NativeNumberFormat {
       constructor(

@@ -27,6 +27,44 @@ type FormattersConfig = {
   currencyDisplay?: Intl.NumberFormatOptions['currencyDisplay'];
 };
 
+/**
+ * Presets `formatCurrency` and `formatToken` accept on top of the
+ * `Intl.NumberFormat` options. They are removed before calling `Intl`.
+ */
+type FormatPresets = {
+  /**
+   * Compact notation, such as `$1.5M` or `2.5K USDC`: up to 2 decimals and no
+   * trailing zeros, unless the call sets its own digit options.
+   */
+  compact?: boolean;
+};
+
+export type CurrencyFormatOptions = Intl.NumberFormatOptions &
+  FormatPresets & {
+    /**
+     * Show non-zero amounts below this as `<$0.01` (`-<$0.01` when negative).
+     * `true` uses the currency's smallest unit, such as 0.01 for USD or 1 for
+     * JPY.
+     */
+    minThreshold?: number | true;
+  };
+
+export type TokenFormatOptions = Intl.NumberFormatOptions &
+  FormatPresets & {
+    /**
+     * Show non-zero amounts below this as `<0.01 USDC` (`-<0.01 USDC` when
+     * negative). Tokens have no smallest unit, so pass the threshold itself.
+     */
+    minThreshold?: number;
+  };
+
+const DIGIT_OPTION_KEYS = [
+  'minimumFractionDigits',
+  'maximumFractionDigits',
+  'minimumSignificantDigits',
+  'maximumSignificantDigits',
+] as const;
+
 function getCachedNumberFormat(
   locale: string,
   options: Intl.NumberFormatOptions,
@@ -65,13 +103,13 @@ function getCachedDateTimeFormat(
 }
 
 /**
- * Get the smallest amount a currency shows, such as 0.01 for USD or 1 for JPY.
+ * Get how many decimals a currency shows, such as 2 for USD or 0 for JPY.
  *
  * @param config - The formatters config.
  * @param currency - The ISO 4217 currency code.
- * @returns The smallest shown amount. Unknown codes use 0.01.
+ * @returns The currency's decimals. Unknown codes use 2.
  */
-function getSmallestCurrencyUnit(
+function getCurrencyFractionDigits(
   config: FormattersConfig,
   currency: Intl.NumberFormatOptions['currency'],
 ): number {
@@ -79,7 +117,90 @@ function getSmallestCurrencyUnit(
     style: 'currency',
     currency,
   }).resolvedOptions();
-  return 10 ** -maximumFractionDigits;
+  return maximumFractionDigits;
+}
+
+/**
+ * Count the decimals a number needs to be written exactly.
+ *
+ * @param value - A positive number, such as 0.025 or 1e-8.
+ * @returns The number of decimals, such as 3 or 8.
+ */
+function countFractionDigits(value: number): number {
+  const [mantissa, exponent = '0'] = String(value).split('e');
+  const fraction = mantissa.split('.')[1] ?? '';
+  return Math.max(0, fraction.length - Number(exponent));
+}
+
+/**
+ * Turn the presets into `Intl.NumberFormat` options.
+ *
+ * @param options - Intl options plus `compact`.
+ * @returns Options safe to pass to `Intl.NumberFormat`.
+ */
+function toIntlOptions(
+  options: Intl.NumberFormatOptions & FormatPresets,
+): Intl.NumberFormatOptions {
+  const { compact, ...intlOptions } = options;
+  if (!compact) {
+    return intlOptions;
+  }
+  const hasDigitOptions = DIGIT_OPTION_KEYS.some(
+    (key) => intlOptions[key] !== undefined,
+  );
+  return {
+    notation: 'compact',
+    ...(hasDigitOptions ? {} : { maximumFractionDigits: 2 }),
+    ...intlOptions,
+  };
+}
+
+/**
+ * Remove the options that decide notation and digits, so a threshold can be
+ * written with its own digits.
+ *
+ * @param options - Intl options.
+ * @returns The options without notation or digit settings.
+ */
+function withoutDigitOptions(
+  options: Intl.NumberFormatOptions,
+): Intl.NumberFormatOptions {
+  const rest: Intl.NumberFormatOptions = { ...options };
+  delete rest.notation;
+  for (const key of DIGIT_OPTION_KEYS) {
+    delete rest[key];
+  }
+  return rest;
+}
+
+/**
+ * Format a non-zero value below a threshold as `<threshold`, keeping the sign
+ * in front (`-<$0.01`, `+<$0.01`).
+ *
+ * @param value - The value being formatted.
+ * @param minThreshold - Values below this, other than zero, show the threshold.
+ * @param fractionDigits - Decimals to write the threshold with.
+ * @param format - Formats a number with the call's options plus overrides.
+ * @returns The threshold text, or undefined when the value is not below it.
+ */
+function formatBelowMinThreshold(
+  value: Value,
+  minThreshold: number,
+  fractionDigits: number,
+  format: (number: number, overrides: Intl.NumberFormatOptions) => string,
+): string | undefined {
+  const number = Number(value);
+  if (!(minThreshold > 0) || number === 0 || Math.abs(number) >= minThreshold) {
+    return undefined;
+  }
+  const digits = {
+    minimumFractionDigits: fractionDigits,
+    maximumFractionDigits: fractionDigits,
+  };
+  return withLessThan(
+    format(Math.sign(number) * minThreshold, digits),
+    format(minThreshold, { ...digits, signDisplay: 'never' }),
+  );
 }
 
 /**
@@ -119,25 +240,49 @@ function formatCurrency(
   config: FormattersConfig,
   value: Value,
   currency: Intl.NumberFormatOptions['currency'],
-  options: Intl.NumberFormatOptions = {},
+  options: CurrencyFormatOptions = {},
 ): string {
   if (!Number.isFinite(Number(value))) {
     return '';
   }
 
-  return formatNumberWithHermesFallbacks(
-    getCachedNumberFormat,
-    config.locale,
-    {
-      style: 'currency',
-      currency,
-      ...(config.currencyDisplay
-        ? { currencyDisplay: config.currencyDisplay }
-        : {}),
-      ...options,
-    },
-    value,
-  );
+  const { minThreshold, ...presetOptions } = options;
+  const intlOptions: Intl.NumberFormatOptions = {
+    style: 'currency',
+    currency,
+    ...(config.currencyDisplay
+      ? { currencyDisplay: config.currencyDisplay }
+      : {}),
+    ...toIntlOptions(presetOptions),
+  };
+  const format = (
+    number: Value,
+    formatOptions: Intl.NumberFormatOptions,
+  ): string =>
+    formatNumberWithHermesFallbacks(
+      getCachedNumberFormat,
+      config.locale,
+      formatOptions,
+      number,
+    );
+
+  if (minThreshold !== undefined) {
+    const currencyDigits = getCurrencyFractionDigits(config, currency);
+    const threshold =
+      minThreshold === true ? 10 ** -currencyDigits : minThreshold;
+    const belowThreshold = formatBelowMinThreshold(
+      value,
+      threshold,
+      Math.max(currencyDigits, countFractionDigits(threshold)),
+      (number, overrides) =>
+        format(number, { ...withoutDigitOptions(intlOptions), ...overrides }),
+    );
+    if (belowThreshold !== undefined) {
+      return belowThreshold;
+    }
+  }
+
+  return format(value, intlOptions);
 }
 
 function formatCurrencyCompact(
@@ -156,26 +301,7 @@ function formatCurrencyWithMinThreshold(
   value: Value,
   currency: Intl.NumberFormatOptions['currency'],
 ): string {
-  const number = Number(value);
-
-  if (!Number.isFinite(number)) {
-    return '';
-  }
-
-  if (number === 0) {
-    return formatCurrency(config, 0, currency);
-  }
-
-  const minThreshold = getSmallestCurrencyUnit(config, currency);
-
-  if (Math.abs(number) < minThreshold) {
-    return withLessThan(
-      formatCurrency(config, Math.sign(number) * minThreshold, currency),
-      formatCurrency(config, minThreshold, currency),
-    );
-  }
-
-  return formatCurrency(config, number, currency);
+  return formatCurrency(config, value, currency, { minThreshold: true });
 }
 
 function formatCurrencyTokenPrice(
@@ -214,20 +340,42 @@ function formatToken(
   config: FormattersConfig,
   value: Value,
   symbol: string,
-  options: Intl.NumberFormatOptions = {},
+  options: TokenFormatOptions = {},
 ): string {
   if (!Number.isFinite(Number(value))) {
     return '';
   }
 
-  const formattedNumber = formatNumberWithHermesFallbacks(
-    getCachedNumberFormat,
-    config.locale,
-    { style: 'decimal', ...options },
-    value,
-  );
+  const { minThreshold, ...presetOptions } = options;
+  const intlOptions: Intl.NumberFormatOptions = {
+    style: 'decimal',
+    ...toIntlOptions(presetOptions),
+  };
+  const format = (
+    number: Value,
+    formatOptions: Intl.NumberFormatOptions,
+  ): string =>
+    `${formatNumberWithHermesFallbacks(
+      getCachedNumberFormat,
+      config.locale,
+      formatOptions,
+      number,
+    )} ${symbol}`;
 
-  return `${formattedNumber} ${symbol}`;
+  if (minThreshold !== undefined) {
+    const belowThreshold = formatBelowMinThreshold(
+      value,
+      minThreshold,
+      countFractionDigits(minThreshold),
+      (number, overrides) =>
+        format(number, { ...withoutDigitOptions(intlOptions), ...overrides }),
+    );
+    if (belowThreshold !== undefined) {
+      return belowThreshold;
+    }
+  }
+
+  return format(value, intlOptions);
 }
 
 function formatTokenQuantity(
@@ -379,7 +527,7 @@ export type Formatters = {
   formatCurrency: (
     value: Value,
     currency: Intl.NumberFormatOptions['currency'],
-    options?: Intl.NumberFormatOptions,
+    options?: CurrencyFormatOptions,
   ) => string;
   formatCurrencyCompact: (
     value: Value,
@@ -396,7 +544,7 @@ export type Formatters = {
   formatToken: (
     value: Value,
     symbol: string,
-    options?: Intl.NumberFormatOptions,
+    options?: TokenFormatOptions,
   ) => string;
   formatTokenQuantity: (value: Value, symbol: string) => string;
   formatTokenAmount: (value: Value, symbol: string) => string;

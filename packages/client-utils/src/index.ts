@@ -1,5 +1,9 @@
 export { createFormatters } from './formatters/create-formatters.js';
-export type { Formatters } from './formatters/create-formatters.js';
+export type {
+  CurrencyFormatOptions,
+  Formatters,
+  TokenFormatOptions,
+} from './formatters/create-formatters.js';
 
 export {
   mapApiTransaction,
