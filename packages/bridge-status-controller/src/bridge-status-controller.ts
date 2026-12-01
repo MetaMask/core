@@ -18,6 +18,7 @@ import type {
 } from '@metamask/bridge-controller';
 import {
   isNonEvmChainId,
+  isTronChainId,
   StatusTypes,
   getAccountHardwareType,
   UnifiedSwapBridgeEventName,
@@ -339,6 +340,15 @@ export class BridgeStatusController extends StaticIntervalPollingController<Brid
         resolveHistoryKeyForTxMeta(transactionMeta, this.state.txHistory),
     );
 
+    this.messenger.subscribe(
+      'MultichainTransactionsController:transactionConfirmed',
+      ({ id }) => this.#onNonEvmSwapTransactionSettled(id, true),
+    );
+    this.messenger.subscribe(
+      'MultichainTransactionsController:transactionFailed',
+      ({ id }) => this.#onNonEvmSwapTransactionSettled(id, false),
+    );
+
     // Seed any missing quote-status entries from persisted history before
     // init(), so init()'s reconciliation loop can finalize quotes whose
     // deferred entry was never created (e.g. the client closed before
@@ -626,6 +636,46 @@ export class BridgeStatusController extends StaticIntervalPollingController<Brid
       return;
     }
     this.#reportSubmittedOnce(historyKey, txMeta.hash, txMeta.id);
+  };
+
+  /**
+   * Reports the finalized quote status of a non-EVM swap once its Snap reports
+   * the source transaction as confirmed or failed on chain.
+   *
+   * Same-chain Solana, Stellar and Bitcoin swaps are not status-polled, so this
+   * is the only client-side signal of their outcome. Bridges and Tron swaps are
+   * finalized by polling instead. The Snap transaction id is the source tx
+   * hash, which is also the history key and quote-status `txMetaId` of these
+   * swaps.
+   *
+   * @param transactionId - The Snap transaction id, i.e. the source tx hash.
+   * @param success - Whether the transaction was confirmed rather than failed.
+   */
+  readonly #onNonEvmSwapTransactionSettled = (
+    transactionId: string,
+    success: boolean,
+  ): void => {
+    const historyItem = this.state.txHistory[transactionId];
+    // Only finalize quotes whose SUBMITTED status was reported for this
+    // transaction, so unrelated Snap transactions are ignored.
+    if (
+      historyItem?.reportedSubmittedTxHash !== transactionId ||
+      historyItem.quote.intent ||
+      !isNonEvmChainId(historyItem.quote.srcChainId) ||
+      isTronChainId(historyItem.quote.srcChainId) ||
+      isCrossChain(historyItem.quote.srcChainId, historyItem.quote.destChainId)
+    ) {
+      console.log('e2rf23erf3ewrfwe')
+      return;
+    }
+    console.log('hehehehheheheh')
+
+    this.#quoteStatusManager.reportFinalised(
+      transactionId,
+      success,
+      historyItem.quote.srcChainId,
+      transactionId,
+    );
   };
 
   /**
@@ -1680,26 +1730,17 @@ export class BridgeStatusController extends StaticIntervalPollingController<Brid
             this.#updateHistoryItem(payload);
             break;
 
-          case SubmitStep.PublishCompletedEvent: {
-            const completedHistoryItem =
-              this.state.txHistory[payload.historyKey];
+          case SubmitStep.PublishCompletedEvent:
             this.#traceSwapOperationCompleted(
               payload.historyKey,
               'success',
               'source',
             ).catch(() => undefined);
-            this.#quoteStatusManager.reportFinalised(
-              payload.historyKey,
-              true,
-              completedHistoryItem?.quote.srcChainId,
-              completedHistoryItem?.status.srcChain.txHash,
-            );
             this.#trackUnifiedSwapBridgeEvent(
               UnifiedSwapBridgeEventName.Completed,
               payload.historyKey,
             );
             break;
-          }
 
           /* c8 ignore start */
           default:
