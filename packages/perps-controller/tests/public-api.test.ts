@@ -69,6 +69,9 @@ import type {
   PerpsControllerGetExchangeAccountStatusAction,
   GetExchangeAccountStatusParams,
   ExchangeAccountStatus,
+  GetAccountStateParams,
+  PerpsGetAccountStateParams,
+  AccountState,
   UpdatePositionTPSLParams,
   ReplacePositionTPSLLegParams,
   MarketInfo,
@@ -180,6 +183,24 @@ describe('@metamask/perps-controller public API', () => {
       PerpsController.prototype.getExchangeAccountStatus;
     expect(typeof handler).toBe('function');
     expect(action).toBe('PerpsController:getExchangeAccountStatus');
+  });
+
+  it('exports the routed account-state read and keeps provider options venue-local', () => {
+    const handler: (
+      params?: PerpsGetAccountStateParams,
+    ) => Promise<AccountState> = PerpsController.prototype.getAccountState;
+    expect(typeof handler).toBe('function');
+
+    // The controller request carries the optional route.
+    const controllerRequest: PerpsGetAccountStateParams = {};
+    controllerRequest.providerId = 'lighter';
+    expect(controllerRequest.providerId).toBe('lighter');
+
+    // The provider-facing read options do not advertise the route: the
+    // controller consumes it before any provider sees params.
+    const providerOptions: GetAccountStateParams = {};
+    // @ts-expect-error - provider read options reject an explicit route.
+    providerOptions.providerId = 'lighter';
   });
 
   it('exports the withdrawal route resolution method and action', () => {

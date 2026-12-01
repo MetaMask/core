@@ -1060,6 +1060,51 @@ describe('PerpsController default provider', () => {
       expect(mockProvider.getAccountState).not.toHaveBeenCalled();
     });
 
+    it('propagates a registered provider rejection without touching home state', async () => {
+      await useRealMarketDataService();
+      setupAggregatedMode('hyperliquid');
+
+      // The home snapshot comes from the unrouted read.
+      await controller.getAccountState();
+      controller.testUpdate((state) => {
+        state.lastError = 'seed-error';
+        state.lastUpdateTimestamp = 123;
+      });
+
+      const rejection = new Error(PERPS_ERROR_CODES.ACCOUNT_STATE_FAILED);
+      (lighterProvider.getAccountState as Mock).mockRejectedValue(rejection);
+
+      await expect(
+        controller.getAccountState({ providerId: 'lighter' }),
+      ).rejects.toThrow(rejection);
+
+      // The off-venue failure is the caller's problem only: the home
+      // snapshot, error and timestamp stay as the unrouted read left them.
+      expect(controller.state.accountState?.totalBalance).toBe('300');
+      expect(controller.state.lastError).toBe('seed-error');
+      expect(controller.state.lastUpdateTimestamp).toBe(123);
+    });
+
+    it('resolves ready reads in the same turn, before a same-turn reinitialization', async () => {
+      await useRealMarketDataService();
+      createController({}, true);
+      await controller.init();
+
+      // Both reads are issued unawaited; the reinitialization starts in the
+      // same turn, after them. The reads must have captured their ready
+      // provider and issued their venue read before the toggle could begin.
+      const supportRead = controller.getAccountSupport();
+      const routedRead = controller.getAccountState({ providerId: 'lighter' });
+      const toggling = controller.toggleTestnet();
+
+      // No CLIENT_REINITIALIZING refusal from either read.
+      await expect(supportRead).resolves.toStrictEqual({ isSupported: true });
+      await expect(routedRead).resolves.toStrictEqual(
+        accountWith('lighter', '200'),
+      );
+      await toggling;
+    });
+
     it('rejects missing providers on both reads without answering from another venue', async () => {
       setupAggregatedMode('hyperliquid');
       controller.testUpdate((state) => {

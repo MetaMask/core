@@ -3578,8 +3578,32 @@ export class PerpsController extends BaseController<
    * @returns The active provider once initialization completes.
    */
   async #getActiveProviderWhenReady(): Promise<PerpsProvider> {
+    if (this.#isLifecycleSettled()) {
+      // Same turn as the call: no await may run between the readiness
+      // decision and the provider lookup, or a reinitialization that starts
+      // immediately after this call would turn a ready read into a
+      // CLIENT_REINITIALIZING refusal.
+      return this.getActiveProvider();
+    }
     await this.#awaitProviderLifecycle();
     return this.getActiveProvider();
+  }
+
+  /**
+   * Whether no lifecycle transition is in flight, so an active-provider or
+   * registry lookup can run in the caller's turn without awaiting.
+   *
+   * @returns True when the lifecycle wait loop would not wait.
+   */
+  #isLifecycleSettled(): boolean {
+    return (
+      !this.#disconnectOperationPromise &&
+      !this.#reinitializationOperationPromise &&
+      !(
+        this.state.initializationState === InitializationState.Initializing &&
+        this.#initializationPromise
+      )
+    );
   }
 
   /**
@@ -6474,10 +6498,16 @@ export class PerpsController extends BaseController<
         ? params
         : stripAccountStateRoute(params);
     if (providerId !== undefined) {
-      // Wait for in-flight lifecycle transitions without resolving the
-      // active provider: a registry read must not publish an
-      // active-provider error into home state.
-      await this.#awaitProviderLifecycle();
+      if (!this.#isLifecycleSettled()) {
+        // Wait for in-flight lifecycle transitions without resolving the
+        // active provider: a registry read must not publish an
+        // active-provider error into home state.
+        await this.#awaitProviderLifecycle();
+      }
+      // When settled, fall through without awaiting: the readiness checks
+      // and the registry lookup below must run in the caller's turn, or a
+      // reinitialization that starts right after this call would turn a
+      // ready read into a spurious refusal.
       // Mirror getActiveProvider's readiness rejections, but report them
       // only to the caller.
       if (this.isCurrentlyReinitializing()) {
