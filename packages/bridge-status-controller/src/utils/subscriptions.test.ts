@@ -92,7 +92,7 @@ describe('mmPayQuotesReadySubscription', () => {
     );
     rootMessenger.publish(
       'TransactionPayController:stateChange',
-      getMockPayControllerState(TX_ID, getMockPayQuote()),
+      getMockPayControllerState(TX_ID, [getMockPayQuote()]),
       [],
     );
     await expect(promise).rejects.toThrow('status boom');

@@ -47,13 +47,14 @@ const countAction = (calls: readonly unknown[][], action: string): number =>
 
 const publishPayQuotes = (
   rootMessenger: ReturnType<typeof getRootMessenger>,
-  quote: ReturnType<typeof getMockPayQuote> | undefined,
+  quotes: ReturnType<typeof getMockPayQuote>[],
   txId = TX_ID,
 ): void => {
-  const state = getMockPayControllerState(txId);
-  state.transactionData[txId].quote = quote;
-
-  rootMessenger.publish('TransactionPayController:stateChange', state, []);
+  rootMessenger.publish(
+    'TransactionPayController:stateChange',
+    getMockPayControllerState(txId, quotes),
+    [],
+  );
 };
 
 const publishUnapproved = (
@@ -144,12 +145,12 @@ describe('withMmPayApproval', () => {
     await runWithMmPay(messenger, async () => {
       publishUnapproved(rootMessenger, depositTxMeta());
       await flushPromises();
-      publishPayQuotes(rootMessenger, undefined);
-      publishPayQuotes(rootMessenger, undefined);
+      publishPayQuotes(rootMessenger, []);
+      publishPayQuotes(rootMessenger, []);
       expect(
         countAction(callSpy.mock.calls, 'ApprovalController:acceptRequest'),
       ).toBe(0);
-      publishPayQuotes(rootMessenger, getMockPayQuote());
+      publishPayQuotes(rootMessenger, [getMockPayQuote()]);
       expect(
         countAction(callSpy.mock.calls, 'ApprovalController:acceptRequest'),
       ).toBe(1);
@@ -157,7 +158,7 @@ describe('withMmPayApproval', () => {
         callSpy.mock.calls,
         'TransactionController:getState',
       );
-      publishPayQuotes(rootMessenger, getMockPayQuote());
+      publishPayQuotes(rootMessenger, [getMockPayQuote()]);
       expect(
         countAction(callSpy.mock.calls, 'TransactionController:getState'),
       ).toBe(getStateAfterAccept);
@@ -176,7 +177,7 @@ describe('withMmPayApproval', () => {
         'TransactionController:getState',
       );
 
-      publishPayQuotes(rootMessenger, getMockPayQuote());
+      publishPayQuotes(rootMessenger, [getMockPayQuote()]);
       expect(
         countAction(callSpy.mock.calls, 'TransactionController:getState'),
       ).toBe(getStateBefore + 1);
@@ -188,7 +189,7 @@ describe('withMmPayApproval', () => {
       ).toBe(0);
 
       transactions.push(depositTxMeta());
-      publishPayQuotes(rootMessenger, getMockPayQuote());
+      publishPayQuotes(rootMessenger, [getMockPayQuote()]);
       expect(
         countAction(callSpy.mock.calls, 'ApprovalController:acceptRequest'),
       ).toBe(1);
@@ -209,8 +210,8 @@ describe('withMmPayApproval', () => {
         callSpy.mock.calls,
         'TransactionController:getState',
       );
-      publishPayQuotes(rootMessenger, getMockPayQuote());
-      publishPayQuotes(rootMessenger, getMockPayQuote());
+      publishPayQuotes(rootMessenger, [getMockPayQuote()]);
+      publishPayQuotes(rootMessenger, [getMockPayQuote()]);
       expect(
         countAction(callSpy.mock.calls, 'TransactionController:getState'),
       ).toBe(getStateBefore + 1);
@@ -234,7 +235,7 @@ describe('withMmPayApproval', () => {
     await runWithMmPay(messenger, async () => {
       publishUnapproved(rootMessenger, depositTxMeta());
       await flushPromises();
-      publishPayQuotes(rootMessenger, getMockPayQuote());
+      publishPayQuotes(rootMessenger, [getMockPayQuote()]);
     });
 
     expect(subscribed.slice(0, 2)).toStrictEqual([
@@ -255,8 +256,8 @@ describe('withMmPayApproval', () => {
         callSpy.mock.calls,
         'TransactionController:getState',
       );
-      publishPayQuotes(rootMessenger, getMockPayQuote());
-      publishPayQuotes(rootMessenger, getMockPayQuote());
+      publishPayQuotes(rootMessenger, [getMockPayQuote()]);
+      publishPayQuotes(rootMessenger, [getMockPayQuote()]);
       expect(
         countAction(callSpy.mock.calls, 'TransactionController:getState'),
       ).toBe(getStateBefore + 1);
@@ -283,7 +284,7 @@ describe('withMmPayApproval', () => {
       runWithMmPay(messenger, async () => {
         publishUnapproved(rootMessenger, depositTxMeta());
         await flushPromises();
-        publishPayQuotes(rootMessenger, getMockPayQuote());
+        publishPayQuotes(rootMessenger, [getMockPayQuote()]);
         await flushPromises();
       }),
     ).rejects.toThrow('accept boom');
@@ -378,8 +379,8 @@ describe('withMmPayApproval', () => {
         callSpy.mock.calls,
         'TransactionController:getState',
       );
-      publishPayQuotes(rootMessenger, getMockPayQuote());
-      publishPayQuotes(rootMessenger, getMockPayQuote());
+      publishPayQuotes(rootMessenger, [getMockPayQuote()]);
+      publishPayQuotes(rootMessenger, [getMockPayQuote()]);
       expect(
         countAction(callSpy.mock.calls, 'TransactionController:getState'),
       ).toBe(getStateAfterTimeout);
@@ -409,7 +410,7 @@ describe('withMmPayApproval', () => {
       const pending = runWithMmPay(messenger, async () => {
         publishUnapproved(rootMessenger, depositTxMeta());
         await flushPromises();
-        publishPayQuotes(rootMessenger, getMockPayQuote());
+        publishPayQuotes(rootMessenger, [getMockPayQuote()]);
         await flushPromises();
         return new Promise(() => undefined);
       });

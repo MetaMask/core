@@ -1534,11 +1534,11 @@ describe('BridgeStatusController (deposit)', () => {
 
     const publishPayQuotes = (
       rootMessenger: RootMessenger,
-      quote: ReturnType<typeof getMockPayQuote>,
+      quotes: ReturnType<typeof getMockPayQuote>[],
     ) => {
       rootMessenger.publish(
         'TransactionPayController:stateChange',
-        getMockPayControllerState(DEPOSIT_TX_ID, quote),
+        getMockPayControllerState(DEPOSIT_TX_ID, quotes),
         [],
       );
     };
@@ -1556,7 +1556,7 @@ describe('BridgeStatusController (deposit)', () => {
     const completeMmPay = async (rootMessenger: RootMessenger) => {
       publishUnapprovedDeposit(rootMessenger);
       await flushPromises();
-      publishPayQuotes(rootMessenger, getMockPayQuote());
+      publishPayQuotes(rootMessenger, [getMockPayQuote()]);
       await flushPromises();
     };
 

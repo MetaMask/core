@@ -129,12 +129,12 @@ export const getMockPayQuote = (): TransactionPayQuote<Json> => ({
 
 export const getMockPayControllerState = (
   txId: string,
-  quote: TransactionPayQuote<Json> = getMockPayQuote(),
+  quotes: TransactionPayQuote<Json>[] = [getMockPayQuote()],
 ): TransactionPayControllerState => ({
   transactionData: {
     [txId]: {
       isLoading: false,
-      quote,
+      quotes,
       tokens: [],
     },
   },

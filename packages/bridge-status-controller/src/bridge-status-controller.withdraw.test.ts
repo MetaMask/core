@@ -351,7 +351,7 @@ const completeMmPay = async (rootMessenger: RootMessenger) => {
   await flushPromises();
   rootMessenger.publish(
     'TransactionPayController:stateChange',
-    getMockPayControllerState(MOCK_TRANSACTION_META[0].id, getMockPayQuote()),
+    getMockPayControllerState(MOCK_TRANSACTION_META[0].id, [getMockPayQuote()]),
     [],
   );
   await flushPromises();
