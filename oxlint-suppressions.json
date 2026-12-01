@@ -2498,9 +2498,6 @@
     }
   },
   "packages/core-backend/src/api/accounts/client.test.ts": {
-    "typescript/no-unsafe-call": {
-      "count": 2
-    },
     "vitest/no-conditional-in-test": {
       "count": 8
     }
