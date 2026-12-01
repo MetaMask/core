@@ -104,8 +104,8 @@ type RelayQuoteRequestDraft = Omit<RelayQuoteRequest, 'amount' | 'tradeType'> &
 export async function getRelayQuotesForRequests(
   fullRequest: QuoteRequestsContext,
 ): Promise<TokenQuote<RelayQuote>[]> {
-  // Fiat estimation and submit build a fresh request and call here directly,
-  // so they never pass through the dispatch in `getQuotes`.
+  // `getQuoteRequestsContext` already forces non-atomic requests; repeat it so
+  // any context not built there still respects MFA signing accounts.
   const request = withNonAtomicRequests(fullRequest);
   const { requests } = request;
 

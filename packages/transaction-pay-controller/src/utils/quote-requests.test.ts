@@ -9,6 +9,7 @@ import { mockModuleExcept } from '../../tests/mock-module-except.js';
 import { buildGetQuoteRequest } from '../../tests/quote-factories.js';
 import type {
   PayStrategyGetQuoteRequest,
+  QuoteRequest,
   TransactionData,
   TransactionPayControllerMessenger,
   TransactionPaymentToken,
@@ -21,12 +22,7 @@ import {
   getEvmAccountOverride,
 } from './account.js';
 import type { AssetAccount } from './account.js';
-import {
-  buildQuoteRequests,
-  getQuoteFrom,
-  getQuoteRequests,
-  getQuoteRequestsContext,
-} from './quote-requests.js';
+import { getQuoteRequestsContext } from './quote-requests.js';
 
 vi.mock(import('./account.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
@@ -170,6 +166,18 @@ describe('Quote Requests Utils', () => {
     });
   }
 
+  /**
+   * Get the per-token quote requests built for a strategy quote request.
+   *
+   * @param request - Strategy quote request.
+   * @returns Quote requests.
+   */
+  function getQuoteRequests(
+    request: PayStrategyGetQuoteRequest,
+  ): QuoteRequest[] {
+    return getQuoteRequestsContext(request).requests;
+  }
+
   beforeEach(() => {
     vi.resetAllMocks();
 
@@ -180,7 +188,7 @@ describe('Quote Requests Utils', () => {
     mockSigningKeyringType('HD Key Tree');
   });
 
-  describe('getQuoteRequests', () => {
+  describe('requests', () => {
     it('builds standard requests from the transaction data', () => {
       expect(getQuoteRequests(buildRequest())).toStrictEqual([
         {
@@ -210,17 +218,13 @@ describe('Quote Requests Utils', () => {
 
       expect(requests[0].targetAmountMinimum).toBe('0');
     });
-  });
 
-  describe('buildQuoteRequests', () => {
-    it('uses the given source amounts instead of the transaction data', () => {
-      const requests = buildQuoteRequests({
-        messenger,
-        sourceAmounts: [{ ...SOURCE_AMOUNT_MOCK, sourceAmountRaw: '123' }],
-        tokens: [TARGET_TOKEN_MOCK],
-        transaction: TRANSACTION_MOCK,
-        transactionData: TRANSACTION_DATA_MOCK,
-      });
+    it('uses the source amounts from the transaction data', () => {
+      const requests = getQuoteRequests(
+        buildRequest({
+          sourceAmounts: [{ ...SOURCE_AMOUNT_MOCK, sourceAmountRaw: '123' }],
+        }),
+      );
 
       expect(requests).toStrictEqual([
         expect.objectContaining({ sourceTokenAmount: '123' }),
@@ -431,10 +435,32 @@ describe('Quote Requests Utils', () => {
         fiatPaymentMethod: 'card',
         from: FROM_MOCK,
         messenger,
-        requests: getQuoteRequests(request),
+        requests: [
+          expect.objectContaining({
+            sourceTokenAmount: SOURCE_AMOUNT_MOCK.sourceAmountRaw,
+          }),
+        ],
         signal: undefined,
         transaction: TRANSACTION_MOCK,
       });
+    });
+
+    it('returns the cached context for the same request object', () => {
+      const request = buildRequest();
+      const context = getQuoteRequestsContext(request);
+
+      expect(getQuoteRequestsContext(request)).toBe(context);
+      expect(getEvmAccountAddressMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('builds the context separately for different request objects', () => {
+      const request = buildRequest();
+      const context = getQuoteRequestsContext(request);
+      const otherContext = getQuoteRequestsContext({ ...request });
+
+      expect(otherContext).not.toBe(context);
+      expect(otherContext).toStrictEqual(context);
+      expect(getEvmAccountAddressMock).toHaveBeenCalledTimes(4);
     });
 
     it('returns the signal from the request', () => {
@@ -474,28 +500,57 @@ describe('Quote Requests Utils', () => {
         expect.objectContaining({ atomic: true }),
       ]);
     });
-  });
 
-  describe('getQuoteFrom', () => {
-    it('returns the transaction account for post-quote flows', () => {
+    it('reads the keyring of the transaction account, not the account override', () => {
+      // An atomic quote's delegation is signed by `txParams.from`, so an
+      // `accountOverride` on a local keyring must not re-enable atomic.
+      getEvmAccountAddressMock.mockReturnValue(OVERRIDE_ADDRESS_MOCK);
+
+      keyringStateMock.mockReturnValue({
+        isUnlocked: true,
+        keyrings: [
+          {
+            type: 'MPC Money Keyring',
+            accounts: [FROM_MOCK],
+            metadata: { id: 'mpc-money-keyring', name: 'MPC Money Keyring' },
+          },
+          {
+            type: 'HD Key Tree',
+            accounts: [OVERRIDE_ADDRESS_MOCK],
+            metadata: { id: 'hd-keyring', name: 'HD Key Tree' },
+          },
+        ],
+      });
+
+      const { requests } = getQuoteRequestsContext(
+        buildRequest({ accountOverride: 'override-account-id', atomic: true }),
+      );
+
+      expect(requests).toStrictEqual([
+        expect.objectContaining({ atomic: false, from: OVERRIDE_ADDRESS_MOCK }),
+      ]);
+    });
+
+    it('uses the transaction account as from for post-quote flows', () => {
       expect(
-        getQuoteFrom(messenger, TRANSACTION_MOCK, {
-          ...POST_QUOTE_TRANSACTION_DATA_MOCK,
-          accountOverride: 'override-account-id',
-        }),
+        getQuoteRequestsContext(
+          buildRequest({
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
+            accountOverride: 'override-account-id',
+          }),
+        ).from,
       ).toBe(FROM_MOCK);
 
       expect(getEvmAccountAddressMock).not.toHaveBeenCalled();
     });
 
-    it('returns the EVM account override address for standard flows', () => {
+    it('uses the EVM account override address as from for standard flows', () => {
       getEvmAccountAddressMock.mockReturnValue(OVERRIDE_ADDRESS_MOCK);
 
       expect(
-        getQuoteFrom(messenger, TRANSACTION_MOCK, {
-          ...TRANSACTION_DATA_MOCK,
-          accountOverride: 'override-account-id',
-        }),
+        getQuoteRequestsContext(
+          buildRequest({ accountOverride: 'override-account-id' }),
+        ).from,
       ).toBe(OVERRIDE_ADDRESS_MOCK);
 
       expect(getEvmAccountAddressMock).toHaveBeenCalledWith(

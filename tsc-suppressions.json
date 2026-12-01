@@ -1093,7 +1093,7 @@
   },
   "packages/transaction-pay-controller/src/utils/validation.test.ts": {
     "TS2322": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/wallet-framework-docs/content/data-services/writing-data-services/01-getting-started/orders-service.ts": {

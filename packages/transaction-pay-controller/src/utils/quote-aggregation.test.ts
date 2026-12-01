@@ -60,6 +60,29 @@ const QUOTE_2_MOCK = buildTokenQuote<string>({
   targetAmount: { fiat: '19.5', usd: '20.5' },
 });
 
+const AGGREGATED_QUOTE_MOCK = {
+  areFeesIncludedInSourceAmount: false,
+  dust: { fiat: '0.4', usd: '0.6' },
+  estimatedDuration: 30,
+  fees: {
+    isSourceGasFeeToken: false,
+    isTargetGasFeeToken: false,
+    metaMask: { fiat: '2.5', usd: '4.5' },
+    provider: { fiat: '6.5', usd: '8.5' },
+    sourceNetwork: {
+      estimate: { fiat: '10.5', human: '12.5', raw: '14', usd: '16.5' },
+      max: { fiat: '18.5', human: '20.5', raw: '22', usd: '24.5' },
+    },
+    targetNetwork: { fiat: '26.5', usd: '28.5' },
+  },
+  isInputBased: false,
+  original: [QUOTE_1_MOCK, QUOTE_2_MOCK],
+  requiresSecondLeg: false,
+  sourceAmount: { fiat: '30.5', human: '32.5', raw: '34', usd: '36.5' },
+  strategy: TransactionPayStrategy.Across,
+  targetAmount: { fiat: '38.5', usd: '40.5' },
+};
+
 describe('Quote Aggregation Utils', () => {
   describe('aggregateTokenQuotes', () => {
     it('returns undefined if no quotes', () => {
@@ -89,28 +112,9 @@ describe('Quote Aggregation Utils', () => {
     });
 
     it('sums values of multiple quotes', () => {
-      expect(aggregateTokenQuotes([QUOTE_1_MOCK, QUOTE_2_MOCK])).toStrictEqual({
-        areFeesIncludedInSourceAmount: false,
-        dust: { fiat: '0.4', usd: '0.6' },
-        estimatedDuration: 30,
-        fees: {
-          isSourceGasFeeToken: false,
-          isTargetGasFeeToken: false,
-          metaMask: { fiat: '2.5', usd: '4.5' },
-          provider: { fiat: '6.5', usd: '8.5' },
-          sourceNetwork: {
-            estimate: { fiat: '10.5', human: '12.5', raw: '14', usd: '16.5' },
-            max: { fiat: '18.5', human: '20.5', raw: '22', usd: '24.5' },
-          },
-          targetNetwork: { fiat: '26.5', usd: '28.5' },
-        },
-        isInputBased: false,
-        original: [QUOTE_1_MOCK, QUOTE_2_MOCK],
-        requiresSecondLeg: false,
-        sourceAmount: { fiat: '30.5', human: '32.5', raw: '34', usd: '36.5' },
-        strategy: TransactionPayStrategy.Across,
-        targetAmount: { fiat: '38.5', usd: '40.5' },
-      });
+      expect(aggregateTokenQuotes([QUOTE_1_MOCK, QUOTE_2_MOCK])).toStrictEqual(
+        AGGREGATED_QUOTE_MOCK,
+      );
     });
 
     it.each([['areFeesIncludedInSourceAmount'], ['isInputBased']] as const)(
@@ -127,6 +131,15 @@ describe('Quote Aggregation Utils', () => {
         ).toBe(false);
       },
     );
+
+    it('does not set areFeesIncludedInSourceAmount for mixed per-token values', () => {
+      expect(
+        aggregateTokenQuotes([
+          { ...QUOTE_1_MOCK, areFeesIncludedInSourceAmount: true },
+          { ...QUOTE_2_MOCK, areFeesIncludedInSourceAmount: false },
+        ])?.areFeesIncludedInSourceAmount,
+      ).toBe(false);
+    });
 
     it('sets requiresSecondLeg if true for any quote', () => {
       expect(
@@ -188,7 +201,7 @@ describe('Quote Aggregation Utils', () => {
     it('returns aggregated quote', async () => {
       expect(
         await getAggregatedQuote(async () => [QUOTE_1_MOCK, QUOTE_2_MOCK]),
-      ).toStrictEqual(aggregateTokenQuotes([QUOTE_1_MOCK, QUOTE_2_MOCK]));
+      ).toStrictEqual(AGGREGATED_QUOTE_MOCK);
     });
 
     it('returns undefined if no quotes', async () => {
@@ -207,29 +220,29 @@ describe('Quote Aggregation Utils', () => {
 
     it('rethrows quote errors with the aggregated quote', async () => {
       const quotes: TokenQuote<string>[] = [QUOTE_1_MOCK, QUOTE_2_MOCK];
+      const originalError = new QuoteError(QUOTE_ERROR_INFO_MOCK, { quotes });
 
       const result = getAggregatedQuote<string>(async () => {
-        throw new QuoteError(QUOTE_ERROR_INFO_MOCK, quotes);
+        throw originalError;
       });
 
       await expect(result).rejects.toThrow(QuoteError);
 
-      const error = (await result.catch((caught: unknown) => caught)) as {
-        info: QuoteErrorInfo;
-        quote: unknown;
-        quotes: unknown;
-      };
+      const error = (await result.catch(
+        (caught: unknown) => caught,
+      )) as QuoteError;
 
+      expect(error.cause).toBe(originalError);
       expect(error.info).toStrictEqual(QUOTE_ERROR_INFO_MOCK);
       expect(error.quotes).toBe(quotes);
-      expect(error.quote).toStrictEqual(aggregateTokenQuotes(quotes));
+      expect(error.quote).toStrictEqual(AGGREGATED_QUOTE_MOCK);
     });
 
     it.each([
       ['no quotes', undefined],
       ['empty quotes', []],
     ])('rethrows quote errors with %s unchanged', async (_title, quotes) => {
-      const error = new QuoteError(QUOTE_ERROR_INFO_MOCK, quotes);
+      const error = new QuoteError(QUOTE_ERROR_INFO_MOCK, { quotes });
 
       await expect(
         getAggregatedQuote(async () => {

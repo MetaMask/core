@@ -24,7 +24,7 @@ import type {
 import { getAssetAccount, getEvmAccountAddress } from './account.js';
 import type { AssetAccount } from './account.js';
 import { buildNoOpQuote } from './no-op-quote.js';
-import { getQuoteRequests } from './quote-requests.js';
+import { getQuoteRequestsContext } from './quote-requests.js';
 import { updateSourceAmounts } from './source-amounts.js';
 import {
   checkStrategyQuoteSupport,
@@ -668,7 +668,9 @@ async function getQuote(
   } = transactionData;
   const { id: transactionId } = transaction;
   const fiatPaymentMethod = fiatPayment?.selectedPaymentMethodId;
-  const requests = getQuoteRequests(request);
+  // Shares the cached context build with the strategies' `supports` and
+  // `getQuote` calls for this same request object.
+  const { requests } = getQuoteRequestsContext(request);
 
   const strategies = getStrategiesByName(
     getStrategies(transaction),

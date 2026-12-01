@@ -31,7 +31,18 @@ import {
 const log = createModuleLogger(projectLogger, 'quote-requests');
 
 /**
- * Build the context used by strategies to retrieve per-token quotes.
+ * Contexts already built per strategy quote request, so the orchestrator and
+ * each strategy's `supports` and `getQuote` share a single build.
+ */
+const contextCache = new WeakMap<
+  PayStrategyGetQuoteRequest,
+  QuoteRequestsContext
+>();
+
+/**
+ * Get the context used by strategies to retrieve per-token quotes.
+ *
+ * The context is built once per request object and cached.
  *
  * @param request - Strategy quote request.
  * @returns Quote requests context, with non-atomic requests forced for MFA
@@ -40,43 +51,33 @@ const log = createModuleLogger(projectLogger, 'quote-requests');
 export function getQuoteRequestsContext(
   request: PayStrategyGetQuoteRequest,
 ): QuoteRequestsContext {
+  const cached = contextCache.get(request);
+
+  if (cached) {
+    return cached;
+  }
+
   const { messenger, signal, transaction, transactionData } = request;
   const from = getQuoteFrom(messenger, transaction, transactionData);
 
-  return withNonAtomicRequests({
+  const context = withNonAtomicRequests({
     accountSupports7702: accountSupports7702(messenger, from),
     fiatPaymentMethod: transactionData.fiatPayment?.selectedPaymentMethodId,
     from,
     messenger,
-    requests: getQuoteRequests(request),
+    requests: buildQuoteRequests(request),
     signal,
     transaction,
   });
+
+  contextCache.set(request, context);
+
+  return context;
 }
 
 /**
  * Build per-token quote requests using the source amounts in the transaction
  * data.
- *
- * @param request - Strategy quote request.
- * @returns Array of quote requests.
- */
-export function getQuoteRequests(
-  request: PayStrategyGetQuoteRequest,
-): QuoteRequest[] {
-  const { messenger, tokens, transaction, transactionData } = request;
-
-  return buildQuoteRequests({
-    messenger,
-    sourceAmounts: transactionData.sourceAmounts,
-    tokens,
-    transaction,
-    transactionData,
-  });
-}
-
-/**
- * Build per-token quote requests.
  *
  * Requests are built the same way for every payment token, identifying the
  * source by its CAIP-19 asset type and the CAIP-10 account holding it.
@@ -86,21 +87,18 @@ export function getQuoteRequests(
  *
  * @param request - Request parameters.
  * @param request.messenger - Controller messenger.
- * @param request.sourceAmounts - Source amounts to quote.
  * @param request.tokens - Required tokens for the transaction.
  * @param request.transaction - Metadata of the target transaction.
  * @param request.transactionData - Pay data for the transaction.
  * @returns Array of quote requests.
  */
-export function buildQuoteRequests({
+function buildQuoteRequests({
   messenger,
-  sourceAmounts,
   tokens,
   transaction,
   transactionData,
 }: {
   messenger: TransactionPayControllerMessenger;
-  sourceAmounts: TransactionPaySourceAmount[] | undefined;
   tokens: TransactionPayRequiredToken[];
   transaction: TransactionMeta;
   transactionData: TransactionData;
@@ -116,6 +114,7 @@ export function buildQuoteRequests({
     paymentOverride,
     paymentToken,
     refundTo,
+    sourceAmounts,
   } = transactionData;
 
   const transactionId = transaction.id;
@@ -200,7 +199,7 @@ export function buildQuoteRequests({
  * @param transactionData - Transaction pay data.
  * @returns The quote sender address.
  */
-export function getQuoteFrom(
+function getQuoteFrom(
   messenger: TransactionPayControllerMessenger,
   transaction: TransactionMeta,
   transactionData: TransactionData,

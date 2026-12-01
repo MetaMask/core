@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** Return one quote per transaction from each pay strategy instead of one quote per required token ([#11834](https://github.com/MetaMask/core/pull/11834))
   - Replace `TransactionData.quotes` with `TransactionData.quote`, a single `TransactionPayQuote` covering the cost of the entire operation, or `undefined` when no quote is available.
   - Remove `request` from `TransactionPayQuote`, including no-op quotes for direct routes. Derive source and target tokens from `TransactionData.paymentToken` and `TransactionData.tokens` instead.
-  - Aggregate dust, fees, source and target amounts, and estimated duration across required tokens. `isInputBased` and `areFeesIncludedInSourceAmount` are true only when true for every required token, and `requiresSecondLeg` when true for any.
+  - Aggregate dust, fees, source and target amounts, and estimated duration across required tokens. `isInputBased` and `areFeesIncludedInSourceAmount` are true only when true for every required token, and `requiresSecondLeg`, `fees.isSourceGasFeeToken` and `fees.isTargetGasFeeToken` when true for any.
   - Change `TransactionPayQuote.original` for the `relay`, `across`, `server` and `fiat` strategies to strategy-specific data holding the internal per-token quotes. Treat it as opaque.
 
 ## [33.4.0]

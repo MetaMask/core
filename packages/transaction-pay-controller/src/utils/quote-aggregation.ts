@@ -24,6 +24,8 @@ export function aggregateTokenQuotes<OriginalQuote>(
   const hasProviderFiat = quotes.some((quote) => quote.fees.providerFiat);
 
   return {
+    // A single aggregated flag cannot represent mixed per-token values, and
+    // strategies do not produce them today, so all tokens must agree.
     areFeesIncludedInSourceAmount: quotes.every(
       (quote) => quote.areFeesIncludedInSourceAmount === true,
     ),
@@ -70,8 +72,9 @@ export function aggregateTokenQuotes<OriginalQuote>(
 /**
  * Retrieve per-token quotes and aggregate them into a single quote.
  *
- * If retrieval throws a {@link QuoteError} carrying per-token quotes, it is
- * rethrown with the aggregated quote attached.
+ * If retrieval throws a {@link QuoteError} carrying per-token quotes, a new
+ * error is thrown with the aggregated quote attached and the original error as
+ * its cause.
  *
  * @param getTokenQuotes - Callback to retrieve the per-token quotes.
  * @returns Aggregated quote, or `undefined` if there are no quotes.
@@ -83,11 +86,11 @@ export async function getAggregatedQuote<OriginalQuote>(
     return aggregateTokenQuotes(await getTokenQuotes());
   } catch (error) {
     if (isQuoteError(error) && error.quotes?.length) {
-      throw new QuoteError(
-        error.info,
-        error.quotes,
-        aggregateTokenQuotes(error.quotes),
-      );
+      throw new QuoteError(error.info, {
+        cause: error,
+        quote: aggregateTokenQuotes(error.quotes),
+        quotes: error.quotes,
+      });
     }
 
     throw error;

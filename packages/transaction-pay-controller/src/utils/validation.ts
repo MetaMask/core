@@ -49,6 +49,17 @@ export type ValidateQuotesRequest<QuoteType> = {
   signal?: AbortSignal;
 };
 
+export type QuoteErrorOptions = {
+  /** Original error being wrapped. */
+  cause?: unknown;
+
+  /** Aggregated quote to keep alongside the error. */
+  quote?: TransactionPayQuote<unknown>;
+
+  /** Per-token quotes to keep alongside the error. */
+  quotes?: TokenQuote<unknown>[];
+};
+
 export class QuoteError extends Error {
   readonly info: QuoteErrorInfo;
 
@@ -58,10 +69,9 @@ export class QuoteError extends Error {
 
   constructor(
     info: QuoteErrorInfo,
-    quotes?: TokenQuote<unknown>[],
-    quote?: TransactionPayQuote<unknown>,
+    { cause, quote, quotes }: QuoteErrorOptions = {},
   ) {
-    super(info.message);
+    super(info.message, cause === undefined ? undefined : { cause });
     this.name = 'QuoteError';
     this.info = info;
     this.quote = quote;
@@ -105,7 +115,7 @@ export async function validateQuotes<QuoteType>(
         // Backwards compatibility: keep the entire quote batch (including
         // quotes that may have passed or not yet been validated) so that
         // clients can still show quote details alongside the balance error.
-        throw new QuoteError(quoteError.info, quotes);
+        throw new QuoteError(quoteError.info, { quotes });
       }
 
       throw quoteError;
