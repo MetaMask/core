@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add `kalshi` to `OidcTokenAudience`, so `getPartnerIdentityToken` can mint a token for the Kalshi audience ([#11824](https://github.com/MetaMask/core/pull/11824))
 
+### Changed
+
+- Bump `immer` from `^11.2.10` to `^11.2.13` ([#11815](https://github.com/MetaMask/core/pull/11815))
+
 ## [36.1.3]
 
 ### Changed
