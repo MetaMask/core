@@ -1,8 +1,9 @@
 import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine';
+import { Messenger } from '@metamask/messenger';
 import type { NetworkClientId } from '@metamask/network-controller';
 import type { Json, JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
 
-import type { SelectedNetworkControllerMessenger } from './SelectedNetworkController.js';
+import { SelectedNetworkControllerGetNetworkClientIdForDomainAction } from './SelectedNetworkController-method-action-types.js';
 import { SelectedNetworkControllerActionTypes } from './SelectedNetworkController.js';
 
 export type SelectedNetworkMiddlewareJsonRpcRequest = JsonRpcRequest & {
@@ -11,20 +12,20 @@ export type SelectedNetworkMiddlewareJsonRpcRequest = JsonRpcRequest & {
 };
 
 export const createSelectedNetworkMiddleware = (
-  messenger: SelectedNetworkControllerMessenger,
+  messenger: Messenger<
+    string,
+    SelectedNetworkControllerGetNetworkClientIdForDomainAction
+  >,
 ): JsonRpcMiddleware<JsonRpcParams, Json> => {
-  const getNetworkClientIdForDomain = (origin: string) =>
-    messenger.call(
-      SelectedNetworkControllerActionTypes.getNetworkClientIdForDomain,
-      origin,
-    );
-
   return (req: SelectedNetworkMiddlewareJsonRpcRequest, _, next) => {
     if (!req.origin) {
       throw new Error("Request object is lacking an 'origin'");
     }
 
-    req.networkClientId = getNetworkClientIdForDomain(req.origin);
+    req.networkClientId = messenger.call(
+      SelectedNetworkControllerActionTypes.getNetworkClientIdForDomain,
+      origin,
+    );
     return next();
   };
 };
