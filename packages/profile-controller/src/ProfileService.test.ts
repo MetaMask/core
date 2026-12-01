@@ -1037,6 +1037,166 @@ describe('ProfileService', () => {
     });
   });
 
+  describe('searchProfiles', () => {
+    const mockSearchResponse = {
+      results: [
+        {
+          profile_id: 'profile-123',
+          username: 'alice',
+          display_name: 'Alice Wonderland',
+          avatar_url: null,
+          verified: true,
+        },
+        {
+          profile_id: 'profile-456',
+          username: 'alice_b',
+          display_name: 'Alice B',
+          avatar_url: 'https://example.com/avatar.png',
+          verified: false,
+        },
+      ],
+      next_cursor: 'eyJ0Ijoy',
+    };
+
+    function mockSearchOk(body: unknown = mockSearchResponse): void {
+      mockFetch.mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: () => Promise.resolve(body),
+      });
+    }
+
+    it('fetches search results from the correct endpoint', async () => {
+      mockSearchOk();
+
+      const service = createService();
+      const result = await service.searchProfiles({ query: 'alice' });
+
+      expect(result).toStrictEqual(mockSearchResponse);
+      expect(mockFetch).toHaveBeenCalledWith(
+        `${V1_URL}/profiles/search?q=alice`,
+        { headers: { Authorization: `Bearer ${MOCK_TOKEN}` } },
+      );
+    });
+
+    it('sends the cursor when provided', async () => {
+      mockSearchOk();
+
+      const service = createService();
+      await service.searchProfiles({ query: 'alice', cursor: 'eyJ0Ijoy' });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        `${V1_URL}/profiles/search?q=alice&cursor=eyJ0Ijoy`,
+        expect.anything(),
+      );
+    });
+
+    it('does not send a cursor parameter when none is provided', async () => {
+      mockSearchOk();
+
+      const service = createService();
+      await service.searchProfiles({ query: 'alice' });
+
+      expect(mockFetch.mock.calls[0][0]).not.toContain('cursor');
+    });
+
+    it('encodes the query in the URL without normalizing it', async () => {
+      mockSearchOk();
+
+      const service = createService();
+      await service.searchProfiles({ query: '@Alice_100% W' });
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        `${V1_URL}/profiles/search?q=%40Alice_100%25+W`,
+        expect.anything(),
+      );
+    });
+
+    it('returns an empty result list with a null cursor when nothing matches', async () => {
+      const emptyResponse = { results: [], next_cursor: null };
+      mockSearchOk(emptyResponse);
+
+      const service = createService();
+      const result = await service.searchProfiles({ query: 'zzzz' });
+
+      expect(result).toStrictEqual(emptyResponse);
+    });
+
+    it('ignores fields in the response that are not part of the summary', async () => {
+      mockSearchOk({
+        results: [{ ...mockSearchResponse.results[0], bio: 'extra' }],
+        next_cursor: null,
+      });
+
+      const service = createService();
+      const result = await service.searchProfiles({ query: 'alice' });
+
+      expect(result.results).toHaveLength(1);
+    });
+
+    it('reuses the cached response for an identical query and cursor', async () => {
+      mockSearchOk();
+
+      const service = createService();
+      await service.searchProfiles({ query: 'alice' });
+      await service.searchProfiles({ query: 'alice' });
+
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not share cache entries between different cursors or queries', async () => {
+      mockSearchOk();
+
+      const service = createService();
+      await service.searchProfiles({ query: 'alice' });
+      await service.searchProfiles({ query: 'alice', cursor: 'abc' });
+      await service.searchProfiles({ query: 'bob' });
+
+      expect(mockFetch).toHaveBeenCalledTimes(3);
+    });
+
+    it.each([400, 401, 429])(
+      'throws a ProfileServiceError with status %s on a non-ok response',
+      async (status) => {
+        mockFetch.mockResolvedValue({ ok: false, status });
+
+        const service = createService();
+
+        await expect(
+          service.searchProfiles({ query: 'alice' }),
+        ).rejects.toThrow(
+          `${ProfileServiceErrorMessage.SEARCH_PROFILES_FAILED}: ${status}`,
+        );
+        await expect(
+          service.searchProfiles({ query: 'alice' }),
+        ).rejects.toBeInstanceOf(ProfileServiceError);
+      },
+    );
+
+    it('throws when response schema is invalid', async () => {
+      mockSearchOk({ invalid: 'shape' });
+
+      const service = createService();
+
+      await expect(service.searchProfiles({ query: 'alice' })).rejects.toThrow(
+        'returned an unexpected response',
+      );
+    });
+
+    it('throws when a result is missing required fields', async () => {
+      mockSearchOk({
+        results: [{ profile_id: 'profile-123' }],
+        next_cursor: null,
+      });
+
+      const service = createService();
+
+      await expect(service.searchProfiles({ query: 'alice' })).rejects.toThrow(
+        'returned an unexpected response',
+      );
+    });
+  });
+
   describe('getXAuthUrl', () => {
     const mockAuthUrlResponse = {
       url: 'https://twitter.com/i/oauth2/authorize?client_id=abc&state=xyz',
