@@ -4,10 +4,12 @@ import {
   JsonRpcEngine,
 } from '@metamask/json-rpc-engine';
 import { asLegacyMiddleware } from '@metamask/json-rpc-engine/v2';
+import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
 import { createEngineStream } from '@metamask/json-rpc-middleware-stream';
 import ObjectMultiplex from '@metamask/object-multiplex';
 import { createPermissionMiddleware } from '@metamask/permission-controller';
 import { createSelectedNetworkMiddleware } from '@metamask/selected-network-controller';
+import type { Json, JsonRpcRequest } from '@metamask/utils';
 import type { Duplex } from 'readable-stream';
 import { pipeline } from 'readable-stream';
 
@@ -111,7 +113,18 @@ function createJsonRpcEngine({
     engine.emit('notification', message),
   );
 
-  engine.push(asLegacyMiddleware(...createDefaultApi({ messenger })));
+  // TODO: Remove this cast. The default API expects `origin` and
+  // `networkClientId` in its context, which the legacy engine cannot guarantee
+  // statically. They are populated by the origin and selected network
+  // middleware above.
+  engine.push(
+    asLegacyMiddleware(
+      ...(createDefaultApi({ messenger }) as unknown as JsonRpcMiddleware<
+        JsonRpcRequest,
+        Json
+      >[]),
+    ),
+  );
 
   engine.push(providerAsMiddleware(proxyClient.provider));
 
