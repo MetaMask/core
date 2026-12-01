@@ -498,6 +498,59 @@ describe('Lighter bounded Chase lifecycle', () => {
       });
     });
 
+    // Journals written before `rejected`/`unsent` existed store a failed
+    // cancellation with neither flag, whether or not it was sent.
+    const readAfterUpgrade = async (
+      env: TestEnvironment,
+      flag: 'rejected' | 'unsent',
+    ): Promise<LighterChaseRecord> => {
+      const [key, raw] = [...env.disk.entries()][0];
+      const journal: {
+        records: { children: { cancellations: Record<string, unknown>[] }[] }[];
+      } = JSON.parse(raw);
+      delete journal.records[0].children[0].cancellations[0][flag];
+      env.disk.set(key, JSON.stringify(journal));
+      const upgraded = new LighterChaseService({ storage: env.storage });
+      return (await upgraded.list(owner, env.io))[0];
+    };
+
+    it('keeps a stored venue-proven cancel failure without its flag unresolved after upgrade', async () => {
+      const env = setup();
+      await pendingCancel(env);
+      rejectSentCancel(env);
+      await env.service.stop(owner, intent.handle, env.io, 'canceled');
+
+      const legacy = await readAfterUpgrade(env, 'rejected');
+
+      expect(legacy.children[0].cancellations[0]).toMatchObject({
+        phase: 'failed',
+      });
+      expect(toLighterChaseOrder(legacy)).toMatchObject({
+        status: 'termination_pending',
+        cancellationFailure: 'unconfirmed',
+        restingOrderId: '9101',
+      });
+    });
+
+    it('reads a stored pre-dispatch refusal as not sent, and unresolved once the flag is absent', async () => {
+      const env = setup();
+      env.io.now = (): number => Date.now();
+      await env.service.start(intent, env.io);
+      vi.mocked(env.io.cancel).mockRejectedValue(new Error('venue down'));
+      await env.service.stop(owner, intent.handle, env.io, 'canceled');
+      const restarted = new LighterChaseService({ storage: env.storage });
+      const [stored] = await restarted.list(owner, env.io);
+
+      expect(stored.children[0].cancellations).toStrictEqual([
+        { phase: 'failed', unsent: true },
+      ]);
+      expect(toLighterChaseOrder(stored).cancellationFailure).toBe('not_sent');
+      expect(
+        toLighterChaseOrder(await readAfterUpgrade(env, 'unsent'))
+          .cancellationFailure,
+      ).toBe('unconfirmed');
+    });
+
     it('reports a rejection proven by restart reconciliation without a recorded error', async () => {
       const env = setup();
       await pendingCancel(env);

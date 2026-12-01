@@ -779,9 +779,10 @@ export type ChaseOrder = {
   /**
    * Set while a stopped Chase is `termination_pending` with a live child, from
    * its latest cancellation: `rejected` (venue evidence shows the sent cancel
-   * failed or never executed), `unconfirmed` (the cancel may have been sent and
-   * the child is not yet seen terminal) or `not_sent` (no cancel was sent, or
-   * it was refused before dispatch).
+   * failed or never executed), `not_sent` (no cancel was sent, or it is
+   * recorded as refused before transport) or `unconfirmed` (a cancel may have
+   * reached the venue and its outcome is not known, including a failure stored
+   * before these outcomes were recorded).
    */
   cancellationFailure?: 'rejected' | 'unconfirmed' | 'not_sent';
   providerId?: PerpsProviderType;

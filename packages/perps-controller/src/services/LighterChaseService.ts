@@ -78,6 +78,8 @@ const DispatchStruct = type({
   acknowledged: optional(boolean()),
   /** Venue evidence proved this sent transaction failed or never executed. */
   rejected: optional(boolean()),
+  /** Failed before transport. Journals written before this flag carry neither. */
+  unsent: optional(boolean()),
 });
 const ObservationStruct = type({
   orderId: string(),
@@ -709,6 +711,7 @@ export class LighterChaseService {
           );
         }
         dispatch.phase = 'failed';
+        dispatch.unsent = true;
         await this.#write(record.intent.owner, journal, io);
       },
       accepted: () => {
@@ -738,6 +741,7 @@ export class LighterChaseService {
       }
       if (dispatch.phase === 'prepared' || dispatch.phase === 'signed') {
         dispatch.phase = 'failed';
+        dispatch.unsent = true;
         await this.#write(record.intent.owner, journal, io);
       }
       throw error;
@@ -1445,6 +1449,7 @@ export class LighterChaseService {
               // Account lock excludes in-flight dispatch; attempted is durable
               // before transport, so these persisted phases are provably unsent.
               dispatch.phase = 'failed';
+              dispatch.unsent = true;
               changed = true;
               recordChanged = true;
             }
@@ -1492,12 +1497,16 @@ export function toLighterChaseOrder(record: LighterChaseRecord): ChaseOrder {
     if (cancellation?.rejected) {
       cancellationFailure = 'rejected';
     } else if (
-      cancellation?.phase === 'attempted' ||
-      cancellation?.phase === 'acknowledged'
+      !cancellation ||
+      cancellation.phase === 'prepared' ||
+      cancellation.phase === 'signed' ||
+      cancellation.unsent
     ) {
-      cancellationFailure = 'unconfirmed';
-    } else {
       cancellationFailure = 'not_sent';
+    } else {
+      // Attempted, acknowledged, or failed in a journal that predates the
+      // rejected/unsent flags: it may have reached the venue.
+      cancellationFailure = 'unconfirmed';
     }
   }
   return {
