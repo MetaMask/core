@@ -13,7 +13,7 @@ describe('createUnsupportedMethodMiddleware', () => {
     id: 1,
     method,
   });
-  const getMockResponse = (): PendingJsonRpcResponse => ({
+  const getMockResponse = (): PendingJsonRpcResponse<null> => ({
     jsonrpc: jsonrpc2,
     id: 'foo',
   });
