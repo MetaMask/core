@@ -566,34 +566,17 @@ export class SentinelApiService extends BaseDataService<
   async getVaultWhitelistSignature(
     request: SentinelVaultWhitelistSignRequest,
   ): Promise<SentinelVaultWhitelistSignResponse> {
-    const controller = new AbortController();
-    const timeout = setTimeout(
-      () => controller.abort(),
-      VAULT_WHITELIST_SIGN_TIMEOUT_MS,
-    );
+    const signal = AbortSignal.timeout(VAULT_WHITELIST_SIGN_TIMEOUT_MS);
     // The registry lookup and auth token do not take a signal, so race them too.
-    const timedOut = new Promise<never>((_resolve, reject) => {
-      controller.signal.addEventListener(
-        'abort',
-        () =>
-          reject(
-            new DOMException(
-              'Sentinel API: vault-whitelist-sign request timed out',
-              'AbortError',
-            ),
-          ),
-        { once: true },
-      );
-    });
-
-    try {
-      return await Promise.race([
-        this.#requestVaultWhitelistSignature(request, controller.signal),
-        timedOut,
-      ]);
-    } finally {
-      clearTimeout(timeout);
-    }
+    const timedOut = new Promise<never>((_resolve, reject) =>
+      signal.addEventListener('abort', () => reject(signal.reason as Error), {
+        once: true,
+      }),
+    );
+    return await Promise.race([
+      this.#requestVaultWhitelistSignature(request, signal),
+      timedOut,
+    ]);
   }
 
   /**

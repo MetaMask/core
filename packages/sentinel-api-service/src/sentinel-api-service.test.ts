@@ -320,6 +320,22 @@ function mockNetworks(times = 1): nock.Scope {
     .reply(200, MOCK_NETWORKS);
 }
 
+/**
+ * Makes `AbortSignal.timeout` use `setTimeout`, since Node's native timer is
+ * not controlled by fake timers.
+ */
+function mockAbortSignalTimeout(): void {
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((delay) => {
+    const controller = new AbortController();
+    setTimeout(
+      () =>
+        controller.abort(new DOMException('Signal timed out', 'TimeoutError')),
+      delay,
+    );
+    return controller.signal;
+  });
+}
+
 // ============================================================
 // Tests
 // ============================================================
@@ -1527,6 +1543,7 @@ describe('SentinelApiService', () => {
       },
     ])('aborts a stalled $stage after 10 seconds', async ({ respond }) => {
       vi.useFakeTimers();
+      mockAbortSignalTimeout();
       const fetchMock = vi
         .fn<typeof fetch>()
         .mockResolvedValueOnce(Response.json(MOCK_NETWORKS))
@@ -1555,7 +1572,7 @@ describe('SentinelApiService', () => {
         await vi.advanceTimersByTimeAsync(9_999);
         expect(signal?.aborted).toBe(false);
         await vi.advanceTimersByTimeAsync(1);
-        expect(await result).toMatchObject({ name: 'AbortError' });
+        expect(await result).toMatchObject({ name: 'TimeoutError' });
         expect(signal?.aborted).toBe(true);
       } finally {
         service.destroy();
@@ -1565,6 +1582,7 @@ describe('SentinelApiService', () => {
 
     it('aborts a stalled registry lookup after 10 seconds', async () => {
       vi.useFakeTimers();
+      mockAbortSignalTimeout();
       const fetchMock = vi
         .fn<typeof fetch>()
         .mockImplementationOnce(async () => await new Promise(() => undefined));
@@ -1575,7 +1593,7 @@ describe('SentinelApiService', () => {
           .getVaultWhitelistSignature(request)
           .catch((error: unknown) => error);
         await vi.advanceTimersByTimeAsync(10_000);
-        expect(await result).toMatchObject({ name: 'AbortError' });
+        expect(await result).toMatchObject({ name: 'TimeoutError' });
         expect(fetchMock).toHaveBeenCalledTimes(1);
       } finally {
         service.destroy();
