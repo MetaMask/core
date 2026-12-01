@@ -47,6 +47,8 @@ export type IndexedTransaction = {
   methodId?: string;
   transactionCategory?: string;
   transactionProtocol?: string;
+  /** Accounts API classification, e.g. `SPAM_TOKEN_TRANSFER`. */
+  transactionType?: string;
   valueTransfers?: IndexedValueTransfer[];
   fees?: Fee[];
 };
@@ -68,6 +70,7 @@ export function fromV1Transaction(
     methodId: transaction.methodId,
     transactionCategory: transaction.transactionCategory,
     transactionProtocol: transaction.transactionProtocol,
+    transactionType: transaction.transactionType,
     valueTransfers: transaction.valueTransfers,
     fees: getFees(transaction),
   };
@@ -165,6 +168,7 @@ export function fromV5TransactionRecord(record: V5TransactionRecord): {
       methodId: tx.methodId ?? undefined,
       transactionCategory: tx.transactionCategory,
       transactionProtocol: tx.transactionProtocol,
+      transactionType: tx.transactionType,
       valueTransfers: valueTransfers.map(fromV5ValueTransfer),
       fees: fromV5Fee(fee),
     },
