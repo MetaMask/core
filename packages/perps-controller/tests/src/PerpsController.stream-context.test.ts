@@ -523,6 +523,8 @@ describe('PerpsController stream context', () => {
         accountId,
         callback: late,
       });
+      // A replay to a late reader is queued; let it run before asserting.
+      await vi.advanceTimersByTimeAsync(0);
 
       expect(throttled).toHaveBeenCalledExactlyOnceWith(venueValue('10'));
       expect(onError).toHaveBeenCalledWith(expect.any(Error));
