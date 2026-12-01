@@ -2112,13 +2112,21 @@ describe('Lighter bounded Chase provider probe', () => {
         );
         expect(result).toMatchObject({
           status: 'unresolved',
-          order: { status: 'termination_pending', restingOrderId: '9001' },
+          order: {
+            status: 'termination_pending',
+            restingOrderId: '9001',
+            cancellationFailure: 'rejected',
+          },
         });
         const current = (
           await env.restored.provider.getNativeChaseRecords()
         )[0];
         expect(current.children[0].cancellations).toStrictEqual([
-          { ...env.retained.children[0].cancellations[0], phase: 'failed' },
+          {
+            ...env.retained.children[0].cancellations[0],
+            phase: 'failed',
+            rejected: true,
+          },
         ]);
         expectNoDispatch(env.restored);
         // Ordinary explicit cancellation retains its existing financial behavior.

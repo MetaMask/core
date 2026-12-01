@@ -435,7 +435,7 @@ describe('Lighter bounded Chase lifecycle', () => {
       expect(env.io.cancel).toHaveBeenCalledTimes(1);
     });
 
-    it('reports a rejected self-stop cancel and keeps the live child tracked', async () => {
+    it('reports a cancel refused before dispatch as not sent and keeps the live child tracked', async () => {
       const env = setup();
       env.io.now = (): number => Date.now();
       await env.service.start(intent, env.io);
@@ -454,6 +454,84 @@ describe('Lighter bounded Chase lifecycle', () => {
       expect(toLighterChaseOrder(listed)).toMatchObject({
         status: 'termination_pending',
         stopReason: 'duration_reached',
+        cancellationFailure: 'not_sent',
+        restingOrderId: '9101',
+      });
+    });
+
+    // Stands in for the provider proving a sent cancel failed on the venue.
+    const rejectSentCancel = (env: TestEnvironment): void => {
+      vi.mocked(env.io.observe).mockImplementation(async (child) => {
+        child.cancellations
+          .filter((cancellation) => cancellation.phase !== 'prepared')
+          .forEach((cancellation) =>
+            Object.assign(cancellation, { phase: 'failed', rejected: true }),
+          );
+        return {
+          ...(env.observed.get(
+            child.clientOrderId,
+          ) as LighterChaseChildObservation),
+        };
+      });
+    };
+
+    it('reports a sent cancel the venue proves failed as rejected', async () => {
+      const env = setup();
+      await pendingCancel(env);
+      rejectSentCancel(env);
+
+      const result = await env.service.stop(
+        owner,
+        intent.handle,
+        env.io,
+        'canceled',
+      );
+
+      expect(result.children[0].cancellations).toStrictEqual([
+        expect.objectContaining({ phase: 'failed', rejected: true }),
+      ]);
+      expect(toLighterChaseOrder(result)).toMatchObject({
+        status: 'termination_pending',
+        stopReason: 'canceled',
+        cancellationFailure: 'rejected',
+        restingOrderId: '9101',
+      });
+    });
+
+    it('reports a rejection proven by restart reconciliation without a recorded error', async () => {
+      const env = setup();
+      await pendingCancel(env);
+      const stopping = env.service.stop(
+        owner,
+        intent.handle,
+        env.io,
+        'canceled',
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+      const pending = await stopping;
+      expect(toLighterChaseOrder(pending).cancellationFailure).toBe(
+        'unconfirmed',
+      );
+      const [key, raw] = [...env.disk.entries()][0];
+      const journal: { records: { error?: string }[] } = JSON.parse(raw);
+      delete journal.records[0].error;
+      env.disk.set(key, JSON.stringify(journal));
+
+      const restarted = new LighterChaseService({ storage: env.storage });
+      rejectSentCancel(env);
+      const reconciling = restarted.reconcileCancellation(
+        owner,
+        intent.handle,
+        '101',
+        { nonce: 202, txHash: 'cdefcdef', expiresAt: 120000 },
+        env.io,
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+      const result = await reconciling;
+
+      expect(result.error).toBeUndefined();
+      expect(toLighterChaseOrder(result)).toMatchObject({
+        status: 'termination_pending',
         cancellationFailure: 'rejected',
         restingOrderId: '9101',
       });

@@ -12948,6 +12948,7 @@ export class LighterProvider implements PerpsProvider {
           new BigNumber(exact.orders[0].remainingBaseAmount).lte(child.size)
         ) {
           dispatch.phase = 'failed';
+          dispatch.rejected = true;
         }
         return;
       }
@@ -12965,6 +12966,7 @@ export class LighterProvider implements PerpsProvider {
       if (getLighterTransactionOutcome(transaction.status) === 'failed') {
         assertCurrent();
         dispatch.phase = 'failed';
+        dispatch.rejected = true;
       } else {
         // Exact venue evidence survives later indexer loss, including restart.
         await recordEvidence(dispatch, true);

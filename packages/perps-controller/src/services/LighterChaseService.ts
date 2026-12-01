@@ -76,6 +76,8 @@ const DispatchStruct = type({
   txHash: optional(string()),
   expiresAt: optional(number()),
   acknowledged: optional(boolean()),
+  /** Venue evidence proved this sent transaction failed or never executed. */
+  rejected: optional(boolean()),
 });
 const ObservationStruct = type({
   orderId: string(),
@@ -1477,18 +1479,23 @@ export function toLighterChaseOrder(record: LighterChaseRecord): ChaseOrder {
   const adverse = intent.isBuy
     ? amount(price).minus(arrival)
     : arrival.minus(amount(price));
+  // Derived from the durable dispatch, never from the free-form error.
   const cancellation = child?.cancellations.at(-1);
   let cancellationFailure: ChaseOrder['cancellationFailure'];
   if (
     record.status === 'termination_pending' &&
-    record.error !== undefined &&
+    record.stopReason !== undefined &&
     child &&
     child.placement.phase !== 'failed' &&
     !child.observation?.terminal
   ) {
-    if (cancellation) {
-      cancellationFailure =
-        cancellation.phase === 'failed' ? 'rejected' : 'unconfirmed';
+    if (cancellation?.rejected) {
+      cancellationFailure = 'rejected';
+    } else if (
+      cancellation?.phase === 'attempted' ||
+      cancellation?.phase === 'acknowledged'
+    ) {
+      cancellationFailure = 'unconfirmed';
     } else {
       cancellationFailure = 'not_sent';
     }

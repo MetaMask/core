@@ -777,9 +777,11 @@ export type ChaseOrder = {
    */
   stopReason?: ChaseOrderStatus;
   /**
-   * Set while `termination_pending` when cleanup of the live child failed:
-   * `rejected` (the cancel failed), `unconfirmed` (sent but the child is not
-   * yet seen terminal) or `not_sent` (no cancel could be sent).
+   * Set while a stopped Chase is `termination_pending` with a live child, from
+   * its latest cancellation: `rejected` (venue evidence shows the sent cancel
+   * failed or never executed), `unconfirmed` (the cancel may have been sent and
+   * the child is not yet seen terminal) or `not_sent` (no cancel was sent, or
+   * it was refused before dispatch).
    */
   cancellationFailure?: 'rejected' | 'unconfirmed' | 'not_sent';
   providerId?: PerpsProviderType;
