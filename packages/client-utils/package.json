@@ -57,7 +57,7 @@
     "@metamask/core-backend": "^15.0.0",
     "@metamask/keyring-api": "^24.3.0",
     "@metamask/slip44": "^4.5.0",
-    "@metamask/transaction-controller": "^74.5.1",
+    "@metamask/transaction-controller": "^74.6.0",
     "@metamask/utils": "^12.1.0",
     "eth-chainlist": "^0.0.881"
   },
