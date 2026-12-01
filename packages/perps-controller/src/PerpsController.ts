@@ -3610,12 +3610,15 @@ export class PerpsController extends BaseController<
    * toggle chained on the first's completion) from slipping between the
    * check and the lookup.
    *
-   * Unlike `#getActiveProviderWhenReady`, this never writes home state:
-   * callers that resolve their provider from the registry rather than the
-   * active route must not publish an active-provider error. The context the
-   * action was issued under is checked the same way — a client reconnect
-   * (disconnect then init) that switches account, network or provider must
-   * not carry the action into the new context.
+   * The wait itself never writes home state; whether the selection does is
+   * the selector's choice. The active-provider selector publishes
+   * `getActiveProvider`'s readiness errors to home state (for example a
+   * pre-init `getExchangeAccountStatus` records `CLIENT_NOT_INITIALIZED`),
+   * while the routed account read's registry selector reports readiness and
+   * registration failures only to its caller. The context the action was
+   * issued under is checked the same way — a client reconnect (disconnect
+   * then init) that switches account, network or provider must not carry
+   * the action into the new context.
    *
    * @param select - The provider selection to run at the settled point.
    * @returns The selection's result.
