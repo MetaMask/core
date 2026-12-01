@@ -1,9 +1,9 @@
 import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine';
-import { Messenger } from '@metamask/messenger';
+import type { Messenger } from '@metamask/messenger';
 import type { NetworkClientId } from '@metamask/network-controller';
 import type { Json, JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
 
-import { SelectedNetworkControllerGetNetworkClientIdForDomainAction } from './SelectedNetworkController-method-action-types.js';
+import type { SelectedNetworkControllerGetNetworkClientIdForDomainAction } from './SelectedNetworkController-method-action-types.js';
 import { SelectedNetworkControllerActionTypes } from './SelectedNetworkController.js';
 
 export type SelectedNetworkMiddlewareJsonRpcRequest = JsonRpcRequest & {
