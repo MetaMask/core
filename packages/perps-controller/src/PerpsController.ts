@@ -3639,17 +3639,23 @@ export class PerpsController extends BaseController<
   /**
    * Check the selected wallet’s venue registration once, without signing.
    *
+   * The named ID resolves against the provider registry, so a caller can ask
+   * about a venue that is registered but not active. Unknown IDs and known
+   * but unregistered venues reject with `PROVIDER_NOT_FOUND`; provider
+   * errors propagate rather than reporting the wallet as unregistered.
+   *
    * @param params - Explicit provider route.
    * @returns Registration status and the account index when the venue has one.
    */
   async getExchangeAccountStatus(
     params: GetExchangeAccountStatusParams,
   ): Promise<ExchangeAccountStatus> {
-    const provider = await this.#getActiveProviderWhenReady();
-    if (
-      !isPerpsProviderType(params.providerId) ||
-      this.#hasConflictingProviderRoute(params.providerId, provider)
-    ) {
+    await this.#getActiveProviderWhenReady();
+    if (!isPerpsProviderType(params.providerId)) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+    const provider = this.providers.get(params.providerId);
+    if (!provider) {
       throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
     }
     if (!provider.getExchangeAccountStatus) {
@@ -6415,10 +6421,41 @@ export class PerpsController extends BaseController<
    * For standalone mode, bypasses getActiveProvider() to allow account state queries
    * without full perps initialization (e.g., for checking if user has perps funds)
    *
+   * With an explicit `providerId`, the read goes to that registered venue
+   * instead of the active provider and returns its ordinary account state as
+   * a plain result: the active account snapshot is left untouched. Unknown
+   * IDs and known but unregistered venues reject with `PROVIDER_NOT_FOUND`.
+   *
    * @param params - The operation parameters.
    * @returns A promise that resolves to the result.
    */
   async getAccountState(params?: GetAccountStateParams): Promise<AccountState> {
+    const providerId = params?.providerId;
+    if (providerId !== undefined) {
+      await this.#getActiveProviderWhenReady();
+      if (!isPerpsProviderType(providerId)) {
+        throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+      }
+      const routedProvider = this.providers.get(providerId);
+      if (!routedProvider) {
+        throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+      }
+      // No state manager and no account-data context: an off-venue read is a
+      // plain data result and must not overwrite the active account snapshot
+      // or the home last-error state.
+      return await this.#marketDataService.getAccountState({
+        provider: routedProvider,
+        params,
+        context: this.#createServiceContext('getAccountState', {
+          tracingContext: {
+            provider: providerId,
+            isTestnet: this.state.isTestnet,
+          },
+          stateManager: undefined,
+        }),
+      });
+    }
+
     // For standalone mode, access provider directly without initialization check
     // This allows discovery use cases (checking if user has perps funds) without full perps setup
     if (params?.standalone && params.userAddress) {

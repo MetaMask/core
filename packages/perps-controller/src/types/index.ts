@@ -2123,6 +2123,14 @@ export type GetPositionsParams = {
 
 export type GetAccountStateParams = {
   /**
+   * Read this registered venue instead of the active provider. The result is
+   * the venue's ordinary account state and does not update the active
+   * account snapshot. Rejects with `PROVIDER_NOT_FOUND` when the ID is not a
+   * supported venue or is not registered. Omit it to read the active
+   * provider as before.
+   */
+  providerId?: PerpsProviderType;
+  /**
    * Defaults to the selected account. Providers that cannot query another
    * wallet reject unsupported scopes rather than returning the selected
    * wallet's balance, even when `throwOnUnavailable` is false.

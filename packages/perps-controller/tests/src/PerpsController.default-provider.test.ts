@@ -860,6 +860,11 @@ describe('PerpsController default provider', () => {
 
     it('defaults to registered only for the active direct venue', async () => {
       controller.testMarkInitialized();
+      controller.testSetProviders(
+        new Map<PerpsProviderType, PerpsProvider>([
+          ['hyperliquid', mockProvider],
+        ]),
+      );
       controller.testSetActiveProvider(mockProvider);
       await expect(
         controller.getExchangeAccountStatus({ providerId: 'hyperliquid' }),
@@ -867,6 +872,169 @@ describe('PerpsController default provider', () => {
       await expect(
         controller.getExchangeAccountStatus({ providerId: 'lighter' }),
       ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    });
+  });
+
+  describe('cross-venue account reads', () => {
+    // The real MarketDataService owns the snapshot write, so these tests swap
+    // it in for the account-state path and assert committed controller state.
+    const useRealMarketDataService = async () => {
+      const { MarketDataService: RealMarketDataService } =
+        await vi.importActual<
+          typeof import('../../src/services/MarketDataService.js')
+        >('../../src/services/MarketDataService.js');
+      const realService = new RealMarketDataService(
+        mockInfrastructure as never,
+      );
+      mockMarketDataServiceInstance.getAccountState.mockImplementation(
+        (options: never) => realService.getAccountState(options),
+      );
+    };
+
+    const accountWith = (providerId: PerpsProviderType, total: string) => ({
+      providerId,
+      spendableBalance: total,
+      withdrawableBalance: total,
+      totalBalance: total,
+      marginUsed: '0',
+      unrealizedPnl: '0',
+      returnOnEquity: '0',
+    });
+
+    beforeEach(() => {
+      mockProvider.getAccountState.mockResolvedValue(
+        accountWith('hyperliquid', '100'),
+      );
+      (lighterProvider.getAccountState as Mock).mockResolvedValue(
+        accountWith('lighter', '200'),
+      );
+    });
+
+    it.each(['hyperliquid', 'lighter', 'aggregated'] as const)(
+      'routes each balance read to the named venue and keeps the home snapshot intact (active: %s)',
+      async (activeProvider) => {
+        await useRealMarketDataService();
+        if (activeProvider === 'aggregated') {
+          setupAggregatedMode('hyperliquid');
+        } else {
+          controller.testMarkInitialized();
+          controller.testSetProviders(
+            new Map<PerpsProviderType, PerpsProvider>([
+              ['hyperliquid', mockProvider],
+              ['lighter', lighterProvider],
+            ]),
+          );
+          controller.testSetActiveProvider(
+            activeProvider === 'lighter' ? lighterProvider : mockProvider,
+          );
+          controller.testUpdate((state) => {
+            state.activeProvider = activeProvider;
+          });
+        }
+
+        // The home snapshot comes from the unrouted read.
+        await controller.getAccountState();
+        const homeBalance = controller.state.accountState?.totalBalance;
+        expect(homeBalance).toBeDefined();
+
+        await expect(
+          controller.getAccountState({ providerId: 'lighter' }),
+        ).resolves.toStrictEqual(accountWith('lighter', '200'));
+        await expect(
+          controller.getAccountState({ providerId: 'hyperliquid' }),
+        ).resolves.toStrictEqual(accountWith('hyperliquid', '100'));
+
+        // Neither off-venue read replaced the active or combined snapshot.
+        expect(controller.state.accountState?.totalBalance).toBe(homeBalance);
+        expect(controller.state.activeProvider).toBe(
+          activeProvider === 'aggregated' ? 'aggregated' : activeProvider,
+        );
+      },
+    );
+
+    it.each(['aggregated', 'hyperliquid'] as const)(
+      'returns the named venue registration without changing the selection (active: %s)',
+      async (activeProvider) => {
+        if (activeProvider === 'aggregated') {
+          setupAggregatedMode('hyperliquid');
+        } else {
+          controller.testMarkInitialized();
+          controller.testSetProviders(
+            new Map<PerpsProviderType, PerpsProvider>([
+              ['hyperliquid', mockProvider],
+              ['lighter', lighterProvider],
+            ]),
+          );
+          controller.testSetActiveProvider(mockProvider);
+        }
+        lighterProvider.getExchangeAccountStatus = vi
+          .fn()
+          .mockResolvedValue({ registered: true, accountIndex: 28 });
+
+        await expect(
+          controller.getExchangeAccountStatus({ providerId: 'lighter' }),
+        ).resolves.toStrictEqual({ registered: true, accountIndex: 28 });
+
+        lighterProvider.getExchangeAccountStatus = vi
+          .fn()
+          .mockResolvedValue({ registered: false });
+        await expect(
+          controller.getExchangeAccountStatus({ providerId: 'lighter' }),
+        ).resolves.toStrictEqual({ registered: false });
+
+        expect(controller.state.activeProvider).toBe(activeProvider);
+        if (activeProvider === 'aggregated') {
+          expect(controller.state.defaultProvider).toBe('hyperliquid');
+        }
+      },
+    );
+
+    it('keeps unrouted reads on the active provider and standalone discovery intact', async () => {
+      await useRealMarketDataService();
+      setupAggregatedMode('hyperliquid');
+
+      // Unrouted: the aggregated wrapper reads every venue and combines them.
+      await expect(controller.getAccountState()).resolves.toStrictEqual(
+        expect.objectContaining({ totalBalance: '300' }),
+      );
+
+      // Standalone discovery without a venue keeps its existing route.
+      const standaloneRead = controller.getAccountState({
+        standalone: true,
+        userAddress: '0x1234567890123456789012345678901234567890',
+      });
+      await expect(standaloneRead).resolves.toBeDefined();
+    });
+
+    it('rejects missing providers on both reads without answering from another venue', async () => {
+      setupAggregatedMode('hyperliquid');
+
+      // Unknown runtime ID.
+      await expect(
+        controller.getAccountState({ providerId: 'solo' as PerpsProviderType }),
+      ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+      await expect(
+        controller.getExchangeAccountStatus({
+          providerId: 'solo' as PerpsProviderType,
+        }),
+      ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+
+      // Known venue that is not registered.
+      controller.testSetProviders(
+        new Map<PerpsProviderType, PerpsProvider>([
+          ['hyperliquid', mockProvider],
+        ]),
+      );
+      await expect(
+        controller.getAccountState({ providerId: 'lighter' }),
+      ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+      await expect(
+        controller.getExchangeAccountStatus({ providerId: 'lighter' }),
+      ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+
+      expect(mockProvider.getAccountState).not.toHaveBeenCalled();
+      expect(lighterProvider.getAccountState).not.toHaveBeenCalled();
+      expect(controller.state.accountState).toBeNull();
     });
   });
 
