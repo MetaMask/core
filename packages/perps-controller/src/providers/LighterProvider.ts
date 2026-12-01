@@ -216,6 +216,7 @@ import type {
   RawLedgerUpdate,
   ReadyToTradeResult,
   SubscribeAccountParams,
+  SubscribeAvailableToTradeParams,
   SubscribeCandlesParams,
   SubscribeChaseOrderChangesParams,
   SubscribeMarketChangesParams,
@@ -18901,6 +18902,36 @@ export class LighterProvider implements PerpsProvider {
       this.#accountSubscribers.delete(scopedParams);
       this.#onListenerRemoved(LIGHTER_ACCOUNT_CHANNELS_KEY);
     };
+  }
+
+  /**
+   * Stream available to trade from Lighter's own account data. Lighter has
+   * no per-market figure: its cross collateral (`available_balance`, the
+   * account's `spendableBalance`) backs a new order on either side of any
+   * market, so both sides carry it.
+   *
+   * @param params - Market, optional account, callback and error handler.
+   * @returns A cleanup function to unsubscribe.
+   */
+  subscribeToAvailableToTrade(
+    params: SubscribeAvailableToTradeParams,
+  ): () => void {
+    const { symbol, accountId, callback, onError } = params;
+    return this.subscribeToAccount({
+      accountId,
+      onError,
+      callback: (account) => {
+        // `null` is a wallet change; the stream rebinds to the new account.
+        if (account) {
+          callback({
+            providerId: this.protocolId,
+            symbol,
+            long: account.spendableBalance,
+            short: account.spendableBalance,
+          });
+        }
+      },
+    });
   }
 
   subscribeToPositions(params: SubscribePositionsParams): () => void {

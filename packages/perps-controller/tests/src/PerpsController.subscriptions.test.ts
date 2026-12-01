@@ -1564,8 +1564,14 @@ describe('PerpsController', () => {
     };
 
     beforeEach(() => {
+      // An unavailable value reports through the channel's bounded retry.
+      vi.useFakeTimers();
       markControllerAsInitialized();
       controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
     });
 
     it('streams the active provider venue values unchanged', () => {
@@ -1588,18 +1594,25 @@ describe('PerpsController', () => {
       expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
     });
 
-    it('leaves the value unknown when the provider cannot read it from its venue', () => {
+    it('reports an error when the provider cannot read it from its venue', () => {
       delete (mockProvider as { subscribeToAvailableToTrade?: unknown })
         .subscribeToAvailableToTrade;
       const callback = vi.fn();
+      const onError = vi.fn();
 
       const unsubscribe = controller.subscribeToAvailableToTrade({
         symbol: 'BTC',
         callback,
+        onError,
       });
       unsubscribe();
 
       expect(callback).not.toHaveBeenCalled();
+      expect(onError).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          message: 'Available to trade is unavailable from this provider',
+        }),
+      );
     });
 
     it('leaves the value unknown when no provider is active', () => {
@@ -1618,20 +1631,46 @@ describe('PerpsController', () => {
       expect(callback).not.toHaveBeenCalled();
     });
 
-    it('leaves the value unknown for a route the active provider does not serve', () => {
+    it('reports an error for a route the active provider does not serve', () => {
       const subscribe = vi.fn();
       mockProvider.subscribeToAvailableToTrade = subscribe;
       const callback = vi.fn();
+      const onError = vi.fn();
 
       const unsubscribe = controller.subscribeToAvailableToTrade({
         symbol: 'BTC',
         providerId: 'lighter',
         callback,
+        onError,
       });
       unsubscribe();
 
       expect(subscribe).not.toHaveBeenCalled();
       expect(callback).not.toHaveBeenCalled();
+      expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
+    });
+
+    it('reports the error to a reader that joins once the retries are spent', () => {
+      delete (mockProvider as { subscribeToAvailableToTrade?: unknown })
+        .subscribeToAvailableToTrade;
+      const first = vi.fn();
+      const stopFirst = controller.subscribeToAvailableToTrade({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError: first,
+      });
+      vi.runAllTimers();
+      const late = vi.fn();
+
+      const stopLate = controller.subscribeToAvailableToTrade({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError: late,
+      });
+      stopLate();
+      stopFirst();
+
+      expect(late).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
     });
 
     it('logs and leaves the value unknown when the provider throws', () => {

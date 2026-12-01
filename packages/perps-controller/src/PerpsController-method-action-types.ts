@@ -1326,10 +1326,11 @@ export type PerpsControllerSubscribeToOrderBookAction = {
  * new value when the market's position, leverage or mark price changes.
  *
  * The callback only ever receives venue values. Until the first arrives the
- * value is unknown (`undefined` in clients). When no provider is active, the
- * route conflicts with the active provider, or the provider cannot read the
- * value from its venue, this returns a no-op cleanup and the value stays
- * unknown.
+ * value is unknown (`undefined` in clients). A call made while no provider
+ * is active (before init or while reinitializing) opens once one is. When
+ * the route conflicts with the active provider, or the provider cannot read
+ * the value from its venue, `onError` is called so clients can fall back to
+ * the account's spendable balance.
  *
  * @param params - Market, optional route/account, callback and error handler.
  * @returns A cleanup function to remove the subscription.

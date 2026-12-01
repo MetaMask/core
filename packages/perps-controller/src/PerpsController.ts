@@ -9485,10 +9485,11 @@ export class PerpsController extends BaseController<
    * new value when the market's position, leverage or mark price changes.
    *
    * The callback only ever receives venue values. Until the first arrives the
-   * value is unknown (`undefined` in clients). When no provider is active, the
-   * route conflicts with the active provider, or the provider cannot read the
-   * value from its venue, this returns a no-op cleanup and the value stays
-   * unknown.
+   * value is unknown (`undefined` in clients). A call made while no provider
+   * is active (before init or while reinitializing) opens once one is. When
+   * the route conflicts with the active provider, or the provider cannot read
+   * the value from its venue, `onError` is called so clients can fall back to
+   * the account's spendable balance.
    *
    * @param params - Market, optional route/account, callback and error handler.
    * @returns A cleanup function to remove the subscription.
@@ -9513,20 +9514,25 @@ export class PerpsController extends BaseController<
     const noop = (): void => {
       // No-op: value unavailable for this route
     };
+    const open = (provider: PerpsProvider | null): (() => void) => {
+      if (
+        !provider?.subscribeToAvailableToTrade ||
+        this.#hasConflictingProviderRoute(params.providerId, provider)
+      ) {
+        // Clients fall back to the account's spendable balance.
+        params.onError?.(
+          new Error('Available to trade is unavailable from this provider'),
+        );
+        return noop;
+      }
+      return provider.subscribeToAvailableToTrade(params);
+    };
     const provider = this.getActiveProviderOrNull();
-    if (
-      !provider?.subscribeToAvailableToTrade ||
-      this.#hasConflictingProviderRoute(params.providerId, provider)
-    ) {
-      return noop;
+    if (!provider) {
+      return open(provider);
     }
     try {
-      return this.#trackProviderSubscription(provider, (nextProvider) =>
-        this.#hasConflictingProviderRoute(params.providerId, nextProvider)
-          ? () => undefined
-          : (nextProvider.subscribeToAvailableToTrade?.(params) ??
-            (() => undefined)),
-      );
+      return this.#trackProviderSubscription(provider, open);
     } catch (error) {
       const safeError = ensureError(
         error,

@@ -15,8 +15,10 @@ import { PERPS_ERROR_CODES } from '../../src/perpsErrorCodes.js';
 import { HyperLiquidProvider } from '../../src/providers/HyperLiquidProvider.js';
 import { WebSocketConnectionState } from '../../src/types/index.js';
 import type {
+  PerpsAvailableToTrade,
   Position,
   PriceUpdate,
+  SubscribeAvailableToTradeParams,
   SubscribePositionsParams,
   SubscribePricesParams,
 } from '../../src/types/index.js';
@@ -413,5 +415,106 @@ describe('PerpsController stream context', () => {
     ).toStrictEqual([[price('BTC', '100')]]);
     provider.prices[1].callback([price('BTC', '101')]);
     expect(callback).toHaveBeenLastCalledWith([price('BTC', '101')]);
+  });
+  describe('available to trade', () => {
+    const venueValue = (long: string): PerpsAvailableToTrade => ({
+      providerId: 'hyperliquid',
+      symbol: 'BTC',
+      long,
+      short: long,
+    });
+
+    /**
+     * Give a provider a venue value stream that records each open.
+     *
+     * @param provider - The provider mock.
+     * @returns The streams it opened.
+     */
+    const serveAvailableToTrade = (
+      provider: StreamProvider,
+    ): SubscribeAvailableToTradeParams[] => {
+      const opened: SubscribeAvailableToTradeParams[] = [];
+      // The method is optional on providers, so there may be nothing to spy on.
+      Object.assign(provider, {
+        subscribeToAvailableToTrade: vi.fn(
+          (params: SubscribeAvailableToTradeParams) => {
+            opened.push(params);
+            return vi.fn();
+          },
+        ),
+      });
+      return opened;
+    };
+
+    beforeEach(() => {
+      // An unavailable value reports through the channel's bounded retry.
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('delivers the venue value to a subscription made before init', async () => {
+      const opened = serveAvailableToTrade(providers[0]);
+      const callback = vi.fn();
+      const onError = vi.fn();
+
+      const stop = controller.subscribeToAvailableToTrade({
+        symbol: 'BTC',
+        callback,
+        onError,
+      });
+      expect(opened).toHaveLength(0);
+      await controller.init();
+      opened[0].callback(venueValue('136.82'));
+      stop();
+
+      expect(callback).toHaveBeenCalledExactlyOnceWith(venueValue('136.82'));
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('delivers the venue value to a subscription made while reinitializing', async () => {
+      await controller.init();
+      const next = createStreamProvider();
+      providers.push(next);
+      const opened = serveAvailableToTrade(next);
+      const callback = vi.fn();
+
+      const toggling = controller.toggleTestnet();
+      expect(controller.isCurrentlyReinitializing()).toBe(true);
+      const stop = controller.subscribeToAvailableToTrade({
+        symbol: 'BTC',
+        callback,
+      });
+      expect(opened).toHaveLength(0);
+      await toggling;
+      opened[0].callback(venueValue('42'));
+      stop();
+
+      expect(callback).toHaveBeenCalledExactlyOnceWith(venueValue('42'));
+    });
+
+    it('follows the replacement provider, and reports one that cannot read the value', async () => {
+      serveAvailableToTrade(providers[0]);
+      await controller.init();
+      const callback = vi.fn();
+      const onError = vi.fn();
+      const stop = controller.subscribeToAvailableToTrade({
+        symbol: 'BTC',
+        callback,
+        onError,
+      });
+
+      const second = await reinitialize();
+      const opened = serveAvailableToTrade(second);
+      // The channel opened on `second` before the mock was given the stream.
+      expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
+      await vi.advanceTimersByTimeAsync(1_000);
+      opened[0].callback(venueValue('7'));
+      stop();
+
+      expect(callback).toHaveBeenLastCalledWith(venueValue('7'));
+    });
   });
 });

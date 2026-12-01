@@ -2542,8 +2542,8 @@ export class AggregatedPerpsProvider implements PerpsProvider {
 
   /**
    * Stream available to trade from the explicit route, else the default
-   * provider, as order placement routes. A route without support returns a
-   * no-op cleanup and never calls back, so the value stays unknown.
+   * provider, as order placement routes. A route without support calls
+   * `onError` and returns a no-op cleanup; the value stays unknown.
    *
    * @param params - Market, optional route/account, callback and error handler.
    * @returns A cleanup function to unsubscribe.
@@ -2551,13 +2551,19 @@ export class AggregatedPerpsProvider implements PerpsProvider {
   subscribeToAvailableToTrade(
     params: SubscribeAvailableToTradeParams,
   ): () => void {
+    const unsupported = (): (() => void) => {
+      params.onError?.(
+        new Error('Available to trade is unavailable from this provider'),
+      );
+      return () => undefined;
+    };
     if (params.providerId === undefined) {
       return this.#trackDefaultRoutedSubscription({
         open: (provider) =>
           provider.subscribeToAvailableToTrade?.({
             ...params,
             providerId: this.#defaultProvider,
-          }) ?? (() => undefined),
+          }) ?? unsupported(),
         // As with a stopped stream, the old venue's value is now unknown.
         // Notify before opening the new stream, which may emit immediately.
         onInvalidate: () =>
@@ -2569,12 +2575,10 @@ export class AggregatedPerpsProvider implements PerpsProvider {
 
     const { providerId } = params;
     // Read the map directly: #getProviderOrDefault throws when the route is
-    // unavailable, and this method's contract is a no-op cleanup.
+    // unavailable, and this method reports through `onError` instead.
     const provider = this.#providers.get(providerId);
     if (!provider?.subscribeToAvailableToTrade) {
-      return () => {
-        // No-op: route missing or without a venue value
-      };
+      return unsupported();
     }
     return provider.subscribeToAvailableToTrade({ ...params, providerId });
   }

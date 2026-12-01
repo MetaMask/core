@@ -69,6 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `subscribeToAvailableToTrade` reports `onError` when the active provider, or the requested route, cannot report available to trade, instead of a silent no-op that left the value unknown, so clients can fall back to the account's `spendableBalance`. `AggregatedPerpsProvider` does the same for a route without support ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+  - `LighterProvider` now implements `subscribeToAvailableToTrade` from its account stream: both sides carry the account's `spendableBalance` (Lighter `available_balance`)
 - Deliver the latest HyperLiquid `activeAssetData` frame at once to a `subscribeToActiveAssetData` stream opened while another stream for the same wallet and market is live, instead of after the venue's next push (several seconds). The venue sends no snapshot to a subscriber that joins a shared subscription. A frame from a failed stream or an earlier connection is not replayed ([#11809](https://github.com/MetaMask/core/pull/11809))
 - Resume existing Lighter account, position, fill and order subscriptions by automatically checking for the account created by a first deposit, without reconnecting, prompting for a trading key, or replacing a ready trading signer. ([#11746](https://github.com/MetaMask/core/pull/11746))
 - After a Lighter signer reset, report the interrupted orders stream through `onError` and stop replaying its cached orders in both direct and multi-venue subscriptions until a fresh authenticated snapshot arrives. ([#11746](https://github.com/MetaMask/core/pull/11746))

@@ -2392,9 +2392,10 @@ export type PerpsAvailableToTrade = Readonly<{
  * Subscription to one market's available to trade.
  *
  * The callback receives venue values only. Until the first one arrives the
- * value is unknown and clients should render a placeholder. A provider that
- * cannot read the value from its venue never invokes the callback, so the
- * value stays unknown: no provider computes an estimate.
+ * value is unknown and clients should render a placeholder. When the provider
+ * cannot read the value from its venue, `onError` is called and the callback
+ * never is: clients fall back to the account's spendable balance, and no
+ * provider computes an estimate.
  */
 export type SubscribeAvailableToTradeParams = {
   /** Provider-specific market identifier, including any routing prefix. */
@@ -4100,8 +4101,8 @@ export type PerpsProvider = {
   subscribeToPublicTrades?(params: SubscribePublicTradesParams): () => void;
   /**
    * Stream one market's per-side available to trade as the venue reports it.
-   * Optional: a provider whose venue has no per-market value omits it, and the
-   * value stays unknown (`undefined`) for clients. Never computed locally.
+   * Optional: when a provider omits it, the controller reports `onError` to
+   * subscribers. Never computed locally.
    */
   subscribeToAvailableToTrade?(
     params: SubscribeAvailableToTradeParams,
