@@ -104,6 +104,7 @@ import {
   createTpslLegReplaceUnsupportedError,
   PerpsControllerError,
 } from '../errors.js';
+import { createAvailableToTradeUnavailableError } from '../internal/availableToTrade.js';
 import type { PerpsControllerMessenger } from '../PerpsController.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import { hasErrorInCauseChain } from '../services/causeChain.js';
@@ -18917,11 +18918,15 @@ export class LighterProvider implements PerpsProvider {
     params: SubscribeAvailableToTradeParams,
   ): () => void {
     const { symbol, accountId, callback, onError } = params;
+    if (!this.#webSocketCtor) {
+      // Without a socket the account stream never delivers.
+      onError?.(createAvailableToTradeUnavailableError());
+      return NOOP_UNSUBSCRIBE;
+    }
     return this.subscribeToAccount({
       accountId,
       onError,
       callback: (account) => {
-        // `null` is a wallet change; the stream rebinds to the new account.
         if (account) {
           callback({
             providerId: this.protocolId,
@@ -18929,7 +18934,12 @@ export class LighterProvider implements PerpsProvider {
             long: account.spendableBalance,
             short: account.spendableBalance,
           });
+          return;
         }
+        // A wallet switch or deselection: the shown value is another wallet's.
+        onError?.(
+          new Error('Lighter wallet changed; available to trade is unknown'),
+        );
       },
     });
   }
@@ -19868,8 +19878,22 @@ export class LighterProvider implements PerpsProvider {
       message.stats &&
       this.#accountIndex !== null
     ) {
+      let stats: ReturnType<typeof adaptAccountStateFromLighterUserStats>;
+      try {
+        stats = adaptAccountStateFromLighterUserStats(message.stats);
+      } catch (error) {
+        // With no account value yet, a dropped frame would leave readers
+        // waiting; a later frame still recovers the stream.
+        if (this.#lastStreamAccount === null) {
+          this.#notifySubscriptionError(
+            ensureError(error, 'LighterProvider.user_stats'),
+            ['account'],
+          );
+        }
+        throw error;
+      }
       const accountState: AccountState = {
-        ...adaptAccountStateFromLighterUserStats(message.stats),
+        ...stats,
         exchangeAccountStatus: {
           registered: true,
           accountIndex: this.#accountIndex,

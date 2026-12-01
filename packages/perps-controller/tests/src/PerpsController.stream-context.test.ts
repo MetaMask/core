@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked } from 'vitest';
 
+import { STREAM_RETRY_CONFIG } from '../../src/constants/perpsConfig.js';
 import {
   PerpsController,
   getDefaultPerpsControllerState,
@@ -510,7 +511,7 @@ describe('PerpsController stream context', () => {
       const opened = serveAvailableToTrade(second);
       // The channel opened on `second` before the mock was given the stream.
       expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
-      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(STREAM_RETRY_CONFIG.BaseDelayMs);
       opened[0].callback(venueValue('7'));
       stop();
 

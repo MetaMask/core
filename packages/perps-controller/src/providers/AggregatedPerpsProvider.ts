@@ -22,6 +22,7 @@ import {
   createTpslLegReplaceUnsupportedError,
   OrderDiscoveryError,
 } from '../errors.js';
+import { createAvailableToTradeUnavailableError } from '../internal/availableToTrade.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import { ProviderRouter } from '../routing/ProviderRouter.js';
 import { isProviderOnTestnet } from '../services/providerNetwork.js';
@@ -2552,9 +2553,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     params: SubscribeAvailableToTradeParams,
   ): () => void {
     const unsupported = (): (() => void) => {
-      params.onError?.(
-        new Error('Available to trade is unavailable from this provider'),
-      );
+      params.onError?.(createAvailableToTradeUnavailableError());
       return () => undefined;
     };
     if (params.providerId === undefined) {

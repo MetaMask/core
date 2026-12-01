@@ -2372,10 +2372,12 @@ export type SubscribeChaseOrderListsParams = {
 
 /**
  * USD amount the venue lets the account commit to a new order on one market,
- * per side. It is the venue's own figure (Hyperliquid: `activeAssetData`
- * `availableToTrade`), so it reflects the market's open position, its
- * unrealized PnL, resting orders and leverage. It differs from the
- * account-wide `AccountState.spendableBalance` whenever those apply.
+ * per side. It is the venue's own figure. Hyperliquid reports it per market
+ * (`activeAssetData` `availableToTrade`), so it reflects the market's open
+ * position, its unrealized PnL, resting orders and leverage, and differs from
+ * the account-wide `AccountState.spendableBalance` whenever those apply.
+ * Lighter has no per-market figure: both sides carry the account's cross
+ * collateral (`available_balance`, its `spendableBalance`).
  */
 export type PerpsAvailableToTrade = Readonly<{
   /** Provider that reported the value. */
@@ -2394,8 +2396,8 @@ export type PerpsAvailableToTrade = Readonly<{
  * The callback receives venue values only. Until the first one arrives the
  * value is unknown and clients should render a placeholder. When the provider
  * cannot read the value from its venue, `onError` is called and the callback
- * never is: clients fall back to the account's spendable balance, and no
- * provider computes an estimate.
+ * never is: clients fall back to the order venue's own `spendableBalance`
+ * (never an aggregate across venues), and no provider computes an estimate.
  */
 export type SubscribeAvailableToTradeParams = {
   /** Provider-specific market identifier, including any routing prefix. */

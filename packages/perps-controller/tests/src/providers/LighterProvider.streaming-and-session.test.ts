@@ -457,6 +457,127 @@ describe('LighterProvider', () => {
       }
     });
 
+    it('reports available to trade as unavailable without a WebSocket transport', () => {
+      const { provider } = buildProvider({ webSocketCtor: null });
+      const callback = vi.fn();
+      const onError = vi.fn();
+
+      const unsubscribe = provider.subscribeToAvailableToTrade({
+        symbol: 'BTC',
+        callback,
+        onError,
+      });
+      unsubscribe();
+
+      expect(callback).not.toHaveBeenCalled();
+      expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
+    });
+
+    it('reports available to trade as unknown after a wallet switch, before the next frame', async () => {
+      vi.useFakeTimers();
+      try {
+        const { provider, getUserAddressMock } = buildProvider({
+          webSocketCtor: fakeCtor,
+          registeredKey: 'a'.repeat(80),
+        });
+        const callback = vi.fn();
+        const onError = vi.fn();
+        const unsubscribe = provider.subscribeToAvailableToTrade({
+          symbol: 'BTC',
+          callback,
+          onError,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        const socket = FakeWebSocket.instances[0];
+        socket.open();
+        socket.receive({
+          type: 'subscribed/user_stats',
+          channel: 'user_stats:28',
+          stats: {
+            collateral: '10000',
+            portfolio_value: '11000',
+            leverage: '2',
+            available_balance: '6000',
+            margin_usage: '40',
+            buying_power: '0',
+          },
+        });
+        expect(callback).toHaveBeenCalledTimes(1);
+
+        // The new wallet's frame is held back: only the reset is observed.
+        getUserAddressMock.mockReturnValue('0xbbbb');
+        await provider.getAccountState().catch(() => undefined);
+
+        expect(onError).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({
+            message: 'Lighter wallet changed; available to trade is unknown',
+          }),
+        );
+        expect(callback).toHaveBeenCalledTimes(1);
+        unsubscribe();
+        await provider.disconnect();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('reports a malformed first account frame to available-to-trade readers', async () => {
+      vi.useFakeTimers();
+      try {
+        const { provider } = buildProvider({
+          webSocketCtor: fakeCtor,
+          registeredKey: 'a'.repeat(80),
+        });
+        const callback = vi.fn();
+        const onError = vi.fn();
+        const unsubscribe = provider.subscribeToAvailableToTrade({
+          symbol: 'BTC',
+          callback,
+          onError,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        const socket = FakeWebSocket.instances[0];
+        socket.open();
+
+        socket.receive({
+          type: 'subscribed/user_stats',
+          channel: 'user_stats:28',
+          stats: {
+            collateral: '10000USD',
+            portfolio_value: '11000',
+            leverage: '2',
+            available_balance: '6000',
+            margin_usage: '40',
+            buying_power: '0',
+          },
+        });
+        expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
+        expect(callback).not.toHaveBeenCalled();
+
+        // A later valid frame recovers the stream.
+        socket.receive({
+          type: 'update/user_stats',
+          channel: 'user_stats:28',
+          stats: {
+            collateral: '10000',
+            portfolio_value: '11000',
+            leverage: '2',
+            available_balance: '6000',
+            margin_usage: '40',
+            buying_power: '0',
+          },
+        });
+        expect(callback).toHaveBeenCalledWith(
+          expect.objectContaining({ long: '6000', short: '6000' }),
+        );
+        unsubscribe();
+        await provider.disconnect();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('applies position snapshots and deltas transactionally', async () => {
       const { provider, clientInstance } = buildProvider({
         webSocketCtor: fakeCtor,

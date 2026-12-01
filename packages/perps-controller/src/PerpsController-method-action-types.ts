@@ -1330,7 +1330,7 @@ export type PerpsControllerSubscribeToOrderBookAction = {
  * is active (before init or while reinitializing) opens once one is. When
  * the route conflicts with the active provider, or the provider cannot read
  * the value from its venue, `onError` is called so clients can fall back to
- * the account's spendable balance.
+ * the order venue's own spendable balance.
  *
  * @param params - Market, optional route/account, callback and error handler.
  * @returns A cleanup function to remove the subscription.

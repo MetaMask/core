@@ -52,6 +52,7 @@ import {
   MAX_TIMEOUT_MS,
 } from './constants/perpsConfig.js';
 import { isOrdersStreamPaused } from './errors.js';
+import { createAvailableToTradeUnavailableError } from './internal/availableToTrade.js';
 import type { PerpsControllerMethodActions } from './PerpsController-method-action-types.js';
 import { PERPS_ERROR_CODES } from './perpsErrorCodes.js';
 import { AggregatedPerpsProvider } from './providers/AggregatedPerpsProvider.js';
@@ -9489,7 +9490,7 @@ export class PerpsController extends BaseController<
    * is active (before init or while reinitializing) opens once one is. When
    * the route conflicts with the active provider, or the provider cannot read
    * the value from its venue, `onError` is called so clients can fall back to
-   * the account's spendable balance.
+   * the order venue's own spendable balance.
    *
    * @param params - Market, optional route/account, callback and error handler.
    * @returns A cleanup function to remove the subscription.
@@ -9519,10 +9520,8 @@ export class PerpsController extends BaseController<
         !provider?.subscribeToAvailableToTrade ||
         this.#hasConflictingProviderRoute(params.providerId, provider)
       ) {
-        // Clients fall back to the account's spendable balance.
-        params.onError?.(
-          new Error('Available to trade is unavailable from this provider'),
-        );
+        // Clients fall back to the order venue's spendable balance.
+        params.onError?.(createAvailableToTradeUnavailableError());
         return noop;
       }
       return provider.subscribeToAvailableToTrade(params);
