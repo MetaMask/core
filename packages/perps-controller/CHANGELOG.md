@@ -7,13 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- Release 1464.0.0 ([#11800](https://github.com/MetaMask/core/pull/11800))
-- Release 1460.0.0 ([#11789](https://github.com/MetaMask/core/pull/11789))
-- Release 1459.0.0 ([#11784](https://github.com/MetaMask/core/pull/11784))
-- Release 1455.0.0 ([#11761](https://github.com/MetaMask/core/pull/11761))
-
 ### Added
 
 - Add optional `stopReason` and `cancellationFailure` (`rejected`, `unconfirmed`, `not_sent`) to `ChaseOrder`: why a Chase whose child is cancelled on stop ended, and why its cleanup is still pending ([#11828](https://github.com/MetaMask/core/pull/11828))

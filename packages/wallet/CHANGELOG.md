@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- chore(wallet): Add `createDuplicateRequestFilterStream` and `createUnsupportedMethodMiddleware` ([#11839](https://github.com/MetaMask/core/pull/11839))
-
 ### Changed
 
 - Bump `@metamask/seedless-onboarding-controller` from `^12.1.0` to `^13.0.0` ([#11800](https://github.com/MetaMask/core/pull/11800))

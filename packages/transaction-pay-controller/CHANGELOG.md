@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [33.5.0]
+
 ### Added
 
 - Add the optional `secondLeg` flag to `GetAmountDataRequest`, set only when encoding calls for the settled amount in the non-atomic second leg. ([#11787](https://github.com/MetaMask/core/pull/11787))
@@ -2038,7 +2040,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#6820](https://github.com/MetaMask/core/pull/6820))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.4.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.5.0...HEAD
+[33.5.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.4.0...@metamask/transaction-pay-controller@33.5.0
 [33.4.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.3.0...@metamask/transaction-pay-controller@33.4.0
 [33.3.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.2.0...@metamask/transaction-pay-controller@33.3.0
 [33.2.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.1.1...@metamask/transaction-pay-controller@33.2.0
