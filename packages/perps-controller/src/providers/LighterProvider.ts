@@ -19875,11 +19875,14 @@ export class LighterProvider implements PerpsProvider {
     }
     if (
       type.includes('user_stats') &&
-      message.stats &&
+      (message.stats || type.startsWith('subscribed')) &&
       this.#accountIndex !== null
     ) {
       let stats: ReturnType<typeof adaptAccountStateFromLighterUserStats>;
       try {
+        if (!message.stats) {
+          throw new Error('Lighter user_stats snapshot has no stats');
+        }
         stats = adaptAccountStateFromLighterUserStats(message.stats);
       } catch (error) {
         // With no account value yet, a dropped frame would leave readers

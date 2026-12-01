@@ -496,6 +496,47 @@ describe('PerpsController stream context', () => {
       expect(callback).toHaveBeenCalledExactlyOnceWith(venueValue('42'));
     });
 
+    it('drops the retained value when the venue invalidates it', async () => {
+      const opened = serveAvailableToTrade(providers[0]);
+      await controller.init();
+      const accountId =
+        'eip155:1:0x1111111111111111111111111111111111111111' as const;
+      const throttled = vi.fn();
+      const onError = vi.fn();
+      const stop = controller.subscribeToAvailableToTrade({
+        symbol: 'BTC',
+        accountId,
+        callback: throttled,
+        onError,
+        throttleMs: 1_000,
+      });
+      opened[0].callback(venueValue('10'));
+      // Held for the throttled reader when the reset arrives.
+      opened[0].callback(venueValue('11'));
+
+      // A wallet reset with the next frame held back.
+      opened[0].onError?.(new Error('wallet changed'));
+      await vi.advanceTimersByTimeAsync(1_000);
+      const late = vi.fn();
+      const stopLate = controller.subscribeToAvailableToTrade({
+        symbol: 'BTC',
+        accountId,
+        callback: late,
+      });
+
+      expect(throttled).toHaveBeenCalledExactlyOnceWith(venueValue('10'));
+      expect(onError).toHaveBeenCalledWith(expect.any(Error));
+      expect(late).not.toHaveBeenCalled();
+      expect(
+        controller.getStreamSnapshot('availableToTrade', {
+          symbol: 'BTC',
+          accountId,
+        }),
+      ).toBeUndefined();
+      stopLate();
+      stop();
+    });
+
     it('follows the replacement provider, and reports one that cannot read the value', async () => {
       serveAvailableToTrade(providers[0]);
       await controller.init();

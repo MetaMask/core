@@ -9502,6 +9502,8 @@ export class PerpsController extends BaseController<
       'availableToTrade',
       params,
       (channelParams) => this.#openAvailableToTrade(channelParams),
+      // Every error makes the value unknown: replay and snapshots drop it.
+      { getSnapshotAfterError: () => ({}) },
     );
   }
 
