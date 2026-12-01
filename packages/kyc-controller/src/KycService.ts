@@ -406,10 +406,9 @@ export type CreateUkycSessionParams = {
 };
 
 /**
- * Encrypted capability authorization payload (base64url nonce + ciphertext)
- * accepted by `POST /sessions/:sessionId/authorizations`. Produced by
- * `wrapEncryptionKey` for both the `data_encryption_key` and the
- * `ukyc_capability_token`.
+ * Encrypted authorization envelope (base64url nonce + ciphertext)
+ * used for session authorization and deletion. Produced by `wrapEncryptionKey`
+ * for the `data_encryption_key`, `ukyc_capability_token`, and Kwil action token.
  */
 export type CapabilityAuthorization = {
   nonce: string;
@@ -420,6 +419,8 @@ export type SetAuthorizationsParams = {
   sessionId: string;
   wrappedEncryptionDataKey: CapabilityAuthorization;
   wrappedUkycCapabilityToken: CapabilityAuthorization;
+  /** Kwil action token sealed to the same attested Relay key as the uKYC capability token. */
+  wrappedRegistryActionToken?: CapabilityAuthorization;
 };
 
 export type CreateDeletionParams = {
@@ -444,6 +445,8 @@ export type CompleteDeletionParams = {
   deletionId: string;
   /** `delete`-scoped uKYC capability token, sealed with `wrapEncryptionKey`. */
   wrappedUkycCapabilityToken: CapabilityAuthorization;
+  /** `delete`-scoped Kwil action token, sealed to the same attested Relay key. */
+  wrappedRegistryActionToken?: CapabilityAuthorization;
   /**
    * AAL2 authentication token sent as the `Authorization` bearer value.
    * `DELETE /deletions/{deletionId}` rejects a canonical JWT whose `ext.aal`
@@ -965,6 +968,10 @@ export class KycService extends BaseDataService<
    * `wrapEncryptionKey` against the encryption schemas returned by
    * {@link KycService.createUkycSession}.
    *
+   * The wrapped Kwil action token is optional and omitted from the request
+   * body when not provided, for legacy compatibility. The session-status
+   * response and encryption schemas are unchanged.
+   *
    * @param params - The wrapped authorizations.
    * @returns The session status after the authorizations are applied.
    */
@@ -980,6 +987,7 @@ export class KycService extends BaseDataService<
       body: JSON.stringify({
         wrappedEncryptionDataKey: params.wrappedEncryptionDataKey,
         wrappedUkycCapabilityToken: params.wrappedUkycCapabilityToken,
+        wrappedRegistryActionToken: params.wrappedRegistryActionToken,
       }),
     });
     return this.#validateAndPatchSessionStatus(data, 'authorizations');
@@ -1033,15 +1041,16 @@ export class KycService extends BaseDataService<
 
   /**
    * Completes a prepared deletion (`DELETE /deletions/{deletionId}`) by
-   * forwarding the wrapped `delete`-scoped uKYC capability token. Relay
-   * redacts the encrypted blobs for the user named by that token.
+   * forwarding the wrapped `delete`-scoped storage token and, when provided,
+   * the separately wrapped `delete`-scoped Kwil action token.
    *
    * Authenticated with `params.aal2Token` as the `Authorization` bearer
    * value. The KYC API requires `ext.aal` of at least 2.
    *
    * @param params - The wrapped deletion.
    * @param params.deletionId - Deletion id from {@link KycService.createDeletion}.
-   * @param params.wrappedUkycCapabilityToken - Sealed `delete`-scoped token.
+   * @param params.wrappedUkycCapabilityToken - Sealed `delete`-scoped storage token.
+   * @param params.wrappedRegistryActionToken - Optional sealed `delete`-scoped Kwil action token.
    * @param params.aal2Token - AAL2 authentication token used as the
    * Authorization bearer value.
    */
@@ -1062,6 +1071,7 @@ export class KycService extends BaseDataService<
         method: 'DELETE',
         body: JSON.stringify({
           wrappedUkycCapabilityToken: params.wrappedUkycCapabilityToken,
+          wrappedRegistryActionToken: params.wrappedRegistryActionToken,
         }),
       },
       { bearerToken: params.aal2Token },

@@ -30,6 +30,7 @@ import type { KycServiceMethodActions } from './KycService-method-action-types.j
 import type {
   CapabilityAuthorization,
   EncryptionSchema,
+  SetAuthorizationsParams,
 } from './KycService.js';
 import { traceLogger } from './logger.js';
 import {
@@ -61,6 +62,7 @@ import type {
   KycVendorDisclaimersAccepted,
   KycVendorSigning,
 } from './types.js';
+import { UKYC_SESSION_OPERATIONS } from './ukyc/constants.js';
 import { deriveClientMaterial } from './ukyc/deriveClientMaterial.js';
 import type { UkycClientMaterial } from './ukyc/deriveClientMaterial.js';
 import { assertAttestedServerPublicKey } from './ukyc/jwtChain.js';
@@ -70,7 +72,10 @@ import {
   UkycLocalUserSecretStore,
 } from './ukyc/localUserSecret.js';
 import {
+  assertValidIdosRelayInserterId,
+  encodeSignedToken,
   encodeStorageAccessTokenForHeader,
+  signIdosActionToken,
   signStorageAccessToken,
 } from './ukyc/storageAccessToken.js';
 import type { UkycStorageOperation } from './ukyc/storageAccessToken.js';
@@ -120,10 +125,8 @@ export type KycTraceCallback = (
   fn?: () => void,
 ) => void | Promise<unknown>;
 
-// Lifetime of the read-only `ukyc_capability_token` minted when creating a
-// UKYC session. The storage-and-auth spec requires the token's `expires_at` to
-// cover the KYC session's expected lifetime — including the provider journey —
-// rather than a fixed short window, so this is a session-scoped window.
+// Session authorization tokens must cover the full KYC session, including the
+// provider journey.
 const UKYC_CAPABILITY_TOKEN_TTL_MS = 72 * 60 * 60 * 1000;
 
 // Lifetime of the `delete`-scoped `ukyc_capability_token`. The token is minted
@@ -391,6 +394,11 @@ export type KycControllerOptions = {
    * the launch outcome.
    */
   trace?: KycTraceCallback;
+  /**
+   * Canonical lowercase UUID of the idOS Relay inserter. When set, session
+   * authorization and AAL2 deletion use separate storage and Kwil tokens.
+   */
+  readonly idosRelayInserterId?: string;
 };
 
 // === CONTROLLER DEFINITION ===
@@ -415,6 +423,8 @@ export class KycController extends BaseController<
 
   readonly #trace?: KycTraceCallback;
 
+  readonly #idosRelayInserterId?: string;
+
   /** Handle for the scheduled next session-status poll, or `null`. */
   #sessionStatusPollTimer: ReturnType<typeof setTimeout> | null = null;
 
@@ -433,6 +443,7 @@ export class KycController extends BaseController<
    * @param options.sumsubLauncher - The platform SumSub launcher adapter.
    * @param options.trackKycAnalytics - Optional callbacks that record KYC analytics.
    * @param options.trace - Optional callback that records the SumSub launch duration.
+   * @param options.idosRelayInserterId - Optional idOS Relay inserter UUID for split authorization.
    */
   constructor({
     messenger,
@@ -440,6 +451,7 @@ export class KycController extends BaseController<
     sumsubLauncher,
     trackKycAnalytics,
     trace,
+    idosRelayInserterId,
   }: KycControllerOptions) {
     super({
       messenger,
@@ -451,6 +463,7 @@ export class KycController extends BaseController<
     this.#sumsubLauncher = sumsubLauncher;
     this.#trackKycAnalytics = trackKycAnalytics;
     this.#trace = trace;
+    this.#idosRelayInserterId = idosRelayInserterId;
     this.#localUserSecretStore = new UkycLocalUserSecretStore(this.messenger);
 
     this.messenger.registerMethodActionHandlers(
@@ -544,6 +557,10 @@ export class KycController extends BaseController<
     vendor: KycVendor;
     aal2Token?: string;
   }): Promise<KycSessionStatus> {
+    if (this.#idosRelayInserterId !== undefined) {
+      assertValidIdosRelayInserterId(this.#idosRelayInserterId);
+    }
+
     const partnerIdentity = await this.#getPartnerIdentityForVendor(
       params.vendor,
     );
@@ -972,9 +989,8 @@ export class KycController extends BaseController<
   }
 
   /**
-   * Creates or reuses a UKYC session, wraps the `data_encryption_key` and
-   * `ukyc_capability_token` against the returned encryption schemas, and
-   * submits both via authorizations. Stores the resulting session status.
+   * Creates or reuses a UKYC session, then wraps and submits its authorizations
+   * against the returned encryption schemas. Stores the resulting session status.
    * kyc-api returns the existing session if one with the same vendor and
    * canonicalUserId already exists.
    *
@@ -993,7 +1009,7 @@ export class KycController extends BaseController<
     aal2Token: string;
     partnerIdentityToken: string;
   }): Promise<KycSessionStatus> {
-    // Establish a per-session X25519 keypair used to seal both secrets. The
+    // Establish a per-session X25519 keypair used to seal authorizations. The
     // private half stays on the device; the public half is registered on the
     // session so the server can open later authorizations. Each encryption
     // schema from session creation supplies the matching server public key.
@@ -1025,14 +1041,13 @@ export class KycController extends BaseController<
   }
 
   /**
-   * Verifies encryption schemas, wraps the `data_encryption_key` and
-   * `ukyc_capability_token`, and submits both via
+   * Verifies encryption schemas, wraps session authorizations, and submits them via
    * {@link KycService.setAuthorizations}. Stores the resulting session status.
    *
    * @param params - Session key material and encryption schemas.
    * @param params.sessionId - UKYC session id to authorize.
    * @param params.sessionClientPrivateKey - Per-session X25519 private key
-   * used to seal both secrets.
+   * used to seal authorizations.
    * @param params.sessionClientPublicKey - Matching public key registered on
    * the session (must correspond to `sessionClientPrivateKey`).
    * @param params.encryptionDataKeySchema - Encryption schema for the data
@@ -1060,19 +1075,17 @@ export class KycController extends BaseController<
       capabilityTokenSchema,
     );
 
-    const { wrappedEncryptionDataKey, wrappedUkycCapabilityToken } =
-      await this.#generateWrappedAuthorizations(
-        sessionClientPrivateKey,
-        encryptionDataKeySchema,
-        capabilityTokenSchema,
-      );
+    const wrappedAuthorizations = await this.#generateWrappedAuthorizations(
+      sessionClientPrivateKey,
+      encryptionDataKeySchema,
+      capabilityTokenSchema,
+    );
 
     const sessionStatus = await this.messenger.call(
       'KycService:setAuthorizations',
       {
         sessionId,
-        wrappedEncryptionDataKey,
-        wrappedUkycCapabilityToken,
+        ...wrappedAuthorizations,
       },
     );
 
@@ -1359,23 +1372,28 @@ export class KycController extends BaseController<
   }
 
   /**
-   * Deletes the caller's encrypted KYC blobs from MetaMask servers.
+   * Deletes the caller's encrypted KYC blobs and, when opted in, requests
+   * irreversible deletion of the caller's idOS registry data.
    *
-   * Mints a fresh X25519 keypair, fetches a wrapping key from
-   * `POST /deletions`, seals a `delete`-scoped `ukyc_capability_token` (4 hour
-   * lifetime, client-presented) for that key, and submits it to
-   * `DELETE /deletions/{deletionId}`. Both KYC API calls are authenticated
-   * with `params.aal2Token`. Does not clear controller state.
+   * After AAL2 preparation and Relay key attestation, seals a `delete`-only
+   * storage token and, if configured, a separate `delete`-only Kwil token.
+   * Both tokens have a four-hour lifetime. The same `params.aal2Token`
+   * authenticates preparation and completion. Does not clear controller state.
    *
    * @param params - The deletion parameters.
    * @param params.aal2Token - AAL2 authentication token sent as the
    * Authorization bearer value for both deletion requests.
    */
   async deleteEncryptedStorage(params: { aal2Token: string }): Promise<void> {
-    if (!params.aal2Token) {
+    const { aal2Token } = params;
+    if (!aal2Token) {
       throw new Error(
         'KycController.deleteEncryptedStorage: aal2Token is required to delete encrypted KYC storage.',
       );
+    }
+    const inserterId = this.#idosRelayInserterId;
+    if (inserterId !== undefined) {
+      assertValidIdosRelayInserterId(inserterId);
     }
 
     const keyPair = await generateKeyPair();
@@ -1385,24 +1403,49 @@ export class KycController extends BaseController<
     const { deletionId, ukycCapabilityToken: capabilityTokenSchema } =
       await this.messenger.call('KycService:createDeletion', {
         sessionClientPublicKey,
-        aal2Token: params.aal2Token,
+        aal2Token,
       });
 
     await this.#verifyCapabilityTokenSchema(capabilityTokenSchema);
 
     const clientMaterial = await this.#getClientMaterial();
+    const relayPublicKeyX = capabilityTokenSchema.serverPublicKey.x;
+    const operations: UkycStorageOperation[] = ['delete'];
+    const issuedAt = new Date();
+    const expiresAt = new Date(
+      issuedAt.getTime() + UKYC_DELETE_CAPABILITY_TOKEN_TTL_MS,
+    );
     const wrappedUkycCapabilityToken = await this.#wrapCapabilityToken({
       clientMaterial,
       sessionClientPrivateKey,
-      serverPublicKeyX: capabilityTokenSchema.serverPublicKey.x,
-      operations: ['delete'],
-      expiresAt: new Date(Date.now() + UKYC_DELETE_CAPABILITY_TOKEN_TTL_MS),
+      serverPublicKeyX: relayPublicKeyX,
+      operations,
+      storageOnly: inserterId !== undefined,
+      issuedAt: inserterId === undefined ? undefined : issuedAt,
+      expiresAt,
     });
+    const registryAuthorization =
+      inserterId === undefined
+        ? {}
+        : {
+            wrappedRegistryActionToken: await this.#wrapRegistryActionToken(
+              sessionClientPrivateKey,
+              relayPublicKeyX,
+              {
+                material: clientMaterial,
+                inserterId,
+                operations,
+                issuedAt,
+                expiresAt,
+              },
+            ),
+          };
 
     await this.messenger.call('KycService:completeDeletion', {
       deletionId,
       wrappedUkycCapabilityToken,
-      aal2Token: params.aal2Token,
+      ...registryAuthorization,
+      aal2Token,
     });
   }
 
@@ -1723,43 +1766,62 @@ export class KycController extends BaseController<
   }
 
   /**
-   * Derives the `data_encryption_key` from the `local_user_secret`, mints a
-   * capability token, and wraps both for the session server. Only the wrapped
-   * (encrypted) material ever leaves the device.
-   *
-   * Only the client holds the signing key derived from `local_user_secret`, so
-   * only the client can mint the token.
+   * Derives the DEK and token signing key from `local_user_secret`. Wraps the
+   * DEK for the enclave and each capability token separately for the Relay.
    *
    * @param sessionClientPrivateKey - Per-session X25519 private key used to
-   * seal both secrets.
+   * seal authorizations.
    * @param encryptionDataKey - Encryption schema for the data encryption key.
    * @param capabilityTokenSchema - Encryption schema for the capability token.
-   * @returns The wrapped encryption key and capability token.
+   * @returns The wrapped encryption key, storage token, and optional Kwil token.
    */
   async #generateWrappedAuthorizations(
     sessionClientPrivateKey: Uint8Array<ArrayBuffer>,
     encryptionDataKey: EncryptionSchema,
     capabilityTokenSchema: EncryptionSchema,
-  ): Promise<{
-    wrappedEncryptionDataKey: CapabilityAuthorization;
-    wrappedUkycCapabilityToken: CapabilityAuthorization;
-  }> {
+  ): Promise<Omit<SetAuthorizationsParams, 'sessionId'>> {
     const clientMaterial = await this.#getClientMaterial();
     const wrappedEncryptionDataKey = await wrapEncryptionKey(
       sessionClientPrivateKey,
       encryptionDataKey.serverPublicKey.x,
       clientMaterial.dataEncryptionKey,
     );
+    const inserterId = this.#idosRelayInserterId;
+    const relayPublicKeyX = capabilityTokenSchema.serverPublicKey.x;
+    const now = Date.now();
+    const issuedAt = new Date(now);
+    const expiresAt = new Date(now + UKYC_CAPABILITY_TOKEN_TTL_MS);
     const wrappedUkycCapabilityToken = await this.#wrapCapabilityToken({
       clientMaterial,
       sessionClientPrivateKey,
-      serverPublicKeyX: capabilityTokenSchema.serverPublicKey.x,
-      // TODO: Confirm with idOS when this can be switched back to read and a separate token is sent for write
-      operations: ['read', 'write'],
-      expiresAt: new Date(Date.now() + UKYC_CAPABILITY_TOKEN_TTL_MS),
+      serverPublicKeyX: relayPublicKeyX,
+      operations: [...UKYC_SESSION_OPERATIONS],
+      storageOnly: inserterId !== undefined,
+      issuedAt: inserterId === undefined ? undefined : issuedAt,
+      expiresAt,
     });
 
-    return { wrappedEncryptionDataKey, wrappedUkycCapabilityToken };
+    if (inserterId === undefined) {
+      return { wrappedEncryptionDataKey, wrappedUkycCapabilityToken };
+    }
+
+    const wrappedRegistryActionToken = await this.#wrapRegistryActionToken(
+      sessionClientPrivateKey,
+      relayPublicKeyX,
+      {
+        material: clientMaterial,
+        inserterId,
+        operations: UKYC_SESSION_OPERATIONS,
+        issuedAt,
+        expiresAt,
+      },
+    );
+
+    return {
+      wrappedEncryptionDataKey,
+      wrappedUkycCapabilityToken,
+      wrappedRegistryActionToken,
+    };
   }
 
   /**
@@ -1773,6 +1835,27 @@ export class KycController extends BaseController<
       this.#localUserSecretStore,
     );
     return await deriveClientMaterial(localUserSecret);
+  }
+
+  /**
+   * Mints a Kwil action token and seals it for the attested Relay key.
+   *
+   * @param sessionClientPrivateKey - X25519 private key used to seal the token.
+   * @param relayPublicKeyX - Attested Relay X25519 public key (base64url).
+   * @param params - Client material and Kwil token claims to sign.
+   * @returns The wrapped Kwil action token.
+   */
+  async #wrapRegistryActionToken(
+    sessionClientPrivateKey: Uint8Array<ArrayBuffer>,
+    relayPublicKeyX: string,
+    params: Parameters<typeof signIdosActionToken>[0],
+  ): Promise<CapabilityAuthorization> {
+    const token = await signIdosActionToken(params);
+    return await wrapEncryptionKey(
+      sessionClientPrivateKey,
+      relayPublicKeyX,
+      stringToBytes(encodeSignedToken(token)),
+    );
   }
 
   /**
@@ -1792,6 +1875,8 @@ export class KycController extends BaseController<
    * base64url) from the capability-token schema.
    * @param params.operations - Storage operations the token authorizes.
    * `delete` must be the sole operation.
+   * @param params.storageOnly - Limit the audience to UKYC Storage.
+   * @param params.issuedAt - Token issue time. Defaults to now.
    * @param params.expiresAt - Token expiry. Must be after the issue time.
    * @returns The wrapped capability token.
    */
@@ -1800,11 +1885,15 @@ export class KycController extends BaseController<
     sessionClientPrivateKey: Uint8Array<ArrayBuffer>;
     serverPublicKeyX: string;
     operations: UkycStorageOperation[];
+    storageOnly?: boolean;
+    issuedAt?: Date;
     expiresAt: Date;
   }): Promise<CapabilityAuthorization> {
     const ukycCapabilityToken = await signStorageAccessToken({
       material: params.clientMaterial,
       operations: params.operations,
+      storageOnly: params.storageOnly,
+      issuedAt: params.issuedAt,
       expiresAt: params.expiresAt,
     });
     return await wrapEncryptionKey(

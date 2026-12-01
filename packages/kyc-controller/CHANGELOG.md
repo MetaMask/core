@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `KycController` accepts an optional `idosRelayInserterId` to send a separate Kwil authorization for session creation and refresh, and a separate delete-only authorization for irreversible Kwil deletion after AAL2 preparation. Enable it only after kyc-api and Relay/Kwil support both flows. The default behavior is unchanged ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+
 ## [1.1.0]
 
 ### Added

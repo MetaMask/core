@@ -146,6 +146,43 @@ Endpoints:
 | `setAuthorizations`                  | `POST` | `/sessions/{id}/authorizations`              | Submit wrapped `data_encryption_key` and wrapped `ukyc_capability_token`               |
 | `createJourney`                      | `POST` | `/sessions/{id}/journey`                     | Create verification journey → applicant token                                          |
 
+##### Separate storage and Kwil authorization (local draft)
+
+To opt in, the host app passes `idosRelayInserterId` to `KycController` as a
+lowercase canonical UUID. Pair it with the exact Relay URL in use after
+resolving `IDOS_RELAY_URL` and any local override or fallback. A build label
+alone is not enough. There is no runtime lookup. For new sessions and
+authorization refreshes, the controller wraps the storage and Kwil tokens
+independently using the existing attested Relay key, without adding an encryption
+schema. `KycService` passes the Kwil token through as `wrappedRegistryActionToken`,
+an optional field on `POST /sessions/{id}/authorizations`. Both session tokens
+use exactly `['read', 'write']`. On Kwil, `read` lists credentials and `write`
+creates users or credentials. With the option set, storage tokens are
+storage-only and Kwil tokens are Kwil-only, with the inserter UUID as signed
+`act.sub`. Without the option, the legacy dual-audience storage token is sent
+alone.
+
+For opted-in deletion, the controller mints two `['delete']` tokens in the
+same MFA step: one to delete encrypted blobs from UKYC Storage and one to
+request irreversible freeze and wipe in Kwil. It mints them only after AAL2
+`POST /deletions` succeeds and the controller verifies the Relay key. The two
+tokens share the signing key, issue time, and four-hour expiry. They are sealed
+separately to the same attested key and sent to `DELETE /deletions/{deletionId}`
+with the same AAL2 bearer. The Registry envelope uses `wrappedRegistryActionToken`
+here too. Without opt-in, deletion still sends only the legacy token.
+
+**Release gates:** Confirm token lifetimes and obtain an idOS-compatible fixture.
+Enable opt-in only after kyc-api accepts and forwards `wrappedRegistryActionToken`
+on both endpoints and Relay/Kwil uses it.
+
+Before enforcement, existing in-flight sessions with legacy authorizations
+must successfully reauthorize with split tokens. idOS can report `expired` to
+trigger refresh on resume, but that status alone does not complete
+reauthorization. Retire mixed-version support after outstanding legacy
+permissions have drained and before enforcing the split. For split sessions,
+idOS must keep storage tokens out of Kwil. Splitting session authorization does
+not erase historic ledger entries.
+
 ### 2.3 `crypto.ts`
 
 Implements the Check/Auth frame credential decryption:

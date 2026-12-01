@@ -3,6 +3,8 @@ import { stringToBytes } from '@metamask/utils';
 
 import { toBase64Url } from '../encoding.js';
 import {
+  UKYC_KWIL_AUDIENCE,
+  UKYC_STORAGE_ACCESS_TOKEN_AUDIENCE,
   UKYC_STORAGE_ACCESS_TOKEN_AUDIENCES,
   UKYC_STORAGE_ACCESS_TOKEN_VERSION,
 } from './constants.js';
@@ -73,9 +75,36 @@ export type SignStorageAccessTokenParams = {
   presenter?: UkycTokenPresenter;
   /** UKYC session id. Required when presenter is `idos-relay`. */
   sessionId?: string;
+  /** Use only the UKYC Storage audience instead of the legacy dual audience. */
+  storageOnly?: boolean;
   /** Token issue time. Defaults to now. */
   issuedAt?: Date;
   /** Token expiry. Must be strictly after `issuedAt`. */
+  expiresAt: Date;
+};
+
+type IdosActionTokenPayload = {
+  version: 1;
+  aud: [typeof UKYC_KWIL_AUDIENCE];
+  /* eslint-disable @typescript-eslint/naming-convention */
+  signing_public_key: string;
+  operations: UkycStorageOperation[];
+  act: { sub: string };
+  issued_at: string;
+  expires_at: string;
+  /* eslint-enable @typescript-eslint/naming-convention */
+};
+
+type IdosActionToken = {
+  payload: IdosActionTokenPayload;
+  signature: string;
+};
+
+type SignIdosActionTokenParams = {
+  material: UkycClientMaterial;
+  inserterId: string;
+  operations: readonly UkycStorageOperation[];
+  issuedAt?: Date;
   expiresAt: Date;
 };
 
@@ -90,7 +119,7 @@ type JsonValue =
 /**
  * Serializes a JSON value to RFC 8785 (JCS) canonical form.
  *
- * Scope note: this implementation covers the JSON shapes used by UKYC storage
+ * Scope note: this implementation covers the JSON shapes used by UKYC token
  * payloads — objects, arrays, strings, integers, booleans, and null. Object
  * members are sorted by their UTF-16 code units (matching JS default string
  * ordering, which is what JCS requires) and `undefined` members are dropped.
@@ -167,6 +196,7 @@ export async function signStorageAccessToken(
     operations,
     presenter = 'client',
     sessionId,
+    storageOnly = false,
     issuedAt = new Date(),
     expiresAt,
   } = params;
@@ -195,7 +225,9 @@ export async function signStorageAccessToken(
 
   const payload: UkycStorageAccessTokenPayload = {
     version: UKYC_STORAGE_ACCESS_TOKEN_VERSION,
-    aud: [...UKYC_STORAGE_ACCESS_TOKEN_AUDIENCES],
+    aud: storageOnly
+      ? [UKYC_STORAGE_ACCESS_TOKEN_AUDIENCE]
+      : [...UKYC_STORAGE_ACCESS_TOKEN_AUDIENCES],
     storage_id: toBase64Url(material.storageId),
     signing_public_key: toBase64Url(material.signingPublicKey),
     operations,
@@ -210,8 +242,101 @@ export async function signStorageAccessToken(
     payload.session_id = sessionId;
   }
 
+  return await signPayload(material.signingKey, payload);
+}
+
+/**
+ * Validates the canonical lowercase UUID spelling without restricting the version.
+ *
+ * @param inserterId - The idOS Relay inserter ID.
+ */
+export function assertValidIdosRelayInserterId(inserterId: string): void {
+  if (
+    typeof inserterId !== 'string' ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u.test(
+      inserterId,
+    )
+  ) {
+    throw new Error(
+      'UKYC: idOS Relay inserter ID must be a canonical lowercase UUID.',
+    );
+  }
+}
+
+/**
+ * Signs a draft idOS Kwil action token scoped to a Relay inserter.
+ *
+ * @param params - The client material, inserter ID, operations, and validity window.
+ * @returns The signed token envelope.
+ */
+export async function signIdosActionToken(
+  params: SignIdosActionTokenParams,
+): Promise<IdosActionToken> {
+  const {
+    material,
+    inserterId,
+    operations,
+    issuedAt = new Date(),
+    expiresAt,
+  } = params;
+  assertValidIdosRelayInserterId(inserterId);
+
+  if (!Array.isArray(operations)) {
+    throw new Error('UKYC: idOS action token requires an operations array.');
+  }
+  const scopedOperations = Array.from<UkycStorageOperation>(operations);
+  assertValidOperations(scopedOperations);
+  if (
+    scopedOperations.some(
+      (operation) =>
+        operation !== 'read' && operation !== 'write' && operation !== 'delete',
+    )
+  ) {
+    throw new Error(
+      'UKYC: idOS action token contains an unsupported operation.',
+    );
+  }
+
+  const issuedAtSeconds = toRfc3339Seconds(issuedAt);
+  const expiresAtSeconds = toRfc3339Seconds(expiresAt);
+  if (!/^\d{4}-/u.test(issuedAtSeconds) || !/^\d{4}-/u.test(expiresAtSeconds)) {
+    throw new RangeError(
+      'UKYC: idOS action token timestamps must have RFC 3339 years.',
+    );
+  }
+  // Fixed-width UTC timestamps compare in chronological order.
+  if (expiresAtSeconds <= issuedAtSeconds) {
+    throw new Error(
+      'UKYC: idOS action token expires_at must be after issued_at.',
+    );
+  }
+
+  const payload: IdosActionTokenPayload = {
+    version: 1,
+    aud: [UKYC_KWIL_AUDIENCE],
+    signing_public_key: toBase64Url(material.signingPublicKey),
+    operations: scopedOperations,
+    act: { sub: inserterId },
+    issued_at: issuedAtSeconds,
+    expires_at: expiresAtSeconds,
+  };
+
+  return await signPayload(material.signingKey, payload);
+}
+
+/**
+ * Signs the JCS serialization of a token payload with the user's Ed25519 key.
+ *
+ * @param signingKey - The private signing key.
+ * @param payload - The claims to sign.
+ * @returns The signed token envelope.
+ */
+async function signPayload<Payload extends JsonValue>(
+  signingKey: UkycClientMaterial['signingKey'],
+  payload: Payload,
+): Promise<{ payload: Payload; signature: string }> {
   const message = stringToBytes(canonicalizeJson(payload));
-  const signature = await sign(material.signingKey, message);
+  const signature = await sign(signingKey, message);
 
   return {
     payload,
@@ -220,7 +345,7 @@ export async function signStorageAccessToken(
 }
 
 /**
- * Serializes a signed token to a compact string suitable for header transport
+ * Serializes a signed storage token to a compact string for header transport
  * (`Authorization: AccessToken <token>`, see `UKYC_CAPABILITY_AUTH_SCHEME`). The
  * complete envelope is base64url-encoded; the private `signing_key` is never
  * included.
@@ -230,6 +355,18 @@ export async function signStorageAccessToken(
  */
 export function encodeStorageAccessTokenForHeader(
   token: UkycStorageAccessToken,
+): string {
+  return encodeSignedToken(token);
+}
+
+/**
+ * Encodes a signed storage or idOS action token as base64url JSON.
+ *
+ * @param token - The signed token envelope.
+ * @returns The base64url-encoded envelope string.
+ */
+export function encodeSignedToken(
+  token: UkycStorageAccessToken | IdosActionToken,
 ): string {
   return toBase64Url(stringToBytes(JSON.stringify(token)));
 }
