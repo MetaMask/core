@@ -1,4 +1,3 @@
-import { Minipass } from 'minipass';
 import { ok } from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
@@ -138,45 +137,47 @@ async function extractFromTar(
     binary: Binary;
     checksum?: string;
   }[] = [];
-  await pipeline(
-    startDownload(url),
-    extractTar(
-      {
-        cwd: dir,
-        // @ts-expect-error: Types here broke in `tar@7.5.12`, but it appears to
-        // work fine as-is.
-        // See: https://github.com/isaacs/node-tar/issues/459
-        transform: (entry) => {
-          const absolutePath = entry.absolute;
-          if (!absolutePath) {
-            throw new Error('Missing absolute path for entry');
-          }
+  await extractTar(
+    {
+      cwd: dir,
+      input: startDownload(url),
+      transform: (
+        entry,
+        // oxlint-disable-next-line n/no-unsupported-features/node-builtins -- see below
+      ): TransformStream<Uint8Array, Uint8Array> | undefined => {
+        const absolutePath = entry.absolute;
+        if (!absolutePath) {
+          throw new Error('Missing absolute path for entry');
+        }
 
-          if (checksumAlgorithm) {
-            const hash = createHash(checksumAlgorithm);
-            const passThrough = new Minipass({ async: true });
-            passThrough.pipe(hash);
-            passThrough.on('end', () => {
+        if (checksumAlgorithm) {
+          const hash = createHash(checksumAlgorithm);
+          // oxlint-disable-next-line n/no-unsupported-features/node-builtins -- `TransformStream` is usable since Node 18; `tar@8` requires web streams anyway.
+          return new TransformStream<Uint8Array, Uint8Array>({
+            transform: (chunk, controller): void => {
+              hash.update(chunk);
+              controller.enqueue(chunk);
+            },
+            flush: (): void => {
               downloads.push({
                 path: absolutePath,
                 binary: entry.path as Binary,
                 checksum: hash.digest('hex'),
               });
-            });
-            return passThrough;
-          }
-
-          // When no checksum is needed, record the entry and return undefined
-          // to use the original stream without transformation
-          downloads.push({
-            path: absolutePath,
-            binary: entry.path as Binary,
+            },
           });
-          return;
-        },
+        }
+
+        // When no checksum is needed, record the entry and return undefined
+        // to write the original content without transformation
+        downloads.push({
+          path: absolutePath,
+          binary: entry.path as Binary,
+        });
+        return;
       },
-      binaries,
-    ),
+    },
+    binaries,
   );
   return downloads;
 }

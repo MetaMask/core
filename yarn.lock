@@ -6706,7 +6706,6 @@ __metadata:
     "@types/yargs": "npm:^17.0.35"
     "@types/yargs-parser": "npm:^21.0.3"
     "@typescript/native": "npm:typescript@^7.0.2"
-    minipass: "npm:^7.1.3"
     nock: "npm:15.0.5"
     rimraf: "npm:^6.1.4"
     tar: "npm:^8.0.0"
