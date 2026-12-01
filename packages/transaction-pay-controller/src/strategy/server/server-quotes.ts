@@ -432,10 +432,8 @@ async function buildServerQuoteRequest(
     // Prefer atomic execution, but let providers that cannot run the calls
     // still quote for the funds. The response determines whether execution is
     // deferred. Post-quote flows submit their own calls and must not opt in.
-    // Atomic max quotes are only valid when the calls are executed by the
-    // provider, so they must not opt in either.
+    // Max quotes whose calls are deferred are re-quoted non-atomically.
     if (
-      !isMaxAmount &&
       canDeferCalls({
         accountSupports7702,
         messenger,

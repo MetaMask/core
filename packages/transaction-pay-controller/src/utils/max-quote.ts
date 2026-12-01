@@ -90,7 +90,7 @@ export type MaxQuotesRequest<OriginalQuote> = {
  * the max amount. The request's `atomic` value is a subsidy hint:
  *
  * - Not `false`: quote atomically first, falling back to a non-atomic quote
- * when the route is not subsidized.
+ * when the route is not subsidized or the provider deferred the calls.
  * - `false`: quote non-atomically first, promoting to an atomic quote when the
  * route turns out to be subsidized. A failed promotion is terminal.
  *
@@ -205,7 +205,7 @@ async function getAtomicFirstQuotes<OriginalQuote>(
 
   return Promise.all(
     quotes.map(async (quote) => {
-      if (getQuoteDetails(quote).isSubsidized) {
+      if (isAtomicSubsidizedQuote(quote, getQuoteDetails)) {
         return withAtomicPromotionFailure(async () => {
           await validateAtomicQuote?.(quote);
           return quote;
@@ -271,6 +271,12 @@ async function getPromotedQuotes<OriginalQuote>(
           atomic.request,
           atomic.transaction,
         );
+
+        // The provider deferred the calls, so keep the non-atomic quote that
+        // already reserves gas and runs the calls as a second leg.
+        if (promotedQuote.requiresSecondLeg) {
+          return quote;
+        }
 
         if (!getQuoteDetails(promotedQuote).isSubsidized) {
           throw new Error('Promoted quote lost subsidy');
@@ -466,4 +472,22 @@ function cloneTransaction(transaction: TransactionMeta): TransactionMeta {
       ...requiredAsset,
     })),
   };
+}
+
+/**
+ * Whether a quote embeds the calls for the provider to execute on a subsidized
+ * route, so it can be used as an atomic max quote.
+ *
+ * A provider that defers the calls only moves the funds, so the quote must be
+ * replaced by a non-atomic quote that reserves gas and runs a second leg.
+ *
+ * @param quote - Quote returned for the atomic request.
+ * @param getQuoteDetails - Callback to read the strategy-specific details.
+ * @returns True if the quote can be used as an atomic max quote.
+ */
+function isAtomicSubsidizedQuote<OriginalQuote>(
+  quote: TransactionPayQuote<OriginalQuote>,
+  getQuoteDetails: MaxQuotesRequest<OriginalQuote>['getQuoteDetails'],
+): boolean {
+  return !quote.requiresSecondLeg && getQuoteDetails(quote).isSubsidized;
 }

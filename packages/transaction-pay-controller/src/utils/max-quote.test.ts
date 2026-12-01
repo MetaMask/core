@@ -69,16 +69,19 @@ function makeQuote(
   {
     isSubsidized = false,
     request = REQUEST_MOCK,
+    requiresSecondLeg,
     targetAmountRaw = '900',
   }: {
     isSubsidized?: boolean;
     request?: QuoteRequest;
+    requiresSecondLeg?: boolean;
     targetAmountRaw?: string;
   } = {},
 ): QuoteMock {
   return {
     original: { id, isSubsidized, targetAmountRaw },
     request,
+    requiresSecondLeg,
   } as QuoteMock;
 }
 
@@ -353,6 +356,28 @@ describe('max-quote', () => {
         );
       });
 
+      it('falls back to non-atomic gas station quote if calls deferred', async () => {
+        const deferredQuote = makeQuote('deferred', {
+          isSubsidized: true,
+          requiresSecondLeg: true,
+        });
+
+        getQuotesMock.mockResolvedValue([deferredQuote]);
+        requoteMock.mockResolvedValue(makeQuote('non-atomic'));
+
+        const result = await run();
+
+        expect(result.map((quote) => quote.original.id)).toStrictEqual([
+          'non-atomic-gas-station',
+        ]);
+        expect(validateAtomicQuoteMock).not.toHaveBeenCalled();
+        expect(requoteMock).toHaveBeenCalledWith(
+          deferredQuote,
+          { ...REQUEST_MOCK, atomic: false },
+          TRANSACTION_MOCK,
+        );
+      });
+
       it('throws if token decimals not found', async () => {
         getTokenInfoMock.mockReset().mockReturnValue(undefined);
 
@@ -463,6 +488,23 @@ describe('max-quote', () => {
             requiredAssets: [expect.objectContaining({ amount: '0x3b6' })],
           }),
         );
+      });
+
+      it('returns non-atomic quote if promoted quote defers calls', async () => {
+        getQuotesMock.mockResolvedValue([
+          makeQuote('a', { isSubsidized: true }),
+        ]);
+
+        requoteMock.mockResolvedValue(
+          makeQuote('promoted', { isSubsidized: true, requiresSecondLeg: true }),
+        );
+
+        const result = await run(NON_ATOMIC_REQUEST_MOCK);
+
+        expect(result.map((quote) => quote.original.id)).toStrictEqual([
+          'a-gas-station',
+        ]);
+        expect(validateAtomicQuoteMock).not.toHaveBeenCalled();
       });
 
       it('does not promote subsidized quote if account requires MFA', async () => {

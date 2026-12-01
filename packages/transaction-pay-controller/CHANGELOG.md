@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/transaction-controller` from `^74.5.1` to `^74.6.0` ([#11840](https://github.com/MetaMask/core/pull/11840))
 
+### Changed
+
+- Let providers that defer calls, such as M0, quote max server requests ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+  - Atomic max server requests now set `supportsDeferredCalls` when the calls can run as a second leg.
+  - A max quote with deferred calls is replaced by a non-atomic quote from the same provider that reserves gas and runs the calls as a second leg.
+
 ## [33.4.0]
 
 ### Changed
