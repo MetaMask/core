@@ -1,4 +1,4 @@
-import { BaseDataService } from '@metamask/base-data-service';
+import { BaseDataService, handleWhen } from '@metamask/base-data-service';
 import type {
   CreateServicePolicyOptions,
   DataServiceCacheUpdatedEvent,
@@ -242,6 +242,33 @@ export type ProfileServiceMessenger = Messenger<
 >;
 
 // ---------------------------------------------------------------------------
+// Retry policy
+// ---------------------------------------------------------------------------
+
+/**
+ * Determines whether a failed request should be retried.
+ *
+ * Client errors (4xx) are deterministic: repeating the request returns the
+ * same response, for example a `404` for a profile that does not exist. These
+ * are not retried, except for `408` and `429`, which are transient. All other
+ * errors (network failures, 5xx responses) are retried.
+ *
+ * @param error - The error thrown by the request.
+ * @returns `true` if the request should be retried.
+ */
+function isRetryableError(error: unknown): boolean {
+  if (!(error instanceof HttpError)) {
+    return true;
+  }
+  const { httpStatus } = error;
+  return (
+    httpStatus < 400 ||
+    httpStatus >= 500 ||
+    [408, 429].includes(httpStatus)
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Service
 // ---------------------------------------------------------------------------
 
@@ -269,6 +296,9 @@ export class ProfileService extends BaseDataService<
    * @param options.messenger - The messenger scoped to ProfileService.
    * @param options.baseUrl - Base URL for the MetaMask Profile API.
    * @param options.policyOptions - Optional service policy configuration.
+   * By default, requests that fail with a non-transient 4xx response (for
+   * example a `404` for a missing profile) are not retried; set
+   * `retryFilterPolicy` to override this.
    */
   constructor({
     messenger,
@@ -279,7 +309,15 @@ export class ProfileService extends BaseDataService<
     baseUrl: string;
     policyOptions?: CreateServicePolicyOptions;
   }) {
-    super({ name: serviceName, messenger, policyOptions });
+    super({
+      name: serviceName,
+      messenger,
+      policyOptions: {
+        ...policyOptions,
+        retryFilterPolicy:
+          policyOptions?.retryFilterPolicy ?? handleWhen(isRetryableError),
+      },
+    });
     this.#baseUrl = baseUrl;
 
     this.messenger.registerMethodActionHandlers(

@@ -12,6 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/profile-sync-controller` from `^36.1.1` to `^36.1.3` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11800](https://github.com/MetaMask/core/pull/11800))
 - Bump `@metamask/utils` from `^12.0.1` to `^12.1.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
 
+### Fixed
+
+- `ProfileService` no longer retries requests that fail with a non-transient 4xx response (for example `404` from `getProfile` for a profile that does not exist, or `401`/`403`) ([#11810](https://github.com/MetaMask/core/pull/11810))
+  - Previously every failed request was retried three times, so each lookup reached the Profile API as four requests. `408`, `429`, 5xx responses and network failures are still retried.
+  - Passing `policyOptions.retryFilterPolicy` to the constructor overrides this behavior.
+
 ## [3.1.0]
 
 ### Added
