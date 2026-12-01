@@ -889,6 +889,29 @@ describe('VaultTransaction', () => {
       expect(session.getKeyrings()).toStrictEqual([other]);
     });
 
+    it('does not destroy a created keyring again after it was removed and destroyed', async () => {
+      const destroy = vi.fn(async () => undefined);
+      const destroyV2 = vi.fn(async () => undefined);
+      const entry = buildEntry(
+        buildFakeKeyring({ destroy }),
+        buildFakeKeyringV2({ destroy: destroyV2 }),
+      );
+      const other = buildEntry(buildFakeKeyring());
+      const { transaction, session } = buildTransaction(
+        { type: 'keyring', entry, created: true },
+        { keyrings: [other, entry] },
+      );
+      await transaction.begin();
+      session.removeKeyring(entry);
+      await transaction.destroy(entry);
+
+      await transaction.rollback();
+
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(destroyV2).toHaveBeenCalledTimes(1);
+      expect(session.getKeyrings()).toStrictEqual([other]);
+    });
+
     it('recreates a keyring the transaction removed, at its original position', async () => {
       const entry = buildEntry(
         buildFakeKeyring({ type: 'A', serialize: async () => ({ a: true }) }),

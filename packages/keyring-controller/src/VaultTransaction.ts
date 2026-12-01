@@ -456,9 +456,10 @@ export class VaultTransaction {
 
     if (created) {
       // The failed transaction created the keyring: destroy it and drop
-      // it.
-      this.#session.removeKeyring(entry);
-      await this.destroy(entry, { ignoreErrors: true });
+      // it, unless removal already attempted destruction during cleanup.
+      if (this.#session.removeKeyring(entry)) {
+        await this.destroy(entry, { ignoreErrors: true });
+      }
       return;
     }
 

@@ -7439,14 +7439,12 @@ describe('KeyringController', () => {
       await withController(async ({ controller }) => {
         vi.spyOn(console, 'error').mockImplementation(() => undefined);
         const accountsBefore = await controller.getAccounts();
+        const destroy = vi.fn().mockRejectedValue(new Error('Cannot destroy'));
 
         await expect(
           controller.withKeyring(
             { type: KeyringTypes.simple },
             async ({ keyring }) => {
-              const destroy = vi
-                .fn()
-                .mockRejectedValue(new Error('Cannot destroy'));
               (
                 keyring as {
                   destroy?: () => Promise<void>;
@@ -7463,6 +7461,7 @@ describe('KeyringController', () => {
           // no-op for the already removed entry.
         ).rejects.toThrow('Cannot destroy');
 
+        expect(destroy).toHaveBeenCalledTimes(1);
         // The session is left as it was before the call: the created,
         // drained keyring is dropped.
         expect(controller.getKeyringsByType(KeyringTypes.simple)).toHaveLength(
