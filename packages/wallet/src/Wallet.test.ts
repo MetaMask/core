@@ -290,6 +290,7 @@ describe('Wallet', () => {
           },
         });
 
+      // eslint-disable-next-line no-use-before-define
       const streamA = createEnd(() => streamB);
       const streamB = createEnd(() => streamA);
 

@@ -1,5 +1,3 @@
-import createFilterMiddleware from '@metamask/eth-json-rpc-filters';
-import createSubscriptionManager from '@metamask/eth-json-rpc-filters/subscriptionManager.js';
 import { providerAsMiddleware } from '@metamask/eth-json-rpc-middleware';
 import {
   createOriginMiddleware,
@@ -10,16 +8,21 @@ import { createEngineStream } from '@metamask/json-rpc-middleware-stream';
 import ObjectMultiplex from '@metamask/object-multiplex';
 import { createPermissionMiddleware } from '@metamask/permission-controller';
 import { createSelectedNetworkMiddleware } from '@metamask/selected-network-controller';
-import { Duplex, pipeline } from 'readable-stream';
+import type { Duplex } from 'readable-stream';
+import { pipeline } from 'readable-stream';
 
-import {
+import type {
   DefaultActions,
   DefaultEvents,
   RootMessenger,
 } from '../initialization/defaults.js';
-import { createUnsupportedMethodMiddleware } from './middleware/unsupported-methods.js';
-import { createDuplicateRequestFilterStream } from './duplicate-filter-stream.js';
 import { createDefaultApi } from './default-api.js';
+import { createDuplicateRequestFilterStream } from './duplicate-filter-stream.js';
+import {
+  createFilterMiddleware,
+  createSubscriptionManager,
+} from './filters.js';
+import { createUnsupportedMethodMiddleware } from './middleware/unsupported-methods.js';
 
 const METAMASK_EIP_1193_PROVIDER = 'metamask-provider';
 const METAMASK_CAIP_MULTICHAIN_PROVIDER = 'metamask-multichain-provider';
@@ -30,7 +33,7 @@ export type ConnectProviderRpcOptions = {
   stream: Duplex;
 };
 
-export function connectProviderRpc(options: ConnectProviderRpcOptions) {
+export function connectProviderRpc(options: ConnectProviderRpcOptions): void {
   const { stream } = options;
   const { engine, destroy } = createJsonRpcEngine(options);
   // TODO: Determine how to port this to v2.
@@ -78,7 +81,7 @@ export type CreateJsonRpcEngineOptions = Pick<
 function createJsonRpcEngine({
   messenger,
   origin,
-}: CreateJsonRpcEngineOptions) {
+}: CreateJsonRpcEngineOptions): { engine: JsonRpcEngine; destroy: () => void } {
   const engine = new JsonRpcEngine();
 
   engine.push(createOriginMiddleware(origin));
@@ -112,7 +115,7 @@ function createJsonRpcEngine({
 
   engine.push(providerAsMiddleware(proxyClient.provider));
 
-  const destroy = () => {
+  const destroy = (): void => {
     engine.destroy();
   };
 

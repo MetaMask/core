@@ -10,11 +10,9 @@ import type {
   RootMessenger,
 } from './initialization/defaults.js';
 import { initialize } from './initialization/initialization.js';
-import {
-  ConnectProviderRpcOptions,
-  connectProviderRpc,
-} from './json-rpc/engine.js';
-import { WalletOptions } from './types.js';
+import { connectProviderRpc } from './json-rpc/engine.js';
+import type { ConnectProviderRpcOptions } from './json-rpc/engine.js';
+import type { WalletOptions } from './types.js';
 
 export class Wallet {
   // TODO: Expand default types when passing additionalConfigurations.
@@ -145,7 +143,9 @@ export class Wallet {
     );
   }
 
-  connectProviderRpc(options: Omit<ConnectProviderRpcOptions, 'messenger'>) {
+  connectProviderRpc(
+    options: Omit<ConnectProviderRpcOptions, 'messenger'>,
+  ): void {
     return connectProviderRpc({ ...options, messenger: this.messenger });
   }
 
