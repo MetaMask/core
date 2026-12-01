@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `ProfileService` no longer retries 4xx responses, except `408` and `429` ([#11810](https://github.com/MetaMask/core/pull/11810))
+- `ProfileService` no longer retries 4xx responses, except `408` and `429` ([#11835](https://github.com/MetaMask/core/pull/11835))
 
 ## [3.1.0]
 
