@@ -84,7 +84,6 @@ import {
   parseCaipChainId,
 } from '@metamask/utils';
 import { Mutex } from 'async-mutex';
-import { BigNumber as BigNumberJS } from 'bignumber.js';
 import { isEqual } from 'lodash-es';
 
 import type { AssetsControllerMethodActions } from './AssetsController-method-action-types.js';
@@ -3069,11 +3068,10 @@ export class AssetsController extends BaseController<
       lastUpdated: 0,
     };
 
-    // Compute fiat value using BigNumber for precision
     // Note: balance.amount is already in human-readable format (e.g., "1" for 1 ETH)
-    // so we do NOT divide by 10^decimals here
-    const balanceAmount = new BigNumberJS(balance.amount || '0');
-    const fiatValue = balanceAmount.multipliedBy(price.price || 0).toNumber();
+    // so we do NOT divide by 10^decimals here. The result is a Number, so
+    // multiplying as Numbers gives the same fiat value.
+    const fiatValue = Number(balance.amount || '0') * (price.price || 0);
 
     return {
       id: assetId,
