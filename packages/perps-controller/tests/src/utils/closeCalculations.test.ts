@@ -115,14 +115,14 @@ const CLOSE_RECEIVE_ROWS: {
     expected: estimate(5000, -100, 10.04, 4889.96),
   },
   {
-    // Lighter isolated `marginUsed` is required margin, not the collateral.
-    close: 'a Lighter isolated long, whose margin returned is unknown',
+    // Lighter isolated `marginUsed` is the allocated collateral, without PnL.
+    close: 'a Lighter isolated long from its allocated collateral',
     params: {
       ...isolatedLong,
       position: { ...isolatedLong.position, marginUsed: '1000' },
       providerId: 'lighter',
     },
-    expected: estimate(undefined, 100, 1.05, undefined),
+    expected: estimate(1000, 100, 1.05, 1098.95),
   },
   {
     close: 'a Lighter cross long',
@@ -316,10 +316,10 @@ describe('estimateCloseReceive', () => {
     ).toBe(1100);
   });
 
-  it('leaves a Lighter isolated close unknown when required and allocated margin differ', () => {
+  it('estimates a Lighter isolated close from the allocated collateral, not the required margin', () => {
     // Entered at 2,000, marked at 2,100, 20% initial margin fraction and 1,000
-    // of allocated collateral: the adapter reports the required 420 as
-    // `marginUsed`, so 420 + 100 would understate the cash by 580.
+    // of allocated collateral: the required margin would be 420, which would
+    // understate the cash by 580.
     const position = adaptPositionFromLighter({
       marketId: 0,
       symbol: 'ETH',
@@ -336,7 +336,7 @@ describe('estimateCloseReceive', () => {
       liquidationPrice: '0',
     });
 
-    expect(position.marginUsed).toBe('420');
+    expect(position.marginUsed).toBe('1000');
     expect(
       estimateCloseReceive({
         position,
@@ -345,7 +345,7 @@ describe('estimateCloseReceive', () => {
         price: 2100,
         feeRate: 0,
       }),
-    ).toStrictEqual(estimate(undefined, 100, 0, undefined));
+    ).toStrictEqual(estimate(1000, 100, 0, 1100));
   });
 
   it('leaves isolated margin returned undefined for an unknown provider', () => {

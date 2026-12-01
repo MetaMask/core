@@ -8,14 +8,12 @@ import { CLOSE_POSITION_CONFIG } from '../constants/perpsConfig.js';
 import type { PerpsProviderType, Position } from '../types/index.js';
 
 /**
- * Whether a provider's isolated `Position.marginUsed` is the collateral
- * backing the position. Hyperliquid's is, with the unrealized PnL at mark
- * included. Lighter's is the initial margin the position requires at its
- * current value; its allocated collateral is not on `Position`, so the margin
- * a Lighter isolated close returns is unknown. Cross `marginUsed` is taken as
- * reported and never holds the unrealized PnL.
+ * Whether a provider's isolated `Position.marginUsed`, the collateral backing
+ * the position, includes its unrealized PnL. Hyperliquid's does, at mark.
+ * Lighter's is the venue's `allocated_margin`, which does not. Cross
+ * `marginUsed` is taken as reported and never holds the unrealized PnL.
  */
-const ISOLATED_MARGIN_USED_IS_COLLATERAL: Record<PerpsProviderType, boolean> = {
+const ISOLATED_MARGIN_USED_HOLDS_PNL: Record<PerpsProviderType, boolean> = {
   hyperliquid: true,
   lighter: false,
 };
@@ -33,9 +31,9 @@ export type CloseReceiveEstimateParams = {
   };
   /**
    * Provider holding the position. It decides whether isolated `marginUsed`
-   * is the position's collateral; for Lighter or an unknown provider,
-   * isolated margin returned is undefined. `Position.providerId` is only set
-   * under aggregation, so pass the provider explicitly.
+   * holds the unrealized PnL; for an unknown provider, isolated margin
+   * returned is undefined. `Position.providerId` is only set under
+   * aggregation, so pass the provider explicitly.
    */
   providerId: PerpsProviderType;
   /**
@@ -103,8 +101,8 @@ function toPositiveDecimal(
 }
 
 /**
- * The unrealized PnL the position's margin holds: all of it for isolated
- * margin that is the position's collateral, none for cross margin.
+ * The unrealized PnL the position's margin holds: all of it for Hyperliquid
+ * isolated margin, none for Lighter isolated or cross margin.
  *
  * @param position - The position being closed.
  * @param providerId - Provider holding the position.
@@ -117,13 +115,12 @@ function heldUnrealizedPnl(
   if (position.leverage.type !== 'isolated') {
     return new BigNumber(0);
   }
-  if (
-    !Object.hasOwn(ISOLATED_MARGIN_USED_IS_COLLATERAL, providerId) ||
-    !ISOLATED_MARGIN_USED_IS_COLLATERAL[providerId]
-  ) {
+  if (!Object.hasOwn(ISOLATED_MARGIN_USED_HOLDS_PNL, providerId)) {
     return undefined;
   }
-  return toDecimal(position.unrealizedPnl);
+  return ISOLATED_MARGIN_USED_HOLDS_PNL[providerId]
+    ? toDecimal(position.unrealizedPnl)
+    : new BigNumber(0);
 }
 
 function roundUsd(value: BigNumber): BigNumber {
@@ -138,9 +135,8 @@ function roundUsd(value: BigNumber): BigNumber {
  * backing margin, plus the PnL realized at the close price, minus the fee.
  *
  * Backing margin is `marginUsed`, less the unrealized PnL for Hyperliquid
- * isolated margin, which holds it. Cross margin is taken as reported. Lighter
- * isolated `marginUsed` is required margin, not the allocated collateral, so
- * its margin returned and receive are undefined. The realized PnL replaces the
+ * isolated margin, which holds it. Cross margin and Lighter isolated margin
+ * (the venue's allocated collateral) are taken as reported. The realized PnL replaces the
  * mark-price PnL, so a limit close is quoted at its limit price. A close is
  * reduce-only, so a `closeSize` above the position size closes the whole
  * position.
