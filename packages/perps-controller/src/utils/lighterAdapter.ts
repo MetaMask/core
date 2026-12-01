@@ -683,26 +683,13 @@ export function adaptPositionFromLighter(
   }
   const leverageValue =
     derivedMargin === undefined ? undefined : Math.round(100 / marginFraction);
-  const isIsolated = position.marginMode === 1;
-  // An isolated position's margin is the collateral the venue allocated to
-  // it, unrealized PnL excluded, as Hyperliquid reports isolated margin.
+  // A flat row (filtered downstream) uses no margin.
+  const marginUsed = derivedMargin ?? 0;
+  // Optional on the wire: without it the collateral stays unknown.
   const allocatedMargin =
-    isIsolated && size !== 0
+    position.marginMode === 1
       ? parseLighterStrictDecimal(position.allocatedMargin ?? '')
       : null;
-  if (
-    isIsolated &&
-    size !== 0 &&
-    (allocatedMargin === null ||
-      !Number.isFinite(allocatedMargin) ||
-      allocatedMargin < 0)
-  ) {
-    throw new Error(
-      `${LIGHTER_DATA_INTEGRITY_PREFIX} allocated margin '${String(position.allocatedMargin)}' for isolated position ${position.symbol}`,
-    );
-  }
-  // A flat row (filtered downstream) uses no margin.
-  const marginUsed = allocatedMargin ?? derivedMargin ?? 0;
   const liquidationPrice = parseFloat(position.liquidationPrice);
 
   return {
@@ -712,10 +699,15 @@ export function adaptPositionFromLighter(
     positionValue: position.positionValue,
     unrealizedPnl: position.unrealizedPnl,
     marginUsed: String(marginUsed),
+    ...(allocatedMargin !== null &&
+    Number.isFinite(allocatedMargin) &&
+    allocatedMargin >= 0
+      ? { allocatedMargin: position.allocatedMargin }
+      : {}),
     leverage: {
       // Older venue captures omit marginMode and therefore retain the
       // historical cross default. Current payloads use 1 for isolated.
-      type: isIsolated ? 'isolated' : 'cross',
+      type: position.marginMode === 1 ? 'isolated' : 'cross',
       value: leverageValue,
     },
     liquidationPrice:

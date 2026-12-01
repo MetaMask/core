@@ -953,6 +953,13 @@ export type Position = {
    * and when the provider does not report one.
    */
   displayMarginUsed?: string;
+  /**
+   * Collateral the venue allocated to an isolated position, unrealized PnL
+   * excluded (Lighter `allocated_margin`). Absent for cross positions, when
+   * the venue omits it, and for providers whose isolated `marginUsed` is
+   * already the collateral (Hyperliquid).
+   */
+  allocatedMargin?: string;
   leverage: {
     type: 'isolated' | 'cross'; // Margin type
     value?: number; // Leverage multiplier. Undefined when the venue does not report it

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add optional `Position.allocatedMargin`: the collateral the venue allocated to an isolated position, unrealized PnL excluded. Lighter sets it from `allocated_margin` when the venue sends a valid value ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 - Export `PERPS_EVENT_VALUE.INTERACTION_TYPE.TRADE_ON_SHEET_OPENED` and `TRADE_ON_VENUE_CHANGED` for the Lite market page's per-order venue selector ([#11778](https://github.com/MetaMask/core/pull/11778))
 - Report Lighter wallet registration in `AccountState.exchangeAccountStatus` on account reads and subscriptions. Export `LIGHTER_ACCOUNT_DISCOVERY_CONFIG` (from `constants/lighterConfig`) for the discovery interval and deadline. ([#11746](https://github.com/MetaMask/core/pull/11746))
 - Add `PerpsController:getExchangeAccountStatus` for read-only registration checks on an explicit venue. Export `GetExchangeAccountStatusParams`, `ExchangeAccountStatus`, `PerpsControllerGetExchangeAccountStatusAction`, and an optional provider hook. Lighter returns the master account index when registered; venues without a registration step return `{ registered: true }`. ([#11746](https://github.com/MetaMask/core/pull/11746))
@@ -69,7 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A Lighter isolated position's `marginUsed` is now the collateral the venue allocated to it (`allocated_margin`), unrealized PnL excluded, instead of the margin it requires at its current value. `estimateCloseReceive` therefore returns `marginReturned` and `receive` for a Lighter isolated close, where both were `undefined` and clients could not close the position. An open isolated position without a valid `allocated_margin` is rejected as invalid venue data ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- `estimateCloseReceive` returns `marginReturned` and `receive` for a Lighter isolated close that carries `allocatedMargin`, where both were `undefined` and clients could not close the position. Without `allocatedMargin`, as for a position cached by an earlier version, both stay `undefined`. `marginUsed` and `returnOnEquity` are unchanged ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 - `subscribeToAvailableToTrade` reports `onError` when the active provider, or the requested route, cannot report available to trade, instead of a silent no-op that left the value unknown, so clients can fall back to the order venue's own `spendableBalance`. `AggregatedPerpsProvider` does the same for a route without support ([#TBD](https://github.com/MetaMask/core/pull/TBD))
   - Any `onError` on the stream also drops its last value, so `getStreamSnapshot` and a late subscriber no longer see a value the venue invalidated
   - `LighterProvider` now implements `subscribeToAvailableToTrade` from its account stream: both sides carry the account's `spendableBalance` (Lighter `available_balance`). It reports `onError` when it has no WebSocket transport, after a wallet switch or deselection, and when the first account frame is malformed or has no stats

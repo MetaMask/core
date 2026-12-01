@@ -312,27 +312,42 @@ describe('lighterAdapter', () => {
       const isolated = adaptPositionFromLighter({
         ...position,
         marginMode: 1,
-        allocatedMargin: '3.782604',
       });
       expect(isolated.leverage.type).toBe('isolated');
-      // Isolated margin is the venue's allocated collateral.
-      expect(isolated.marginUsed).toBe('3.782604');
 
       const cross = adaptPositionFromLighter({ ...position, marginMode: 0 });
       expect(cross.leverage.type).toBe('cross');
       expect(adaptPositionFromLighter(position).leverage.type).toBe('cross');
     });
 
+    it('carries the allocated margin of an isolated position without changing marginUsed or RoE', () => {
+      const cross = adaptPositionFromLighter({
+        ...position,
+        allocatedMargin: '3.782604',
+      });
+      const isolated = adaptPositionFromLighter({
+        ...position,
+        marginMode: 1,
+        allocatedMargin: '3.782604',
+      });
+
+      expect(isolated.allocatedMargin).toBe('3.782604');
+      expect(isolated.marginUsed).toBe(cross.marginUsed);
+      expect(isolated.returnOnEquity).toBe(cross.returnOnEquity);
+      expect(cross.allocatedMargin).toBeUndefined();
+    });
+
     it.each([undefined, '', 'oops', '-1'])(
-      'rejects an open isolated position with allocated margin %j instead of using the required margin',
+      'keeps an isolated position with allocated margin %j, leaving the field unset',
       (allocatedMargin) => {
-        expect(() =>
-          adaptPositionFromLighter({
-            ...position,
-            marginMode: 1,
-            allocatedMargin,
-          }),
-        ).toThrow('Invalid Lighter venue data: allocated margin');
+        const adapted = adaptPositionFromLighter({
+          ...position,
+          marginMode: 1,
+          allocatedMargin,
+        });
+
+        expect(adapted.leverage.type).toBe('isolated');
+        expect(adapted.allocatedMargin).toBeUndefined();
       },
     );
 
