@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Uncategorized
+
+- chore(deps): bump the external-non-major group across 1 directory with 17 updates ([#11815](https://github.com/MetaMask/core/pull/11815))
+
 ### Changed
 
 - `TransakService.getBuyQuote` now rejects with an error naming the missing fields when the translation has no `fiatCurrency`, `cryptoCurrency` or `network`, without sending the quote request ([#11813](https://github.com/MetaMask/core/pull/11813))
