@@ -234,7 +234,8 @@ export type VendorOnboardingControllerSendEmailOtpAction = {
  * Forgets what the phone saved, for one vendor or all of them. kyc-api
  * keeps the session and what it holds, so the next refresh brings that
  * step back. What only the phone knew is gone: MFA done before a session,
- * the accepted terms, and any consents still waiting for a session.
+ * the accepted terms, and any consents still waiting for a session. A
+ * decision it was waiting on stops being read.
  *
  * @param params - The parameters.
  * @param params.vendor - The vendor to forget. Omit to forget all.
