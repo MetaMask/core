@@ -72,6 +72,7 @@ import {
   roundToNearestMinute,
   getHostnameFromWebUrl,
   getPhishingDetectionScanUrlParam,
+  getRecommendedActionSeverity,
   buildCacheKey,
   splitCacheHits,
   resolveChainName,
@@ -1243,6 +1244,11 @@ export class PhishingController extends BaseController<
 
     const cachedResult = this.#urlScanCache.get(scanUrlParam);
     if (cachedResult) {
+      this.#mirrorPathScanResultToHostname(
+        scanUrlParam,
+        hostname,
+        cachedResult,
+      );
       return cachedResult;
     }
 
@@ -1292,8 +1298,54 @@ export class PhishingController extends BaseController<
     };
 
     this.#urlScanCache.set(scanUrlParam, result);
+    this.#mirrorPathScanResultToHostname(scanUrlParam, hostname, result);
 
     return result;
+  }
+
+  /**
+   * For path-based hosts (see `PHISHING_DETECTION_PATH_BASED_ROOT_DOMAINS`), scan results are
+   * cached under `hostname + pathname`, but consumers that only know the requesting origin
+   * look up `urlScanCache` by bare hostname. To make sure those consumers still see a risky
+   * verdict, this copies a `WARN` or `BLOCK` result for a path-based scan to the bare
+   * hostname key as well.
+   *
+   * The hostname entry is only ever raised, never lowered: `NONE` / `VERIFIED` results are
+   * not copied, and a result replaces the hostname entry only when it is at least as severe
+   * (which also refreshes its expiry). This means a scan of a benign page on the same host
+   * cannot clear a risky verdict, at the cost of the hostname entry briefly reflecting the
+   * most severe recent path on that host.
+   *
+   * @param scanUrlParam - The cache key the scan result was stored under.
+   * @param hostname - The bare hostname of the scanned URL.
+   * @param result - The scan result.
+   */
+  #mirrorPathScanResultToHostname(
+    scanUrlParam: string,
+    hostname: string,
+    result: PhishingDetectionScanResult,
+  ): void {
+    if (!hostname || scanUrlParam === hostname) {
+      return;
+    }
+
+    const severity = getRecommendedActionSeverity(result.recommendedAction);
+    if (severity === 0) {
+      return;
+    }
+
+    const existing = this.#urlScanCache.get(hostname);
+    if (
+      existing &&
+      getRecommendedActionSeverity(existing.recommendedAction) > severity
+    ) {
+      return;
+    }
+
+    this.#urlScanCache.set(hostname, {
+      hostname,
+      recommendedAction: result.recommendedAction,
+    });
   }
 
   /**

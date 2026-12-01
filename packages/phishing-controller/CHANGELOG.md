@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/transaction-controller` from `^74.3.0` to `^74.6.0` ([#11732](https://github.com/MetaMask/core/pull/11732), [#11761](https://github.com/MetaMask/core/pull/11761), [#11784](https://github.com/MetaMask/core/pull/11784), [#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840))
 
+### Fixed
+
+- `scanUrl` now also writes `WARN` and `BLOCK` results for path-based hosts (e.g. `sites.google.com`, IPFS gateways) to the bare hostname key of `urlScanCache`, so consumers that look up scan results by hostname see them ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+  - Results for these hosts are still cached under `hostname + pathname` as before.
+  - The hostname entry is only raised, never lowered: `NONE` and `VERIFIED` results are not copied, and a less severe result never replaces a more severe one.
+
 ## [18.3.2]
 
 ### Changed
