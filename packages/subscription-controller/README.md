@@ -43,7 +43,7 @@ rootMessenger.call(
 ```
 
 - A premium migration without such a subscription paid by either account is `pending` until the user subscribes again.
-- A subscription whose interval Money Account Plus has no price for is `blocked`. `getStatus` reports `blocked` while the pricing `SubscriptionController` has cached has no price for the interval. `MoneyAccountLifecycleController` does not watch the pricing, so the status only becomes `pending` again once the cached pricing has that price and the statuses are recorded again: when the wallet unlocks, the Money Account changes, or `startMigration` runs.
+- `reconcile` returns `blocked` for a subscription whose interval Money Account Plus has no price for, as it reads the pricing fresh. `getStatus` reports `pending` while the Money Account pays, as the pricing `SubscriptionController` has cached may be stale. Once the migration is done, a subscription the Money Account still pays stays `pending`, so it shows up in `selectSkippedBindingMigrations`.
 - It is `completed` once the MPC Money Account pays and CHOMP no longer reports its subscription intent missing.
 - Signing the subscription delegation needs a 2FA prompt, so its timeout is 5 minutes, and clients should only run the migration while the user is present.
 - `getStatus` reads `SubscriptionController`'s state and the migration in the context. It cannot tell a missing subscription from one `SubscriptionController` has not fetched yet, so it reports `unknown` there. It also reports `unknown` while the Money Account migrates without a recorded migration, as whether the migration is premium is not known yet.

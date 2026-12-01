@@ -536,26 +536,12 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       status: string;
     }>([
       {
-        description: 'the money account still pays and no pricing is cached',
-        subscriptions: [buildCryptoSubscription(MONEY_ACCOUNT_ADDRESS)],
-        context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
-        status: 'pending',
-      },
-      {
         description:
-          'the money account still pays and the cached pricing has a price for the subscription interval',
-        subscriptions: [buildCryptoSubscription(MONEY_ACCOUNT_ADDRESS)],
-        pricing: MONEY_ACCOUNT_PLUS_PRICING,
-        context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
-        status: 'pending',
-      },
-      {
-        description:
-          'the money account still pays and the cached pricing has no price for the subscription interval',
+          'the money account still pays, even when the cached pricing has no price for the subscription interval, as only reconcile reads the pricing fresh',
         subscriptions: [buildCryptoSubscription(MONEY_ACCOUNT_ADDRESS)],
         pricing: NO_PRICING,
         context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
-        status: 'blocked',
+        status: 'pending',
       },
       {
         description:
@@ -568,7 +554,6 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
         description:
           'the MPC Money Account pays and no subscription intent is missing',
         subscriptions: [buildCryptoSubscription(MPC_ADDRESS)],
-        pricing: NO_PRICING,
         context: { ...CONTEXT, migration: STANDARD_MIGRATION },
         status: 'completed',
       },
@@ -613,6 +598,14 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
         subscriptions: [buildCryptoSubscription(MPC_ADDRESS)],
         context: { ...CONTEXT, identityStatus: 'DONE' },
         status: 'completed',
+      },
+      {
+        description:
+          'the money account has migrated and still pays, as the binding was skipped',
+        subscriptions: [buildCryptoSubscription(MONEY_ACCOUNT_ADDRESS)],
+        pricing: NO_PRICING,
+        context: { ...CONTEXT, identityStatus: 'DONE' },
+        status: 'pending',
       },
       {
         description:

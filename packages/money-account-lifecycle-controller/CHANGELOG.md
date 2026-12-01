@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `startMigration` waits up to a minute for the funds to move when `afterDone` binding migrators are registered, and resolves whatever happens once it has started the funds transfer ([#11782](https://github.com/MetaMask/core/pull/11782))
 - `startMigration` joins a migration in flight and shares its outcome, instead of throwing ([#11782](https://github.com/MetaMask/core/pull/11782))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
+- Bump `@metamask/subscription-controller` from `^16.0.0` to `^16.0.1` ([#11800](https://github.com/MetaMask/core/pull/11800))
 - Remove `@metamask/subscription-controller` dependency ([#11814](https://github.com/MetaMask/core/pull/11814))
 
 ## [1.1.1]
