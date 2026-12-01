@@ -171,17 +171,23 @@ separately to the same attested key and sent to `DELETE /deletions/{deletionId}`
 with the same AAL2 bearer. The Registry envelope uses `wrappedRegistryActionToken`
 here too. Without opt-in, deletion still sends only the legacy token.
 
-**Release gates:** Confirm token lifetimes and obtain an idOS-compatible fixture.
-Enable opt-in only after kyc-api accepts and forwards `wrappedRegistryActionToken`
-on both endpoints and Relay/Kwil uses it.
+**Rollout:** Start in staging. Before opting in, confirm token lifetimes and
+obtain an idOS-compatible fixture. Verify that the target kyc-api accepts and
+forwards `wrappedRegistryActionToken` on both endpoints and that Relay and Kwil
+use the registry token.
 
-Before enforcement, existing in-flight sessions with legacy authorizations
-must successfully reauthorize with split tokens. idOS can report `expired` to
-trigger refresh on resume, but that status alone does not complete
-reauthorization. Retire mixed-version support after outstanding legacy
-permissions have drained and before enforcing the split. For split sessions,
-idOS must keep storage tokens out of Kwil. Splitting session authorization does
-not erase historic ledger entries.
+With opt-in, the controller sends both tokens on session creation, normal
+authorization refresh, and AAL2 deletion. Opt-in alone does not trigger a
+refresh. Accepted authorizations expire on their normal schedule.
+
+On both endpoints, kyc-api forwards `wrappedRegistryActionToken` when present
+and omits the field otherwise. idOS decides whether to accept single-token
+requests. The legacy path continues while idOS accepts those requests. MetaMask
+adds no cutoff, forced refresh, fallback, or rollback. Rejections follow the
+existing error path.
+
+When the tokens are split, idOS must keep storage tokens out of Kwil. The split
+does not erase historic ledger entries.
 
 ### 2.3 `crypto.ts`
 
