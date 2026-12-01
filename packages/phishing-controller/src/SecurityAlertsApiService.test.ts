@@ -68,7 +68,7 @@ function createService(
 async function getApprovalDashboard(
   request: ApprovalDashboardRequest,
 ): ReturnType<SecurityAlertsApiService['getApprovalDashboard']> {
-  return createService().service.getApprovalDashboard(request);
+  return await createService().service.getApprovalDashboard(request);
 }
 
 /**
@@ -555,7 +555,7 @@ describe('SecurityAlertsApiService', () => {
      * @returns A pending response.
      */
     const hangingFetch: typeof fetch = async (_input, init) =>
-      new Promise<Response>((_resolve, reject) => {
+      await new Promise<Response>((_resolve, reject) => {
         init?.signal?.addEventListener('abort', () =>
           reject(new DOMException('aborted', 'AbortError')),
         );
@@ -585,7 +585,7 @@ describe('SecurityAlertsApiService', () => {
         fetch: async (_input, init) =>
           ({
             ok: true,
-            json: async () => hangingFetch('', init),
+            json: async () => await hangingFetch('', init),
           }) as unknown as Response,
       });
 
