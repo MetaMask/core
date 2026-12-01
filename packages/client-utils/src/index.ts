@@ -1,3 +1,5 @@
+export * from './balance-breakdown/index.js';
+
 export { createFormatters } from './formatters/create-formatters.js';
 export type { Formatters } from './formatters/create-formatters.js';
 

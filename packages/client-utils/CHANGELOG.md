@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add balance breakdown helpers shared by the mobile and extension homepage balance summary ([#00000](https://github.com/MetaMask/core/pull/00000))
+  - `buildBalanceBreakdown` composes per-product slices into the hero total, hero 24h change, hero status and per-slice allocation
+  - `getVisibleBalanceSliceKeys` and `createIneligibleBalanceSlice` decide which rows render
+  - `getIsMoneySliceVisible`, `getMoneySliceStatus`, `getPerpsSliceStatus` and `getPerpsBaselineVenueIds` derive slice visibility and status
+  - `createUsdToUserCurrencyConverter`, `getUsdToFiatConversionRate` and `resolveCurrencyRateEntry` convert USD amounts into the user's currency
+  - `computeAggregateHero24hDelta`, `computeBalanceSlicePercentages` and `aggregateBalanceSliceStatus` expose the individual steps
+  - `BALANCE_SLICE_ORDER`, `hasBalanceSliceValue` and the `BalanceSlice`, `BalanceBreakdown` and related types
+
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.5.0` to `^74.6.0` ([#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840))
