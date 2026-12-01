@@ -52,7 +52,10 @@ import {
   MAX_TIMEOUT_MS,
 } from './constants/perpsConfig.js';
 import { isOrdersStreamPaused } from './errors.js';
-import { createAvailableToTradeUnavailableError } from './internal/availableToTrade.js';
+import {
+  createAvailableToTradeUnavailableError,
+  isAvailableToTradeUnavailableError,
+} from './internal/availableToTrade.js';
 import type { PerpsControllerMethodActions } from './PerpsController-method-action-types.js';
 import { PERPS_ERROR_CODES } from './perpsErrorCodes.js';
 import { AggregatedPerpsProvider } from './providers/AggregatedPerpsProvider.js';
@@ -9502,8 +9505,12 @@ export class PerpsController extends BaseController<
       'availableToTrade',
       params,
       (channelParams) => this.#openAvailableToTrade(channelParams),
-      // Every error makes the value unknown: replay and snapshots drop it.
-      { getSnapshotAfterError: () => ({}) },
+      {
+        // An unsupported provider or route is permanent until context changes.
+        shouldRetry: (error) => !isAvailableToTradeUnavailableError(error),
+        // Every error makes the value unknown: replay and snapshots drop it.
+        getSnapshotAfterError: () => ({}),
+      },
     );
   }
 

@@ -539,7 +539,7 @@ describe('PerpsController stream context', () => {
       stop();
     });
 
-    it('follows the replacement provider, and reports one that cannot read the value', async () => {
+    it('follows a replacement provider that supports available to trade', async () => {
       serveAvailableToTrade(providers[0]);
       await controller.init();
       const callback = vi.fn();
@@ -550,15 +550,41 @@ describe('PerpsController stream context', () => {
         onError,
       });
 
-      const second = await reinitialize();
-      const opened = serveAvailableToTrade(second);
-      // The channel opened on `second` before the mock was given the stream.
-      expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
-      await vi.advanceTimersByTimeAsync(STREAM_RETRY_CONFIG.BaseDelayMs);
+      const next = createStreamProvider();
+      const opened = serveAvailableToTrade(next);
+      providers.push(next);
+      await controller.disconnect();
+      await controller.init();
       opened[0].callback(venueValue('7'));
       stop();
 
+      expect(onError).not.toHaveBeenCalled();
       expect(callback).toHaveBeenLastCalledWith(venueValue('7'));
+    });
+
+    it('reports an unsupported replacement provider once without retrying', async () => {
+      serveAvailableToTrade(providers[0]);
+      await controller.init();
+      const callback = vi.fn();
+      const onError = vi.fn();
+      const stop = controller.subscribeToAvailableToTrade({
+        symbol: 'BTC',
+        callback,
+        onError,
+      });
+
+      await reinitialize();
+      await vi.advanceTimersByTimeAsync(
+        STREAM_RETRY_CONFIG.MaxDelayMs * STREAM_RETRY_CONFIG.MaxAttempts,
+      );
+      stop();
+
+      expect(onError).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          message: 'Available to trade is unavailable from this provider',
+        }),
+      );
+      expect(callback).not.toHaveBeenCalled();
     });
   });
 });

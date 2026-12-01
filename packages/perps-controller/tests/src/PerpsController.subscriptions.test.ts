@@ -1594,7 +1594,7 @@ describe('PerpsController', () => {
       expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
     });
 
-    it('reports an error when the provider cannot read it from its venue', () => {
+    it('reports an error once without retrying when the provider cannot read it from its venue', () => {
       delete (mockProvider as { subscribeToAvailableToTrade?: unknown })
         .subscribeToAvailableToTrade;
       const callback = vi.fn();
@@ -1605,6 +1605,7 @@ describe('PerpsController', () => {
         callback,
         onError,
       });
+      vi.runAllTimers();
       unsubscribe();
 
       expect(callback).not.toHaveBeenCalled();
@@ -1613,6 +1614,7 @@ describe('PerpsController', () => {
           message: 'Available to trade is unavailable from this provider',
         }),
       );
+      expect(vi.getTimerCount()).toBe(0);
     });
 
     it('leaves the value unknown when no provider is active', () => {
@@ -1631,7 +1633,7 @@ describe('PerpsController', () => {
       expect(callback).not.toHaveBeenCalled();
     });
 
-    it('reports an error for a route the active provider does not serve', () => {
+    it('reports an error once without retrying for a route the active provider does not serve', () => {
       const subscribe = vi.fn();
       mockProvider.subscribeToAvailableToTrade = subscribe;
       const callback = vi.fn();
@@ -1643,14 +1645,16 @@ describe('PerpsController', () => {
         callback,
         onError,
       });
+      vi.runAllTimers();
       unsubscribe();
 
       expect(subscribe).not.toHaveBeenCalled();
       expect(callback).not.toHaveBeenCalled();
       expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
+      expect(vi.getTimerCount()).toBe(0);
     });
 
-    it('reports the error to a reader that joins once the retries are spent', () => {
+    it('reports the error once to a late reader that joins an unavailable channel without re-firing earlier readers', async () => {
       delete (mockProvider as { subscribeToAvailableToTrade?: unknown })
         .subscribeToAvailableToTrade;
       const first = vi.fn();
@@ -1667,9 +1671,12 @@ describe('PerpsController', () => {
         callback: vi.fn(),
         onError: late,
       });
+      await vi.advanceTimersByTimeAsync(0);
+      vi.runAllTimers();
       stopLate();
       stopFirst();
 
+      expect(first).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
       expect(late).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
     });
 
