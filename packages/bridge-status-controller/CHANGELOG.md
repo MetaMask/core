@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **BREAKING:** `BridgeStatusControllerMessenger` requires the `MultichainTransactionsController:transactionConfirmed` and `MultichainTransactionsController:transactionFailed` events ([#0000](https://github.com/MetaMask/core/pull/0000))
+- **BREAKING:** `BridgeStatusControllerMessenger` requires the `MultichainTransactionsController:transactionConfirmed` and `MultichainTransactionsController:transactionFailed` events ([#11853](https://github.com/MetaMask/core/pull/11853))
   - Fixes an issue where non-EVM swaps report FINALIZED_SUCCESS immediatly after SUBMITTED without waiting for blockchain completion status.
   - Clients must delegate them to the `BridgeStatusController` messenger. They are used to finalize the quote status of Solana, Stellar and Bitcoin swaps once the Snap reports the source transaction as confirmed or failed.
   - Adds `@metamask/multichain-transactions-controller` `^9.0.0` as a dependency.
