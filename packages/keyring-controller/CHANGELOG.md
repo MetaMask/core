@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `immer` from `^11.1.18` to `^11.2.10` ([#11645](https://github.com/MetaMask/core/pull/11645))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 
+### Fixed
+
+- Attempt V2 keyring destruction even when V1 destruction fails, preserving the first failure when errors are not ignored ([#11821](https://github.com/MetaMask/core/pull/11821))
+
 ## [28.2.2]
 
 ### Changed

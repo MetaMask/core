@@ -52,6 +52,10 @@ import {
   MAX_TIMEOUT_MS,
 } from './constants/perpsConfig.js';
 import { isOrdersStreamPaused } from './errors.js';
+import {
+  createAvailableToTradeUnavailableError,
+  isAvailableToTradeUnavailableError,
+} from './internal/availableToTrade.js';
 import type { PerpsControllerMethodActions } from './PerpsController-method-action-types.js';
 import { PERPS_ERROR_CODES } from './perpsErrorCodes.js';
 import { AggregatedPerpsProvider } from './providers/AggregatedPerpsProvider.js';
@@ -9485,10 +9489,11 @@ export class PerpsController extends BaseController<
    * new value when the market's position, leverage or mark price changes.
    *
    * The callback only ever receives venue values. Until the first arrives the
-   * value is unknown (`undefined` in clients). When no provider is active, the
-   * route conflicts with the active provider, or the provider cannot read the
-   * value from its venue, this returns a no-op cleanup and the value stays
-   * unknown.
+   * value is unknown (`undefined` in clients). A call made while no provider
+   * is active (before init or while reinitializing) opens once one is. When
+   * the route conflicts with the active provider, or the provider cannot read
+   * the value from its venue, `onError` is called so clients can fall back to
+   * the order venue's own spendable balance.
    *
    * @param params - Market, optional route/account, callback and error handler.
    * @returns A cleanup function to remove the subscription.
@@ -9500,6 +9505,12 @@ export class PerpsController extends BaseController<
       'availableToTrade',
       params,
       (channelParams) => this.#openAvailableToTrade(channelParams),
+      {
+        // An unsupported provider or route is permanent until context changes.
+        shouldRetry: (error) => !isAvailableToTradeUnavailableError(error),
+        // Every error makes the value unknown: replay and snapshots drop it.
+        getSnapshotAfterError: () => ({}),
+      },
     );
   }
 
@@ -9513,20 +9524,23 @@ export class PerpsController extends BaseController<
     const noop = (): void => {
       // No-op: value unavailable for this route
     };
+    const open = (provider: PerpsProvider | null): (() => void) => {
+      if (
+        !provider?.subscribeToAvailableToTrade ||
+        this.#hasConflictingProviderRoute(params.providerId, provider)
+      ) {
+        // Clients fall back to the order venue's spendable balance.
+        params.onError?.(createAvailableToTradeUnavailableError());
+        return noop;
+      }
+      return provider.subscribeToAvailableToTrade(params);
+    };
     const provider = this.getActiveProviderOrNull();
-    if (
-      !provider?.subscribeToAvailableToTrade ||
-      this.#hasConflictingProviderRoute(params.providerId, provider)
-    ) {
-      return noop;
+    if (!provider) {
+      return open(provider);
     }
     try {
-      return this.#trackProviderSubscription(provider, (nextProvider) =>
-        this.#hasConflictingProviderRoute(params.providerId, nextProvider)
-          ? () => undefined
-          : (nextProvider.subscribeToAvailableToTrade?.(params) ??
-            (() => undefined)),
-      );
+      return this.#trackProviderSubscription(provider, open);
     } catch (error) {
       const safeError = ensureError(
         error,

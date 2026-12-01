@@ -67,7 +67,7 @@ Code: `src/providers/LighterProvider.ts` constructor, `#placeChaseProbe`, `#plac
 | `getMarketMeta`             | From `getMarkets`: `marginTiers` is `null` (Lighter has no margin tables), `isDelisted` is true for a market whose status is not `active`, `maxLeverage` is the venue's from margin metadata, and `onlyIsolated` is `false` |
 | Deposits                    | `getDepositRoutes()` returns `[]`                                                                                                                                                                                           |
 | Withdrawals                 | Mainnet USDC bridge route only; testnet returns `[]`                                                                                                                                                                        |
-| Live data                   | WebSocket market, account, position, order, fill, order-book and candle streams; REST price polling every 5 s (`LIGHTER_PRICE_POLLING_INTERVAL_MS`) when no WebSocket exists                                                |
+| Live data                   | WebSocket market, account, position, order, fill, order-book and candle streams; REST price polling every 5 s (`LIGHTER_PRICE_POLLING_INTERVAL_MS`) when no WebSocket exists. Available to trade: `available_balance`       |
 
 Code: `src/providers/LighterProvider.ts` `#assertStandardAccount`, `closePosition`, `editOrder`, `updateMargin`, `previewPositionModify`, `estimateCrossLiquidation`, `getDepositRoutes`, `getWithdrawalRoutes`; `src/utils/lighterNativeEdit.ts`; `src/PerpsController.ts` `getMarginAdjustmentLimits`, `getMarketMeta`; `src/utils/lighterAdapter.ts` `adaptMarketFromLighter`.
 
