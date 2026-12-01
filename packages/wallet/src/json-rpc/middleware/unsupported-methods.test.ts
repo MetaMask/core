@@ -1,4 +1,5 @@
 import { jsonrpc2 } from '@metamask/utils';
+import type { JsonRpcRequest, PendingJsonRpcResponse } from '@metamask/utils';
 import { describe, it, expect, vi } from 'vitest';
 
 import {
@@ -7,12 +8,15 @@ import {
 } from './unsupported-methods.js';
 
 describe('createUnsupportedMethodMiddleware', () => {
-  const getMockRequest = (method: string) => ({
+  const getMockRequest = (method: string): JsonRpcRequest => ({
     jsonrpc: jsonrpc2,
     id: 1,
     method,
   });
-  const getMockResponse = () => ({ jsonrpc: jsonrpc2, id: 'foo' });
+  const getMockResponse = (): PendingJsonRpcResponse => ({
+    jsonrpc: jsonrpc2,
+    id: 'foo',
+  });
 
   it('forwards requests whose methods are not on the list of unsupported methods', () => {
     const middleware = createUnsupportedMethodMiddleware();

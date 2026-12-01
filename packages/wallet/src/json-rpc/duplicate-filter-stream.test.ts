@@ -7,12 +7,15 @@ import {
   THREE_MINUTES,
 } from './duplicate-filter-stream.js';
 
-function createTestStream(output: JsonRpcRequest[] = [], S = Transform) {
+function createTestStream(
+  output: JsonRpcRequest[] = [],
+  StreamClass = Transform,
+): ReturnType<typeof createDuplicateRequestFilterStream> {
   const transformStream = createDuplicateRequestFilterStream();
-  const testOutStream = new S({
-    transform: (chunk: JsonRpcRequest, _, cb) => {
+  const testOutStream = new StreamClass({
+    transform: (chunk: JsonRpcRequest, _, callback): void => {
       output.push(chunk);
-      cb();
+      callback();
     },
     objectMode: true,
   });
@@ -25,15 +28,15 @@ function createTestStream(output: JsonRpcRequest[] = [], S = Transform) {
 function runStreamTest(
   requests: (JsonRpcRequest | JsonRpcNotification)[] = [],
   advanceTimersTime = 10,
-  S = Transform,
-) {
+  StreamClass = Transform,
+): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const output: JsonRpcRequest[] = [];
-    const testStream = createTestStream(output, S);
+    const testStream = createTestStream(output, StreamClass);
 
     testStream
       .on('finish', () => resolve(output))
-      .on('error', (err) => reject(err));
+      .on('error', (error) => reject(error as Error));
 
     requests.forEach((request) => testStream.write(request));
     testStream.end();
@@ -59,7 +62,7 @@ describe('createDuplicateRequestFilterStream', () => {
     ].map((output) => ({ ...output, jsonrpc: '2.0' }));
 
     const output = await runStreamTest(requests);
-    expect(output).toEqual(expectedOutput);
+    expect(output).toStrictEqual(expectedOutput);
   });
 
   it('does not let through the request if the id has been seen before', async () => {
@@ -74,7 +77,7 @@ describe('createDuplicateRequestFilterStream', () => {
     }));
 
     const output = await runStreamTest(requests);
-    expect(output).toEqual(expectedOutput);
+    expect(output).toStrictEqual(expectedOutput);
   });
 
   it("lets through requests if they don't have an id", async () => {
@@ -87,7 +90,7 @@ describe('createDuplicateRequestFilterStream', () => {
     );
 
     const output = await runStreamTest(requests);
-    expect(output).toEqual(expectedOutput);
+    expect(output).toStrictEqual(expectedOutput);
   });
 
   it('handles a mix of request types', async () => {
@@ -110,7 +113,7 @@ describe('createDuplicateRequestFilterStream', () => {
     ].map((output) => ({ ...output, jsonrpc: '2.0' }));
 
     const output = await runStreamTest(requests);
-    expect(output).toEqual(expectedOutput);
+    expect(output).toStrictEqual(expectedOutput);
   });
 
   it('expires single id after three minutes', () => {
@@ -125,7 +128,7 @@ describe('createDuplicateRequestFilterStream', () => {
     const expectedOutputBeforeExpiryTime = [{ id: 1, method: 'foo' }];
 
     requests1.forEach((request) => testStream.write(request));
-    expect(output).toEqual(expectedOutputBeforeExpiryTime);
+    expect(output).toStrictEqual(expectedOutputBeforeExpiryTime);
 
     const requests2 = [
       { id: 1, method: 'foo' },
@@ -140,7 +143,7 @@ describe('createDuplicateRequestFilterStream', () => {
     vi.advanceTimersByTime(THREE_MINUTES);
 
     requests2.forEach((request) => testStream.write(request));
-    expect(output).toEqual(expectedOutputAfterExpiryTime);
+    expect(output).toStrictEqual(expectedOutputAfterExpiryTime);
   });
 
   it('does not expire single id after less than three', () => {
@@ -155,7 +158,7 @@ describe('createDuplicateRequestFilterStream', () => {
     const expectedOutputBeforeTimeElapses = [{ id: 1, method: 'foo' }];
 
     requests1.forEach((request) => testStream.write(request));
-    expect(output).toEqual(expectedOutputBeforeTimeElapses);
+    expect(output).toStrictEqual(expectedOutputBeforeTimeElapses);
 
     const requests2 = [
       { id: 1, method: 'foo' },
@@ -167,7 +170,7 @@ describe('createDuplicateRequestFilterStream', () => {
     vi.advanceTimersByTime(THREE_MINUTES - 1);
 
     requests2.forEach((request) => testStream.write(request));
-    expect(output).toEqual(expectedOutputAfterTimeElapses);
+    expect(output).toStrictEqual(expectedOutputAfterTimeElapses);
   });
 
   it('expires multiple ids after three minutes', () => {
@@ -189,7 +192,7 @@ describe('createDuplicateRequestFilterStream', () => {
     ];
 
     requests1.forEach((request) => testStream.write(request));
-    expect(output).toEqual(expectedOutputBeforeExpiryTime);
+    expect(output).toStrictEqual(expectedOutputBeforeExpiryTime);
 
     const requests2 = [
       { id: 3, method: 'baz' },
@@ -211,7 +214,7 @@ describe('createDuplicateRequestFilterStream', () => {
     vi.advanceTimersByTime(THREE_MINUTES);
 
     requests2.forEach((request) => testStream.write(request));
-    expect(output).toEqual(expectedOutputAfterExpiryTime);
+    expect(output).toStrictEqual(expectedOutputAfterExpiryTime);
   });
 
   it('expires single id in three minute intervals', () => {
@@ -226,7 +229,7 @@ describe('createDuplicateRequestFilterStream', () => {
     const expectedOutputBeforeExpiryTime = [{ id: 1, method: 'foo' }];
 
     requests1.forEach((request) => testStream.write(request));
-    expect(output).toEqual(expectedOutputBeforeExpiryTime);
+    expect(output).toStrictEqual(expectedOutputBeforeExpiryTime);
 
     const requests2 = [
       { id: 1, method: 'foo' },
@@ -241,7 +244,7 @@ describe('createDuplicateRequestFilterStream', () => {
     vi.advanceTimersByTime(THREE_MINUTES);
 
     requests2.forEach((request) => testStream.write(request));
-    expect(output).toEqual(expectedOutputAfterFirstExpiryTime);
+    expect(output).toStrictEqual(expectedOutputAfterFirstExpiryTime);
 
     const requests3 = [
       { id: 1, method: 'foo' },
@@ -257,7 +260,7 @@ describe('createDuplicateRequestFilterStream', () => {
     vi.advanceTimersByTime(THREE_MINUTES);
 
     requests3.forEach((request) => testStream.write(request));
-    expect(output).toEqual(expectedOutputAfterSecondExpiryTime);
+    expect(output).toStrictEqual(expectedOutputAfterSecondExpiryTime);
   });
 
   it('expires somes ids at intervals while not expiring others', () => {
@@ -274,7 +277,7 @@ describe('createDuplicateRequestFilterStream', () => {
     ];
 
     requests1.forEach((request) => testStream.write(request));
-    expect(output).toEqual(expectedOutputBeforeExpiryTime);
+    expect(output).toStrictEqual(expectedOutputBeforeExpiryTime);
 
     const requests2 = [{ id: 3, method: 'baz' }];
     const expectedOutputAfterFirstExpiryTime = [
@@ -286,7 +289,7 @@ describe('createDuplicateRequestFilterStream', () => {
     vi.advanceTimersByTime(THREE_MINUTES - 1);
 
     requests2.forEach((request) => testStream.write(request));
-    expect(output).toEqual(expectedOutputAfterFirstExpiryTime);
+    expect(output).toStrictEqual(expectedOutputAfterFirstExpiryTime);
 
     const requests3 = [
       { id: 1, method: 'foo' },
@@ -306,7 +309,7 @@ describe('createDuplicateRequestFilterStream', () => {
     vi.advanceTimersByTime(THREE_MINUTES - 1);
 
     requests3.forEach((request) => testStream.write(request));
-    expect(output).toEqual(expectedOutputAfterSecondExpiryTime);
+    expect(output).toStrictEqual(expectedOutputAfterSecondExpiryTime);
   });
 
   it('handles running expiry job without seeing any ids', () => {
@@ -317,10 +320,10 @@ describe('createDuplicateRequestFilterStream', () => {
     const expectedOutputBeforeExpiryTime = [{ id: 1, method: 'foo' }];
 
     requests1.forEach((request) => testStream.write(request));
-    expect(output).toEqual(expectedOutputBeforeExpiryTime);
+    expect(output).toStrictEqual(expectedOutputBeforeExpiryTime);
 
     vi.advanceTimersByTime(THREE_MINUTES + 1);
 
-    expect(output).toEqual(expectedOutputBeforeExpiryTime);
+    expect(output).toStrictEqual(expectedOutputBeforeExpiryTime);
   });
 });
