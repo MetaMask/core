@@ -9,6 +9,7 @@ import {
 
 const STELLAR_PUBNET = 'stellar:pubnet';
 const STELLAR_TESTNET = 'stellar:testnet';
+const XRPL_MAINNET = 'xrpl:0';
 const STELLAR_NATIVE_ZERO = {
   amount: '0',
   metadata: {
@@ -24,6 +25,12 @@ const STELLAR_TOKEN_ZERO = {
     sponsored: false,
   },
 };
+const XRPL_TOKEN_ZERO = {
+  amount: '0',
+  metadata: {
+    limit: '0',
+  },
+};
 
 describe('getZeroNativeAssetBalance', () => {
   it('seeds Stellar natives with zero spendable and reserve metadata', () => {
@@ -35,7 +42,13 @@ describe('getZeroNativeAssetBalance', () => {
     );
   });
 
-  it('seeds non-Stellar natives as a plain zero amount', () => {
+  it('seeds XRPL natives with zero spendable and reserve metadata', () => {
+    expect(getZeroNativeAssetBalance(XRPL_MAINNET)).toStrictEqual(
+      STELLAR_NATIVE_ZERO,
+    );
+  });
+
+  it('seeds other natives as a plain zero amount', () => {
     expect(getZeroNativeAssetBalance('eip155:1')).toStrictEqual({
       amount: '0',
     });
@@ -55,7 +68,13 @@ describe('getZeroTokenAssetBalance', () => {
     );
   });
 
-  it('seeds non-Stellar tokens as a plain zero amount', () => {
+  it('seeds XRPL tokens with empty IOU limit metadata', () => {
+    expect(getZeroTokenAssetBalance(XRPL_MAINNET)).toStrictEqual(
+      XRPL_TOKEN_ZERO,
+    );
+  });
+
+  it('seeds other tokens as a plain zero amount', () => {
     expect(getZeroTokenAssetBalance('eip155:1')).toStrictEqual({
       amount: '0',
     });
@@ -72,6 +91,12 @@ describe('getZeroAssetBalance', () => {
     );
   });
 
+  it('routes XRPL natives from NATIVE_ASSETS to the native zero', () => {
+    expect(getZeroAssetBalance('xrpl:0/slip44:144')).toStrictEqual(
+      STELLAR_NATIVE_ZERO,
+    );
+  });
+
   it('routes Stellar trustlines to the token zero', () => {
     expect(
       getZeroAssetBalance(
@@ -80,7 +105,15 @@ describe('getZeroAssetBalance', () => {
     ).toStrictEqual(STELLAR_TOKEN_ZERO);
   });
 
-  it('routes non-Stellar natives and tokens to a plain zero amount', () => {
+  it('routes XRPL IOUs to the token zero', () => {
+    expect(
+      getZeroAssetBalance(
+        'xrpl:0/token:USD.rPEPPER7kfTD9w2To4CQk6UCfuHM9c6GDY',
+      ),
+    ).toStrictEqual(XRPL_TOKEN_ZERO);
+  });
+
+  it('routes other natives and tokens to a plain zero amount', () => {
     expect(getZeroAssetBalance('eip155:1/slip44:60')).toStrictEqual({
       amount: '0',
     });
@@ -99,7 +132,13 @@ describe('getDefaultNativeAssetBalance', () => {
     ).toStrictEqual(STELLAR_NATIVE_ZERO);
   });
 
-  it('seeds non-Stellar natives as a plain zero amount', () => {
+  it('seeds XRPL natives with zero spendable and reserve metadata', () => {
+    expect(getDefaultNativeAssetBalance('xrpl:0/slip44:144')).toStrictEqual(
+      STELLAR_NATIVE_ZERO,
+    );
+  });
+
+  it('seeds other natives as a plain zero amount', () => {
     expect(
       getDefaultNativeAssetBalance(
         'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',

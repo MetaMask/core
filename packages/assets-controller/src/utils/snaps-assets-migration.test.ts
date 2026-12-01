@@ -17,6 +17,7 @@ import {
 const SOLANA_CHAIN_ID = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp' as ChainId;
 const STELLAR_CHAIN_ID = 'stellar:pubnet' as ChainId;
 const TRON_CHAIN_ID = 'tron:728126428' as ChainId;
+const XRPL_CHAIN_ID = 'xrpl:0' as ChainId;
 
 describe('snaps-assets-migration', () => {
   describe('SnapsAssetsMigrationStage', () => {
@@ -38,16 +39,18 @@ describe('snaps-assets-migration', () => {
         solana: 'networkAssetsSnapsMigrationSolana',
         stellar: 'networkAssetsSnapsMigrationStellar',
         tron: 'networkAssetsSnapsMigrationTron',
+        xrpl: 'networkAssetsSnapsMigrationXrpl',
       });
     });
   });
 
   describe('SNAPS_ASSETS_MIGRATION_NAMESPACES', () => {
-    it('covers Solana, Stellar and Tron', () => {
+    it('covers Solana, Stellar, Tron and Ripple', () => {
       expect([...SNAPS_ASSETS_MIGRATION_NAMESPACES]).toStrictEqual([
         'solana',
         'stellar',
         'tron',
+        'xrpl',
       ]);
     });
   });
@@ -67,12 +70,14 @@ describe('snaps-assets-migration', () => {
   });
 
   describe('isSnapsAssetsMigrationNamespace', () => {
-    it.each([[SOLANA_CHAIN_ID], [STELLAR_CHAIN_ID], [TRON_CHAIN_ID]])(
-      'returns true for migration network %s',
-      (chainId) => {
-        expect(isSnapsAssetsMigrationNamespace(chainId)).toBe(true);
-      },
-    );
+    it.each([
+      [SOLANA_CHAIN_ID],
+      [STELLAR_CHAIN_ID],
+      [TRON_CHAIN_ID],
+      [XRPL_CHAIN_ID],
+    ])('returns true for migration network %s', (chainId) => {
+      expect(isSnapsAssetsMigrationNamespace(chainId)).toBe(true);
+    });
 
     it.each([
       ['eip155:1'],
@@ -94,6 +99,7 @@ describe('snaps-assets-migration', () => {
       [SOLANA_CHAIN_ID, 'solana'],
       [STELLAR_CHAIN_ID, 'stellar'],
       [TRON_CHAIN_ID, 'tron'],
+      [XRPL_CHAIN_ID, 'xrpl'],
     ] as const)('resolves %s to the %s namespace', (chainId, namespace) => {
       expect(getSnapsAssetsMigrationNamespace(chainId)).toBe(namespace);
     });
@@ -177,6 +183,7 @@ describe('snaps-assets-migration', () => {
         SnapsAssetsMigrationStage.Off,
         SnapsAssetsMigrationStage.Off,
         SnapsAssetsMigrationStage.Off,
+        SnapsAssetsMigrationStage.Off,
       ]);
     });
 
@@ -185,6 +192,7 @@ describe('snaps-assets-migration', () => {
         'solana',
         'stellar',
         'tron',
+        'xrpl',
       ]);
       expect(
         getMigrationStages({
@@ -199,6 +207,7 @@ describe('snaps-assets-migration', () => {
         SnapsAssetsMigrationStage.ReadAssetsControllerWithFallback,
         SnapsAssetsMigrationStage.Off,
         SnapsAssetsMigrationStage.ReadAssetsControllerOnly,
+        SnapsAssetsMigrationStage.Off,
       ]);
     });
   });
