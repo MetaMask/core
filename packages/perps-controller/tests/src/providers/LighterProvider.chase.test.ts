@@ -447,7 +447,7 @@ describe('Lighter bounded Chase provider probe', () => {
       expect((await built.provider.getChaseOrders())[0].repricings).toBe(1);
       await vi.advanceTimersByTimeAsync(1000);
       expect((await built.provider.getChaseOrders())[0].status).toBe(
-        'canceled',
+        'repricing_limit_reached',
       );
       expect((await built.provider.getNativeChaseRecords())[0].stopReason).toBe(
         'repricing_limit_reached',
@@ -489,7 +489,7 @@ describe('Lighter bounded Chase provider probe', () => {
       (call) => call.function === '_signCreateOrder',
     ).length;
     expect((await built.provider.getChaseOrders())[0]).toMatchObject({
-      status: 'canceled',
+      status: 'backgrounded',
       restingOrderId: null,
     });
     expect((await built.provider.getNativeChaseRecords())[0].stopReason).toBe(
@@ -1857,7 +1857,7 @@ describe('Lighter bounded Chase provider probe', () => {
         built.calls.filter((call) => call.function === '_signCreateOrder'),
       ).toHaveLength(1);
       expect((await built.provider.getNativeChaseRecords())[0]).toMatchObject({
-        status: 'canceled',
+        status: 'duration_reached',
         stopReason: 'duration_reached',
       });
     } finally {
@@ -2453,7 +2453,7 @@ describe('Lighter bounded Chase provider probe', () => {
         (await restored.provider.getNativeChaseRecords())[0],
       ).toMatchObject({
         intent: retained.intent,
-        status: 'canceled',
+        status: local.stopReason,
         stopReason: local.stopReason,
       });
       expect(
@@ -3926,7 +3926,7 @@ describe('Lighter bounded Chase provider probe', () => {
         built.calls.filter((call) => call.function === '_signCancelOrder'),
       ).toHaveLength(1);
       expect((await built.provider.getChaseOrders())[0]).toMatchObject({
-        status: 'canceled',
+        status: 'duration_reached',
         restingOrderId: null,
       });
       expect((await built.provider.getNativeChaseRecords())[0].stopReason).toBe(
@@ -4390,7 +4390,7 @@ describe('Lighter bounded Chase provider probe', () => {
           built.calls.filter((call) => call.function === '_signCreateOrder'),
         ).toHaveLength(1);
         expect((await built.provider.getNativeChaseRecords())[0]).toMatchObject(
-          { status: 'canceled', stopReason: 'duration_reached' },
+          { status: 'duration_reached', stopReason: 'duration_reached' },
         );
       } finally {
         await built.provider.disconnect();

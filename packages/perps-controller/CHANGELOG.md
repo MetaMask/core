@@ -69,6 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Lighter Chase reports why it stopped: a Chase that ends at its duration, repricing limit or maximum distance, or is suspended, now reads `duration_reached`, `repricing_limit_reached`, `max_distance_reached` or `backgrounded` instead of `canceled`; `canceled` is kept for an explicit cancel ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Lighter `getMarkets({ symbols })` returns only the requested markets instead of every market ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 - Deliver the latest HyperLiquid `activeAssetData` frame at once to a `subscribeToActiveAssetData` stream opened while another stream for the same wallet and market is live, instead of after the venue's next push (several seconds). The venue sends no snapshot to a subscriber that joins a shared subscription. A frame from a failed stream or an earlier connection is not replayed ([#11809](https://github.com/MetaMask/core/pull/11809))
 - Resume existing Lighter account, position, fill and order subscriptions by automatically checking for the account created by a first deposit, without reconnecting, prompting for a trading key, or replacing a ready trading signer. ([#11746](https://github.com/MetaMask/core/pull/11746))
 - After a Lighter signer reset, report the interrupted orders stream through `onError` and stop replaying its cached orders in both direct and multi-venue subscriptions until a fresh authenticated snapshot arrives. ([#11746](https://github.com/MetaMask/core/pull/11746))

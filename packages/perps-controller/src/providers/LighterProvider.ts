@@ -10341,8 +10341,13 @@ export class LighterProvider implements PerpsProvider {
           ]),
       );
       await this.#ensureMarketMargins();
+      const symbols = params?.symbols?.map((symbol) => symbol.toUpperCase());
       return markets
-        .filter((market) => market.marketType === 'perp')
+        .filter(
+          (market) =>
+            market.marketType === 'perp' &&
+            (!symbols?.length || symbols.includes(market.symbol.toUpperCase())),
+        )
         .flatMap((market) => {
           const margins = this.#marginBySymbol.get(market.symbol);
           if (!margins) {

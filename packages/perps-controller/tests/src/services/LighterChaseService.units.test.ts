@@ -180,7 +180,7 @@ describe('Lighter Chase basis-point units with a different policy ceiling', () =
       );
 
       expect(record).toMatchObject({
-        status: 'canceled',
+        status: 'max_distance_reached',
         stopReason: 'max_distance_reached',
       });
       expect(env.io.place).toHaveBeenCalledTimes(1);

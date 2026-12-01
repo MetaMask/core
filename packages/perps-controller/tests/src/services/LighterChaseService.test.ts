@@ -4,6 +4,7 @@ import type { Mock } from 'vitest';
 import {
   LighterChaseService,
   LighterChaseObservationPendingError,
+  toLighterChaseOrder,
 } from '../../../src/services/LighterChaseService.js';
 import type {
   LighterChaseIntent,
@@ -386,6 +387,67 @@ describe('Lighter bounded Chase lifecycle', () => {
         remainingSize: filledSize === '0' ? intent.originalSize : '0.00015',
       });
     };
+
+    it('keeps a self-stopped Chase tracked over its live child until the child is terminal', async () => {
+      const env = setup();
+      await pendingCancel(env);
+      vi.setSystemTime(intent.startedAt + intent.maxDurationMs);
+      vi.mocked(env.io.cancel).mockImplementation(async (_child, hooks) => {
+        await hooks.signed({
+          nonce: 202,
+          txHash: 'cdefcdef',
+          expiresAt: Date.now() + 20_000,
+        });
+        await hooks.beforeDispatch();
+      });
+
+      const stopping = env.service.tick(owner, intent.handle, env.io);
+      await vi.advanceTimersByTimeAsync(10_000);
+      const pending = await stopping;
+
+      expect(pending).toMatchObject({
+        status: 'termination_pending',
+        stopReason: 'duration_reached',
+        error: expect.stringContaining('not terminal'),
+      });
+      expect(toLighterChaseOrder(pending).restingOrderId).toBe('9101');
+
+      terminal(env);
+      const settled = await env.service.stop(
+        owner,
+        intent.handle,
+        env.io,
+        'canceled',
+      );
+
+      expect(settled).toMatchObject({
+        status: 'duration_reached',
+        stopReason: 'duration_reached',
+      });
+      expect(toLighterChaseOrder(settled).restingOrderId).toBeNull();
+      expect(env.io.cancel).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports a rejected self-stop cancel and keeps the live child tracked', async () => {
+      const env = setup();
+      env.io.now = (): number => Date.now();
+      await env.service.start(intent, env.io);
+      vi.mocked(env.io.cancel).mockRejectedValue(new Error('venue down'));
+      vi.setSystemTime(intent.startedAt + intent.maxDurationMs);
+
+      const result = await env.service.tick(owner, intent.handle, env.io);
+
+      expect(result).toMatchObject({
+        status: 'termination_pending',
+        stopReason: 'duration_reached',
+        error: 'venue down',
+      });
+      expect(result.children[0].observation?.terminal).toBe(false);
+      expect(toLighterChaseOrder(result).restingOrderId).toBe('9101');
+      expect((await env.service.list(owner, env.io))[0].status).toBe(
+        'termination_pending',
+      );
+    });
 
     it.each(['live', 'missing'] as const)(
       'settles delayed %s visibility after exactly one cancellation',
@@ -969,7 +1031,7 @@ describe('Lighter bounded Chase lifecycle', () => {
       env.setNow(next);
       env.setQuote(quote);
       const result = await env.service.tick(owner, intent.handle, env.io);
-      expect(result.status).toBe('canceled');
+      expect(result.status).toBe(status);
       expect(result.stopReason).toBe(status);
       expect(result.children.at(-1)?.observation?.terminal).toBe(true);
       expect(env.io.place).toHaveBeenCalledTimes(1);
@@ -1193,7 +1255,7 @@ describe('Lighter bounded Chase lifecycle', () => {
     env.setNow(280000);
     const result = await env.service.tick(owner, intent.handle, env.io);
     expect(result).toMatchObject({
-      status: 'canceled',
+      status: 'duration_reached',
       stopReason: 'duration_reached',
     });
     expect(env.io.cancel).toHaveBeenCalledTimes(1);
@@ -1209,7 +1271,7 @@ describe('Lighter bounded Chase lifecycle', () => {
     });
     const result = await env.service.tick(owner, intent.handle, env.io);
     expect(result).toMatchObject({
-      status: 'canceled',
+      status: 'duration_reached',
       stopReason: 'duration_reached',
     });
     expect(env.io.place).toHaveBeenCalledTimes(1);
@@ -1228,7 +1290,7 @@ describe('Lighter bounded Chase lifecycle', () => {
     );
     expect(repeated).toStrictEqual(stopped);
     expect(repeated).toMatchObject({
-      status: 'canceled',
+      status: 'duration_reached',
       stopReason: 'duration_reached',
     });
     expect(env.io.cancel).toHaveBeenCalledTimes(1);

@@ -951,6 +951,22 @@ export class LighterChaseService {
     }
   }
 
+  /**
+   * @param record - Settled record whose stop was requested.
+   * @returns The specific reason the Chase stopped, so a self-stop never reads as a user cancel.
+   */
+  #terminalStatus(record: LighterChaseRecord): ChaseOrderStatus {
+    if (amount(record.executedSize).eq(record.intent.originalSize)) {
+      return 'filled';
+    }
+    const reason = record.stopReason;
+    return reason === undefined ||
+      reason === 'active' ||
+      reason === 'termination_pending'
+      ? 'canceled'
+      : reason;
+  }
+
   #requestStop(record: LighterChaseRecord, reason: ChaseOrderStatus): boolean {
     this.#active.delete(record.intent.handle);
     if (
@@ -981,10 +997,7 @@ export class LighterChaseService {
     try {
       await this.#cancel(record, journal, io);
       if (this.#settled(record)) {
-        record.status = record.stopReason === 'failed' ? 'failed' : 'canceled';
-        if (amount(record.executedSize).eq(record.intent.originalSize)) {
-          record.status = 'filled';
-        }
+        record.status = this.#terminalStatus(record);
       }
     } catch (error) {
       io.assertCurrent();
@@ -1269,12 +1282,7 @@ export class LighterChaseService {
       try {
         await this.#awaitCancellationSettlement(record, journal, child, io);
         if (this.#settled(record)) {
-          if (amount(record.executedSize).eq(record.intent.originalSize)) {
-            record.status = 'filled';
-          } else {
-            record.status =
-              record.stopReason === 'failed' ? 'failed' : 'canceled';
-          }
+          record.status = this.#terminalStatus(record);
         }
       } catch (error) {
         io.assertCurrent();
