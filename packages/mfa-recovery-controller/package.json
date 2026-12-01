@@ -55,7 +55,7 @@
   },
   "dependencies": {
     "@cubist-labs/cubesigner-sdk": "^0.4.284",
-    "@levischuck/tiny-cbor": "^0.3.6",
+    "@levischuck/tiny-cbor": "^0.4.2",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/cryptography": "^1.1.2",
     "@metamask/messenger": "^3.0.0",
