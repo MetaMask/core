@@ -20,6 +20,12 @@ import type {
 } from '@metamask/money-account-controller';
 import type { MoneyAccountRegistrationStatus } from '@metamask/money-account-upgrade-controller';
 import type {
+  BindingMigrationContext,
+  BindingMigrationResult,
+  BindingMigrator,
+  BindingMigratorStatus,
+} from '@metamask/money-account-utils';
+import type {
   FeatureFlags,
   RemoteFeatureFlagControllerState,
 } from '@metamask/remote-feature-flag-controller';
@@ -35,12 +41,6 @@ import type { Hex } from '@metamask/utils';
 import { vi } from 'vitest';
 import type { Mock } from 'vitest';
 
-import type {
-  BindingMigrationContext,
-  BindingMigrationResult,
-  BindingMigrator,
-  BindingMigratorStatus,
-} from '../src/binding-migration.js';
 import type { MoneyAccountLifecycle } from '../src/get-money-account-lifecycle.js';
 import { MoneyAccountLifecycleController } from '../src/money-account-lifecycle-controller.js';
 import type { MoneyAccountLifecycleControllerMessenger } from '../src/money-account-lifecycle-controller.js';

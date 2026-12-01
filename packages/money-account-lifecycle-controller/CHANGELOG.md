@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `registerBindingMigrator` method, also exposed through the messenger, so integrations bound to the Money Account address can be moved to the MPC Money Account during `startMigration` ([#11782](https://github.com/MetaMask/core/pull/11782))
 - Add `moneyAccountLifecycleControllerSelectors`, with `selectHasUnfinishedBindingMigrations`, which tells clients to call `startMigration` again, `selectBlockedBindingMigrations` and `selectSkippedBindingMigrations` ([#11782](https://github.com/MetaMask/core/pull/11782))
 - Export `BindingMigrationIncompleteError`, `getBindingMigrationId` and the binding migrator types ([#11782](https://github.com/MetaMask/core/pull/11782))
-- Add `@noble/hashes` and `reselect` dependencies ([#11782](https://github.com/MetaMask/core/pull/11782))
+- Add `@metamask/money-account-utils`, `@noble/hashes` and `reselect` dependencies ([#11782](https://github.com/MetaMask/core/pull/11782))
 
 ### Changed
 

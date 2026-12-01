@@ -20,15 +20,17 @@ export {
   getBindingMigrationId,
 } from './binding-migration.js';
 export type {
+  BindingMigrationsState,
+  BindingMigratorState,
+  IncompleteBindingMigration,
+} from './binding-migration.js';
+export type {
   BindingMigrationContext,
   BindingMigrationPhase,
   BindingMigrationResult,
-  BindingMigrationsState,
   BindingMigrator,
-  BindingMigratorState,
   BindingMigratorStatus,
-  IncompleteBindingMigration,
-} from './binding-migration.js';
+} from '@metamask/money-account-utils';
 export type {
   MoneyAccountLifecycleControllerClearStateAction,
   MoneyAccountLifecycleControllerGetMoneyAccountIdentityAction,
