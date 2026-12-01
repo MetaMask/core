@@ -24,7 +24,7 @@ export const createSelectedNetworkMiddleware = (
 
     req.networkClientId = messenger.call(
       SelectedNetworkControllerActionTypes.getNetworkClientIdForDomain,
-      origin,
+      req.origin,
     );
     return next();
   };
