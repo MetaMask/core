@@ -1017,6 +1017,24 @@ describe('getPhishingDetectionScanUrlParam', () => {
     ).toStrictEqual(['dweb.link', true]);
   });
 
+  it.each([
+    'https://sites.google.com/view/ledger-wallet-application/',
+    'https://sites.google.com/view/ledger-wallet-application//',
+    'https://sites.google.com//view//ledger-wallet-application',
+    'https://sites.google.com///view/ledger-wallet-application///?x=1#frag',
+  ])('removes empty path segments from %s', (url) => {
+    expect(getPhishingDetectionScanUrlParam(url)).toStrictEqual([
+      'sites.google.com/view/ledger-wallet-application',
+      true,
+    ]);
+  });
+
+  it('returns hostname only when the path consists solely of slashes', () => {
+    expect(
+      getPhishingDetectionScanUrlParam('https://sites.google.com////'),
+    ).toStrictEqual(['sites.google.com', true]);
+  });
+
   it('returns ok false for invalid web URLs', () => {
     expect(getPhishingDetectionScanUrlParam('not-a-url')).toStrictEqual([
       '',
