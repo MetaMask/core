@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Use native `BigInt` instead of `bignumber.js` for balance amount arithmetic, so `bignumber.js` is no longer a dependency of `@metamask/assets-controller` ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
 - Bump `@metamask/transaction-controller` from `^74.5.1` to `^74.6.0` ([#11840](https://github.com/MetaMask/core/pull/11840))
 
 ## [22.0.1]

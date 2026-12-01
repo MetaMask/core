@@ -1,11 +1,31 @@
-import { BigNumber } from 'bignumber.js';
-
+import type { Decimal } from '../../utils/decimal.js';
+import {
+  addDecimal,
+  formatDecimal,
+  parseDecimal,
+  setDecimalPlaces,
+  shiftDecimal,
+} from '../../utils/decimal.js';
 import v6MultiAccountBalancesBsc from './api-responses/accounts-api/v6-multiaccount-balances-bsc.js';
 import v6MultiAccountBalancesMainnet from './api-responses/accounts-api/v6-multiaccount-balances-mainnet.js';
 import type { V6BalanceEntry } from './api-responses/index.js';
 
 /** A captured balance plus the decimals it is denominated at. */
 export type CapturedBalance = { balance: string; decimals: number };
+
+/**
+ * Parse a fixture's decimal balance string, failing loudly on bad data.
+ *
+ * @param balance - The decimal balance string.
+ * @returns The exact decimal.
+ */
+function parseFixtureDecimal(balance: string): Decimal {
+  const parsed = parseDecimal(balance);
+  if (!parsed) {
+    throw new Error(`Invalid fixture balance: ${balance}`);
+  }
+  return parsed;
+}
 
 /**
  * Double a decimal balance string, exactly, modeling the wallet's holdings
@@ -15,7 +35,8 @@ export type CapturedBalance = { balance: string; decimals: number };
  * @returns The doubled balance string.
  */
 export function doubleBalance(balance: string): string {
-  return new BigNumber(balance).multipliedBy(2).toFixed();
+  const amount = parseFixtureDecimal(balance);
+  return formatDecimal(addDecimal(amount, amount));
 }
 
 /**
@@ -27,7 +48,11 @@ export function doubleBalance(balance: string): string {
  * @returns The integer amount as a decimal string.
  */
 export function toSmallestUnits(balance: string, decimals: number): string {
-  return new BigNumber(balance).multipliedBy(10 ** decimals).toFixed(0);
+  const shifted = shiftDecimal(parseFixtureDecimal(balance), decimals);
+  if (!shifted) {
+    throw new Error(`Invalid fixture decimals: ${decimals}`);
+  }
+  return formatDecimal(setDecimalPlaces(shifted, 0, 'half-up'));
 }
 
 /**

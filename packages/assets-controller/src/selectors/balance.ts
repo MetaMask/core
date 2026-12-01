@@ -9,7 +9,6 @@ import {
   parseCaipAssetType,
   parseCaipChainId,
 } from '@metamask/utils';
-import { BigNumber as BigNumberJS } from 'bignumber.js';
 
 import type { AssetsControllerState } from '../AssetsController.js';
 import type {
@@ -19,6 +18,8 @@ import type {
   AssetPreferences,
   Caip19AssetId,
 } from '../types.js';
+import { addDecimal, formatDecimal, parseDecimal } from '../utils/decimal.js';
+import type { Decimal } from '../utils/decimal.js';
 import { emitTrace, withTrace } from '../utils/trace.js';
 
 // ============================================================================
@@ -101,10 +102,16 @@ const getAmountFromBalance = (balance: AssetBalance): string => {
   return '0';
 };
 
-const toBigNumberOrZero = (value: string): BigNumberJS => {
-  const parsed = new BigNumberJS(value);
-  return parsed.isNaN() || !parsed.isFinite() ? new BigNumberJS(0) : parsed;
-};
+const ZERO_DECIMAL: Decimal = { units: 0n, scale: 0 };
+
+/**
+ * Parse a balance amount, treating anything that is not a finite decimal as 0.
+ *
+ * @param value - The raw amount string.
+ * @returns The exact decimal amount.
+ */
+const toDecimalOrZero = (value: string): Decimal =>
+  parseDecimal(value) ?? ZERO_DECIMAL;
 
 const getPriceDatumFast = (
   assetsPrice: AssetsControllerState['assetsPrice'] | undefined,
@@ -205,10 +212,10 @@ const getAssetInfo = (
 
 /**
  * Merge across accounts without building per-account entries arrays.
- * Uses BigNumber for amount accumulation to avoid float precision loss.
+ * Amounts are exact decimals, so accumulation does not lose precision to floats.
  */
 type AggRow = {
-  amount: BigNumberJS;
+  amount: Decimal;
   decimals?: number;
   symbol?: string;
   name?: string;
@@ -254,19 +261,19 @@ function mergeBalancesIntoMap(args: {
     }
 
     const amountStr = getAmountFromBalance(accountBalances[typedAssetId]);
-    const amountBn = toBigNumberOrZero(amountStr);
-    if (amountBn.isZero()) {
+    const amount = toDecimalOrZero(amountStr);
+    if (amount.units === 0n) {
       continue; // skip zeros early to reduce map pressure
     }
 
     const existing = out.get(typedAssetId);
     if (existing) {
-      existing.amount = existing.amount.plus(amountBn);
+      existing.amount = addDecimal(existing.amount, amount);
       continue;
     }
 
     out.set(typedAssetId, {
-      amount: amountBn,
+      amount,
       decimals: meta.decimals,
       symbol: meta.symbol,
       name: meta.name,
@@ -508,7 +515,7 @@ function aggregateBalances(
     const { amount } = row;
     const entry: AggregatedBalanceEntry = {
       assetId,
-      amount: amount.toFixed(),
+      amount: formatDecimal(amount),
       ...(row.decimals === undefined ? {} : { decimals: row.decimals }),
       ...(row.symbol === undefined ? {} : { symbol: row.symbol }),
       ...(row.name === undefined ? {} : { name: row.name }),
@@ -521,7 +528,7 @@ function aggregateBalances(
         assetsPrice,
         assetId,
       );
-      const contribution = amount.multipliedBy(price).toNumber();
+      const contribution = Number(formatDecimal(amount)) * price;
       if (contribution > 0) {
         totalBalanceInFiat += contribution;
         weightedNumerator += contribution * pricePercentChange1d;
