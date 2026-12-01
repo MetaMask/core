@@ -3,9 +3,9 @@ import type { TransactionMeta } from '@metamask/transaction-controller';
 import { BigNumber } from 'bignumber.js';
 
 import type {
-  PayStrategyGetQuotesRequest,
   PayStrategyGetRefreshIntervalRequest,
   QuoteRequest,
+  QuoteRequestsContext,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../types.js';
@@ -40,7 +40,7 @@ export type MaxQuoteDetails = MaxGasStationQuoteDetails & {
  */
 export type MaxQuotesRequest<OriginalQuote> = {
   /** Full quote context, including the original transaction. */
-  fullRequest: PayStrategyGetQuotesRequest;
+  fullRequest: QuoteRequestsContext;
 
   /** Map a strategy quote to the details the flow needs. */
   getQuoteDetails: (
@@ -374,7 +374,7 @@ async function buildAtomicMaxRequest({
   request,
 }: {
   amount: string;
-  fullRequest: PayStrategyGetQuotesRequest;
+  fullRequest: QuoteRequestsContext;
   request: QuoteRequest;
 }): Promise<{ request: QuoteRequest; transaction: TransactionMeta }> {
   const targetAmount = validatePositiveIntegerString(amount);

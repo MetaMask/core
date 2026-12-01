@@ -13,8 +13,8 @@ import { projectLogger } from '../../logger.js';
 import type {
   Amount,
   FiatRates,
-  PayStrategyGetQuotesRequest,
   QuoteRequest,
+  QuoteRequestsContext,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../../types.js';
@@ -59,7 +59,7 @@ type AcrossQuoteWithoutMetaMask = Omit<AcrossQuote, 'metamask'>;
  * @returns Array of quotes.
  */
 export async function getAcrossQuotes(
-  request: PayStrategyGetQuotesRequest,
+  request: QuoteRequestsContext,
 ): Promise<TransactionPayQuote<AcrossQuote>[]> {
   const { requests } = request;
 
@@ -94,7 +94,7 @@ export async function getAcrossQuotes(
 
 async function getSingleQuote(
   request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: QuoteRequestsContext,
 ): Promise<TransactionPayQuote<AcrossQuote>> {
   const { messenger, signal, transaction } = fullRequest;
   const normalizedRequest = normalizeAcrossRequest(request, transaction);
@@ -174,7 +174,7 @@ function getAcrossDestinationForRequest(
 
 async function getQuoteWithGasStationHandling(
   request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: QuoteRequestsContext,
 ): Promise<TransactionPayQuote<AcrossQuote>> {
   // Phase 1 uses the requested source amount to discover whether Across will
   // pay source-chain gas with the source token, and what the max gas cost is.
@@ -345,7 +345,7 @@ async function requestAcrossApproval(
 async function normalizeQuote(
   original: AcrossQuoteWithoutMetaMask,
   request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: QuoteRequestsContext,
 ): Promise<TransactionPayQuote<AcrossQuote>> {
   const { messenger } = fullRequest;
   const { quote } = original;

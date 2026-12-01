@@ -13,7 +13,7 @@ import {
   PaymentOverride,
 } from '../constants.js';
 import type {
-  PayStrategyGetQuotesRequest,
+  QuoteRequestsContext,
   TransactionPayControllerMessenger,
 } from '../types.js';
 
@@ -212,9 +212,9 @@ function forceNonAtomicRequest<Request extends { atomic?: boolean }>(
  * @param request - Quote request passed to a strategy.
  * @returns The same request, or a copy whose quote requests are non-atomic.
  */
-export function withNonAtomicRequests<
-  Request extends PayStrategyGetQuotesRequest,
->(request: Request): Request {
+export function withNonAtomicRequests<Request extends QuoteRequestsContext>(
+  request: Request,
+): Request {
   const signingAccount = request.transaction.txParams.from;
   let changed = false;
 

@@ -793,6 +793,31 @@ export type TransactionPayQuote<OriginalQuote> = {
 
 /** Request to get quotes for a transaction. */
 export type PayStrategyGetQuotesRequest = {
+  /** Controller messenger. */
+  messenger: TransactionPayControllerMessenger;
+
+  /** Required tokens for the transaction. */
+  requiredTokens: TransactionPayRequiredToken[];
+
+  /**
+   * Signal that aborts when a newer quote request supersedes this one.
+   * Strategies that perform their own network IO should forward this to
+   * their fetch calls so cancelled requests release network resources.
+   */
+  signal?: AbortSignal;
+
+  /** Metadata of the original target transaction. */
+  transaction: TransactionMeta;
+
+  /**
+   * Pay data for the transaction, with the refreshed payment token and the
+   * latest source amounts.
+   */
+  transactionData: TransactionData;
+};
+
+/** Context used by strategies to retrieve per-token quotes. */
+export type QuoteRequestsContext = {
   /** Whether the account supports EIP-7702 authorization signing. */
   accountSupports7702: boolean;
 

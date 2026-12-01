@@ -14,7 +14,7 @@ import {
   TransactionPayStrategy,
 } from '../../constants.js';
 import type {
-  PayStrategyGetQuotesRequest,
+  QuoteRequestsContext,
   TransactionFiatPayment,
   TransactionPayQuote,
   TransactionPayRequiredToken,
@@ -159,7 +159,7 @@ function getRequest({
   throwsOnRampsQuotes?: Error;
 } = {}): {
   callMock: Mock;
-  request: PayStrategyGetQuotesRequest;
+  request: QuoteRequestsContext;
 } {
   const callMock = vi.fn(
     (action: string, requestArg?: Record<string, unknown>) => {
@@ -213,7 +213,7 @@ function getRequest({
       from: WALLET_ADDRESS,
       messenger: {
         call: callMock,
-      } as unknown as PayStrategyGetQuotesRequest['messenger'],
+      } as unknown as QuoteRequestsContext['messenger'],
       requests: [],
       transaction: TRANSACTION_MOCK,
     },
@@ -431,7 +431,7 @@ describe('getFiatQuotes', () => {
         from: WALLET_ADDRESS,
         messenger: {
           call: callMock,
-        } as unknown as PayStrategyGetQuotesRequest['messenger'],
+        } as unknown as QuoteRequestsContext['messenger'],
         requests: [],
         transaction: TRANSACTION_MOCK,
       });
@@ -620,7 +620,7 @@ describe('getFiatQuotes', () => {
         from: WALLET_ADDRESS,
         messenger: {
           call: callMock,
-        } as unknown as PayStrategyGetQuotesRequest['messenger'],
+        } as unknown as QuoteRequestsContext['messenger'],
         requests: [],
         transaction: TRANSACTION_MOCK,
       });
@@ -683,7 +683,7 @@ describe('getFiatQuotes', () => {
         from: WALLET_ADDRESS,
         messenger: {
           call: callMock,
-        } as unknown as PayStrategyGetQuotesRequest['messenger'],
+        } as unknown as QuoteRequestsContext['messenger'],
         requests: [],
         transaction: TRANSACTION_MOCK,
       });
@@ -783,7 +783,7 @@ describe('getFiatQuotes', () => {
       throwsOnRampsQuotes?: Error;
     } = {}): {
       callMock: Mock;
-      request: PayStrategyGetQuotesRequest;
+      request: QuoteRequestsContext;
     } {
       const callMock = vi.fn(
         (action: string, requestArg?: Record<string, unknown>) => {
@@ -838,7 +838,7 @@ describe('getFiatQuotes', () => {
           from: WALLET_ADDRESS,
           messenger: {
             call: callMock,
-          } as unknown as PayStrategyGetQuotesRequest['messenger'],
+          } as unknown as QuoteRequestsContext['messenger'],
           requests: [],
           transaction: MONEY_ACCOUNT_TX,
         },
@@ -1014,7 +1014,7 @@ describe('getFiatQuotes', () => {
         from: WALLET_ADDRESS,
         messenger: {
           call: callMock,
-        } as unknown as PayStrategyGetQuotesRequest['messenger'],
+        } as unknown as QuoteRequestsContext['messenger'],
         requests: [],
         transaction: MONEY_ACCOUNT_TX,
       });

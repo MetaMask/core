@@ -980,9 +980,6 @@
     }
   },
   "packages/transaction-pay-controller/src/strategy/fiat/FiatStrategy.test.ts": {
-    "TS2739": {
-      "count": 1
-    },
     "TS2741": {
       "count": 4
     }
@@ -1001,9 +998,6 @@
     }
   },
   "packages/transaction-pay-controller/src/strategy/relay/RelayBridge.test.ts": {
-    "TS2739": {
-      "count": 1
-    },
     "TS2741": {
       "count": 1
     }
@@ -1059,11 +1053,6 @@
   "packages/transaction-pay-controller/src/strategy/relay/relay-validation.test.ts": {
     "TS2352": {
       "count": 4
-    }
-  },
-  "packages/transaction-pay-controller/src/strategy/server/ServerStrategy.test.ts": {
-    "TS2741": {
-      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/server/server-quotes.test.ts": {

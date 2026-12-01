@@ -7,6 +7,7 @@ import type {
 } from '../../types.js';
 import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
+import { getQuoteRequestsContext } from '../../utils/quote-requests.js';
 import { isEvmQuoteRequest } from '../../utils/token.js';
 import { isTrueExactOutputSupported } from '../../utils/trade-type.js';
 import { getRelayQuotes } from './relay-quotes.js';
@@ -21,17 +22,21 @@ export class RelayStrategy implements PayStrategy<RelayQuote> {
   supports(request: PayStrategyGetQuotesRequest): boolean {
     const config = getPayStrategiesConfig(request.messenger);
 
+    if (!config.relay.enabled) {
+      return false;
+    }
+
+    const { requests } = getQuoteRequestsContext(request);
+
     return (
-      config.relay.enabled &&
-      request.requests.every(isEvmQuoteRequest) &&
-      isTrueExactOutputSupported(request.requests)
+      requests.every(isEvmQuoteRequest) && isTrueExactOutputSupported(requests)
     );
   }
 
   async getQuotes(
     request: PayStrategyGetQuotesRequest,
   ): Promise<TransactionPayQuote<RelayQuote>[]> {
-    return getRelayQuotes(request);
+    return getRelayQuotes(getQuoteRequestsContext(request));
   }
 
   async getRefreshInterval(

@@ -23,8 +23,8 @@ import { projectLogger } from '../../logger.js';
 import type {
   Amount,
   FiatRates,
-  PayStrategyGetQuotesRequest,
   QuoteRequest,
+  QuoteRequestsContext,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../../types.js';
@@ -102,7 +102,7 @@ type RelayQuoteRequestDraft = Omit<RelayQuoteRequest, 'amount' | 'tradeType'> &
  * @returns Array of quotes.
  */
 export async function getRelayQuotes(
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: QuoteRequestsContext,
 ): Promise<TransactionPayQuote<RelayQuote>[]> {
   // Fiat estimation and submit build a fresh request and call here directly,
   // so they never pass through the dispatch in `getQuotes`.
@@ -165,7 +165,7 @@ export async function getRelayQuotes(
 
 async function getQuoteWithMaxAmountHandling(
   request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: QuoteRequestsContext,
 ): Promise<TransactionPayQuote<RelayQuote>> {
   const { isMaxAmount } = request;
 
@@ -207,7 +207,7 @@ async function getQuoteWithMaxAmountHandling(
  */
 async function getQuoteWithPostQuoteGasHandling(
   request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: QuoteRequestsContext,
 ): Promise<TransactionPayQuote<RelayQuote>> {
   const phase1Quote = await getSingleQuote(request, fullRequest);
 
@@ -234,7 +234,7 @@ async function getQuoteWithPostQuoteGasHandling(
  */
 async function getSingleQuote(
   request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: QuoteRequestsContext,
 ): Promise<TransactionPayQuote<RelayQuote>> {
   const {
     accountSupports7702: supports7702,
@@ -543,7 +543,7 @@ function normalizeRequest(
 async function normalizeQuote(
   quote: RelayQuote,
   request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: QuoteRequestsContext,
 ): Promise<TransactionPayQuote<RelayQuote>> {
   const { messenger } = fullRequest;
   const { details } = quote;

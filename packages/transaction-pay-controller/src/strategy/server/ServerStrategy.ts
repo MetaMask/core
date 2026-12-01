@@ -13,6 +13,7 @@ import {
   isServerEnabled,
 } from '../../utils/feature-flags.js';
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
+import { getQuoteRequestsContext } from '../../utils/quote-requests.js';
 import { isEvmQuoteRequest } from '../../utils/token.js';
 import { getServerQuotes } from './server-quotes.js';
 import { submitServerQuotes } from './server-submit.js';
@@ -34,7 +35,9 @@ export class ServerStrategy implements PayStrategy<ServerQuote> {
       return false;
     }
 
-    if (!request.requests.every(isEvmQuoteRequest)) {
+    const { requests } = getQuoteRequestsContext(request);
+
+    if (!requests.every(isEvmQuoteRequest)) {
       return false;
     }
 
@@ -42,7 +45,7 @@ export class ServerStrategy implements PayStrategy<ServerQuote> {
       enabledTransactionTypes: getServerEnabledTransactionTypes(
         request.messenger,
       ),
-      requests: request.requests,
+      requests,
       transaction: request.transaction,
     });
 
@@ -61,7 +64,7 @@ export class ServerStrategy implements PayStrategy<ServerQuote> {
   async getQuotes(
     request: PayStrategyGetQuotesRequest,
   ): Promise<TransactionPayQuote<ServerQuote>[]> {
-    return getServerQuotes(request);
+    return getServerQuotes(getQuoteRequestsContext(request));
   }
 
   async getBatchTransactions(): Promise<[]> {

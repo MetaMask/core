@@ -11,8 +11,8 @@ import { BigNumber } from 'bignumber.js';
 import { CHAIN_ID_HYPERCORE, TransactionPayStrategy } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type {
-  PayStrategyGetQuotesRequest,
   QuoteRequest,
+  QuoteRequestsContext,
   TransactionPayControllerMessenger,
   TransactionPayFees,
   TransactionPayQuote,
@@ -122,7 +122,7 @@ function isTransactionStep(
  * @returns Normalized server strategy quotes.
  */
 export async function getServerQuotes(
-  request: PayStrategyGetQuotesRequest,
+  request: QuoteRequestsContext,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
   const quoteRequests = request.requests.filter(shouldRequestQuote);
 
@@ -150,7 +150,7 @@ export async function getServerQuotes(
 
 async function getQuotesForRequest(
   quoteRequest: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: QuoteRequestsContext,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
   try {
     if (quoteRequest.isMaxAmount) {
@@ -194,7 +194,7 @@ async function getQuotesForRequest(
 
 async function requoteProvider(
   quoteRequest: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: QuoteRequestsContext,
   { provider }: ServerQuote,
 ): Promise<TransactionPayQuote<ServerQuote>> {
   const [quote] = await fetchQuotes(quoteRequest, fullRequest, provider);
@@ -208,7 +208,7 @@ async function requoteProvider(
 
 async function fetchQuotes(
   quoteRequest: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: QuoteRequestsContext,
   provider?: string,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
   const { accountSupports7702, messenger, signal, transaction } = fullRequest;
