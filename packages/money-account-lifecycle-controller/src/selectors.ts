@@ -1,9 +1,29 @@
 import { createSelector } from 'reselect';
 
 import { getRunnableBindingMigrationPhases } from './binding-migration.js';
+import type { BindingMigratorState } from './binding-migration.js';
 import type { MoneyAccountLifecycleControllerState } from './money-account-lifecycle-controller.js';
 
 const UNFINISHED_BINDING_MIGRATOR_STATUSES = ['pending', 'unknown'];
+
+/**
+ * A migrator is blocked when `getStatus` says so, or when its last run for
+ * the recorded migration was blocked and `getStatus` has not seen it finish
+ * since. `getStatus` only reads local state, which may be stale, so a
+ * migrator can leave deciding that it is blocked to `reconcile`.
+ *
+ * @param migrator - The recorded binding migrator.
+ * @returns The status that the selectors act on.
+ */
+function getEffectiveStatus(
+  migrator: BindingMigratorState,
+): BindingMigratorState['status'] {
+  const { status, lastResult } = migrator;
+  return lastResult?.status === 'blocked' &&
+    UNFINISHED_BINDING_MIGRATOR_STATUSES.includes(status)
+    ? 'blocked'
+    : status;
+}
 
 const selectBindingMigrations = (
   state: MoneyAccountLifecycleControllerState,
@@ -38,7 +58,7 @@ const selectHasUnfinishedBindingMigrations = createSelector(
     )) {
       const statuses = migrators
         .filter((migrator) => migrator.phase === phase)
-        .map(({ status }) => status);
+        .map(getEffectiveStatus);
       if (statuses.includes('blocked')) {
         return false;
       }
@@ -56,7 +76,9 @@ const selectHasUnfinishedBindingMigrations = createSelector(
 
 /**
  * Selects the ids of the blocked binding migrators, whatever their phase, for
- * support and UI. A blocked migrator needs investigation.
+ * support and UI, including those whose last run was blocked while
+ * `getStatus` reports them pending or unknown. A blocked migrator needs
+ * investigation.
  *
  * @param state - The MoneyAccountLifecycleController state.
  * @returns The ids of the blocked binding migrators.
@@ -65,7 +87,7 @@ const selectBlockedBindingMigrations = createSelector(
   [selectBindingMigrations],
   (bindingMigrations): string[] =>
     Object.entries(bindingMigrations?.migrators ?? {})
-      .filter(([, { status }]) => status === 'blocked')
+      .filter(([, migrator]) => getEffectiveStatus(migrator) === 'blocked')
       .map(([migratorId]) => migratorId),
 );
 
@@ -91,9 +113,11 @@ const selectSkippedBindingMigrations = createSelector(
     );
     return Object.entries(bindingMigrations.migrators)
       .filter(
-        ([, { phase, status }]) =>
-          !runnablePhases.includes(phase) &&
-          UNFINISHED_BINDING_MIGRATOR_STATUSES.includes(status),
+        ([, migrator]) =>
+          !runnablePhases.includes(migrator.phase) &&
+          UNFINISHED_BINDING_MIGRATOR_STATUSES.includes(
+            getEffectiveStatus(migrator),
+          ),
       )
       .map(([migratorId]) => migratorId);
   },
