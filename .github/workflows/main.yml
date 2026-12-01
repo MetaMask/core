@@ -136,6 +136,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
+      pull-requests: read
     uses: ./.github/workflows/publish-release.yml
     secrets:
       SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
