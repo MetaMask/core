@@ -66,6 +66,7 @@
     "@metamask/core-backend": "^15.0.0",
     "@metamask/gas-fee-controller": "^27.1.1",
     "@metamask/geolocation-controller": "^2.0.0",
+    "@metamask/json-rpc-engine": "^11.0.0",
     "@metamask/keyring-controller": "^28.2.2",
     "@metamask/logging-controller": "^10.0.0",
     "@metamask/messenger": "^3.0.0",
@@ -74,6 +75,7 @@
     "@metamask/passkey-controller": "^4.1.0",
     "@metamask/permission-controller": "^15.0.0",
     "@metamask/remote-feature-flag-controller": "^7.0.0",
+    "@metamask/rpc-errors": "^7.0.3",
     "@metamask/scure-bip39": "^2.1.1",
     "@metamask/seedless-onboarding-controller": "^13.0.0",
     "@metamask/selected-network-controller": "^27.1.1",
@@ -81,8 +83,9 @@
     "@metamask/signature-controller": "^40.1.1",
     "@metamask/storage-service": "^2.0.0",
     "@metamask/subscription-controller": "^16.0.1",
-    "@metamask/transaction-controller": "^74.5.1",
-    "@metamask/utils": "^12.1.0"
+    "@metamask/transaction-controller": "^74.6.0",
+    "@metamask/utils": "^12.1.0",
+    "readable-stream": "^4.8.0"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",

@@ -11,9 +11,10 @@ import type { PerpsProviderType, Position } from '../types/index.js';
  * Whether a provider's isolated `Position.marginUsed` is the collateral
  * backing the position. Hyperliquid's is, with the unrealized PnL at mark
  * included. Lighter's is the initial margin the position requires at its
- * current value; its allocated collateral is not on `Position`, so the margin
- * a Lighter isolated close returns is unknown. Cross `marginUsed` is taken as
- * reported and never holds the unrealized PnL.
+ * current value; its collateral is `Position.allocatedMargin`, without the
+ * unrealized PnL, and the margin a Lighter isolated close returns is unknown
+ * without it. Cross `marginUsed` is taken as reported and never holds the
+ * unrealized PnL.
  */
 const ISOLATED_MARGIN_USED_IS_COLLATERAL: Record<PerpsProviderType, boolean> = {
   hyperliquid: true,
@@ -28,13 +29,15 @@ export type CloseReceiveEstimateParams = {
   position: Pick<
     Position,
     'size' | 'entryPrice' | 'marginUsed' | 'unrealizedPnl'
-  > & {
-    leverage: Pick<Position['leverage'], 'type'>;
-  };
+  > &
+    Partial<Pick<Position, 'allocatedMargin'>> & {
+      leverage: Pick<Position['leverage'], 'type'>;
+    };
   /**
    * Provider holding the position. It decides whether isolated `marginUsed`
-   * is the position's collateral; for Lighter or an unknown provider,
-   * isolated margin returned is undefined. `Position.providerId` is only set
+   * is the position's collateral. For Lighter, isolated margin returned
+   * comes from `allocatedMargin` and is undefined without it; for an unknown
+   * provider it is undefined. `Position.providerId` is only set
    * under aggregation, so pass the provider explicitly.
    */
   providerId: PerpsProviderType;
@@ -103,27 +106,33 @@ function toPositiveDecimal(
 }
 
 /**
- * The unrealized PnL the position's margin holds: all of it for isolated
- * margin that is the position's collateral, none for cross margin.
+ * The margin backing the position, unrealized PnL excluded: cross
+ * `marginUsed` as reported; isolated `marginUsed` less the unrealized PnL it
+ * holds where it is the collateral; else the venue's `allocatedMargin`.
  *
  * @param position - The position being closed.
  * @param providerId - Provider holding the position.
- * @returns The held PnL, or undefined when it or the collateral is unknown.
+ * @returns The backing margin, or undefined when the collateral is unknown.
  */
-function heldUnrealizedPnl(
+function backingMargin(
   position: CloseReceiveEstimateParams['position'],
   providerId: PerpsProviderType,
 ): BigNumber | undefined {
+  const marginUsed = toDecimal(position.marginUsed);
   if (position.leverage.type !== 'isolated') {
-    return new BigNumber(0);
+    return marginUsed;
   }
-  if (
-    !Object.hasOwn(ISOLATED_MARGIN_USED_IS_COLLATERAL, providerId) ||
-    !ISOLATED_MARGIN_USED_IS_COLLATERAL[providerId]
-  ) {
+  if (!Object.hasOwn(ISOLATED_MARGIN_USED_IS_COLLATERAL, providerId)) {
     return undefined;
   }
-  return toDecimal(position.unrealizedPnl);
+  if (!ISOLATED_MARGIN_USED_IS_COLLATERAL[providerId]) {
+    const allocated = toDecimal(position.allocatedMargin);
+    return allocated?.isNegative() ? undefined : allocated;
+  }
+  const heldPnl = toDecimal(position.unrealizedPnl);
+  return marginUsed !== undefined && heldPnl !== undefined
+    ? marginUsed.minus(heldPnl)
+    : undefined;
 }
 
 function roundUsd(value: BigNumber): BigNumber {
@@ -139,8 +148,9 @@ function roundUsd(value: BigNumber): BigNumber {
  *
  * Backing margin is `marginUsed`, less the unrealized PnL for Hyperliquid
  * isolated margin, which holds it. Cross margin is taken as reported. Lighter
- * isolated `marginUsed` is required margin, not the allocated collateral, so
- * its margin returned and receive are undefined. The realized PnL replaces the
+ * isolated `marginUsed` is required margin, so its backing margin is
+ * `allocatedMargin`; without it, margin returned and receive are undefined.
+ * The realized PnL replaces the
  * mark-price PnL, so a limit close is quoted at its limit price. A close is
  * reduce-only, so a `closeSize` above the position size closes the whole
  * position.
@@ -172,15 +182,11 @@ export function estimateCloseReceive({
   const entryPrice = toPositiveDecimal(position.entryPrice);
   const rate = toDecimal(feeRate);
 
-  const marginUsed = toDecimal(position.marginUsed);
-  const heldPnl = heldUnrealizedPnl(position, providerId);
+  const backing = backingMargin(position, providerId);
 
   const marginReturned =
-    marginUsed !== undefined &&
-    heldPnl !== undefined &&
-    positionSize !== undefined &&
-    closing !== undefined
-      ? marginUsed.minus(heldPnl).times(closing).div(positionSize.abs())
+    backing !== undefined && positionSize !== undefined && closing !== undefined
+      ? backing.times(closing).div(positionSize.abs())
       : undefined;
   const realizedPnl =
     positionSize !== undefined &&

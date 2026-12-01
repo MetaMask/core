@@ -685,6 +685,11 @@ export function adaptPositionFromLighter(
     derivedMargin === undefined ? undefined : Math.round(100 / marginFraction);
   // A flat row (filtered downstream) uses no margin.
   const marginUsed = derivedMargin ?? 0;
+  // Optional on the wire: without it the collateral stays unknown.
+  const allocatedMargin =
+    position.marginMode === 1
+      ? parseLighterStrictDecimal(position.allocatedMargin ?? '')
+      : null;
   const liquidationPrice = parseFloat(position.liquidationPrice);
 
   return {
@@ -694,6 +699,11 @@ export function adaptPositionFromLighter(
     positionValue: position.positionValue,
     unrealizedPnl: position.unrealizedPnl,
     marginUsed: String(marginUsed),
+    ...(allocatedMargin !== null &&
+    Number.isFinite(allocatedMargin) &&
+    allocatedMargin >= 0
+      ? { allocatedMargin: position.allocatedMargin }
+      : {}),
     leverage: {
       // Older venue captures omit marginMode and therefore retain the
       // historical cross default. Current payloads use 1 for isolated.

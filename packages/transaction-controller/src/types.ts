@@ -905,6 +905,16 @@ export enum TransactionType {
   predictDepositAndOrder = 'predictDepositAndOrder',
 
   /**
+   * Deposit funds for predictions on Kalshi via Predict.
+   */
+  predictKalshiDeposit = 'predictKalshiDeposit',
+
+  /**
+   * Withdraw funds from Predict to Kalshi.
+   */
+  predictKalshiWithdraw = 'predictKalshiWithdraw',
+
+  /**
    * Sell a position via Predict.
    *
    * @deprecated Not used.
