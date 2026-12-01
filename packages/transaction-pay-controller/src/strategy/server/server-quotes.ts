@@ -432,7 +432,7 @@ async function buildServerQuoteRequest(
     // Prefer atomic execution, but let providers that cannot run the calls
     // still quote for the funds. The response determines whether execution is
     // deferred. Post-quote flows submit their own calls and must not opt in.
-    // Max quotes whose calls are deferred are re-quoted non-atomically.
+    // Max quotes whose calls are deferred run the calls as a second leg.
     if (
       canDeferCalls({
         accountSupports7702,

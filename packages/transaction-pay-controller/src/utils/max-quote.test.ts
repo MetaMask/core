@@ -356,24 +356,44 @@ describe('max-quote', () => {
         );
       });
 
-      it('falls back to non-atomic gas station quote if calls deferred', async () => {
-        const deferredQuote = makeQuote('deferred', {
-          isSubsidized: true,
-          requiresSecondLeg: true,
-        });
-
-        getQuotesMock.mockResolvedValue([deferredQuote]);
-        requoteMock.mockResolvedValue(makeQuote('non-atomic'));
+      it('returns gas station quote without re-quoting if calls deferred', async () => {
+        getQuotesMock.mockResolvedValue([
+          makeQuote('deferred', {
+            isSubsidized: true,
+            requiresSecondLeg: true,
+          }),
+        ]);
 
         const result = await run();
 
         expect(result.map((quote) => quote.original.id)).toStrictEqual([
-          'non-atomic-gas-station',
+          'deferred-gas-station',
         ]);
+        expect(requoteMock).not.toHaveBeenCalled();
         expect(validateAtomicQuoteMock).not.toHaveBeenCalled();
+      });
+
+      it('re-quotes deferred quote non-atomically for gas station', async () => {
+        const deferredQuote = makeQuote('deferred', {
+          requiresSecondLeg: true,
+        });
+
+        getQuotesMock.mockResolvedValue([deferredQuote]);
+
+        await run();
+
+        const { requote } = getMaxGasStationQuoteMock.mock.calls[0][0];
+
+        await requote({
+          ...deferredQuote.request,
+          atomic: true,
+          sourceTokenAmount: '1',
+          targetAmountMinimum: '2',
+        });
+
         expect(requoteMock).toHaveBeenCalledWith(
           deferredQuote,
-          { ...REQUEST_MOCK, atomic: false },
+          { ...REQUEST_MOCK, atomic: false, sourceTokenAmount: '1' },
           TRANSACTION_MOCK,
         );
       });
@@ -496,7 +516,10 @@ describe('max-quote', () => {
         ]);
 
         requoteMock.mockResolvedValue(
-          makeQuote('promoted', { isSubsidized: true, requiresSecondLeg: true }),
+          makeQuote('promoted', {
+            isSubsidized: true,
+            requiresSecondLeg: true,
+          }),
         );
 
         const result = await run(NON_ATOMIC_REQUEST_MOCK);

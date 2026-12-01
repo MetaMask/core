@@ -90,7 +90,8 @@ export type MaxQuotesRequest<OriginalQuote> = {
  * the max amount. The request's `atomic` value is a subsidy hint:
  *
  * - Not `false`: quote atomically first, falling back to a non-atomic quote
- * when the route is not subsidized or the provider deferred the calls.
+ * when the route is not subsidized. If the provider deferred the calls, the
+ * quote is kept and the calls run as a second leg.
  * - `false`: quote non-atomically first, promoting to an atomic quote when the
  * route turns out to be subsidized. A failed promotion is terminal.
  *
@@ -205,7 +206,18 @@ async function getAtomicFirstQuotes<OriginalQuote>(
 
   return Promise.all(
     quotes.map(async (quote) => {
-      if (isAtomicSubsidizedQuote(quote, getQuoteDetails)) {
+      // The provider deferred the calls, so the quote already spends the whole
+      // balance and the calls run as a second leg. Any gas station adjustment
+      // must be quoted non-atomically, as only the source amount is reduced.
+      if (quote.requiresSecondLeg) {
+        return await withGasStation(quote, options, (adjustedRequest) => ({
+          ...request,
+          atomic: false,
+          sourceTokenAmount: adjustedRequest.sourceTokenAmount,
+        }));
+      }
+
+      if (getQuoteDetails(quote).isSubsidized) {
         return withAtomicPromotionFailure(async () => {
           await validateAtomicQuote?.(quote);
           return quote;
@@ -316,13 +328,16 @@ async function withAtomicPromotionFailure<Result>(
 function withGasStation<OriginalQuote>(
   quote: TransactionPayQuote<OriginalQuote>,
   { fullRequest, getQuoteDetails, requote }: MaxQuotesRequest<OriginalQuote>,
+  buildRequest: (adjustedRequest: QuoteRequest) => QuoteRequest = (
+    adjustedRequest,
+  ) => adjustedRequest,
 ): Promise<TransactionPayQuote<OriginalQuote>> {
   return getMaxGasStationQuote({
     getQuoteDetails,
     messenger: fullRequest.messenger,
     quote,
     requote: (adjustedRequest) =>
-      requote(quote, adjustedRequest, fullRequest.transaction),
+      requote(quote, buildRequest(adjustedRequest), fullRequest.transaction),
   });
 }
 
@@ -472,22 +487,4 @@ function cloneTransaction(transaction: TransactionMeta): TransactionMeta {
       ...requiredAsset,
     })),
   };
-}
-
-/**
- * Whether a quote embeds the calls for the provider to execute on a subsidized
- * route, so it can be used as an atomic max quote.
- *
- * A provider that defers the calls only moves the funds, so the quote must be
- * replaced by a non-atomic quote that reserves gas and runs a second leg.
- *
- * @param quote - Quote returned for the atomic request.
- * @param getQuoteDetails - Callback to read the strategy-specific details.
- * @returns True if the quote can be used as an atomic max quote.
- */
-function isAtomicSubsidizedQuote<OriginalQuote>(
-  quote: TransactionPayQuote<OriginalQuote>,
-  getQuoteDetails: MaxQuotesRequest<OriginalQuote>['getQuoteDetails'],
-): boolean {
-  return !quote.requiresSecondLeg && getQuoteDetails(quote).isSubsidized;
 }
