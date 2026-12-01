@@ -8,7 +8,6 @@ import { getMessengerMock } from '../../tests/messenger-mock.js';
 import { mockModuleExcept } from '../../tests/mock-module-except.js';
 import type {
   PayStrategyGetQuotesRequest,
-  QuoteRequest,
   TransactionData,
   TransactionPayControllerMessenger,
   TransactionPaymentToken,
@@ -21,12 +20,11 @@ import {
   getEvmAccountOverride,
 } from './account.js';
 import type { AssetAccount } from './account.js';
-import { getQuoteRequestsContext } from './quote-requests.js';
+import { buildQuoteRequests, getQuoteFrom } from './quote-requests.js';
 
 vi.mock(import('./account.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
     'accountRequiresMfa',
-    'accountSupports7702',
     'getCaipAccountId',
     'withNonAtomicRequests',
   ]),
@@ -165,18 +163,6 @@ describe('Quote Requests Utils', () => {
     };
   }
 
-  /**
-   * Get the per-token quote requests built for a strategy quote request.
-   *
-   * @param request - Strategy quote request.
-   * @returns Quote requests.
-   */
-  function getQuoteRequests(
-    request: PayStrategyGetQuotesRequest,
-  ): QuoteRequest[] {
-    return getQuoteRequestsContext(request).requests;
-  }
-
   beforeEach(() => {
     vi.resetAllMocks();
 
@@ -189,7 +175,7 @@ describe('Quote Requests Utils', () => {
 
   describe('requests', () => {
     it('builds standard requests from the transaction data', () => {
-      expect(getQuoteRequests(buildRequest())).toStrictEqual([
+      expect(buildQuoteRequests(buildRequest())).toStrictEqual([
         {
           atomic: undefined,
           from: FROM_MOCK,
@@ -210,7 +196,7 @@ describe('Quote Requests Utils', () => {
     it('uses the required tokens from the request', () => {
       const request = buildRequest();
 
-      const requests = getQuoteRequests({
+      const requests = buildQuoteRequests({
         ...request,
         requiredTokens: [{ ...TARGET_TOKEN_MOCK, allowUnderMinimum: true }],
       });
@@ -219,7 +205,7 @@ describe('Quote Requests Utils', () => {
     });
 
     it('uses the source amounts from the transaction data', () => {
-      const requests = getQuoteRequests(
+      const requests = buildQuoteRequests(
         buildRequest({
           sourceAmounts: [{ ...SOURCE_AMOUNT_MOCK, sourceAmountRaw: '123' }],
         }),
@@ -232,18 +218,18 @@ describe('Quote Requests Utils', () => {
 
     it('returns no requests if no payment token', () => {
       expect(
-        getQuoteRequests(buildRequest({ paymentToken: undefined })),
+        buildQuoteRequests(buildRequest({ paymentToken: undefined })),
       ).toStrictEqual([]);
     });
 
     it('returns no requests if source amounts are missing', () => {
       expect(
-        getQuoteRequests(buildRequest({ sourceAmounts: undefined })),
+        buildQuoteRequests(buildRequest({ sourceAmounts: undefined })),
       ).toStrictEqual([]);
     });
 
     it('sets no minimum if allowUnderMinimum is true', () => {
-      const requests = getQuoteRequests(
+      const requests = buildQuoteRequests(
         buildRequest({
           tokens: [{ ...TARGET_TOKEN_MOCK, allowUnderMinimum: true }],
         }),
@@ -253,7 +239,7 @@ describe('Quote Requests Utils', () => {
     });
 
     it('passes transaction data properties through', () => {
-      const requests = getQuoteRequests(
+      const requests = buildQuoteRequests(
         buildRequest({
           atomic: true,
           isMaxAmount: true,
@@ -273,7 +259,7 @@ describe('Quote Requests Utils', () => {
     });
 
     it('omits isTrueExactOutput when not set', () => {
-      const requests = getQuoteRequests(buildRequest());
+      const requests = buildQuoteRequests(buildRequest());
 
       expect(requests[0]).not.toHaveProperty('isTrueExactOutput');
     });
@@ -281,7 +267,7 @@ describe('Quote Requests Utils', () => {
     it('uses the EVM account override as from', () => {
       getEvmAccountAddressMock.mockReturnValue(OVERRIDE_ADDRESS_MOCK);
 
-      const requests = getQuoteRequests(
+      const requests = buildQuoteRequests(
         buildRequest({ accountOverride: 'override-account-id' }),
       );
 
@@ -305,7 +291,7 @@ describe('Quote Requests Utils', () => {
         id: 'solana-account-uuid',
       } as AssetAccount);
 
-      const requests = getQuoteRequests(
+      const requests = buildQuoteRequests(
         buildRequest({
           accountOverride: 'solana-account-id',
           paymentToken: NON_EVM_PAYMENT_TOKEN_MOCK,
@@ -329,7 +315,7 @@ describe('Quote Requests Utils', () => {
 
     describe('post-quote', () => {
       it('builds request with payment token as target', () => {
-        const requests = getQuoteRequests(
+        const requests = buildQuoteRequests(
           buildRequest(POST_QUOTE_TRANSACTION_DATA_MOCK),
         );
 
@@ -358,7 +344,7 @@ describe('Quote Requests Utils', () => {
       it('uses the transaction account as from and the EVM account override as recipient', () => {
         getEvmAccountOverrideMock.mockReturnValue(OVERRIDE_ADDRESS_MOCK);
 
-        const requests = getQuoteRequests(
+        const requests = buildQuoteRequests(
           buildRequest({
             ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             accountOverride: 'override-account-id',
@@ -384,7 +370,7 @@ describe('Quote Requests Utils', () => {
 
       it('returns no requests for a non-EVM payment token', () => {
         expect(
-          getQuoteRequests(
+          buildQuoteRequests(
             buildRequest({
               ...POST_QUOTE_TRANSACTION_DATA_MOCK,
               paymentToken: NON_EVM_PAYMENT_TOKEN_MOCK,
@@ -395,7 +381,7 @@ describe('Quote Requests Utils', () => {
 
       it('returns no requests if source amount is missing required fields', () => {
         expect(
-          getQuoteRequests(
+          buildQuoteRequests(
             buildRequest({
               ...POST_QUOTE_TRANSACTION_DATA_MOCK,
               sourceAmounts: [
@@ -412,7 +398,7 @@ describe('Quote Requests Utils', () => {
 
       it('returns no requests if no matching source amount', () => {
         expect(
-          getQuoteRequests(
+          buildQuoteRequests(
             buildRequest({
               ...POST_QUOTE_TRANSACTION_DATA_MOCK,
               sourceAmounts: undefined,
@@ -423,67 +409,11 @@ describe('Quote Requests Utils', () => {
     });
   });
 
-  describe('getQuoteRequestsContext', () => {
-    it('returns the context for the request', () => {
-      const request = buildRequest({
-        fiatPayment: { selectedPaymentMethodId: 'card' },
-      });
-
-      expect(getQuoteRequestsContext(request)).toStrictEqual({
-        accountSupports7702: true,
-        fiatPaymentMethod: 'card',
-        from: FROM_MOCK,
-        messenger,
-        requests: [
-          expect.objectContaining({
-            sourceTokenAmount: SOURCE_AMOUNT_MOCK.sourceAmountRaw,
-          }),
-        ],
-        signal: undefined,
-        transaction: TRANSACTION_MOCK,
-      });
-    });
-
-    it('returns the cached context for the same request object', () => {
-      const request = buildRequest();
-      const context = getQuoteRequestsContext(request);
-
-      expect(getQuoteRequestsContext(request)).toBe(context);
-      expect(getEvmAccountAddressMock).toHaveBeenCalledTimes(2);
-    });
-
-    it('builds the context separately for different request objects', () => {
-      const request = buildRequest();
-      const context = getQuoteRequestsContext(request);
-      const otherContext = getQuoteRequestsContext({ ...request });
-
-      expect(otherContext).not.toBe(context);
-      expect(otherContext).toStrictEqual(context);
-      expect(getEvmAccountAddressMock).toHaveBeenCalledTimes(4);
-    });
-
-    it('returns the signal from the request', () => {
-      const { signal } = new AbortController();
-
-      expect(
-        getQuoteRequestsContext({ ...buildRequest(), signal }).signal,
-      ).toBe(signal);
-    });
-
-    it('reports no 7702 support if the keyring does not support it', () => {
-      mockSigningKeyringType('Ledger Hardware');
-
-      expect(getQuoteRequestsContext(buildRequest()).accountSupports7702).toBe(
-        false,
-      );
-    });
-
+  describe('buildQuoteRequests', () => {
     it('forces non-atomic requests when the signing keyring requires MFA', () => {
       mockSigningKeyringType('MPC Money Keyring');
 
-      const { requests } = getQuoteRequestsContext(
-        buildRequest({ atomic: true }),
-      );
+      const requests = buildQuoteRequests(buildRequest({ atomic: true }));
 
       expect(requests).toStrictEqual([
         expect.objectContaining({ atomic: false }),
@@ -491,9 +421,7 @@ describe('Quote Requests Utils', () => {
     });
 
     it('keeps the atomic hint when the signing keyring does not require MFA', () => {
-      const { requests } = getQuoteRequestsContext(
-        buildRequest({ atomic: true }),
-      );
+      const requests = buildQuoteRequests(buildRequest({ atomic: true }));
 
       expect(requests).toStrictEqual([
         expect.objectContaining({ atomic: true }),
@@ -521,7 +449,7 @@ describe('Quote Requests Utils', () => {
         ],
       });
 
-      const { requests } = getQuoteRequestsContext(
+      const requests = buildQuoteRequests(
         buildRequest({ accountOverride: 'override-account-id', atomic: true }),
       );
 
@@ -529,15 +457,17 @@ describe('Quote Requests Utils', () => {
         expect.objectContaining({ atomic: false, from: OVERRIDE_ADDRESS_MOCK }),
       ]);
     });
+  });
 
+  describe('getQuoteFrom', () => {
     it('uses the transaction account as from for post-quote flows', () => {
       expect(
-        getQuoteRequestsContext(
+        getQuoteFrom(
           buildRequest({
             ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             accountOverride: 'override-account-id',
           }),
-        ).from,
+        ),
       ).toBe(FROM_MOCK);
 
       expect(getEvmAccountAddressMock).not.toHaveBeenCalled();
@@ -547,9 +477,7 @@ describe('Quote Requests Utils', () => {
       getEvmAccountAddressMock.mockReturnValue(OVERRIDE_ADDRESS_MOCK);
 
       expect(
-        getQuoteRequestsContext(
-          buildRequest({ accountOverride: 'override-account-id' }),
-        ).from,
+        getQuoteFrom(buildRequest({ accountOverride: 'override-account-id' })),
       ).toBe(OVERRIDE_ADDRESS_MOCK);
 
       expect(getEvmAccountAddressMock).toHaveBeenCalledWith(

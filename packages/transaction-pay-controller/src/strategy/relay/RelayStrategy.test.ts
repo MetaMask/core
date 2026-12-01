@@ -6,12 +6,11 @@ import type {
   PayStrategyExecuteRequest,
   PayStrategyGetQuotesRequest,
   QuoteRequest,
-  QuoteRequestsContext,
   TransactionPayQuote,
 } from '../../types.js';
 import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
-import { getQuoteRequestsContext } from '../../utils/quote-requests.js';
+import { buildQuoteRequests } from '../../utils/quote-requests.js';
 import { getRelayQuotes } from './relay-quotes.js';
 import { submitRelayQuotes } from './relay-submit.js';
 import { RelayStrategy } from './RelayStrategy.js';
@@ -27,7 +26,7 @@ describe('RelayStrategy', () => {
   const getRelayQuotesMock = vi.mocked(getRelayQuotes);
   const submitRelayQuotesMock = vi.mocked(submitRelayQuotes);
   const getPayStrategiesConfigMock = vi.mocked(getPayStrategiesConfig);
-  const getQuoteRequestsContextMock = vi.mocked(getQuoteRequestsContext);
+  const buildQuoteRequestsMock = vi.mocked(buildQuoteRequests);
 
   const messenger = {} as never;
 
@@ -43,36 +42,28 @@ describe('RelayStrategy', () => {
     targetTokenAddress: '0xdef' as Hex,
   } satisfies QuoteRequest;
 
-  const context = {
-    accountSupports7702: false,
+  const quoteRequest = {
     from: '0xabc' as Hex,
-    messenger,
-    requests: [
-      {
-        from: '0xabc' as Hex,
-        sourceAccountId: 'eip155:1:0xabc',
-        sourceAssetId: 'eip155:1/erc20:0xabc',
-        sourceBalanceRaw: '100',
-        sourceTokenAmount: '100',
-        targetAmountMinimum: '100',
-        targetChainId: '0x2' as Hex,
-        targetTokenAddress: '0xdef' as Hex,
-      },
-    ],
-    transaction: {
-      txParams: { from: '0xabc' as Hex },
-    },
-  } as unknown as QuoteRequestsContext;
+    sourceAccountId: 'eip155:1:0xabc',
+    sourceAssetId: 'eip155:1/erc20:0xabc',
+    sourceBalanceRaw: '100',
+    sourceTokenAmount: '100',
+    targetAmountMinimum: '100',
+    targetChainId: '0x2' as Hex,
+    targetTokenAddress: '0xdef' as Hex,
+  } satisfies QuoteRequest;
 
   const request = {
     messenger,
-    transaction: context.transaction,
+    transaction: {
+      txParams: { from: '0xabc' as Hex },
+    },
   } as unknown as PayStrategyGetQuotesRequest;
 
   beforeEach(() => {
     vi.resetAllMocks();
 
-    getQuoteRequestsContextMock.mockReturnValue(context);
+    buildQuoteRequestsMock.mockReturnValue([quoteRequest]);
 
     getPayStrategiesConfigMock.mockReturnValue({
       across: {
@@ -124,15 +115,14 @@ describe('RelayStrategy', () => {
 
     const strategy = new RelayStrategy();
     expect(await strategy.getQuotes(request)).toStrictEqual([quote]);
-    expect(getQuoteRequestsContextMock).toHaveBeenCalledWith(request);
-    expect(getRelayQuotesMock).toHaveBeenCalledWith(context);
+    expect(buildQuoteRequestsMock).toHaveBeenCalledWith(request);
+    expect(getRelayQuotesMock).toHaveBeenCalledWith(request, [quoteRequest]);
   });
 
   it('returns true when a request requires a true exact output', () => {
-    getQuoteRequestsContextMock.mockReturnValue({
-      ...context,
-      requests: [{ ...context.requests[0], isTrueExactOutput: true }],
-    });
+    buildQuoteRequestsMock.mockReturnValue([
+      { ...quoteRequest, isTrueExactOutput: true },
+    ]);
 
     const strategy = new RelayStrategy();
 
@@ -145,12 +135,9 @@ describe('RelayStrategy', () => {
   ])(
     'returns false when a true exact output request uses %s',
     (_title, overrides) => {
-      getQuoteRequestsContextMock.mockReturnValue({
-        ...context,
-        requests: [
-          { ...context.requests[0], isTrueExactOutput: true, ...overrides },
-        ],
-      });
+      buildQuoteRequestsMock.mockReturnValue([
+        { ...quoteRequest, isTrueExactOutput: true, ...overrides },
+      ]);
 
       const strategy = new RelayStrategy();
 
@@ -159,10 +146,7 @@ describe('RelayStrategy', () => {
   );
 
   it('returns false when a request has a non-EVM source asset', () => {
-    getQuoteRequestsContextMock.mockReturnValue({
-      ...context,
-      requests: [nonEvmQuoteRequest],
-    });
+    buildQuoteRequestsMock.mockReturnValue([nonEvmQuoteRequest]);
 
     const strategy = new RelayStrategy();
 

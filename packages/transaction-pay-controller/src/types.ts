@@ -816,41 +816,6 @@ export type PayStrategyGetQuotesRequest = {
   transactionData: TransactionData;
 };
 
-/** Context used by strategies to retrieve per-token quotes. */
-export type QuoteRequestsContext = {
-  /** Whether the account supports EIP-7702 authorization signing. */
-  accountSupports7702: boolean;
-
-  /** Selected fiat payment method ID, if applicable. */
-  fiatPaymentMethod?: string;
-
-  /**
-   * Account sending the quotes: `txParams.from` for post-quote flows,
-   * otherwise `accountOverride ?? txParams.from`. Pre-computed by the quote
-   * orchestrator so that individual strategies do not need to re-derive it.
-   */
-  from: Hex;
-
-  /** Controller messenger. */
-  messenger: TransactionPayControllerMessenger;
-
-  /**
-   * Quote requests for required tokens. Strategies support or reject the
-   * requests based on the protocol of their `sourceAssetId`.
-   */
-  requests: QuoteRequest[];
-
-  /**
-   * Signal that aborts when a newer quote request supersedes this one.
-   * Strategies that perform their own network IO should forward this to
-   * their fetch calls so cancelled requests release network resources.
-   */
-  signal?: AbortSignal;
-
-  /** Metadata of the original target transaction. */
-  transaction: TransactionMeta;
-};
-
 /** Request to submit quotes for a transaction. */
 export type PayStrategyExecuteRequest<OriginalQuote> = {
   /** Whether the account supports EIP-7702 authorization signing. */

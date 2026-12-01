@@ -10,7 +10,7 @@ import { BigNumber } from 'bignumber.js';
 import { TransactionPayStrategy } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type {
-  QuoteRequestsContext,
+  PayStrategyGetQuotesRequest,
   TransactionPayControllerMessenger,
   TransactionFiatPayment,
   TransactionPayRequiredToken,
@@ -54,7 +54,7 @@ export async function getDirectMusdFiatQuote({
 }: {
   amountFiat: string;
   fiatPaymentMethod: string;
-  messenger: QuoteRequestsContext['messenger'];
+  messenger: PayStrategyGetQuotesRequest['messenger'];
   moneyAccountAddress: Hex;
   requiredToken: TransactionPayRequiredToken;
   transactionId: string;
@@ -180,7 +180,7 @@ function combineDirectMusdFiatQuote({
 }: {
   amountFiat: string;
   fiatQuote: RampsQuote;
-  messenger: QuoteRequestsContext['messenger'];
+  messenger: PayStrategyGetQuotesRequest['messenger'];
   moneyAccountAddress: Hex;
   requiredToken: TransactionPayRequiredToken;
 }): TransactionPayQuote<FiatQuote> {

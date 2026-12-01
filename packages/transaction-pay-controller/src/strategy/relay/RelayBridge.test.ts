@@ -4,10 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TransactionPayControllerMessenger } from '../../index.js';
 import type {
   PayStrategyGetQuotesRequest,
-  QuoteRequestsContext,
   TransactionPayQuote,
 } from '../../types.js';
-import { getQuoteRequestsContext } from '../../utils/quote-requests.js';
+import { buildQuoteRequests } from '../../utils/quote-requests.js';
 import { getRelayQuotes } from './relay-quotes.js';
 import { submitRelayQuotes } from './relay-submit.js';
 import { RelayStrategy } from './RelayStrategy.js';
@@ -32,9 +31,7 @@ describe('RelayStrategy', () => {
 
   describe('getQuotes', () => {
     it('returns result from util', async () => {
-      vi.mocked(getQuoteRequestsContext).mockReturnValue(
-        {} as QuoteRequestsContext,
-      );
+      vi.mocked(buildQuoteRequests).mockReturnValue([]);
 
       const result = new RelayStrategy().getQuotes(
         {} as PayStrategyGetQuotesRequest,

@@ -12,10 +12,7 @@ import {
   KEYRING_TYPES_SUPPORTING_7702,
   PaymentOverride,
 } from '../constants.js';
-import type {
-  QuoteRequestsContext,
-  TransactionPayControllerMessenger,
-} from '../types.js';
+import type { TransactionPayControllerMessenger } from '../types.js';
 
 /** `InternalAccount` that holds an asset. */
 export type AssetAccount =
@@ -209,34 +206,19 @@ function forceNonAtomicRequest<Request extends { atomic?: boolean }>(
  * Max promotion still has to skip its atomic paths, because it builds a new
  * request and would otherwise set `atomic` back to `true`.
  *
- * @param request - Quote request passed to a strategy.
- * @returns The same request, or a copy whose quote requests are non-atomic.
+ * @param messenger - Controller messenger used to resolve the keyring.
+ * @param signingAccount - Account that would sign the embedded calls.
+ * @param requests - Quote requests passed to a strategy.
+ * @returns The quote requests, made non-atomic for an MFA signing account.
  */
-export function withNonAtomicRequests<Request extends QuoteRequestsContext>(
-  request: Request,
-): Request {
-  const signingAccount = request.transaction.txParams.from;
-  let changed = false;
-
-  const requests = request.requests.map((quoteRequest) => {
-    const next = forceNonAtomicRequest(
-      request.messenger,
-      signingAccount,
-      quoteRequest,
-    );
-
-    if (next !== quoteRequest) {
-      changed = true;
-    }
-
-    return next;
-  });
-
-  if (!changed) {
-    return request;
-  }
-
-  return { ...request, requests };
+export function withNonAtomicRequests<Request extends { atomic?: boolean }>(
+  messenger: TransactionPayControllerMessenger,
+  signingAccount: string | undefined,
+  requests: Request[],
+): Request[] {
+  return requests.map((request) =>
+    forceNonAtomicRequest(messenger, signingAccount, request),
+  );
 }
 
 /**

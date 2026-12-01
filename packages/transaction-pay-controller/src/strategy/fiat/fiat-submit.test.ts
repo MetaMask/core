@@ -388,7 +388,7 @@ describe('submitFiatQuotes', () => {
       walletAddress: WALLET_ADDRESS_MOCK,
     });
     expect(getRelayQuotesMock).toHaveBeenCalledTimes(1);
-    expect(getRelayQuotesMock.mock.calls[0][0].requests).toStrictEqual([
+    expect(getRelayQuotesMock.mock.calls[0][1]).toStrictEqual([
       expect.objectContaining({
         isMaxAmount: false,
         isPostQuote: true,
@@ -609,7 +609,7 @@ describe('submitFiatQuotes', () => {
     const result = await submitFiatQuotes(request);
 
     expect(getRelayQuotesMock).toHaveBeenCalledTimes(2);
-    expect(getRelayQuotesMock.mock.calls[0][0].requests).toStrictEqual([
+    expect(getRelayQuotesMock.mock.calls[0][1]).toStrictEqual([
       expect.objectContaining({
         isMaxAmount: false,
         isPostQuote: true,
@@ -617,7 +617,7 @@ describe('submitFiatQuotes', () => {
         sourceTokenAmount: '1198500000000000000',
       }),
     ]);
-    expect(getRelayQuotesMock.mock.calls[1][0].requests).toStrictEqual([
+    expect(getRelayQuotesMock.mock.calls[1][1]).toStrictEqual([
       expect.objectContaining({
         isMaxAmount: false,
         isPostQuote: false,

@@ -14,7 +14,7 @@ import {
   TransactionPayStrategy,
 } from '../../constants.js';
 import type {
-  QuoteRequestsContext,
+  PayStrategyGetQuotesRequest,
   TransactionFiatPayment,
   TransactionPayQuote,
   TransactionPayRequiredToken,
@@ -145,6 +145,38 @@ function getRelayQuoteMock({
   };
 }
 
+/**
+ * Build a strategy quote request for a fiat payment.
+ *
+ * @param options - Request options.
+ * @param options.callMock - Messenger `call` mock.
+ * @param options.fiatPaymentMethod - Selected fiat payment method ID.
+ * @param options.transaction - Transaction metadata.
+ * @returns Strategy quote request.
+ */
+function buildQuotesRequest({
+  callMock,
+  fiatPaymentMethod,
+  transaction,
+}: {
+  callMock: Mock;
+  fiatPaymentMethod: string;
+  transaction: TransactionMeta;
+}): PayStrategyGetQuotesRequest {
+  return {
+    messenger: {
+      call: callMock,
+    } as unknown as PayStrategyGetQuotesRequest['messenger'],
+    requiredTokens: [],
+    transaction,
+    transactionData: {
+      fiatPayment: { selectedPaymentMethodId: fiatPaymentMethod },
+      isLoading: false,
+      tokens: [],
+    },
+  };
+}
+
 function getRequest({
   amountFiat = '10',
   fiatPaymentMethod = '/payments/debit-credit-card',
@@ -159,7 +191,7 @@ function getRequest({
   throwsOnRampsQuotes?: Error;
 } = {}): {
   callMock: Mock;
-  request: QuoteRequestsContext;
+  request: PayStrategyGetQuotesRequest;
 } {
   const callMock = vi.fn(
     (action: string, requestArg?: Record<string, unknown>) => {
@@ -207,16 +239,11 @@ function getRequest({
 
   return {
     callMock,
-    request: {
-      accountSupports7702: false,
+    request: buildQuotesRequest({
+      callMock,
       fiatPaymentMethod,
-      from: WALLET_ADDRESS,
-      messenger: {
-        call: callMock,
-      } as unknown as QuoteRequestsContext['messenger'],
-      requests: [],
       transaction: TRANSACTION_MOCK,
-    },
+    }),
   };
 }
 
@@ -263,7 +290,7 @@ describe('getFiatQuotes', () => {
       const result = await getFiatQuotes(request);
 
       expect(getRelayQuotesMock).toHaveBeenCalledTimes(1);
-      expect(getRelayQuotesMock.mock.calls[0][0].requests).toStrictEqual([
+      expect(getRelayQuotesMock.mock.calls[0][1]).toStrictEqual([
         expect.objectContaining({
           from: WALLET_ADDRESS,
           isPostQuote: true,
@@ -425,16 +452,13 @@ describe('getFiatQuotes', () => {
         throw new Error(`Unexpected action: ${action}`);
       });
 
-      const result = await getFiatQuotes({
-        accountSupports7702: false,
-        fiatPaymentMethod: '/payments/debit-credit-card',
-        from: WALLET_ADDRESS,
-        messenger: {
-          call: callMock,
-        } as unknown as QuoteRequestsContext['messenger'],
-        requests: [],
-        transaction: TRANSACTION_MOCK,
-      });
+      const result = await getFiatQuotes(
+        buildQuotesRequest({
+          callMock,
+          fiatPaymentMethod: '/payments/debit-credit-card',
+          transaction: TRANSACTION_MOCK,
+        }),
+      );
 
       expect(result).toStrictEqual([]);
       expect(getRelayQuotesMock).not.toHaveBeenCalled();
@@ -614,16 +638,13 @@ describe('getFiatQuotes', () => {
         },
       );
 
-      await getFiatQuotes({
-        accountSupports7702: false,
-        fiatPaymentMethod: '/payments/debit-credit-card',
-        from: WALLET_ADDRESS,
-        messenger: {
-          call: callMock,
-        } as unknown as QuoteRequestsContext['messenger'],
-        requests: [],
-        transaction: TRANSACTION_MOCK,
-      });
+      await getFiatQuotes(
+        buildQuotesRequest({
+          callMock,
+          fiatPaymentMethod: '/payments/debit-credit-card',
+          transaction: TRANSACTION_MOCK,
+        }),
+      );
 
       expect(fiatPaymentState.rampsQuote).toStrictEqual(FIAT_QUOTE_MOCK);
     });
@@ -677,16 +698,13 @@ describe('getFiatQuotes', () => {
         },
       );
 
-      await getFiatQuotes({
-        accountSupports7702: false,
-        fiatPaymentMethod: '/payments/debit-credit-card',
-        from: WALLET_ADDRESS,
-        messenger: {
-          call: callMock,
-        } as unknown as QuoteRequestsContext['messenger'],
-        requests: [],
-        transaction: TRANSACTION_MOCK,
-      });
+      await getFiatQuotes(
+        buildQuotesRequest({
+          callMock,
+          fiatPaymentMethod: '/payments/debit-credit-card',
+          transaction: TRANSACTION_MOCK,
+        }),
+      );
 
       expect(fiatPaymentState.rampsQuote).toBeUndefined();
     });
@@ -783,7 +801,7 @@ describe('getFiatQuotes', () => {
       throwsOnRampsQuotes?: Error;
     } = {}): {
       callMock: Mock;
-      request: QuoteRequestsContext;
+      request: PayStrategyGetQuotesRequest;
     } {
       const callMock = vi.fn(
         (action: string, requestArg?: Record<string, unknown>) => {
@@ -832,23 +850,18 @@ describe('getFiatQuotes', () => {
 
       return {
         callMock,
-        request: {
-          accountSupports7702: true,
+        request: buildQuotesRequest({
+          callMock,
           fiatPaymentMethod,
-          from: WALLET_ADDRESS,
-          messenger: {
-            call: callMock,
-          } as unknown as QuoteRequestsContext['messenger'],
-          requests: [],
           transaction: MONEY_ACCOUNT_TX,
-        },
+        }),
       };
     }
 
     beforeEach(() => {
       isMoneyAccountDepositTransactionMock.mockReturnValue(true);
       buildCaipAssetTypeMock.mockReturnValue(MUSD_CAIP_ID_MOCK);
-      getRelayQuotesMock.mockImplementation(async ({ requests }) => [
+      getRelayQuotesMock.mockImplementation(async (_request, requests) => [
         {
           ...getRelayQuoteMock({ isExecute: true }),
           request: requests[0],
@@ -1008,16 +1021,13 @@ describe('getFiatQuotes', () => {
         }
         throw new Error(`Unexpected action: ${action}`);
       });
-      const undefinedTokensResult = await getFiatQuotes({
-        accountSupports7702: false,
-        fiatPaymentMethod: '/payments/debit-credit-card',
-        from: WALLET_ADDRESS,
-        messenger: {
-          call: callMock,
-        } as unknown as QuoteRequestsContext['messenger'],
-        requests: [],
-        transaction: MONEY_ACCOUNT_TX,
-      });
+      const undefinedTokensResult = await getFiatQuotes(
+        buildQuotesRequest({
+          callMock,
+          fiatPaymentMethod: '/payments/debit-credit-card',
+          transaction: MONEY_ACCOUNT_TX,
+        }),
+      );
 
       expect(emptyAmountResult).toStrictEqual([]);
       expect(emptyMethodResult).toStrictEqual([]);

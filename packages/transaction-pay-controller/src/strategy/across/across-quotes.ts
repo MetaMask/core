@@ -13,11 +13,12 @@ import { projectLogger } from '../../logger.js';
 import type {
   Amount,
   FiatRates,
+  PayStrategyGetQuotesRequest,
   QuoteRequest,
-  QuoteRequestsContext,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../../types.js';
+import { accountSupports7702 as getAccountSupports7702 } from '../../utils/account.js';
 import { getFiatValueFromUsd, sumAmounts } from '../../utils/amounts.js';
 import {
   getPayStrategiesConfig,
@@ -55,14 +56,17 @@ type AcrossQuoteWithoutMetaMask = Omit<AcrossQuote, 'metamask'>;
 /**
  * Fetch Across quotes.
  *
- * @param request - Request object.
+ * @param request - Strategy quote request.
+ * @param requests - Quote requests to fetch quotes for.
  * @returns Array of quotes.
  */
 export async function getAcrossQuotes(
-  request: QuoteRequestsContext,
+  request: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
+  requests: QuoteRequest[],
 ): Promise<TransactionPayQuote<AcrossQuote>[]> {
-  const { requests } = request;
-
   log('Fetching quotes', requests);
 
   try {
@@ -94,7 +98,10 @@ export async function getAcrossQuotes(
 
 async function getSingleQuote(
   request: QuoteRequest,
-  fullRequest: QuoteRequestsContext,
+  fullRequest: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
 ): Promise<TransactionPayQuote<AcrossQuote>> {
   const { messenger, signal, transaction } = fullRequest;
   const normalizedRequest = normalizeAcrossRequest(request, transaction);
@@ -174,7 +181,10 @@ function getAcrossDestinationForRequest(
 
 async function getQuoteWithGasStationHandling(
   request: QuoteRequest,
-  fullRequest: QuoteRequestsContext,
+  fullRequest: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
 ): Promise<TransactionPayQuote<AcrossQuote>> {
   // Phase 1 uses the requested source amount to discover whether Across will
   // pay source-chain gas with the source token, and what the max gas cost is.
@@ -345,7 +355,10 @@ async function requestAcrossApproval(
 async function normalizeQuote(
   original: AcrossQuoteWithoutMetaMask,
   request: QuoteRequest,
-  fullRequest: QuoteRequestsContext,
+  fullRequest: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
 ): Promise<TransactionPayQuote<AcrossQuote>> {
   const { messenger } = fullRequest;
   const { quote } = original;
@@ -369,7 +382,7 @@ async function normalizeQuote(
     messenger,
     request,
     fullRequest.transaction,
-    fullRequest.accountSupports7702,
+    getAccountSupports7702(messenger, request.from),
   );
 
   const targetNetwork = getFiatValueFromUsd(new BigNumber(0), usdToFiatRate);

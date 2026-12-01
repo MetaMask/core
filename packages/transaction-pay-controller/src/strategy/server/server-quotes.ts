@@ -11,12 +11,13 @@ import { BigNumber } from 'bignumber.js';
 import { CHAIN_ID_HYPERCORE, TransactionPayStrategy } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type {
+  PayStrategyGetQuotesRequest,
   QuoteRequest,
-  QuoteRequestsContext,
   TransactionPayControllerMessenger,
   TransactionPayFees,
   TransactionPayQuote,
 } from '../../types.js';
+import { accountSupports7702 as getAccountSupports7702 } from '../../utils/account.js';
 import { getFiatValueFromUsd } from '../../utils/amounts.js';
 import {
   getSlippage,
@@ -118,13 +119,18 @@ function isTransactionStep(
 /**
  * Fetch server intents-api quotes and normalize them into Transaction Pay quotes.
  *
- * @param request - Quote request context.
+ * @param request - Strategy quote request.
+ * @param requests - Quote requests to fetch quotes for.
  * @returns Normalized server strategy quotes.
  */
 export async function getServerQuotes(
-  request: QuoteRequestsContext,
+  request: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
+  requests: QuoteRequest[],
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
-  const quoteRequests = request.requests.filter(shouldRequestQuote);
+  const quoteRequests = requests.filter(shouldRequestQuote);
 
   log('Fetching quotes', { quoteRequests });
 
@@ -150,7 +156,10 @@ export async function getServerQuotes(
 
 async function getQuotesForRequest(
   quoteRequest: QuoteRequest,
-  fullRequest: QuoteRequestsContext,
+  fullRequest: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
   try {
     if (quoteRequest.isMaxAmount) {
@@ -194,7 +203,10 @@ async function getQuotesForRequest(
 
 async function requoteProvider(
   quoteRequest: QuoteRequest,
-  fullRequest: QuoteRequestsContext,
+  fullRequest: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
   { provider }: ServerQuote,
 ): Promise<TransactionPayQuote<ServerQuote>> {
   const [quote] = await fetchQuotes(quoteRequest, fullRequest, provider);
@@ -208,10 +220,17 @@ async function requoteProvider(
 
 async function fetchQuotes(
   quoteRequest: QuoteRequest,
-  fullRequest: QuoteRequestsContext,
+  fullRequest: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
   provider?: string,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
-  const { accountSupports7702, messenger, signal, transaction } = fullRequest;
+  const { messenger, signal, transaction } = fullRequest;
+  const accountSupports7702 = getAccountSupports7702(
+    messenger,
+    quoteRequest.from,
+  );
 
   // Normalize Lighter requests up front before other normalization
   const lighterNormalized =

@@ -1,4 +1,3 @@
-import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 
@@ -8,14 +7,10 @@ import type {
   EvmPaymentToken,
   PayStrategyGetQuotesRequest,
   QuoteRequest,
-  QuoteRequestsContext,
-  TransactionData,
-  TransactionPayControllerMessenger,
   TransactionPayRequiredToken,
   TransactionPaySourceAmount,
 } from '../types.js';
 import {
-  accountSupports7702,
   getAssetAccount,
   getCaipAccountId,
   getEvmAccountAddress,
@@ -31,48 +26,54 @@ import {
 const log = createModuleLogger(projectLogger, 'quote-requests');
 
 /**
- * Contexts already built per strategy quote request, so the orchestrator and
- * each strategy's `supports` and `getQuotes` share a single build.
- */
-const contextCache = new WeakMap<
-  PayStrategyGetQuotesRequest,
-  QuoteRequestsContext
->();
-
-/**
- * Get the context used by strategies to retrieve per-token quotes.
- *
- * The context is built once per request object and cached.
+ * Build per-token quote requests for a strategy quote request, with
+ * non-atomic requests forced for MFA signing accounts.
  *
  * @param request - Strategy quote request.
- * @returns Quote requests context, with non-atomic requests forced for MFA
- * signing accounts.
+ * @returns Array of quote requests.
  */
-export function getQuoteRequestsContext(
+export function buildQuoteRequests(
   request: PayStrategyGetQuotesRequest,
-): QuoteRequestsContext {
-  const cached = contextCache.get(request);
+): QuoteRequest[] {
+  return withNonAtomicRequests(
+    request.messenger,
+    request.transaction.txParams.from,
+    buildRawQuoteRequests(request),
+  );
+}
 
-  if (cached) {
-    return cached;
+/**
+ * Get the account that sends quotes for a transaction.
+ *
+ * This is `txParams.from` for post-quote flows, otherwise the EVM account
+ * override or `txParams.from`.
+ *
+ * @param request - Strategy quote request.
+ * @param request.messenger - Controller messenger.
+ * @param request.transaction - Transaction metadata.
+ * @param request.transactionData - Transaction pay data.
+ * @returns The quote sender address.
+ */
+export function getQuoteFrom({
+  messenger,
+  transaction,
+  transactionData,
+}: Pick<
+  PayStrategyGetQuotesRequest,
+  'messenger' | 'transaction' | 'transactionData'
+>): Hex {
+  const transactionFrom = transaction.txParams.from as Hex;
+
+  // Post-quote output goes to `accountOverride`, so the funds holder sends.
+  if (transactionData.isPostQuote) {
+    return transactionFrom;
   }
 
-  const { messenger, signal, transaction, transactionData } = request;
-  const from = getQuoteFrom(messenger, transaction, transactionData);
-
-  const context = withNonAtomicRequests({
-    accountSupports7702: accountSupports7702(messenger, from),
-    fiatPaymentMethod: transactionData.fiatPayment?.selectedPaymentMethodId,
-    from,
+  return getEvmAccountAddress(
     messenger,
-    requests: buildQuoteRequests(request),
-    signal,
-    transaction,
-  });
-
-  contextCache.set(request, context);
-
-  return context;
+    transactionData.accountOverride,
+    transactionFrom,
+  );
 }
 
 /**
@@ -92,17 +93,12 @@ export function getQuoteRequestsContext(
  * @param request.transactionData - Pay data for the transaction.
  * @returns Array of quote requests.
  */
-function buildQuoteRequests({
+function buildRawQuoteRequests({
   messenger,
   requiredTokens,
   transaction,
   transactionData,
-}: {
-  messenger: TransactionPayControllerMessenger;
-  requiredTokens: TransactionPayRequiredToken[];
-  transaction: TransactionMeta;
-  transactionData: TransactionData;
-}): QuoteRequest[] {
+}: PayStrategyGetQuotesRequest): QuoteRequest[] {
   const {
     accountOverride,
     atomic,
@@ -123,7 +119,7 @@ function buildQuoteRequests({
     return [];
   }
 
-  const from = getQuoteFrom(messenger, transaction, transactionData);
+  const from = getQuoteFrom({ messenger, transaction, transactionData });
 
   if (isPostQuote) {
     const evmPaymentToken = getEvmPaymentToken(paymentToken);
@@ -189,33 +185,6 @@ function buildQuoteRequests({
   }
 
   return requests;
-}
-
-/**
- * Get the account that sends quotes for a transaction.
- *
- * @param messenger - Controller messenger.
- * @param transaction - Transaction metadata.
- * @param transactionData - Transaction pay data.
- * @returns The quote sender address.
- */
-function getQuoteFrom(
-  messenger: TransactionPayControllerMessenger,
-  transaction: TransactionMeta,
-  transactionData: TransactionData,
-): Hex {
-  const transactionFrom = transaction.txParams.from as Hex;
-
-  // Post-quote output goes to `accountOverride`, so the funds holder sends.
-  if (transactionData.isPostQuote) {
-    return transactionFrom;
-  }
-
-  return getEvmAccountAddress(
-    messenger,
-    transactionData.accountOverride,
-    transactionFrom,
-  );
 }
 
 /**

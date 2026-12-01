@@ -963,12 +963,6 @@
   "packages/transaction-pay-controller/src/strategy/across/across-quotes.test.ts": {
     "TS2339": {
       "count": 3
-    },
-    "TS2739": {
-      "count": 11
-    },
-    "TS2741": {
-      "count": 73
     }
   },
   "packages/transaction-pay-controller/src/strategy/across/across-submit.test.ts": {
@@ -1024,11 +1018,8 @@
     "TS2352": {
       "count": 2
     },
-    "TS2739": {
-      "count": 2
-    },
     "TS2741": {
-      "count": 167
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/relay/relay-submit-execute.test.ts": {
@@ -1061,9 +1052,6 @@
     },
     "TS2352": {
       "count": 7
-    },
-    "TS2741": {
-      "count": 52
     }
   },
   "packages/transaction-pay-controller/src/strategy/server/server-submit.test.ts": {

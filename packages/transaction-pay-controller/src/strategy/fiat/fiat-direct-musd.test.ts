@@ -8,7 +8,7 @@ import type { Mock } from 'vitest';
 import { mockModuleExcept } from '../../../tests/mock-module-except.js';
 import { TransactionPayStrategy } from '../../constants.js';
 import type {
-  QuoteRequestsContext,
+  PayStrategyGetQuotesRequest,
   TransactionFiatPayment,
   TransactionPayRequiredToken,
   TransactionPayQuote,
@@ -81,7 +81,7 @@ function getQuotesMessenger({
   returnsQuote?: boolean;
 } = {}): {
   callMock: Mock;
-  messenger: QuoteRequestsContext['messenger'];
+  messenger: PayStrategyGetQuotesRequest['messenger'];
 } {
   const callMock = vi.fn(
     (action: string, request?: Record<string, unknown>) => {
@@ -115,7 +115,7 @@ function getQuotesMessenger({
     callMock,
     messenger: {
       call: callMock,
-    } as unknown as QuoteRequestsContext['messenger'],
+    } as unknown as PayStrategyGetQuotesRequest['messenger'],
   };
 }
 

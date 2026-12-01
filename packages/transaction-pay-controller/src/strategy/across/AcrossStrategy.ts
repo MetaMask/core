@@ -15,7 +15,7 @@ import {
   isPerpsDepositRequest,
   isPerpsDepositTransaction,
 } from '../../utils/perps.js';
-import { getQuoteRequestsContext } from '../../utils/quote-requests.js';
+import { buildQuoteRequests } from '../../utils/quote-requests.js';
 import { getEvmQuoteSource, isEvmQuoteRequest } from '../../utils/token.js';
 import { getAcrossDestination } from './across-actions.js';
 import { getAcrossQuotes } from './across-quotes.js';
@@ -32,7 +32,7 @@ export class AcrossStrategy implements PayStrategy<AcrossQuote> {
       return false;
     }
 
-    const { requests } = getQuoteRequestsContext(request);
+    const requests = buildQuoteRequests(request);
 
     if (!requests.every(isEvmQuoteRequest)) {
       return false;
@@ -129,7 +129,7 @@ export class AcrossStrategy implements PayStrategy<AcrossQuote> {
   async getQuotes(
     request: PayStrategyGetQuotesRequest,
   ): Promise<TransactionPayQuote<AcrossQuote>[]> {
-    return getAcrossQuotes(getQuoteRequestsContext(request));
+    return getAcrossQuotes(request, buildQuoteRequests(request));
   }
 
   async execute(

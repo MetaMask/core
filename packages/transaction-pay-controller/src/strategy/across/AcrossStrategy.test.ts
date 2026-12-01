@@ -11,11 +11,11 @@ import type {
   PayStrategyCheckQuoteSupportRequest,
   PayStrategyExecuteRequest,
   PayStrategyGetQuotesRequest,
-  QuoteRequestsContext,
+  QuoteRequest,
   TransactionPayQuote,
 } from '../../types.js';
 import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
-import { getQuoteRequestsContext } from '../../utils/quote-requests.js';
+import { buildQuoteRequests } from '../../utils/quote-requests.js';
 import { getAcrossQuotes } from './across-quotes.js';
 import { submitAcrossQuotes } from './across-submit.js';
 import { AcrossStrategy } from './AcrossStrategy.js';
@@ -29,7 +29,7 @@ vi.mock(import('../../utils/quote-requests.js'));
 describe('AcrossStrategy', () => {
   const getPayStrategiesConfigMock = vi.mocked(getPayStrategiesConfig);
   const getAcrossQuotesMock = vi.mocked(getAcrossQuotes);
-  const getQuoteRequestsContextMock = vi.mocked(getQuoteRequestsContext);
+  const buildQuoteRequestsMock = vi.mocked(buildQuoteRequests);
   const submitAcrossQuotesMock = vi.mocked(submitAcrossQuotes);
 
   const messenger = {} as never;
@@ -55,43 +55,40 @@ describe('AcrossStrategy', () => {
     },
   } as TransactionMeta;
 
-  const baseRequest = {
-    messenger,
-    transaction: TRANSACTION_META_MOCK,
-    requests: [
-      {
-        from: '0xabc',
-        sourceAccountId: 'eip155:1:0xabc',
-        sourceAssetId: 'eip155:1/erc20:0xabc',
-        sourceBalanceRaw: '100',
-        sourceTokenAmount: '100',
-        targetAmountMinimum: '100',
-        targetChainId: '0x2',
-        targetTokenAddress: '0xdef',
-      },
-    ],
-  } as QuoteRequestsContext;
+  const QUOTE_REQUEST_MOCK = {
+    from: '0xabc',
+    sourceAccountId: 'eip155:1:0xabc',
+    sourceAssetId: 'eip155:1/erc20:0xabc',
+    sourceBalanceRaw: '100',
+    sourceTokenAmount: '100',
+    targetAmountMinimum: '100',
+    targetChainId: '0x2',
+    targetTokenAddress: '0xdef',
+  } as QuoteRequest;
 
   /**
-   * Build a strategy quote request that resolves to the given context.
+   * Build a strategy quote request that resolves to the given quote requests.
    *
-   * @param context - Quote requests context.
+   * @param options - Request options.
+   * @param options.requests - Quote requests built for the request.
+   * @param options.transaction - Transaction metadata.
    * @returns Strategy quote request.
    */
-  function buildRequest(
-    context: QuoteRequestsContext,
-  ): PayStrategyGetQuotesRequest {
-    getQuoteRequestsContextMock.mockReturnValue(context);
+  function buildRequest({
+    requests = [QUOTE_REQUEST_MOCK],
+    transaction = TRANSACTION_META_MOCK,
+  }: {
+    requests?: QuoteRequest[];
+    transaction?: TransactionMeta;
+  } = {}): PayStrategyGetQuotesRequest {
+    buildQuoteRequestsMock.mockReturnValue(requests);
 
-    return {
-      messenger: context.messenger,
-      transaction: context.transaction,
-    } as PayStrategyGetQuotesRequest;
+    return { messenger, transaction } as PayStrategyGetQuotesRequest;
   }
 
   const quoteWithAuthorizationList = {
     request: {
-      ...baseRequest.requests[0],
+      ...QUOTE_REQUEST_MOCK,
     },
     original: {
       metamask: {
@@ -132,10 +129,9 @@ describe('AcrossStrategy', () => {
     expect(
       strategy.supports(
         buildRequest({
-          ...baseRequest,
           requests: [
             {
-              ...baseRequest.requests[0],
+              ...QUOTE_REQUEST_MOCK,
               sourceAccountId:
                 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z',
               sourceAssetId:
@@ -153,8 +149,7 @@ describe('AcrossStrategy', () => {
     expect(
       strategy.supports(
         buildRequest({
-          ...baseRequest,
-          requests: [{ ...baseRequest.requests[0], isTrueExactOutput: true }],
+          requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
         }),
       ),
     ).toBe(false);
@@ -176,7 +171,7 @@ describe('AcrossStrategy', () => {
     });
 
     const strategy = new AcrossStrategy();
-    expect(strategy.supports(buildRequest(baseRequest))).toBe(false);
+    expect(strategy.supports(buildRequest())).toBe(false);
   });
 
   it('returns true for supported perps direct deposits', () => {
@@ -184,7 +179,6 @@ describe('AcrossStrategy', () => {
     expect(
       strategy.supports(
         buildRequest({
-          ...baseRequest,
           transaction: PERPS_DEPOSIT_TRANSACTION_MOCK,
           requests: [
             {
@@ -208,7 +202,6 @@ describe('AcrossStrategy', () => {
     expect(
       strategy.supports(
         buildRequest({
-          ...baseRequest,
           transaction: PERPS_DEPOSIT_TRANSACTION_MOCK,
           requests: [
             {
@@ -242,7 +235,6 @@ describe('AcrossStrategy', () => {
     expect(
       strategy.supports(
         buildRequest({
-          ...baseRequest,
           requests: [
             {
               from: '0xabc',
@@ -265,7 +257,6 @@ describe('AcrossStrategy', () => {
     expect(
       strategy.supports(
         buildRequest({
-          ...baseRequest,
           requests: [
             {
               from: '0xabc',
@@ -289,7 +280,6 @@ describe('AcrossStrategy', () => {
     expect(
       strategy.supports(
         buildRequest({
-          ...baseRequest,
           transaction: {
             ...TRANSACTION_META_MOCK,
             nestedTransactions: [{ type: TransactionType.predictWithdraw }],
@@ -323,7 +313,6 @@ describe('AcrossStrategy', () => {
     expect(
       strategy.supports(
         buildRequest({
-          ...baseRequest,
           requests: [
             {
               from: '0xabc',
@@ -347,7 +336,6 @@ describe('AcrossStrategy', () => {
     expect(
       strategy.supports(
         buildRequest({
-          ...baseRequest,
           transaction: PERPS_DEPOSIT_TRANSACTION_MOCK,
         }),
       ),
@@ -359,7 +347,6 @@ describe('AcrossStrategy', () => {
     expect(
       strategy.supports(
         buildRequest({
-          ...baseRequest,
           transaction: {
             ...TRANSACTION_META_MOCK,
             type: TransactionType.perpsAcrossDeposit,
@@ -374,7 +361,6 @@ describe('AcrossStrategy', () => {
     expect(
       strategy.supports(
         buildRequest({
-          ...baseRequest,
           requests: [
             {
               from: '0xabc',
@@ -397,7 +383,6 @@ describe('AcrossStrategy', () => {
     expect(
       strategy.supports(
         buildRequest({
-          ...baseRequest,
           transaction: {
             ...TRANSACTION_META_MOCK,
             txParams: {
@@ -414,7 +399,6 @@ describe('AcrossStrategy', () => {
     const strategy = new AcrossStrategy();
     const result = strategy.supports(
       buildRequest({
-        ...baseRequest,
         transaction: {
           ...TRANSACTION_META_MOCK,
           txParams: {
@@ -547,7 +531,6 @@ describe('AcrossStrategy', () => {
     expect(
       strategy.supports(
         buildRequest({
-          ...baseRequest,
           transaction: {
             ...TRANSACTION_META_MOCK,
             txParams: {
@@ -563,7 +546,7 @@ describe('AcrossStrategy', () => {
 
   it('returns true when all requests are cross-chain', () => {
     const strategy = new AcrossStrategy();
-    expect(strategy.supports(buildRequest(baseRequest))).toBe(true);
+    expect(strategy.supports(buildRequest())).toBe(true);
   });
 
   it('delegates getQuotes to across quotes', async () => {
@@ -571,13 +554,15 @@ describe('AcrossStrategy', () => {
     const quote = { strategy: 'across' } as TransactionPayQuote<AcrossQuote>;
     getAcrossQuotesMock.mockResolvedValue([quote]);
 
-    const request = buildRequest(baseRequest);
+    const request = buildRequest();
 
     const result = await strategy.getQuotes(request);
 
     expect(result).toStrictEqual([quote]);
-    expect(getQuoteRequestsContextMock).toHaveBeenCalledWith(request);
-    expect(getAcrossQuotesMock).toHaveBeenCalledWith(baseRequest);
+    expect(buildQuoteRequestsMock).toHaveBeenCalledWith(request);
+    expect(getAcrossQuotesMock).toHaveBeenCalledWith(request, [
+      QUOTE_REQUEST_MOCK,
+    ]);
   });
 
   it('delegates execute to across submit', async () => {

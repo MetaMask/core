@@ -23,12 +23,15 @@ import { projectLogger } from '../../logger.js';
 import type {
   Amount,
   FiatRates,
+  PayStrategyGetQuotesRequest,
   QuoteRequest,
-  QuoteRequestsContext,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../../types.js';
-import { withNonAtomicRequests } from '../../utils/account.js';
+import {
+  accountSupports7702 as getAccountSupports7702,
+  withNonAtomicRequests,
+} from '../../utils/account.js';
 import { getFiatValueFromUsd } from '../../utils/amounts.js';
 import {
   getRelayOriginGasOverhead,
@@ -98,16 +101,24 @@ type RelayQuoteRequestDraft = Omit<RelayQuoteRequest, 'amount' | 'tradeType'> &
 /**
  * Fetches Relay quotes.
  *
- * @param fullRequest - Request object.
+ * @param request - Strategy quote request.
+ * @param quoteRequests - Quote requests to fetch quotes for.
  * @returns Array of quotes.
  */
 export async function getRelayQuotes(
-  fullRequest: QuoteRequestsContext,
+  request: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
+  quoteRequests: QuoteRequest[],
 ): Promise<TransactionPayQuote<RelayQuote>[]> {
   // Fiat estimation and submit build a fresh request and call here directly,
   // so they never pass through the dispatch in `getQuotes`.
-  const request = withNonAtomicRequests(fullRequest);
-  const { requests } = request;
+  const requests = withNonAtomicRequests(
+    request.messenger,
+    request.transaction.txParams.from,
+    quoteRequests,
+  );
 
   log('Fetching quotes', requests);
 
@@ -165,7 +176,10 @@ export async function getRelayQuotes(
 
 async function getQuoteWithMaxAmountHandling(
   request: QuoteRequest,
-  fullRequest: QuoteRequestsContext,
+  fullRequest: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
 ): Promise<TransactionPayQuote<RelayQuote>> {
   const { isMaxAmount } = request;
 
@@ -207,7 +221,10 @@ async function getQuoteWithMaxAmountHandling(
  */
 async function getQuoteWithPostQuoteGasHandling(
   request: QuoteRequest,
-  fullRequest: QuoteRequestsContext,
+  fullRequest: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
 ): Promise<TransactionPayQuote<RelayQuote>> {
   const phase1Quote = await getSingleQuote(request, fullRequest);
 
@@ -234,14 +251,12 @@ async function getQuoteWithPostQuoteGasHandling(
  */
 async function getSingleQuote(
   request: QuoteRequest,
-  fullRequest: QuoteRequestsContext,
+  fullRequest: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
 ): Promise<TransactionPayQuote<RelayQuote>> {
-  const {
-    accountSupports7702: supports7702,
-    messenger,
-    signal,
-    transaction,
-  } = fullRequest;
+  const { messenger, signal, transaction } = fullRequest;
 
   const {
     from,
@@ -250,6 +265,7 @@ async function getSingleQuote(
     targetChainId,
     targetTokenAddress,
   } = request;
+  const supports7702 = getAccountSupports7702(messenger, from);
   const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
     getEvmQuoteSource(request);
 
@@ -543,7 +559,10 @@ function normalizeRequest(
 async function normalizeQuote(
   quote: RelayQuote,
   request: QuoteRequest,
-  fullRequest: QuoteRequestsContext,
+  fullRequest: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
 ): Promise<TransactionPayQuote<RelayQuote>> {
   const { messenger } = fullRequest;
   const { details } = quote;
@@ -585,7 +604,7 @@ async function normalizeQuote(
     messenger,
     request,
     fullRequest.transaction,
-    fullRequest.accountSupports7702,
+    getAccountSupports7702(messenger, request.from),
   );
 
   const targetNetwork = {

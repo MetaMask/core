@@ -6,10 +6,9 @@ import type { TransactionPayControllerMessenger } from '../../index.js';
 import type {
   PayStrategyGetQuotesRequest,
   PayStrategyResumeRequest,
-  QuoteRequestsContext,
   TransactionPayQuote,
 } from '../../types.js';
-import { getQuoteRequestsContext } from '../../utils/quote-requests.js';
+import { buildQuoteRequests } from '../../utils/quote-requests.js';
 import { getFiatQuotes } from './fiat-quotes.js';
 import { resumeFiatDirectMusd } from './fiat-resume.js';
 import { submitFiatQuotes } from './fiat-submit.js';
@@ -36,7 +35,7 @@ const REQUEST_MOCK = {
 
 describe('FiatStrategy', () => {
   const getFiatQuotesMock = vi.mocked(getFiatQuotes);
-  const getQuoteRequestsContextMock = vi.mocked(getQuoteRequestsContext);
+  const buildQuoteRequestsMock = vi.mocked(buildQuoteRequests);
   const resumeFiatDirectMusdMock = vi.mocked(resumeFiatDirectMusd);
   const submitFiatQuotesMock = vi.mocked(submitFiatQuotes);
 
@@ -47,48 +46,36 @@ describe('FiatStrategy', () => {
 
   describe('supports', () => {
     it('returns true for requests with an EVM source asset', () => {
-      getQuoteRequestsContextMock.mockReturnValue({
-        accountSupports7702: false,
-        from: '0x1',
-        messenger: MESSENGER_MOCK,
-        requests: [
-          {
-            from: '0x1',
-            sourceAccountId: 'eip155:1:0x1',
-            sourceAssetId: 'eip155:1/slip44:60',
-            sourceBalanceRaw: '1',
-            sourceTokenAmount: '1',
-            targetAmountMinimum: '1',
-            targetChainId: '0x2',
-            targetTokenAddress: '0x2',
-          },
-        ],
-        transaction: {} as TransactionMeta,
-      });
+      buildQuoteRequestsMock.mockReturnValue([
+        {
+          from: '0x1',
+          sourceAccountId: 'eip155:1:0x1',
+          sourceAssetId: 'eip155:1/slip44:60',
+          sourceBalanceRaw: '1',
+          sourceTokenAmount: '1',
+          targetAmountMinimum: '1',
+          targetChainId: '0x2',
+          targetTokenAddress: '0x2',
+        },
+      ]);
 
       expect(new FiatStrategy().supports(REQUEST_MOCK)).toBe(true);
     });
 
     it('returns false for requests with a non-EVM source asset', () => {
-      getQuoteRequestsContextMock.mockReturnValue({
-        accountSupports7702: false,
-        from: '0x1',
-        messenger: MESSENGER_MOCK,
-        requests: [
-          {
-            from: '0x1',
-            sourceAccountId:
-              'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z',
-            sourceAssetId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
-            sourceBalanceRaw: '1',
-            sourceTokenAmount: '1',
-            targetAmountMinimum: '1',
-            targetChainId: '0x2',
-            targetTokenAddress: '0x2',
-          },
-        ],
-        transaction: {} as TransactionMeta,
-      });
+      buildQuoteRequestsMock.mockReturnValue([
+        {
+          from: '0x1',
+          sourceAccountId:
+            'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z',
+          sourceAssetId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
+          sourceBalanceRaw: '1',
+          sourceTokenAmount: '1',
+          targetAmountMinimum: '1',
+          targetChainId: '0x2',
+          targetTokenAddress: '0x2',
+        },
+      ]);
 
       expect(new FiatStrategy().supports(REQUEST_MOCK)).toBe(false);
     });
@@ -96,19 +83,10 @@ describe('FiatStrategy', () => {
 
   describe('getQuotes', () => {
     it('delegates to getFiatQuotes', async () => {
-      const context = {
-        messenger: MESSENGER_MOCK,
-        requests: [],
-        transaction: {} as TransactionMeta,
-      } as unknown as QuoteRequestsContext;
-
-      getQuoteRequestsContextMock.mockReturnValue(context);
-
       const result = await new FiatStrategy().getQuotes(REQUEST_MOCK);
 
       expect(result).toStrictEqual([QUOTE_MOCK]);
-      expect(getQuoteRequestsContextMock).toHaveBeenCalledWith(REQUEST_MOCK);
-      expect(getFiatQuotesMock).toHaveBeenCalledWith(context);
+      expect(getFiatQuotesMock).toHaveBeenCalledWith(REQUEST_MOCK);
     });
   });
 

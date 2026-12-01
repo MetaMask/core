@@ -24,7 +24,7 @@ import type {
 import { getAssetAccount, getEvmAccountAddress } from './account.js';
 import type { AssetAccount } from './account.js';
 import { buildNoOpQuote } from './no-op-quote.js';
-import { getQuoteRequestsContext } from './quote-requests.js';
+import { buildQuoteRequests, getQuoteFrom } from './quote-requests.js';
 import { updateSourceAmounts } from './source-amounts.js';
 import {
   checkStrategyQuoteSupport,
@@ -238,15 +238,18 @@ export async function updateQuotes(
       },
     };
 
+    const requests = buildQuoteRequests(quotesRequest);
+
     const isPendingMaxPostQuote = shouldSkipNoOpQuote({
       isPostQuote,
       isMaxAmount: isMaxAmount ?? false,
-      requests: getQuoteRequestsContext(quotesRequest).requests,
+      requests,
       tokens,
     });
 
     const { batchTransactions, error, quotes } = await getQuotes(
       quotesRequest,
+      requests,
       isQuoteRequired ?? false,
       getStrategies,
       isPendingMaxPostQuote,
@@ -666,6 +669,7 @@ function refreshNonEvmPaymentTokenBalance({
  * Retrieve quotes for a transaction.
  *
  * @param request - Strategy quote request.
+ * @param requests - Quote requests built from the strategy quote request.
  * @param isQuoteRequired - Whether a quote is always required for the transaction.
  * @param getStrategies - Callback to get ordered strategy names for a transaction.
  * @param isPendingMaxPostQuote - Whether this is a pending max post-quote scenario (amount still 0).
@@ -673,6 +677,7 @@ function refreshNonEvmPaymentTokenBalance({
  */
 async function getQuotes(
   request: PayStrategyGetQuotesRequest,
+  requests: QuoteRequest[],
   isQuoteRequired: boolean,
   getStrategies: (transaction: TransactionMeta) => TransactionPayStrategy[],
   isPendingMaxPostQuote?: boolean,
@@ -683,8 +688,8 @@ async function getQuotes(
 }> {
   const { messenger, signal, transaction, transactionData } = request;
   const { id: transactionId } = transaction;
-  const { fiatPaymentMethod, from, requests } =
-    getQuoteRequestsContext(request);
+  const fiatPaymentMethod =
+    transactionData.fiatPayment?.selectedPaymentMethodId;
 
   const strategies = getStrategiesByName(
     getStrategies(transaction),
@@ -708,7 +713,7 @@ async function getQuotes(
     const evmPaymentToken = getEvmPaymentToken(transactionData.paymentToken);
     const noOpQuote =
       evmPaymentToken && !isQuoteRequired && !isPendingMaxPostQuote
-        ? buildNoOpQuote(from, evmPaymentToken)
+        ? buildNoOpQuote(getQuoteFrom(request), evmPaymentToken)
         : undefined;
 
     if (noOpQuote) {

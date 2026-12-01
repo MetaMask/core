@@ -5,8 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockModuleExcept } from '../../tests/mock-module-except.js';
 import type {
   GetAmountDataRequest,
+  PayStrategyGetQuotesRequest,
   QuoteRequest,
-  QuoteRequestsContext,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../types.js';
@@ -105,7 +105,7 @@ describe('max-quote', () => {
   const fullRequest = {
     messenger,
     transaction: TRANSACTION_MOCK,
-  } as QuoteRequestsContext;
+  } as PayStrategyGetQuotesRequest;
 
   let getQuotesMock: ReturnType<
     typeof vi.fn<MaxQuotesRequest<OriginalQuoteMock>['getQuotes']>
