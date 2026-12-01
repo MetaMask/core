@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.7]
+
 ### Changed
 
 - Bump `@metamask/perps-controller` from `^26.2.0` to `^27.0.0` ([#11841](https://github.com/MetaMask/core/pull/11841))
@@ -91,7 +93,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/network-controller` from `^37.1.0` to `^37.1.1` ([#10982](https://github.com/MetaMask/core/pull/10982))
 - Bump `@metamask/perps-controller` from `^20.1.0` to `^21.0.0` ([#10988](https://github.com/MetaMask/core/pull/10988))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.6...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.7...HEAD
+[2.0.7]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.6...@metamask/transaction-pay-middleware@2.0.7
 [2.0.6]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.5...@metamask/transaction-pay-middleware@2.0.6
 [2.0.5]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.4...@metamask/transaction-pay-middleware@2.0.5
 [2.0.4]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-middleware@2.0.3...@metamask/transaction-pay-middleware@2.0.4
