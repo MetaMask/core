@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 import { LIGHTER_SOCKET_IDLE_CLOSE_MS } from '../../../src/constants/lighterConfig.js';
+import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
 import { LighterApiError } from '../../../src/services/LighterClientService.js';
 import type { Order, OrderFill } from '../../../src/types/index.js';
 import type {
@@ -128,6 +129,7 @@ describe('LighterProvider', () => {
           symbol: 'BTC',
           price: '63000.5',
           markPrice: '63000.5',
+          oraclePrice: '63000.5',
           timestamp: 123,
         }),
       ]);
@@ -144,6 +146,113 @@ describe('LighterProvider', () => {
       unsubscribe();
       await provider.disconnect();
     });
+
+    it('reports a market listed or dropped by the price push, and nothing for an ordinary frame', async () => {
+      const { provider } = buildProvider({ webSocketCtor: fakeCtor });
+      const callback = vi.fn();
+      const unsubscribe = provider.subscribeToMarketChanges({ callback });
+      const socket = FakeWebSocket.instances[0];
+      socket.open();
+      expect(socket.sent).toContainEqual(
+        JSON.stringify({ type: 'subscribe', channel: 'market_stats/all' }),
+      );
+      const stats = (type: string, ids: string[]): void =>
+        socket.receive({
+          type,
+          channel: 'market_stats:all',
+          market_stats: Object.fromEntries(
+            ids.map((id) => [id, wsStat(`M${id}`, Number(id), '1')]),
+          ),
+        });
+
+      stats('subscribed/market_stats', ['1', '2']);
+      stats('update/market_stats', ['2']);
+      expect(callback).not.toHaveBeenCalled();
+      stats('update/market_stats', ['3']);
+      expect(callback).toHaveBeenCalledTimes(1);
+      stats('update/market_stats', ['3']);
+      expect(callback).toHaveBeenCalledTimes(1);
+      // A retired market stays in the push, unquoted and unheld.
+      const now = Date.now();
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+      socket.receive({
+        type: 'update/market_stats',
+        channel: 'market_stats:all',
+        market_stats: {
+          '2': { ...wsStat('M2', 2, '1'), mid_price: '', open_interest: '0.0' },
+        },
+      });
+      expect(callback).toHaveBeenCalledTimes(1);
+      // Any later frame carries the time forward.
+      clock.mockReturnValue(now + 60_000);
+      stats('update/market_stats', ['3']);
+      expect(callback).toHaveBeenCalledTimes(2);
+      clock.mockRestore();
+      // A full list without a market it had.
+      stats('subscribed/market_stats', ['1', '3']);
+      expect(callback).toHaveBeenCalledTimes(3);
+
+      unsubscribe();
+      stats('update/market_stats', ['4']);
+      expect(callback).toHaveBeenCalledTimes(3);
+      // The next listener's cached list may predate that change.
+      const late = vi.fn();
+      provider.subscribeToMarketChanges({ callback: late });
+      expect(late).toHaveBeenCalledTimes(1);
+      await provider.disconnect();
+    });
+
+    it.each([
+      ['matches it', { '1': wsStat('BTC', 1, '63000.5') }, 0],
+      [
+        'lists a market it did not',
+        { '1': wsStat('BTC', 1, '63000.5'), '2': wsStat('SOL', 2, '75.1') },
+        1,
+      ],
+      [
+        'shows one of its markets retired',
+        {
+          '1': {
+            ...wsStat('BTC', 1, '1'),
+            mid_price: '',
+            open_interest: '0.0',
+          },
+        },
+        1,
+      ],
+      ['drops one of its markets', {}, 1],
+    ])(
+      'compares the first price push with the market list read before it: %s',
+      async (_case, marketStats, calls) => {
+        const { provider, clientInstance } = buildProvider({
+          webSocketCtor: fakeCtor,
+        });
+        // The price push carries perps only.
+        clientInstance.getOrderBooks.mockResolvedValue([
+          BTC_MARKET,
+          {
+            ...BTC_MARKET,
+            symbol: 'ETH/USDC',
+            marketId: 2048,
+            marketType: 'spot',
+          },
+        ]);
+        await provider.getMarkets();
+        const callback = vi.fn();
+        provider.subscribeToMarketChanges({ callback });
+        const socket = FakeWebSocket.instances[0];
+        socket.open();
+
+        socket.receive({
+          type: 'subscribed/market_stats',
+          channel: 'market_stats:all',
+          market_stats: marketStats,
+        });
+
+        expect(callback).toHaveBeenCalledTimes(calls);
+        await provider.disconnect();
+      },
+    );
 
     it('does not log every price-stream frame', async () => {
       const infra = createMockInfrastructure();
@@ -300,6 +409,276 @@ describe('LighterProvider', () => {
       unsubscribeAccount();
       unsubscribePositions();
       await provider.disconnect();
+    });
+
+    it('streams available to trade from the account available balance on both sides', async () => {
+      vi.useFakeTimers();
+      try {
+        const { provider } = buildProvider({
+          webSocketCtor: fakeCtor,
+          registeredKey: 'a'.repeat(80),
+        });
+        const callback = vi.fn();
+        const unsubscribe = provider.subscribeToAvailableToTrade({
+          symbol: 'BTC',
+          callback,
+        });
+        // Let account-channel setup resolve (account index lookup).
+        await vi.advanceTimersByTimeAsync(0);
+        const socket = FakeWebSocket.instances[0];
+        socket.open();
+        expect(socket.sent).toContainEqual(
+          JSON.stringify({ type: 'subscribe', channel: 'user_stats/28' }),
+        );
+
+        socket.receive({
+          type: 'subscribed/user_stats',
+          channel: 'user_stats:28',
+          stats: {
+            collateral: '10000',
+            portfolio_value: '11000',
+            leverage: '2',
+            available_balance: '6000',
+            margin_usage: '40',
+            buying_power: '0',
+          },
+        });
+
+        expect(callback).toHaveBeenCalledExactlyOnceWith({
+          providerId: 'lighter',
+          symbol: 'BTC',
+          long: '6000',
+          short: '6000',
+        });
+        unsubscribe();
+        await provider.disconnect();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('reports available to trade as unavailable without a WebSocket transport', () => {
+      const { provider } = buildProvider({ webSocketCtor: null });
+      const callback = vi.fn();
+      const onError = vi.fn();
+
+      const unsubscribe = provider.subscribeToAvailableToTrade({
+        symbol: 'BTC',
+        callback,
+        onError,
+      });
+      unsubscribe();
+
+      expect(callback).not.toHaveBeenCalled();
+      expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
+    });
+
+    it('reports available to trade as unknown after a wallet switch, before the next frame', async () => {
+      vi.useFakeTimers();
+      try {
+        const { provider, getUserAddressMock } = buildProvider({
+          webSocketCtor: fakeCtor,
+          registeredKey: 'a'.repeat(80),
+        });
+        const callback = vi.fn();
+        const onError = vi.fn();
+        const unsubscribe = provider.subscribeToAvailableToTrade({
+          symbol: 'BTC',
+          callback,
+          onError,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        const socket = FakeWebSocket.instances[0];
+        socket.open();
+        socket.receive({
+          type: 'subscribed/user_stats',
+          channel: 'user_stats:28',
+          stats: {
+            collateral: '10000',
+            portfolio_value: '11000',
+            leverage: '2',
+            available_balance: '6000',
+            margin_usage: '40',
+            buying_power: '0',
+          },
+        });
+        expect(callback).toHaveBeenCalledTimes(1);
+
+        // The new wallet's frame is held back: only the reset is observed.
+        getUserAddressMock.mockReturnValue('0xbbbb');
+        await provider.getAccountState().catch(() => undefined);
+
+        expect(onError).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({
+            message: 'Lighter wallet changed; available to trade is unknown',
+          }),
+        );
+        expect(callback).toHaveBeenCalledTimes(1);
+        unsubscribe();
+        await provider.disconnect();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('reports a malformed first account frame to available-to-trade readers', async () => {
+      vi.useFakeTimers();
+      try {
+        const { provider } = buildProvider({
+          webSocketCtor: fakeCtor,
+          registeredKey: 'a'.repeat(80),
+        });
+        const callback = vi.fn();
+        const onError = vi.fn();
+        const unsubscribe = provider.subscribeToAvailableToTrade({
+          symbol: 'BTC',
+          callback,
+          onError,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        const socket = FakeWebSocket.instances[0];
+        socket.open();
+
+        socket.receive({
+          type: 'subscribed/user_stats',
+          channel: 'user_stats:28',
+          stats: {
+            collateral: '10000USD',
+            portfolio_value: '11000',
+            leverage: '2',
+            available_balance: '6000',
+            margin_usage: '40',
+            buying_power: '0',
+          },
+        });
+        expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
+        expect(callback).not.toHaveBeenCalled();
+
+        // A later valid frame recovers the stream.
+        socket.receive({
+          type: 'update/user_stats',
+          channel: 'user_stats:28',
+          stats: {
+            collateral: '10000',
+            portfolio_value: '11000',
+            leverage: '2',
+            available_balance: '6000',
+            margin_usage: '40',
+            buying_power: '0',
+          },
+        });
+        expect(callback).toHaveBeenCalledWith(
+          expect.objectContaining({ long: '6000', short: '6000' }),
+        );
+        unsubscribe();
+        await provider.disconnect();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('reports a first account snapshot without stats, recovers on a valid one, and ignores later stats-less snapshots', async () => {
+      vi.useFakeTimers();
+      try {
+        const infra = createMockInfrastructure();
+        const { provider } = buildProvider({
+          webSocketCtor: fakeCtor,
+          registeredKey: 'a'.repeat(80),
+          platformDependencies: infra,
+        });
+        const callback = vi.fn();
+        const onError = vi.fn();
+        const unsubscribe = provider.subscribeToAvailableToTrade({
+          symbol: 'BTC',
+          callback,
+          onError,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        const socket = FakeWebSocket.instances[0];
+        socket.open();
+
+        // First subscribed/user_stats without stats (#lastStreamAccount === null):
+        // throws into ws.onmessage's malformed-frame handler and reports onError.
+        socket.receive({
+          type: 'subscribed/user_stats',
+          channel: 'user_stats:28',
+          stats: null,
+        });
+        expect(onError).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            message: 'Lighter user_stats snapshot has no stats',
+          }),
+        );
+        expect(infra.debugLogger.log).toHaveBeenCalledWith(
+          '[LighterProvider] dropped malformed WebSocket frame',
+          expect.objectContaining({
+            error: expect.stringContaining(
+              'Lighter user_stats snapshot has no stats',
+            ) as string,
+          }),
+        );
+        expect(callback).not.toHaveBeenCalled();
+
+        // A valid snapshot populates #lastStreamAccount and delivers to readers.
+        socket.receive({
+          type: 'subscribed/user_stats',
+          channel: 'user_stats:28',
+          stats: {
+            collateral: '10000',
+            portfolio_value: '11000',
+            leverage: '2',
+            available_balance: '6000',
+            margin_usage: '40',
+            buying_power: '0',
+          },
+        });
+        expect(callback).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ long: '6000', short: '6000' }),
+        );
+
+        // Once #lastStreamAccount is set (e.g. resubscribe after reconnect),
+        // a subscribed/user_stats frame without stats is cleanly ignored
+        // without throwing or reporting an error.
+        onError.mockClear();
+        vi.mocked(infra.debugLogger.log).mockClear();
+        expect(() =>
+          socket.receive({
+            type: 'subscribed/user_stats',
+            channel: 'user_stats:28',
+            stats: null,
+          }),
+        ).not.toThrow();
+        expect(onError).not.toHaveBeenCalled();
+        expect(infra.debugLogger.log).not.toHaveBeenCalledWith(
+          '[LighterProvider] dropped malformed WebSocket frame',
+          expect.anything(),
+        );
+        expect(callback).toHaveBeenCalledTimes(1);
+
+        // Subsequent valid updates continue flowing normally.
+        socket.receive({
+          type: 'update/user_stats',
+          channel: 'user_stats:28',
+          stats: {
+            collateral: '10000',
+            portfolio_value: '11500',
+            leverage: '2',
+            available_balance: '6500',
+            margin_usage: '35',
+            buying_power: '0',
+          },
+        });
+        expect(callback).toHaveBeenCalledTimes(2);
+        expect(callback).toHaveBeenLastCalledWith(
+          expect.objectContaining({ long: '6500', short: '6500' }),
+        );
+
+        unsubscribe();
+        await provider.disconnect();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('applies position snapshots and deltas transactionally', async () => {
@@ -981,6 +1360,64 @@ describe('LighterProvider', () => {
       await provider.disconnect();
     });
 
+    it.each(['subscribeToPositions', 'subscribeToAccount'] as const)(
+      'reports an account discovery failure to a lone %s reader, and recovers when it reopens',
+      async (method) => {
+        const { provider, clientInstance } = buildProvider({
+          webSocketCtor: fakeCtor,
+          configuredAccountIndex: null,
+        });
+        const failure = new Error('Account discovery transport unavailable');
+        clientInstance.getAccountsByL1Address.mockRejectedValueOnce(failure);
+        const onError = vi.fn();
+        const subscribe = (): (() => void) =>
+          provider[method]({ callback: vi.fn(), onError });
+        const unsubscribe = subscribe();
+        await new Promise((resolveTick) => setImmediate(resolveTick));
+        await new Promise((resolveTick) => setImmediate(resolveTick));
+        expect(onError).toHaveBeenCalledExactlyOnceWith(failure);
+
+        unsubscribe();
+        const stop = subscribe();
+        await new Promise((resolveTick) => setImmediate(resolveTick));
+        await new Promise((resolveTick) => setImmediate(resolveTick));
+        const socket = FakeWebSocket.instances[0];
+        socket.open();
+        expect(onError).toHaveBeenCalledTimes(1);
+        expect(socket.sent).toContainEqual(
+          expect.stringContaining('account_all_positions/'),
+        );
+        stop();
+        await provider.disconnect();
+      },
+    );
+
+    it('tells only orders and fills readers of a signer failure', async () => {
+      const { provider, bridge } = buildProvider({ webSocketCtor: fakeCtor });
+      (bridge.createClient as Mock).mockRejectedValue(
+        new Error('Lighter signer setup failed'),
+      );
+      const onOrderError = vi.fn();
+      const onPositionError = vi.fn();
+      const unsubscribeOrders = provider.subscribeToOrders({
+        callback: vi.fn(),
+        onError: onOrderError,
+      });
+      const unsubscribePositions = provider.subscribeToPositions({
+        callback: vi.fn(),
+        onError: onPositionError,
+      });
+      await new Promise((resolveTick) => setImmediate(resolveTick));
+      await new Promise((resolveTick) => setImmediate(resolveTick));
+      await new Promise((resolveTick) => setImmediate(resolveTick));
+
+      expect(onOrderError).toHaveBeenCalled();
+      expect(onPositionError).not.toHaveBeenCalled();
+      unsubscribeOrders();
+      unsubscribePositions();
+      await provider.disconnect();
+    });
+
     it('does not report an old-wallet account discovery failure to a replacement session', async () => {
       const { provider, clientInstance, getUserAddressMock } = buildProvider({
         webSocketCtor: fakeCtor,
@@ -1505,7 +1942,9 @@ describe('LighterProvider', () => {
       getUserAddressMock.mockImplementation(() => {
         throw new Error('no selected wallet account');
       });
-      await provider.getAccountState();
+      await expect(provider.getAccountState()).rejects.toThrow(
+        PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
+      );
       expect(resetListenerCount()).toBe(0);
 
       getUserAddressMock.mockReturnValue(ACCOUNT.l1Address);
@@ -1574,7 +2013,9 @@ describe('LighterProvider', () => {
         l1Address: accountA.l1Address,
         subAccounts: [accountA],
       });
-      await readUnderA;
+      await expect(readUnderA).rejects.toThrow(
+        PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
+      );
 
       const accountReads = clientInstance.getAccountByIndex.mock.calls.map(
         (call: unknown[]) => call[0],
@@ -1631,12 +2072,11 @@ describe('LighterProvider', () => {
       ordersCallback.mockClear();
       getUserAddressMock.mockReturnValue('0xbbbb');
       await provider.getAccountState();
-      expect(accountCallback).toHaveBeenCalledWith(
-        expect.objectContaining({
-          totalBalance: '0',
-          spendableBalance: '0',
-          providerId: 'lighter',
-        }),
+      // Account B's balance is not known yet: subscribers get no data, never
+      // a zero balance that would read as confirmed.
+      expect(accountCallback).toHaveBeenCalledWith(null);
+      expect(accountCallback).not.toHaveBeenCalledWith(
+        expect.objectContaining({ totalBalance: '0' }),
       );
       expect(positionsCallback).toHaveBeenCalledWith([]);
       expect(ordersCallback).toHaveBeenCalledWith([]);
@@ -1662,6 +2102,34 @@ describe('LighterProvider', () => {
       unsubscribeAccount();
       unsubscribePositions();
       unsubscribeOrders();
+    });
+
+    it('emits no account data, not a zero balance, when the wallet account is deselected', async () => {
+      const { provider, getUserAddressMock } = buildProvider({
+        webSocketCtor: fakeStreamCtor,
+        configuredAccountIndex: null,
+      });
+      StreamFakeWebSocket.instances = [];
+      const accountCallback = vi.fn();
+      const unsubscribeAccount = provider.subscribeToAccount({
+        callback: accountCallback,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      StreamFakeWebSocket.instances[0]?.open();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      accountCallback.mockClear();
+      getUserAddressMock.mockImplementation(() => {
+        throw new Error('No account selected');
+      });
+      await provider.getAccountState().catch(() => undefined);
+
+      expect(accountCallback).toHaveBeenCalledWith(null);
+      expect(accountCallback).not.toHaveBeenCalledWith(
+        expect.objectContaining({ totalBalance: '0' }),
+      );
+      unsubscribeAccount();
+      await provider.disconnect();
     });
 
     it('cancels a queued write when the wallet switches accounts first', async () => {
@@ -1916,7 +2384,7 @@ describe('LighterProvider', () => {
       releasePositions({ code: 200, accounts: [ACCOUNT] });
       const result = await closeUnderA;
       expect(result.success).toBe(false);
-      expect(result.error).toContain('switched accounts');
+      expect(result.error).toBe(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
       expect(
         calls.filter((call) => call.function === '_signCreateOrder'),
       ).toHaveLength(0);

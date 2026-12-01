@@ -16,6 +16,7 @@ import {
   number,
   optional,
   record,
+  refine,
   string,
   type as looseObject,
 } from '@metamask/superstruct';
@@ -112,6 +113,7 @@ export type TransakBuyQuote = {
   notes: { [prop: string]: string | number | boolean | null }[];
   requestedAssetId: string;
   requestedChainId: string;
+  termsIds?: string[];
 };
 
 export type TransakKycRequirement = {
@@ -124,14 +126,27 @@ export type TransakKycRequirement = {
   isAllowedToPlaceOrder: boolean;
 };
 
+export type TransakAdditionalRequirementOption = {
+  name: string;
+  value: string;
+};
+
 export type TransakAdditionalRequirement = {
   type: string;
   metadata?: {
-    options: string[];
-    documentProofOptions: string[];
-    expiresAt: string;
-    kycUrl: string;
-    workFlowRunId: string;
+    /**
+     * Form-specific option list. Most forms (e.g. `id-proof`) return plain
+     * strings, while `SOURCE_OF_INCOME` returns `{ name, value }` objects.
+     * Callers must handle both shapes.
+     */
+    options?: string[] | TransakAdditionalRequirementOption[];
+    documentProofOptions?: string[];
+    expiresAt?: string;
+    kycUrl?: string;
+    workFlowRunId?: string;
+    sourceOfFundsTypeOptions?: TransakAdditionalRequirementOption[];
+    employmentStatusOptions?: TransakAdditionalRequirementOption[];
+    countryOfCitizenshipOptions?: TransakAdditionalRequirementOption[];
   };
 };
 
@@ -236,6 +251,13 @@ export type TransakOrder = {
   completedAt: string;
 };
 
+/**
+ * The translate endpoint returns only the fields that were requested and
+ * that it could map. A request with only `paymentMethod` gets back only
+ * `paymentMethod`, so `region`, `cryptoCurrency`, `network` and
+ * `fiatCurrency` can be missing at runtime even though they are typed as
+ * strings. Check them before use.
+ */
 export type TransakQuoteTranslation = {
   region: string;
   paymentMethod: string | undefined;
@@ -281,6 +303,32 @@ export type TransakIdProofStatus = {
   status: 'NOT_SUBMITTED' | 'SUBMITTED';
   kycType: string;
   randomLogIdentifier: string;
+};
+
+export type SubmitMicaConsentRequest = {
+  consentedAt: string;
+};
+
+export type SubmitMicaConsentResponse = {
+  status: string;
+};
+
+export type SubmitSourceOfIncomeRequest = {
+  monthlyVolume: string;
+  sourceOfFundsType: string;
+};
+
+export type SubmitSourceOfIncomeResponse = {
+  status: string;
+};
+
+export type SubmitAdditionalDetailsNationalityRequest = {
+  employmentStatus: string;
+  countryOfCitizenship: string;
+};
+
+export type SubmitAdditionalDetailsNationalityResponse = {
+  status: 'SUBMITTED' | 'FAILED';
 };
 
 // === ENVIRONMENT ===
@@ -356,6 +404,9 @@ const MESSENGER_EXPOSED_METHODS = [
   'cancelOrder',
   'cancelAllActiveOrders',
   'getActiveOrders',
+  'submitMicaConsent',
+  'submitSourceOfIncome',
+  'submitAdditionalDetailsNationality',
 ] as const;
 
 /**
@@ -598,6 +649,7 @@ const BuyQuoteStruct = looseObject({
   nonce: optional(number()),
   cryptoLiquidityProvider: optional(string()),
   notes: optional(array(record(string(), any()))),
+  termsIds: optional(array(string())),
 });
 
 const KycRequirementStruct = looseObject({
@@ -642,13 +694,19 @@ const UserLimitsStruct = looseObject({
 const OttStruct = looseObject({ ott: string() });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const TranslationStruct: Struct<any> = looseObject({
-  region: optional(string()),
-  paymentMethod: optional(string()),
-  cryptoCurrency: string(),
-  network: string(),
-  fiatCurrency: string(),
-});
+const TranslationStruct: Struct<any> = refine(
+  looseObject({
+    region: optional(string()),
+    paymentMethod: optional(string()),
+    cryptoCurrency: optional(string()),
+    network: optional(string()),
+    fiatCurrency: optional(string()),
+  }),
+  'translation',
+  // Every field is optional, so an array would otherwise pass as an object.
+  (value) =>
+    !Array.isArray(value) || 'Expected an object, but received an array',
+);
 
 const IdProofStatusStruct = looseObject({
   status: string(),
@@ -659,6 +717,14 @@ const IdProofStatusStruct = looseObject({
 const PaymentConfirmationStruct = looseObject({ success: boolean() });
 
 const WidgetUrlResponseStruct = looseObject({ widgetUrl: string() });
+
+const SubmitMicaConsentResponseStruct = looseObject({ status: string() });
+
+const SubmitSourceOfIncomeResponseStruct = looseObject({ status: string() });
+
+const SubmitAdditionalDetailsNationalityResponseStruct = looseObject({
+  status: string(),
+});
 
 /**
  * Wraps a struct in the `{ data }` envelope the Transak API gateway uses.
@@ -1185,11 +1251,33 @@ export class TransakService extends BaseDataService<
 
     const translation = await this.getTranslation(translationRequest);
 
+    const { fiatCurrency, cryptoCurrency, network } = translation;
+    if (
+      fiatCurrency === undefined ||
+      cryptoCurrency === undefined ||
+      network === undefined
+    ) {
+      const missingFields = Object.entries({
+        fiatCurrency,
+        cryptoCurrency,
+        network,
+      })
+        .filter(([, value]) => value === undefined)
+        .map(([key]) => key);
+      const missingList =
+        missingFields.length > 1
+          ? `${missingFields.slice(0, -1).join(', ')} and ${missingFields[missingFields.length - 1]}`
+          : missingFields.join('');
+      throw new Error(
+        `Transak does not support this currency, asset or network. Missing ${missingList} for fiat currency '${genericFiatCurrency}', asset '${genericCryptoCurrency}' and chain '${genericNetwork}'.`,
+      );
+    }
+
     const params: Record<string, string> = {
-      fiatCurrency: translation.fiatCurrency,
-      cryptoCurrency: translation.cryptoCurrency,
+      fiatCurrency,
+      cryptoCurrency,
       isBuyOrSell: 'BUY',
-      network: translation.network,
+      network,
       fiatAmount,
     };
 
@@ -1674,6 +1762,50 @@ export class TransakService extends BaseDataService<
       'getActiveOrders',
       '/api/v2/active-orders',
       ActiveOrdersStruct,
+    );
+  }
+
+  async submitMicaConsent(
+    consentedAt: string,
+  ): Promise<SubmitMicaConsentResponse> {
+    this.#ensureAccessToken();
+    return this.#transakPost<SubmitMicaConsentResponse>(
+      'submitMicaConsent',
+      '/api/v2/user/consent',
+      SubmitMicaConsentResponseStruct,
+      { consentedAt },
+    );
+  }
+
+  async submitSourceOfIncome(
+    monthlyVolume: string,
+    sourceOfFundsType: string,
+  ): Promise<SubmitSourceOfIncomeResponse> {
+    this.#ensureAccessToken();
+    return this.#transakPost<SubmitSourceOfIncomeResponse>(
+      'submitSourceOfIncome',
+      '/api/v2/user/source-of-income',
+      SubmitSourceOfIncomeResponseStruct,
+      {
+        monthlyVolume,
+        sourceOfFundsType,
+      },
+    );
+  }
+
+  async submitAdditionalDetailsNationality(
+    employmentStatus: string,
+    countryOfCitizenship: string,
+  ): Promise<SubmitAdditionalDetailsNationalityResponse> {
+    this.#ensureAccessToken();
+    return this.#transakPost<SubmitAdditionalDetailsNationalityResponse>(
+      'submitAdditionalDetailsNationality',
+      '/api/v2/kyc/additional-details-nationality',
+      SubmitAdditionalDetailsNationalityResponseStruct,
+      {
+        employmentStatus,
+        countryOfCitizenship,
+      },
     );
   }
 }

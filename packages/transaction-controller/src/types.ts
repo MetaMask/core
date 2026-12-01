@@ -905,6 +905,16 @@ export enum TransactionType {
   predictDepositAndOrder = 'predictDepositAndOrder',
 
   /**
+   * Deposit funds for predictions on Kalshi via Predict.
+   */
+  predictKalshiDeposit = 'predictKalshiDeposit',
+
+  /**
+   * Withdraw funds from Predict to Kalshi.
+   */
+  predictKalshiWithdraw = 'predictKalshiWithdraw',
+
+  /**
    * Sell a position via Predict.
    *
    * @deprecated Not used.
@@ -2232,6 +2242,11 @@ export type MetamaskPayMetadata = {
 
   /** Fiat on-ramp metadata (order ID and provider). */
   fiat?: {
+    /**
+     * Whether the order on-ramps mUSD directly into the Money Account, rather
+     * than an intermediate asset bridged by another strategy.
+     */
+    isDirectMusd?: boolean;
     /** Order ID (normalized format: /providers/{provider}/orders/{id}). */
     orderId: string;
     /** Provider code (e.g. "transak-native"). */
@@ -2246,6 +2261,14 @@ export type MetamaskPayMetadata = {
 
   /** Total network fee in fiat currency, including the original and bridge transactions. */
   networkFeeFiat?: string;
+
+  /**
+   * Timestamp (ms since epoch) set by the pay controller when it first starts
+   * resuming this transaction after a restart. Later restarts keep resuming
+   * until the pay controller's resume timeout has passed since this time.
+   * TC does not read this field.
+   */
+  resumeAttemptedAt?: number;
 
   /** Source chain transaction hash if no local transaction. */
   sourceHash?: Hex;

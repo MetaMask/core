@@ -13,7 +13,7 @@ import type { StateChangeListener } from '@metamask/base-controller';
 import { ORIGIN_METAMASK } from '@metamask/controller-utils';
 import type { Messenger } from '@metamask/messenger';
 import { hasProperty } from '@metamask/utils';
-import type { Json } from '@metamask/utils';
+import type { CaipAccountId, Json } from '@metamask/utils';
 import { v4 as uuidv4 } from 'uuid';
 
 import {
@@ -26,6 +26,7 @@ import {
 } from './constants/eventNames.js';
 import {
   canonicalizeHyperLiquidDexes,
+  isCrossMarginSupported,
   MAINNET_HIP3_CONFIG,
   TESTNET_HIP3_CONFIG,
   USDC_SYMBOL,
@@ -46,7 +47,15 @@ import {
   DEFAULT_ORDER_BOOK_PREFERENCES,
   DEFAULT_PRO_LAYOUT_PREFERENCES,
   DEFAULT_SELECTED_ORDER_TYPE,
+  FEE_CHANGE_SETTLE_MS,
+  MARKET_CHANGE_SETTLE_MS,
+  MAX_TIMEOUT_MS,
 } from './constants/perpsConfig.js';
+import { isOrdersStreamPaused } from './errors.js';
+import {
+  createAvailableToTradeUnavailableError,
+  isAvailableToTradeUnavailableError,
+} from './internal/availableToTrade.js';
 import type { PerpsControllerMethodActions } from './PerpsController-method-action-types.js';
 import { PERPS_ERROR_CODES } from './perpsErrorCodes.js';
 import { AggregatedPerpsProvider } from './providers/AggregatedPerpsProvider.js';
@@ -60,11 +69,17 @@ import { DataLakeService } from './services/DataLakeService.js';
 import { DepositService } from './services/DepositService.js';
 import { EligibilityService } from './services/EligibilityService.js';
 import { FeatureFlagConfigurationService } from './services/FeatureFlagConfigurationService.js';
+import { LighterNotificationEnrollmentService } from './services/LighterNotificationEnrollmentService.js';
 import { MarketDataService } from './services/MarketDataService.js';
 import { isMissingActionHandlerError } from './services/missingActionHandler.js';
 import { isProviderOnTestnet } from './services/providerNetwork.js';
 import { RewardsIntegrationService } from './services/RewardsIntegrationService.js';
 import type { ServiceContext } from './services/ServiceContext.js';
+import { StreamChannelManager } from './services/StreamChannelManager.js';
+import type {
+  StreamChannelKey,
+  StreamChannelSource,
+} from './services/StreamChannelManager.js';
 import { TerminalMarketService } from './services/TerminalMarketService.js';
 import { TradingService } from './services/TradingService.js';
 // PerpsStreamChannelKey removed: using string for channel keys (PerpsStreamManager.pauseChannel takes string)
@@ -93,6 +108,7 @@ import type {
   ClosePositionParams,
   ClosePositionsParams,
   ClosePositionsResult,
+  WithBatchOperationStatus,
   DepositWithConfirmationParams,
   EditOrderParams,
   FeeCalculationParams,
@@ -101,12 +117,16 @@ import type {
   Funding,
   GetAccountStateParams,
   GetAccountSupportParams,
+  GetExchangeAccountStatusParams,
+  ExchangeAccountStatus,
   GetAvailableDexsParams,
   GetFundingParams,
   GetMarketDataWithPricesParams,
   GetMarketsParams,
   GetOrderCapabilitiesParams,
+  GetMarginAdjustmentLimitsParams,
   GetMarginModeLockParams,
+  GetMarketMetaParams,
   GetScalePriceLadderParams,
   GetOrderFillsParams,
   GetPublicTradesParams,
@@ -118,6 +138,8 @@ import type {
   MaintenanceMarginParams,
   PositionModifyPreviewParams,
   PositionModifyPreviewResult,
+  CrossLiquidationEstimate,
+  EstimateCrossLiquidationParams,
   MarginMode,
   MarginResult,
   MarketInfo,
@@ -131,7 +153,9 @@ import type {
   PerpsControllerConfig,
   PerpsMarketData,
   PerpsOrderCapabilities,
+  MarginAdjustmentLimits,
   PerpsMarginModeLock,
+  PerpsMarketMeta,
   PerpsScalePriceLadder,
   ScalePriceLadderUnavailableReason,
   PerpsPendingManualRecovery,
@@ -140,13 +164,23 @@ import type {
   PerpsRecoveryVenueReview,
   ScaleOrderGroup,
   ResolveRecoveryProtectionParams,
+  ResolveWithdrawalRouteParams,
   PerpsRecoveryProtectionResult,
   Position,
   PublicTrade,
+  PerpsStreamName,
+  PerpsStreamSnapshot,
+  PerpsStreamSnapshotParams,
   SubscribeAccountParams,
   SubscribeCandlesParams,
   SubscribeOICapsParams,
   SubscribeAvailableToTradeParams,
+  SubscribeConnectionLatencyParams,
+  SubscribeFeeRatesParams,
+  SubscribeTradingAgentValidityParams,
+  PerpsFeeRates,
+  SubscribeMarginAdjustmentLimitsParams,
+  SubscribeMarketMetaParams,
   SubscribeOrderBookParams,
   SubscribeOrderFillsParams,
   SubscribeOrdersParams,
@@ -154,6 +188,7 @@ import type {
   SubscribeLiveTwapOrdersParams,
   SubscribeChaseOrderListsParams,
   SubscribePositionsParams,
+  PriceUpdate,
   SubscribePricesParams,
   SubscribePublicTradesParams,
   SubscribeProviderHealthParams,
@@ -168,6 +203,7 @@ import type {
   ReplacePositionTPSLLegParams,
   WithdrawParams,
   WithdrawResult,
+  WithdrawalRoute,
   GetHistoricalPortfolioParams,
   HistoricalPortfolioResult,
   OrderType,
@@ -178,6 +214,7 @@ import type {
   PerpsAccountSupport,
   PerpsAnalyticsProperties,
   PerpsAttributionContext,
+  PerpsProviderAccountStateEntry,
   PerpsProviderType,
   PerpsProviderTradeConfigurations,
   PerpsTradeConfiguration,
@@ -192,6 +229,8 @@ import type { SortDirection } from './types/index.js';
 import type {
   LighterAuthConfig,
   LighterSignerBridge,
+  LighterTransferParams,
+  LighterTransferResult,
 } from './types/lighter-types.js';
 import type {
   PerpsControllerAllowedActions,
@@ -202,12 +241,22 @@ import {
   LastTransactionResult,
   TransactionStatus,
 } from './types/transactionTypes.js';
-import { getSelectedEvmAccountFromMessenger } from './utils/accountUtils.js';
+import { buildAggregatedAccountState } from './utils/accountAggregation.js';
+import {
+  getCaipAccountAddress,
+  getSelectedEvmAccountFromMessenger,
+} from './utils/accountUtils.js';
 import {
   createLiveChaseOrderList,
   createLiveTwapOrderList,
 } from './utils/advancedOrderLists.js';
 import type { CanceledChaseOrder } from './utils/advancedOrderLists.js';
+import { withBatchOperationStatus } from './utils/batchOperationStatus.js';
+import {
+  getUnroutedCancelOrdersRefusal,
+  resolveCancelSelection,
+} from './utils/cancelOrders.js';
+import { resolveCloseSelection } from './utils/closePositions.js';
 import {
   PERPS_ERROR_ACTION,
   PERPS_ERROR_COMPONENT,
@@ -224,6 +273,8 @@ import { captureScaleOrderParams } from './utils/lighterScaleOrders.js';
 import {
   clonePerpsMarketData,
   compileMarketPattern,
+  getPerpsWatchlistReferences,
+  isSharedPerpsMarketReference,
   shouldIncludeMarket,
 } from './utils/marketUtils.js';
 import type { CompiledMarketPattern } from './utils/marketUtils.js';
@@ -239,6 +290,27 @@ import {
   subscribeToProviderHealthOf,
 } from './utils/providerHealth.js';
 import { wait } from './utils/wait.js';
+
+type LighterTransferProvider = PerpsProvider & {
+  submitTransfer: (
+    params: LighterTransferParams,
+  ) => Promise<LighterTransferResult>;
+};
+
+/**
+ * Whether a provider is the Lighter provider and can send L2 transfers. The
+ * protocol ID is checked too, so another venue with a `submitTransfer` method
+ * never receives a Lighter transfer.
+ *
+ * @param provider - A registered provider.
+ * @returns True when the provider is Lighter and has `submitTransfer`.
+ */
+const isLighterTransferProvider = (
+  provider: PerpsProvider,
+): provider is LighterTransferProvider =>
+  provider.protocolId === 'lighter' &&
+  typeof (provider as Partial<LighterTransferProvider>).submitTransfer ===
+    'function';
 
 /**
  * Keys that must never index into a persisted state record. Assigning under
@@ -272,7 +344,9 @@ function cloneUserDataSnapshot(
     positions: snapshot.positions.map((position) => ({
       ...position,
       leverage: { ...position.leverage },
-      cumulativeFunding: { ...position.cumulativeFunding },
+      ...(position.cumulativeFunding && {
+        cumulativeFunding: { ...position.cumulativeFunding },
+      }),
       ...(position.takeProfitOrders && {
         takeProfitOrders: position.takeProfitOrders.map((order) => ({
           ...order,
@@ -329,8 +403,65 @@ export function resolveWatchlistExchangeKey(
 type RebindableProviderSubscription = {
   open: (provider: PerpsProvider) => () => void;
   unsubscribe: () => void;
-  onInvalidate?: () => void;
 };
+
+/** Most fills kept to replay to a late `subscribeToOrderFills` reader. */
+const FILLS_REPLAY_LIMIT = 2000;
+
+/**
+ * Fold a price delivery into the prices held for its channel: venues send only
+ * the symbols that changed.
+ *
+ * @param held - Prices held so far.
+ * @param next - The new delivery.
+ * @returns Every symbol's latest price.
+ */
+function reducePrices(
+  held: [PriceUpdate[]] | undefined,
+  next: [PriceUpdate[]],
+): [PriceUpdate[]] {
+  if (!held) {
+    return next;
+  }
+  const merged = new Map<string, PriceUpdate>();
+  for (const price of [...held[0], ...next[0]]) {
+    merged.set(`${price.providerId ?? ''}:${price.symbol}`, price);
+  }
+  return [[...merged.values()]];
+}
+
+/**
+ * Fold a fills delivery into the snapshot replayed to late readers: the
+ * venue's own snapshot with the fills that followed it, newest first. Nothing
+ * is held before a snapshot, so a lone event is never replayed as history.
+ *
+ * @param held - The snapshot held so far.
+ * @param next - The new delivery.
+ * @returns The snapshot to hold.
+ */
+function reduceFills(
+  held: OrderFillsDelivery | undefined,
+  next: OrderFillsDelivery,
+): OrderFillsDelivery | undefined {
+  const [fills, isSnapshot, providerId] = next;
+  const heldFills = held?.[0] ?? [];
+  if (isSnapshot) {
+    const otherVenues =
+      providerId === undefined
+        ? []
+        : heldFills.filter((fill) => fill.providerId !== providerId);
+    return [
+      [...fills, ...otherVenues],
+      true,
+      otherVenues.length > 0 ? undefined : providerId,
+    ];
+  }
+  return held
+    ? [[...fills, ...heldFills].slice(0, FILLS_REPLAY_LIMIT), true, held[2]]
+    : undefined;
+}
+
+type OrderFillsDelivery = Parameters<SubscribeOrderFillsParams['callback']>;
 
 /** A watchlist toggle, recorded so it can be replayed onto a remote list. */
 type WatchlistEdit = {
@@ -463,11 +594,16 @@ export type PerpsControllerState = {
   accountState: AccountState | null;
 
   // Perps balances per provider for portfolio display (historical data)
+  // Aggregated mode writes one entry per available venue, keyed by provider
+  // id. An entry's presence means the venue's balance was live as of
+  // `lastUpdated`; a venue whose data becomes unavailable has its entry
+  // removed rather than left looking live.
   perpsBalances: {
     [provider: string]: {
       totalBalance: string; // Current total account value (cash + positions) in USD
       unrealizedPnl: string; // Current P&L from open positions in USD
-      accountValue1dAgo: string; // Account value 24h ago for daily change calculation in USD
+      /** Legacy historical observation, absent from live account updates. */
+      accountValue1dAgo?: string;
       lastUpdated: number; // Timestamp of last update
     };
   };
@@ -500,6 +636,12 @@ export type PerpsControllerState = {
     amount: string;
     asset: string;
     accountAddress: string; // Account that initiated this withdrawal
+    /**
+     * Venue that initiated the withdrawal, captured before preparation.
+     * Records created before multi-venue attribution omit it and are never
+     * relabeled with a later default.
+     */
+    providerId?: PerpsProviderType;
     txHash?: string;
     timestamp: number;
     success: boolean;
@@ -524,6 +666,12 @@ export type PerpsControllerState = {
     amount: string;
     asset: string;
     accountAddress: string; // Account that initiated this deposit
+    /**
+     * Venue whose deposit route was chosen, captured before preparation.
+     * Records created before multi-venue attribution omit it and are never
+     * relabeled with a later default.
+     */
+    providerId?: PerpsProviderType;
     txHash?: string;
     timestamp: number;
     success: boolean;
@@ -1044,6 +1192,41 @@ type UserSnapshotContext = {
  */
 const PUBLIC_TRADES_DEFAULT_LIMIT = 50;
 
+/**
+ * `subscribeTo*` streams that span every venue in aggregated mode. The others
+ * follow the default provider unless they name one.
+ */
+const ALL_VENUE_STREAMS = new Set([
+  'account',
+  'chaseOrderLists',
+  'orderFills',
+  'orders',
+  'positions',
+  'prices',
+]);
+
+/** `subscribeTo*` streams that read an account rather than a market. */
+const ACCOUNT_STREAMS = new Set([
+  'account',
+  'availableToTrade',
+  'chaseOrderLists',
+  'feeRates',
+  'liveTwapOrders',
+  'marginAdjustmentLimits',
+  'oiCaps',
+  'orderFills',
+  'orders',
+  'positions',
+  'tradingAgentValidity',
+  'twapOrders',
+]);
+
+/**
+ * Provider part of the key of a channel subscribed while no provider is
+ * active. The channel opens on the next successful initialization.
+ */
+const PENDING_PROVIDER_CHANNEL_ID = 'pending';
+
 const MESSENGER_EXPOSED_METHODS = [
   'approveSubscriptionBuilderFee',
   'calculateFees',
@@ -1068,8 +1251,10 @@ const MESSENGER_EXPOSED_METHODS = [
   'flipPosition',
   'getAccountState',
   'getAccountSupport',
+  'getExchangeAccountStatus',
   'getActiveProvider',
   'getActiveProviderOrNull',
+  'resolveWithdrawalRoute',
   'getAttributionContext',
   'getAvailableDexs',
   'getBlockExplorerUrl',
@@ -1094,6 +1279,8 @@ const MESSENGER_EXPOSED_METHODS = [
   'getOrderBookPreferences',
   'getOrderCapabilities',
   'getMarginModeLock',
+  'getMarginAdjustmentLimits',
+  'getMarketMeta',
   'getScalePriceLadder',
   'getOrderFills',
   'getOrders',
@@ -1102,6 +1289,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'getPositions',
   'getProviderHealth',
   'getPublicTrades',
+  'getStreamSnapshot',
   'getSelectedOrderType',
   'getRecoveredDispatches',
   'getAttachedOrderGroups',
@@ -1129,12 +1317,14 @@ const MESSENGER_EXPOSED_METHODS = [
   'placeOrder',
   'prepareTradingWallet',
   'previewPositionModify',
+  'estimateCrossLiquidation',
   'reconnect',
   'recordMarketViewed',
   'refreshEligibility',
   'replacePositionTPSLLeg',
   'resetFirstTimeUserState',
   'resetSelectedPaymentToken',
+  'resubscribeStreams',
   'getMaxSlippage',
   'setMaxSlippage',
   'setOrderBookPreferences',
@@ -1157,12 +1347,17 @@ const MESSENGER_EXPOSED_METHODS = [
   'startMarketDataPreload',
   'stopEligibilityMonitoring',
   'stopMarketDataPreload',
+  'submitLighterTransfer',
   'subscribeToAccount',
   'subscribeToAvailableToTrade',
   'subscribeToCandles',
   'subscribeToChaseOrderLists',
+  'subscribeToConnectionLatency',
   'subscribeToConnectionState',
+  'subscribeToFeeRates',
   'subscribeToLiveTwapOrders',
+  'subscribeToMarginAdjustmentLimits',
+  'subscribeToMarketMeta',
   'subscribeToOICaps',
   'subscribeToOrderBook',
   'subscribeToOrderFills',
@@ -1171,6 +1366,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'subscribeToPrices',
   'subscribeToProviderHealth',
   'subscribeToPublicTrades',
+  'subscribeToTradingAgentValidity',
   'subscribeToTwapOrders',
   'suspendChaseOrders',
   'switchProvider',
@@ -1357,15 +1553,51 @@ export class PerpsController extends BaseController<
   >();
 
   /**
-   * Latest toggle number per `network:symbol` whose write is still pending,
-   * so a failed write is undone only when no later toggle of the same market
-   * has superseded it.
+   * Latest toggle per network and saved reference whose write is pending.
+   * Grouped and symbol-only calls can overlap on a legacy reference.
    */
-  readonly #pendingWatchlistToggles = new Map<string, number>();
+  readonly #pendingWatchlistToggles = new Map<string, symbol>();
+
+  /**
+   * Removals a failed toggle could not undo because a newer pending toggle
+   * owned one of its references. The newer toggle undoes them if it fails too.
+   */
+  readonly #deferredWatchlistRestores = new Map<
+    symbol,
+    { entries: readonly string[]; snapshot: readonly string[] }[]
+  >();
+
+  /**
+   * References an older toggle added but failed to write while a newer
+   * toggle owned them. Remote storage never held them, so the newer toggle
+   * must not restore them if it fails too.
+   */
+  readonly #unpersistedWatchlistAdds = new Map<symbol, Set<string>>();
 
   #userDiskWrite: Promise<void> = Promise.resolve();
 
   readonly #providerSubscriptions = new Set<RebindableProviderSubscription>();
+
+  /** The shared stream layer behind every `subscribeTo*` method. */
+  readonly #streams = new StreamChannelManager({
+    subscribeToConnectionState: (listener): (() => void) =>
+      this.subscribeToConnectionState(listener),
+    onError: (error): void =>
+      this.#logError(
+        ensureError(error, 'PerpsController.streams'),
+        this.#getErrorContext('streams'),
+      ),
+  });
+
+  readonly #providerChannelIds = new WeakMap<PerpsProvider, number>();
+
+  /**
+   * Channel sources being opened. Their provider subscriptions are not
+   * tracked for aggregated rebinding: the channel rebinds them itself.
+   */
+  #openingChannelSources = 0;
+
+  #nextProviderChannelId = 0;
 
   // A failed automatic rollback does not end the consumers' subscription context.
   #hasPendingSubscriptionRecovery = false;
@@ -1383,6 +1615,8 @@ export class PerpsController extends BaseController<
   readonly #eligibilityService: EligibilityService;
 
   readonly #dataLakeService: DataLakeService;
+
+  readonly #lighterNotificationEnrollmentService: LighterNotificationEnrollmentService;
 
   readonly #depositService: DepositService;
 
@@ -1447,6 +1681,8 @@ export class PerpsController extends BaseController<
     this.#accountService = new AccountService(infrastructure, messenger);
     this.#eligibilityService = new EligibilityService(infrastructure);
     this.#dataLakeService = new DataLakeService(infrastructure, messenger);
+    this.#lighterNotificationEnrollmentService =
+      new LighterNotificationEnrollmentService(infrastructure, messenger);
     this.#depositService = new DepositService(infrastructure, messenger);
     this.#featureFlagConfigurationService = new FeatureFlagConfigurationService(
       infrastructure,
@@ -1509,17 +1745,29 @@ export class PerpsController extends BaseController<
     // must learn the new trading address after every account switch, and the
     // preload-scoped account handler is torn down on disconnect, so it cannot
     // carry this.
-    const forgetRegisteredTradingAddresses = (): void => {
-      this.#selectedAccountGeneration += 1;
+    // A restored balance does not record which wallet it belongs to.
+    this.#hasUnverifiedAccountBalances =
+      this.state.accountState !== null ||
+      Object.keys(this.state.perpsBalances).length > 0;
+    this.#selectedTradingAddress = getSelectedEvmAccountFromMessenger(
+      this.messenger,
+    )?.address.toLowerCase();
+    const updateSelectedTradingAccount = (
+      switchedAccount: ReturnType<
+        typeof getSelectedEvmAccountFromMessenger
+      > | null,
+    ): void => {
       this.#rewardsIntegrationService.resetRegisteredTradingAddresses();
+      this.#setSelectedTradingAddress(
+        switchedAccount === null
+          ? null
+          : switchedAccount?.address.toLowerCase(),
+      );
       // Clearing alone only guarantees the *next preview* re-registers. An
       // order submitted straight after a switch, with no preview in between,
       // would otherwise be attributed to nothing, so the new address announces
       // itself here. Fire-and-forget: attribution plumbing must not block or
       // fail an account switch.
-      const switchedAccount = getSelectedEvmAccountFromMessenger(
-        this.messenger,
-      );
       if (switchedAccount) {
         this.#rewardsIntegrationService
           .registerTradingAddress(switchedAccount.address, {
@@ -1530,13 +1778,22 @@ export class PerpsController extends BaseController<
           });
       }
     };
-    this.messenger.subscribe(
-      'AccountsController:selectedAccountChange',
-      forgetRegisteredTradingAddresses,
-    );
+    this.messenger.subscribe('AccountsController:selectedAccountChange', () => {
+      updateSelectedTradingAccount(
+        getSelectedEvmAccountFromMessenger(this.messenger),
+      );
+      this.#rebindStreams();
+    });
     this.messenger.subscribe(
       'AccountTreeController:selectedAccountGroupChange',
-      forgetRegisteredTradingAddresses,
+      (groupId) => {
+        updateSelectedTradingAccount(
+          groupId === ''
+            ? null
+            : getSelectedEvmAccountFromMessenger(this.messenger),
+        );
+        this.#rebindStreams();
+      },
     );
 
     this.providers = new Map();
@@ -1642,25 +1899,8 @@ export class PerpsController extends BaseController<
     const cache = this.state.cachedMarketDataByProvider;
 
     if (activeProvider === 'aggregated') {
-      // Assemble from all registered provider entries
-      const assembled: PerpsMarketData[] = [];
-      for (const providerId of this.#getAggregatedCacheProviderIds(
-        Object.keys(cache),
-      )) {
-        const key = buildProviderCacheKey(providerId, this.state.isTestnet);
-        const entry = cache[key];
-        if (!entry || entry.data.length === 0) {
-          continue;
-        }
-        if (!this.#isMarketCacheEntryCurrent(providerId, entry, options)) {
-          continue;
-        }
-        assembled.push(...clonePerpsMarketData(entry.data));
-      }
-      if (assembled.length === 0) {
-        return null;
-      }
-      return assembled;
+      const rows = this.#getCachedAggregateMarketRows(options);
+      return rows ? clonePerpsMarketData(rows) : null;
     }
 
     // Single provider mode
@@ -1673,6 +1913,51 @@ export class PerpsController extends BaseController<
       return null;
     }
     return clonePerpsMarketData(entry.data);
+  }
+
+  #getCachedAggregateMarketRows(options?: {
+    skipTTL?: boolean;
+  }): PerpsMarketData[] | null {
+    const { cachedMarketDataByProvider: cache, isTestnet } = this.state;
+    const snapshotConfigured = this.#isGlobalSnapshotConfigured();
+    const providerIds = new Set(
+      this.#getAggregatedCacheProviderIds(Object.keys(cache)),
+    );
+    if (snapshotConfigured) {
+      providerIds.add('hyperliquid');
+      // Before initialization Lighter may still register; afterwards require
+      // its slice only when it did, as snapshot reads only include it then.
+      if (
+        this.isInitialized
+          ? this.providers.has('lighter')
+          : this.#isLighterProviderEnabled()
+      ) {
+        providerIds.add('lighter');
+      }
+    }
+    if (this.isInitialized) {
+      // A disk-hydrated slice of a venue that did not register this session
+      // is never refreshed, so it must not decide the aggregate's freshness.
+      for (const providerId of providerIds) {
+        if (!this.providers.has(providerId as PerpsProviderType)) {
+          providerIds.delete(providerId);
+        }
+      }
+    }
+    const assembled: PerpsMarketData[] = [];
+    for (const providerId of providerIds) {
+      const entry = cache[buildProviderCacheKey(providerId, isTestnet)];
+      if (
+        entry?.data.length &&
+        this.#isMarketCacheEntryCurrent(providerId, entry, options)
+      ) {
+        assembled.push(...entry.data);
+      } else if (snapshotConfigured || entry?.sourceExpiresAt !== undefined) {
+        // Clients treat a nonempty aggregate preload as fresh for every venue.
+        return null;
+      }
+    }
+    return assembled.length > 0 ? assembled : null;
   }
 
   #isMarketCacheEntryCurrent(
@@ -1758,37 +2043,50 @@ export class PerpsController extends BaseController<
       // Assemble from all registered provider entries
       const allPositions: Position[] = [];
       const allOrders: Order[] = [];
-      let defaultAccountState: AccountState | null = null;
+      const accountEntries: PerpsProviderAccountStateEntry[] = [];
       let hasValidEntry = false;
 
       for (const providerId of this.#getAggregatedCacheProviderIds(
         Object.keys(cache),
-      )) {
+      ).filter(isPerpsProviderType)) {
         const providerNetworkKey = buildProviderCacheKey(
           providerId,
           this.state.isTestnet,
         );
         const entry = cache[providerNetworkKey];
         if (!isValidEntry(providerId, entry)) {
+          accountEntries.push({ status: 'unavailable', providerId });
           continue;
         }
         hasValidEntry = true;
         allPositions.push(...entry.positions);
         allOrders.push(...entry.orders);
-        // AccountState from default provider (hyperliquid)
-        if (providerId === 'hyperliquid') {
-          defaultAccountState = entry.accountState;
-        }
+        accountEntries.push(
+          entry.accountState
+            ? {
+                status: 'available',
+                providerId,
+                state: { ...entry.accountState, providerId },
+              }
+            : { status: 'unavailable', providerId },
+        );
       }
 
       if (!hasValidEntry) {
         return null;
       }
 
+      // Match live reads: combine venue snapshots, but preserve venue-local
+      // detail and the direct shape when only one venue participates.
+      const [onlyEntry] = accountEntries;
+      const accountState =
+        accountEntries.length === 1 && onlyEntry.status === 'available'
+          ? onlyEntry.state
+          : buildAggregatedAccountState({ entries: accountEntries });
       return {
         positions: allPositions,
         orders: allOrders,
-        accountState: defaultAccountState,
+        accountState,
       };
     }
 
@@ -2318,6 +2616,9 @@ export class PerpsController extends BaseController<
             : 'hyperliquid';
           state.effectiveProvider = null;
           state.accountState = null;
+          // The direct stream covers one venue only: entries persisted by the
+          // aggregated session must not keep looking live.
+          state.perpsBalances = {};
         }
       });
       return;
@@ -2500,6 +2801,7 @@ export class PerpsController extends BaseController<
   ): Promise<TResult> {
     const pausedChannels: string[] = [];
     const { streamManager } = this.#options.infrastructure;
+    const releases = channels.map((channel) => this.#streams.pause(channel));
 
     // Pause emission on specified channels (WebSocket stays connected)
     // Track which channels successfully paused to ensure proper cleanup
@@ -2528,6 +2830,9 @@ export class PerpsController extends BaseController<
       // Execute operation without stream interference
       return await operation();
     } finally {
+      for (const release of releases) {
+        release();
+      }
       // Resume only channels that were successfully paused
       for (const channel of pausedChannels) {
         try {
@@ -2650,6 +2955,8 @@ export class PerpsController extends BaseController<
 
     return (): void => {
       this.#isReinitializing = false;
+      // Streams wait for the provider until the whole operation ends.
+      this.#rebindStreams();
       resolveOperation();
       if (this.#reinitializationOperationPromise === operation) {
         this.#reinitializationOperationPromise = null;
@@ -2757,6 +3064,7 @@ export class PerpsController extends BaseController<
         if (preserveSubscriptions) {
           this.#restoreProviderSubscriptions();
         }
+        this.#rebindStreams();
         return; // Exit retry loop on success
       } catch (error) {
         lastError = ensureError(error, 'PerpsController.performInitialization');
@@ -2830,6 +3138,7 @@ export class PerpsController extends BaseController<
     // Always create HyperLiquid provider as the base provider
     const hyperLiquidProvider = new HyperLiquidProvider({
       isTestnet: this.state.isTestnet,
+      getCurrentIsTestnet: (): boolean => this.state.isTestnet,
       hip3Enabled: this.#hip3Enabled,
       allowlistMarkets: this.#hip3AllowlistMarkets,
       blocklistMarkets: this.#hip3BlocklistMarkets,
@@ -2850,6 +3159,7 @@ export class PerpsController extends BaseController<
           ?.subscriptionBuilderAddressMainnet,
       onChaseOrderMaxDistanceReached: this.#publishChaseOrderMaxDistanceReached,
       getAgentSigner: this.#agentBindings.resolve,
+      hasAgentSource: this.#agentBindings.hasSource,
       onAgentRejected: (account, agentAddress): void => {
         this.#agentBindings.release(account, agentAddress);
         this.#options.clientConfig?.providerCredentials?.hyperliquid?.onAgentRejected?.(
@@ -3327,6 +3637,97 @@ export class PerpsController extends BaseController<
   }
 
   /**
+   * Check the selected wallet’s venue registration once, without signing.
+   *
+   * @param params - Explicit provider route.
+   * @returns Registration status and the account index when the venue has one.
+   */
+  async getExchangeAccountStatus(
+    params: GetExchangeAccountStatusParams,
+  ): Promise<ExchangeAccountStatus> {
+    const provider = await this.#getActiveProviderWhenReady();
+    if (
+      !isPerpsProviderType(params.providerId) ||
+      this.#hasConflictingProviderRoute(params.providerId, provider)
+    ) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+    if (!provider.getExchangeAccountStatus) {
+      return { registered: true };
+    }
+    return await provider.getExchangeAccountStatus(params);
+  }
+
+  /**
+   * Report the venue a withdrawal will sign on, using the same provider
+   * resolution and the same refusal as `withdraw`.
+   *
+   * While several venues are registered, a withdrawal without an explicit
+   * venue is refused with `PROVIDER_ROUTE_REQUIRED` rather than falling back
+   * to the routing default. This query reports that refusal as a
+   * `route_required` result instead of throwing, so callers cannot mistake it
+   * for a provider error or fail open around it. An explicit route that names
+   * an unknown venue, or that conflicts with the active direct provider,
+   * still throws `PROVIDER_NOT_FOUND`, matching `getAccountSupport`.
+   *
+   * Note that a no-argument `getAccountSupport` read routes through the
+   * routing default even when `withdraw` would refuse; use this method to
+   * learn which venue a withdrawal would actually use.
+   *
+   * @param params - Optional provider route, matching the route `withdraw` accepts.
+   * @returns The resolved venue, or the route-required refusal.
+   */
+  async resolveWithdrawalRoute(
+    params?: ResolveWithdrawalRouteParams,
+  ): Promise<WithdrawalRoute> {
+    const providerId = params?.providerId;
+    const unroutedRefusal = this.#getUnroutedAggregatedWriteRefusal(providerId);
+    if (unroutedRefusal) {
+      return { status: 'route_required', error: unroutedRefusal.error };
+    }
+
+    const provider = await this.#getActiveProviderWhenReady();
+    const resolvedRefusal = this.#getUnroutedAggregatedWriteRefusal(
+      providerId,
+      provider,
+    );
+    if (resolvedRefusal) {
+      return { status: 'route_required', error: resolvedRefusal.error };
+    }
+
+    if (this.#hasConflictingProviderRoute(providerId, provider)) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+
+    if (provider instanceof AggregatedPerpsProvider) {
+      if (providerId !== undefined && !provider.hasProvider(providerId)) {
+        throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+      }
+      return {
+        status: 'resolved',
+        providerId: provider.getWriteProviderId(providerId),
+      };
+    }
+
+    const directProviderId = this.#getDirectProviderId(provider);
+    if (directProviderId !== undefined) {
+      return {
+        status: 'resolved',
+        providerId: directProviderId,
+      };
+    }
+
+    if (!isPerpsProviderType(provider.protocolId)) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+
+    return {
+      status: 'resolved',
+      providerId: provider.protocolId,
+    };
+  }
+
+  /**
    * Identify the account, network and provider an action runs under.
    *
    * @returns A key that changes when any of them changes.
@@ -3490,6 +3891,568 @@ export class PerpsController extends BaseController<
     }
   }
 
+  /**
+   * Get how much margin an isolated position can take in (`maxAdd`, what the
+   * venue's isolated margin update accepts) and release (`maxRemove`),
+   * through the active provider route used by order placement. Never throws;
+   * failures report an unavailable status.
+   *
+   * @param params - Market and optional provider route.
+   * @returns The limits, or a typed unavailable result.
+   */
+  async getMarginAdjustmentLimits(
+    params: GetMarginAdjustmentLimitsParams,
+  ): Promise<MarginAdjustmentLimits> {
+    try {
+      const activeProvider = await this.#getActiveProviderWhenReady();
+      if (
+        this.#hasConflictingProviderRoute(params.providerId, activeProvider) ||
+        !activeProvider.getMarginAdjustmentLimits
+      ) {
+        return { status: 'unavailable', reason: 'provider' };
+      }
+      return await activeProvider.getMarginAdjustmentLimits(params);
+    } catch (error) {
+      this.#debugLog('PerpsController: Margin adjustment limits unavailable', {
+        error: ensureError(error, 'PerpsController.getMarginAdjustmentLimits')
+          .message,
+      });
+      return { status: 'unavailable', reason: 'provider' };
+    }
+  }
+
+  /**
+   * Get venue metadata (margin tiers, delisted, max leverage, isolated-only)
+   * for one market, or for every market when `symbol` is omitted. Reads the
+   * provider's own market list, which Hyperliquid builds from its session
+   * `meta` cache, never a Terminal snapshot. In aggregated mode it reads one
+   * venue: `providerId`, else the default provider.
+   *
+   * @param params - Optional market and provider route.
+   * @returns One market's metadata when `symbol` is set, otherwise a list.
+   * @throws `MARKET_NOT_FOUND` when no market has that symbol,
+   * `PROVIDER_NOT_FOUND` when the route conflicts with the active provider or
+   * names an unregistered venue, or the venue's error when its read fails.
+   */
+  getMarketMeta(
+    params: GetMarketMetaParams & { symbol: string },
+  ): Promise<PerpsMarketMeta>;
+
+  getMarketMeta(
+    params?: GetMarketMetaParams & { symbol?: undefined },
+  ): Promise<PerpsMarketMeta[]>;
+
+  getMarketMeta(
+    params?: GetMarketMetaParams,
+  ): Promise<PerpsMarketMeta | PerpsMarketMeta[]>;
+
+  async getMarketMeta(
+    params?: GetMarketMetaParams,
+  ): Promise<PerpsMarketMeta | PerpsMarketMeta[]> {
+    const provider = await this.#getActiveProviderWhenReady();
+    const providerId = params?.providerId;
+    if (this.#hasConflictingProviderRoute(providerId, provider)) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+    const symbol = params?.symbol;
+    const metas = await this.#readMarketMetas(
+      provider,
+      providerId,
+      symbol === undefined ? undefined : { symbols: [symbol] },
+    );
+    if (symbol === undefined) {
+      return metas;
+    }
+    const meta = metas.find(
+      (item) => item.symbol.toLowerCase() === symbol.toLowerCase(),
+    );
+    if (!meta) {
+      throw new Error(PERPS_ERROR_CODES.MARKET_NOT_FOUND);
+    }
+    return meta;
+  }
+
+  /**
+   * Read one venue's market list as metadata. The aggregated list drops a
+   * failed venue, so the routed venue is read alone: a failure rejects
+   * instead of reading as missing markets.
+   *
+   * @param provider - Active provider.
+   * @param providerId - Optional explicit route.
+   * @param marketsParams - Optional market filter and cache bypass.
+   * @returns The venue's markets as metadata.
+   */
+  async #readMarketMetas(
+    provider: PerpsProvider,
+    providerId: PerpsProviderType | undefined,
+    marketsParams?: GetMarketsParams,
+  ): Promise<PerpsMarketMeta[]> {
+    const markets =
+      provider instanceof AggregatedPerpsProvider
+        ? await provider.getProviderMarkets(
+            provider.getWriteProviderId(providerId),
+            marketsParams,
+          )
+        : await provider.getMarkets(marketsParams);
+    return markets.map((market): PerpsMarketMeta => ({
+      symbol: market.name,
+      marginTiers: market.marginTiers ?? null,
+      isDelisted: market.isDelisted === true,
+      maxLeverage: market.maxLeverage,
+      onlyIsolated: !isCrossMarginSupported(market),
+    }));
+  }
+
+  /**
+   * Stream every market's metadata (margin tiers, delisting, max leverage,
+   * Cross support) from the routed venue. The callback receives the current
+   * list at once, from the provider's session cache, then a new list when the
+   * venue's own stream shows that its markets changed (a listing or a
+   * delisting) and after a reconnect. There is no timer, and nothing has to be
+   * preloaded. A failed read goes to `onError`, leaves the last list current
+   * and is retried with a bounded backoff; an empty list is never reported for
+   * a failure. In aggregated mode an unrouted stream moves to a new default
+   * provider.
+   *
+   * @param params - Optional provider route, callback and error handler.
+   * @returns Cleanup function.
+   */
+  subscribeToMarketMeta(params: SubscribeMarketMetaParams): () => void {
+    // Only the first read may come from the session cache: the channel reopens
+    // because something changed.
+    let skipCache = false;
+    return this.#subscribeToChannel(
+      'marketMeta',
+      params,
+      (channelParams) => {
+        const stop = this.#openMarketMeta(channelParams, skipCache);
+        skipCache = true;
+        return stop;
+      },
+      { reopenOnReconnect: true },
+    );
+  }
+
+  /**
+   * Open the reads behind a `marketMeta` channel.
+   *
+   * @param params - The channel's parameters.
+   * @param skipCache - Re-read the venue's metadata instead of the cache.
+   * @returns A cleanup function to stop the reads.
+   */
+  #openMarketMeta(
+    params: SubscribeMarketMetaParams,
+    skipCache: boolean,
+  ): () => void {
+    const provider = this.getActiveProviderOrNull();
+    if (
+      !provider ||
+      this.#hasConflictingProviderRoute(params.providerId, provider)
+    ) {
+      params.onError?.(new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND));
+      return () => undefined;
+    }
+    let closed = false;
+    let reading = false;
+    let readAgain = false;
+    let last: string | undefined;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    const stale =
+      this.#staleMarketMeta.get(provider) ??
+      new Set<PerpsProviderType | undefined>();
+    this.#staleMarketMeta.set(provider, stale);
+    // The venue read, also by a stream that follows the default provider.
+    const venue =
+      provider instanceof AggregatedPerpsProvider
+        ? provider.getWriteProviderId(params.providerId)
+        : undefined;
+    const fail = (error: unknown): void => {
+      if (!closed) {
+        params.onError?.(
+          ensureError(error, 'PerpsController.subscribeToMarketMeta'),
+        );
+      }
+    };
+    const read = (fresh: boolean): void => {
+      if (reading) {
+        // One read is enough for every change that arrives while one runs.
+        readAgain = true;
+        return;
+      }
+      reading = true;
+      this.#readMarketMetas(provider, params.providerId, {
+        // A venue part that could not be read is a failure, not a delisting.
+        requireComplete: true,
+        ...(fresh && { skipCache: true }),
+      })
+        .then((metas) => {
+          if (closed) {
+            return;
+          }
+          // An empty read is a failure, not a delisting.
+          if (metas.length === 0) {
+            throw new Error(PERPS_ERROR_CODES.MARKETS_FAILED);
+          }
+          if (fresh) {
+            stale.delete(venue);
+          }
+          const list = JSON.stringify(metas);
+          if (list !== last) {
+            last = list;
+            params.callback(metas);
+          }
+        })
+        .catch(fail)
+        .finally(() => {
+          reading = false;
+          if (readAgain && !closed) {
+            readAgain = false;
+            read(true);
+          }
+        })
+        .catch(() => undefined);
+    };
+    let stopChanges: (() => void) | undefined;
+    try {
+      stopChanges = provider.subscribeToMarketChanges?.({
+        providerId: params.providerId,
+        // Changes come in bursts; one read after they settle covers them all.
+        callback: () => {
+          // Kept until a fresh read, in case this stream closes before its own.
+          stale.add(venue);
+          settleTimer ??= setTimeout(() => {
+            settleTimer = undefined;
+            read(true);
+          }, MARKET_CHANGE_SETTLE_MS);
+        },
+        onError: fail,
+      });
+    } catch (error) {
+      fail(error);
+    }
+    // After subscribing: the provider may report there, at once, a change
+    // no one heard, which the session cache predates.
+    const fresh = skipCache || stale.has(venue);
+    if (fresh) {
+      // This read covers what was reported so far.
+      clearTimeout(settleTimer);
+      settleTimer = undefined;
+    }
+    read(fresh);
+    return () => {
+      closed = true;
+      clearTimeout(settleTimer);
+      stopChanges?.();
+    };
+  }
+
+  /**
+   * Stream an isolated position's margin adjustment limits from the routed
+   * provider's live account and position streams, with no venue reads. The
+   * callback receives the current limits at once, then each change: the
+   * same result `getMarginAdjustmentLimits` returns. A provider without the
+   * stream, or a route that conflicts with the active provider, reports
+   * `unavailable`/`provider` once.
+   *
+   * @param params - Market, optional route, callback and error handler.
+   * @returns Cleanup function.
+   */
+  subscribeToMarginAdjustmentLimits(
+    params: SubscribeMarginAdjustmentLimitsParams,
+  ): () => void {
+    return this.#subscribeToChannel(
+      'marginAdjustmentLimits',
+      params,
+      (channelParams) => this.#openMarginAdjustmentLimits(channelParams),
+    );
+  }
+
+  /**
+   * Open the venue subscription behind a `marginAdjustmentLimits` channel.
+   *
+   * @param params - The channel's parameters.
+   * @returns A cleanup function to remove the subscription.
+   */
+  #openMarginAdjustmentLimits(
+    params: SubscribeMarginAdjustmentLimitsParams,
+  ): () => void {
+    const unsupported = (): (() => void) => {
+      params.callback({ status: 'unavailable', reason: 'provider' });
+      return () => undefined;
+    };
+    const provider = this.getActiveProviderOrNull();
+    if (
+      !provider ||
+      this.#hasConflictingProviderRoute(params.providerId, provider)
+    ) {
+      return unsupported();
+    }
+    try {
+      return this.#trackProviderSubscription(provider, (nextProvider) =>
+        this.#hasConflictingProviderRoute(params.providerId, nextProvider) ||
+        !nextProvider.subscribeToMarginAdjustmentLimits
+          ? unsupported()
+          : nextProvider.subscribeToMarginAdjustmentLimits(params),
+      );
+    } catch (error) {
+      const safeError = ensureError(
+        error,
+        'PerpsController.subscribeToMarginAdjustmentLimits',
+      );
+      this.#logError(
+        safeError,
+        this.#getErrorContext(
+          'subscribeToMarginAdjustmentLimits',
+          { symbol: params.symbol, providerId: params.providerId },
+          CONNECTION_ERROR_TAGS,
+        ),
+      );
+      // Not a venue without the stream: it could not open now.
+      params.onError?.(safeError);
+      return () => undefined;
+    }
+  }
+
+  /**
+   * Stream the routed provider's WebSocket keepalive round trip, in whole
+   * milliseconds. The callback receives the last measurement at once when
+   * there is one, then each new one, at the keepalive's own cadence. A
+   * provider without a keepalive measurement never calls back.
+   *
+   * @param params - Optional provider route, callback and error handler.
+   * @returns Cleanup function.
+   */
+  subscribeToConnectionLatency(
+    params: SubscribeConnectionLatencyParams,
+  ): () => void {
+    return this.#subscribeToChannel(
+      'connectionLatency',
+      params,
+      (channelParams) => this.#openConnectionLatency(channelParams),
+    );
+  }
+
+  /**
+   * Open the venue subscription behind a `connectionLatency` channel.
+   *
+   * @param params - The channel's parameters.
+   * @returns A cleanup function to remove the subscription.
+   */
+  #openConnectionLatency(params: SubscribeConnectionLatencyParams): () => void {
+    const provider = this.getActiveProviderOrNull();
+    if (
+      !provider ||
+      this.#hasConflictingProviderRoute(params.providerId, provider)
+    ) {
+      return () => undefined;
+    }
+    try {
+      return this.#trackProviderSubscription(provider, (nextProvider) =>
+        this.#hasConflictingProviderRoute(params.providerId, nextProvider)
+          ? () => undefined
+          : (nextProvider.subscribeToConnectionLatency?.(params) ??
+            (() => undefined)),
+      );
+    } catch (error) {
+      params.onError?.(
+        ensureError(error, 'PerpsController.subscribeToConnectionLatency'),
+      );
+      return () => undefined;
+    }
+  }
+
+  /**
+   * Stream a market's post-discount fee rates for the selected account: the
+   * `calculateFees` results for a taker and a maker fill, for `amount` when
+   * given. The callback receives one read at once, then a new read only on
+   * events: one of the account's own fills (its volume tier can change), an
+   * account switch, a default provider change in aggregated mode, a Rewards
+   * change (`rewards.subscribeToPerpsFeeChanges`), the expiry of a trading fee
+   * grant, and `invalidateSubscriptionBenefits`. There is no repeating timer.
+   * A failed read goes to `onError`, leaves the last rates current and is
+   * retried with a bounded backoff; an unchanged read is not delivered.
+   *
+   * `calculateFees` prices the selected account only, so the stream takes no
+   * account.
+   *
+   * @param params - Market, optional order type, amount and route, callback
+   * and error handler.
+   * @returns Cleanup function.
+   */
+  subscribeToFeeRates(params: SubscribeFeeRatesParams): () => void {
+    // A reopen follows a failed read or a moved context, so it reads afresh.
+    let skipCache = false;
+    return this.#subscribeToChannel('feeRates', params, (channelParams) => {
+      const stop = this.#openFeeRates(channelParams, skipCache);
+      skipCache = true;
+      return stop;
+    });
+  }
+
+  /**
+   * Open the reads behind a `feeRates` channel.
+   *
+   * @param params - The channel's parameters.
+   * @param skipCache - Read the account's venue rates again at once.
+   * @returns A cleanup function to stop the reads.
+   */
+  #openFeeRates(
+    params: SubscribeFeeRatesParams,
+    skipCache: boolean,
+  ): () => void {
+    if (!this.getActiveProviderOrNull()) {
+      params.onError?.(new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND));
+      return () => undefined;
+    }
+    const { symbol, orderType, providerId, amount } = params;
+    let closed = false;
+    let readId = 0;
+    let last: string | undefined;
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+    let settleTimer: ReturnType<typeof setTimeout> | undefined;
+    const read = (fresh: boolean): void => {
+      readId += 1;
+      const id = readId;
+      const quote = async (
+        isMaker: boolean,
+        isFresh: boolean,
+      ): Promise<FeeCalculationResult> =>
+        await this.calculateFees({
+          symbol,
+          providerId,
+          isMaker,
+          orderType: orderType ?? (isMaker ? 'limit' : 'market'),
+          ...(amount !== undefined && { amount }),
+          ...(isFresh && { skipCache: true }),
+        });
+      // One venue read serves both quotes.
+      (async (): Promise<[FeeCalculationResult, FeeCalculationResult]> => {
+        const taker = await quote(false, fresh);
+        return [taker, await quote(true, false)];
+      })()
+        .then(([taker, maker]) => {
+          // Only the newest read is reported, so an older one never wins.
+          if (closed || id !== readId) {
+            return;
+          }
+          clearTimeout(expiryTimer);
+          const expiresAt = this.#rewardsIntegrationService.getFeeGrantExpiry();
+          const delay = (expiresAt ?? 0) - Date.now();
+          // One deadline, set only for a grant that is still running.
+          if (delay > 0) {
+            expiryTimer = setTimeout(
+              () => read(true),
+              Math.min(delay, MAX_TIMEOUT_MS),
+            );
+          }
+          const rates: PerpsFeeRates = { symbol, taker, maker };
+          const key = JSON.stringify(rates);
+          if (key !== last) {
+            last = key;
+            params.callback(rates);
+          }
+        })
+        .catch((error: unknown) => {
+          if (!closed && id === readId) {
+            params.onError?.(
+              ensureError(error, 'PerpsController.subscribeToFeeRates'),
+            );
+          }
+        });
+    };
+    const refresh = (): void => read(true);
+    this.#feeRateRefreshers.add(refresh);
+    const stopRewards =
+      this.#options.infrastructure.rewards.subscribeToPerpsFeeChanges?.(
+        refresh,
+      );
+    let hasReceivedFills = false;
+    const stopFills = this.subscribeToOrderFills({
+      callback: (_fills, isSnapshot) => {
+        const isInitialSnapshot = isSnapshot && !hasReceivedFills;
+        hasReceivedFills = true;
+        // The initial read covers the baseline. Later snapshots can include
+        // fills the account made while the socket was down.
+        if (isInitialSnapshot) {
+          return;
+        }
+        // Fills come in bursts; one read after they settle covers them all.
+        settleTimer ??= setTimeout(() => {
+          settleTimer = undefined;
+          refresh();
+        }, FEE_CHANGE_SETTLE_MS);
+      },
+    });
+    read(skipCache);
+    // An account switch moves the channel, which reopens these reads.
+    return () => {
+      closed = true;
+      clearTimeout(expiryTimer);
+      clearTimeout(settleTimer);
+      this.#feeRateRefreshers.delete(refresh);
+      stopRewards?.();
+      stopFills();
+    };
+  }
+
+  /**
+   * Report whether the selected (or given) account's trading agent is valid
+   * for the routed venue (`PerpsTradingAgentValidity`). The callback receives
+   * one read at once, then a new value on events only: an agent set or
+   * cleared (`setAgentSigner`, `clearAgentSigners`), a venue rejection of the
+   * agent, an account switch, and the agent's `validUntil` expiry, a single
+   * timeout at that deadline. A venue without an agent step reports
+   * `not_required`.
+   *
+   * @param params - Optional account and route, callback and error handler.
+   * @returns Cleanup function.
+   */
+  subscribeToTradingAgentValidity(
+    params: SubscribeTradingAgentValidityParams,
+  ): () => void {
+    return this.#subscribeToChannel(
+      'tradingAgentValidity',
+      params,
+      (channelParams) => this.#openTradingAgentValidity(channelParams),
+    );
+  }
+
+  /**
+   * Open the venue subscription behind a `tradingAgentValidity` channel.
+   *
+   * @param params - The channel's parameters.
+   * @returns A cleanup function to remove the subscription.
+   */
+  #openTradingAgentValidity(
+    params: SubscribeTradingAgentValidityParams,
+  ): () => void {
+    const provider = this.getActiveProviderOrNull();
+    if (
+      !provider ||
+      this.#hasConflictingProviderRoute(params.providerId, provider)
+    ) {
+      params.onError?.(new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND));
+      return () => undefined;
+    }
+    const open = (nextProvider: PerpsProvider): (() => void) => {
+      if (!nextProvider.subscribeToTradingAgentValidity) {
+        params.callback({ status: 'not_required' });
+        return () => undefined;
+      }
+      return nextProvider.subscribeToTradingAgentValidity(params);
+    };
+    try {
+      // An account switch rebinds the channel, which reads the new account's
+      // agent afresh.
+      return this.#trackProviderSubscription(provider, open);
+    } catch (error) {
+      params.onError?.(
+        ensureError(error, 'PerpsController.subscribeToTradingAgentValidity'),
+      );
+      return () => undefined;
+    }
+  }
+
   #getUnavailableMarginModeLock(
     reason: MarginModeLockUnavailableReason,
     providerId: PerpsProviderType | undefined,
@@ -3633,7 +4596,12 @@ export class PerpsController extends BaseController<
   #getUnroutedAggregatedWriteRefusal(
     providerId: PerpsProviderType | undefined,
     provider?: PerpsProvider,
-  ): { success: false; error: string } | undefined {
+  ):
+    | {
+        success: false;
+        error: typeof PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED;
+      }
+    | undefined {
     if (providerId !== undefined) {
       return undefined;
     }
@@ -3655,8 +4623,8 @@ export class PerpsController extends BaseController<
   /**
    * Structured refusal for an aggregated-mode batch write.
    *
-   * Batch cancel and close cannot name a venue, so while multiple venues are
-   * registered they are refused instead of being sent to the default venue.
+   * Legacy symbol-only closes cannot identify a venue, so while multiple
+   * venues are registered they are refused instead of using the default.
    *
    * @param provider - Resolved provider, when initialization has settled.
    * @returns The batch refusal result, or undefined when the batch may proceed.
@@ -3752,7 +4720,7 @@ export class PerpsController extends BaseController<
         ) => this.saveTradeConfiguration(symbol, leverage, providerId),
       }),
       reportOrderToDataLake: (dataLakeParams) =>
-        this.reportOrderToDataLake(dataLakeParams),
+        this.reportOrderToDataLake(dataLakeParams, provider),
     });
 
     if (result.success) {
@@ -3911,6 +4879,10 @@ export class PerpsController extends BaseController<
       );
     }
     const issuedContext = this.#getActionContext();
+    this.#reconcileSelectedTradingAddress();
+    if (issuedContext !== this.#getActionContext()) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
+    }
     const issuedGeneration = this.#lifecycleGeneration;
     const issuedAccountGeneration = this.#selectedAccountGeneration;
     const issuedInstance = this.activeProviderInstance;
@@ -3984,6 +4956,10 @@ export class PerpsController extends BaseController<
       );
     }
     const issuedContext = this.#getActionContext();
+    this.#reconcileSelectedTradingAddress();
+    if (issuedContext !== this.#getActionContext()) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
+    }
     const issuedGeneration = this.#lifecycleGeneration;
     const issuedAccountGeneration = this.#selectedAccountGeneration;
     const issuedInstance = this.activeProviderInstance;
@@ -4052,31 +5028,71 @@ export class PerpsController extends BaseController<
    * Batch version of cancelOrder() that cancels multiple orders simultaneously
    *
    * @param params - The operation parameters.
-   * @returns The batch cancellation results for each order.
+   * @returns Per-order results, plus `status`: `all`, `partial` or `none`.
    */
-  async cancelOrders(params: CancelOrdersParams): Promise<CancelOrdersResult> {
-    const unroutedRefusal = this.#getUnroutedAggregatedBatchRefusal();
-    if (unroutedRefusal) {
-      return unroutedRefusal;
+  async cancelOrders(
+    params: CancelOrdersParams,
+  ): Promise<WithBatchOperationStatus<CancelOrdersResult>> {
+    const selection = resolveCancelSelection(params);
+    const request = {
+      ...params,
+      ...(params.orders && {
+        orders: params.orders.map((order) => ({ ...order })),
+      }),
+      ...(params.orderIds && { orderIds: params.orderIds.slice() }),
+      ...(params.symbols && { symbols: params.symbols.slice() }),
+    };
+    const issuedContext = this.#getActionContext();
+    const issuedGeneration = this.#lifecycleGeneration;
+    const issuedAccountGeneration = this.#selectedAccountGeneration;
+    const issuedProvider = this.activeProviderInstance;
+    const assertCurrent = (provider = issuedProvider): void => {
+      if (
+        issuedContext !== this.#getActionContext() ||
+        issuedGeneration !== this.#lifecycleGeneration ||
+        issuedAccountGeneration !== this.#selectedAccountGeneration ||
+        (provider !== null && this.activeProviderInstance !== provider)
+      ) {
+        throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
+      }
+    };
+
+    let provider: PerpsProvider;
+    try {
+      provider = await this.#getActiveProviderWhenReady();
+    } finally {
+      assertCurrent();
+    }
+    const refusal = getUnroutedCancelOrdersRefusal(provider, selection);
+    if (refusal) {
+      return withBatchOperationStatus(refusal);
     }
 
-    const provider = await this.#getActiveProviderWhenReady();
-    const resolvedRefusal = this.#getUnroutedAggregatedBatchRefusal(provider);
-    if (resolvedRefusal) {
-      return resolvedRefusal;
+    if (
+      selection.kind === 'orders' &&
+      request.orders?.some((order) =>
+        this.#hasConflictingProviderRoute(order.providerId, provider),
+      )
+    ) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
     }
 
-    return this.#tradingService.cancelOrders({
+    const result = await this.#tradingService.cancelOrders({
       provider,
-      params,
+      params: request,
+      assertCurrent: () => assertCurrent(provider),
       context: this.#createServiceContext('cancelOrders', {
-        getOpenOrders: () => this.getOpenOrders(),
+        getOpenOrders: (readParams) => {
+          assertCurrent(provider);
+          return this.getOpenOrders(readParams);
+        },
       }),
       withStreamPause: <TResult>(
         operation: () => Promise<TResult>,
         channels: string[],
       ) => this.#withStreamPause(operation, channels),
     });
+    return withBatchOperationStatus(result);
   }
 
   /**
@@ -4114,7 +5130,7 @@ export class PerpsController extends BaseController<
         getPositions: () => this.getPositions(),
       }),
       reportOrderToDataLake: (dataLakeParams) =>
-        this.reportOrderToDataLake(dataLakeParams),
+        this.reportOrderToDataLake(dataLakeParams, provider),
     });
   }
 
@@ -4123,30 +5139,31 @@ export class PerpsController extends BaseController<
    * Batch version of closePosition() that closes multiple positions simultaneously
    *
    * @param params - The operation parameters.
-   * @returns The batch close results for each position.
+   * @returns Per-position results, plus `status`: `all`, `partial` or `none`.
    */
   async closePositions(
     params: ClosePositionsParams,
-  ): Promise<ClosePositionsResult> {
-    const unroutedRefusal = this.#getUnroutedAggregatedBatchRefusal();
-    if (unroutedRefusal) {
-      return unroutedRefusal;
-    }
-
+  ): Promise<WithBatchOperationStatus<ClosePositionsResult>> {
+    // closeAll fans out to every enabled venue, and explicit targets name
+    // their own venue. A legacy symbols-only close stays ambiguous in
+    // multi-venue aggregated mode and is refused below rather than guessed.
     const provider = await this.#getActiveProviderWhenReady();
-    const resolvedRefusal = this.#getUnroutedAggregatedBatchRefusal(provider);
-    if (resolvedRefusal) {
-      return resolvedRefusal;
+    if (resolveCloseSelection(params).kind === 'symbols') {
+      const unroutedRefusal = this.#getUnroutedAggregatedBatchRefusal(provider);
+      if (unroutedRefusal) {
+        return withBatchOperationStatus(unroutedRefusal);
+      }
     }
     this.#ensureTradingServiceDeps();
 
-    return this.#tradingService.closePositions({
+    const result = await this.#tradingService.closePositions({
       provider,
       params,
       context: this.#createServiceContext('closePositions', {
-        getPositions: () => this.getPositions(),
+        getPositions: (readParams) => this.getPositions(readParams),
       }),
     });
+    return withBatchOperationStatus(result);
   }
 
   /**
@@ -4177,10 +5194,13 @@ export class PerpsController extends BaseController<
       return resolvedRefusal;
     }
     this.#ensureTradingServiceDeps();
+    // A market leg uses the caller's tolerance, else the saved preference.
+    const maxSlippageBps = params.maxSlippageBps ?? this.state.maxSlippageBps;
 
     return this.#tradingService.updatePositionTPSL({
       provider,
-      params,
+      params:
+        maxSlippageBps === undefined ? params : { ...params, maxSlippageBps },
       context: this.#createServiceContext('updatePositionTPSL'),
     });
   }
@@ -4290,6 +5310,7 @@ export class PerpsController extends BaseController<
       provider,
       position: params.position,
       trackingData: params.trackingData,
+      maxSlippageBps: this.state.maxSlippageBps,
       context: this.#createServiceContext('flipPosition'),
     });
   }
@@ -4354,13 +5375,21 @@ export class PerpsController extends BaseController<
         transaction,
         assetChainId,
         currentDepositId: depositId,
-      } = await this.#depositService.prepareTransaction({ provider });
+        providerId: depositProviderId,
+      } = await this.#depositService.prepareTransaction({
+        provider,
+        ...(params.providerId !== undefined && {
+          providerId: params.providerId,
+        }),
+      });
       currentDepositId = depositId;
 
       // Get current account address via messenger (outside of update() for proper typing)
       const evmAccount = getSelectedEvmAccountFromMessenger(this.messenger);
       const accountAddress = evmAccount?.address ?? 'unknown';
 
+      // Preparation resolves the venue from the route or executing provider,
+      // independent of later active-provider changes.
       this.update((state) => {
         state.lastDepositResult = null;
 
@@ -4371,6 +5400,9 @@ export class PerpsController extends BaseController<
           amount: amount ?? '0', // Use provided amount or default to '0'
           asset: USDC_SYMBOL,
           accountAddress, // Track which account initiated deposit
+          ...(depositProviderId === undefined
+            ? {}
+            : { providerId: depositProviderId }),
           success: false, // Will be updated when transaction completes
           txHash: undefined,
           status: 'pending' as TransactionStatus,
@@ -4847,6 +5879,11 @@ export class PerpsController extends BaseController<
    *
    * @param params Withdrawal parameters
    * @returns WithdrawResult with withdrawal ID and tracking info
+   * @throws When no provider is initialized or the provider lifecycle changes
+   * while waiting for it, or when the explicit `providerId` route conflicts
+   * with the active direct provider (`PROVIDER_NOT_FOUND`). The aggregated-mode
+   * refusals are returned as `{ success: false, error }` values rather than
+   * thrown.
    */
   async withdraw(params: WithdrawParams): Promise<WithdrawResult> {
     const unroutedRefusal = this.#getUnroutedAggregatedWriteRefusal(
@@ -4865,6 +5902,10 @@ export class PerpsController extends BaseController<
       return resolvedRefusal;
     }
 
+    if (this.#hasConflictingProviderRoute(params.providerId, provider)) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+
     return this.#accountService.withdraw({
       provider,
       params,
@@ -4873,6 +5914,33 @@ export class PerpsController extends BaseController<
         await this.getAccountState({ source: 'post_withdrawal' });
       },
     });
+  }
+
+  /**
+   * Send an L2 transfer from the user's Lighter account to another Lighter
+   * account, as a provider that moves funds out of Lighter (for example a
+   * Relay withdrawal) quotes it.
+   *
+   * Always goes through the Lighter provider, whichever provider is active,
+   * as long as it is registered or is the active provider. Exposed as the
+   * `PerpsController:submitLighterTransfer` messenger action.
+   *
+   * @param params - The transfer to sign and send. It fails when `eoa` is not
+   * the selected wallet.
+   * @returns Whether Lighter accepted the transfer.
+   * @throws When no Lighter provider is available (`PROVIDER_NOT_FOUND`).
+   */
+  async submitLighterTransfer(
+    params: LighterTransferParams,
+  ): Promise<LighterTransferResult> {
+    const activeProvider = await this.#getActiveProviderWhenReady();
+
+    const provider = this.providers.get('lighter') ?? activeProvider;
+    if (!isLighterTransferProvider(provider)) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+
+    return await provider.submitTransfer(params);
   }
 
   /**
@@ -5365,20 +6433,58 @@ export class PerpsController extends BaseController<
     }
 
     const provider = this.getActiveProvider();
+    const accountId = params?.accountId;
+    const selectedAddress = this.#reconcileSelectedTradingAddress(accountId);
+    const requestAddress =
+      accountId === undefined
+        ? selectedAddress
+        : getCaipAccountAddress(accountId);
+    const selectedAccountGeneration = this.#selectedAccountGeneration;
     return this.#marketDataService.getAccountState({
       provider,
       params,
       context: this.#createServiceContext('getAccountState', {
         accountDataContext: {
-          // Match the live account venue, including a temporary fallback when
-          // the saved default is unavailable. Read the route when the response
-          // arrives to reject balances from a previous venue.
-          isCurrent: (accountState) =>
-            accountState.providerId === undefined ||
-            accountState.providerId ===
-              (this.activeProviderInstance instanceof AggregatedPerpsProvider
-                ? this.activeProviderInstance.getWriteProviderId()
-                : this.state.activeProvider),
+          // Match the live account data context. A combined snapshot is
+          // current only while more than one venue is still registered: an
+          // in-flight result from before a venue was removed must not replace
+          // the remaining venue. A one-venue fallback (no `providerStates`)
+          // is current only while the wrapper still has that single venue
+          // and the result names it. After another venue recovers, that
+          // in-flight fallback must not replace the combined snapshot, even
+          // when it names the routing default. A direct-provider result is
+          // matched against the active venue, so a response from a previous
+          // venue is dropped when the route changed while it was in flight.
+          isCurrent: (accountState) => {
+            const currentAddress =
+              this.#reconcileSelectedTradingAddress(accountId);
+            if (
+              requestAddress === undefined ||
+              requestAddress !== currentAddress ||
+              this.#selectedAccountGeneration !== selectedAccountGeneration
+            ) {
+              return false;
+            }
+            const active = this.activeProviderInstance;
+            if (active instanceof AggregatedPerpsProvider) {
+              const venueCount = active.getProviderIds().length;
+              if (accountState.providerStates) {
+                return venueCount > 1;
+              }
+              return (
+                venueCount <= 1 &&
+                (accountState.providerId === undefined ||
+                  accountState.providerId === active.getWriteProviderId())
+              );
+            }
+            if (accountState.providerStates) {
+              return false;
+            }
+            return (
+              accountState.providerId === undefined ||
+              accountState.providerId === this.state.activeProvider
+            );
+          },
         },
       }),
     });
@@ -5446,9 +6552,9 @@ export class PerpsController extends BaseController<
    * @returns Service context for `MarketDataService.getMarkets`.
    */
   #createGetMarketsContext(): ServiceContext {
-    const globalSnapshot = this.#buildGlobalSnapshotContext();
+    const globalSnapshots = this.#buildGlobalSnapshotContexts();
     return this.#createServiceContext('getMarkets', {
-      ...(globalSnapshot && { globalSnapshot }),
+      ...(globalSnapshots && { globalSnapshots }),
     });
   }
 
@@ -5470,9 +6576,9 @@ export class PerpsController extends BaseController<
   async getMarketDataWithPrices(
     params?: GetMarketDataWithPricesParams,
   ): Promise<PerpsMarketData[]> {
-    const globalSnapshot = this.#buildGlobalSnapshotContext();
+    const globalSnapshots = this.#buildGlobalSnapshotContexts();
     const context = this.#createServiceContext('getMarketDataWithPrices', {
-      ...(globalSnapshot && { globalSnapshot }),
+      ...(globalSnapshots && { globalSnapshots }),
     });
     if (params?.standalone) {
       const provider =
@@ -5496,38 +6602,68 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * Capture the exact static identity required to adopt an atomic snapshot.
-   * Dynamic DEX discovery and non-Hyperliquid provider modes deliberately opt
-   * out so they retain the provider path.
+   * Capture the exact static identity each active provider needs to adopt its
+   * atomic snapshot: the direct provider, or every registered venue in
+   * aggregated mode. HyperLiquid with dynamic DEX discovery opts out and
+   * keeps the provider path.
    *
-   * @returns Snapshot identity plus a race guard, or undefined when unsafe.
+   * @returns One snapshot identity with its race guard per provider, or
+   * undefined when none applies.
    */
-  #buildGlobalSnapshotContext(): ServiceContext['globalSnapshot'] {
-    const snapshotConfigured =
-      Boolean(this.#options.infrastructure.terminalApi?.globalSnapshotUrl) ||
-      typeof this.#options.infrastructure.terminalMarketService
-        ?.fetchGlobalSnapshot === 'function';
-    if (!snapshotConfigured || this.state.activeProvider !== 'hyperliquid') {
+  #buildGlobalSnapshotContexts(): ServiceContext['globalSnapshots'] {
+    if (!this.#isGlobalSnapshotConfigured()) {
       return undefined;
     }
 
-    const enabledDexes = this.#getStaticSnapshotDexes();
-    if (!enabledDexes) {
-      return undefined;
+    const { activeProvider, isTestnet, hip3ConfigVersion } = this.state;
+    const isActive = (providerId: PerpsProviderType): boolean =>
+      activeProvider === providerId ||
+      (activeProvider === 'aggregated' && this.providers.has(providerId));
+    const contexts: NonNullable<ServiceContext['globalSnapshots']> = {};
+
+    const hyperLiquidDexes = isActive('hyperliquid')
+      ? this.#getStaticSnapshotDexes()
+      : undefined;
+    if (hyperLiquidDexes) {
+      contexts.hyperliquid = {
+        request: {
+          provider: 'hyperliquid',
+          network: isTestnet ? 'testnet' : 'mainnet',
+          enabledDexes: hyperLiquidDexes,
+        },
+        isCurrent: (): boolean =>
+          this.state.activeProvider === activeProvider &&
+          this.state.isTestnet === isTestnet &&
+          this.state.hip3ConfigVersion === hip3ConfigVersion,
+        isMarketAllowed: this.#buildMarketAllowedFilter(),
+      };
     }
-    const { isTestnet, hip3ConfigVersion } = this.state;
-    return {
-      request: {
-        provider: 'hyperliquid',
-        network: isTestnet ? 'testnet' : 'mainnet',
-        enabledDexes,
-      },
-      isCurrent: () =>
-        this.state.activeProvider === 'hyperliquid' &&
-        this.state.isTestnet === isTestnet &&
-        this.state.hip3ConfigVersion === hip3ConfigVersion,
-      isMarketAllowed: this.#buildMarketAllowedFilter(),
-    };
+    if (isActive('lighter')) {
+      contexts.lighter = {
+        request: {
+          provider: 'lighter',
+          network: isProviderOnTestnet('lighter', isTestnet)
+            ? 'testnet'
+            : 'mainnet',
+          enabledDexes: ['main'],
+        },
+        isCurrent: (): boolean =>
+          this.state.activeProvider === activeProvider &&
+          this.state.isTestnet === isTestnet,
+        // Lighter keeps its provider's market list; the snapshot only adds
+        // metadata to it, so there is no snapshot row to filter.
+        isMarketAllowed: (): boolean => true,
+      };
+    }
+    return contexts.hyperliquid || contexts.lighter ? contexts : undefined;
+  }
+
+  #isGlobalSnapshotConfigured(): boolean {
+    const { terminalApi, terminalMarketService } = this.#options.infrastructure;
+    return (
+      Boolean(terminalApi?.globalSnapshotUrl) ||
+      typeof terminalMarketService?.fetchGlobalSnapshot === 'function'
+    );
   }
 
   #getStaticSnapshotDexes(): string[] | undefined {
@@ -5575,6 +6711,15 @@ export class PerpsController extends BaseController<
 
   #preloadTimer: ReturnType<typeof setInterval> | null = null;
 
+  /** Venues of each provider whose markets changed since a fresh read. */
+  readonly #staleMarketMeta = new WeakMap<
+    PerpsProvider,
+    Set<PerpsProviderType | undefined>
+  >();
+
+  /** Fee rate reads to repeat when subscription benefits are invalidated. */
+  readonly #feeRateRefreshers = new Set<() => void>();
+
   #preloadStartRequested = false;
 
   #isPreloading = false;
@@ -5587,8 +6732,13 @@ export class PerpsController extends BaseController<
 
   #lifecycleGeneration = 0;
 
-  // Account events also fence round trips that finish at the original address.
+  // Observed wallet changes also fence round trips to the original address.
   #selectedAccountGeneration = 0;
+
+  // Null records an explicit deselection while legacy selection catches up.
+  #selectedTradingAddress: string | null | undefined;
+
+  #hasUnverifiedAccountBalances: boolean;
 
   readonly #userSnapshotRequests = new Map<
     string,
@@ -5887,7 +7037,9 @@ export class PerpsController extends BaseController<
     if (
       existingEntry &&
       this.#isMarketCacheEntryCurrent(actualProviderId, existingEntry) &&
-      now - existingEntry.timestamp < PerpsController.#preloadGuardMs
+      now - existingEntry.timestamp < PerpsController.#preloadGuardMs &&
+      (actualProviderId !== 'aggregated' ||
+        this.#getCachedAggregateMarketRows() !== null)
     ) {
       return;
     }
@@ -5931,24 +7083,32 @@ export class PerpsController extends BaseController<
 
       // Store under per-provider key(s)
       const ts = Date.now();
-      const sourceExpiries = data.flatMap((market) =>
-        market.dataSource === 'terminal-global-snapshot-mark' &&
-        typeof market.sourceExpiresAt === 'number'
-          ? [market.sourceExpiresAt]
-          : [],
-      );
-      const sourceExpiresAt =
-        data.length > 0 && sourceExpiries.length === data.length
-          ? Math.min(...sourceExpiries)
-          : undefined;
-      const snapshotCacheIdentity =
-        sourceExpiresAt !== undefined && staticSnapshotDexes
-          ? {
-              sourceExpiresAt,
-              hip3ConfigVersion: preloadContext.hip3ConfigVersion,
-              dexes: staticSnapshotDexes,
-            }
-          : {};
+      // A slice made only of snapshot rows expires with its snapshot.
+      const snapshotCacheIdentity = (
+        rows: PerpsMarketData[],
+      ): Pick<
+        PerpsControllerState['cachedMarketDataByProvider'][string],
+        'sourceExpiresAt' | 'hip3ConfigVersion' | 'dexes'
+      > => {
+        const sourceExpiries = rows.flatMap((market) =>
+          market.dataSource === 'terminal-global-snapshot-mark' &&
+          typeof market.sourceExpiresAt === 'number'
+            ? [market.sourceExpiresAt]
+            : [],
+        );
+        if (
+          rows.length === 0 ||
+          sourceExpiries.length !== rows.length ||
+          !staticSnapshotDexes
+        ) {
+          return {};
+        }
+        return {
+          sourceExpiresAt: Math.min(...sourceExpiries),
+          hip3ConfigVersion: preloadContext.hip3ConfigVersion,
+          dexes: staticSnapshotDexes,
+        };
+      };
       const marketDiskEntries: {
         providerNetworkKey: string;
         data: PerpsMarketData[];
@@ -5988,6 +7148,7 @@ export class PerpsController extends BaseController<
             state.cachedMarketDataByProvider[key] = {
               data: slice,
               timestamp: ts,
+              ...snapshotCacheIdentity(slice),
             };
           }
           // Write aggregated sentinel so the staleness guard sees it
@@ -6006,7 +7167,7 @@ export class PerpsController extends BaseController<
           state.cachedMarketDataByProvider[cacheKey] = {
             data,
             timestamp: ts,
-            ...snapshotCacheIdentity,
+            ...snapshotCacheIdentity(data),
           };
         });
       }
@@ -6254,10 +7415,24 @@ export class PerpsController extends BaseController<
           );
         }
 
-        // AccountState — assign to its provider bucket
-        ensureBucket(
-          accountState.providerId ?? fallbackProviderId,
-        ).accountState = accountState;
+        // AccountState — assign per-venue snapshots to their own buckets. An
+        // aggregated result's combined total is venue-neutral and is never
+        // stored in a venue bucket merely because the aggregate itself has no
+        // providerId.
+        if (accountState.providerStates) {
+          for (const [pid, entry] of Object.entries(
+            accountState.providerStates,
+          )) {
+            if (entry) {
+              ensureBucket(pid).accountState =
+                entry.status === 'available' ? entry.state : null;
+            }
+          }
+        } else {
+          ensureBucket(
+            accountState.providerId ?? fallbackProviderId,
+          ).accountState = accountState;
+        }
 
         if (discardStalePreload()) {
           return;
@@ -6429,9 +7604,10 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * Project the isolated position that would remain after a proposed order.
+   * Project the position that would remain after a proposed order.
    * Margin and liquidation availability are independent: a missing liquidation
-   * does not hide a valid margin projection. Cross-margin returns unsupported.
+   * does not hide a valid margin projection. Hyperliquid projects Cross
+   * positions against the account's Cross collateral.
    *
    * @param params - Live position plus the proposed order.
    * @returns Discriminated preview of the resulting position.
@@ -6445,6 +7621,33 @@ export class PerpsController extends BaseController<
       provider,
       params,
       context,
+    });
+  }
+
+  /**
+   * Estimate the liquidation price of the Cross position an order would
+   * leave: an opening, or an add, reduce or flip of the market's position.
+   * Never rejects: `price`, `none` when no price liquidates it at the
+   * account's collateral, or `unavailable` with a typed reason.
+   *
+   * @param params - The proposed Cross order.
+   * @returns The typed estimate.
+   */
+  async estimateCrossLiquidation(
+    params: EstimateCrossLiquidationParams,
+  ): Promise<CrossLiquidationEstimate> {
+    // Not initialized or reinitializing: no provider to ask. A direct-mode
+    // route that names another venue would answer for the wrong venue.
+    const provider = this.getActiveProviderOrNull();
+    if (
+      !provider ||
+      this.#hasConflictingProviderRoute(params.providerId, provider)
+    ) {
+      return { status: 'unavailable', reason: 'provider' };
+    }
+    return this.#marketDataService.estimateCrossLiquidation({
+      provider,
+      params,
     });
   }
 
@@ -6675,6 +7878,8 @@ export class PerpsController extends BaseController<
       this.update((state) => {
         state.isTestnet = !state.isTestnet;
         state.effectiveProvider = null;
+        // The previous network's balances are not observations of this one.
+        state.perpsBalances = {};
       });
 
       const newNetwork = this.state.isTestnet ? 'testnet' : 'mainnet';
@@ -6845,6 +8050,9 @@ export class PerpsController extends BaseController<
         // network toggle or disconnect/init does not migrate it away.
         state.hasExplicitProviderSelection = providerId !== 'aggregated';
         state.accountState = null;
+        // The new selection streams a different venue set: persisted entries
+        // from the previous topology must not keep looking live.
+        state.perpsBalances = {};
         state.initializationState = InitializationState.Uninitialized;
       });
 
@@ -7002,9 +8210,16 @@ export class PerpsController extends BaseController<
       if (aggregatedProvider) {
         state.effectiveProvider = providerId;
       }
-      // The cached snapshot came from the previous default venue's stream, so
-      // drop it until the new venue delivers matching data.
-      if (defaultChanged && aggregatedProvider) {
+      // A single-venue snapshot (for example a one-venue fallback read) was
+      // tied to the previous default route: drop it until matching data
+      // arrives. An aggregate snapshot spans every venue and stays valid
+      // across a routing-default change, so it is kept.
+      if (
+        defaultChanged &&
+        aggregatedProvider &&
+        state.accountState &&
+        !state.accountState.providerStates
+      ) {
         state.accountState = null;
       }
     });
@@ -7013,7 +8228,10 @@ export class PerpsController extends BaseController<
     // re-initialization or reconnection. Default-routed streams move to the
     // new venue with it.
     if (aggregatedProvider) {
-      aggregatedProvider.setDefaultProvider(providerId);
+      this.#rebindStreams({
+        defaultProvider: providerId,
+        onStopped: () => aggregatedProvider.setDefaultProvider(providerId),
+      });
     }
 
     this.#debugLog('PerpsController: Default provider updated', {
@@ -7181,21 +8399,21 @@ export class PerpsController extends BaseController<
    *
    * @param provider - Initially active provider.
    * @param open - Opens this subscription on a provider.
-   * @param onInvalidate - Invalidates a cached value while the route is detached.
    * @returns Cleanup that always removes the current binding.
    */
   #trackProviderSubscription(
     provider: PerpsProvider,
     open: (provider: PerpsProvider) => () => void,
-    onInvalidate?: () => void,
   ): () => void {
-    if (provider.protocolId !== 'aggregated') {
+    if (
+      provider.protocolId !== 'aggregated' ||
+      this.#openingChannelSources > 0
+    ) {
       return open(provider);
     }
     const subscription: RebindableProviderSubscription = {
       open,
       unsubscribe: open(provider),
-      onInvalidate,
     };
     this.#providerSubscriptions.add(subscription);
     return () => {
@@ -7227,14 +8445,13 @@ export class PerpsController extends BaseController<
       } catch (error) {
         this.#logProviderSubscriptionError(error);
       }
-      if (!discard && this.#providerSubscriptions.has(subscription)) {
-        try {
-          subscription.onInvalidate?.();
-        } catch (error) {
-          this.#logProviderSubscriptionError(error);
-        }
-      }
     }
+    // Stream channels stop before their provider disconnects; readers stay
+    // and the next successful initialization reopens them.
+    this.#streams.rebind(
+      (key) => key.providerId === PENDING_PROVIDER_CHANNEL_ID,
+      (key) => ({ ...key, providerId: PENDING_PROVIDER_CHANNEL_ID }),
+    );
   }
 
   /** Reattach surviving registrations after rollback or a later recovery. */
@@ -7274,6 +8491,234 @@ export class PerpsController extends BaseController<
     );
   }
 
+  /**
+   * Join the shared channel for one `subscribeTo*` call, opening the venue
+   * subscription when it is the first reader. The key comes from
+   * `#getChannelKey`. A call made while no provider is active joins a pending
+   * channel that opens on the next successful initialization.
+   *
+   * @param stream - Stream name.
+   * @param params - The caller's parameters.
+   * @param open - Opens the venue subscription for the channel.
+   * @param source - Replay, delivery, recovery and REST seed behaviour of the
+   * stream, as in `StreamChannelSource`.
+   * @param source.read - REST read seeding the channel and run once per drop.
+   * @param source.reportsOnly - The source recovers from its own failures.
+   * @returns Cleanup that leaves the channel.
+   */
+  #subscribeToChannel<
+    Params extends {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      callback: (...args: any[]) => void;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      onError?: (error: Error, ...detail: any[]) => void;
+      throttleMs?: number;
+      onReset?: () => void;
+    },
+  >(
+    stream: PerpsStreamName,
+    params: Params,
+    open: (params: Params) => () => void,
+    source: Omit<
+      StreamChannelSource<Parameters<Params['callback']>>,
+      'open' | 'read'
+    > & {
+      read?: () => Promise<Parameters<Params['callback']> | undefined>;
+      reportsOnly?: boolean;
+    } = {},
+  ): () => void {
+    const { callback, onError, throttleMs, onReset, ...options } = params;
+    const { read, reportsOnly, ...channelSource } = source;
+    return this.#streams.subscribe<Parameters<Params['callback']>>(
+      this.#getChannelKey(stream, options),
+      {
+        ...channelSource,
+        read: read
+          ? async (key): Promise<Parameters<Params['callback']> | undefined> =>
+              key.providerId === PENDING_PROVIDER_CHANNEL_ID
+                ? undefined
+                : await read()
+          : undefined,
+        open: (emit, fail, key, report) => {
+          // A pending channel opens when `#rebindStreams` finds a provider.
+          if (key.providerId === PENDING_PROVIDER_CHANNEL_ID) {
+            return () => undefined;
+          }
+          this.#openingChannelSources += 1;
+          try {
+            return open({
+              ...params,
+              throttleMs: undefined,
+              onReset: undefined,
+              callback: emit,
+              // Every reader of the channel hears its failures, not only the
+              // reader that opened it. A list retries its own reads, and the
+              // aggregated provider reopens one failed venue by itself.
+              onError:
+                reportsOnly ||
+                (ALL_VENUE_STREAMS.has(stream) &&
+                  this.getActiveProviderOrNull()?.protocolId === 'aggregated')
+                  ? report
+                  : fail,
+            });
+          } finally {
+            this.#openingChannelSources -= 1;
+          }
+        },
+      },
+      { callback, onError, throttleMs, onReset },
+    );
+  }
+
+  /**
+   * The channel key of a stream: every parameter but the callbacks and
+   * `throttleMs` (each reader throttles on its own), the active provider
+   * instance, and for account streams the account, the selected one when none
+   * is given. `prices` symbols are sorted so their order does not split
+   * channels.
+   *
+   * In aggregated mode the key of a stream that follows the default provider
+   * names that provider, so the channel moves when the default changes.
+   *
+   * @param stream - Stream name.
+   * @param options - The stream's parameters without callbacks.
+   * @param defaultProvider - Default provider about to apply, when it differs
+   * from the aggregated provider's own.
+   * @returns The channel key.
+   */
+  #getChannelKey(
+    stream: string,
+    options: Record<string, unknown>,
+    defaultProvider?: PerpsProviderType,
+  ): StreamChannelKey {
+    const provider = this.getActiveProviderOrNull();
+    const { symbols } = options;
+    const defaultRoute =
+      provider instanceof AggregatedPerpsProvider &&
+      options.providerId === undefined &&
+      !ALL_VENUE_STREAMS.has(stream)
+        ? `:${defaultProvider ?? provider.getWriteProviderId()}`
+        : '';
+    return {
+      stream,
+      providerId: provider
+        ? `${this.#getProviderChannelId(provider)}${defaultRoute}`
+        : PENDING_PROVIDER_CHANNEL_ID,
+      accountId: ACCOUNT_STREAMS.has(stream)
+        ? this.#getChannelAccountId(options)
+        : undefined,
+      options:
+        stream === 'prices' && Array.isArray(symbols)
+          ? { ...options, symbols: symbols.map(String).sort() }
+          : options,
+    };
+  }
+
+  /**
+   * Move channels whose provider or selected account changed to the current
+   * one: readers keep their subscription, receive `onReset`, then the new
+   * context's data. Pending channels open here. Moves nothing while no
+   * provider is active.
+   *
+   * @param route - A default provider change being applied.
+   * @param route.defaultProvider - The new default provider.
+   * @param route.onStopped - Applies it, once the streams that move stopped.
+   */
+  #rebindStreams(
+    route: { defaultProvider?: PerpsProviderType; onStopped?: () => void } = {},
+  ): void {
+    if (!this.getActiveProviderOrNull()) {
+      route.onStopped?.();
+      return;
+    }
+    const nextKey = (key: StreamChannelKey): StreamChannelKey =>
+      this.#getChannelKey(key.stream, key.options ?? {}, route.defaultProvider);
+    this.#streams.rebind(
+      (key) => {
+        const next = nextKey(key);
+        return (
+          next.providerId === key.providerId && next.accountId === key.accountId
+        );
+      },
+      nextKey,
+      {
+        // A venue may bind one wallet for all its user streams: a stream for a
+        // named account lets the selected account's streams bind first.
+        restart: (key) =>
+          ACCOUNT_STREAMS.has(key.stream) &&
+          typeof key.options?.accountId === 'string',
+        onStopped: route.onStopped,
+      },
+    );
+  }
+
+  /**
+   * The last value a stream's channel delivered, for a synchronous first
+   * render (such as React's `useSyncExternalStore`). Uses the same channel
+   * as a `subscribeTo*` call with these parameters.
+   *
+   * @param stream - Stream name.
+   * @param params - The `subscribeTo*` parameters; callbacks and throttle are
+   * ignored.
+   * @returns The callback arguments last delivered, or `undefined` when the
+   * channel is not open or has no value yet.
+   */
+  getStreamSnapshot<Stream extends PerpsStreamName>(
+    stream: Stream,
+    params: PerpsStreamSnapshotParams<Stream>,
+  ): PerpsStreamSnapshot<Stream> | undefined {
+    const {
+      callback: _callback,
+      onError: _onError,
+      onReset: _onReset,
+      throttleMs: _throttleMs,
+      ...options
+    } = params as Record<string, unknown>;
+    return this.#streams.getLast(this.#getChannelKey(stream, options)) as
+      | PerpsStreamSnapshot<Stream>
+      | undefined;
+  }
+
+  /**
+   * Stop and restart every open stream's venue subscription, keeping readers
+   * and last values. For a socket that reports open but no longer delivers,
+   * such as after an app returns to the foreground.
+   */
+  resubscribeStreams(): void {
+    this.#streams.reopenAll();
+  }
+
+  /**
+   * Account part of an account stream's channel key: the explicit account,
+   * else the selected one.
+   *
+   * @param options - The stream's parameters without callbacks.
+   * @returns The account key.
+   */
+  #getChannelAccountId(options: object): string {
+    if ('accountId' in options && typeof options.accountId === 'string') {
+      return options.accountId;
+    }
+    const selected = getSelectedEvmAccountFromMessenger(this.messenger);
+    return `selected:${selected?.address.toLowerCase() ?? 'none'}`;
+  }
+
+  /**
+   * Stable id of a provider instance for channel keys.
+   *
+   * @param provider - Provider instance.
+   * @returns Its id.
+   */
+  #getProviderChannelId(provider: PerpsProvider): number {
+    let id = this.#providerChannelIds.get(provider);
+    if (id === undefined) {
+      this.#nextProviderChannelId += 1;
+      id = this.#nextProviderChannelId;
+      this.#providerChannelIds.set(provider, id);
+    }
+    return id;
+  }
+
   // Live data delegation (NO Redux) - delegates to active provider
 
   /**
@@ -7283,6 +8728,21 @@ export class PerpsController extends BaseController<
    * @returns A cleanup function to remove the subscription.
    */
   subscribeToPrices(params: SubscribePricesParams): () => void {
+    return this.#subscribeToChannel(
+      'prices',
+      params,
+      (channelParams) => this.#openPrices(channelParams),
+      { reduce: reducePrices, delivery: 'merge' },
+    );
+  }
+
+  /**
+   * Open the venue subscription behind a `prices` channel.
+   *
+   * @param params - The channel's parameters.
+   * @returns A cleanup function to remove the subscription.
+   */
+  #openPrices(params: SubscribePricesParams): () => void {
     const provider = this.getActiveProviderOrNull();
     if (!provider) {
       return () => {
@@ -7294,8 +8754,9 @@ export class PerpsController extends BaseController<
         nextProvider.subscribeToPrices(params),
       );
     } catch (error) {
+      const safeError = ensureError(error, 'PerpsController.subscribeToPrices');
       this.#logError(
-        ensureError(error, 'PerpsController.subscribeToPrices'),
+        safeError,
         this.#getErrorContext(
           'subscribeToPrices',
           {
@@ -7304,6 +8765,7 @@ export class PerpsController extends BaseController<
           CONNECTION_ERROR_TAGS,
         ),
       );
+      params.onError?.(safeError);
       return () => {
         // No-op
       };
@@ -7317,6 +8779,26 @@ export class PerpsController extends BaseController<
    * @returns A cleanup function to remove the subscription.
    */
   subscribeToPositions(params: SubscribePositionsParams): () => void {
+    return this.#subscribeToChannel(
+      'positions',
+      params,
+      (channelParams) => this.#openPositions(channelParams),
+      {
+        read: async (): Promise<[Position[], boolean?] | undefined> =>
+          params.accountId === undefined
+            ? [await this.getPositions(), params.includeSnapshotStatus]
+            : undefined,
+      },
+    );
+  }
+
+  /**
+   * Open the venue subscription behind a `positions` channel.
+   *
+   * @param params - The channel's parameters.
+   * @returns A cleanup function to remove the subscription.
+   */
+  #openPositions(params: SubscribePositionsParams): () => void {
     const provider = this.getActiveProviderOrNull();
     if (!provider) {
       return () => {
@@ -7328,8 +8810,12 @@ export class PerpsController extends BaseController<
         nextProvider.subscribeToPositions(params),
       );
     } catch (error) {
+      const safeError = ensureError(
+        error,
+        'PerpsController.subscribeToPositions',
+      );
       this.#logError(
-        ensureError(error, 'PerpsController.subscribeToPositions'),
+        safeError,
         this.#getErrorContext(
           'subscribeToPositions',
           {
@@ -7338,6 +8824,7 @@ export class PerpsController extends BaseController<
           CONNECTION_ERROR_TAGS,
         ),
       );
+      params.onError?.(safeError);
       return () => {
         // No-op
       };
@@ -7351,6 +8838,21 @@ export class PerpsController extends BaseController<
    * @returns A cleanup function to remove the subscription.
    */
   subscribeToOrderFills(params: SubscribeOrderFillsParams): () => void {
+    return this.#subscribeToChannel(
+      'orderFills',
+      params,
+      (channelParams) => this.#openOrderFills(channelParams),
+      { reduce: reduceFills, delivery: 'queue' },
+    );
+  }
+
+  /**
+   * Open the venue subscription behind a `orderFills` channel.
+   *
+   * @param params - The channel's parameters.
+   * @returns A cleanup function to remove the subscription.
+   */
+  #openOrderFills(params: SubscribeOrderFillsParams): () => void {
     const provider = this.getActiveProviderOrNull();
     if (!provider) {
       return () => {
@@ -7362,8 +8864,12 @@ export class PerpsController extends BaseController<
         nextProvider.subscribeToOrderFills(params),
       );
     } catch (error) {
+      const safeError = ensureError(
+        error,
+        'PerpsController.subscribeToOrderFills',
+      );
       this.#logError(
-        ensureError(error, 'PerpsController.subscribeToOrderFills'),
+        safeError,
         this.#getErrorContext(
           'subscribeToOrderFills',
           {
@@ -7372,6 +8878,7 @@ export class PerpsController extends BaseController<
           CONNECTION_ERROR_TAGS,
         ),
       );
+      params.onError?.(safeError);
       return () => {
         // No-op
       };
@@ -7381,14 +8888,25 @@ export class PerpsController extends BaseController<
   /**
    * Stream TWAP lifecycle updates through the active provider.
    *
-   * Providers without a native TWAP push channel do not implement this; the
-   * returned no-op cleanup lets a client fall back to polling `getTwapOrders`
-   * without branching on provider identity.
+   * Providers without a native TWAP push channel do not implement this, and
+   * the returned cleanup does nothing.
    *
    * @param params - Subscription parameters including callback and account ID.
    * @returns A cleanup function to remove the subscription.
    */
   subscribeToTwapOrders(params: SubscribeTwapOrdersParams): () => void {
+    return this.#subscribeToChannel('twapOrders', params, (channelParams) =>
+      this.#openTwapOrders(channelParams),
+    );
+  }
+
+  /**
+   * Open the venue subscription behind a `twapOrders` channel.
+   *
+   * @param params - The channel's parameters.
+   * @returns A cleanup function to remove the subscription.
+   */
+  #openTwapOrders(params: SubscribeTwapOrdersParams): () => void {
     const provider = this.getActiveProviderOrNull();
     if (!provider?.subscribeToTwapOrders) {
       return () => {
@@ -7400,11 +8918,14 @@ export class PerpsController extends BaseController<
         provider,
         (nextProvider) =>
           nextProvider.subscribeToTwapOrders?.(params) ?? (() => undefined),
-        () => params.callback([], true),
       );
     } catch (error) {
+      const safeError = ensureError(
+        error,
+        'PerpsController.subscribeToTwapOrders',
+      );
       this.#logError(
-        ensureError(error, 'PerpsController.subscribeToTwapOrders'),
+        safeError,
         this.#getErrorContext(
           'subscribeToTwapOrders',
           {
@@ -7413,6 +8934,7 @@ export class PerpsController extends BaseController<
           CONNECTION_ERROR_TAGS,
         ),
       );
+      params.onError?.(safeError);
       return () => {
         // No-op
       };
@@ -7420,15 +8942,30 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * Keep one merged, live TWAP list for the active provider: reads and the
-   * venue stream merged by schedule, execution totals raised from slice
-   * fills, and re-reads while a schedule runs. Split it with
-   * `partitionTwapOrders`. Follows the selected account.
+   * Keep one merged, live TWAP list for the active provider: one read and the
+   * venue stream merged by schedule, execution totals raised from the slice
+   * fills the stream carries. Split it with `partitionTwapOrders`. Follows the
+   * selected account.
    *
    * @param params - Listener and optional error listener.
    * @returns A cleanup function that stops reads and the stream.
    */
   subscribeToLiveTwapOrders(params: SubscribeLiveTwapOrdersParams): () => void {
+    return this.#subscribeToChannel(
+      'liveTwapOrders',
+      params,
+      (channelParams) => this.#openLiveTwapOrders(channelParams),
+      { reportsOnly: true },
+    );
+  }
+
+  /**
+   * Open the venue subscription behind a `liveTwapOrders` channel.
+   *
+   * @param params - The channel's parameters.
+   * @returns A cleanup function to remove the subscription.
+   */
+  #openLiveTwapOrders(params: SubscribeLiveTwapOrdersParams): () => void {
     return createLiveTwapOrderList({
       source: {
         getTwapOrders: async () => await this.getTwapOrders(),
@@ -7500,7 +9037,8 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * Keep running and history chase lists for the active provider. Ended
+   * Keep running and history chase lists for the active provider, read when
+   * the provider reports a chase change and never on a timer. Ended
    * chases stay in history after the provider drops them, up to
    * `CHASE_ORDER_CONFIG.HistoryLimit`.
    *
@@ -7510,9 +9048,28 @@ export class PerpsController extends BaseController<
   subscribeToChaseOrderLists(
     params: SubscribeChaseOrderListsParams,
   ): () => void {
+    return this.#subscribeToChannel(
+      'chaseOrderLists',
+      params,
+      (channelParams) => this.#openChaseOrderLists(channelParams),
+      { reportsOnly: true },
+    );
+  }
+
+  /**
+   * Open the venue subscription behind a `chaseOrderLists` channel.
+   *
+   * @param params - The channel's parameters.
+   * @returns A cleanup function to remove the subscription.
+   */
+  #openChaseOrderLists(params: SubscribeChaseOrderListsParams): () => void {
     return createLiveChaseOrderList({
       source: {
         getChaseOrders: async () => await this.getChaseOrders(),
+        subscribeToChaseOrderChanges: (listener) =>
+          this.getActiveProviderOrNull()?.subscribeToChaseOrderChanges?.({
+            callback: listener,
+          }) ?? ((): void => undefined),
         getContextKey: () => this.#getOrderListContextKey(),
         subscribeToContextChanges: (listener) =>
           this.#subscribeToOrderListContextChanges(listener),
@@ -7581,6 +9138,48 @@ export class PerpsController extends BaseController<
    * @returns A cleanup function to remove the subscription.
    */
   subscribeToOrders(params: SubscribeOrdersParams): () => void {
+    return this.#subscribeToChannel(
+      'orders',
+      params,
+      (channelParams) => this.#openOrders(channelParams),
+      {
+        shouldRetry: (error) => !isOrdersStreamPaused(error),
+        getSnapshotAfterError: (error, snapshot, providerId) => {
+          if (!isOrdersStreamPaused(error)) {
+            return;
+          }
+          const otherOrders =
+            providerId === undefined
+              ? undefined
+              : snapshot?.[0].filter(
+                  (order) => order.providerId !== providerId,
+                );
+          const retainedSnapshot: [Order[]] | undefined = otherOrders?.length
+            ? [otherOrders]
+            : undefined;
+          return { snapshot: retainedSnapshot };
+        },
+        read: async (): Promise<
+          [Order[], PerpsProviderType?, boolean?] | undefined
+        > =>
+          params.accountId === undefined
+            ? [
+                await this.getOpenOrders({ throwOnUnavailable: true }),
+                undefined,
+                params.includeSnapshotStatus,
+              ]
+            : undefined,
+      },
+    );
+  }
+
+  /**
+   * Open the venue subscription behind a `orders` channel.
+   *
+   * @param params - The channel's parameters.
+   * @returns A cleanup function to remove the subscription.
+   */
+  #openOrders(params: SubscribeOrdersParams): () => void {
     const provider = this.getActiveProviderOrNull();
     if (!provider) {
       return () => {
@@ -7592,8 +9191,9 @@ export class PerpsController extends BaseController<
         nextProvider.subscribeToOrders(params),
       );
     } catch (error) {
+      const safeError = ensureError(error, 'PerpsController.subscribeToOrders');
       this.#logError(
-        ensureError(error, 'PerpsController.subscribeToOrders'),
+        safeError,
         this.#getErrorContext(
           'subscribeToOrders',
           {
@@ -7602,9 +9202,58 @@ export class PerpsController extends BaseController<
           CONNECTION_ERROR_TAGS,
         ),
       );
+      params.onError?.(safeError);
       return () => {
         // No-op
       };
+    }
+  }
+
+  /**
+   * Refresh the live balance owner if the selected group's membership changed.
+   * Alignment does not always emit a new selection event.
+   *
+   * @param accountId - Explicit scope, when supplied. Reads and streams for
+   * another wallet do not reconcile the selected wallet's state.
+   * @returns The current trading address, if selected.
+   */
+  #reconcileSelectedTradingAddress(
+    accountId?: CaipAccountId,
+  ): string | undefined {
+    if (this.#selectedTradingAddress === null) {
+      return undefined;
+    }
+    const address = getSelectedEvmAccountFromMessenger(
+      this.messenger,
+    )?.address.toLowerCase();
+    if (
+      accountId === undefined ||
+      (address !== undefined && getCaipAccountAddress(accountId) === address)
+    ) {
+      this.#setSelectedTradingAddress(address);
+    }
+    return address;
+  }
+
+  /**
+   * Clear balances when the wallet changes or restored ownership is unknown.
+   * Account tree reinitialization may repeat a valid selection.
+   *
+   * @param address - Resolved wallet address, or null for explicit deselection.
+   */
+  #setSelectedTradingAddress(address: string | null | undefined): void {
+    const walletChanged =
+      (this.#selectedTradingAddress ?? undefined) !== (address ?? undefined);
+    this.#selectedTradingAddress = address;
+    if (walletChanged) {
+      this.#selectedAccountGeneration += 1;
+    }
+    if (walletChanged || this.#hasUnverifiedAccountBalances) {
+      this.#hasUnverifiedAccountBalances = false;
+      this.update((state) => {
+        state.accountState = null;
+        state.perpsBalances = {};
+      });
     }
   }
 
@@ -7617,6 +9266,18 @@ export class PerpsController extends BaseController<
    * @returns A cleanup function to remove the subscription.
    */
   subscribeToAccount(params: SubscribeAccountParams): () => void {
+    return this.#subscribeToChannel('account', params, (channelParams) =>
+      this.#openAccount(channelParams),
+    );
+  }
+
+  /**
+   * Open the venue subscription behind a `account` channel.
+   *
+   * @param params - The channel's parameters.
+   * @returns A cleanup function to remove the subscription.
+   */
+  #openAccount(params: SubscribeAccountParams): () => void {
     const provider = this.getActiveProviderOrNull();
     if (!provider) {
       return () => {
@@ -7624,28 +9285,132 @@ export class PerpsController extends BaseController<
       };
     }
     try {
-      const originalCallback = params.callback;
-      return this.#trackProviderSubscription(
-        provider,
-        (nextProvider) =>
-          nextProvider.subscribeToAccount({
-            ...params,
-            callback: (account: AccountState | null) => {
-              if (account) {
-                this.update((state) => {
-                  state.accountState = account;
-                  state.lastUpdateTimestamp = Date.now();
-                  state.lastError = null;
-                });
-              }
+      const { accountId, callback: originalCallback } = params;
+      return this.#trackProviderSubscription(provider, (nextProvider) => {
+        // Capture each opening's account, including implicit selection, so
+        // late emissions after an account switch cannot own selected state.
+        // A malformed explicit id names no account and never owns state.
+        if (accountId === undefined) {
+          this.#reconcileSelectedTradingAddress();
+        }
+        const streamAddress =
+          accountId === undefined
+            ? getSelectedEvmAccountFromMessenger(
+                this.messenger,
+              )?.address.toLowerCase()
+            : getCaipAccountAddress(accountId);
+        const subscriptionParams: SubscribeAccountParams = {
+          ...params,
+          callback: (account, aggregate) => {
+            const selectedAddress =
+              this.activeProviderInstance === nextProvider &&
+              streamAddress !== undefined
+                ? this.#reconcileSelectedTradingAddress(accountId)
+                : undefined;
+            const ownsState =
+              streamAddress !== undefined &&
+              streamAddress === selectedAddress &&
+              streamAddress === this.#selectedTradingAddress &&
+              this.activeProviderInstance === nextProvider;
+            if (ownsState && account) {
+              this.update((state) => {
+                state.accountState = account;
+                state.lastUpdateTimestamp = Date.now();
+                state.lastError = null;
+
+                // One balance entry per venue with data, keyed by the venue
+                // that actually served it. Aggregated updates carry explicit
+                // per-venue entries; direct-provider updates are attributed
+                // to their own venue id, or the active direct provider when
+                // the venue does not stamp one.
+                const timestamp = Date.now();
+                const writeBalance = (
+                  venueId: string,
+                  balance: Pick<AccountState, 'totalBalance' | 'unrealizedPnl'>,
+                ): void => {
+                  state.perpsBalances[venueId] = {
+                    totalBalance: balance.totalBalance,
+                    unrealizedPnl: balance.unrealizedPnl,
+                    lastUpdated: timestamp,
+                  };
+                };
+                if (account.providerStates) {
+                  for (const [providerId, entry] of Object.entries(
+                    account.providerStates,
+                  )) {
+                    if (!entry) {
+                      continue;
+                    }
+                    if (entry.status === 'available') {
+                      writeBalance(providerId, entry.state);
+                    } else if (entry.status === 'unavailable') {
+                      // The venue's data is unavailable: drop its entry
+                      // rather than keep exposing a stale value as live.
+                      delete state.perpsBalances[providerId];
+                    }
+                    // Keep pending venues' balances only for the same wallet.
+                  }
+                } else {
+                  const directVenueId =
+                    state.activeProvider === 'aggregated'
+                      ? undefined
+                      : state.activeProvider;
+                  const venueId = account.providerId ?? directVenueId;
+                  if (venueId) {
+                    // A direct or single-venue emission is the whole live
+                    // topology: entries for venues this stream does not
+                    // serve (persisted by a previous session) must not keep
+                    // looking live.
+                    for (const staleVenue of Object.keys(state.perpsBalances)) {
+                      if (staleVenue !== venueId) {
+                        delete state.perpsBalances[staleVenue];
+                      }
+                    }
+                    writeBalance(venueId, account);
+                  }
+                }
+              });
+            } else if (ownsState) {
+              this.update((state) => {
+                state.accountState = null;
+                state.lastUpdateTimestamp = Date.now();
+                if (aggregate) {
+                  // A null total may still contain pending venues. For the
+                  // same wallet, only explicit unavailability clears them.
+                  for (const providerId of aggregate.unavailableProviders) {
+                    delete state.perpsBalances[providerId];
+                  }
+                } else {
+                  state.perpsBalances = {};
+                }
+              });
+            }
+            if (aggregate) {
+              originalCallback(account, aggregate);
+            } else {
               originalCallback(account);
-            },
-          }),
-        () => originalCallback(null),
-      );
+            }
+          },
+        };
+        try {
+          return nextProvider.subscribeToAccount(subscriptionParams);
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            error.message === PERPS_ERROR_CODES.PROVIDER_NOT_AVAILABLE
+          ) {
+            subscriptionParams.callback(null);
+          }
+          throw error;
+        }
+      });
     } catch (error) {
+      const safeError = ensureError(
+        error,
+        'PerpsController.subscribeToAccount',
+      );
       this.#logError(
-        ensureError(error, 'PerpsController.subscribeToAccount'),
+        safeError,
         this.#getErrorContext(
           'subscribeToAccount',
           {
@@ -7654,6 +9419,7 @@ export class PerpsController extends BaseController<
           CONNECTION_ERROR_TAGS,
         ),
       );
+      params.onError?.(safeError);
       return () => {
         // No-op
       };
@@ -7668,6 +9434,22 @@ export class PerpsController extends BaseController<
    * @returns A cleanup function to remove the subscription.
    */
   subscribeToOrderBook(params: SubscribeOrderBookParams): () => void {
+    // A replaced transport does not restore the book; the channel reopens it.
+    return this.#subscribeToChannel(
+      'orderBook',
+      params,
+      (channelParams) => this.#openOrderBook(channelParams),
+      { reopenOnReconnect: true },
+    );
+  }
+
+  /**
+   * Open the venue subscription behind a `orderBook` channel.
+   *
+   * @param params - The channel's parameters.
+   * @returns A cleanup function to remove the subscription.
+   */
+  #openOrderBook(params: SubscribeOrderBookParams): () => void {
     const provider = this.getActiveProviderOrNull();
     if (!provider) {
       return () => {
@@ -7679,8 +9461,12 @@ export class PerpsController extends BaseController<
         nextProvider.subscribeToOrderBook(params),
       );
     } catch (error) {
+      const safeError = ensureError(
+        error,
+        'PerpsController.subscribeToOrderBook',
+      );
       this.#logError(
-        ensureError(error, 'PerpsController.subscribeToOrderBook'),
+        safeError,
         this.#getErrorContext(
           'subscribeToOrderBook',
           {
@@ -7690,6 +9476,7 @@ export class PerpsController extends BaseController<
           CONNECTION_ERROR_TAGS,
         ),
       );
+      params.onError?.(safeError);
       return () => {
         // No-op
       };
@@ -7702,10 +9489,11 @@ export class PerpsController extends BaseController<
    * new value when the market's position, leverage or mark price changes.
    *
    * The callback only ever receives venue values. Until the first arrives the
-   * value is unknown (`undefined` in clients). When no provider is active, the
-   * route conflicts with the active provider, or the provider cannot read the
-   * value from its venue, this returns a no-op cleanup and the value stays
-   * unknown.
+   * value is unknown (`undefined` in clients). A call made while no provider
+   * is active (before init or while reinitializing) opens once one is. When
+   * the route conflicts with the active provider, or the provider cannot read
+   * the value from its venue, `onError` is called so clients can fall back to
+   * the order venue's own spendable balance.
    *
    * @param params - Market, optional route/account, callback and error handler.
    * @returns A cleanup function to remove the subscription.
@@ -7713,36 +9501,60 @@ export class PerpsController extends BaseController<
   subscribeToAvailableToTrade(
     params: SubscribeAvailableToTradeParams,
   ): () => void {
+    return this.#subscribeToChannel(
+      'availableToTrade',
+      params,
+      (channelParams) => this.#openAvailableToTrade(channelParams),
+      {
+        // An unsupported provider or route is permanent until context changes.
+        shouldRetry: (error) => !isAvailableToTradeUnavailableError(error),
+        // Every error makes the value unknown: replay and snapshots drop it.
+        getSnapshotAfterError: () => ({}),
+      },
+    );
+  }
+
+  /**
+   * Open the venue subscription behind a `availableToTrade` channel.
+   *
+   * @param params - The channel's parameters.
+   * @returns A cleanup function to remove the subscription.
+   */
+  #openAvailableToTrade(params: SubscribeAvailableToTradeParams): () => void {
     const noop = (): void => {
       // No-op: value unavailable for this route
     };
+    const open = (provider: PerpsProvider | null): (() => void) => {
+      if (
+        !provider?.subscribeToAvailableToTrade ||
+        this.#hasConflictingProviderRoute(params.providerId, provider)
+      ) {
+        // Clients fall back to the order venue's spendable balance.
+        params.onError?.(createAvailableToTradeUnavailableError());
+        return noop;
+      }
+      return provider.subscribeToAvailableToTrade(params);
+    };
     const provider = this.getActiveProviderOrNull();
-    if (
-      !provider?.subscribeToAvailableToTrade ||
-      this.#hasConflictingProviderRoute(params.providerId, provider)
-    ) {
-      return noop;
+    if (!provider) {
+      return open(provider);
     }
     try {
-      return this.#trackProviderSubscription(
-        provider,
-        (nextProvider) =>
-          this.#hasConflictingProviderRoute(params.providerId, nextProvider)
-            ? () => undefined
-            : (nextProvider.subscribeToAvailableToTrade?.(params) ??
-              (() => undefined)),
-        () =>
-          params.onError?.(new Error('Available-to-trade provider replaced')),
-      );
+      return this.#trackProviderSubscription(provider, open);
     } catch (error) {
+      const safeError = ensureError(
+        error,
+        'PerpsController.subscribeToAvailableToTrade',
+      );
       this.#logError(
-        ensureError(error, 'PerpsController.subscribeToAvailableToTrade'),
+        safeError,
         this.#getErrorContext(
           'subscribeToAvailableToTrade',
           { symbol: params.symbol, providerId: params.providerId },
           CONNECTION_ERROR_TAGS,
         ),
       );
+      params.onError?.(safeError);
       return noop;
     }
   }
@@ -7808,10 +9620,8 @@ export class PerpsController extends BaseController<
    * switch, testnet toggle, reinitialization), or for any other symbol.
    * Subscribe again once the new provider is active. In aggregated mode an
    * unrouted stream follows the default provider: `setDefaultProvider` moves
-   * it to the new venue, like `subscribeToCandles`. On Hyperliquid, like
-   * `subscribeToCandles`, the stream is not restored after the client
-   * service reconnects its WebSocket and `onError` is not called, so
-   * resubscribe after a reconnect.
+   * it to the new venue, like `subscribeToCandles`. After a reconnect, and
+   * after a failure, the channel reopens the venue stream itself.
    *
    * When no provider is active, the route conflicts with the active
    * provider, or the provider has no public trade feed, this returns a no-op
@@ -7821,6 +9631,22 @@ export class PerpsController extends BaseController<
    * @returns A cleanup function to remove the subscription.
    */
   subscribeToPublicTrades(params: SubscribePublicTradesParams): () => void {
+    return this.#subscribeToChannel(
+      'publicTrades',
+      params,
+      (channelParams) => this.#openPublicTrades(channelParams),
+      // A replaced transport does not restore trades; the channel reopens it.
+      { replay: false, delivery: 'queue', reopenOnReconnect: true },
+    );
+  }
+
+  /**
+   * Open the venue subscription behind a `publicTrades` channel.
+   *
+   * @param params - The channel's parameters.
+   * @returns A cleanup function to remove the subscription.
+   */
+  #openPublicTrades(params: SubscribePublicTradesParams): () => void {
     const noop = (): void => {
       // No-op: no public trade feed for this route
     };
@@ -7864,14 +9690,19 @@ export class PerpsController extends BaseController<
         unsubscribe();
       };
     } catch (error) {
+      const safeError = ensureError(
+        error,
+        'PerpsController.subscribeToPublicTrades',
+      );
       this.#logError(
-        ensureError(error, 'PerpsController.subscribeToPublicTrades'),
+        safeError,
         this.#getErrorContext(
           'subscribeToPublicTrades',
           { symbol: params.symbol, providerId: params.providerId },
           CONNECTION_ERROR_TAGS,
         ),
       );
+      params.onError?.(safeError);
       return noop;
     }
   }
@@ -7883,6 +9714,22 @@ export class PerpsController extends BaseController<
    * @returns A cleanup function to remove the subscription.
    */
   subscribeToCandles(params: SubscribeCandlesParams): () => void {
+    // A replaced transport does not restore candles; the channel reopens them.
+    return this.#subscribeToChannel(
+      'candles',
+      params,
+      (channelParams) => this.#openCandles(channelParams),
+      { reopenOnReconnect: true },
+    );
+  }
+
+  /**
+   * Open the venue subscription behind a `candles` channel.
+   *
+   * @param params - The channel's parameters.
+   * @returns A cleanup function to remove the subscription.
+   */
+  #openCandles(params: SubscribeCandlesParams): () => void {
     const provider = this.getActiveProviderOrNull();
     if (!provider) {
       return () => {
@@ -7894,8 +9741,12 @@ export class PerpsController extends BaseController<
         nextProvider.subscribeToCandles(params),
       );
     } catch (error) {
+      const safeError = ensureError(
+        error,
+        'PerpsController.subscribeToCandles',
+      );
       this.#logError(
-        ensureError(error, 'PerpsController.subscribeToCandles'),
+        safeError,
         this.#getErrorContext(
           'subscribeToCandles',
           {
@@ -7906,6 +9757,7 @@ export class PerpsController extends BaseController<
           CONNECTION_ERROR_TAGS,
         ),
       );
+      params.onError?.(safeError);
       return () => {
         // No-op
       };
@@ -7920,6 +9772,18 @@ export class PerpsController extends BaseController<
    * @returns A cleanup function to remove the subscription.
    */
   subscribeToOICaps(params: SubscribeOICapsParams): () => void {
+    return this.#subscribeToChannel('oiCaps', params, (channelParams) =>
+      this.#openOICaps(channelParams),
+    );
+  }
+
+  /**
+   * Open the venue subscription behind a `oiCaps` channel.
+   *
+   * @param params - The channel's parameters.
+   * @returns A cleanup function to remove the subscription.
+   */
+  #openOICaps(params: SubscribeOICapsParams): () => void {
     const provider = this.getActiveProviderOrNull();
     if (!provider) {
       return () => {
@@ -7931,8 +9795,9 @@ export class PerpsController extends BaseController<
         nextProvider.subscribeToOICaps(params),
       );
     } catch (error) {
+      const safeError = ensureError(error, 'PerpsController.subscribeToOICaps');
       this.#logError(
-        ensureError(error, 'PerpsController.subscribeToOICaps'),
+        safeError,
         this.#getErrorContext(
           'subscribeToOICaps',
           {
@@ -7941,6 +9806,7 @@ export class PerpsController extends BaseController<
           CONNECTION_ERROR_TAGS,
         ),
       );
+      params.onError?.(safeError);
       return () => {
         // No-op
       };
@@ -8101,11 +9967,13 @@ export class PerpsController extends BaseController<
    * - `NO_ACCOUNT_SELECTED` when no account is selected;
    * - `PROVIDER_LIFECYCLE_STALE` when the provider disconnected or the account
    * changed during setup;
-   * - the venue's message when HyperLiquid refused the builder fee approval
-   * for a reason signing again cannot fix (for example "Builder has
-   * insufficient balance to be approved"); it is not logged, and the
-   * approval is not asked for again until the provider disconnects;
-   * - otherwise the message of the error that stopped setup, which is logged.
+   * - provider-tagged `UNKNOWN_ERROR` when HyperLiquid refused the builder fee
+   * approval for a reason signing again cannot fix (for example the builder
+   * wallet cannot be approved). The venue sentence stays on the error cause
+   * and in the debug log; it is not logged to Sentry, and the approval is not
+   * asked for again until the provider disconnects;
+   * - otherwise a provider-tagged code for the error that stopped setup,
+   * which is logged. Text that is not a known code becomes `UNKNOWN_ERROR`.
    * @throws Like the other provider-backed actions, `CLIENT_NOT_INITIALIZED`
    * before `init`, and `CLIENT_REINITIALIZING` or `PROVIDER_NOT_AVAILABLE`
    * when no active provider is available.
@@ -8184,6 +10052,10 @@ export class PerpsController extends BaseController<
    */
   invalidateSubscriptionBenefits(): void {
     this.#rewardsIntegrationService.invalidateSubscriptionBenefits();
+    // The discount the fee rates were priced with may have changed.
+    for (const refresh of this.#feeRateRefreshers) {
+      refresh();
+    }
   }
 
   /**
@@ -9224,11 +11096,28 @@ export class PerpsController extends BaseController<
    * Watchlist markets are stored per network (testnet/mainnet).
    *
    * @param symbol - The trading pair symbol.
+   * @param marketKey - Optional cross-venue key for a grouped market.
+   * @param venues - Original rows from the group, used to match a legacy favorite.
+   * @param legacyProvider - Venue that owned saved symbols before grouping.
    */
-  async toggleWatchlistMarket(symbol: string): Promise<void> {
+  async toggleWatchlistMarket(
+    symbol: string,
+    marketKey?: string,
+    venues?: readonly PerpsMarketData[],
+    legacyProvider?: PerpsProviderType,
+  ): Promise<void> {
+    const references = this.#getWatchlistReferences(
+      symbol,
+      marketKey,
+      venues,
+      legacyProvider,
+    );
+    const [reference] = references;
     const currentNetwork = this.state.isTestnet ? 'testnet' : 'mainnet';
     const currentWatchlist = this.state.watchlistMarkets[currentNetwork];
-    const isWatchlisted = currentWatchlist.includes(symbol);
+    const isWatchlisted = references.some((entry) =>
+      currentWatchlist.includes(entry),
+    );
 
     this.#debugLog('PerpsController: Toggling watchlist market', {
       timestamp: new Date().toISOString(),
@@ -9241,21 +11130,35 @@ export class PerpsController extends BaseController<
     this.update((state) => {
       if (isWatchlisted) {
         state.watchlistMarkets[currentNetwork] = currentWatchlist.filter(
-          (marketSymbol) => marketSymbol !== symbol,
+          (marketSymbol) => !references.includes(marketSymbol),
         );
       } else {
-        state.watchlistMarkets[currentNetwork] = [...currentWatchlist, symbol];
+        state.watchlistMarkets[currentNetwork] = [
+          ...currentWatchlist,
+          reference,
+        ];
       }
     });
     for (const edits of this.#watchlistEditsDuringHydration) {
-      edits.push({ network: currentNetwork, symbol, add: !isWatchlisted });
+      for (const entry of references) {
+        edits.push({
+          network: currentNetwork,
+          symbol: entry,
+          add: !isWatchlisted && entry === reference,
+        });
+      }
     }
-    const toggleKey = `${currentNetwork}:${symbol}`;
-    const toggleNumber =
-      (this.#pendingWatchlistToggles.get(toggleKey) ?? 0) + 1;
-    this.#pendingWatchlistToggles.set(toggleKey, toggleNumber);
-    const isLatestToggle = (): boolean =>
-      this.#pendingWatchlistToggles.get(toggleKey) === toggleNumber;
+    const toggle = Symbol(reference);
+    const toggleKey = (entry: string): string => `${currentNetwork}:${entry}`;
+    // References with no pending write reflect remote storage.
+    const settledReferences = references.filter(
+      (entry) => !this.#pendingWatchlistToggles.has(toggleKey(entry)),
+    );
+    for (const entry of references) {
+      this.#pendingWatchlistToggles.set(toggleKey(entry), toggle);
+    }
+    const isLatestToggle = (entry: string): boolean =>
+      this.#pendingWatchlistToggles.get(toggleKey(entry)) === toggle;
 
     this.#getMetrics().trackPerpsEvent(PerpsAnalyticsEvent.UiInteraction, {
       [PERPS_EVENT_PROPERTY.INTERACTION_TYPE]:
@@ -9289,53 +11192,142 @@ export class PerpsController extends BaseController<
           action: isWatchlisted ? 'remove' : 'add',
         }),
       );
-      // A later toggle of the same market decides its state; its own write
-      // persists it.
-      if (!isLatestToggle()) {
-        return;
-      }
       // Undo only this toggle. The list may have changed since it was made
       // (hydration, other toggles), so restoring the earlier snapshot would
       // discard those changes.
+      const deferred = this.#deferredWatchlistRestores.get(toggle) ?? [];
+      const unpersisted = this.#unpersistedWatchlistAdds.get(toggle);
       this.update((state) => {
-        const watchlist = state.watchlistMarkets[currentNetwork];
-        if (isWatchlisted) {
-          if (!watchlist.includes(symbol)) {
-            // Back where it was, as far as the current list allows.
-            const index = Math.min(
-              currentWatchlist.indexOf(symbol),
-              watchlist.length,
-            );
-            watchlist.splice(index, 0, symbol);
+        if (!isWatchlisted && isLatestToggle(reference)) {
+          state.watchlistMarkets[currentNetwork] = state.watchlistMarkets[
+            currentNetwork
+          ].filter((marketSymbol) => marketSymbol !== reference);
+        }
+        // A newer toggle of any alias owns the market's state now; restoring
+        // the other aliases would save the market twice. It restores them
+        // only if its own write fails too.
+        const newerToggle = [
+          ...references,
+          ...deferred.flatMap(({ entries }) => entries),
+        ]
+          .map((entry) => this.#pendingWatchlistToggles.get(toggleKey(entry)))
+          .find((pending) => pending !== undefined && pending !== toggle);
+        if (newerToggle) {
+          const newerUnpersisted = new Set([
+            ...(this.#unpersistedWatchlistAdds.get(newerToggle) ?? []),
+            ...(unpersisted ?? []),
+            ...(isWatchlisted ? [] : [reference]),
+          ]);
+          if (newerUnpersisted.size > 0) {
+            this.#unpersistedWatchlistAdds.set(newerToggle, newerUnpersisted);
           }
-        } else {
-          state.watchlistMarkets[currentNetwork] = watchlist.filter(
-            (marketSymbol) => marketSymbol !== symbol,
-          );
+          // Hand over only what remote storage still holds.
+          this.#deferredWatchlistRestores.set(newerToggle, [
+            ...(isWatchlisted
+              ? [{ entries: settledReferences, snapshot: currentWatchlist }]
+              : []),
+            ...deferred,
+            ...(this.#deferredWatchlistRestores.get(newerToggle) ?? []),
+          ]);
+          return;
+        }
+        const restores = isWatchlisted
+          ? [
+              {
+                entries: references.filter((entry) => !unpersisted?.has(entry)),
+                snapshot: currentWatchlist,
+              },
+              ...deferred,
+            ]
+          : deferred;
+        const watchlist = state.watchlistMarkets[currentNetwork];
+        for (const { entries, snapshot } of restores) {
+          for (const [index, entry] of snapshot.entries()) {
+            if (entries.includes(entry) && !watchlist.includes(entry)) {
+              watchlist.splice(Math.min(index, watchlist.length), 0, entry);
+            }
+          }
         }
       });
     } finally {
-      if (isLatestToggle()) {
-        this.#pendingWatchlistToggles.delete(toggleKey);
+      this.#deferredWatchlistRestores.delete(toggle);
+      this.#unpersistedWatchlistAdds.delete(toggle);
+      for (const entry of references) {
+        if (isLatestToggle(entry)) {
+          this.#pendingWatchlistToggles.delete(toggleKey(entry));
+        }
       }
     }
+  }
+
+  /**
+   * The reference a watchlist toggle saves, followed by the aliases it matches.
+   * A watchlist synced to AUS is shared with clients that match by symbol, so
+   * there the venue symbol is saved and the market key is only an alias.
+   *
+   * @param symbol - The trading pair symbol.
+   * @param marketKey - Optional cross-venue key for a grouped market.
+   * @param venues - Original rows from the group.
+   * @param legacyProvider - Venue that owned saved symbols before grouping.
+   * @returns The saved reference and its aliases.
+   */
+  #getWatchlistReferences(
+    symbol: string,
+    marketKey?: string,
+    venues?: readonly PerpsMarketData[],
+    legacyProvider?: PerpsProviderType,
+  ): string[] {
+    const references = getPerpsWatchlistReferences(
+      symbol,
+      marketKey,
+      venues,
+      legacyProvider,
+    );
+    if (!marketKey || !resolveWatchlistExchangeKey(this.state.activeProvider)) {
+      return references;
+    }
+    const [venueReference] = getPerpsWatchlistReferences(
+      symbol,
+      undefined,
+      venues,
+      legacyProvider,
+    );
+    return [
+      venueReference,
+      ...references.filter((entry) => entry !== venueReference),
+    ];
   }
 
   /**
    * Check if a market is in the watchlist on the current network
    *
    * @param symbol - The trading pair symbol.
-   * @returns True if the condition is met.
+   * @param marketKey - Optional cross-venue key for a grouped market.
+   * @param venues - Original rows from the group, used to match a legacy favorite.
+   * @param legacyProvider - Venue that owned saved symbols before grouping.
+   * @returns Whether the reference is saved.
    */
-  isWatchlistMarket(symbol: string): boolean {
+  isWatchlistMarket(
+    symbol: string,
+    marketKey?: string,
+    venues?: readonly PerpsMarketData[],
+    legacyProvider?: PerpsProviderType,
+  ): boolean {
     const currentNetwork = this.state.isTestnet ? 'testnet' : 'mainnet';
-    return this.state.watchlistMarkets[currentNetwork].includes(symbol);
+    return this.#getWatchlistReferences(
+      symbol,
+      marketKey,
+      venues,
+      legacyProvider,
+    ).some((reference) =>
+      this.state.watchlistMarkets[currentNetwork].includes(reference),
+    );
   }
 
   /**
    * Get all watchlist markets for the current network
    *
-   * @returns The resulting string value.
+   * @returns Saved market references for the current network.
    */
   getWatchlistMarkets(): string[] {
     const currentNetwork = this.state.isTestnet ? 'testnet' : 'mainnet';
@@ -9345,22 +11337,38 @@ export class PerpsController extends BaseController<
   /**
    * Record that the user viewed a market.
    *
-   * The symbol is prepended to the per-network recently-viewed list (newest-first).
-   * Any existing entry for the same symbol is removed first so there are no
-   * duplicates. The list is then capped at PERPS_CONSTANTS.RecentlyViewedMarketsLimit.
+   * The market reference is prepended to the per-network recently-viewed list (newest-first).
+   * Any existing entry for the same reference, or for its legacy alias, is
+   * removed first so there are no duplicates. The list is then capped at
+   * PERPS_CONSTANTS.RecentlyViewedMarketsLimit.
    *
    * @param symbol - The trading pair symbol (e.g. 'BTC', 'ETH', 'xyz:TSLA').
+   * @param marketKey - Optional cross-venue key for a grouped market.
+   * @param venues - Original rows from the group, used to match a legacy entry.
+   * @param legacyProvider - Venue that owned saved symbols before grouping.
    */
-  recordMarketViewed(symbol: string): void {
+  recordMarketViewed(
+    symbol: string,
+    marketKey?: string,
+    venues?: readonly PerpsMarketData[],
+    legacyProvider?: PerpsProviderType,
+  ): void {
+    const references = getPerpsWatchlistReferences(
+      symbol,
+      marketKey,
+      venues,
+      legacyProvider,
+    );
+    const [reference] = references;
     const currentNetwork = this.state.isTestnet ? 'testnet' : 'mainnet';
     const now = Date.now();
 
     this.update((state) => {
       const current = state.recentlyViewedMarkets[currentNetwork].filter(
-        (entry) => entry.symbol !== symbol,
+        (entry) => !references.includes(entry.symbol),
       );
       state.recentlyViewedMarkets[currentNetwork] = [
-        { symbol, viewedAt: now },
+        { symbol: reference, viewedAt: now },
         ...current,
       ].slice(0, PERPS_CONSTANTS.RecentlyViewedMarketsLimit);
     });
@@ -9369,12 +11377,12 @@ export class PerpsController extends BaseController<
   /**
    * Get recently viewed markets for the current network.
    *
-   * Returns up to PERPS_CONSTANTS.RecentlyViewedMarketsLimit symbols, ordered
+   * Returns up to PERPS_CONSTANTS.RecentlyViewedMarketsLimit references, ordered
    * newest-first, filtered to entries within the last
    * PERPS_CONSTANTS.RecentlyViewedMarketsTtlMs (24 hours). Returns an empty
    * array when no qualifying entries exist.
    *
-   * @returns Ordered array of market symbols.
+   * @returns Ordered array of saved market references.
    */
   getRecentlyViewedMarkets(): string[] {
     const currentNetwork = this.state.isTestnet ? 'testnet' : 'mainnet';
@@ -9456,7 +11464,9 @@ export class PerpsController extends BaseController<
       ...existingWatchlist,
       [exchangeKey]: {
         ...existingWatchlist[exchangeKey],
-        [network]: this.state.watchlistMarkets[network],
+        [network]: this.state.watchlistMarkets[network].filter(
+          isSharedPerpsMarketReference,
+        ),
       },
     };
 
@@ -9580,7 +11590,10 @@ export class PerpsController extends BaseController<
           };
           const nextWatchlistMarkets: PerpsWatchlistMarkets = {
             ...existingWatchlist,
-            [exchangeKey]: { testnet, mainnet },
+            [exchangeKey]: {
+              testnet: testnet.filter(isSharedPerpsMarketReference),
+              mainnet: mainnet.filter(isSharedPerpsMarketReference),
+            },
           };
           const nextPrefs: NotificationPreferences = {
             ...prefs,
@@ -9620,9 +11633,19 @@ export class PerpsController extends BaseController<
           remoteExchangeWatchlist,
           editsDuringHydration,
         );
+        // AUS holds only bare symbols; keep the local keyed and venue entries.
         this.update((state) => {
-          state.watchlistMarkets.testnet = hydrated.testnet;
-          state.watchlistMarkets.mainnet = hydrated.mainnet;
+          for (const network of ['testnet', 'mainnet'] as const) {
+            const localOnly = state.watchlistMarkets[network].filter(
+              (entry) =>
+                !isSharedPerpsMarketReference(entry) &&
+                !hydrated[network].includes(entry),
+            );
+            state.watchlistMarkets[network] = [
+              ...hydrated[network],
+              ...localOnly,
+            ];
+          }
         });
         this.#debugLog('PerpsController: Watchlist hydrated from AUS', {
           exchangeKey,
@@ -9640,26 +11663,46 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * Report order events to data lake API with retry (non-blocking)
-   * Thin delegation to DataLakeService
+   * Report an order to notify-perps with retry (non-blocking).
+   * Hyperliquid orders go to the orders endpoint (DataLakeService). Lighter
+   * orders enroll the account for notifications instead and never reach it.
    *
    * @param params - The operation parameters.
    * @param params.action - The order action.
    * @param params.symbol - The trading pair symbol.
+   * @param params.providerId - The venue that executed the order, when known.
    * @param params.slPrice - The stop loss price.
    * @param params.tpPrice - The take profit price.
    * @param params.retryCount - Internal retry counter.
    * @param params._traceId - Internal trace ID.
+   * @param provider - The provider that executed the order.
    * @returns Whether the report was sent successfully, with an optional error message.
    */
-  protected async reportOrderToDataLake(params: {
-    action: 'open' | 'close';
-    symbol: string;
-    slPrice?: number;
-    tpPrice?: number;
-    retryCount?: number;
-    _traceId?: string;
-  }): Promise<{ success: boolean; error?: string }> {
+  protected async reportOrderToDataLake(
+    params: {
+      action: 'open' | 'close';
+      symbol: string;
+      providerId?: PerpsProviderType;
+      slPrice?: number;
+      tpPrice?: number;
+      retryCount?: number;
+      _traceId?: string;
+    },
+    provider: PerpsProvider,
+  ): Promise<{ success: boolean; error?: string }> {
+    if (params.providerId === 'lighter') {
+      return this.#lighterNotificationEnrollmentService.enroll({
+        isTestnet: isProviderOnTestnet('lighter', this.state.isTestnet),
+        getAccountIndex: async () => {
+          if (!provider.getNotificationAccountIndex) {
+            throw new Error(
+              'Provider does not support notification enrollment',
+            );
+          }
+          return provider.getNotificationAccountIndex();
+        },
+      });
+    }
     return this.#dataLakeService.reportOrder({
       action: params.action,
       symbol: params.symbol,

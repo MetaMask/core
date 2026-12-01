@@ -67,7 +67,9 @@ export type ServerQuoteRequest = {
   amount: string;
   tradeType: TradeType;
   sender: Hex;
-  recipient: Hex;
+
+  /** Address of the recipient, or another identifier such as a Lighter account index. */
+  recipient: string;
   refundTo?: Hex;
   slippage?: number;
   providers?: string[];
@@ -75,6 +77,14 @@ export type ServerQuoteRequest = {
   authorizationList?: ServerAuthorization[];
   supportsDeferredCalls?: boolean;
   supportsGasless?: boolean;
+
+  /**
+   * Whether the recipient must receive exactly `amount`, with any swap surplus
+   * kept by the provider rather than sent to the recipient. Requires an exact
+   * output trade type. Providers that cannot guarantee this
+   * decline the request.
+   */
+  useTrueExactOutput?: boolean;
 
   /**
    * Whether the quote is funded with a plain token transfer to a provider
@@ -101,6 +111,8 @@ export type ServerQuotePayload = {
   steps: ServerStep[];
   gasless: boolean;
   callsDeferred?: boolean;
+  /** Opaque value to send back unchanged when submitting the quote. */
+  signature?: string;
 };
 
 /** Fee breakdown from a quote. */
@@ -145,19 +157,29 @@ export type ServerQuote = {
   client: ServerQuoteClient;
   steps: ServerStep[];
   gasless: boolean;
+  /** Opaque value to send back unchanged when submitting the quote. */
+  signature?: string;
 };
 
-/** Status values returned by GET /status. */
+/** Log from the source transaction receipt sent to POST /status. */
+export type ServerStatusLog = {
+  address: Hex;
+  data: Hex;
+  topics: Hex[];
+};
+
+/** Status values returned by POST /status. */
 export enum ServerStatus {
   Pending = 'PENDING',
   Submitted = 'SUBMITTED',
   Confirmed = 'CONFIRMED',
   Failed = 'FAILED',
   Refunded = 'REFUNDED',
+  Timeout = 'TIMEOUT',
   Unknown = 'UNKNOWN',
 }
 
-/** Response body from GET /status. */
+/** Response body from POST /status. */
 export type ServerStatusResponse = {
   status: ServerStatus;
   sourceHash?: Hex;
@@ -173,6 +195,7 @@ export type ServerSubmitRequest = {
   to: Hex;
   data: Hex;
   value: string;
+  signature?: string;
   authorizationList?: {
     chainId: number;
     address: Hex;
@@ -186,5 +209,7 @@ export type ServerSubmitRequest = {
 /** Response body from POST /submit. */
 export type ServerSubmitResponse = {
   success: boolean;
+  /** Provider request ID to poll status with, if different to the quote ID. */
+  id?: string;
   error?: string;
 };
