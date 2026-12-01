@@ -9,13 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [27.0.0]
 
-### Uncategorized
-
-- Release 1464.0.0 ([#11800](https://github.com/MetaMask/core/pull/11800))
-- Release 1460.0.0 ([#11789](https://github.com/MetaMask/core/pull/11789))
-- Release 1459.0.0 ([#11784](https://github.com/MetaMask/core/pull/11784))
-- Release 1455.0.0 ([#11761](https://github.com/MetaMask/core/pull/11761))
-
 ### Added
 
 - Add optional `stopReason` and `cancellationFailure` (`rejected`, `unconfirmed`, `not_sent`) to `ChaseOrder`: why a Chase whose child is cancelled on stop ended, and why its cleanup is still pending ([#11828](https://github.com/MetaMask/core/pull/11828))
@@ -48,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** `subscribeToAccount`, `subscribeToTwapOrders`, `subscribeToAvailableToTrade` and `subscribeToMarginAdjustmentLimits` no longer deliver `null`, `[]`, an `onError` or `unavailable` when an aggregated provider is replaced or the default provider changes ([#11742](https://github.com/MetaMask/core/pull/11742))
+  - Pass `onReset` and clear the value you show there; the next delivery is the new provider's. A client that relied on the old delivery keeps showing the previous provider's value until then
+- **BREAKING:** `createLiveTwapOrderList` and `createLiveChaseOrderList` no longer read on a timer, and no longer take `refreshIntervalMs`; `TWAP_ORDER_CONFIG.RefreshIntervalMs` and `CHASE_ORDER_CONFIG.RefreshIntervalMs` are removed ([#11742](https://github.com/MetaMask/core/pull/11742))
+  - Pass a source whose `subscribeToTwapOrders` carries slice fills, and a `subscribeToChaseOrderChanges`. `PerpsController.subscribeToLiveTwapOrders` and `subscribeToChaseOrderLists` need no change
 - Add the partner's permissioned `ignp` HIP-3 dex to `TESTNET_HIP3_CONFIG.EnabledDexs`, so testnet loads and trades `ignp:*` markets alongside `xyz` ([#11701](https://github.com/MetaMask/core/pull/11701))
 - Every `subscribeTo*` method except `subscribeToConnectionState` and `subscribeToProviderHealth` now goes through one shared `StreamChannelManager`: one ref-counted venue subscription per parameter set, the last value replayed to later subscribers, a throttle per subscriber, and REST read only while the transport is down. Callers keep the same API ([#11742](https://github.com/MetaMask/core/pull/11742))
   - Every `Subscribe*Params` type routed through it takes an optional `throttleMs`: the minimum time between deliveries to that subscriber, without affecting other subscribers of the same channel
@@ -61,10 +58,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - When a provider comes up, streams for the selected wallet open before streams for a named wallet so a subscription queued before init cannot take the selected wallet's HyperLiquid binding
   - `subscribeToPrices` subscribers that pass the same symbols in a different order share one channel
   - Stream pauses during writes (`cancelOrders`) now pause Core's own channels: what arrives is held and delivered when the operation ends
-- **BREAKING:** `subscribeToAccount`, `subscribeToTwapOrders`, `subscribeToAvailableToTrade` and `subscribeToMarginAdjustmentLimits` no longer deliver `null`, `[]`, an `onError` or `unavailable` when an aggregated provider is replaced or the default provider changes ([#11742](https://github.com/MetaMask/core/pull/11742))
-  - Pass `onReset` and clear the value you show there; the next delivery is the new provider's. A client that relied on the old delivery keeps showing the previous provider's value until then
-- **BREAKING:** `createLiveTwapOrderList` and `createLiveChaseOrderList` no longer read on a timer, and no longer take `refreshIntervalMs`; `TWAP_ORDER_CONFIG.RefreshIntervalMs` and `CHASE_ORDER_CONFIG.RefreshIntervalMs` are removed ([#11742](https://github.com/MetaMask/core/pull/11742))
-  - Pass a source whose `subscribeToTwapOrders` carries slice fills, and a `subscribeToChaseOrderChanges`. `PerpsController.subscribeToLiveTwapOrders` and `subscribeToChaseOrderLists` need no change
 - Hyperliquid `subscribeToTwapOrders` carries slice fills, from `userTwapSliceFills`, and raises execution totals from them ([#11742](https://github.com/MetaMask/core/pull/11742))
 - Hyperliquid `subscribeToOrderBook` keeps books of one coin with different `nSigFigs`, `mantissa` or `fast` on different sockets, drops a frame older than the last one, and reports a subscription that fails after it opened ([#11742](https://github.com/MetaMask/core/pull/11742))
 - Hyperliquid user streams (`subscribeToPositions`, `subscribeToOrders`, `subscribeToOICaps`) refuse another wallet with `PROVIDER_NOT_AVAILABLE` while one wallet's streams are open, as `subscribeToAccount` does, instead of delivering that wallet's data ([#11742](https://github.com/MetaMask/core/pull/11742))
