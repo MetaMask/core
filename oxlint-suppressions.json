@@ -3636,7 +3636,7 @@
       "count": 7
     },
     "typescript/return-await": {
-      "count": 22
+      "count": 21
     }
   },
   "packages/keyring-controller/tests/mocks/mockEncryptor.ts": {
