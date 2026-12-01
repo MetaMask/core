@@ -4,16 +4,16 @@ import { BigNumber } from 'bignumber.js';
 
 import { projectLogger } from '../../logger.js';
 import type {
-  PayStrategyExecuteRequest,
   QuoteRequest,
-  TransactionPayQuote,
+  TokenQuote,
+  TokenQuotesExecuteRequest,
 } from '../../types.js';
 import {
   getFiatFeeReserveMultiplier,
   getFiatMaxRateDriftPercent,
 } from '../../utils/feature-flags.js';
 import { getTransaction, updateTransaction } from '../../utils/transaction.js';
-import { getServerQuotes } from '../server/server-quotes.js';
+import { getServerQuotesForRequests } from '../server/server-quotes.js';
 import { submitServerQuotes } from '../server/server-submit.js';
 import type { ServerQuote } from '../server/types.js';
 import type { FiatQuote } from './types.js';
@@ -43,9 +43,9 @@ export async function submitWithTransactionData({
   transaction,
 }: {
   baseRequest: QuoteRequest;
-  request: PayStrategyExecuteRequest<FiatQuote>;
+  request: TokenQuotesExecuteRequest<FiatQuote>;
   sourceAmountRaw: string;
-  transaction: PayStrategyExecuteRequest<FiatQuote>['transaction'];
+  transaction: TokenQuotesExecuteRequest<FiatQuote>['transaction'];
 }): Promise<{ transactionHash?: Hex }> {
   const { messenger } = request;
   const transactionId = transaction.id;
@@ -80,7 +80,7 @@ export async function submitWithTransactionData({
     sourceTokenAmount: discoverySourceAmount,
   };
 
-  const discoveryQuotes = await getServerQuotes({
+  const discoveryQuotes = await getServerQuotesForRequests({
     accountSupports7702: request.accountSupports7702,
     from: baseRequest.from,
     messenger,
@@ -139,7 +139,7 @@ export async function submitWithTransactionData({
     targetAmountMinimum: adjustedTargetRaw,
   };
 
-  const relayQuotes = await getServerQuotes({
+  const relayQuotes = await getServerQuotesForRequests({
     accountSupports7702: request.accountSupports7702,
     from: baseRequest.from,
     messenger,
@@ -187,7 +187,7 @@ function calculateFeeReserve({
   feeQuote,
   multiplier,
 }: {
-  feeQuote: TransactionPayQuote<unknown>;
+  feeQuote: TokenQuote<unknown>;
   multiplier: number;
 }): BigNumber {
   const sourceRaw = new BigNumber(feeQuote.sourceAmount.raw);
@@ -219,7 +219,7 @@ function calculateFeeReserve({
  * @returns The adjusted target amount in raw target token units.
  */
 function calculateAdjustedTarget(
-  discoveryQuote: TransactionPayQuote<ServerQuote>,
+  discoveryQuote: TokenQuote<ServerQuote>,
 ): string {
   const targetMinRaw = new BigNumber(discoveryQuote.original.output.raw);
   const targetUsd = new BigNumber(discoveryQuote.targetAmount.usd);

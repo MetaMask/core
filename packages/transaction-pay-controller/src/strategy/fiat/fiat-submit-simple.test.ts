@@ -5,12 +5,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TransactionPayStrategy } from '../../constants.js';
 import type {
-  PayStrategyExecuteRequest,
   QuoteRequest,
-  TransactionPayQuote,
+  TokenQuote,
+  TokenQuotesExecuteRequest,
 } from '../../types.js';
 import { getFiatMaxRateDriftPercent } from '../../utils/feature-flags.js';
-import { getServerQuotes } from '../server/server-quotes.js';
+import { getServerQuotesForRequests } from '../server/server-quotes.js';
 import { submitServerQuotes } from '../server/server-submit.js';
 import type { ServerQuote } from '../server/types.js';
 import { submitSimpleRelay } from './fiat-submit-simple.js';
@@ -65,9 +65,9 @@ const RELAY_QUOTE_MOCK = {
   },
   strategy: TransactionPayStrategy.Relay,
   targetAmount: { fiat: '4.85', usd: '4.85' },
-} as TransactionPayQuote<ServerQuote>;
+} as TokenQuote<ServerQuote>;
 
-function buildFiatQuote(): TransactionPayQuote<FiatQuote> {
+function buildFiatQuote(): TokenQuote<FiatQuote> {
   return {
     ...RELAY_QUOTE_MOCK,
     original: {
@@ -79,8 +79,8 @@ function buildFiatQuote(): TransactionPayQuote<FiatQuote> {
 }
 
 function buildRequest(
-  overrides?: Partial<PayStrategyExecuteRequest<FiatQuote>>,
-): PayStrategyExecuteRequest<FiatQuote> {
+  overrides?: Partial<TokenQuotesExecuteRequest<FiatQuote>>,
+): TokenQuotesExecuteRequest<FiatQuote> {
   return {
     accountSupports7702: false,
     isSmartTransaction: () => false,
@@ -92,13 +92,13 @@ function buildRequest(
 }
 
 describe('submitSimpleRelay', () => {
-  const getRelayQuotesMock = vi.mocked(getServerQuotes);
+  const getRelayQuotesForRequestsMock = vi.mocked(getServerQuotesForRequests);
   const submitRelayQuotesMock = vi.mocked(submitServerQuotes);
   const getFiatMaxRateDriftPercentMock = vi.mocked(getFiatMaxRateDriftPercent);
 
   beforeEach(() => {
     vi.resetAllMocks();
-    getRelayQuotesMock.mockResolvedValue([RELAY_QUOTE_MOCK]);
+    getRelayQuotesForRequestsMock.mockResolvedValue([RELAY_QUOTE_MOCK]);
     submitRelayQuotesMock.mockResolvedValue({ transactionHash: '0xabc' });
     getFiatMaxRateDriftPercentMock.mockReturnValue(10);
   });
@@ -113,8 +113,10 @@ describe('submitSimpleRelay', () => {
       transaction: TRANSACTION_MOCK,
     });
 
-    expect(getRelayQuotesMock).toHaveBeenCalledTimes(1);
-    expect(getRelayQuotesMock.mock.calls[0][0].requests).toStrictEqual([
+    expect(getRelayQuotesForRequestsMock).toHaveBeenCalledTimes(1);
+    expect(
+      getRelayQuotesForRequestsMock.mock.calls[0][0].requests,
+    ).toStrictEqual([
       expect.objectContaining({
         isMaxAmount: false,
         isPostQuote: true,
@@ -145,7 +147,7 @@ describe('submitSimpleRelay', () => {
   });
 
   it('throws when relay returns no quotes', async () => {
-    getRelayQuotesMock.mockResolvedValue([]);
+    getRelayQuotesForRequestsMock.mockResolvedValue([]);
     const req = buildRequest();
 
     await expect(
@@ -175,7 +177,7 @@ describe('submitSimpleRelay', () => {
 
   it('throws when rate drift exceeds configured threshold', async () => {
     getFiatMaxRateDriftPercentMock.mockReturnValue(5);
-    getRelayQuotesMock.mockResolvedValue([
+    getRelayQuotesForRequestsMock.mockResolvedValue([
       {
         ...RELAY_QUOTE_MOCK,
         targetAmount: { fiat: '2.00', usd: '2.00' },
@@ -195,7 +197,7 @@ describe('submitSimpleRelay', () => {
   });
 
   it('passes rate drift when discovery rate is better than original', async () => {
-    getRelayQuotesMock.mockResolvedValue([
+    getRelayQuotesForRequestsMock.mockResolvedValue([
       {
         ...RELAY_QUOTE_MOCK,
         targetAmount: { fiat: '6.00', usd: '6.00' },
@@ -218,7 +220,7 @@ describe('submitSimpleRelay', () => {
     const fiatQuote = buildFiatQuote();
     fiatQuote.sourceAmount = { fiat: '0', human: '0', raw: '0', usd: '0' };
     fiatQuote.targetAmount = { fiat: '0', usd: '0' };
-    getRelayQuotesMock.mockResolvedValue([
+    getRelayQuotesForRequestsMock.mockResolvedValue([
       { ...RELAY_QUOTE_MOCK, targetAmount: { fiat: '2.00', usd: '2.00' } },
     ]);
 

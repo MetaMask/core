@@ -2,18 +2,20 @@ import type { TransactionMeta } from '@metamask/transaction-controller';
 import { TransactionType } from '@metamask/transaction-controller';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  buildGetQuoteRequest,
+  buildTokenQuote,
+  buildTransactionPayQuote,
+} from '../../../tests/quote-factories.js';
 import type { TransactionPayControllerMessenger } from '../../index.js';
-import type {
-  PayStrategyGetQuotesRequest,
-  QuoteRequest,
-  TransactionPayQuote,
-} from '../../types.js';
+import type { QuoteRequest, QuoteRequestsContext } from '../../types.js';
 import {
   getServerEnabledTransactionTypes,
   isServerEnabled,
 } from '../../utils/feature-flags.js';
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
-import { getServerQuotes } from './server-quotes.js';
+import { getQuoteRequestsContext } from '../../utils/quote-requests.js';
+import { getServerQuotesForRequests } from './server-quotes.js';
 import { submitServerQuotes } from './server-submit.js';
 import { ServerStrategy } from './ServerStrategy.js';
 import type { ServerQuote } from './types.js';
@@ -22,10 +24,9 @@ vi.mock(import('./server-quotes.js'));
 vi.mock(import('./server-submit.js'));
 vi.mock(import('../../utils/feature-flags.js'));
 vi.mock(import('../../utils/max-quote.js'));
+vi.mock(import('../../utils/quote-requests.js'));
 
-const QUOTE_MOCK = {
-  estimatedDuration: 5,
-} as TransactionPayQuote<ServerQuote>;
+const QUOTE_MOCK = buildTokenQuote<ServerQuote>({ estimatedDuration: 5 });
 
 const QUOTE_REQUEST_MOCK = {
   from: '0x1234567890123456789012345678901234567890',
@@ -42,10 +43,10 @@ const SUPPORTS_REQUEST_MOCK = {
   messenger: {} as TransactionPayControllerMessenger,
   requests: [QUOTE_REQUEST_MOCK],
   transaction: { type: TransactionType.perpsDeposit } as TransactionMeta,
-} as PayStrategyGetQuotesRequest;
+} as QuoteRequestsContext;
 
 describe('ServerStrategy', () => {
-  const getServerQuotesMock = vi.mocked(getServerQuotes);
+  const getServerQuotesForRequestsMock = vi.mocked(getServerQuotesForRequests);
   const submitServerQuotesMock = vi.mocked(submitServerQuotes);
   const isServerEnabledMock = vi.mocked(isServerEnabled);
   const getServerEnabledTransactionTypesMock = vi.mocked(
@@ -54,7 +55,7 @@ describe('ServerStrategy', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
-    getServerQuotesMock.mockResolvedValue([QUOTE_MOCK]);
+    getServerQuotesForRequestsMock.mockResolvedValue([QUOTE_MOCK]);
     isServerEnabledMock.mockReturnValue(true);
     getServerEnabledTransactionTypesMock.mockReturnValue([
       TransactionType.perpsDeposit,
@@ -63,7 +64,7 @@ describe('ServerStrategy', () => {
 
   describe('supports', () => {
     it('returns true when enabled and the flow is allowlisted', () => {
-      expect(new ServerStrategy().supports(SUPPORTS_REQUEST_MOCK)).toBe(true);
+      expect(callSupports(SUPPORTS_REQUEST_MOCK)).toBe(true);
     });
 
     it('returns false when server strategy is disabled', () => {
@@ -72,14 +73,14 @@ describe('ServerStrategy', () => {
         TransactionType.perpsDeposit,
       ]);
 
-      expect(new ServerStrategy().supports(SUPPORTS_REQUEST_MOCK)).toBe(false);
+      expect(callSupports(SUPPORTS_REQUEST_MOCK)).toBe(false);
     });
 
     it('returns false when the flow is not allowlisted', () => {
       isServerEnabledMock.mockReturnValue(true);
       getServerEnabledTransactionTypesMock.mockReturnValue([]);
 
-      expect(new ServerStrategy().supports(SUPPORTS_REQUEST_MOCK)).toBe(false);
+      expect(callSupports(SUPPORTS_REQUEST_MOCK)).toBe(false);
     });
 
     it('returns false for a true exact output request when the flow is not allowlisted', () => {
@@ -87,7 +88,7 @@ describe('ServerStrategy', () => {
       getServerEnabledTransactionTypesMock.mockReturnValue([]);
 
       expect(
-        new ServerStrategy().supports({
+        callSupports({
           ...SUPPORTS_REQUEST_MOCK,
           requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
         }),
@@ -96,7 +97,7 @@ describe('ServerStrategy', () => {
 
     it('returns true for a true exact output request when the flow is allowlisted', () => {
       expect(
-        new ServerStrategy().supports({
+        callSupports({
           ...SUPPORTS_REQUEST_MOCK,
           requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
         }),
@@ -108,7 +109,7 @@ describe('ServerStrategy', () => {
       getServerEnabledTransactionTypesMock.mockReturnValue([]);
 
       expect(
-        new ServerStrategy().supports({
+        callSupports({
           ...SUPPORTS_REQUEST_MOCK,
           requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
         }),
@@ -117,7 +118,7 @@ describe('ServerStrategy', () => {
 
     it('returns false for a true exact output request with the maximum amount', () => {
       expect(
-        new ServerStrategy().supports({
+        callSupports({
           ...SUPPORTS_REQUEST_MOCK,
           requests: [
             {
@@ -132,7 +133,7 @@ describe('ServerStrategy', () => {
 
     it('returns false when a request has a non-EVM source asset', () => {
       expect(
-        new ServerStrategy().supports({
+        callSupports({
           ...SUPPORTS_REQUEST_MOCK,
           requests: [
             {
@@ -148,16 +149,29 @@ describe('ServerStrategy', () => {
     });
   });
 
-  describe('getQuotes', () => {
-    it('returns result from util', async () => {
-      const result = new ServerStrategy().getQuotes({
-        accountSupports7702: false,
-        messenger: {} as TransactionPayControllerMessenger,
-        requests: [],
-        transaction: {} as TransactionMeta,
-      });
+  describe('getQuote', () => {
+    it('returns aggregated quote from util', async () => {
+      const request = buildGetQuoteRequest();
 
-      expect(await result).toStrictEqual([QUOTE_MOCK]);
+      vi.mocked(getQuoteRequestsContext).mockReturnValue(SUPPORTS_REQUEST_MOCK);
+
+      const result = await new ServerStrategy().getQuote(request);
+
+      expect(result?.original).toStrictEqual([QUOTE_MOCK]);
+      expect(result?.estimatedDuration).toBe(5);
+      expect(getQuoteRequestsContext).toHaveBeenCalledWith(request);
+      expect(getServerQuotesForRequestsMock).toHaveBeenCalledWith(
+        SUPPORTS_REQUEST_MOCK,
+      );
+    });
+
+    it('returns undefined when util returns no quotes', async () => {
+      getServerQuotesForRequestsMock.mockResolvedValue([]);
+      vi.mocked(getQuoteRequestsContext).mockReturnValue(SUPPORTS_REQUEST_MOCK);
+
+      expect(
+        await new ServerStrategy().getQuote(buildGetQuoteRequest()),
+      ).toBeUndefined();
     });
   });
 
@@ -177,7 +191,6 @@ describe('ServerStrategy', () => {
       getMaxAmountRefreshIntervalMock.mockReturnValue(5000);
 
       const refreshRequest = {
-        chainId: 'eip155:1' as const,
         messenger: {} as TransactionPayControllerMessenger,
         transactionId: 'tx-1',
       };
@@ -194,14 +207,18 @@ describe('ServerStrategy', () => {
   describe('execute', () => {
     it('calls util', async () => {
       await new ServerStrategy().execute({
+        ...buildGetQuoteRequest({
+          transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+        }),
         accountSupports7702: false,
         isSmartTransaction: () => false,
-        quotes: [QUOTE_MOCK],
-        messenger: {} as TransactionPayControllerMessenger,
-        transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+        quote: buildTransactionPayQuote({ original: [QUOTE_MOCK] }),
       });
 
       expect(submitServerQuotesMock).toHaveBeenCalledTimes(1);
+      expect(submitServerQuotesMock.mock.calls[0][0].quotes).toStrictEqual([
+        QUOTE_MOCK,
+      ]);
       expect(
         submitServerQuotesMock.mock.calls[0][0].transaction.txParams.from,
       ).toBe('0x1');
@@ -212,11 +229,12 @@ describe('ServerStrategy', () => {
 
       await expect(
         new ServerStrategy().execute({
+          ...buildGetQuoteRequest({
+            transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+          }),
           accountSupports7702: false,
           isSmartTransaction: () => false,
-          quotes: [QUOTE_MOCK],
-          messenger: {} as TransactionPayControllerMessenger,
-          transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+          quote: buildTransactionPayQuote({ original: [QUOTE_MOCK] }),
         }),
       ).rejects.toThrow('Server submit: boom');
     });
@@ -226,13 +244,31 @@ describe('ServerStrategy', () => {
 
       await expect(
         new ServerStrategy().execute({
+          ...buildGetQuoteRequest({
+            transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+          }),
           accountSupports7702: false,
           isSmartTransaction: () => false,
-          quotes: [QUOTE_MOCK],
-          messenger: {} as TransactionPayControllerMessenger,
-          transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+          quote: buildTransactionPayQuote({ original: [QUOTE_MOCK] }),
         }),
       ).rejects.toThrow('Server submit: plain string error');
     });
   });
 });
+
+/**
+ * Call `supports` on a new strategy with a mocked quote requests context.
+ *
+ * @param context - Quote requests context returned by the mocked builder.
+ * @returns Whether the strategy supports the request.
+ */
+function callSupports(context: QuoteRequestsContext): boolean {
+  vi.mocked(getQuoteRequestsContext).mockReturnValue(context);
+
+  return new ServerStrategy().supports(
+    buildGetQuoteRequest({
+      messenger: context.messenger,
+      transaction: context.transaction,
+    }),
+  );
+}

@@ -10,11 +10,10 @@ import { BigNumber } from 'bignumber.js';
 import { TransactionPayStrategy } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type {
-  PayStrategyGetQuotesRequest,
-  TransactionPayControllerMessenger,
+  TokenQuote,
   TransactionFiatPayment,
+  TransactionPayControllerMessenger,
   TransactionPayRequiredToken,
-  TransactionPayQuote,
 } from '../../types.js';
 import { getCaipAccountId } from '../../utils/account.js';
 import { prefixError } from '../../utils/error-prefix.js';
@@ -54,11 +53,11 @@ export async function getDirectMusdFiatQuote({
 }: {
   amountFiat: string;
   fiatPaymentMethod: string;
-  messenger: PayStrategyGetQuotesRequest['messenger'];
+  messenger: TransactionPayControllerMessenger;
   moneyAccountAddress: Hex;
   requiredToken: TransactionPayRequiredToken;
   transactionId: string;
-}): Promise<TransactionPayQuote<FiatQuote> | undefined> {
+}): Promise<TokenQuote<FiatQuote> | undefined> {
   try {
     const adjustedAmount = Number(amountFiat);
 
@@ -115,7 +114,7 @@ export async function getDirectMusdFiatQuote({
  * @returns True when the quote originated from the direct mUSD fiat path.
  */
 export function isDirectMusdMoneyAccountQuote(
-  quote: Pick<TransactionPayQuote<unknown>, 'request'> | undefined,
+  quote: Pick<TokenQuote<unknown>, 'request'> | undefined,
 ): boolean {
   return quote?.request.isDirectMusdMoneyAccount === true;
 }
@@ -180,10 +179,10 @@ function combineDirectMusdFiatQuote({
 }: {
   amountFiat: string;
   fiatQuote: RampsQuote;
-  messenger: PayStrategyGetQuotesRequest['messenger'];
+  messenger: TransactionPayControllerMessenger;
   moneyAccountAddress: Hex;
   requiredToken: TransactionPayRequiredToken;
-}): TransactionPayQuote<FiatQuote> {
+}): TokenQuote<FiatQuote> {
   const tokenInfo = getTokenInfo(
     messenger,
     MUSD_MONAD_FIAT_ASSET.address,

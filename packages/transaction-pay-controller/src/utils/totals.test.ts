@@ -4,11 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { TransactionPayStrategy } from '../index.js';
 import type { TransactionPayControllerMessenger } from '../index.js';
 import type {
-  QuoteRequest,
+  TokenQuote,
   TransactionPayQuote,
   TransactionPayRequiredToken,
 } from '../types.js';
 import { calculateTransactionGasCost } from './gas.js';
+import { aggregateTokenQuotes } from './quote-aggregation.js';
 import { calculateTotals } from './totals.js';
 
 vi.mock(import('./gas.js'));
@@ -51,7 +52,6 @@ const QUOTE_1_MOCK: TransactionPayQuote<unknown> = {
   },
   isInputBased: false,
   original: {},
-  request: {} as QuoteRequest,
   sourceAmount: {
     human: '7.77',
     fiat: '7.77',
@@ -112,7 +112,6 @@ const QUOTE_2_MOCK: TransactionPayQuote<unknown> = {
   },
   isInputBased: false,
   original: {},
-  request: {} as QuoteRequest,
   sourceAmount: {
     human: '13.13',
     fiat: '13.13',
@@ -135,6 +134,18 @@ function getQuote(
   return { ...quote, isInputBased };
 }
 
+/**
+ * Aggregate quotes into the single quote passed to `calculateTotals`.
+ *
+ * @param quotes - Quotes to aggregate.
+ * @returns Aggregated quote.
+ */
+function aggregate(
+  quotes: TransactionPayQuote<unknown>[],
+): TransactionPayQuote<unknown> | undefined {
+  return aggregateTokenQuotes(quotes as TokenQuote<unknown>[]);
+}
+
 describe('Totals Utils', () => {
   const calculateTransactionGasCostMock = vi.mocked(
     calculateTransactionGasCost,
@@ -155,7 +166,7 @@ describe('Totals Utils', () => {
   describe('calculateTotals', () => {
     it('returns estimated duration', () => {
       const result = calculateTotals({
-        quotes: [QUOTE_1_MOCK, QUOTE_2_MOCK],
+        quote: aggregate([QUOTE_1_MOCK, QUOTE_2_MOCK]),
         tokens: [],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -166,7 +177,7 @@ describe('Totals Utils', () => {
 
     it('returns total', () => {
       const result = calculateTotals({
-        quotes: [QUOTE_1_MOCK, QUOTE_2_MOCK],
+        quote: aggregate([QUOTE_1_MOCK, QUOTE_2_MOCK]),
         tokens: [TOKEN_1_MOCK, TOKEN_2_MOCK],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -178,7 +189,7 @@ describe('Totals Utils', () => {
 
     it('returns adjusted total when all quotes are input-based', () => {
       const result = calculateTotals({
-        quotes: [getQuote(true), getQuote(true, QUOTE_2_MOCK)],
+        quote: aggregate([getQuote(true), getQuote(true, QUOTE_2_MOCK)]),
         tokens: [TOKEN_1_MOCK, TOKEN_2_MOCK],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -190,7 +201,7 @@ describe('Totals Utils', () => {
 
     it('returns isInputBased true for an input-based quote', () => {
       const result = calculateTotals({
-        quotes: [getQuote(true)],
+        quote: aggregate([getQuote(true)]),
         tokens: [],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -201,7 +212,7 @@ describe('Totals Utils', () => {
 
     it('returns isInputBased false for an output-based quote', () => {
       const result = calculateTotals({
-        quotes: [getQuote(false)],
+        quote: aggregate([getQuote(false)]),
         tokens: [],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -212,12 +223,12 @@ describe('Totals Utils', () => {
 
     it('returns isInputBased true regardless of the strategy', () => {
       const result = calculateTotals({
-        quotes: [
+        quote: aggregate([
           {
             ...getQuote(true),
             strategy: TransactionPayStrategy.Server,
           },
-        ],
+        ]),
         tokens: [],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -231,7 +242,7 @@ describe('Totals Utils', () => {
       delete quoteWithoutInputBased.isInputBased;
 
       const result = calculateTotals({
-        quotes: [quoteWithoutInputBased],
+        quote: aggregate([quoteWithoutInputBased]),
         tokens: [],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -242,7 +253,6 @@ describe('Totals Utils', () => {
 
     it('returns isInputBased false when there are no quotes', () => {
       const result = calculateTotals({
-        quotes: [],
         tokens: [],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -253,7 +263,7 @@ describe('Totals Utils', () => {
 
     it('returns isInputBased false for mixed input- and output-based quotes', () => {
       const result = calculateTotals({
-        quotes: [getQuote(true), QUOTE_2_MOCK],
+        quote: aggregate([getQuote(true), QUOTE_2_MOCK]),
         tokens: [],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -264,7 +274,7 @@ describe('Totals Utils', () => {
 
     it('returns isInputBased true when all aggregate quotes are input-based', () => {
       const result = calculateTotals({
-        quotes: [getQuote(true), getQuote(true, QUOTE_2_MOCK)],
+        quote: aggregate([getQuote(true), getQuote(true, QUOTE_2_MOCK)]),
         tokens: [],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -311,7 +321,7 @@ describe('Totals Utils', () => {
       };
 
       const result = calculateTotals({
-        quotes: [quote],
+        quote: aggregate([quote]),
         tokens: [token],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -331,7 +341,7 @@ describe('Totals Utils', () => {
 
       const result = calculateTotals({
         fiatPaymentAmount: '20.00',
-        quotes: [fiatQuote, QUOTE_2_MOCK],
+        quote: aggregate([fiatQuote, QUOTE_2_MOCK]),
         tokens: [TOKEN_1_MOCK, TOKEN_2_MOCK],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -360,7 +370,7 @@ describe('Totals Utils', () => {
 
       const result = calculateTotals({
         fiatPaymentAmount: '15',
-        quotes: [fiatQuote],
+        quote: aggregate([fiatQuote]),
         tokens: [],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -386,7 +396,7 @@ describe('Totals Utils', () => {
       };
 
       const result = calculateTotals({
-        quotes: [fiatQuote, QUOTE_2_MOCK],
+        quote: aggregate([fiatQuote, QUOTE_2_MOCK]),
         tokens: [TOKEN_1_MOCK, TOKEN_2_MOCK],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -398,7 +408,7 @@ describe('Totals Utils', () => {
 
     it('returns total excluding token amount not in quote', () => {
       const result = calculateTotals({
-        quotes: [QUOTE_1_MOCK, QUOTE_2_MOCK],
+        quote: aggregate([QUOTE_1_MOCK, QUOTE_2_MOCK]),
         tokens: [
           TOKEN_1_MOCK,
           {
@@ -418,7 +428,7 @@ describe('Totals Utils', () => {
 
     it('returns metaMask fees', () => {
       const result = calculateTotals({
-        quotes: [QUOTE_1_MOCK, QUOTE_2_MOCK],
+        quote: aggregate([QUOTE_1_MOCK, QUOTE_2_MOCK]),
         tokens: [],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -430,7 +440,7 @@ describe('Totals Utils', () => {
 
     it('returns provider fees', () => {
       const result = calculateTotals({
-        quotes: [QUOTE_1_MOCK, QUOTE_2_MOCK],
+        quote: aggregate([QUOTE_1_MOCK, QUOTE_2_MOCK]),
         tokens: [],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -442,7 +452,7 @@ describe('Totals Utils', () => {
 
     it('returns source network fees', () => {
       const result = calculateTotals({
-        quotes: [QUOTE_1_MOCK, QUOTE_2_MOCK],
+        quote: aggregate([QUOTE_1_MOCK, QUOTE_2_MOCK]),
         tokens: [],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -456,7 +466,7 @@ describe('Totals Utils', () => {
 
     it('returns target network fees', () => {
       const result = calculateTotals({
-        quotes: [QUOTE_1_MOCK, QUOTE_2_MOCK],
+        quote: aggregate([QUOTE_1_MOCK, QUOTE_2_MOCK]),
         tokens: [],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -468,7 +478,6 @@ describe('Totals Utils', () => {
 
     it('returns target network fee as transaction fee if no quotes', () => {
       const result = calculateTotals({
-        quotes: [],
         tokens: [],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,
@@ -481,7 +490,7 @@ describe('Totals Utils', () => {
 
     it('returns source amount', () => {
       const result = calculateTotals({
-        quotes: [QUOTE_1_MOCK, QUOTE_2_MOCK],
+        quote: aggregate([QUOTE_1_MOCK, QUOTE_2_MOCK]),
         tokens: [],
         messenger: MESSENGER_MOCK,
         transaction: TRANSACTION_META_MOCK,

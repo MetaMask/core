@@ -7,8 +7,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMessengerMock } from '../../tests/messenger-mock.js';
 import { TransactionPayStrategy } from '../index.js';
 import type {
+  TransactionData,
   TransactionPayControllerState,
   TransactionPayQuote,
+  TransactionPayRequiredToken,
 } from '../types.js';
 import { getStrategyByName } from '../utils/strategy.js';
 import { TransactionPayPublishHook } from './TransactionPayPublishHook.js';
@@ -23,9 +25,14 @@ const TRANSACTION_META_MOCK = {
 } as TransactionMeta;
 
 const QUOTE_MOCK = {
-  request: { sourceAssetId: 'eip155:1/slip44:60' },
   strategy: TransactionPayStrategy.Across,
-} as unknown as TransactionPayQuote<unknown>;
+} as TransactionPayQuote<unknown>;
+
+const TRANSACTION_DATA_MOCK = {
+  isLoading: false,
+  quote: QUOTE_MOCK,
+  tokens: [{} as TransactionPayRequiredToken],
+} as TransactionData;
 
 describe('TransactionPayPublishHook', () => {
   const isSmartTransactionMock = vi.fn();
@@ -72,16 +79,14 @@ describe('TransactionPayPublishHook', () => {
 
     getStrategyByNameMock.mockReturnValue({
       execute: executeMock,
-      getQuotes: vi.fn(),
+      getQuote: vi.fn(),
     });
 
     isSmartTransactionMock.mockReturnValue(false);
 
     getControllerStateMock.mockReturnValue({
       transactionData: {
-        [TRANSACTION_META_MOCK.id]: {
-          quotes: [QUOTE_MOCK, QUOTE_MOCK],
-        },
+        [TRANSACTION_META_MOCK.id]: TRANSACTION_DATA_MOCK,
       },
     });
 
@@ -90,15 +95,18 @@ describe('TransactionPayPublishHook', () => {
     });
   });
 
-  it('executes strategy with quotes', async () => {
+  it('executes strategy with quote', async () => {
     await runHook();
 
-    expect(executeMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        accountSupports7702: true,
-        quotes: [QUOTE_MOCK, QUOTE_MOCK],
-      }),
-    );
+    expect(executeMock).toHaveBeenCalledWith({
+      accountSupports7702: true,
+      isSmartTransaction: isSmartTransactionMock,
+      messenger,
+      quote: QUOTE_MOCK,
+      requiredTokens: TRANSACTION_DATA_MOCK.tokens,
+      transaction: TRANSACTION_META_MOCK,
+      transactionData: TRANSACTION_DATA_MOCK,
+    });
   });
 
   it('selects strategy from quote', async () => {
@@ -141,7 +149,7 @@ describe('TransactionPayPublishHook', () => {
         [TRANSACTION_META_MOCK.id]: {
           isLoading: false,
           paymentToken: { address: '0x123' },
-          quotes: [{ strategy: TransactionPayStrategy.None }],
+          quote: { strategy: TransactionPayStrategy.None },
           tokens: [],
         },
       },

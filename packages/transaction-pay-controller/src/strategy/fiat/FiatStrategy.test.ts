@@ -2,12 +2,18 @@ import { TransactionType } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  buildGetQuoteRequest,
+  buildTokenQuote,
+  buildTransactionPayQuote,
+} from '../../../tests/quote-factories.js';
 import type { TransactionPayControllerMessenger } from '../../index.js';
 import type {
   PayStrategyResumeRequest,
-  TransactionPayQuote,
+  QuoteRequestsContext,
 } from '../../types.js';
-import { getFiatQuotes } from './fiat-quotes.js';
+import { getQuoteRequestsContext } from '../../utils/quote-requests.js';
+import { getFiatQuotesForRequests } from './fiat-quotes.js';
 import { resumeFiatDirectMusd } from './fiat-resume.js';
 import { submitFiatQuotes } from './fiat-submit.js';
 import { FiatStrategy } from './FiatStrategy.js';
@@ -16,29 +22,28 @@ import type { FiatQuote } from './types.js';
 vi.mock(import('./fiat-quotes.js'));
 vi.mock(import('./fiat-resume.js'));
 vi.mock(import('./fiat-submit.js'));
+vi.mock(import('../../utils/quote-requests.js'));
 
-const QUOTE_MOCK = {
-  estimatedDuration: 5,
-} as TransactionPayQuote<FiatQuote>;
+const QUOTE_MOCK = buildTokenQuote<FiatQuote>({ estimatedDuration: 5 });
 
 const MESSENGER_MOCK = {
   call: vi.fn().mockReturnValue({ remoteFeatureFlags: {} }),
 } as unknown as TransactionPayControllerMessenger;
 
 describe('FiatStrategy', () => {
-  const getFiatQuotesMock = vi.mocked(getFiatQuotes);
+  const getFiatQuotesForRequestsMock = vi.mocked(getFiatQuotesForRequests);
   const resumeFiatDirectMusdMock = vi.mocked(resumeFiatDirectMusd);
   const submitFiatQuotesMock = vi.mocked(submitFiatQuotes);
 
   beforeEach(() => {
     vi.resetAllMocks();
-    getFiatQuotesMock.mockResolvedValue([QUOTE_MOCK]);
+    getFiatQuotesForRequestsMock.mockResolvedValue([QUOTE_MOCK]);
   });
 
   describe('supports', () => {
     it('returns true for requests with an EVM source asset', () => {
       expect(
-        new FiatStrategy().supports({
+        callSupports({
           accountSupports7702: false,
           from: '0x1',
           messenger: MESSENGER_MOCK,
@@ -61,7 +66,7 @@ describe('FiatStrategy', () => {
 
     it('returns false for requests with a non-EVM source asset', () => {
       expect(
-        new FiatStrategy().supports({
+        callSupports({
           accountSupports7702: false,
           from: '0x1',
           messenger: MESSENGER_MOCK,
@@ -85,18 +90,32 @@ describe('FiatStrategy', () => {
     });
   });
 
-  describe('getQuotes', () => {
-    it('delegates to getFiatQuotes', async () => {
-      const request = {
+  describe('getQuote', () => {
+    it('returns aggregated quote from getFiatQuotesForRequests', async () => {
+      const context = {
         messenger: MESSENGER_MOCK,
         requests: [],
         transaction: {} as TransactionMeta,
-      };
+      } as unknown as QuoteRequestsContext;
+      const request = buildGetQuoteRequest({ messenger: MESSENGER_MOCK });
 
-      const result = await new FiatStrategy().getQuotes(request);
+      vi.mocked(getQuoteRequestsContext).mockReturnValue(context);
 
-      expect(result).toStrictEqual([QUOTE_MOCK]);
-      expect(getFiatQuotesMock).toHaveBeenCalledWith(request);
+      const result = await new FiatStrategy().getQuote(request);
+
+      expect(result?.original).toStrictEqual([QUOTE_MOCK]);
+      expect(getQuoteRequestsContext).toHaveBeenCalledWith(request);
+      expect(getFiatQuotesForRequestsMock).toHaveBeenCalledWith(context);
+    });
+
+    it('returns undefined when there are no quotes', async () => {
+      getFiatQuotesForRequestsMock.mockResolvedValue([]);
+
+      expect(
+        await new FiatStrategy().getQuote(
+          buildGetQuoteRequest({ messenger: MESSENGER_MOCK }),
+        ),
+      ).toBeUndefined();
     });
   });
 
@@ -105,13 +124,18 @@ describe('FiatStrategy', () => {
       submitFiatQuotesMock.mockResolvedValue({ transactionHash: '0x1234' });
 
       await new FiatStrategy().execute({
+        ...buildGetQuoteRequest({
+          transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+        }),
+        accountSupports7702: false,
         isSmartTransaction: () => false,
-        quotes: [QUOTE_MOCK],
-        messenger: {} as TransactionPayControllerMessenger,
-        transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+        quote: buildTransactionPayQuote({ original: [QUOTE_MOCK] }),
       });
 
       expect(submitFiatQuotesMock).toHaveBeenCalledTimes(1);
+      expect(submitFiatQuotesMock.mock.calls[0][0].quotes).toStrictEqual([
+        QUOTE_MOCK,
+      ]);
       expect(
         submitFiatQuotesMock.mock.calls[0][0].transaction.txParams.from,
       ).toBe('0x1');
@@ -123,10 +147,12 @@ describe('FiatStrategy', () => {
 
       const thrown = await new FiatStrategy()
         .execute({
+          ...buildGetQuoteRequest({
+            transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+          }),
+          accountSupports7702: false,
           isSmartTransaction: () => false,
-          quotes: [QUOTE_MOCK],
-          messenger: {} as TransactionPayControllerMessenger,
-          transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+          quote: buildTransactionPayQuote({ original: [QUOTE_MOCK] }),
         })
         .catch((caught) => caught);
 
@@ -139,10 +165,12 @@ describe('FiatStrategy', () => {
 
       await expect(
         new FiatStrategy().execute({
+          ...buildGetQuoteRequest({
+            transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+          }),
+          accountSupports7702: false,
           isSmartTransaction: () => false,
-          quotes: [QUOTE_MOCK],
-          messenger: {} as TransactionPayControllerMessenger,
-          transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+          quote: buildTransactionPayQuote({ original: [QUOTE_MOCK] }),
         }),
       ).rejects.toThrow('Fiat: Missing transaction hash');
     });
@@ -156,10 +184,12 @@ describe('FiatStrategy', () => {
 
       await expect(
         new FiatStrategy().execute({
+          ...buildGetQuoteRequest({
+            transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+          }),
+          accountSupports7702: false,
           isSmartTransaction: () => false,
-          quotes: [QUOTE_MOCK],
-          messenger: {} as TransactionPayControllerMessenger,
-          transaction: { txParams: { from: '0x1' } } as TransactionMeta,
+          quote: buildTransactionPayQuote({ original: [QUOTE_MOCK] }),
         }),
       ).rejects.toThrow(
         'Fiat: Post-Ramp: Direct mUSD: Second leg: Vault: Missing transaction hash',
@@ -283,3 +313,17 @@ describe('FiatStrategy', () => {
     });
   });
 });
+
+/**
+ * Call `supports` on a new strategy with a mocked quote requests context.
+ *
+ * @param context - Quote requests context returned by the mocked builder.
+ * @returns Whether the strategy supports the request.
+ */
+function callSupports(context: QuoteRequestsContext): boolean {
+  vi.mocked(getQuoteRequestsContext).mockReturnValue(context);
+
+  return new FiatStrategy().supports(
+    buildGetQuoteRequest({ messenger: context.messenger }),
+  );
+}

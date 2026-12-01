@@ -13,10 +13,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getMessengerMock } from '../../../tests/messenger-mock.js';
 import { PaymentOverride } from '../../constants.js';
-import type {
-  PayStrategyExecuteRequest,
-  TransactionPayQuote,
-} from '../../types.js';
+import type { TokenQuote, TokenQuotesExecuteRequest } from '../../types.js';
 import {
   getServerPollingInterval,
   getSlippage,
@@ -43,7 +40,7 @@ import {
   ServerApiError,
   submitServerIntent,
 } from './server-api.js';
-import { getServerQuotes } from './server-quotes.js';
+import { getServerQuotesForRequests } from './server-quotes.js';
 import { getServerSubmitParams, submitServerQuotes } from './server-submit.js';
 import { ServerStatus } from './types.js';
 import type {
@@ -177,7 +174,7 @@ const QUOTE_MOCK = {
   sourceAmount: { fiat: '1', human: '1', raw: '1230000', usd: '1' },
   strategy: 'server',
   targetAmount: { fiat: '1', usd: '1' },
-} as TransactionPayQuote<ServerQuote>;
+} as TokenQuote<ServerQuote>;
 
 const DELEGATION_MOCK = {
   authorizationList: [
@@ -218,7 +215,7 @@ describe('submitServerQuotes', () => {
   } = getMessengerMock();
 
   let currentTransaction: TransactionMeta;
-  let request: PayStrategyExecuteRequest<ServerQuote>;
+  let request: TokenQuotesExecuteRequest<ServerQuote>;
 
   beforeEach(() => {
     vi.resetAllMocks();
@@ -572,7 +569,7 @@ describe('submitServerQuotes', () => {
         isGasFeeSponsored: true,
         nestedTransactions: [{ data: '0x1234', to: ORIGINAL_FROM_MOCK }],
       };
-      const quotes = await getServerQuotes({
+      const quotes = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: QUOTE_FROM_MOCK,
         messenger: request.messenger,
@@ -1202,7 +1199,7 @@ describe('submitServerQuotes', () => {
 
     const buildNonGaslessRequest = (
       overrides: Partial<ServerQuote> = {},
-    ): PayStrategyExecuteRequest<ServerQuote> => {
+    ): TokenQuotesExecuteRequest<ServerQuote> => {
       const quote = cloneDeep(QUOTE_MOCK);
       quote.original = {
         ...quote.original,
@@ -1290,8 +1287,8 @@ describe('submitServerQuotes', () => {
       ];
 
       function withoutAccountOverride(
-        executeRequest: PayStrategyExecuteRequest<ServerQuote>,
-      ): PayStrategyExecuteRequest<ServerQuote> {
+        executeRequest: TokenQuotesExecuteRequest<ServerQuote>,
+      ): TokenQuotesExecuteRequest<ServerQuote> {
         executeRequest.transaction.txParams.from = QUOTE_FROM_MOCK;
         return executeRequest;
       }
@@ -1431,7 +1428,7 @@ describe('submitServerQuotes', () => {
 
     const buildSponsoredRequest = (
       overrides: Partial<ServerQuote> = {},
-    ): PayStrategyExecuteRequest<ServerQuote> => {
+    ): TokenQuotesExecuteRequest<ServerQuote> => {
       const sponsoredRequest = buildNonGaslessRequest(overrides);
       const { chainId } = sponsoredRequest.transaction;
 
@@ -1727,7 +1724,7 @@ describe('submitServerQuotes', () => {
 
     const buildSignatureRequest = (
       overrides: Partial<ServerQuote> = {},
-    ): PayStrategyExecuteRequest<ServerQuote> => {
+    ): TokenQuotesExecuteRequest<ServerQuote> => {
       const quote = cloneDeep(QUOTE_MOCK);
       quote.original = {
         ...quote.original,
@@ -1817,7 +1814,7 @@ describe('submitServerQuotes', () => {
         ok: true,
       } as Response);
 
-      const req: PayStrategyExecuteRequest<ServerQuote> = {
+      const req: TokenQuotesExecuteRequest<ServerQuote> = {
         accountSupports7702: true,
         isSmartTransaction: (): boolean => false,
         messenger,
@@ -1852,7 +1849,7 @@ describe('submitServerQuotes', () => {
 
       const quote = cloneDeep(QUOTE_MOCK);
       quote.original.gasless = false;
-      const req: PayStrategyExecuteRequest<ServerQuote> = {
+      const req: TokenQuotesExecuteRequest<ServerQuote> = {
         accountSupports7702: true,
         isSmartTransaction: (): boolean => false,
         messenger,
@@ -1872,7 +1869,7 @@ describe('submitServerQuotes', () => {
 
       const quote = cloneDeep(QUOTE_MOCK);
       quote.original.gasless = false;
-      const req: PayStrategyExecuteRequest<ServerQuote> = {
+      const req: TokenQuotesExecuteRequest<ServerQuote> = {
         accountSupports7702: true,
         isSmartTransaction: (): boolean => false,
         messenger,
@@ -1888,8 +1885,8 @@ describe('submitServerQuotes', () => {
 
   describe('buildTransactionParams', () => {
     const buildRequest = (
-      overrides: Partial<TransactionPayQuote<ServerQuote>> = {},
-    ): PayStrategyExecuteRequest<ServerQuote> => {
+      overrides: Partial<TokenQuote<ServerQuote>> = {},
+    ): TokenQuotesExecuteRequest<ServerQuote> => {
       const quote = { ...cloneDeep(QUOTE_MOCK), ...overrides };
       quote.original.gasless = false;
       return {
@@ -2167,7 +2164,7 @@ describe('submitServerQuotes', () => {
         ],
       };
 
-      const req: PayStrategyExecuteRequest<ServerQuote> = {
+      const req: TokenQuotesExecuteRequest<ServerQuote> = {
         accountSupports7702: true,
         isSmartTransaction: (): boolean => false,
         messenger,

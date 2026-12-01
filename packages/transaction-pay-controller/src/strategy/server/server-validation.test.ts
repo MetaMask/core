@@ -14,7 +14,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDefaultRemoteFeatureFlagControllerState } from '../../../../remote-feature-flag-controller/src/remote-feature-flag-controller.js';
 import { getMessengerMock } from '../../../tests/messenger-mock.js';
 import { PaymentOverride } from '../../constants.js';
-import type { TransactionPayQuote } from '../../types.js';
+import type { TokenQuote } from '../../types.js';
 import { GasPaymentMode } from '../../utils/gas-payment.js';
 import { buildPolymarketDepositWalletSimulation } from '../../utils/polymarket/withdraw.js';
 import { validateQuoteExecution } from '../../utils/validation.js';
@@ -121,8 +121,8 @@ function buildQuote({
   request = {},
 }: {
   original?: Partial<ServerQuote>;
-  request?: Partial<TransactionPayQuote<ServerQuote>['request']>;
-} = {}): TransactionPayQuote<ServerQuote> {
+  request?: Partial<TokenQuote<ServerQuote>['request']>;
+} = {}): TokenQuote<ServerQuote> {
   return {
     dust: { fiat: '0', usd: '0' },
     estimatedDuration: 30,

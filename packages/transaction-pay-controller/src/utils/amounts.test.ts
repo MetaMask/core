@@ -1,7 +1,7 @@
 import { BigNumber } from 'bignumber.js';
 import { describe, expect, it } from 'vitest';
 
-import { getFiatValueFromUsd, sumAmounts } from './amounts.js';
+import { getFiatValueFromUsd, sumAmounts, sumFiat } from './amounts.js';
 
 describe('Amounts utils', () => {
   describe('sumAmounts', () => {
@@ -35,6 +35,33 @@ describe('Amounts utils', () => {
         human: '8.8',
         raw: '10',
         usd: '13.2',
+      });
+    });
+  });
+
+  describe('sumFiat', () => {
+    it('returns zeroes when no values are provided', () => {
+      expect(sumFiat([])).toStrictEqual({
+        fiat: '0',
+        usd: '0',
+      });
+    });
+
+    it('sums fiat and usd values', () => {
+      expect(
+        sumFiat([
+          {
+            fiat: '1.1',
+            usd: '2.2',
+          },
+          {
+            fiat: '3.3',
+            usd: '4.4',
+          },
+        ]),
+      ).toStrictEqual({
+        fiat: '4.4',
+        usd: '6.6',
       });
     });
   });

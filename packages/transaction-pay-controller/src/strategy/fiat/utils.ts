@@ -11,8 +11,8 @@ import { BigNumber } from 'bignumber.js';
 
 import { projectLogger } from '../../logger.js';
 import type {
+  TokenQuote,
   TransactionPayControllerMessenger,
-  TransactionPayQuote,
 } from '../../types.js';
 import {
   getFiatAssetPerTransactionType,
@@ -286,8 +286,8 @@ export function validateRelayRateDrift({
   maxRateDriftPercent,
   transactionId,
 }: {
-  originalQuote: TransactionPayQuote<unknown>;
-  discoveryQuote: TransactionPayQuote<unknown>;
+  originalQuote: TokenQuote<unknown>;
+  discoveryQuote: TokenQuote<unknown>;
   maxRateDriftPercent: number;
   transactionId: string;
 }): void {

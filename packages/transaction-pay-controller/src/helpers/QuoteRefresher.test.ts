@@ -30,7 +30,7 @@ describe('QuoteRefresher', () => {
    */
   function publishStateChange({ hasQuotes }: { hasQuotes: boolean }): void {
     const transactionData = {
-      '123': (hasQuotes ? { quotes: [{}] } : {}) as TransactionData,
+      '123': (hasQuotes ? { quote: {} } : {}) as TransactionData,
     };
 
     publish(
@@ -93,7 +93,7 @@ describe('QuoteRefresher', () => {
       {
         transactionData: {
           '123': {
-            quotes: [{ strategy: TransactionPayStrategy.None }],
+            quote: { strategy: TransactionPayStrategy.None },
           } as TransactionData,
         },
       },

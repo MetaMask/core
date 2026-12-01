@@ -14,9 +14,9 @@ import { BigNumber } from 'bignumber.js';
 import { NATIVE_TOKEN_ADDRESS } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type {
+  TokenQuote,
   TransactionPayControllerMessenger,
   TransactionPayFiatOptions,
-  TransactionPayQuote,
 } from '../../types.js';
 import { getNetworkClientId } from '../../utils/provider.js';
 import {
@@ -55,7 +55,7 @@ export async function fundFiatOrderFromTestSource({
 }: {
   fiat: TransactionPayFiatOptions;
   messenger: TransactionPayControllerMessenger;
-  quote: TransactionPayQuote<FiatQuote>;
+  quote: TokenQuote<FiatQuote>;
   transaction: TransactionMeta;
 }): Promise<RampsOrder> {
   const fundingSource = fiat.testFundingSource;
@@ -138,7 +138,7 @@ function getFiatFundingRecipient({
   quote,
   transaction,
 }: {
-  quote: TransactionPayQuote<FiatQuote>;
+  quote: TokenQuote<FiatQuote>;
   transaction: TransactionMeta;
 }): Hex {
   if (isDirectMusdMoneyAccountQuote(quote)) {

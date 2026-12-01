@@ -19,9 +19,9 @@ import { BigNumber } from 'bignumber.js';
 import { projectLogger } from '../../logger.js';
 import type {
   GetDelegationTransactionCallback,
-  PayStrategyExecuteRequest,
+  TokenQuote,
+  TokenQuotesExecuteRequest,
   TransactionPayControllerMessenger,
-  TransactionPayQuote,
 } from '../../types.js';
 import { accountSupports7702 } from '../../utils/account.js';
 import { getServerPollingInterval } from '../../utils/feature-flags.js';
@@ -130,7 +130,7 @@ function isTransactionStep(
  * @returns An object containing the transaction hash if available.
  */
 export async function submitServerQuotes(
-  request: PayStrategyExecuteRequest<ServerQuote>,
+  request: TokenQuotesExecuteRequest<ServerQuote>,
 ): Promise<{ transactionHash?: Hex }> {
   log('Executing server quotes', request);
 
@@ -159,7 +159,7 @@ export async function submitServerQuotes(
  * @returns Ordered transaction params for submission.
  */
 export async function getServerSubmitParams(
-  quote: TransactionPayQuote<ServerQuote>,
+  quote: TokenQuote<ServerQuote>,
   messenger: TransactionPayControllerMessenger,
   transaction: TransactionMeta,
 ): Promise<TransactionParams[]> {
@@ -182,7 +182,7 @@ export async function getServerSubmitParams(
  * @returns The gas payment.
  */
 export function getServerGasPayment(
-  quote: TransactionPayQuote<ServerQuote>,
+  quote: TokenQuote<ServerQuote>,
   messenger: TransactionPayControllerMessenger,
   transaction: TransactionMeta,
 ): GasPayment {
@@ -209,7 +209,7 @@ export function getServerGasPayment(
  * @returns The delegation transaction.
  */
 export async function getServerExecuteDelegation(
-  quote: TransactionPayQuote<ServerQuote>,
+  quote: TokenQuote<ServerQuote>,
   params: TransactionParams[],
   messenger: TransactionPayControllerMessenger,
   transaction: TransactionMeta,
@@ -259,7 +259,7 @@ export async function getServerExecuteDelegation(
 }
 
 async function executeSingleServerQuote(
-  quote: TransactionPayQuote<ServerQuote>,
+  quote: TokenQuote<ServerQuote>,
   messenger: TransactionPayControllerMessenger,
   transaction: TransactionMeta,
 ): Promise<{ transactionHash?: Hex }> {
@@ -372,7 +372,7 @@ async function executeSingleServerQuote(
  * @returns Hash of the second-leg transaction, if available.
  */
 async function submitServerSecondLeg(
-  quote: TransactionPayQuote<ServerQuote>,
+  quote: TokenQuote<ServerQuote>,
   messenger: TransactionPayControllerMessenger,
   transaction: TransactionMeta,
   targetHash: Hex | undefined,
@@ -420,7 +420,7 @@ async function buildPaymentOverrideCalls({
   transaction,
 }: {
   messenger: TransactionPayControllerMessenger;
-  quote: TransactionPayQuote<ServerQuote>;
+  quote: TokenQuote<ServerQuote>;
   sourceAmountRaw: string;
   transaction: TransactionMeta;
 }): Promise<BatchTransactionParams[]> {
@@ -454,7 +454,7 @@ async function buildPaymentOverrideCalls({
  * can detect a refund.
  */
 async function submitDepositWalletWithdraw(
-  quote: TransactionPayQuote<ServerQuote>,
+  quote: TokenQuote<ServerQuote>,
   messenger: TransactionPayControllerMessenger,
   transaction: TransactionMeta,
 ): Promise<bigint> {
@@ -495,7 +495,7 @@ async function submitDepositWalletWithdraw(
  * @returns ID to poll status with, if returned by the server submit.
  */
 async function submitTransactionSteps(
-  quote: TransactionPayQuote<ServerQuote>,
+  quote: TokenQuote<ServerQuote>,
   messenger: TransactionPayControllerMessenger,
   transaction: TransactionMeta,
 ): Promise<string | undefined> {
@@ -564,7 +564,7 @@ async function submitTransactionSteps(
  * @returns Complete ordered array of transactions for submission.
  */
 async function buildStepTransactions(
-  quote: TransactionPayQuote<ServerQuote>,
+  quote: TokenQuote<ServerQuote>,
   transactionSteps: ServerTransactionStep[],
   transaction: TransactionMeta,
   messenger: TransactionPayControllerMessenger,
@@ -765,7 +765,7 @@ function getEffectiveTransactionType(
  */
 async function prependPaymentOverrideTransactions(
   quoteStepTransactions: StepTransaction[],
-  quote: TransactionPayQuote<ServerQuote>,
+  quote: TokenQuote<ServerQuote>,
   transaction: TransactionMeta,
   messenger: TransactionPayControllerMessenger,
 ): Promise<StepTransaction[]> {
@@ -815,7 +815,7 @@ async function prependPaymentOverrideTransactions(
  */
 async function prependPostQuoteTransactions(
   quoteStepTransactions: StepTransaction[],
-  quote: TransactionPayQuote<ServerQuote>,
+  quote: TokenQuote<ServerQuote>,
   transaction: TransactionMeta,
   messenger: TransactionPayControllerMessenger,
 ): Promise<StepTransaction[]> {
@@ -903,7 +903,7 @@ async function buildDelegatedOriginalParams(
  * @param messenger - Controller messenger.
  */
 async function validateSourceBalance(
-  quote: TransactionPayQuote<ServerQuote>,
+  quote: TokenQuote<ServerQuote>,
   messenger: TransactionPayControllerMessenger,
 ): Promise<void> {
   const { from } = quote.request;
@@ -955,7 +955,7 @@ async function validateSourceBalance(
 }
 
 async function submitViaServerExecute(
-  quote: TransactionPayQuote<ServerQuote>,
+  quote: TokenQuote<ServerQuote>,
   stepTransactions: StepTransaction[],
   messenger: TransactionPayControllerMessenger,
   transaction: TransactionMeta,
@@ -1005,7 +1005,7 @@ async function submitViaServerExecute(
 }
 
 async function submitViaTransactionController(
-  quote: TransactionPayQuote<ServerQuote>,
+  quote: TokenQuote<ServerQuote>,
   stepTransactions: StepTransaction[],
   messenger: TransactionPayControllerMessenger,
   transaction: TransactionMeta,
@@ -1200,7 +1200,7 @@ async function submitViaTransactionController(
  * authorizations from the account override.
  */
 function getUpgradeAuthorizations(
-  quote: TransactionPayQuote<ServerQuote>,
+  quote: TokenQuote<ServerQuote>,
   transaction: TransactionMeta,
 ): {
   authorizationsToSign?: AuthorizationList;

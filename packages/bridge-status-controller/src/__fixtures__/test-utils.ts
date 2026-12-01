@@ -112,16 +112,6 @@ export const getMockPayQuote = (): TransactionPayQuote<Json> => ({
     targetNetwork: zeroFiat,
   },
   original: {},
-  request: {
-    from: '0x1111111111111111111111111111111111111111',
-    sourceBalanceRaw: '0',
-    sourceAccountId: 'eip155:42161:0x1111111111111111111111111111111111111111',
-    sourceAssetId: 'eip155:42161:60/slip44:60',
-    sourceTokenAmount: '0',
-    targetAmountMinimum: '0',
-    targetChainId: '0xa4b1',
-    targetTokenAddress: '0x0000000000000000000000000000000000000002',
-  },
   sourceAmount: zeroAmount,
   strategy: TransactionPayStrategy.Relay,
   targetAmount: zeroFiat,
@@ -129,12 +119,12 @@ export const getMockPayQuote = (): TransactionPayQuote<Json> => ({
 
 export const getMockPayControllerState = (
   txId: string,
-  quotes: TransactionPayQuote<Json>[] = [getMockPayQuote()],
+  quote: TransactionPayQuote<Json> = getMockPayQuote(),
 ): TransactionPayControllerState => ({
   transactionData: {
     [txId]: {
       isLoading: false,
-      quotes,
+      quote,
       tokens: [],
     },
   },

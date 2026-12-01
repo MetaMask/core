@@ -8,10 +8,10 @@ import type { Mock } from 'vitest';
 import { mockModuleExcept } from '../../../tests/mock-module-except.js';
 import { TransactionPayStrategy } from '../../constants.js';
 import type {
-  PayStrategyGetQuotesRequest,
+  TokenQuote,
   TransactionFiatPayment,
+  TransactionPayControllerMessenger,
   TransactionPayRequiredToken,
-  TransactionPayQuote,
 } from '../../types.js';
 import { buildCaipAssetType, getTokenInfo } from '../../utils/token.js';
 import { getTransaction } from '../../utils/transaction.js';
@@ -81,7 +81,7 @@ function getQuotesMessenger({
   returnsQuote?: boolean;
 } = {}): {
   callMock: Mock;
-  messenger: PayStrategyGetQuotesRequest['messenger'];
+  messenger: TransactionPayControllerMessenger;
 } {
   const callMock = vi.fn(
     (action: string, request?: Record<string, unknown>) => {
@@ -115,7 +115,7 @@ function getQuotesMessenger({
     callMock,
     messenger: {
       call: callMock,
-    } as unknown as PayStrategyGetQuotesRequest['messenger'],
+    } as unknown as TransactionPayControllerMessenger,
   };
 }
 
@@ -136,7 +136,7 @@ describe('fiat-direct-musd', () => {
     it('returns true when quote request has the direct mUSD marker', () => {
       const quote = {
         request: { isDirectMusdMoneyAccount: true },
-      } as TransactionPayQuote<unknown>;
+      } as TokenQuote<unknown>;
 
       expect(isDirectMusdMoneyAccountQuote(quote)).toBe(true);
     });
@@ -146,7 +146,7 @@ describe('fiat-direct-musd', () => {
       expect(
         isDirectMusdMoneyAccountQuote({
           request: {},
-        } as TransactionPayQuote<unknown>),
+        } as TokenQuote<unknown>),
       ).toBe(false);
     });
   });

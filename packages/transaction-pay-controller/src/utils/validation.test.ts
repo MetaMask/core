@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getMessengerMock } from '../../tests/messenger-mock.js';
 import { mockModuleExcept } from '../../tests/mock-module-except.js';
-import type { TransactionPayQuote } from '../types.js';
+import { buildTransactionPayQuote } from '../../tests/quote-factories.js';
+import type { TokenQuote } from '../types.js';
 import {
   simulateQuoteTransactions,
   TransactionPaySimulationError,
@@ -38,11 +39,11 @@ const RECIPIENT_MOCK = '0x3333333333333333333333333333333333333333' as Hex;
 const TRANSFER_DATA_MOCK = `0xa9059cbb${RECIPIENT_MOCK.slice(2).padStart(64, '0')}${BigInt(500).toString(16).padStart(64, '0')}`;
 
 function buildQuote(
-  overrides: Partial<TransactionPayQuote<unknown>['request']> = {},
+  overrides: Partial<TokenQuote<unknown>['request']> = {},
   sourceAmountRaw = '500',
-): TransactionPayQuote<unknown> {
+): TokenQuote<unknown> {
   return {
-    original: {},
+    ...buildTransactionPayQuote(),
     request: {
       from: FROM_MOCK,
       sourceAccountId: `eip155:56:${FROM_MOCK}`,
@@ -55,7 +56,6 @@ function buildQuote(
       ...overrides,
     },
     sourceAmount: { fiat: '0', human: '0', raw: sourceAmountRaw, usd: '0' },
-    strategy: 'relay' as never,
   };
 }
 
@@ -672,10 +672,10 @@ describe('validateQuotes', () => {
 });
 
 describe('QuoteError', () => {
-  it('stores quotes when provided as second argument', () => {
+  it('stores quotes when provided', () => {
     const info = { message: 'test', reason: 'simulation-failed' as const };
-    const quotes = [{ strategy: 'relay' }] as never;
-    const error = new QuoteError(info, quotes);
+    const quotes = [buildQuote()];
+    const error = new QuoteError(info, { quotes });
     expect(error.quotes).toBe(quotes);
   });
 
@@ -683,6 +683,27 @@ describe('QuoteError', () => {
     const info = { message: 'test', reason: 'simulation-failed' as const };
     const error = new QuoteError(info);
     expect(error.quotes).toBeUndefined();
+  });
+
+  it('stores quote when provided', () => {
+    const info = { message: 'test', reason: 'simulation-failed' as const };
+    const quote = buildTransactionPayQuote();
+    const error = new QuoteError(info, { quote });
+    expect(error.quote).toBe(quote);
+  });
+
+  it('leaves quote and cause undefined when not provided', () => {
+    const info = { message: 'test', reason: 'simulation-failed' as const };
+    const error = new QuoteError(info, { quotes: [] });
+    expect(error.quote).toBeUndefined();
+    expect(error).not.toHaveProperty('cause');
+  });
+
+  it('stores cause when provided', () => {
+    const info = { message: 'test', reason: 'simulation-failed' as const };
+    const cause = new Error('original');
+    const error = new QuoteError(info, { cause });
+    expect(error.cause).toBe(cause);
   });
 });
 

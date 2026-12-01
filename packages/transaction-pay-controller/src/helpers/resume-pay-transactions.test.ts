@@ -122,7 +122,7 @@ describe('resumePayTransactions', () => {
     getStrategyByNameMock.mockReturnValue({
       canResume: vi.fn().mockReturnValue(true),
       execute: vi.fn(),
-      getQuotes: vi.fn(),
+      getQuote: vi.fn(),
       resume: vi.fn().mockResolvedValue({ transactionHash: '0x1234' }),
     });
   });
@@ -168,7 +168,7 @@ describe('resumePayTransactions', () => {
     getStrategyByNameMock.mockReturnValue({
       canResume: vi.fn().mockReturnValue(true),
       execute: vi.fn(),
-      getQuotes: vi.fn(),
+      getQuote: vi.fn(),
       resume,
     });
 
@@ -202,7 +202,7 @@ describe('resumePayTransactions', () => {
     getStrategyByNameMock.mockReturnValue({
       canResume: vi.fn().mockReturnValue(true),
       execute: vi.fn(),
-      getQuotes: vi.fn(),
+      getQuote: vi.fn(),
       resume,
     });
 
@@ -261,7 +261,7 @@ describe('resumePayTransactions', () => {
     getStrategyByNameMock.mockReturnValue({
       canResume: vi.fn().mockReturnValue(true),
       execute: vi.fn(),
-      getQuotes: vi.fn(),
+      getQuote: vi.fn(),
       resume: vi.fn().mockRejectedValue(error),
     });
 
@@ -285,7 +285,7 @@ describe('resumePayTransactions', () => {
     getStrategyByNameMock.mockReturnValue({
       canResume: vi.fn().mockReturnValue(true),
       execute: vi.fn(),
-      getQuotes: vi.fn(),
+      getQuote: vi.fn(),
       resume,
     });
 
@@ -350,7 +350,7 @@ describe('resumePayTransactions', () => {
     getStrategyByNameMock.mockReturnValue({
       canResume: vi.fn().mockReturnValue(true),
       execute: vi.fn(),
-      getQuotes: vi.fn(),
+      getQuote: vi.fn(),
       resume,
     });
 
@@ -417,9 +417,9 @@ describe('resumePayTransactions', () => {
 
     // Candidate scan and re-check before resume.
     getStrategyByNameMock
-      .mockReturnValueOnce({ canResume, execute: vi.fn(), getQuotes: vi.fn() })
-      .mockReturnValueOnce({ canResume, execute: vi.fn(), getQuotes: vi.fn() })
-      .mockReturnValueOnce({ execute: vi.fn(), getQuotes: vi.fn() });
+      .mockReturnValueOnce({ canResume, execute: vi.fn(), getQuote: vi.fn() })
+      .mockReturnValueOnce({ canResume, execute: vi.fn(), getQuote: vi.fn() })
+      .mockReturnValueOnce({ execute: vi.fn(), getQuote: vi.fn() });
 
     await resumePayTransactions(messenger);
 
@@ -437,7 +437,7 @@ describe('resumePayTransactions', () => {
     getStrategyByNameMock.mockReturnValue({
       canResume: vi.fn().mockReturnValue(true),
       execute: vi.fn(),
-      getQuotes: vi.fn(),
+      getQuote: vi.fn(),
       resume: vi.fn().mockResolvedValue({}),
     });
 
@@ -457,7 +457,7 @@ describe('resumePayTransactions', () => {
     getStrategyByNameMock.mockReturnValue({
       canResume: vi.fn().mockReturnValue(true),
       execute: vi.fn(),
-      getQuotes: vi.fn(),
+      getQuote: vi.fn(),
       resume: vi.fn().mockRejectedValue('string error'),
     });
 
@@ -480,7 +480,7 @@ describe('resumePayTransactions', () => {
     getStrategyByNameMock.mockReturnValue({
       canResume: vi.fn().mockReturnValue(true),
       execute: vi.fn(),
-      getQuotes: vi.fn(),
+      getQuote: vi.fn(),
       resume: vi.fn().mockRejectedValue(new Error('resume failed')),
     });
 
@@ -497,7 +497,7 @@ describe('isPayTransactionResumable', () => {
     getStrategyByNameMock.mockReturnValue({
       canResume: vi.fn().mockReturnValue(true),
       execute: vi.fn(),
-      getQuotes: vi.fn(),
+      getQuote: vi.fn(),
     });
   });
 
@@ -659,7 +659,7 @@ describe('isPayTransactionResumable', () => {
   it('returns false when canResume is undefined', () => {
     getStrategyByNameMock.mockReturnValue({
       execute: vi.fn(),
-      getQuotes: vi.fn(),
+      getQuote: vi.fn(),
     });
 
     expect(
@@ -671,7 +671,7 @@ describe('isPayTransactionResumable', () => {
     getStrategyByNameMock.mockReturnValue({
       canResume: vi.fn().mockReturnValue(false),
       execute: vi.fn(),
-      getQuotes: vi.fn(),
+      getQuote: vi.fn(),
     });
 
     expect(

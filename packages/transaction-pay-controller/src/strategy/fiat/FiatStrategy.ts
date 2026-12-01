@@ -3,13 +3,19 @@ import type { TransactionMeta } from '@metamask/transaction-controller';
 import type {
   PayStrategy,
   PayStrategyExecuteRequest,
-  PayStrategyGetQuotesRequest,
+  PayStrategyGetQuoteRequest,
   PayStrategyResumeRequest,
+  TokenQuote,
   TransactionPayQuote,
 } from '../../types.js';
 import { prefixError } from '../../utils/error-prefix.js';
+import {
+  getAggregatedQuote,
+  toTokenQuotesExecuteRequest,
+} from '../../utils/quote-aggregation.js';
+import { getQuoteRequestsContext } from '../../utils/quote-requests.js';
 import { isEvmQuoteRequest } from '../../utils/token.js';
-import { getFiatQuotes } from './fiat-quotes.js';
+import { getFiatQuotesForRequests } from './fiat-quotes.js';
 import { resumeFiatDirectMusd } from './fiat-resume.js';
 import { submitFiatQuotes } from './fiat-submit.js';
 import type { FiatQuote } from './types.js';
@@ -17,22 +23,26 @@ import { isMoneyAccountDepositTransaction } from './utils.js';
 
 const ERROR_PREFIX = 'Fiat: ';
 
-export class FiatStrategy implements PayStrategy<FiatQuote> {
-  supports(request: PayStrategyGetQuotesRequest): boolean {
-    return request.requests.every(isEvmQuoteRequest);
+export class FiatStrategy implements PayStrategy<TokenQuote<FiatQuote>[]> {
+  supports(request: PayStrategyGetQuoteRequest): boolean {
+    return getQuoteRequestsContext(request).requests.every(isEvmQuoteRequest);
   }
 
-  async getQuotes(
-    request: PayStrategyGetQuotesRequest,
-  ): Promise<TransactionPayQuote<FiatQuote>[]> {
-    return getFiatQuotes(request);
+  async getQuote(
+    request: PayStrategyGetQuoteRequest,
+  ): Promise<TransactionPayQuote<TokenQuote<FiatQuote>[]> | undefined> {
+    return getAggregatedQuote(() =>
+      getFiatQuotesForRequests(getQuoteRequestsContext(request)),
+    );
   }
 
   async execute(
-    request: PayStrategyExecuteRequest<FiatQuote>,
-  ): ReturnType<PayStrategy<FiatQuote>['execute']> {
+    request: PayStrategyExecuteRequest<TokenQuote<FiatQuote>[]>,
+  ): ReturnType<PayStrategy<TokenQuote<FiatQuote>[]>['execute']> {
     try {
-      const result = await submitFiatQuotes(request);
+      const result = await submitFiatQuotes(
+        toTokenQuotesExecuteRequest(request),
+      );
 
       if (result.transactionHash === undefined) {
         throw new Error('Missing transaction hash');
@@ -65,7 +75,7 @@ export class FiatStrategy implements PayStrategy<FiatQuote> {
 
   async resume(
     request: PayStrategyResumeRequest,
-  ): ReturnType<NonNullable<PayStrategy<FiatQuote>['resume']>> {
+  ): ReturnType<NonNullable<PayStrategy<TokenQuote<FiatQuote>[]>['resume']>> {
     try {
       const result = await resumeFiatDirectMusd(request);
 

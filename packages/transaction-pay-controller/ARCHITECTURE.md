@@ -28,10 +28,12 @@ This can be selected by the user via the transaction confirmation in the client,
 
 The mechanism by which the tokens are provided on the target chain is abstracted into a `PayStrategy`.
 
-Each `PayStrategy` dictates how the `quotes` are retrieved, which detail the associated fees and strategy specific data, and how those quotes are actioned or "submitted".
+Each `PayStrategy` dictates how a quote is retrieved, which details the associated fees and strategy specific data, and how that quote is actioned or "submitted".
+
+A strategy receives a single request containing the transaction, its transaction data, and the required tokens, and returns a single `TransactionPayQuote` covering the entire operation, or `undefined` if no quote is available. The same request is passed, together with the quote, to the strategy's `checkQuoteSupport`, `getBatchTransactions`, and `execute`, so later phases see the same inputs used for quoting. Strategies that quote per required token build the per-token `QuoteRequest`s with `utils/quote-requests.ts` and aggregate the resulting per-token quotes into one quote with `utils/quote-aggregation.ts`.
 
 `TransactionPayController` provides an ordered strategy list via internal `getStrategies` callback configuration.
-The quote flow iterates strategies in order, applies `supports(...)` compatibility checks when present, and falls back to the next compatible strategy if quote retrieval fails or returns no quotes.
+The quote flow iterates strategies in order, applies `supports(...)` compatibility checks when present, and falls back to the next compatible strategy if quote retrieval fails or returns no quote.
 
 Every payment token produces quote requests the same way, with one `QuoteRequest` shape for every protocol. Each request identifies its source by the CAIP-19 `sourceAssetId` and the CAIP-10 `sourceAccountId` of the account holding the source token, EVM included. Shared quote code does not branch on the source protocol. Strategies opt in to a source protocol through `supports(...)`; every strategy currently supports `eip155` sources only, so a non-EVM payment token gets no quotes yet. EVM code that needs a Hex chain ID or token address derives them from `sourceAssetId` with `getEvmQuoteSource`. Post-quote flows with a non-EVM destination token produce no quote requests.
 
@@ -62,16 +64,16 @@ The high level interaction with the `TransactionPayController` is as follows:
 5. If a client confirmation is using `MetaMask Pay`, the user selects a payment token (or it is done automatically) which invokes the `updatePaymentToken` action.
    - The below steps are also triggered if the transaction `data` is updated.
 6. Controller resolves an ordered set of `PayStrategy` implementations using internal callback configuration.
-7. Controller requests quotes from each compatible strategy in order until one returns quotes, then persists those quotes and associated totals.
+7. Controller requests a quote from each compatible strategy in order until one returns a quote, then persists that `quote` and the associated totals.
 8. Resulting fees and totals are presented in the client transaction confirmation.
 9. If approved by the user, the target transaction is signed and published.
-10. The `TransactionPayPublishHook` is invoked and submits the relevant quotes via the strategy encoded in the quote.
+10. The `TransactionPayPublishHook` is invoked and submits the stored quote via the strategy encoded in the quote.
 11. The hook waits for any transactions and quotes to complete.
 12. Depending on the pay strategy and required tokens, the original target transaction is also published as the required funds are now in place on the user's account on the target chain.
 13. Target transaction is finalized and any related controller state is removed.
 
 ## State
 
-Transient state is grouped according to the associated transaction ID in the `transactionData` property. It includes required tokens, the selected payment token, retrieved quotes, and calculated totals, and is not persisted across restarts.
+Transient state is grouped according to the associated transaction ID in the `transactionData` property. It includes required tokens, the selected payment token, the retrieved quote, and calculated totals, and is not persisted across restarts.
 
 The legacy `metamaskPay.chainId` and `metamaskPay.tokenAddress` fields on the target transaction only describe EVM payment tokens, and are left unset when a non-EVM payment token is selected. Execution correlation and recovery checkpoints are not part of ordinary Pay selection state.

@@ -7,7 +7,8 @@ import type {
   PayStrategy,
   PayStrategyCheckQuoteSupportRequest,
   PayStrategyExecuteRequest,
-  PayStrategyGetQuotesRequest,
+  PayStrategyGetQuoteRequest,
+  TokenQuote,
   TransactionPayQuote,
 } from '../../types.js';
 import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
@@ -15,33 +16,40 @@ import {
   isPerpsDepositRequest,
   isPerpsDepositTransaction,
 } from '../../utils/perps.js';
+import {
+  getAggregatedQuote,
+  toTokenQuotesExecuteRequest,
+} from '../../utils/quote-aggregation.js';
+import { getQuoteRequestsContext } from '../../utils/quote-requests.js';
 import { getEvmQuoteSource, isEvmQuoteRequest } from '../../utils/token.js';
 import { getAcrossDestination } from './across-actions.js';
-import { getAcrossQuotes } from './across-quotes.js';
+import { getAcrossQuotesForRequests } from './across-quotes.js';
 import { submitAcrossQuotes } from './across-submit.js';
 import { hasUnsupportedTransactionAuthorizationList } from './authorization-list.js';
 import { isAcrossQuoteRequest } from './requests.js';
 import type { AcrossQuote } from './types.js';
 
-export class AcrossStrategy implements PayStrategy<AcrossQuote> {
-  supports(request: PayStrategyGetQuotesRequest): boolean {
+export class AcrossStrategy implements PayStrategy<TokenQuote<AcrossQuote>[]> {
+  supports(request: PayStrategyGetQuoteRequest): boolean {
     const config = getPayStrategiesConfig(request.messenger);
 
     if (!config.across.enabled) {
       return false;
     }
 
-    if (!request.requests.every(isEvmQuoteRequest)) {
+    const context = getQuoteRequestsContext(request);
+
+    if (!context.requests.every(isEvmQuoteRequest)) {
       return false;
     }
 
     if (
-      request.requests.some((singleRequest) => singleRequest.isTrueExactOutput)
+      context.requests.some((singleRequest) => singleRequest.isTrueExactOutput)
     ) {
       return false;
     }
 
-    const actionableRequests = request.requests.filter(isAcrossQuoteRequest);
+    const actionableRequests = context.requests.filter(isAcrossQuoteRequest);
 
     if (actionableRequests.length === 0) {
       return false;
@@ -94,12 +102,14 @@ export class AcrossStrategy implements PayStrategy<AcrossQuote> {
   }
 
   checkQuoteSupport(
-    request: PayStrategyCheckQuoteSupportRequest<AcrossQuote>,
+    request: PayStrategyCheckQuoteSupportRequest<TokenQuote<AcrossQuote>[]>,
   ): boolean {
+    const quotes = request.quote.original;
+
     // Gas planning can discover that TransactionController would add an
     // authorization list for a first-time 7702 upgrade. `is7702` alone is not a
     // blocker because it also covers already-upgraded accounts.
-    const requiresAuthorizationList = request.quotes.some(
+    const requiresAuthorizationList = quotes.some(
       (quote) => quote.original.metamask.requiresAuthorizationList,
     );
 
@@ -118,22 +128,24 @@ export class AcrossStrategy implements PayStrategy<AcrossQuote> {
     // A first-time 7702 authorization list is acceptable here only because it is
     // attached to MetaMask's source-chain batch transaction. It must not be
     // smuggled into Across destination post-swap actions.
-    return request.quotes.every(
+    return quotes.every(
       (quote) =>
         quote.request.isPostQuote === true &&
         quote.original.request.actions.length === 0,
     );
   }
 
-  async getQuotes(
-    request: PayStrategyGetQuotesRequest,
-  ): Promise<TransactionPayQuote<AcrossQuote>[]> {
-    return getAcrossQuotes(request);
+  async getQuote(
+    request: PayStrategyGetQuoteRequest,
+  ): Promise<TransactionPayQuote<TokenQuote<AcrossQuote>[]> | undefined> {
+    return getAggregatedQuote(() =>
+      getAcrossQuotesForRequests(getQuoteRequestsContext(request)),
+    );
   }
 
   async execute(
-    request: PayStrategyExecuteRequest<AcrossQuote>,
-  ): ReturnType<PayStrategy<AcrossQuote>['execute']> {
-    return submitAcrossQuotes(request);
+    request: PayStrategyExecuteRequest<TokenQuote<AcrossQuote>[]>,
+  ): ReturnType<PayStrategy<TokenQuote<AcrossQuote>[]>['execute']> {
+    return submitAcrossQuotes(toTokenQuotesExecuteRequest(request));
   }
 }

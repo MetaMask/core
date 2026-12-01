@@ -4,8 +4,9 @@ import { projectLogger } from '../../logger.js';
 import type {
   PayStrategy,
   PayStrategyExecuteRequest,
-  PayStrategyGetQuotesRequest,
+  PayStrategyGetQuoteRequest,
   PayStrategyGetRefreshIntervalRequest,
+  TokenQuote,
   TransactionPayQuote,
 } from '../../types.js';
 import {
@@ -13,8 +14,13 @@ import {
   isServerEnabled,
 } from '../../utils/feature-flags.js';
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
+import {
+  getAggregatedQuote,
+  toTokenQuotesExecuteRequest,
+} from '../../utils/quote-aggregation.js';
+import { getQuoteRequestsContext } from '../../utils/quote-requests.js';
 import { isEvmQuoteRequest } from '../../utils/token.js';
-import { getServerQuotes } from './server-quotes.js';
+import { getServerQuotesForRequests } from './server-quotes.js';
 import { submitServerQuotes } from './server-submit.js';
 import { getServerUnsupportedReason } from './server-support.js';
 import type { ServerQuote } from './types.js';
@@ -28,13 +34,15 @@ const log = createModuleLogger(projectLogger, 'server-strategy');
  * `confirmations_pay_server.enabled` remote feature flag, then narrowed per flow
  * by `confirmations_pay_server.enabledTransactionTypes`.
  */
-export class ServerStrategy implements PayStrategy<ServerQuote> {
-  supports(request: PayStrategyGetQuotesRequest): boolean {
+export class ServerStrategy implements PayStrategy<TokenQuote<ServerQuote>[]> {
+  supports(request: PayStrategyGetQuoteRequest): boolean {
     if (!isServerEnabled(request.messenger)) {
       return false;
     }
 
-    if (!request.requests.every(isEvmQuoteRequest)) {
+    const context = getQuoteRequestsContext(request);
+
+    if (!context.requests.every(isEvmQuoteRequest)) {
       return false;
     }
 
@@ -42,7 +50,7 @@ export class ServerStrategy implements PayStrategy<ServerQuote> {
       enabledTransactionTypes: getServerEnabledTransactionTypes(
         request.messenger,
       ),
-      requests: request.requests,
+      requests: context.requests,
       transaction: request.transaction,
     });
 
@@ -58,10 +66,12 @@ export class ServerStrategy implements PayStrategy<ServerQuote> {
     return true;
   }
 
-  async getQuotes(
-    request: PayStrategyGetQuotesRequest,
-  ): Promise<TransactionPayQuote<ServerQuote>[]> {
-    return getServerQuotes(request);
+  async getQuote(
+    request: PayStrategyGetQuoteRequest,
+  ): Promise<TransactionPayQuote<TokenQuote<ServerQuote>[]> | undefined> {
+    return getAggregatedQuote(() =>
+      getServerQuotesForRequests(getQuoteRequestsContext(request)),
+    );
   }
 
   async getBatchTransactions(): Promise<[]> {
@@ -75,10 +85,10 @@ export class ServerStrategy implements PayStrategy<ServerQuote> {
   }
 
   async execute(
-    request: PayStrategyExecuteRequest<ServerQuote>,
-  ): ReturnType<PayStrategy<ServerQuote>['execute']> {
+    request: PayStrategyExecuteRequest<TokenQuote<ServerQuote>[]>,
+  ): ReturnType<PayStrategy<TokenQuote<ServerQuote>[]>['execute']> {
     try {
-      return await submitServerQuotes(request);
+      return await submitServerQuotes(toTokenQuotesExecuteRequest(request));
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`Server submit: ${message}`);

@@ -3,7 +3,7 @@ import { BigNumber } from 'bignumber.js';
 
 import { NATIVE_TOKEN_ADDRESS } from '../constants.js';
 import { projectLogger } from '../logger.js';
-import type { QuoteRequest, TransactionPayQuote } from '../types.js';
+import type { QuoteRequest, TokenQuote } from '../types.js';
 import { getEvmQuoteSource, getNativeToken } from './token.js';
 
 const log = createModuleLogger(projectLogger, 'post-quote');
@@ -29,9 +29,9 @@ export async function reservePostQuoteGas<Original>({
   quote,
   requote,
 }: {
-  quote: TransactionPayQuote<Original>;
-  requote: (request: QuoteRequest) => Promise<TransactionPayQuote<Original>>;
-}): Promise<TransactionPayQuote<Original>> {
+  quote: TokenQuote<Original>;
+  requote: (request: QuoteRequest) => Promise<TokenQuote<Original>>;
+}): Promise<TokenQuote<Original>> {
   const { request } = quote;
 
   if (!request.isPostQuote) {

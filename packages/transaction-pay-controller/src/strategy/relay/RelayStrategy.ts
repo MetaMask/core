@@ -1,15 +1,21 @@
 import type {
   PayStrategy,
   PayStrategyExecuteRequest,
+  PayStrategyGetQuoteRequest,
   PayStrategyGetRefreshIntervalRequest,
-  PayStrategyGetQuotesRequest,
+  TokenQuote,
   TransactionPayQuote,
 } from '../../types.js';
 import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
+import {
+  getAggregatedQuote,
+  toTokenQuotesExecuteRequest,
+} from '../../utils/quote-aggregation.js';
+import { getQuoteRequestsContext } from '../../utils/quote-requests.js';
 import { isEvmQuoteRequest } from '../../utils/token.js';
 import { isTrueExactOutputSupported } from '../../utils/trade-type.js';
-import { getRelayQuotes } from './relay-quotes.js';
+import { getRelayQuotesForRequests } from './relay-quotes.js';
 import { submitRelayQuotes } from './relay-submit.js';
 import type { RelayQuote } from './types.js';
 
@@ -17,21 +23,25 @@ import type { RelayQuote } from './types.js';
  * Pay strategy that quotes and submits through Relay. Only supports requests
  * with an EVM source asset.
  */
-export class RelayStrategy implements PayStrategy<RelayQuote> {
-  supports(request: PayStrategyGetQuotesRequest): boolean {
-    const config = getPayStrategiesConfig(request.messenger);
+export class RelayStrategy implements PayStrategy<TokenQuote<RelayQuote>[]> {
+  supports(request: PayStrategyGetQuoteRequest): boolean {
+    if (!getPayStrategiesConfig(request.messenger).relay.enabled) {
+      return false;
+    }
+
+    const { requests } = getQuoteRequestsContext(request);
 
     return (
-      config.relay.enabled &&
-      request.requests.every(isEvmQuoteRequest) &&
-      isTrueExactOutputSupported(request.requests)
+      requests.every(isEvmQuoteRequest) && isTrueExactOutputSupported(requests)
     );
   }
 
-  async getQuotes(
-    request: PayStrategyGetQuotesRequest,
-  ): Promise<TransactionPayQuote<RelayQuote>[]> {
-    return getRelayQuotes(request);
+  async getQuote(
+    request: PayStrategyGetQuoteRequest,
+  ): Promise<TransactionPayQuote<TokenQuote<RelayQuote>[]> | undefined> {
+    return getAggregatedQuote(() =>
+      getRelayQuotesForRequests(getQuoteRequestsContext(request)),
+    );
   }
 
   async getRefreshInterval(
@@ -41,8 +51,8 @@ export class RelayStrategy implements PayStrategy<RelayQuote> {
   }
 
   async execute(
-    request: PayStrategyExecuteRequest<RelayQuote>,
-  ): ReturnType<PayStrategy<RelayQuote>['execute']> {
-    return await submitRelayQuotes(request);
+    request: PayStrategyExecuteRequest<TokenQuote<RelayQuote>[]>,
+  ): ReturnType<PayStrategy<TokenQuote<RelayQuote>[]>['execute']> {
+    return await submitRelayQuotes(toTokenQuotesExecuteRequest(request));
   }
 }

@@ -6,7 +6,7 @@ import type { Mock } from 'vitest';
 
 import { getMessengerMock } from '../../../tests/messenger-mock.js';
 import { HYPERLIQUID_EXCHANGE_URL } from '../../constants.js';
-import type { TransactionPayQuote } from '../../types.js';
+import type { TokenQuote } from '../../types.js';
 import { RELAY_AUTHORIZE_URL } from './constants.js';
 import { submitHyperliquidWithdraw } from './hyperliquid-withdraw.js';
 import type { RelayQuote, RelaySignatureStep } from './types.js';
@@ -86,10 +86,10 @@ const DEPOSIT_STEP_MOCK = {
 
 function buildQuote(
   steps: unknown[] = [AUTHORIZE_STEP_MOCK, DEPOSIT_STEP_MOCK],
-): TransactionPayQuote<RelayQuote> {
+): TokenQuote<RelayQuote> {
   return {
     original: { steps },
-  } as TransactionPayQuote<RelayQuote>;
+  } as TokenQuote<RelayQuote>;
 }
 
 describe('submitHyperliquidWithdraw', () => {

@@ -6,6 +6,7 @@ import { BigNumber } from 'bignumber.js';
 import { createModuleLogger, projectLogger } from '../logger.js';
 import type {
   QuoteErrorInfo,
+  TokenQuote,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../types.js';
@@ -30,7 +31,7 @@ const erc20Interface = new Interface(abiERC20);
 
 export type QuoteExecutionRequest = {
   messenger: TransactionPayControllerMessenger;
-  quote: TransactionPayQuote<unknown>;
+  quote: TokenQuote<unknown>;
   signal?: AbortSignal;
   simulation: QuoteSimulation;
 };
@@ -41,22 +42,39 @@ export type ValidateQuotesRequest<QuoteType> = {
    * validating it.
    */
   buildSimulation: (
-    quote: TransactionPayQuote<QuoteType>,
+    quote: TokenQuote<QuoteType>,
   ) => Promise<QuoteSimulation | undefined>;
   messenger: TransactionPayControllerMessenger;
-  quotes: TransactionPayQuote<QuoteType>[];
+  quotes: TokenQuote<QuoteType>[];
   signal?: AbortSignal;
+};
+
+export type QuoteErrorOptions = {
+  /** Original error being wrapped. */
+  cause?: unknown;
+
+  /** Aggregated quote to keep alongside the error. */
+  quote?: TransactionPayQuote<unknown>;
+
+  /** Per-token quotes to keep alongside the error. */
+  quotes?: TokenQuote<unknown>[];
 };
 
 export class QuoteError extends Error {
   readonly info: QuoteErrorInfo;
 
-  readonly quotes?: TransactionPayQuote<unknown>[];
+  readonly quote?: TransactionPayQuote<unknown>;
 
-  constructor(info: QuoteErrorInfo, quotes?: TransactionPayQuote<unknown>[]) {
-    super(info.message);
+  readonly quotes?: TokenQuote<unknown>[];
+
+  constructor(
+    info: QuoteErrorInfo,
+    { cause, quote, quotes }: QuoteErrorOptions = {},
+  ) {
+    super(info.message, cause === undefined ? undefined : { cause });
     this.name = 'QuoteError';
     this.info = info;
+    this.quote = quote;
     this.quotes = quotes;
   }
 }
@@ -97,7 +115,7 @@ export async function validateQuotes<QuoteType>(
         // Backwards compatibility: keep the entire quote batch (including
         // quotes that may have passed or not yet been validated) so that
         // clients can still show quote details alongside the balance error.
-        throw new QuoteError(quoteError.info, quotes);
+        throw new QuoteError(quoteError.info, { quotes });
       }
 
       throw quoteError;
@@ -156,7 +174,7 @@ export async function validateQuoteExecution({
 
 async function validateSimulation(
   messenger: TransactionPayControllerMessenger,
-  quote: TransactionPayQuote<unknown>,
+  quote: TokenQuote<unknown>,
   simulation: QuoteSimulation,
   signal?: AbortSignal,
 ): Promise<void> {
@@ -209,7 +227,7 @@ export function isQuoteError(error: unknown): error is QuoteError {
  */
 function formatBalanceShortfall(
   messenger: TransactionPayControllerMessenger,
-  quote: TransactionPayQuote<unknown>,
+  quote: TokenQuote<unknown>,
   required: string,
   balance: string,
 ): string[] {
@@ -259,7 +277,7 @@ function formatTokenAmount(
  * request failed.
  */
 async function getLiveSourceBalance(
-  quote: TransactionPayQuote<unknown>,
+  quote: TokenQuote<unknown>,
   messenger: TransactionPayControllerMessenger,
 ): Promise<string | undefined> {
   const { from } = quote.request;
@@ -281,7 +299,7 @@ async function getLiveSourceBalance(
 
 function validateRequiredSourceAmount(
   messenger: TransactionPayControllerMessenger,
-  quote: TransactionPayQuote<unknown>,
+  quote: TokenQuote<unknown>,
   liveBalance: string | undefined,
 ): void {
   if (liveBalance === undefined) {
@@ -319,7 +337,7 @@ function validateRequiredSourceAmount(
 
 function validateDecodedSourceTransfers(
   messenger: TransactionPayControllerMessenger,
-  quote: TransactionPayQuote<unknown>,
+  quote: TokenQuote<unknown>,
   liveBalance: string | undefined,
   transactions: SimulationTransaction[],
 ): void {
@@ -372,7 +390,7 @@ function validateDecodedSourceTransfers(
 }
 
 function isSourceTokenTransfer(
-  quote: TransactionPayQuote<unknown>,
+  quote: TokenQuote<unknown>,
   transaction: SimulationTransaction | undefined,
 ): boolean {
   if (!transaction?.to || !transaction.data) {

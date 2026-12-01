@@ -244,8 +244,8 @@ export const mmPayQuotesReadySubscription = (
         // Wait for next state change
         return;
       }
-      const hasQuotes = (transactionData[txMeta.id]?.quotes?.length ?? 0) > 0;
-      if (!hasQuotes) {
+      const hasQuote = transactionData[txMeta.id]?.quote !== undefined;
+      if (!hasQuote) {
         return;
       }
 
