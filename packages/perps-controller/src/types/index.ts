@@ -953,6 +953,13 @@ export type Position = {
    * and when the provider does not report one.
    */
   displayMarginUsed?: string;
+  /**
+   * Collateral the venue allocated to an isolated position, unrealized PnL
+   * excluded (Lighter `allocated_margin`). Absent for cross positions, when
+   * the venue omits it, and for providers whose isolated `marginUsed` is
+   * already the collateral (Hyperliquid).
+   */
+  allocatedMargin?: string;
   leverage: {
     type: 'isolated' | 'cross'; // Margin type
     value?: number; // Leverage multiplier. Undefined when the venue does not report it
@@ -2372,10 +2379,12 @@ export type SubscribeChaseOrderListsParams = {
 
 /**
  * USD amount the venue lets the account commit to a new order on one market,
- * per side. It is the venue's own figure (Hyperliquid: `activeAssetData`
- * `availableToTrade`), so it reflects the market's open position, its
- * unrealized PnL, resting orders and leverage. It differs from the
- * account-wide `AccountState.spendableBalance` whenever those apply.
+ * per side. It is the venue's own figure. Hyperliquid reports it per market
+ * (`activeAssetData` `availableToTrade`), so it reflects the market's open
+ * position, its unrealized PnL, resting orders and leverage, and differs from
+ * the account-wide `AccountState.spendableBalance` whenever those apply.
+ * Lighter has no per-market figure: both sides carry the account's cross
+ * collateral (`available_balance`, its `spendableBalance`).
  */
 export type PerpsAvailableToTrade = Readonly<{
   /** Provider that reported the value. */
@@ -2392,9 +2401,10 @@ export type PerpsAvailableToTrade = Readonly<{
  * Subscription to one market's available to trade.
  *
  * The callback receives venue values only. Until the first one arrives the
- * value is unknown and clients should render a placeholder. A provider that
- * cannot read the value from its venue never invokes the callback, so the
- * value stays unknown: no provider computes an estimate.
+ * value is unknown and clients should render a placeholder. When the provider
+ * cannot read the value from its venue, `onError` is called and the callback
+ * never is: clients fall back to the order venue's own `spendableBalance`
+ * (never an aggregate across venues), and no provider computes an estimate.
  */
 export type SubscribeAvailableToTradeParams = {
   /** Provider-specific market identifier, including any routing prefix. */
@@ -4100,8 +4110,8 @@ export type PerpsProvider = {
   subscribeToPublicTrades?(params: SubscribePublicTradesParams): () => void;
   /**
    * Stream one market's per-side available to trade as the venue reports it.
-   * Optional: a provider whose venue has no per-market value omits it, and the
-   * value stays unknown (`undefined`) for clients. Never computed locally.
+   * Optional: when a provider omits it, the controller reports `onError` to
+   * subscribers. Never computed locally.
    */
   subscribeToAvailableToTrade?(
     params: SubscribeAvailableToTradeParams,
