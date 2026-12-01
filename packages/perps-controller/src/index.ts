@@ -332,6 +332,7 @@ export type {
   CheckEligibilityParams,
   GetPositionsParams,
   GetAccountStateParams,
+  PerpsGetAccountStateParams,
   GetUserDataSnapshotParams,
   PerpsUserDataSnapshot,
   GetOrderFillsParams,

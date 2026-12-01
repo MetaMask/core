@@ -944,6 +944,11 @@ describe('PerpsController default provider', () => {
           controller.getAccountState({ providerId: 'hyperliquid' }),
         ).resolves.toStrictEqual(accountWith('hyperliquid', '100'));
 
+        // The route is consumed at the controller boundary: providers see
+        // venue-local read options only, never the route.
+        expect(lighterProvider.getAccountState).toHaveBeenCalledWith({});
+        expect(mockProvider.getAccountState).toHaveBeenCalledWith({});
+
         // Neither off-venue read replaced the active or combined snapshot.
         expect(controller.state.accountState?.totalBalance).toBe(homeBalance);
         expect(controller.state.activeProvider).toBe(
@@ -998,16 +1003,69 @@ describe('PerpsController default provider', () => {
         expect.objectContaining({ totalBalance: '300' }),
       );
 
-      // Standalone discovery without a venue keeps its existing route.
-      const standaloneRead = controller.getAccountState({
+      // Standalone discovery without a venue keeps its existing route: the
+      // active instance serves it with no initialization requirement.
+      await expect(
+        controller.getAccountState({
+          standalone: true,
+          userAddress: '0x1234567890123456789012345678901234567890',
+        }),
+      ).resolves.toStrictEqual(
+        expect.objectContaining({ totalBalance: '300' }),
+      );
+    });
+
+    it('honors an explicit route over standalone discovery on a ready controller', async () => {
+      await useRealMarketDataService();
+      controller.testMarkInitialized();
+      controller.testSetProviders(
+        new Map<PerpsProviderType, PerpsProvider>([
+          ['hyperliquid', mockProvider],
+          ['lighter', lighterProvider],
+        ]),
+      );
+      controller.testSetActiveProvider(mockProvider);
+
+      await expect(
+        controller.getAccountState({
+          providerId: 'lighter',
+          standalone: true,
+          userAddress: '0x1234567890123456789012345678901234567890',
+        }),
+      ).resolves.toStrictEqual(accountWith('lighter', '200'));
+      expect(lighterProvider.getAccountState).toHaveBeenCalledWith({
         standalone: true,
         userAddress: '0x1234567890123456789012345678901234567890',
       });
-      await expect(standaloneRead).resolves.toBeDefined();
+      expect(mockProvider.getAccountState).not.toHaveBeenCalled();
+    });
+
+    it('reports a cold routed read to the caller without touching home state', async () => {
+      controller.testUpdate((state) => {
+        state.lastError = 'seed-error';
+        state.lastUpdateTimestamp = 123;
+      });
+
+      await expect(
+        controller.getAccountState({
+          providerId: 'lighter',
+          standalone: true,
+          userAddress: '0x1234567890123456789012345678901234567890',
+        }),
+      ).rejects.toThrow(PERPS_ERROR_CODES.CLIENT_NOT_INITIALIZED);
+
+      expect(controller.state.lastError).toBe('seed-error');
+      expect(controller.state.lastUpdateTimestamp).toBe(123);
+      expect(lighterProvider.getAccountState).not.toHaveBeenCalled();
+      expect(mockProvider.getAccountState).not.toHaveBeenCalled();
     });
 
     it('rejects missing providers on both reads without answering from another venue', async () => {
       setupAggregatedMode('hyperliquid');
+      controller.testUpdate((state) => {
+        state.lastError = 'seed-error';
+        state.lastUpdateTimestamp = 123;
+      });
 
       // Unknown runtime ID.
       await expect(
@@ -1035,6 +1093,8 @@ describe('PerpsController default provider', () => {
       expect(mockProvider.getAccountState).not.toHaveBeenCalled();
       expect(lighterProvider.getAccountState).not.toHaveBeenCalled();
       expect(controller.state.accountState).toBeNull();
+      expect(controller.state.lastError).toBe('seed-error');
+      expect(controller.state.lastUpdateTimestamp).toBe(123);
     });
   });
 

@@ -832,8 +832,11 @@ export type PerpsControllerGetFundingAction = {
  *
  * With an explicit `providerId`, the read goes to that registered venue
  * instead of the active provider and returns its ordinary account state as
- * a plain result: the active account snapshot is left untouched. Unknown
- * IDs and known but unregistered venues reject with `PROVIDER_NOT_FOUND`.
+ * a plain result: the active account snapshot and the home error state are
+ * left untouched. The route overrides standalone discovery and needs an
+ * initialized controller — a cold read rejects with
+ * `CLIENT_NOT_INITIALIZED` without reporting it to home state. Unknown IDs
+ * and known but unregistered venues reject with `PROVIDER_NOT_FOUND`.
  *
  * @param params - The operation parameters.
  * @returns A promise that resolves to the result.

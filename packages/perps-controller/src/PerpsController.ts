@@ -116,6 +116,7 @@ import type {
   FlipPositionParams,
   Funding,
   GetAccountStateParams,
+  PerpsGetAccountStateParams,
   GetAccountSupportParams,
   GetExchangeAccountStatusParams,
   ExchangeAccountStatus,
@@ -311,6 +312,21 @@ const isLighterTransferProvider = (
   provider.protocolId === 'lighter' &&
   typeof (provider as Partial<LighterTransferProvider>).submitTransfer ===
     'function';
+
+/**
+ * Strip the explicit route from account-state read params. The route is a
+ * controller-boundary concern: a provider must never receive it, even from a
+ * caller that bypasses the public types.
+ *
+ * @param params - The controller read params, with the route set.
+ * @returns The venue-local read options.
+ */
+const stripAccountStateRoute = (
+  params: PerpsGetAccountStateParams,
+): GetAccountStateParams => {
+  const { providerId: _providerId, ...readParams } = params;
+  return readParams;
+};
 
 /**
  * Keys that must never index into a persisted state record. Assigning under
@@ -3562,9 +3578,23 @@ export class PerpsController extends BaseController<
    * @returns The active provider once initialization completes.
    */
   async #getActiveProviderWhenReady(): Promise<PerpsProvider> {
-    // The context the action was issued under. A client reconnect
-    // (disconnect then init) that switches account, network or provider must
-    // not carry the action into the new context.
+    await this.#awaitProviderLifecycle();
+    return this.getActiveProvider();
+  }
+
+  /**
+   * Wait for in-flight disconnect, initialization and reinitialization to
+   * settle, and give a reconnect's initialization a bounded window to start.
+   *
+   * Unlike `#getActiveProviderWhenReady`, this resolves without resolving a
+   * provider and never writes home state: callers that resolve their provider
+   * from the registry rather than the active route must not publish an
+   * active-provider error. The context the action was issued under is
+   * checked the same way — a client reconnect (disconnect then init) that
+   * switches account, network or provider must not carry the action into the
+   * new context.
+   */
+  async #awaitProviderLifecycle(): Promise<void> {
     const issuedContext = this.#getActionContext();
     let awaitedDisconnect = false;
     let awaitedInitializationStart = false;
@@ -3612,7 +3642,7 @@ export class PerpsController extends BaseController<
         throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
       }
 
-      return this.getActiveProvider();
+      return;
     }
   }
 
@@ -6423,16 +6453,42 @@ export class PerpsController extends BaseController<
    *
    * With an explicit `providerId`, the read goes to that registered venue
    * instead of the active provider and returns its ordinary account state as
-   * a plain result: the active account snapshot is left untouched. Unknown
-   * IDs and known but unregistered venues reject with `PROVIDER_NOT_FOUND`.
+   * a plain result: the active account snapshot and the home error state are
+   * left untouched. The route overrides standalone discovery and needs an
+   * initialized controller — a cold read rejects with
+   * `CLIENT_NOT_INITIALIZED` without reporting it to home state. Unknown IDs
+   * and known but unregistered venues reject with `PROVIDER_NOT_FOUND`.
    *
    * @param params - The operation parameters.
    * @returns A promise that resolves to the result.
    */
-  async getAccountState(params?: GetAccountStateParams): Promise<AccountState> {
+  async getAccountState(
+    params?: PerpsGetAccountStateParams,
+  ): Promise<AccountState> {
+    // The route is consumed here. Providers receive only venue-local read
+    // options, even from callers that bypass the type, and an absent params
+    // object stays absent.
     const providerId = params?.providerId;
+    const readParams =
+      params === undefined || providerId === undefined
+        ? params
+        : stripAccountStateRoute(params);
     if (providerId !== undefined) {
-      await this.#getActiveProviderWhenReady();
+      // Wait for in-flight lifecycle transitions without resolving the
+      // active provider: a registry read must not publish an
+      // active-provider error into home state.
+      await this.#awaitProviderLifecycle();
+      // Mirror getActiveProvider's readiness rejections, but report them
+      // only to the caller.
+      if (this.isCurrentlyReinitializing()) {
+        throw new Error(PERPS_ERROR_CODES.CLIENT_REINITIALIZING);
+      }
+      if (
+        this.state.initializationState !== InitializationState.Initialized ||
+        !this.isInitialized
+      ) {
+        throw new Error(PERPS_ERROR_CODES.CLIENT_NOT_INITIALIZED);
+      }
       if (!isPerpsProviderType(providerId)) {
         throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
       }
@@ -6445,11 +6501,11 @@ export class PerpsController extends BaseController<
       // or the home last-error state.
       return await this.#marketDataService.getAccountState({
         provider: routedProvider,
-        params,
+        params: readParams,
         context: this.#createServiceContext('getAccountState', {
           tracingContext: {
             provider: providerId,
-            isTestnet: this.state.isTestnet,
+            isTestnet: isProviderOnTestnet(providerId, this.state.isTestnet),
           },
           stateManager: undefined,
         }),
@@ -6458,19 +6514,19 @@ export class PerpsController extends BaseController<
 
     // For standalone mode, access provider directly without initialization check
     // This allows discovery use cases (checking if user has perps funds) without full perps setup
-    if (params?.standalone && params.userAddress) {
+    if (readParams?.standalone && readParams.userAddress) {
       // Use activeProviderInstance if available (respects provider abstraction)
       // Fallback to cached standalone provider for pre-initialization discovery
       const provider =
         this.activeProviderInstance ?? this.#getOrCreateStandaloneProvider();
-      const operation = provider.getAccountState(params);
+      const operation = provider.getAccountState(readParams);
       return provider === this.#standaloneProvider
         ? this.#trackStandaloneProviderOperation(provider, operation)
         : operation;
     }
 
     const provider = this.getActiveProvider();
-    const accountId = params?.accountId;
+    const accountId = readParams?.accountId;
     const selectedAddress = this.#reconcileSelectedTradingAddress(accountId);
     const requestAddress =
       accountId === undefined
@@ -6479,7 +6535,7 @@ export class PerpsController extends BaseController<
     const selectedAccountGeneration = this.#selectedAccountGeneration;
     return this.#marketDataService.getAccountState({
       provider,
-      params,
+      params: readParams,
       context: this.#createServiceContext('getAccountState', {
         accountDataContext: {
           // Match the live account data context. A combined snapshot is

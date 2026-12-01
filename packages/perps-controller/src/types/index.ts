@@ -2123,14 +2123,6 @@ export type GetPositionsParams = {
 
 export type GetAccountStateParams = {
   /**
-   * Read this registered venue instead of the active provider. The result is
-   * the venue's ordinary account state and does not update the active
-   * account snapshot. Rejects with `PROVIDER_NOT_FOUND` when the ID is not a
-   * supported venue or is not registered. Omit it to read the active
-   * provider as before.
-   */
-  providerId?: PerpsProviderType;
-  /**
    * Defaults to the selected account. Providers that cannot query another
    * wallet reject unsupported scopes rather than returning the selected
    * wallet's balance, even when `throwOnUnavailable` is false.
@@ -2150,6 +2142,25 @@ export type GetAccountStateParams = {
    * empty. An unavailable cross-margin summary does not invalidate balances.
    */
   throwOnUnavailable?: boolean;
+};
+
+/**
+ * Parameters for the controller's `getAccountState` read: the venue-local
+ * read options plus an optional explicit route. The route is consumed by the
+ * controller and never reaches a provider.
+ */
+export type PerpsGetAccountStateParams = GetAccountStateParams & {
+  /**
+   * Read this registered venue instead of the active provider. The result is
+   * the venue's ordinary account state as a plain result: the active account
+   * snapshot and the home error state are left untouched. An explicit route
+   * overrides standalone discovery and needs an initialized controller — a
+   * cold controller rejects with `CLIENT_NOT_INITIALIZED` without reporting
+   * it to home state. Rejects with `PROVIDER_NOT_FOUND` when the ID is not a
+   * supported venue or is not registered on the ready registry. Omit it to
+   * read the active provider as before.
+   */
+  providerId?: PerpsProviderType;
 };
 
 export type GetUserDataSnapshotParams = {
