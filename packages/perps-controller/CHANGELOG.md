@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add optional `stopReason` and `cancellationFailure` (`rejected`, `unconfirmed`, `not_sent`) to `ChaseOrder`: why a Chase whose child is cancelled on stop ended, and why its cleanup is still pending ([#11828](https://github.com/MetaMask/core/pull/11828))
 - Add optional `Position.allocatedMargin`: the collateral the venue allocated to an isolated position, unrealized PnL excluded. Lighter sets it from `allocated_margin` when the venue sends a valid value ([#11827](https://github.com/MetaMask/core/pull/11827))
 - Export `PERPS_EVENT_VALUE.INTERACTION_TYPE.TRADE_ON_SHEET_OPENED` and `TRADE_ON_VENUE_CHANGED` for the Lite market page's per-order venue selector ([#11778](https://github.com/MetaMask/core/pull/11778))
 - Report Lighter wallet registration in `AccountState.exchangeAccountStatus` on account reads and subscriptions. Export `LIGHTER_ACCOUNT_DISCOVERY_CONFIG` (from `constants/lighterConfig`) for the discovery interval and deadline. ([#11746](https://github.com/MetaMask/core/pull/11746))
@@ -70,6 +71,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Lighter Chase reports why it stopped in `ChaseOrder.stopReason` (`duration_reached`, `repricing_limit_reached`, `max_distance_reached`, `backgrounded` or `canceled`). Its status stays `canceled` because Lighter cancels the child, and a quote that crosses the maximum distance while placing a replacement now stops with `max_distance_reached` instead of `failed` ([#11828](https://github.com/MetaMask/core/pull/11828))
+- Lighter `getMarkets({ symbols })` returns only the requested markets instead of every market ([#11828](https://github.com/MetaMask/core/pull/11828))
 - `estimateCloseReceive` returns `marginReturned` and `receive` for a Lighter isolated close that carries `allocatedMargin`, where both were `undefined` and clients could not close the position. Without `allocatedMargin`, as for a position cached by an earlier version, both stay `undefined`. `marginUsed` and `returnOnEquity` are unchanged ([#11827](https://github.com/MetaMask/core/pull/11827))
 - `subscribeToAvailableToTrade` reports `onError` when the active provider, or the requested route, cannot report available to trade, instead of a silent no-op that left the value unknown, so clients can fall back to the order venue's own `spendableBalance`. `AggregatedPerpsProvider` does the same for a route without support ([#11827](https://github.com/MetaMask/core/pull/11827))
   - Any `onError` on the stream also drops its last value, so `getStreamSnapshot` and a late subscriber no longer see a value the venue invalidated

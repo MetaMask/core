@@ -769,6 +769,23 @@ export type ChaseOrder = {
   repricings: number;
   startedAt: number;
   status: ChaseOrderStatus;
+  /**
+   * Why a Chase whose venue cancels its child on stop (Lighter) stopped, for
+   * example `duration_reached` or `backgrounded`, while `status` stays
+   * `canceled`, `failed` or `filled` because no child rests. Absent where the
+   * status itself carries the reason.
+   */
+  stopReason?: ChaseOrderStatus;
+  /**
+   * Set while a stopped Chase is `termination_pending` with a child not proven
+   * terminal (so `restingOrderId` may still be `null` when the child was never
+   * observed), from its latest cancellation: `rejected` (venue evidence shows
+   * the sent cancel failed or never executed), `not_sent` (no cancel was sent,
+   * or it is recorded as refused before transport) or `unconfirmed` (a cancel
+   * may have reached the venue and its outcome is not known, including a
+   * failure stored before these outcomes were recorded).
+   */
+  cancellationFailure?: 'rejected' | 'unconfirmed' | 'not_sent';
   providerId?: PerpsProviderType;
 };
 

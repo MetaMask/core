@@ -10343,8 +10343,13 @@ export class LighterProvider implements PerpsProvider {
           ]),
       );
       await this.#ensureMarketMargins();
+      const symbols = params?.symbols?.map((symbol) => symbol.toUpperCase());
       return markets
-        .filter((market) => market.marketType === 'perp')
+        .filter(
+          (market) =>
+            market.marketType === 'perp' &&
+            (!symbols?.length || symbols.includes(market.symbol.toUpperCase())),
+        )
         .flatMap((market) => {
           const margins = this.#marginBySymbol.get(market.symbol);
           if (!margins) {
@@ -12945,6 +12950,7 @@ export class LighterProvider implements PerpsProvider {
           new BigNumber(exact.orders[0].remainingBaseAmount).lte(child.size)
         ) {
           dispatch.phase = 'failed';
+          dispatch.rejected = true;
         }
         return;
       }
@@ -12962,6 +12968,7 @@ export class LighterProvider implements PerpsProvider {
       if (getLighterTransactionOutcome(transaction.status) === 'failed') {
         assertCurrent();
         dispatch.phase = 'failed';
+        dispatch.rejected = true;
       } else {
         // Exact venue evidence survives later indexer loss, including restart.
         await recordEvidence(dispatch, true);
