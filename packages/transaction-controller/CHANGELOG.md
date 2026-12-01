@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `predictKalshiDeposit` and `predictKalshiWithdraw` to `TransactionType` for Predict deposits and withdrawals that use Kalshi ([#11832](https://github.com/MetaMask/core/pull/11832))
+
 ### Changed
 
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
