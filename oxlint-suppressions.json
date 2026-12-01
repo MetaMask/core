@@ -2498,9 +2498,6 @@
     }
   },
   "packages/core-backend/src/api/accounts/client.test.ts": {
-    "typescript/no-unsafe-call": {
-      "count": 2
-    },
     "vitest/no-conditional-in-test": {
       "count": 8
     }
@@ -6368,11 +6365,6 @@
   "packages/selected-network-controller/src/SelectedNetworkController.ts": {
     "typescript/explicit-function-return-type": {
       "count": 4
-    }
-  },
-  "packages/selected-network-controller/src/SelectedNetworkMiddleware.ts": {
-    "typescript/explicit-function-return-type": {
-      "count": 1
     }
   },
   "packages/selected-network-controller/tests/SelectedNetworkController.test.ts": {

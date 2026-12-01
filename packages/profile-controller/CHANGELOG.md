@@ -7,10 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `ProfileService:searchProfiles` action to search public profiles by username or display name, with cursor pagination ([#11837](https://github.com/MetaMask/core/pull/11837))
+
 ### Changed
 
 - Bump `@metamask/profile-sync-controller` from `^36.1.1` to `^36.1.3` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11800](https://github.com/MetaMask/core/pull/11800))
 - Bump `@metamask/utils` from `^12.0.1` to `^12.1.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
+
+### Fixed
+
+- `ProfileService` no longer retries 4xx responses, except `408` and `429` ([#11835](https://github.com/MetaMask/core/pull/11835))
 
 ## [3.1.0]
 

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Widen the `messenger` parameter type of `createSelectedNetworkMiddleware` to accept any `Messenger` that exposes the `SelectedNetworkController:getNetworkClientIdForDomain` action ([#11830](https://github.com/MetaMask/core/pull/11830))
+
 ## [27.1.1]
 
 ### Changed
