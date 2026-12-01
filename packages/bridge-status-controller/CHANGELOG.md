@@ -22,9 +22,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Prioritize deposit tx when matching txMeta to txHistory items to unblock publishing post-deposit Completed event ([#11772](https://github.com/MetaMask/core/pull/11772))
-
-### Fixed
-
 - Stop reporting Solana and Stellar swaps as `FINALIZED_SUCCESS` at broadcast, before the outcome is known on chain ([#0000](https://github.com/MetaMask/core/pull/0000))
   - A swap whose source transaction failed was reported as successful, which the backend rejected with `QUOTE_STATUS_ONCHAIN_MISMATCH`, leaving the quote without a final status.
   - The quote status is now finalized once the Snap reports the source transaction as confirmed or failed, or by the backend from its on-chain check of the reported `SUBMITTED` status.
