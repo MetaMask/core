@@ -747,12 +747,12 @@ export class ProfileService extends BaseDataService<
     query,
     cursor,
   }: SearchProfilesParams): Promise<SearchProfilesResponse> {
-    return this.fetchQuery({
+    return await this.fetchQuery({
       queryKey: [`${this.name}:searchProfiles`, query, cursor ?? null],
       staleTime: inMilliseconds(30, Duration.Second),
       responseStruct: SearchProfilesResponseStruct,
       queryFn: async () =>
-        this.#fetch<SearchProfilesResponse>('profiles/search', {
+        await this.#fetch<SearchProfilesResponse>('profiles/search', {
           error: ProfileServiceErrorMessage.SEARCH_PROFILES_FAILED,
           searchParams: {
             q: query,

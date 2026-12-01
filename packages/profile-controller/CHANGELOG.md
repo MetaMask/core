@@ -9,8 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `ProfileService.searchProfiles` and the `ProfileService:searchProfiles` messenger action, which call `GET /v1/profiles/search` to fuzzy-search public profiles by username or display name with cursor pagination ([#12000](https://github.com/MetaMask/core/pull/12000))
-  - Add the `ProfileSearchResult`, `SearchProfilesParams` and `SearchProfilesResponse` types and the `ProfileServiceErrorMessage.SEARCH_PROFILES_FAILED` message.
+- Add `ProfileService:searchProfiles` action to search public profiles by username or display name, with cursor pagination ([#11837](https://github.com/MetaMask/core/pull/11837))
 
 ### Changed
 
