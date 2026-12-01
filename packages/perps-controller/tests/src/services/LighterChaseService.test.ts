@@ -410,7 +410,12 @@ describe('Lighter bounded Chase lifecycle', () => {
         stopReason: 'duration_reached',
         error: expect.stringContaining('not terminal'),
       });
-      expect(toLighterChaseOrder(pending).restingOrderId).toBe('9101');
+      expect(toLighterChaseOrder(pending)).toMatchObject({
+        status: 'termination_pending',
+        stopReason: 'duration_reached',
+        cancellationFailure: 'unconfirmed',
+        restingOrderId: '9101',
+      });
 
       terminal(env);
       const settled = await env.service.stop(
@@ -420,11 +425,13 @@ describe('Lighter bounded Chase lifecycle', () => {
         'canceled',
       );
 
-      expect(settled).toMatchObject({
-        status: 'duration_reached',
+      const order = toLighterChaseOrder(settled);
+      expect(order).toMatchObject({
+        status: 'canceled',
         stopReason: 'duration_reached',
+        restingOrderId: null,
       });
-      expect(toLighterChaseOrder(settled).restingOrderId).toBeNull();
+      expect(order).not.toHaveProperty('cancellationFailure');
       expect(env.io.cancel).toHaveBeenCalledTimes(1);
     });
 
@@ -443,10 +450,13 @@ describe('Lighter bounded Chase lifecycle', () => {
         error: 'venue down',
       });
       expect(result.children[0].observation?.terminal).toBe(false);
-      expect(toLighterChaseOrder(result).restingOrderId).toBe('9101');
-      expect((await env.service.list(owner, env.io))[0].status).toBe(
-        'termination_pending',
-      );
+      const [listed] = await env.service.list(owner, env.io);
+      expect(toLighterChaseOrder(listed)).toMatchObject({
+        status: 'termination_pending',
+        stopReason: 'duration_reached',
+        cancellationFailure: 'rejected',
+        restingOrderId: '9101',
+      });
     });
 
     it.each(['live', 'missing'] as const)(
@@ -1031,13 +1041,36 @@ describe('Lighter bounded Chase lifecycle', () => {
       env.setNow(next);
       env.setQuote(quote);
       const result = await env.service.tick(owner, intent.handle, env.io);
-      expect(result.status).toBe(status);
+      expect(result.status).toBe('canceled');
       expect(result.stopReason).toBe(status);
+      expect(toLighterChaseOrder(result)).toMatchObject({
+        status: 'canceled',
+        stopReason: status,
+        restingOrderId: null,
+      });
       expect(result.children.at(-1)?.observation?.terminal).toBe(true);
       expect(env.io.place).toHaveBeenCalledTimes(1);
       expect(env.io.cancel).toHaveBeenCalledTimes(1);
     },
   );
+  it('stops at the maximum distance when the replacement quote crosses it after the first check', async () => {
+    const env = setup();
+    await env.service.start(intent, env.io);
+    env.setNow(101000);
+    vi.mocked(env.io.quote)
+      .mockResolvedValueOnce('100500')
+      .mockResolvedValueOnce('101001');
+
+    const result = await env.service.tick(owner, intent.handle, env.io);
+
+    expect(result).toMatchObject({
+      status: 'canceled',
+      stopReason: 'max_distance_reached',
+    });
+    expect(toLighterChaseOrder(result).stopReason).toBe('max_distance_reached');
+    expect(env.io.place).toHaveBeenCalledTimes(1);
+    expect(env.io.cancel).toHaveBeenCalledTimes(1);
+  });
   it('ignores early ticks and rejects a replacement exceeding the aggregate quote budget', async () => {
     const env = setup();
     await env.service.start(intent, env.io);
@@ -1255,7 +1288,7 @@ describe('Lighter bounded Chase lifecycle', () => {
     env.setNow(280000);
     const result = await env.service.tick(owner, intent.handle, env.io);
     expect(result).toMatchObject({
-      status: 'duration_reached',
+      status: 'canceled',
       stopReason: 'duration_reached',
     });
     expect(env.io.cancel).toHaveBeenCalledTimes(1);
@@ -1271,7 +1304,7 @@ describe('Lighter bounded Chase lifecycle', () => {
     });
     const result = await env.service.tick(owner, intent.handle, env.io);
     expect(result).toMatchObject({
-      status: 'duration_reached',
+      status: 'canceled',
       stopReason: 'duration_reached',
     });
     expect(env.io.place).toHaveBeenCalledTimes(1);
@@ -1290,7 +1323,7 @@ describe('Lighter bounded Chase lifecycle', () => {
     );
     expect(repeated).toStrictEqual(stopped);
     expect(repeated).toMatchObject({
-      status: 'duration_reached',
+      status: 'canceled',
       stopReason: 'duration_reached',
     });
     expect(env.io.cancel).toHaveBeenCalledTimes(1);

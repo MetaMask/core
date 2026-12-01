@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add optional `stopReason` and `cancellationFailure` (`rejected`, `unconfirmed`, `not_sent`) to `ChaseOrder`: why a Chase whose child is cancelled on stop ended, and why its cleanup is still pending ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 - Export `PERPS_EVENT_VALUE.INTERACTION_TYPE.TRADE_ON_SHEET_OPENED` and `TRADE_ON_VENUE_CHANGED` for the Lite market page's per-order venue selector ([#11778](https://github.com/MetaMask/core/pull/11778))
 - Report Lighter wallet registration in `AccountState.exchangeAccountStatus` on account reads and subscriptions. Export `LIGHTER_ACCOUNT_DISCOVERY_CONFIG` (from `constants/lighterConfig`) for the discovery interval and deadline. ([#11746](https://github.com/MetaMask/core/pull/11746))
 - Add `PerpsController:getExchangeAccountStatus` for read-only registration checks on an explicit venue. Export `GetExchangeAccountStatusParams`, `ExchangeAccountStatus`, `PerpsControllerGetExchangeAccountStatusAction`, and an optional provider hook. Lighter returns the master account index when registered; venues without a registration step return `{ registered: true }`. ([#11746](https://github.com/MetaMask/core/pull/11746))
@@ -69,7 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Lighter Chase reports why it stopped: a Chase that ends at its duration, repricing limit or maximum distance, or is suspended, now reads `duration_reached`, `repricing_limit_reached`, `max_distance_reached` or `backgrounded` instead of `canceled`; `canceled` is kept for an explicit cancel ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Lighter Chase reports why it stopped in `ChaseOrder.stopReason` (`duration_reached`, `repricing_limit_reached`, `max_distance_reached`, `backgrounded` or `canceled`). Its status stays `canceled` because Lighter cancels the child, and a quote that crosses the maximum distance while placing a replacement now stops with `max_distance_reached` instead of `failed` ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 - Lighter `getMarkets({ symbols })` returns only the requested markets instead of every market ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 - Deliver the latest HyperLiquid `activeAssetData` frame at once to a `subscribeToActiveAssetData` stream opened while another stream for the same wallet and market is live, instead of after the venue's next push (several seconds). The venue sends no snapshot to a subscriber that joins a shared subscription. A frame from a failed stream or an earlier connection is not replayed ([#11809](https://github.com/MetaMask/core/pull/11809))
 - Resume existing Lighter account, position, fill and order subscriptions by automatically checking for the account created by a first deposit, without reconnecting, prompting for a trading key, or replacing a ready trading signer. ([#11746](https://github.com/MetaMask/core/pull/11746))

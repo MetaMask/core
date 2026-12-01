@@ -161,6 +161,8 @@ export type LighterChaseIo = {
 };
 /** Accepted dispatches may precede their exact order snapshot. */
 export class LighterChaseObservationPendingError extends Error {}
+/** A quote moved beyond the Chase's maximum distance from arrival. */
+export class LighterChaseMaxDistanceError extends Error {}
 
 const queues = new Map<string, Promise<unknown>>();
 
@@ -753,7 +755,9 @@ export class LighterChaseService {
         .times(BASIS_POINTS_DIVISOR)
         .gt(original.times(record.intent.maxDistanceBps))
     ) {
-      throw new Error('Lighter Chase maximum distance reached');
+      throw new LighterChaseMaxDistanceError(
+        'Lighter Chase maximum distance reached',
+      );
     }
     const notional = quote.times(size);
     if (
@@ -952,19 +956,17 @@ export class LighterChaseService {
   }
 
   /**
+   * The child is cancelled on every stop, so only filled, failed or canceled
+   * apply; the specific cause stays in `stopReason`.
+   *
    * @param record - Settled record whose stop was requested.
-   * @returns The specific reason the Chase stopped, so a self-stop never reads as a user cancel.
+   * @returns Terminal status of a Chase with no resting child.
    */
   #terminalStatus(record: LighterChaseRecord): ChaseOrderStatus {
     if (amount(record.executedSize).eq(record.intent.originalSize)) {
       return 'filled';
     }
-    const reason = record.stopReason;
-    return reason === undefined ||
-      reason === 'active' ||
-      reason === 'termination_pending'
-      ? 'canceled'
-      : reason;
+    return record.stopReason === 'failed' ? 'failed' : 'canceled';
   }
 
   #requestStop(record: LighterChaseRecord, reason: ChaseOrderStatus): boolean {
@@ -1185,12 +1187,13 @@ export class LighterChaseService {
         ) {
           await this.#write(owner, journal, io);
         } else {
-          await this.#stop(
-            record,
-            journal,
-            io,
-            expired() ? 'duration_reached' : 'failed',
-          );
+          let reason: ChaseOrderStatus = 'failed';
+          if (expired()) {
+            reason = 'duration_reached';
+          } else if (error instanceof LighterChaseMaxDistanceError) {
+            reason = 'max_distance_reached';
+          }
+          await this.#stop(record, journal, io, reason);
         }
       }
       return record;
@@ -1474,6 +1477,22 @@ export function toLighterChaseOrder(record: LighterChaseRecord): ChaseOrder {
   const adverse = intent.isBuy
     ? amount(price).minus(arrival)
     : arrival.minus(amount(price));
+  const cancellation = child?.cancellations.at(-1);
+  let cancellationFailure: ChaseOrder['cancellationFailure'];
+  if (
+    record.status === 'termination_pending' &&
+    record.error !== undefined &&
+    child &&
+    child.placement.phase !== 'failed' &&
+    !child.observation?.terminal
+  ) {
+    if (cancellation) {
+      cancellationFailure =
+        cancellation.phase === 'failed' ? 'rejected' : 'unconfirmed';
+    } else {
+      cancellationFailure = 'not_sent';
+    }
+  }
   return {
     handle: intent.handle,
     symbol: intent.symbol,
@@ -1497,6 +1516,8 @@ export function toLighterChaseOrder(record: LighterChaseRecord): ChaseOrder {
     repricings: record.repricings,
     startedAt: intent.startedAt,
     status: record.status,
+    ...(record.stopReason ? { stopReason: record.stopReason } : {}),
+    ...(cancellationFailure ? { cancellationFailure } : {}),
     providerId: 'lighter',
   };
 }
