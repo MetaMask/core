@@ -33,6 +33,7 @@ import {
   MOCK_HD_ACCOUNT_1,
   MOCK_HD_ACCOUNT_2,
   MockAccountBuilder,
+  toGroupIndexRangeArray,
 } from '../../tests/index.js';
 import { traceFallback } from '../analytics/index.js';
 import type { MultichainAccountServiceMessenger } from '../types.js';
@@ -141,6 +142,16 @@ class MockSnapAccountProvider extends SnapAccountProvider {
   ): Promise<ReturnType> {
     return super.trace(request, fn);
   }
+
+  // Expose protected createBip44Accounts method (through the Snap keyring) as
+  // public for testing, since createAccounts is overridden above.
+  async createBip44AccountsWithSnap(
+    options: CreateAccountBip44DeriveIndexRangeOptions,
+  ): Promise<Bip44Account<KeyringAccount>[]> {
+    return await this.withSnap(
+      async ({ keyring }) => await this.createBip44Accounts(keyring, options),
+    );
+  }
 }
 
 const DEFAULT_TEST_CONFIG: SnapAccountProviderConfig = {
@@ -245,7 +256,27 @@ const setup = ({
   const keyring = {
     type: keyringOverrides.type ?? 'snap',
     snapId: keyringOverrides.snapId ?? TEST_SNAP_ID,
-    createAccounts: vi.fn(),
+    createAccounts: vi
+      .fn()
+      .mockImplementation(
+        async (
+          options:
+            | CreateAccountBip44DeriveIndexOptions
+            | CreateAccountBip44DeriveIndexRangeOptions,
+        ) => {
+          const groupIndices =
+            options.type === `${AccountCreationType.Bip44DeriveIndexRange}`
+              ? toGroupIndexRangeArray(options.range)
+              : [options.groupIndex];
+
+          return groupIndices.map((groupIndex) =>
+            MockAccountBuilder.from(MOCK_HD_ACCOUNT_1)
+              .withUuid()
+              .withGroupIndex(groupIndex)
+              .get(),
+          );
+        },
+      ),
     deleteAccount: vi.fn().mockResolvedValue(undefined),
     lookupByAddress: vi
       .fn()
@@ -277,6 +308,12 @@ const setup = ({
     TEST_SNAP_ID,
     serviceMessenger,
     config,
+    // `traceFallback` is mocked in this file, so pass a trace that runs the
+    // traced operation.
+    async <ReturnType>(
+      _request: TraceRequest,
+      fn?: () => ReturnType,
+    ): Promise<ReturnType> => await Promise.resolve(fn?.() as ReturnType),
   );
 
   return {
@@ -752,109 +789,46 @@ describe('SnapAccountProvider', () => {
     });
   });
 
-  describe('createAccounts (batched range chunking)', () => {
-    const buildBatchAccount = (groupIndex: number): InternalAccount =>
-      MockAccountBuilder.from(MOCK_HD_ACCOUNT_1)
-        .withUuid()
-        .withGroupIndex(groupIndex)
-        .get();
-
-    /**
-     * Builds a Bitcoin provider wired to the mocked keyring, whose
-     * `createAccounts` resolves one Bip44 account per requested group index.
-     *
-     * @param config - The provider config to test with.
-     * @returns The provider and the mocked keyring `createAccounts` function.
-     */
-    const setupBatchedProvider = (
-      config: SnapAccountProviderConfig = DEFAULT_TEST_CONFIG,
-    ): {
-      provider: BtcAccountProvider;
-      keyring: ReturnType<typeof setup>['keyring'];
-    } => {
-      const { messenger, keyring } = setup({
-        keyring: { snapId: BtcAccountProvider.BTC_SNAP_ID },
+  describe('createBip44Accounts', () => {
+    it('splits a range larger than maxBatchSize into multiple requests', async () => {
+      const { provider, keyring } = setup({
+        config: { createAccounts: { maxBatchSize: 100 } },
       });
 
-      keyring.createAccounts.mockImplementation(
-        async (
-          options:
-            | CreateAccountBip44DeriveIndexOptions
-            | CreateAccountBip44DeriveIndexRangeOptions,
-        ) => {
-          const groupIndices =
-            options.type === `${AccountCreationType.Bip44DeriveIndexRange}`
-              ? Array.from(
-                  { length: options.range.to - options.range.from + 1 },
-                  (_, index) => options.range.from + index,
-                )
-              : [options.groupIndex];
-
-          return groupIndices.map((groupIndex) =>
-            buildBatchAccount(groupIndex),
-          );
-        },
-      );
-
-      const provider = new BtcAccountProvider(
-        getMultichainAccountServiceMessenger(messenger),
-        config,
-        vi.fn(async (_request: TraceRequest, fn: () => Promise<unknown>) =>
-          fn(),
-        ) as unknown as TraceCallback,
-      );
-
-      return { provider, keyring };
-    };
-
-    it('splits a range larger than maxBatchSize into chunked requests', async () => {
-      const { provider, keyring } = setupBatchedProvider({
-        ...DEFAULT_TEST_CONFIG,
-        createAccounts: {
-          ...DEFAULT_TEST_CONFIG.createAccounts,
-          maxBatchSize: 100,
-        },
-      });
-
-      const accounts = await provider.createAccounts({
+      const accounts = await provider.createBip44AccountsWithSnap({
         type: AccountCreationType.Bip44DeriveIndexRange,
         entropySource: TEST_ENTROPY_SOURCE,
         range: { from: 0, to: 250 },
       });
 
-      expect(keyring.createAccounts).toHaveBeenCalledTimes(3);
-      expect(keyring.createAccounts).toHaveBeenNthCalledWith(1, {
-        type: AccountCreationType.Bip44DeriveIndexRange,
-        entropySource: TEST_ENTROPY_SOURCE,
-        range: { from: 0, to: 99 },
-      });
-      expect(keyring.createAccounts).toHaveBeenNthCalledWith(2, {
-        type: AccountCreationType.Bip44DeriveIndexRange,
-        entropySource: TEST_ENTROPY_SOURCE,
-        range: { from: 100, to: 199 },
-      });
-      expect(keyring.createAccounts).toHaveBeenNthCalledWith(3, {
-        type: AccountCreationType.Bip44DeriveIndexRange,
-        entropySource: TEST_ENTROPY_SOURCE,
-        range: { from: 200, to: 250 },
-      });
-
-      expect(accounts).toHaveLength(251);
-      for (const [index, account] of accounts.entries()) {
-        expect(account.options.entropy.groupIndex).toBe(index);
-      }
+      expect(keyring.createAccounts.mock.calls.flat()).toStrictEqual([
+        {
+          type: AccountCreationType.Bip44DeriveIndexRange,
+          entropySource: TEST_ENTROPY_SOURCE,
+          range: { from: 0, to: 99 },
+        },
+        {
+          type: AccountCreationType.Bip44DeriveIndexRange,
+          entropySource: TEST_ENTROPY_SOURCE,
+          range: { from: 100, to: 199 },
+        },
+        {
+          type: AccountCreationType.Bip44DeriveIndexRange,
+          entropySource: TEST_ENTROPY_SOURCE,
+          range: { from: 200, to: 250 },
+        },
+      ]);
+      expect(
+        accounts.map((account) => account.options.entropy.groupIndex),
+      ).toStrictEqual(toGroupIndexRangeArray({ from: 0, to: 250 }));
     });
 
     it('does not split a range that fits within maxBatchSize', async () => {
-      const { provider, keyring } = setupBatchedProvider({
-        ...DEFAULT_TEST_CONFIG,
-        createAccounts: {
-          ...DEFAULT_TEST_CONFIG.createAccounts,
-          maxBatchSize: 100,
-        },
+      const { provider, keyring } = setup({
+        config: { createAccounts: { maxBatchSize: 100 } },
       });
 
-      const accounts = await provider.createAccounts({
+      const accounts = await provider.createBip44AccountsWithSnap({
         type: AccountCreationType.Bip44DeriveIndexRange,
         entropySource: TEST_ENTROPY_SOURCE,
         range: { from: 1, to: 3 },
@@ -870,80 +844,54 @@ describe('SnapAccountProvider', () => {
     });
 
     it('defaults maxBatchSize to 100', async () => {
-      const { provider, keyring } = setupBatchedProvider();
+      const { provider, keyring } = setup();
 
-      const accounts = await provider.createAccounts({
+      await provider.createBip44AccountsWithSnap({
         type: AccountCreationType.Bip44DeriveIndexRange,
         entropySource: TEST_ENTROPY_SOURCE,
         range: { from: 0, to: 100 },
       });
 
-      expect(keyring.createAccounts).toHaveBeenCalledTimes(2);
-      expect(keyring.createAccounts).toHaveBeenNthCalledWith(1, {
-        type: AccountCreationType.Bip44DeriveIndexRange,
-        entropySource: TEST_ENTROPY_SOURCE,
-        range: { from: 0, to: 99 },
-      });
-      expect(keyring.createAccounts).toHaveBeenNthCalledWith(2, {
-        type: AccountCreationType.Bip44DeriveIndexRange,
-        entropySource: TEST_ENTROPY_SOURCE,
-        range: { from: 100, to: 100 },
-      });
-      expect(accounts).toHaveLength(101);
+      expect(keyring.createAccounts.mock.calls.flat()).toStrictEqual([
+        expect.objectContaining({ range: { from: 0, to: 99 } }),
+        expect.objectContaining({ range: { from: 100, to: 100 } }),
+      ]);
     });
 
-    it('clamps a maxBatchSize below one to single-account batches', async () => {
-      const { provider, keyring } = setupBatchedProvider({
-        ...DEFAULT_TEST_CONFIG,
-        createAccounts: {
-          ...DEFAULT_TEST_CONFIG.createAccounts,
-          maxBatchSize: 0,
-        },
+    it('uses single-account requests when maxBatchSize is below 1', async () => {
+      const { provider, keyring } = setup({
+        config: { createAccounts: { maxBatchSize: 0 } },
       });
 
-      await provider.createAccounts({
+      await provider.createBip44AccountsWithSnap({
         type: AccountCreationType.Bip44DeriveIndexRange,
         entropySource: TEST_ENTROPY_SOURCE,
         range: { from: 5, to: 6 },
       });
 
-      expect(keyring.createAccounts).toHaveBeenCalledTimes(2);
-      expect(keyring.createAccounts).toHaveBeenNthCalledWith(1, {
-        type: AccountCreationType.Bip44DeriveIndexRange,
-        entropySource: TEST_ENTROPY_SOURCE,
-        range: { from: 5, to: 5 },
-      });
-      expect(keyring.createAccounts).toHaveBeenNthCalledWith(2, {
-        type: AccountCreationType.Bip44DeriveIndexRange,
-        entropySource: TEST_ENTROPY_SOURCE,
-        range: { from: 6, to: 6 },
-      });
+      expect(keyring.createAccounts.mock.calls.flat()).toStrictEqual([
+        expect.objectContaining({ range: { from: 5, to: 5 } }),
+        expect.objectContaining({ range: { from: 6, to: 6 } }),
+      ]);
     });
 
-    it('fails fast when a chunk fails, without requesting the next chunk', async () => {
-      const { provider, keyring } = setupBatchedProvider({
-        ...DEFAULT_TEST_CONFIG,
-        createAccounts: {
-          ...DEFAULT_TEST_CONFIG.createAccounts,
-          maxBatchSize: 100,
-        },
+    it('stops requesting further chunks when a chunk fails', async () => {
+      const { provider, keyring } = setup({
+        config: { createAccounts: { maxBatchSize: 100 } },
       });
-
-      keyring.createAccounts
-        .mockImplementationOnce(async () => [buildBatchAccount(0)])
-        .mockImplementationOnce(async () => {
-          throw new TimeoutError('Timed out after: 5000ms');
-        });
+      keyring.createAccounts.mockRejectedValueOnce(
+        new TimeoutError('Timed out after: 5000ms'),
+      );
 
       await expect(
-        provider.createAccounts({
+        provider.createBip44AccountsWithSnap({
           type: AccountCreationType.Bip44DeriveIndexRange,
           entropySource: TEST_ENTROPY_SOURCE,
           range: { from: 0, to: 250 },
         }),
-      ).rejects.toThrow(TimeoutError);
+      ).rejects.toThrow('Timed out after: 5000ms');
 
-      expect(keyring.createAccounts).toHaveBeenCalledTimes(2);
+      expect(keyring.createAccounts).toHaveBeenCalledTimes(1);
     });
   });
 
