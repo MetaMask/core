@@ -255,6 +255,12 @@ export type VendorOnboardingControllerOptions = {
  * It shares {@link KycService} with `KycController` and does not touch
  * `KycController` state, so a vendor can move to it on its own.
  */
+type DecisionPoll = {
+  reads: number;
+  stopped: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+};
+
 export class VendorOnboardingController extends BaseController<
   typeof vendorOnboardingControllerName,
   VendorOnboardingControllerState,
@@ -276,6 +282,12 @@ export class VendorOnboardingController extends BaseController<
   readonly #readStepPromises: Partial<
     Record<OnboardingVendor, Promise<KycStepInfo>>
   > = {};
+
+  /**
+   * The wait for an open decision, per vendor. A vendor is in here only while
+   * its step is `decision` and the status is not `approved` or `rejected`.
+   */
+  readonly #decisionPolls: Partial<Record<OnboardingVendor, DecisionPoll>> = {};
 
   /**
    * Constructs a new {@link VendorOnboardingController}.
@@ -308,6 +320,12 @@ export class VendorOnboardingController extends BaseController<
       this,
       MESSENGER_EXPOSED_METHODS,
     );
+
+    for (const vendor of Object.keys(
+      this.state.vendors,
+    ) as OnboardingVendor[]) {
+      this.#syncDecisionPoll(vendor);
+    }
   }
 
   /**
@@ -897,7 +915,8 @@ export class VendorOnboardingController extends BaseController<
    * Forgets what the phone saved, for one vendor or all of them. kyc-api
    * keeps the session and what it holds, so the next refresh brings that
    * step back. What only the phone knew is gone: MFA done before a session,
-   * the accepted terms, and any consents still waiting for a session.
+   * the accepted terms, and any consents still waiting for a session. A
+   * decision it was waiting on stops being read.
    *
    * @param params - The parameters.
    * @param params.vendor - The vendor to forget. Omit to forget all.
@@ -910,6 +929,12 @@ export class VendorOnboardingController extends BaseController<
       : (Object.keys(this.#readStepPromises) as OnboardingVendor[]);
     for (const each of vendors) {
       delete this.#readStepPromises[each];
+    }
+    const polled = vendor
+      ? [vendor]
+      : (Object.keys(this.#decisionPolls) as OnboardingVendor[]);
+    for (const each of polled) {
+      this.#stopDecisionPoll(each);
     }
     this.update((state) => {
       if (vendor) {
@@ -1125,6 +1150,113 @@ export class VendorOnboardingController extends BaseController<
         ...patch,
       };
     });
+    this.#syncDecisionPoll(vendor);
+  }
+
+  /**
+   * Starts reading the step again while kyc-api is still deciding, and stops
+   * once it has decided or the user has something to do. A read already
+   * running is left on its own pace.
+   *
+   * @param vendor - The vendor whose saved step just changed.
+   */
+  #syncDecisionPoll(vendor: OnboardingVendor): void {
+    if (this.#isOpenDecision(vendor)) {
+      this.#startDecisionPoll(vendor);
+      return;
+    }
+    this.#stopDecisionPoll(vendor);
+  }
+
+  /**
+   * Whether the waiting screen is up: the step is `decision` and kyc-api has
+   * not approved or rejected it. `none`, `pending`, `retry` and a missing
+   * status all still wait.
+   *
+   * @param vendor - The vendor.
+   * @returns Whether to keep reading the step.
+   */
+  #isOpenDecision(vendor: OnboardingVendor): boolean {
+    const entry = this.state.vendors[vendor];
+    return (
+      entry?.step === 'decision' &&
+      entry.status !== 'approved' &&
+      entry.status !== 'rejected'
+    );
+  }
+
+  /**
+   * Reads the step on the waiting pace. The first wait is 5 seconds, because
+   * the screen that opened already read the step. A failed read does not
+   * change state and does not stop the wait.
+   *
+   * @param vendor - The vendor.
+   */
+  #startDecisionPoll(vendor: OnboardingVendor): void {
+    if (this.#decisionPolls[vendor]) {
+      return;
+    }
+    const poll: DecisionPoll = { reads: 0, stopped: false };
+    this.#decisionPolls[vendor] = poll;
+    const schedule = (): void => {
+      poll.timer = setTimeout(() => {
+        this.#readDecision(vendor, poll, schedule);
+      }, nextDecisionPollDelayMs(poll.reads));
+      (poll.timer as { unref?: () => void }).unref?.();
+    };
+    schedule();
+  }
+
+  /**
+   * Reads the step and waits again. A failure is caught so the wait continues
+   * and the saved step stays as it was.
+   *
+   * @param vendor - The vendor.
+   * @param poll - The wait this read belongs to.
+   * @param schedule - Schedules the next read.
+   */
+  #readDecision(
+    vendor: OnboardingVendor,
+    poll: DecisionPoll,
+    schedule: () => void,
+  ): void {
+    this.#readStepInfo(vendor)
+      .then(() => {
+        this.#continueDecisionPoll(poll, schedule);
+      })
+      .catch(() => {
+        this.#continueDecisionPoll(poll, schedule);
+      });
+  }
+
+  /**
+   * Counts the read that just finished and waits again, unless the poll was
+   * stopped while that read was in flight.
+   *
+   * @param poll - The poll that finished a read.
+   * @param schedule - Schedules the next read.
+   */
+  #continueDecisionPoll(poll: DecisionPoll, schedule: () => void): void {
+    poll.reads += 1;
+    if (!poll.stopped) {
+      schedule();
+    }
+  }
+
+  /**
+   * Stops the wait so a late read cannot start it again. Safe when the vendor
+   * was not waiting.
+   *
+   * @param vendor - The vendor.
+   */
+  #stopDecisionPoll(vendor: OnboardingVendor): void {
+    const poll = this.#decisionPolls[vendor];
+    if (!poll) {
+      return;
+    }
+    poll.stopped = true;
+    clearTimeout(poll.timer);
+    delete this.#decisionPolls[vendor];
   }
 }
 
@@ -1143,4 +1275,32 @@ function isWithinSignedRequestLimits(request: KycSignedRequest): boolean {
     headers.every((value) => typeof value === 'string') &&
     stringToBytes(request.body).length <= KYC_SIGNED_REQUEST_LIMITS.bodyBytes
   );
+}
+
+/** Reads at the quick pace before the pace slows down. */
+const DECISION_POLL_QUICK_READS = 12;
+/** Reads at the middle pace before the pace slows down again. */
+const DECISION_POLL_MIDDLE_READS = 24;
+
+const DECISION_POLL_QUICK_DELAY_MS = 5_000;
+const DECISION_POLL_MIDDLE_DELAY_MS = 15_000;
+const DECISION_POLL_SLOW_DELAY_MS = 30_000;
+
+/**
+ * How long to wait before the next step read while kyc-api waits for a
+ * verification decision. Every read makes kyc-api read the idOS relay, so the
+ * pace slows down: every 5 seconds for the first minute, every 15 seconds for
+ * the next six minutes, then every 30 seconds.
+ *
+ * @param readsSoFar - How many reads this wait has made.
+ * @returns The delay in milliseconds.
+ */
+function nextDecisionPollDelayMs(readsSoFar: number): number {
+  if (readsSoFar < DECISION_POLL_QUICK_READS) {
+    return DECISION_POLL_QUICK_DELAY_MS;
+  }
+  if (readsSoFar < DECISION_POLL_QUICK_READS + DECISION_POLL_MIDDLE_READS) {
+    return DECISION_POLL_MIDDLE_DELAY_MS;
+  }
+  return DECISION_POLL_SLOW_DELAY_MS;
 }

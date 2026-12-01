@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Re-read an open decision (`step` is `decision` and `status` is not `approved` or `rejected`) on the waiting pace: every 5 seconds for the first minute, every 15 seconds for the next six minutes, then every 30 seconds. The read writes `step` and `status` the same way a refresh does. A failed read leaves state as it is and the wait continues. `reset` stops it, and a controller that starts already waiting starts it ([#11825](https://github.com/MetaMask/core/pull/11825))
 - Add `VendorOnboardingController`, which follows the onboarding step kyc-api decides for a vendor ([#11441](https://github.com/MetaMask/core/pull/11441))
   - State is `vendors[vendor] = { step, status, mfaCompleted, acceptedDisclaimerIds, pendingConsents }`. `step` and `status` are `null` until kyc-api has answered. The session id is not kept in state: it always comes from the step kyc-api answers with. The other fields hold what only the phone knows: MFA done before a session exists, the Kalshi terms accepted, and the idOS and identity provider consents until a session receives them. Account link state stays on the server
   - Actions: `refreshStep`, `recordMfaCompleted`, `submitTerms`, `startSession`, `getPartnerEmail`, `fetchSessionDisclaimers`, `recordSessionDisclaimers`, `launchProviderFlow`, `sendPhoneOtp`, `verifyPhoneOtp`, `verifyEmailOtp`, `sendEmailOtp` and `reset`
