@@ -4,7 +4,7 @@ import { CLIENT_ID_HEADER } from '../../constants.js';
 import type { TransactionPayClientId } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type { TransactionPayControllerMessenger } from '../../types.js';
-import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
+import { getServerBaseUrl } from '../../utils/feature-flags.js';
 import type {
   ServerQuoteRequest,
   ServerQuoteResponse,
@@ -46,8 +46,8 @@ export async function fetchServerQuote(
   body: ServerQuoteRequest,
   signal?: AbortSignal,
 ): Promise<ServerQuoteResponse> {
-  const { server } = getPayStrategiesConfig(messenger);
-  const quoteUrl = `${server.baseUrl}/quote`;
+  const baseUrl = getServerBaseUrl(messenger);
+  const quoteUrl = `${baseUrl}/quote`;
 
   log('Fetching quote', { url: quoteUrl });
 
@@ -72,8 +72,8 @@ export async function submitServerIntent(
   messenger: TransactionPayControllerMessenger,
   body: ServerSubmitRequest,
 ): Promise<ServerSubmitResponse> {
-  const { server } = getPayStrategiesConfig(messenger);
-  const submitUrl = `${server.baseUrl}/submit`;
+  const baseUrl = getServerBaseUrl(messenger);
+  const submitUrl = `${baseUrl}/submit`;
 
   log('Submitting intent', { url: submitUrl });
 
@@ -91,24 +91,27 @@ export async function submitServerIntent(
  *
  * @param messenger - Controller messenger.
  * @param params - Status request parameters.
- * @param params.provider - The provider that the intent was submitted to.
- * @param params.id - The intent ID.
+ * @param params.elapsedMs - Optional milliseconds since the intent was
+ * submitted, so the server can report a provider-specific timeout.
  * @param params.hash - Optional source transaction hash.
+ * @param params.id - The intent ID.
  * @param params.logs - Optional logs from the source transaction receipt.
+ * @param params.provider - The provider that the intent was submitted to.
  * @returns The current status of the intent.
  */
 export async function getServerStatus(
   messenger: TransactionPayControllerMessenger,
   params: {
+    elapsedMs?: number;
     hash?: string;
     id: string;
     logs?: ServerStatusLog[];
     provider: string;
   },
 ): Promise<ServerStatusResponse> {
-  const { server } = getPayStrategiesConfig(messenger);
-  const url = `${server.baseUrl}/status`;
-  const { hash, id, logs, provider } = params;
+  const baseUrl = getServerBaseUrl(messenger);
+  const url = `${baseUrl}/status`;
+  const { elapsedMs, hash, id, logs, provider } = params;
 
   log('Fetching status', { url });
 
@@ -120,6 +123,7 @@ export async function getServerStatus(
       id,
       ...(hash ? { hash } : {}),
       ...(logs ? { logs } : {}),
+      ...(elapsedMs === undefined ? {} : { elapsedMs }),
     }),
   });
 

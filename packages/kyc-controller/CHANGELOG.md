@@ -7,6 +7,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0]
+
+### Added
+
+- Re-read an open decision (`step` is `decision` and `status` is not `approved` or `rejected`) on the waiting pace: every 5 seconds for the first minute, every 15 seconds for the next six minutes, then every 30 seconds. The read writes `step` and `status` the same way a refresh does. A failed read leaves state as it is and the wait continues. `reset` stops it, and a controller that starts already waiting starts it ([#11825](https://github.com/MetaMask/core/pull/11825))
+- Add `VendorOnboardingController`, which follows the onboarding step kyc-api decides for a vendor ([#11441](https://github.com/MetaMask/core/pull/11441))
+  - State is `vendors[vendor] = { step, status, mfaCompleted, acceptedDisclaimerIds, pendingConsents }`. `step` and `status` are `null` until kyc-api has answered. The session id is not kept in state: it always comes from the step kyc-api answers with. The other fields hold what only the phone knows: MFA done before a session exists, the Kalshi terms accepted, and the idOS and identity provider consents until a session receives them. Account link state stays on the server
+  - Actions: `refreshStep`, `recordMfaCompleted`, `submitTerms`, `startSession`, `getPartnerEmail`, `fetchSessionDisclaimers`, `recordSessionDisclaimers`, `launchProviderFlow`, `sendPhoneOtp`, `verifyPhoneOtp`, `verifyEmailOtp`, `sendEmailOtp` and `reset`
+  - `startSession` opens the vendor's UKYC session, or resumes the one the step carries, and creates one only when the step has none. It sends the wrapped encryption key and capability token. An existing session gets fresh authorizations every time, because the step does not say whether its capability authorization is still valid. It does not create a vendor customer. It takes `intentOpen` to sign `users/link` alone when the Kalshi enrollment intent is already open, and a resumed session posts any waiting consents and still sends a code when it is given an email
+  - Kalshi's email link is signed on the phone and forwarded by kyc-api to the relay. `kalshiRequestSigner` signs `enrollment/intents`, `users/link` and `users/link/verify` into `KycSignedRequest` objects (`{ path, headers, body }`). `startSession` sends `signedRequests` (`[enrollment/intents, users/link]`) for a new Kalshi session and does not send the email beside them, `sendEmailOtp` sends `{ signedRequest }` with a new `users/link`, and `verifyEmailOtp` sends `{ signedRequest }` with `users/link/verify` and no `otp`. Signing happens right before each call, because a signature lasts 60 seconds. `sendEmailOtp` and `verifyEmailOtp` look the session up before signing, so a step read does not use up the signature's 60 seconds
+  - Every signed `users/link` carries the verified email from the partner identity token, matched to what the user typed without regard to letter case. A different address is refused with `kalshi_signed_request_email_mismatch` before anything is signed. The error does not name the address. A token with no verified email is refused the same way, before anything is signed
+  - A Kalshi session also mints a partner identity token for the `kalshi` audience (after recording the `kalshi` identity-sharing consent), which kyc-api uses as the email it registers. The controller does not call Kalshi itself
+  - `getPartnerEmail` returns the verified email in the vendor's partner identity token, which a screen can start its email field with. It returns `undefined` when the token has no email or the email is not verified. It records no identity-sharing consent, so it returns `undefined` until the user has granted it
+  - `recordMfaCompleted` saves that MFA is done on the phone, so the step after MFA is `terms` even though no session exists yet. It is sent as `mfaCompleted` with every step read. The MFA flag is cleared once the session exists, because kyc-api reads MFA from the session from then on
+  - `submitTerms` for Kalshi keeps the accepted catalog ids and the idOS and identity provider consents on the phone, and sends nothing to kyc-api. The ids stay on the phone and are sent with every step read, so kyc-api asks again when Kalshi publishes new terms. `submitTerms` for Iron sends the acceptance to kyc-api right away, as before
+  - Consents still on the phone are posted when a session is created or picked up, and when they are accepted while a session exists. They are forgotten only once kyc-api has them, so a failed post is retried. The email, phone and SumSub calls do not post them. A post kyc-api rejects with `400` or `422` forgets the consents and the accepted terms, so the user is asked for the terms again
+  - `recordSessionDisclaimers` records the idOS and identity provider consents with kyc-api at once. `credentialReusabilityConsentGiven` is an argument, never stored or defaulted
+  - `launchProviderFlow` presents SumSub through the `sumsubLauncher` option, then reads the next step. It reports `submitted`, `abandoned` or `failed` and keeps nothing on the phone. A review decision the SDK opens on counts as `submitted` only after `Pending`, `Completed` or `ActionCompleted` in the same launch, and a later `Ready`, `Initial` or `Incomplete` clears an earlier `Pending`. kyc-api works out from the relay whether the applicant still has something to do, so nothing records that they submitted
+  - `reset` drops any step read still in flight, so a late answer cannot bring back a forgotten vendor
+  - It shares `KycService` with `KycController` and does not touch `KycController` state
+- Add `KycService.getStep`, `acceptVendorTerms`, `sendEmailOtp`, `verifyEmailOtp`, `sendPhoneOtp` and `verifyPhoneOtp`, with the matching `KycService:*` messenger actions ([#11441](https://github.com/MetaMask/core/pull/11441))
+  - `getStep` is the only one that reports a step. The others run their action and report nothing about it, so the step has a single source and cannot drift
+- Add the `KYC_STEPS` list, the `KycStep` and `OnboardingVendor` types, and `toKycStep`, which turns a step the client does not know into `error` ([#11441](https://github.com/MetaMask/core/pull/11441))
+- Add `KYC_STEP_STATUSES`, the `KycStepStatus` and `KycStepInfo` types, and `toKycStepStatus` ([#11441](https://github.com/MetaMask/core/pull/11441))
+  - Reported next to the step, because a user asked to redo the identity provider is on the same step as one doing it the first time. `OnboardingVendorState` carries both
+- `KycStepInfo` carries `sessionId`, the vendor's session id from the relay, or `null` when there is none ([#11725](https://github.com/MetaMask/core/pull/11725))
+  - `KycService.getStep` returns it, and `VendorOnboardingController` reads it from the step for its session calls without saving it, so it no longer looks the session up with `KycService:getSessionStatusForVendor`. `startSession` resumes the session the step carries, and creates a session only when the step has none
+- Add the `KycClientContext` type, sent with a step request for the few facts only the device knows ([#11441](https://github.com/MetaMask/core/pull/11441))
+- Add `KycApiError`, which `KycService` throws for a failed kyc-api call with the `code` from the response body, and `getKycKalshiErrorCode`, which finds a code kyc-api answers with (`KYC_KALSHI_ERROR_CODES`: the relay's `kalshi_*` codes, `invalid_or_expired_code`, `session_not_in_email_verification`, `kalshi_account_exists`, `not_found` and `idos_relay_unavailable`) on a failure ([#11634](https://github.com/MetaMask/core/pull/11634))
+  - The code is written into the error message when the body's message does not already contain it, so a wrapped failure, which keeps only the message, still names the code
+  - A client uses it to keep a wrong email code on the code screen and to ask for a retry after `kalshi_signed_request_rejected`
+- Add `KYC_VENDOR_SIGN_PATHS` and `KYC_SIGNED_REQUEST_LIMITS`, which the controller checks a signer's answer against: the route for each call, at most 16 string headers, and a body of at most 4 KB ([#11634](https://github.com/MetaMask/core/pull/11634))
+
+### Changed
+
+- Onboarding steps are `terms`, `mfa`, `kalshi_email_link`, `kalshi_phone_link`, `sumsub`, and `decision`. Kalshi uses all of them. Iron uses `terms`, `mfa`, `sumsub`, and `decision`. Signing `users/link` and `users/link/verify` stays on the email calls ([#11634](https://github.com/MetaMask/core/pull/11634))
+- `KycService.fetchVendorDisclaimers`, `getSessionStatusForVendor` and `createUkycSession` accept the `kalshi` vendor ([#11441](https://github.com/MetaMask/core/pull/11441))
+- Bump `@tanstack/query-core` from `^5.107.1` to `^5.108.4` ([#11815](https://github.com/MetaMask/core/pull/11815))
+- Bump `@metamask/authenticated-user-storage` from `^4.2.0` to `^4.3.0` ([#11851](https://github.com/MetaMask/core/pull/11851))
+- Bump `@metamask/profile-sync-controller` from `^36.1.3` to `^36.2.0` ([#11851](https://github.com/MetaMask/core/pull/11851))
+
+## [1.0.0]
+
 ### Added
 
 - `KycController` accepts an optional `trace` callback and records one `KYC Provider Flow` span per `launchProviderFlow` attempt (`result`: `submitted`, `abandoned`, or `failed`). A failure to emit the span is logged and does not change the launch outcome ([#11627](https://github.com/MetaMask/core/pull/11627))
@@ -14,9 +57,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **BREAKING:** `generateKeyPair`, `decryptCredentials`, `deriveClientMaterial`, `signStorageAccessToken` and `mintUkycTestToken` are now async ([#10798](https://github.com/MetaMask/core/pull/10798))
+  - Await the result of each of these functions wherever they are called
+- Replace `tweetnacl` with `@metamask/cryptography` and `@noble/ciphers` for UKYC encryption-key wrapping ([#11794](https://github.com/MetaMask/core/pull/11794))
 - Replace the JS cryptography with `@metamask/cryptography` ([#10798](https://github.com/MetaMask/core/pull/10798))
-- Bump `@metamask/profile-sync-controller` from `^36.0.0` to `^36.1.2` ([#11396](https://github.com/MetaMask/core/pull/11396), [#11419](https://github.com/MetaMask/core/pull/11419), [#11474](https://github.com/MetaMask/core/pull/11474))
-- Bump `@metamask/utils` from `^12.0.1` to `^12.0.2` ([#11474](https://github.com/MetaMask/core/pull/11474))
+- Bump `@metamask/profile-sync-controller` from `^36.0.0` to `^36.1.3` ([#11396](https://github.com/MetaMask/core/pull/11396), [#11419](https://github.com/MetaMask/core/pull/11419), [#11474](https://github.com/MetaMask/core/pull/11474), [#11800](https://github.com/MetaMask/core/pull/11800))
+- Bump `@metamask/utils` from `^12.0.1` to `^12.1.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/authenticated-user-storage` from `^4.1.0` to `^4.2.0` ([#11488](https://github.com/MetaMask/core/pull/11488))
 - Bump `@scure/base` from `^1.2.6` to `^2.4.0` ([#10596](https://github.com/MetaMask/core/pull/10596))
 - Bump `@tanstack/query-core` from `^5.103.2` to `^5.107.1` ([#11645](https://github.com/MetaMask/core/pull/11645))
@@ -282,7 +327,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial Release ([#10145](https://github.com/MetaMask/core/pull/10145))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.16.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.1.0...HEAD
+[1.1.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.0.0...@metamask/kyc-controller@1.1.0
+[1.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.16.0...@metamask/kyc-controller@1.0.0
 [0.16.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.15.0...@metamask/kyc-controller@0.16.0
 [0.15.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.14.0...@metamask/kyc-controller@0.15.0
 [0.14.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.13.0...@metamask/kyc-controller@0.14.0
