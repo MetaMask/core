@@ -665,10 +665,8 @@ export class BridgeStatusController extends StaticIntervalPollingController<Brid
       isTronChainId(historyItem.quote.srcChainId) ||
       isCrossChain(historyItem.quote.srcChainId, historyItem.quote.destChainId)
     ) {
-      console.log('e2rf23erf3ewrfwe')
       return;
     }
-    console.log('hehehehheheheh')
 
     this.#quoteStatusManager.reportFinalised(
       transactionId,
@@ -1798,8 +1796,7 @@ export class BridgeStatusController extends StaticIntervalPollingController<Brid
   }: {
     accountAddress: string;
     quoteResponses:
-      | QuoteResponse[]
-      | (QuoteResponseV1<Trade, Trade> & QuoteMetadata)[];
+      QuoteResponse[] | (QuoteResponseV1<Trade, Trade> & QuoteMetadata)[];
     isStxEnabled: boolean;
     quotesReceivedContext?: RequiredEventContextFromClient[UnifiedSwapBridgeEventName.QuotesReceived];
     location?: MetaMetricsSwapsEventSource;
@@ -2117,12 +2114,10 @@ export class BridgeStatusController extends StaticIntervalPollingController<Brid
       historyItem?.featureId ??
       FeatureId.UNIFIED_SWAP_BRIDGE;
 
-    if (
-      !(
-        ALLOWED_FEATURE_IDS_FOR_STATUS_EVENTS.includes(featureId) ||
-        eventName === UnifiedSwapBridgeEventName.StatusValidationFailed
-      )
-    ) {
+    if (!(
+      ALLOWED_FEATURE_IDS_FOR_STATUS_EVENTS.includes(featureId) ||
+      eventName === UnifiedSwapBridgeEventName.StatusValidationFailed
+    )) {
       return;
     }
 
