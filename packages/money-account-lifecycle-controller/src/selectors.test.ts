@@ -2,13 +2,13 @@ import type {
   DerivedIdentity,
   DerivedIdentityMigration,
 } from '@metamask/chomp-api-service';
-import type { Hex } from '@metamask/utils';
-import { describe, expect, it } from 'vitest';
-
 import type {
   BindingMigrationPhase,
   BindingMigratorStatus,
-} from './binding-migration.js';
+} from '@metamask/money-account-utils';
+import type { Hex } from '@metamask/utils';
+import { describe, expect, it } from 'vitest';
+
 import type { MoneyAccountLifecycle } from './get-money-account-lifecycle.js';
 import { getDefaultMoneyAccountLifecycleControllerState } from './money-account-lifecycle-controller.js';
 import type { MoneyAccountLifecycleControllerState } from './money-account-lifecycle-controller.js';

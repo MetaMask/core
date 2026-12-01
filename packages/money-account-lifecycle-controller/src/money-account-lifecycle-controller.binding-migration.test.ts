@@ -2,6 +2,7 @@ import type {
   DerivedIdentity,
   DerivedIdentityMigration,
 } from '@metamask/chomp-api-service';
+import type { BindingMigrationResult } from '@metamask/money-account-utils';
 import { createDeferredPromise } from '@metamask/utils';
 import type { DeferredPromise, Hex } from '@metamask/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -22,10 +23,7 @@ import {
   withController,
 } from '../tests/helpers.js';
 import { BindingMigrationIncompleteError } from './binding-migration.js';
-import type {
-  BindingMigrationResult,
-  BindingMigrationsState,
-} from './binding-migration.js';
+import type { BindingMigrationsState } from './binding-migration.js';
 import type { MoneyAccountLifecycleController } from './money-account-lifecycle-controller.js';
 
 const SUCCESSOR_CONTEXT = {

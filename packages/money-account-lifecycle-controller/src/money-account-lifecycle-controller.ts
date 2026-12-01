@@ -34,6 +34,12 @@ import type {
   MoneyAccountUpgradeControllerUpgradeSuccessorAccountAction,
 } from '@metamask/money-account-upgrade-controller';
 import type {
+  BindingMigrationContext,
+  BindingMigrationPhase,
+  BindingMigrationResult,
+  BindingMigrator,
+} from '@metamask/money-account-utils';
+import type {
   FeatureFlags,
   RemoteFeatureFlagControllerGetStateAction,
   RemoteFeatureFlagControllerStateChangeEvent,
@@ -65,11 +71,7 @@ import {
   sanitizeBindingMigratorStatus,
 } from './binding-migration.js';
 import type {
-  BindingMigrationContext,
-  BindingMigrationPhase,
-  BindingMigrationResult,
   BindingMigrationsState,
-  BindingMigrator,
   BindingMigratorState,
   IncompleteBindingMigration,
 } from './binding-migration.js';

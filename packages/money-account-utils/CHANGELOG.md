@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `BindingMigrator`, `BindingMigrationContext`, `BindingMigrationPhase`, `BindingMigrationResult` and `BindingMigratorStatus` types, for binding migrators registered with `@metamask/money-account-lifecycle-controller` ([#11782](https://github.com/MetaMask/core/pull/11782))
+
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.0.0` to `^74.6.0` ([#11579](https://github.com/MetaMask/core/pull/11579), [#11605](https://github.com/MetaMask/core/pull/11605), [#11669](https://github.com/MetaMask/core/pull/11669), [#11732](https://github.com/MetaMask/core/pull/11732), [#11761](https://github.com/MetaMask/core/pull/11761), [#11784](https://github.com/MetaMask/core/pull/11784), [#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840))
