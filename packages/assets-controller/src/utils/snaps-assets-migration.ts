@@ -8,8 +8,8 @@ import type { ChainId } from '../types.js';
  * Per-network rollout stage for the Snaps → AssetsController assets migration.
  *
  * The stage is resolved per CAIP-2 chain id, so each migration network (Solana,
- * Stellar, Tron) advances and rolls back independently. A network with no flag
- * (or an unknown/malformed value) resolves to {@link Off}.
+ * Stellar, Tron, Ripple) advances and rolls back independently. A network with
+ * no flag (or an unknown/malformed value) resolves to {@link Off}.
  */
 export enum SnapsAssetsMigrationStage {
   /**
@@ -43,6 +43,7 @@ export const SNAPS_ASSETS_MIGRATION_NAMESPACES = [
   'solana',
   'stellar',
   'tron',
+  'xrpl',
 ] as const;
 
 export type SnapsAssetsMigrationNamespace =
@@ -60,11 +61,12 @@ export const SNAPS_ASSETS_MIGRATION_FLAG_KEYS: Record<
   solana: 'networkAssetsSnapsMigrationSolana',
   stellar: 'networkAssetsSnapsMigrationStellar',
   tron: 'networkAssetsSnapsMigrationTron',
+  xrpl: 'networkAssetsSnapsMigrationXrpl',
 };
 
 /**
  * Resolve the CAIP-2 namespace of a chain when it belongs to a migration
- * network (Solana, Stellar, Tron).
+ * network (Solana, Stellar, Tron, Ripple).
  *
  * @param chainId - The CAIP-2 chain id.
  * @returns The migration namespace, or `undefined` for any other chain.
@@ -86,7 +88,7 @@ export function getSnapsAssetsMigrationNamespace(
 
 /**
  * Whether a CAIP-2 chain id belongs to a network covered by the assets
- * migration (Solana, Stellar, Tron).
+ * migration (Solana, Stellar, Tron, Ripple).
  *
  * @param chainId - The CAIP-2 chain id to check.
  * @returns True when the chain's namespace is a migration namespace.
@@ -155,9 +157,9 @@ export function isMigrationStageActive(
 
 /**
  * Resolve the Snaps → AssetsController migration stage for each migration
- * network (Solana, Stellar, Tron) from the remote feature flags. The order
- * matches {@link SNAPS_ASSETS_MIGRATION_NAMESPACES}, so the result can be joined
- * into a stable primitive signature for change detection.
+ * network (Solana, Stellar, Tron, Ripple) from the remote feature flags. The
+ * order matches {@link SNAPS_ASSETS_MIGRATION_NAMESPACES}, so the result can be
+ * joined into a stable primitive signature for change detection.
  *
  * @param remoteFeatureFlags - The remote feature flags state to resolve stages from.
  * @returns An array of each migration namespace's resolved stage.
@@ -177,10 +179,11 @@ export function getMigrationStages(
  * the Snaps → AssetsController migration feature flags.
  *
  * Non-migration namespaces (e.g. `eip155`) are always surfaced. Migration
- * networks (Solana, Stellar, Tron) are only surfaced once their per-network
- * stage reaches {@link SnapsAssetsMigrationStage.ReadAssetsControllerWithFallback};
- * they are excluded when the stage is `Off` (also the fail-safe when the flag is
- * missing or the flags are unavailable).
+ * networks (Solana, Stellar, Tron, Ripple) are only surfaced once their
+ * per-network stage reaches
+ * {@link SnapsAssetsMigrationStage.ReadAssetsControllerWithFallback}; they are
+ * excluded when the stage is `Off` (also the fail-safe when the flag is missing
+ * or the flags are unavailable).
  *
  * @param chainId - The CAIP-2 chain id to check.
  * @param remoteFeatureFlags - The remote feature flags state, or `undefined` when unavailable.
