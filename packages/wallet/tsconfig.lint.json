@@ -100,6 +100,12 @@
     },
     {
       "path": "../json-rpc-middleware-stream/tsconfig.lint.json"
+    },
+    {
+      "path": "../chain-agnostic-permission/tsconfig.lint.json"
+    },
+    {
+      "path": "../json-rpc-engine/tsconfig.lint.json"
     }
   ]
 }
