@@ -102,6 +102,9 @@
     },
     {
       "path": "../json-rpc-middleware-stream"
+    },
+    {
+      "path": "../eth-json-rpc-middleware"
     }
   ],
   "include": ["../../types", "./src"]

@@ -102,6 +102,9 @@
       "path": "../json-rpc-middleware-stream/tsconfig.lint.json"
     },
     {
+      "path": "../eth-json-rpc-middleware/tsconfig.lint.json"
+    },
+    {
       "path": "../chain-agnostic-permission/tsconfig.lint.json"
     },
     {
