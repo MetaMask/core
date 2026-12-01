@@ -65,7 +65,6 @@
     "@metamask/keyring-controller": "^28.2.2",
     "@metamask/messenger": "^3.0.0",
     "@metamask/money-account-balance-service": "^3.2.2",
-    "@metamask/money-account-lifecycle-controller": "^1.1.1",
     "@metamask/money-account-upgrade-controller": "^7.0.0",
     "@metamask/money-account-utils": "^2.2.1",
     "@metamask/polling-controller": "^17.0.0",
