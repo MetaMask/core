@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add balance breakdown helpers shared by the mobile and extension homepage balance summary ([#00000](https://github.com/MetaMask/core/pull/00000))
+- Add balance breakdown helpers shared by the mobile and extension homepage balance summary ([#11845](https://github.com/MetaMask/core/pull/11845))
   - `buildBalanceBreakdown` composes per-product slices into the hero total, hero 24h change, hero status and per-slice allocation
   - `getVisibleBalanceSliceKeys` and `createIneligibleBalanceSlice` decide which rows render
   - `getIsMoneySliceVisible`, `getMoneySliceStatus`, `getPerpsSliceStatus` and `getPerpsBaselineVenueIds` derive slice visibility and status
