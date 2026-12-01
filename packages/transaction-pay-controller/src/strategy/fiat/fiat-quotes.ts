@@ -17,6 +17,7 @@ import type {
 } from '../../types.js';
 import { getCaipAccountId } from '../../utils/account.js';
 import { getDirectMoneyMusdEnabled } from '../../utils/feature-flags.js';
+import { getQuoteFrom } from '../../utils/quote-requests.js';
 import {
   buildCaipAssetType,
   computeRawFromFiatAmount,
@@ -58,17 +59,15 @@ export async function getFiatQuotes(
   request: PayStrategyGetQuotesRequest,
 ): Promise<TransactionPayQuote<FiatQuote>[]> {
   const { messenger, transaction } = request;
+  const fiatPaymentMethod =
+    request.transactionData.fiatPayment?.selectedPaymentMethodId;
 
   const state = messenger.call('TransactionPayController:getState');
   const transactionData = state.transactionData[transaction.id];
   const amountFiat = transactionData?.fiatPayment?.amountFiat;
   const requiredTokens = transactionData?.tokens ?? [];
 
-  if (
-    !amountFiat ||
-    !request.fiatPaymentMethod ||
-    requiredTokens.length !== 1
-  ) {
+  if (!amountFiat || !fiatPaymentMethod || requiredTokens.length !== 1) {
     return [];
   }
 
@@ -81,7 +80,7 @@ export async function getFiatQuotes(
 
     const directQuote = await getDirectMusdFiatQuote({
       amountFiat,
-      fiatPaymentMethod: request.fiatPaymentMethod,
+      fiatPaymentMethod,
       messenger,
       moneyAccountAddress: transaction.txParams.from as Hex,
       requiredToken,
@@ -94,8 +93,8 @@ export async function getFiatQuotes(
   return executeFiatQuotePipeline(request, {
     amountFiat,
     fiatAsset: deriveFiatAssetForFiatPayment(transaction, messenger),
-    fiatPaymentMethod: request.fiatPaymentMethod,
-    rampsWalletAddress: request.from,
+    fiatPaymentMethod,
+    rampsWalletAddress: getQuoteFrom(request),
     requiredTokens,
   });
 }
@@ -104,12 +103,8 @@ async function executeFiatQuotePipeline(
   request: PayStrategyGetQuotesRequest,
   options: FiatQuotePipelineOptions,
 ): Promise<TransactionPayQuote<FiatQuote>[]> {
-  const {
-    accountSupports7702,
-    from: walletAddress,
-    messenger,
-    transaction,
-  } = request;
+  const { messenger, transaction } = request;
+  const walletAddress = getQuoteFrom(request);
   const {
     amountFiat,
     fiatAsset,
@@ -134,13 +129,9 @@ async function executeFiatQuotePipeline(
       throw new Error('Failed to build relay request from fiat amount');
     }
 
-    const relayQuotes = await getServerQuotes({
-      accountSupports7702,
-      from: walletAddress,
-      messenger,
-      requests: [relayRequest],
-      transaction,
-    });
+    const relayQuotes = await getServerQuotes({ messenger, transaction }, [
+      relayRequest,
+    ]);
 
     const relayQuote = relayQuotes[0];
     if (!relayQuote) {

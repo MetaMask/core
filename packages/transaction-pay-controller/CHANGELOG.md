@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `immer` from `^11.2.10` to `^11.2.13` ([#11815](https://github.com/MetaMask/core/pull/11815))
+- Simplify the internal pay strategy quote request to the transaction, its pay data and the required tokens ([#11848](https://github.com/MetaMask/core/pull/11848))
 
 ## [33.5.0]
 

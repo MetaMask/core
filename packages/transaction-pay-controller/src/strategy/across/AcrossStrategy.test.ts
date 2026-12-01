@@ -11,9 +11,11 @@ import type {
   PayStrategyCheckQuoteSupportRequest,
   PayStrategyExecuteRequest,
   PayStrategyGetQuotesRequest,
+  QuoteRequest,
   TransactionPayQuote,
 } from '../../types.js';
 import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
+import { buildQuoteRequests } from '../../utils/quote-requests.js';
 import { getAcrossQuotes } from './across-quotes.js';
 import { submitAcrossQuotes } from './across-submit.js';
 import { AcrossStrategy } from './AcrossStrategy.js';
@@ -22,10 +24,12 @@ import type { AcrossQuote } from './types.js';
 vi.mock(import('./across-quotes.js'));
 vi.mock(import('./across-submit.js'));
 vi.mock(import('../../utils/feature-flags.js'));
+vi.mock(import('../../utils/quote-requests.js'));
 
 describe('AcrossStrategy', () => {
   const getPayStrategiesConfigMock = vi.mocked(getPayStrategiesConfig);
   const getAcrossQuotesMock = vi.mocked(getAcrossQuotes);
+  const buildQuoteRequestsMock = vi.mocked(buildQuoteRequests);
   const submitAcrossQuotesMock = vi.mocked(submitAcrossQuotes);
 
   const messenger = {} as never;
@@ -51,26 +55,40 @@ describe('AcrossStrategy', () => {
     },
   } as TransactionMeta;
 
-  const baseRequest = {
-    messenger,
-    transaction: TRANSACTION_META_MOCK,
-    requests: [
-      {
-        from: '0xabc',
-        sourceAccountId: 'eip155:1:0xabc',
-        sourceAssetId: 'eip155:1/erc20:0xabc',
-        sourceBalanceRaw: '100',
-        sourceTokenAmount: '100',
-        targetAmountMinimum: '100',
-        targetChainId: '0x2',
-        targetTokenAddress: '0xdef',
-      },
-    ],
-  } as PayStrategyGetQuotesRequest;
+  const QUOTE_REQUEST_MOCK = {
+    from: '0xabc',
+    sourceAccountId: 'eip155:1:0xabc',
+    sourceAssetId: 'eip155:1/erc20:0xabc',
+    sourceBalanceRaw: '100',
+    sourceTokenAmount: '100',
+    targetAmountMinimum: '100',
+    targetChainId: '0x2',
+    targetTokenAddress: '0xdef',
+  } as QuoteRequest;
+
+  /**
+   * Build a strategy quote request that resolves to the given quote requests.
+   *
+   * @param options - Request options.
+   * @param options.requests - Quote requests built for the request.
+   * @param options.transaction - Transaction metadata.
+   * @returns Strategy quote request.
+   */
+  function buildRequest({
+    requests = [QUOTE_REQUEST_MOCK],
+    transaction = TRANSACTION_META_MOCK,
+  }: {
+    requests?: QuoteRequest[];
+    transaction?: TransactionMeta;
+  } = {}): PayStrategyGetQuotesRequest {
+    buildQuoteRequestsMock.mockReturnValue(requests);
+
+    return { messenger, transaction } as PayStrategyGetQuotesRequest;
+  }
 
   const quoteWithAuthorizationList = {
     request: {
-      ...baseRequest.requests[0],
+      ...QUOTE_REQUEST_MOCK,
     },
     original: {
       metamask: {
@@ -89,6 +107,7 @@ describe('AcrossStrategy', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+
     getPayStrategiesConfigMock.mockReturnValue({
       across: {
         apiBase: 'https://across.test',
@@ -108,17 +127,19 @@ describe('AcrossStrategy', () => {
     const strategy = new AcrossStrategy();
 
     expect(
-      strategy.supports({
-        ...baseRequest,
-        requests: [
-          {
-            ...baseRequest.requests[0],
-            sourceAccountId:
-              'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z',
-            sourceAssetId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
-          },
-        ],
-      }),
+      strategy.supports(
+        buildRequest({
+          requests: [
+            {
+              ...QUOTE_REQUEST_MOCK,
+              sourceAccountId:
+                'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z',
+              sourceAssetId:
+                'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
+            },
+          ],
+        }),
+      ),
     ).toBe(false);
   });
 
@@ -126,10 +147,11 @@ describe('AcrossStrategy', () => {
     const strategy = new AcrossStrategy();
 
     expect(
-      strategy.supports({
-        ...baseRequest,
-        requests: [{ ...baseRequest.requests[0], isTrueExactOutput: true }],
-      }),
+      strategy.supports(
+        buildRequest({
+          requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
+        }),
+      ),
     ).toBe(false);
   });
 
@@ -149,209 +171,234 @@ describe('AcrossStrategy', () => {
     });
 
     const strategy = new AcrossStrategy();
-    expect(strategy.supports(baseRequest)).toBe(false);
+    expect(strategy.supports(buildRequest())).toBe(false);
   });
 
   it('returns true for supported perps direct deposits', () => {
     const strategy = new AcrossStrategy();
     expect(
-      strategy.supports({
-        ...baseRequest,
-        transaction: PERPS_DEPOSIT_TRANSACTION_MOCK,
-        requests: [
-          {
-            from: '0xabc',
-            sourceAccountId: 'eip155:42161:0xabc',
-            sourceAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
-            sourceBalanceRaw: '100',
-            sourceTokenAmount: '100',
-            targetAmountMinimum: '100',
-            targetChainId: CHAIN_ID_ARBITRUM,
-            targetTokenAddress: ARBITRUM_USDC_ADDRESS,
-          },
-        ],
-      }),
+      strategy.supports(
+        buildRequest({
+          transaction: PERPS_DEPOSIT_TRANSACTION_MOCK,
+          requests: [
+            {
+              from: '0xabc',
+              sourceAccountId: 'eip155:42161:0xabc',
+              sourceAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
+              sourceBalanceRaw: '100',
+              sourceTokenAmount: '100',
+              targetAmountMinimum: '100',
+              targetChainId: CHAIN_ID_ARBITRUM,
+              targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+            },
+          ],
+        }),
+      ),
     ).toBe(true);
   });
 
   it('ignores synthetic gas legs for supported perps direct deposits', () => {
     const strategy = new AcrossStrategy();
     expect(
-      strategy.supports({
-        ...baseRequest,
-        transaction: PERPS_DEPOSIT_TRANSACTION_MOCK,
-        requests: [
-          {
-            from: '0xabc',
-            sourceAccountId: 'eip155:42161:0xabc',
-            sourceAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
-            sourceBalanceRaw: '100',
-            sourceTokenAmount: '100',
-            targetAmountMinimum: '100',
-            targetChainId: CHAIN_ID_ARBITRUM,
-            targetTokenAddress: ARBITRUM_USDC_ADDRESS,
-          },
-          {
-            from: '0xabc',
-            sourceAccountId: 'eip155:42161:0xabc',
-            sourceAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
-            sourceBalanceRaw: '100',
-            sourceTokenAmount: '100',
-            targetAmountMinimum: '0',
-            targetChainId: CHAIN_ID_ARBITRUM,
-            targetTokenAddress: '0x0000000000000000000000000000000000000000',
-          },
-        ],
-      }),
+      strategy.supports(
+        buildRequest({
+          transaction: PERPS_DEPOSIT_TRANSACTION_MOCK,
+          requests: [
+            {
+              from: '0xabc',
+              sourceAccountId: 'eip155:42161:0xabc',
+              sourceAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
+              sourceBalanceRaw: '100',
+              sourceTokenAmount: '100',
+              targetAmountMinimum: '100',
+              targetChainId: CHAIN_ID_ARBITRUM,
+              targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+            },
+            {
+              from: '0xabc',
+              sourceAccountId: 'eip155:42161:0xabc',
+              sourceAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
+              sourceBalanceRaw: '100',
+              sourceTokenAmount: '100',
+              targetAmountMinimum: '0',
+              targetChainId: CHAIN_ID_ARBITRUM,
+              targetTokenAddress: '0x0000000000000000000000000000000000000000',
+            },
+          ],
+        }),
+      ),
     ).toBe(true);
   });
 
   it('returns false when all requests are synthetic zero-minimum legs', () => {
     const strategy = new AcrossStrategy();
     expect(
-      strategy.supports({
-        ...baseRequest,
-        requests: [
-          {
-            from: '0xabc',
-            sourceAccountId: 'eip155:42161:0xabc',
-            sourceAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
-            sourceBalanceRaw: '100',
-            sourceTokenAmount: '100',
-            targetAmountMinimum: '0',
-            targetChainId: CHAIN_ID_ARBITRUM,
-            targetTokenAddress: '0x0000000000000000000000000000000000000000',
-          },
-        ],
-      }),
+      strategy.supports(
+        buildRequest({
+          requests: [
+            {
+              from: '0xabc',
+              sourceAccountId: 'eip155:42161:0xabc',
+              sourceAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
+              sourceBalanceRaw: '100',
+              sourceTokenAmount: '100',
+              targetAmountMinimum: '0',
+              targetChainId: CHAIN_ID_ARBITRUM,
+              targetTokenAddress: '0x0000000000000000000000000000000000000000',
+            },
+          ],
+        }),
+      ),
     ).toBe(false);
   });
 
   it('treats max-amount requests as actionable even with zero minimums', () => {
     const strategy = new AcrossStrategy();
     expect(
-      strategy.supports({
-        ...baseRequest,
-        requests: [
-          {
-            from: '0xabc',
-            isMaxAmount: true,
-            sourceAccountId: 'eip155:1:0xabc',
-            sourceAssetId: 'eip155:1/erc20:0xabc',
-            sourceBalanceRaw: '100',
-            sourceTokenAmount: '100',
-            targetAmountMinimum: '0',
-            targetChainId: '0x2',
-            targetTokenAddress: '0xdef',
-          },
-        ],
-      }),
+      strategy.supports(
+        buildRequest({
+          requests: [
+            {
+              from: '0xabc',
+              isMaxAmount: true,
+              sourceAccountId: 'eip155:1:0xabc',
+              sourceAssetId: 'eip155:1/erc20:0xabc',
+              sourceBalanceRaw: '100',
+              sourceTokenAmount: '100',
+              targetAmountMinimum: '0',
+              targetChainId: '0x2',
+              targetTokenAddress: '0xdef',
+            },
+          ],
+        }),
+      ),
     ).toBe(true);
   });
 
   it('supports post-quote predict withdraw requests with source-chain authorization lists', () => {
     const strategy = new AcrossStrategy();
     expect(
-      strategy.supports({
-        ...baseRequest,
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          nestedTransactions: [{ type: TransactionType.predictWithdraw }],
-          txParams: {
-            ...TRANSACTION_META_MOCK.txParams,
-            authorizationList: [{ address: '0xabc' }],
-            data: '0x12345678',
-            to: '0xdef',
+      strategy.supports(
+        buildRequest({
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            nestedTransactions: [{ type: TransactionType.predictWithdraw }],
+            txParams: {
+              ...TRANSACTION_META_MOCK.txParams,
+              authorizationList: [{ address: '0xabc' }],
+              data: '0x12345678',
+              to: '0xdef',
+            },
           },
-        },
-        requests: [
-          {
-            from: '0xabc',
-            isPostQuote: true,
-            sourceAccountId: 'eip155:1:0xabc',
-            sourceAssetId: 'eip155:1/erc20:0xabc',
-            sourceBalanceRaw: '100',
-            sourceTokenAmount: '100',
-            targetAmountMinimum: '0',
-            targetChainId: '0x2',
-            targetTokenAddress: '0xdef',
-          },
-        ],
-      }),
+          requests: [
+            {
+              from: '0xabc',
+              isPostQuote: true,
+              sourceAccountId: 'eip155:1:0xabc',
+              sourceAssetId: 'eip155:1/erc20:0xabc',
+              sourceBalanceRaw: '100',
+              sourceTokenAmount: '100',
+              targetAmountMinimum: '0',
+              targetChainId: '0x2',
+              targetTokenAddress: '0xdef',
+            },
+          ],
+        }),
+      ),
     ).toBe(true);
   });
 
   it('does not support post-quote requests outside predict withdraw', () => {
     const strategy = new AcrossStrategy();
     expect(
-      strategy.supports({
-        ...baseRequest,
-        requests: [
-          {
-            from: '0xabc',
-            isPostQuote: true,
-            sourceAccountId: 'eip155:1:0xabc',
-            sourceAssetId: 'eip155:1/erc20:0xabc',
-            sourceBalanceRaw: '100',
-            sourceTokenAmount: '100',
-            targetAmountMinimum: '0',
-            targetChainId: '0x2',
-            targetTokenAddress: '0xdef',
-          },
-        ],
-      }),
+      strategy.supports(
+        buildRequest({
+          requests: [
+            {
+              from: '0xabc',
+              isPostQuote: true,
+              sourceAccountId: 'eip155:1:0xabc',
+              sourceAssetId: 'eip155:1/erc20:0xabc',
+              sourceBalanceRaw: '100',
+              sourceTokenAmount: '100',
+              targetAmountMinimum: '0',
+              targetChainId: '0x2',
+              targetTokenAddress: '0xdef',
+            },
+          ],
+        }),
+      ),
     ).toBe(false);
   });
 
   it('returns false for unsupported perps deposits', () => {
     const strategy = new AcrossStrategy();
     expect(
-      strategy.supports({
-        ...baseRequest,
-        transaction: PERPS_DEPOSIT_TRANSACTION_MOCK,
-      }),
+      strategy.supports(
+        buildRequest({
+          transaction: PERPS_DEPOSIT_TRANSACTION_MOCK,
+        }),
+      ),
     ).toBe(false);
   });
 
   it('applies generic cross-chain handling to perps across deposits', () => {
     const strategy = new AcrossStrategy();
     expect(
-      strategy.supports({
-        ...baseRequest,
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          type: TransactionType.perpsAcrossDeposit,
-        },
-      }),
+      strategy.supports(
+        buildRequest({
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            type: TransactionType.perpsAcrossDeposit,
+          },
+        }),
+      ),
     ).toBe(true);
   });
 
   it('returns false for same-chain swaps', () => {
     const strategy = new AcrossStrategy();
     expect(
-      strategy.supports({
-        ...baseRequest,
-        requests: [
-          {
-            from: '0xabc',
-            sourceAccountId: 'eip155:1:0xabc',
-            sourceAssetId: 'eip155:1/erc20:0xabc',
-            sourceBalanceRaw: '100',
-            sourceTokenAmount: '100',
-            targetAmountMinimum: '100',
-            targetChainId: '0x1',
-            targetTokenAddress: '0xdef',
-          },
-        ],
-      }),
+      strategy.supports(
+        buildRequest({
+          requests: [
+            {
+              from: '0xabc',
+              sourceAccountId: 'eip155:1:0xabc',
+              sourceAssetId: 'eip155:1/erc20:0xabc',
+              sourceBalanceRaw: '100',
+              sourceTokenAmount: '100',
+              targetAmountMinimum: '100',
+              targetChainId: '0x1',
+              targetTokenAddress: '0xdef',
+            },
+          ],
+        }),
+      ),
     ).toBe(false);
   });
 
   it('returns false when the transaction has an authorization list', () => {
     const strategy = new AcrossStrategy();
     expect(
-      strategy.supports({
-        ...baseRequest,
+      strategy.supports(
+        buildRequest({
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            txParams: {
+              ...TRANSACTION_META_MOCK.txParams,
+              authorizationList: [{ address: '0xabc' }],
+            },
+          },
+        }),
+      ),
+    ).toBe(false);
+  });
+
+  it('does not support authorization lists during request support checks', () => {
+    const strategy = new AcrossStrategy();
+    const result = strategy.supports(
+      buildRequest({
         transaction: {
           ...TRANSACTION_META_MOCK,
           txParams: {
@@ -360,21 +407,7 @@ describe('AcrossStrategy', () => {
           },
         },
       }),
-    ).toBe(false);
-  });
-
-  it('does not support authorization lists during request support checks', () => {
-    const strategy = new AcrossStrategy();
-    const result = strategy.supports({
-      ...baseRequest,
-      transaction: {
-        ...TRANSACTION_META_MOCK,
-        txParams: {
-          ...TRANSACTION_META_MOCK.txParams,
-          authorizationList: [{ address: '0xabc' }],
-        },
-      },
-    });
+    );
 
     expect(result).toBe(false);
   });
@@ -496,23 +529,24 @@ describe('AcrossStrategy', () => {
   it('returns false for unsupported destination actions', () => {
     const strategy = new AcrossStrategy();
     expect(
-      strategy.supports({
-        ...baseRequest,
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          txParams: {
-            ...TRANSACTION_META_MOCK.txParams,
-            data: '0x12345678',
-            to: '0xdef',
+      strategy.supports(
+        buildRequest({
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            txParams: {
+              ...TRANSACTION_META_MOCK.txParams,
+              data: '0x12345678',
+              to: '0xdef',
+            },
           },
-        },
-      }),
+        }),
+      ),
     ).toBe(false);
   });
 
   it('returns true when all requests are cross-chain', () => {
     const strategy = new AcrossStrategy();
-    expect(strategy.supports(baseRequest)).toBe(true);
+    expect(strategy.supports(buildRequest())).toBe(true);
   });
 
   it('delegates getQuotes to across quotes', async () => {
@@ -520,10 +554,15 @@ describe('AcrossStrategy', () => {
     const quote = { strategy: 'across' } as TransactionPayQuote<AcrossQuote>;
     getAcrossQuotesMock.mockResolvedValue([quote]);
 
-    const result = await strategy.getQuotes(baseRequest);
+    const request = buildRequest();
+
+    const result = await strategy.getQuotes(request);
 
     expect(result).toStrictEqual([quote]);
-    expect(getAcrossQuotesMock).toHaveBeenCalledWith(baseRequest);
+    expect(buildQuoteRequestsMock).toHaveBeenCalledWith(request);
+    expect(getAcrossQuotesMock).toHaveBeenCalledWith(request, [
+      QUOTE_REQUEST_MOCK,
+    ]);
   });
 
   it('delegates execute to across submit', async () => {

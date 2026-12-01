@@ -40,7 +40,7 @@ export type MaxQuoteDetails = MaxGasStationQuoteDetails & {
  */
 export type MaxQuotesRequest<OriginalQuote> = {
   /** Full quote context, including the original transaction. */
-  fullRequest: PayStrategyGetQuotesRequest;
+  fullRequest: Pick<PayStrategyGetQuotesRequest, 'messenger' | 'transaction'>;
 
   /** Map a strategy quote to the details the flow needs. */
   getQuoteDetails: (
@@ -374,7 +374,7 @@ async function buildAtomicMaxRequest({
   request,
 }: {
   amount: string;
-  fullRequest: PayStrategyGetQuotesRequest;
+  fullRequest: Pick<PayStrategyGetQuotesRequest, 'messenger' | 'transaction'>;
   request: QuoteRequest;
 }): Promise<{ request: QuoteRequest; transaction: TransactionMeta }> {
   const targetAmount = validatePositiveIntegerString(amount);

@@ -80,13 +80,9 @@ export async function submitWithTransactionData({
     sourceTokenAmount: discoverySourceAmount,
   };
 
-  const discoveryQuotes = await getServerQuotes({
-    accountSupports7702: request.accountSupports7702,
-    from: baseRequest.from,
-    messenger,
-    requests: [discoveryRequest],
-    transaction,
-  });
+  const discoveryQuotes = await getServerQuotes({ messenger, transaction }, [
+    discoveryRequest,
+  ]);
 
   if (!discoveryQuotes.length) {
     throw new Error('No relay quotes returned for fiat discovery');
@@ -139,13 +135,10 @@ export async function submitWithTransactionData({
     targetAmountMinimum: adjustedTargetRaw,
   };
 
-  const relayQuotes = await getServerQuotes({
-    accountSupports7702: request.accountSupports7702,
-    from: baseRequest.from,
-    messenger,
-    requests: [relayRequest],
-    transaction: updatedTransaction,
-  });
+  const relayQuotes = await getServerQuotes(
+    { messenger, transaction: updatedTransaction },
+    [relayRequest],
+  );
 
   if (!relayQuotes.length) {
     throw new Error('No relay quotes returned for completed fiat order');

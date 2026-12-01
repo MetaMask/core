@@ -7471,9 +7471,6 @@
     "id-length": {
       "count": 6
     },
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 1
-    },
     "typescript/no-unsafe-argument": {
       "count": 5
     },
@@ -7491,9 +7488,6 @@
     }
   },
   "packages/transaction-pay-controller/src/utils/quotes.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 1
-    },
     "typescript/no-unsafe-assignment": {
       "count": 1
     }

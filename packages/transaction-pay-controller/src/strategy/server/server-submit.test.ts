@@ -572,19 +572,16 @@ describe('submitServerQuotes', () => {
         isGasFeeSponsored: true,
         nestedTransactions: [{ data: '0x1234', to: ORIGINAL_FROM_MOCK }],
       };
-      const quotes = await getServerQuotes({
-        accountSupports7702: true,
-        from: QUOTE_FROM_MOCK,
-        messenger: request.messenger,
-        requests: [
+      const quotes = await getServerQuotes(
+        { messenger: request.messenger, transaction },
+        [
           {
             ...QUOTE_MOCK.request,
             atomic: true,
             recipient: RECIPIENT_MOCK,
           },
         ],
-        transaction,
-      });
+      );
 
       expect(fetchServerQuote).toHaveBeenCalledTimes(1);
       expect(fetchServerQuote).toHaveBeenCalledWith(

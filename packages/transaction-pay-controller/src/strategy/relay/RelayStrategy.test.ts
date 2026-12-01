@@ -10,6 +10,7 @@ import type {
 } from '../../types.js';
 import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
+import { buildQuoteRequests } from '../../utils/quote-requests.js';
 import { getRelayQuotes } from './relay-quotes.js';
 import { submitRelayQuotes } from './relay-submit.js';
 import { RelayStrategy } from './RelayStrategy.js';
@@ -19,11 +20,13 @@ vi.mock(import('./relay-quotes.js'));
 vi.mock(import('./relay-submit.js'));
 vi.mock(import('../../utils/feature-flags.js'));
 vi.mock(import('../../utils/max-quote.js'));
+vi.mock(import('../../utils/quote-requests.js'));
 
 describe('RelayStrategy', () => {
   const getRelayQuotesMock = vi.mocked(getRelayQuotes);
   const submitRelayQuotesMock = vi.mocked(submitRelayQuotes);
   const getPayStrategiesConfigMock = vi.mocked(getPayStrategiesConfig);
+  const buildQuoteRequestsMock = vi.mocked(buildQuoteRequests);
 
   const messenger = {} as never;
 
@@ -39,20 +42,19 @@ describe('RelayStrategy', () => {
     targetTokenAddress: '0xdef' as Hex,
   } satisfies QuoteRequest;
 
+  const quoteRequest = {
+    from: '0xabc' as Hex,
+    sourceAccountId: 'eip155:1:0xabc',
+    sourceAssetId: 'eip155:1/erc20:0xabc',
+    sourceBalanceRaw: '100',
+    sourceTokenAmount: '100',
+    targetAmountMinimum: '100',
+    targetChainId: '0x2' as Hex,
+    targetTokenAddress: '0xdef' as Hex,
+  } satisfies QuoteRequest;
+
   const request = {
     messenger,
-    requests: [
-      {
-        from: '0xabc' as Hex,
-        sourceAccountId: 'eip155:1:0xabc',
-        sourceAssetId: 'eip155:1/erc20:0xabc',
-        sourceBalanceRaw: '100',
-        sourceTokenAmount: '100',
-        targetAmountMinimum: '100',
-        targetChainId: '0x2' as Hex,
-        targetTokenAddress: '0xdef' as Hex,
-      },
-    ],
     transaction: {
       txParams: { from: '0xabc' as Hex },
     },
@@ -60,6 +62,8 @@ describe('RelayStrategy', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+
+    buildQuoteRequestsMock.mockReturnValue([quoteRequest]);
 
     getPayStrategiesConfigMock.mockReturnValue({
       across: {
@@ -111,18 +115,18 @@ describe('RelayStrategy', () => {
 
     const strategy = new RelayStrategy();
     expect(await strategy.getQuotes(request)).toStrictEqual([quote]);
-    expect(getRelayQuotesMock).toHaveBeenCalledWith(request);
+    expect(buildQuoteRequestsMock).toHaveBeenCalledWith(request);
+    expect(getRelayQuotesMock).toHaveBeenCalledWith(request, [quoteRequest]);
   });
 
   it('returns true when a request requires a true exact output', () => {
+    buildQuoteRequestsMock.mockReturnValue([
+      { ...quoteRequest, isTrueExactOutput: true },
+    ]);
+
     const strategy = new RelayStrategy();
 
-    expect(
-      strategy.supports({
-        ...request,
-        requests: [{ ...request.requests[0], isTrueExactOutput: true }],
-      }),
-    ).toBe(true);
+    expect(strategy.supports(request)).toBe(true);
   });
 
   it.each([
@@ -131,25 +135,22 @@ describe('RelayStrategy', () => {
   ])(
     'returns false when a true exact output request uses %s',
     (_title, overrides) => {
+      buildQuoteRequestsMock.mockReturnValue([
+        { ...quoteRequest, isTrueExactOutput: true, ...overrides },
+      ]);
+
       const strategy = new RelayStrategy();
 
-      expect(
-        strategy.supports({
-          ...request,
-          requests: [
-            { ...request.requests[0], isTrueExactOutput: true, ...overrides },
-          ],
-        }),
-      ).toBe(false);
+      expect(strategy.supports(request)).toBe(false);
     },
   );
 
   it('returns false when a request has a non-EVM source asset', () => {
+    buildQuoteRequestsMock.mockReturnValue([nonEvmQuoteRequest]);
+
     const strategy = new RelayStrategy();
 
-    expect(
-      strategy.supports({ ...request, requests: [nonEvmQuoteRequest] }),
-    ).toBe(false);
+    expect(strategy.supports(request)).toBe(false);
   });
 
   it('delegates getRefreshInterval', async () => {

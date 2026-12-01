@@ -114,7 +114,7 @@ describe('submitSimpleRelay', () => {
     });
 
     expect(getRelayQuotesMock).toHaveBeenCalledTimes(1);
-    expect(getRelayQuotesMock.mock.calls[0][0].requests).toStrictEqual([
+    expect(getRelayQuotesMock.mock.calls[0][1]).toStrictEqual([
       expect.objectContaining({
         isMaxAmount: false,
         isPostQuote: true,

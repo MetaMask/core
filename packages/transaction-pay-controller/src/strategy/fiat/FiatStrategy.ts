@@ -8,6 +8,7 @@ import type {
   TransactionPayQuote,
 } from '../../types.js';
 import { prefixError } from '../../utils/error-prefix.js';
+import { buildQuoteRequests } from '../../utils/quote-requests.js';
 import { isEvmQuoteRequest } from '../../utils/token.js';
 import { getFiatQuotes } from './fiat-quotes.js';
 import { resumeFiatDirectMusd } from './fiat-resume.js';
@@ -19,7 +20,7 @@ const ERROR_PREFIX = 'Fiat: ';
 
 export class FiatStrategy implements PayStrategy<FiatQuote> {
   supports(request: PayStrategyGetQuotesRequest): boolean {
-    return request.requests.every(isEvmQuoteRequest);
+    return buildQuoteRequests(request).every(isEvmQuoteRequest);
   }
 
   async getQuotes(

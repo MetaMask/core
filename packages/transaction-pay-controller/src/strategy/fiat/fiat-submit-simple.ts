@@ -51,13 +51,9 @@ export async function submitSimpleRelay({
     sourceTokenAmount: sourceAmountRaw,
   };
 
-  const relayQuotes = await getServerQuotes({
-    accountSupports7702: request.accountSupports7702,
-    from: baseRequest.from,
-    messenger,
-    requests: [relayRequest],
-    transaction,
-  });
+  const relayQuotes = await getServerQuotes({ messenger, transaction }, [
+    relayRequest,
+  ]);
 
   if (!relayQuotes.length) {
     throw new Error('No relay quotes returned for completed fiat order');
