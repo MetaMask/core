@@ -106,6 +106,9 @@
     },
     {
       "path": "../json-rpc-middleware-stream/tsconfig.build.json"
+    },
+    {
+      "path": "../eth-json-rpc-middleware/tsconfig.build.json"
     }
   ],
   "include": ["../../types", "./src"]
