@@ -8504,8 +8504,8 @@ describe('KeyringController atomic keyring support', () => {
       (keyring: Keyring) => ({
         type: KeyringType.Money,
         capabilities: { scopes: [] },
-        serialize: async () => keyring.serialize(),
-        deserialize: async (state: Json) => keyring.deserialize(state),
+        serialize: async () => await keyring.serialize(),
+        deserialize: async (state: Json) => await keyring.deserialize(state),
         getAccounts: async () => [],
         getAccount: async (): Promise<never> => {
           throw new Error('FakeAtomicKeyringV2 - getAccount is not supported');
