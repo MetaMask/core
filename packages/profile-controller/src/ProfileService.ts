@@ -245,6 +245,9 @@ export type ProfileServiceMessenger = Messenger<
 // Retry policy
 // ---------------------------------------------------------------------------
 
+const HTTP_TOO_MANY_REQUESTS = 429;
+const HTTP_REQUEST_TIMEOUT = 408;
+
 /**
  * Determines whether a failed request should be retried.
  *
@@ -264,7 +267,7 @@ function isRetryableError(error: unknown): boolean {
   return (
     httpStatus < 400 ||
     httpStatus >= 500 ||
-    [408, 429].includes(httpStatus)
+    [HTTP_REQUEST_TIMEOUT, HTTP_TOO_MANY_REQUESTS].includes(httpStatus)
   );
 }
 

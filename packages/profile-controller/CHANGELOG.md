@@ -14,9 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `ProfileService` no longer retries requests that fail with a non-transient 4xx response (for example `404` from `getProfile` for a profile that does not exist, or `401`/`403`) ([#11810](https://github.com/MetaMask/core/pull/11810))
-  - Previously every failed request was retried three times, so each lookup reached the Profile API as four requests. `408`, `429`, 5xx responses and network failures are still retried.
-  - Passing `policyOptions.retryFilterPolicy` to the constructor overrides this behavior.
+- `ProfileService` no longer retries 4xx responses, except `408` and `429` ([#11810](https://github.com/MetaMask/core/pull/11810))
 
 ## [3.1.0]
 
