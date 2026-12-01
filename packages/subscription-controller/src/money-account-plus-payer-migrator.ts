@@ -188,13 +188,12 @@ async function reconcile(
  * recorded in the context, without calling any backend. The migrator is
  * only completed once the MPC Money Account pays and CHOMP no longer reports
  * its subscription intent missing. While the Money Account pays, it is
- * blocked when the cached pricing has no Money Account Plus price for the
- * subscription interval. It stays blocked until the cached pricing has that
- * price and `MoneyAccountLifecycleController` records the statuses again.
- * When CHOMP reports the intent missing and neither account pays, the status
- * is `unknown`, as the cached subscriptions may not have been fetched yet.
- * It is also `unknown` while the Money Account migrates without a recorded
- * migration, as whether the migration is premium is not known yet.
+ * pending, even after the migration, as only `reconcile` reads the pricing
+ * fresh to tell whether it is blocked. When CHOMP reports the intent missing
+ * and neither account pays, the status is `unknown`, as the cached
+ * subscriptions may not have been fetched yet. It is also `unknown` while the
+ * Money Account migrates without a recorded migration, as whether the
+ * migration is premium is not known yet.
  *
  * @param messenger - The messenger of the migrator.
  * @param context - The binding migration context.
@@ -206,15 +205,10 @@ function getStatus(
 ): BindingMigratorStatus {
   const { previousAddress, currentAddress, identityStatus, migration } =
     context;
-  const { subscriptions, pricing } = messenger.call(
-    'SubscriptionController:getState',
-  );
+  const { subscriptions } = messenger.call('SubscriptionController:getState');
   const payment = findMoneyAccountPlusCryptoPayment(subscriptions);
   if (payment?.payerAddress === previousAddress) {
-    const isPriceMissing =
-      pricing !== undefined &&
-      !findMoneyAccountPlusPrice(pricing, payment.subscription.interval);
-    return { status: isPriceMissing ? 'blocked' : 'pending' };
+    return { status: 'pending' };
   }
 
   if (identityStatus === 'MIGRATING' && !migration) {
