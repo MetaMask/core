@@ -9,19 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `SecurityAlertsApiService`, a data service for the Security Alerts API, with a `getApprovalDashboard` method and `SecurityAlertsApiService:getApprovalDashboard` messenger action for the multi-chain approval inventory (`POST /approvals/dashboard`) ([#11628](https://github.com/MetaMask/core/pull/11628))
-  - Takes `{ address, chainIds, forceFresh? }`; `chainIds` are hex strings (at most 20 distinct) and are sent to the API as decimal numbers.
-  - Validates the response against schema major `0` and passes unknown fields through. Unknown chain statuses become `failed` + `unverified`; unknown risk verdicts become `unknown`.
-  - Rejects with `ApprovalDashboardError` (`code`, `retryable`, `httpStatus`) on invalid input, HTTP/network failure, timeout, open circuit, or an invalid/incompatible response; it never resolves to an empty inventory on failure.
-  - Identical concurrent calls share one HTTP request, bounded by a 15-second timeout.
-  - Constructor accepts `messenger`, `fetch`, `baseUrl`, and `policyOptions` (retries are off by default).
-  - Export `SecurityAlertsApiService`, its messenger, action, event, and options types, `ApprovalDashboardError`, and the `ApprovalDashboardRequest`, `ApprovalDashboardResponse`, `ApprovalDashboardRecord`, `ApprovalDashboardChainResult` and `ApprovalDashboardErrorCode` types.
-- Add approval dashboard helpers so clients share the contract's semantics ([#11628](https://github.com/MetaMask/core/pull/11628))
-  - `getApprovalDashboardCoverage` splits chain results into incomplete (anything but `success` + `verified`) and unsupported chains, plus whether a retry may help.
-  - `getApprovalRiskLevel` maps a record's verdict to `malicious`, `warning`, `benign` or `unknown`; `error` becomes `unknown`, never `benign`.
-  - `APPROVAL_DASHBOARD_ERROR_CODES` and `isApprovalDashboardErrorCode` identify error codes after an error has been serialized.
-  - Export the `ApprovalDashboardCoverage` and `ApprovalRiskLevel` types.
-- Add `@metamask/base-data-service` `^2.1.0`, `@metamask/superstruct` `^3.4.1` and `@metamask/utils` `^12.1.0` dependencies ([#11628](https://github.com/MetaMask/core/pull/11628))
+- Add `SecurityAlertsApiService` with a `getApprovalDashboard` method and messenger action, for the Security Alerts API's multi-chain approval inventory ([#11628](https://github.com/MetaMask/core/pull/11628))
+  - Takes `{ address, chainIds, forceFresh? }` with hex `chainIds` (at most 20).
+  - Rejects with an `ApprovalDashboardError` on any failure instead of returning an empty inventory.
+  - Unknown chain statuses are treated as `failed` + `unverified`, and unknown risk verdicts as `unknown`.
+- Add `getApprovalDashboardCoverage`, `getApprovalRiskLevel` and `isApprovalDashboardErrorCode` helpers, plus `APPROVAL_DASHBOARD_ERROR_CODES` ([#11628](https://github.com/MetaMask/core/pull/11628))
+- Add `@metamask/base-data-service`, `@metamask/superstruct` and `@metamask/utils` dependencies ([#11628](https://github.com/MetaMask/core/pull/11628))
 
 ### Changed
 
