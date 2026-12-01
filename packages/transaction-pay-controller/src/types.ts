@@ -50,13 +50,7 @@ import type {
   TransactionControllerUpdateTransactionAction,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type {
-  CaipAccountId,
-  CaipAssetType,
-  CaipChainId,
-  Hex,
-  Json,
-} from '@metamask/utils';
+import type { CaipAccountId, CaipAssetType, Hex, Json } from '@metamask/utils';
 import type { Draft } from 'immer';
 
 import type {
@@ -432,8 +426,8 @@ export type TransactionData = {
    */
   paymentToken?: TransactionPaymentToken;
 
-  /** Quotes retrieved for the transaction. */
-  quotes?: TransactionPayQuote<Json>[];
+  /** Quote retrieved for the transaction, covering all required tokens. */
+  quote?: TransactionPayQuote<Json>;
 
   /** Most relevant structured validation error from the latest quote attempt. */
   quoteError?: QuoteErrorInfo;
@@ -447,7 +441,11 @@ export type TransactionData = {
   /** Tokens required by the transaction. */
   tokens: TransactionPayRequiredToken[];
 
-  /** Calculated totals for the transaction. */
+  /**
+   * Calculated totals for the transaction.
+   * Overlaps with `quote` fees and amounts; also includes the target network
+   * fee fallback and the overall total.
+   */
   totals?: TransactionPayTotals;
 };
 
@@ -747,8 +745,14 @@ export type TransactionPayFees = {
   targetNetwork: FiatValue;
 };
 
-/** Quote returned to retrieve a required token using the payment token. */
+/**
+ * Single quote covering the cost of the entire operation.
+ * `original` is opaque, strategy-specific data.
+ */
 export type TransactionPayQuote<OriginalQuote> = {
+  /** Whether the reported fees are already included in the source amount. */
+  areFeesIncludedInSourceAmount?: boolean;
+
   /** Additional amount provided by the quote beyond the minimum requested. */
   dust: FiatValue;
 
@@ -761,14 +765,8 @@ export type TransactionPayQuote<OriginalQuote> = {
   /** Whether fees are subtracted from the destination amount, meaning the input amount is static. */
   isInputBased?: boolean;
 
-  /** Whether the reported fees are already included in the source amount. */
-  areFeesIncludedInSourceAmount?: boolean;
-
   /** Raw quote data returned by the provider. */
   original: OriginalQuote;
-
-  /** Associated quote request. */
-  request: QuoteRequest;
 
   /**
    * Whether the target calls could not be embedded in the quote and must be
@@ -791,8 +789,39 @@ export type TransactionPayQuote<OriginalQuote> = {
   targetAmount: FiatValue;
 };
 
-/** Request to get quotes for a transaction. */
-export type PayStrategyGetQuotesRequest = {
+/** Internal quote to retrieve a single required token using the payment token. */
+export type TokenQuote<OriginalQuote> = TransactionPayQuote<OriginalQuote> & {
+  /** Associated per-token quote request. */
+  request: QuoteRequest;
+};
+
+/** Request to get a quote for a transaction. */
+export type PayStrategyGetQuoteRequest = {
+  /** Controller messenger. */
+  messenger: TransactionPayControllerMessenger;
+
+  /**
+   * Signal that aborts when a newer quote request supersedes this one.
+   * Strategies that perform their own network IO should forward this to
+   * their fetch calls so cancelled requests release network resources.
+   */
+  signal?: AbortSignal;
+
+  /** Tokens required by the transaction. */
+  tokens: TransactionPayRequiredToken[];
+
+  /** Metadata of the original target transaction. */
+  transaction: TransactionMeta;
+
+  /**
+   * Pay data for the transaction, with the refreshed payment token and latest
+   * source amounts.
+   */
+  transactionData: TransactionData;
+};
+
+/** Context used by strategies to retrieve per-token quotes. */
+export type QuoteRequestsContext = {
   /** Whether the account supports EIP-7702 authorization signing. */
   accountSupports7702: boolean;
 
@@ -826,7 +855,7 @@ export type PayStrategyGetQuotesRequest = {
   transaction: TransactionMeta;
 };
 
-/** Request to submit quotes for a transaction. */
+/** Request to submit a quote for a transaction. */
 export type PayStrategyExecuteRequest<OriginalQuote> = {
   /** Whether the account supports EIP-7702 authorization signing. */
   accountSupports7702: boolean;
@@ -837,8 +866,26 @@ export type PayStrategyExecuteRequest<OriginalQuote> = {
   /** Controller messenger. */
   messenger: TransactionPayControllerMessenger;
 
-  /** Quotes to be submitted. */
-  quotes: TransactionPayQuote<OriginalQuote>[];
+  /** Quote to be submitted. */
+  quote: TransactionPayQuote<OriginalQuote>;
+
+  /** Metadata of the original target transaction. */
+  transaction: TransactionMeta;
+};
+
+/** Internal request to submit per-token quotes for a transaction. */
+export type TokenQuotesExecuteRequest<OriginalQuote> = {
+  /** Whether the account supports EIP-7702 authorization signing. */
+  accountSupports7702: boolean;
+
+  /** Callback to determine if the transaction is a smart transaction. */
+  isSmartTransaction: (chainId: Hex) => boolean;
+
+  /** Controller messenger. */
+  messenger: TransactionPayControllerMessenger;
+
+  /** Per-token quotes to be submitted. */
+  quotes: TokenQuote<OriginalQuote>[];
 
   /** Metadata of the original target transaction. */
   transaction: TransactionMeta;
@@ -858,8 +905,8 @@ export type PayStrategyGetBatchRequest<OriginalQuote> = {
   /** Controller messenger. */
   messenger: TransactionPayControllerMessenger;
 
-  /** Quotes for required tokens. */
-  quotes: TransactionPayQuote<OriginalQuote>[];
+  /** Quote for the transaction. */
+  quote: TransactionPayQuote<OriginalQuote>;
 
   /** Signal that aborts when a newer quote request supersedes this one. */
   signal?: AbortSignal;
@@ -870,8 +917,8 @@ export type PayStrategyCheckQuoteSupportRequest<OriginalQuote> = {
   /** Controller messenger. */
   messenger: TransactionPayControllerMessenger;
 
-  /** Quotes returned by the strategy. */
-  quotes: TransactionPayQuote<OriginalQuote>[];
+  /** Quote returned by the strategy. */
+  quote: TransactionPayQuote<OriginalQuote>;
 
   /** Signal that aborts when a newer quote request supersedes this one. */
   signal?: AbortSignal;
@@ -882,9 +929,6 @@ export type PayStrategyCheckQuoteSupportRequest<OriginalQuote> = {
 
 /** Request to get refresh interval for a specific strategy. */
 export type PayStrategyGetRefreshIntervalRequest = {
-  /** CAIP-2 chain ID of the source asset. */
-  chainId: CaipChainId;
-
   /** Controller messenger. */
   messenger: TransactionPayControllerMessenger;
 
@@ -899,16 +943,16 @@ export type PayStrategy<OriginalQuote> = {
    * Defaults to true if not implemented.
    */
   supports?: (
-    request: PayStrategyGetQuotesRequest,
+    request: PayStrategyGetQuoteRequest,
   ) => boolean | Promise<boolean>;
 
-  /** Retrieve quotes for required tokens. */
-  getQuotes: (
-    request: PayStrategyGetQuotesRequest,
-  ) => Promise<TransactionPayQuote<OriginalQuote>[]>;
+  /** Retrieve a single quote covering all required tokens. */
+  getQuote: (
+    request: PayStrategyGetQuoteRequest,
+  ) => Promise<TransactionPayQuote<OriginalQuote> | undefined>;
 
   /**
-   * Check if the returned quotes are supported after provider quote
+   * Check if the returned quote is supported after provider quote
    * construction and gas planning.
    *
    * Use this for limitations that are only knowable once quote metadata is
@@ -919,7 +963,7 @@ export type PayStrategy<OriginalQuote> = {
     request: PayStrategyCheckQuoteSupportRequest<OriginalQuote>,
   ) => boolean | Promise<boolean>;
 
-  /** Retrieve batch transactions for quotes, if supported by the strategy. */
+  /** Retrieve batch transactions for the quote, if supported by the strategy. */
   getBatchTransactions?: (
     request: PayStrategyGetBatchRequest<OriginalQuote>,
   ) => Promise<BatchTransaction[]>;
@@ -932,7 +976,7 @@ export type PayStrategy<OriginalQuote> = {
     request: PayStrategyGetRefreshIntervalRequest,
   ) => Promise<number | undefined>;
 
-  /** Execute or submit the quotes to obtain required tokens. */
+  /** Execute or submit the quote to obtain required tokens. */
   execute: (request: PayStrategyExecuteRequest<OriginalQuote>) => Promise<{
     transactionHash?: Hex;
   }>;

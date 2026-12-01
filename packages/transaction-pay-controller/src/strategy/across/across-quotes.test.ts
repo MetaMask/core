@@ -31,7 +31,7 @@ import {
 import { calculateGasCost, calculateGasFeeTokenCost } from '../../utils/gas.js';
 import * as quoteGasUtils from '../../utils/quote-gas.js';
 import { getTokenBalance, getTokenFiatRate } from '../../utils/token.js';
-import { getAcrossQuotes } from './across-quotes.js';
+import { getAcrossQuotesForRequests } from './across-quotes.js';
 import { ACROSS_HYPERCORE_USDC_PERPS_ADDRESS } from './perps.js';
 import * as acrossTransactions from './transactions.js';
 import type { AcrossSwapApprovalResponse } from './types.js';
@@ -272,13 +272,13 @@ describe('Across Quotes', () => {
     });
   });
 
-  describe('getAcrossQuotes', () => {
+  describe('getAcrossQuotesForRequests', () => {
     it('fetches and normalizes quotes from Across', async () => {
       successfulFetchMock.mockResolvedValue({
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -292,7 +292,7 @@ describe('Across Quotes', () => {
     });
 
     it('filters out requests with zero target amount', async () => {
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -309,7 +309,7 @@ describe('Across Quotes', () => {
     });
 
     it('filters out non-max requests with missing target amount', async () => {
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -329,7 +329,7 @@ describe('Across Quotes', () => {
       successfulFetchMock.mockRejectedValue(new Error('Network error'));
 
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -343,7 +343,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
@@ -366,7 +366,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         messenger,
         requests: [
           {
@@ -412,7 +412,7 @@ describe('Across Quotes', () => {
           json: async () => QUOTE_MOCK,
         } as Response);
 
-        await getAcrossQuotes({
+        await getAcrossQuotesForRequests({
           accountSupports7702: false,
           from: FROM_MOCK,
           messenger,
@@ -442,7 +442,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -488,7 +488,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -573,7 +573,7 @@ describe('Across Quotes', () => {
           }),
         } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -660,7 +660,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -724,7 +724,7 @@ describe('Across Quotes', () => {
           }),
         } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
@@ -768,7 +768,7 @@ describe('Across Quotes', () => {
           }),
         } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -839,7 +839,7 @@ describe('Across Quotes', () => {
           }),
         } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -901,7 +901,7 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [
@@ -948,7 +948,7 @@ describe('Across Quotes', () => {
           }),
         } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1012,7 +1012,7 @@ describe('Across Quotes', () => {
         } as Response);
 
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [
@@ -1072,7 +1072,7 @@ describe('Across Quotes', () => {
         } as Response);
 
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [
@@ -1108,7 +1108,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: false,
         messenger,
         requests: [
@@ -1161,7 +1161,7 @@ describe('Across Quotes', () => {
           }),
         } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1224,7 +1224,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1280,7 +1280,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1313,7 +1313,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         messenger,
         requests: [
           {
@@ -1365,7 +1365,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         messenger,
         requests: [
           {
@@ -1445,7 +1445,7 @@ describe('Across Quotes', () => {
           }),
         } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         messenger,
         requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
         transaction: TRANSACTION_META_MOCK,
@@ -1464,7 +1464,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         messenger,
         requests: [
           {
@@ -1499,7 +1499,7 @@ describe('Across Quotes', () => {
           }),
         } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         messenger,
         requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
         transaction: TRANSACTION_META_MOCK,
@@ -1521,7 +1521,7 @@ describe('Across Quotes', () => {
         } as Response)
         .mockRejectedValueOnce(new Error('Phase 2 quote failed'));
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         messenger,
         requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
         transaction: TRANSACTION_META_MOCK,
@@ -1539,7 +1539,7 @@ describe('Across Quotes', () => {
 
       const controller = new AbortController();
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1557,7 +1557,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1578,7 +1578,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1615,7 +1615,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1635,7 +1635,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1660,7 +1660,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1709,7 +1709,7 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           from: FROM_MOCK,
           messenger,
@@ -1742,7 +1742,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1769,7 +1769,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1793,7 +1793,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1821,7 +1821,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1848,7 +1848,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1952,7 +1952,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1990,7 +1990,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2041,7 +2041,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2062,7 +2062,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2115,7 +2115,7 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -2140,7 +2140,7 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -2160,7 +2160,7 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -2174,7 +2174,7 @@ describe('Across Quotes', () => {
 
     it('throws when destination flow is not transfer-style', async () => {
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -2191,7 +2191,7 @@ describe('Across Quotes', () => {
 
     it('throws when txParams include authorization list', async () => {
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -2218,7 +2218,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2239,7 +2239,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2261,7 +2261,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2285,7 +2285,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2309,7 +2309,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2334,7 +2334,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [request],
@@ -2352,7 +2352,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2372,7 +2372,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2390,7 +2390,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2425,7 +2425,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2457,7 +2457,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
         transaction: TRANSACTION_META_MOCK,
@@ -2499,7 +2499,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
         transaction: TRANSACTION_META_MOCK,
@@ -2531,7 +2531,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
         transaction: TRANSACTION_META_MOCK,
@@ -2556,7 +2556,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
         transaction: TRANSACTION_META_MOCK,
@@ -2592,7 +2592,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2655,7 +2655,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2726,7 +2726,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2759,7 +2759,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: false,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2798,7 +2798,7 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -2831,7 +2831,7 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -2856,7 +2856,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2889,7 +2889,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2957,7 +2957,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2992,7 +2992,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -3034,7 +3034,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -3057,7 +3057,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -3083,7 +3083,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -3103,7 +3103,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -3130,7 +3130,7 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [request],
@@ -3145,7 +3145,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -3166,7 +3166,7 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3188,7 +3188,7 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3211,7 +3211,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -3232,7 +3232,7 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3253,7 +3253,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
+      const result = await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -3271,7 +3271,7 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3294,7 +3294,7 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
+      await getAcrossQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -3320,7 +3320,7 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
+        getAcrossQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],

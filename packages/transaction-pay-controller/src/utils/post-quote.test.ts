@@ -1,7 +1,7 @@
 import type { Hex } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { QuoteRequest, TransactionPayQuote } from '../types.js';
+import type { QuoteRequest, TokenQuote } from '../types.js';
 import { reservePostQuoteGas } from './post-quote.js';
 
 const FROM_MOCK = '0x1111111111111111111111111111111111111111' as Hex;
@@ -24,7 +24,7 @@ describe('post-quote', () => {
       isSourceGasFeeToken?: boolean;
       request?: Partial<QuoteRequest>;
       sourceNetworkMaxRaw?: string;
-    } = {}): TransactionPayQuote<string> {
+    } = {}): TokenQuote<string> {
       return {
         fees: {
           isSourceGasFeeToken,
@@ -32,7 +32,7 @@ describe('post-quote', () => {
         },
         original: 'phase1',
         request: { ...REQUEST_MOCK, isPostQuote: true, ...request },
-      } as TransactionPayQuote<string>;
+      } as TokenQuote<string>;
     }
 
     it('returns the quote when not post-quote', async () => {

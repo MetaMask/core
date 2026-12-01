@@ -2,9 +2,9 @@ import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 
 import { projectLogger } from '../../logger.js';
-import type { PayStrategyExecuteRequest, QuoteRequest } from '../../types.js';
+import type { QuoteRequest, TokenQuotesExecuteRequest } from '../../types.js';
 import { getFiatMaxRateDriftPercent } from '../../utils/feature-flags.js';
-import { getServerQuotes } from '../server/server-quotes.js';
+import { getServerQuotesForRequests } from '../server/server-quotes.js';
 import { submitServerQuotes } from '../server/server-submit.js';
 import type { FiatQuote } from './types.js';
 import { validateRelayRateDrift } from './utils.js';
@@ -29,9 +29,9 @@ export async function submitSimpleRelay({
   transaction,
 }: {
   baseRequest: QuoteRequest;
-  request: PayStrategyExecuteRequest<FiatQuote>;
+  request: TokenQuotesExecuteRequest<FiatQuote>;
   sourceAmountRaw: string;
-  transaction: PayStrategyExecuteRequest<FiatQuote>['transaction'];
+  transaction: TokenQuotesExecuteRequest<FiatQuote>['transaction'];
 }): Promise<{ transactionHash?: Hex }> {
   const { messenger } = request;
   const transactionId = transaction.id;
@@ -51,7 +51,7 @@ export async function submitSimpleRelay({
     sourceTokenAmount: sourceAmountRaw,
   };
 
-  const relayQuotes = await getServerQuotes({
+  const relayQuotes = await getServerQuotesForRequests({
     accountSupports7702: request.accountSupports7702,
     from: baseRequest.from,
     messenger,

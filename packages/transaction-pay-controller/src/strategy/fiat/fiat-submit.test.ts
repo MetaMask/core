@@ -12,10 +12,10 @@ import type { Mock } from 'vitest';
 
 import { TransactionPayStrategy } from '../../constants.js';
 import type {
-  PayStrategyExecuteRequest,
   QuoteRequest,
+  TokenQuote,
+  TokenQuotesExecuteRequest,
   TransactionPayFiatOptions,
-  TransactionPayQuote,
 } from '../../types.js';
 import { getEvmAccountOverride } from '../../utils/account.js';
 import { buildCaipAssetType } from '../../utils/token.js';
@@ -26,7 +26,7 @@ import {
   updateTransaction,
   waitForTransactionConfirmed,
 } from '../../utils/transaction.js';
-import { getServerQuotes } from '../server/server-quotes.js';
+import { getServerQuotesForRequests } from '../server/server-quotes.js';
 import { submitServerQuotes } from '../server/server-submit.js';
 import type { ServerQuote } from '../server/types.js';
 import type { TransactionPayFiatAsset } from './constants.js';
@@ -133,7 +133,7 @@ const RELAY_QUOTE_RESULT_MOCK = {
     fiat: '4.85',
     usd: '4.85',
   },
-} as TransactionPayQuote<ServerQuote>;
+} as TokenQuote<ServerQuote>;
 
 function getFiatOrderMock({
   cryptoAmount = '1',
@@ -165,7 +165,7 @@ function getFiatQuoteMock({
   includeRelayQuote?: boolean;
   relayQuote?: ServerQuote;
   request?: QuoteRequest;
-} = {}): TransactionPayQuote<FiatQuote> {
+} = {}): TokenQuote<FiatQuote> {
   return {
     dust: { fiat: '0', usd: '0' },
     estimatedDuration: 1,
@@ -226,11 +226,11 @@ function getRequest({
   orderId?: string;
   rampsQuote?: RampsQuote | undefined;
   order?: RampsOrder;
-  quotes?: TransactionPayQuote<FiatQuote>[];
+  quotes?: TokenQuote<FiatQuote>[];
   transaction?: TransactionMeta;
 } = {}): {
   callMock: Mock;
-  request: PayStrategyExecuteRequest<FiatQuote>;
+  request: TokenQuotesExecuteRequest<FiatQuote>;
 } {
   const callMock = vi.fn((action: string) => {
     if (action === 'TransactionPayController:getState') {
@@ -295,7 +295,7 @@ function getRequest({
       isSmartTransaction: () => false,
       messenger: {
         call: callMock,
-      } as unknown as PayStrategyExecuteRequest<FiatQuote>['messenger'],
+      } as unknown as TokenQuotesExecuteRequest<FiatQuote>['messenger'],
       quotes,
       transaction,
     },
@@ -317,7 +317,7 @@ describe('submitFiatQuotes', () => {
   const waitForTransactionConfirmedMock = vi.mocked(
     waitForTransactionConfirmed,
   );
-  const getRelayQuotesMock = vi.mocked(getServerQuotes);
+  const getRelayQuotesForRequestsMock = vi.mocked(getServerQuotesForRequests);
   const submitRelayQuotesMock = vi.mocked(submitServerQuotes);
   const fundFiatOrderFromTestSourceMock = vi.mocked(
     fundFiatOrderFromTestSource,
@@ -354,7 +354,7 @@ describe('submitFiatQuotes', () => {
         },
       }),
     );
-    getRelayQuotesMock.mockResolvedValue([RELAY_QUOTE_RESULT_MOCK]);
+    getRelayQuotesForRequestsMock.mockResolvedValue([RELAY_QUOTE_RESULT_MOCK]);
     submitRelayQuotesMock.mockResolvedValue({
       transactionHash: '0x1234',
     });
@@ -387,8 +387,10 @@ describe('submitFiatQuotes', () => {
       fiatAsset: FIAT_ASSET_MOCK,
       walletAddress: WALLET_ADDRESS_MOCK,
     });
-    expect(getRelayQuotesMock).toHaveBeenCalledTimes(1);
-    expect(getRelayQuotesMock.mock.calls[0][0].requests).toStrictEqual([
+    expect(getRelayQuotesForRequestsMock).toHaveBeenCalledTimes(1);
+    expect(
+      getRelayQuotesForRequestsMock.mock.calls[0][0].requests,
+    ).toStrictEqual([
       expect.objectContaining({
         isMaxAmount: false,
         isPostQuote: true,
@@ -455,13 +457,13 @@ describe('submitFiatQuotes', () => {
 
     const unsubscribeMock = vi.fn();
 
-    const request: PayStrategyExecuteRequest<FiatQuote> = {
+    const request: TokenQuotesExecuteRequest<FiatQuote> = {
       isSmartTransaction: () => false,
       messenger: {
         call: callMock,
         subscribe: subscribeMock,
         unsubscribe: unsubscribeMock,
-      } as unknown as PayStrategyExecuteRequest<FiatQuote>['messenger'],
+      } as unknown as TokenQuotesExecuteRequest<FiatQuote>['messenger'],
       quotes: [getFiatQuoteMock()],
       transaction: TRANSACTION_MOCK,
     };
@@ -533,7 +535,7 @@ describe('submitFiatQuotes', () => {
         ([action]) => action === 'RampsController:getOrder',
       ),
     ).toBe(false);
-    expect(getRelayQuotesMock).toHaveBeenCalledTimes(1);
+    expect(getRelayQuotesForRequestsMock).toHaveBeenCalledTimes(1);
   });
 
   it('polls ramps order if retrieving fiat options fails', async () => {
@@ -550,7 +552,7 @@ describe('submitFiatQuotes', () => {
       ORDER_ID_MOCK,
       WALLET_ADDRESS_MOCK,
     );
-    expect(getRelayQuotesMock).toHaveBeenCalledTimes(1);
+    expect(getRelayQuotesForRequestsMock).toHaveBeenCalledTimes(1);
   });
 
   it('uses three-phase flow with discovery and delegation for nested calldata transactions', async () => {
@@ -608,8 +610,10 @@ describe('submitFiatQuotes', () => {
 
     const result = await submitFiatQuotes(request);
 
-    expect(getRelayQuotesMock).toHaveBeenCalledTimes(2);
-    expect(getRelayQuotesMock.mock.calls[0][0].requests).toStrictEqual([
+    expect(getRelayQuotesForRequestsMock).toHaveBeenCalledTimes(2);
+    expect(
+      getRelayQuotesForRequestsMock.mock.calls[0][0].requests,
+    ).toStrictEqual([
       expect.objectContaining({
         isMaxAmount: false,
         isPostQuote: true,
@@ -617,7 +621,9 @@ describe('submitFiatQuotes', () => {
         sourceTokenAmount: '1198500000000000000',
       }),
     ]);
-    expect(getRelayQuotesMock.mock.calls[1][0].requests).toStrictEqual([
+    expect(
+      getRelayQuotesForRequestsMock.mock.calls[1][0].requests,
+    ).toStrictEqual([
       expect.objectContaining({
         isMaxAmount: false,
         isPostQuote: false,
@@ -721,11 +727,11 @@ describe('submitFiatQuotes', () => {
       throw new Error(`Unexpected action: ${action}`);
     });
 
-    const request: PayStrategyExecuteRequest<FiatQuote> = {
+    const request: TokenQuotesExecuteRequest<FiatQuote> = {
       isSmartTransaction: () => false,
       messenger: {
         call: callMock,
-      } as unknown as PayStrategyExecuteRequest<FiatQuote>['messenger'],
+      } as unknown as TokenQuotesExecuteRequest<FiatQuote>['messenger'],
       quotes: [getFiatQuoteMock()],
       transaction: TRANSACTION_MOCK,
     };
@@ -849,11 +855,11 @@ describe('submitFiatQuotes', () => {
       throw new Error(`Unexpected action: ${action}`);
     });
 
-    const request: PayStrategyExecuteRequest<FiatQuote> = {
+    const request: TokenQuotesExecuteRequest<FiatQuote> = {
       isSmartTransaction: () => false,
       messenger: {
         call: callMock,
-      } as unknown as PayStrategyExecuteRequest<FiatQuote>['messenger'],
+      } as unknown as TokenQuotesExecuteRequest<FiatQuote>['messenger'],
       quotes: [getFiatQuoteMock()],
       transaction: TRANSACTION_MOCK,
     };
@@ -917,11 +923,11 @@ describe('submitFiatQuotes', () => {
       throw new Error(`Unexpected action: ${action}`);
     });
 
-    const request: PayStrategyExecuteRequest<FiatQuote> = {
+    const request: TokenQuotesExecuteRequest<FiatQuote> = {
       isSmartTransaction: () => false,
       messenger: {
         call: callMock,
-      } as unknown as PayStrategyExecuteRequest<FiatQuote>['messenger'],
+      } as unknown as TokenQuotesExecuteRequest<FiatQuote>['messenger'],
       quotes: [getFiatQuoteMock()],
       transaction: TRANSACTION_MOCK,
     };
@@ -990,12 +996,12 @@ describe('submitFiatQuotes', () => {
       throw new Error(`Unexpected action: ${action}`);
     });
 
-    const request: PayStrategyExecuteRequest<FiatQuote> = {
+    const request: TokenQuotesExecuteRequest<FiatQuote> = {
       accountSupports7702: false,
       isSmartTransaction: () => false,
       messenger: {
         call: callMock,
-      } as unknown as PayStrategyExecuteRequest<FiatQuote>['messenger'],
+      } as unknown as TokenQuotesExecuteRequest<FiatQuote>['messenger'],
       quotes: [getFiatQuoteMock()],
       transaction: TRANSACTION_MOCK,
     };
@@ -1251,7 +1257,7 @@ describe('submitFiatQuotes', () => {
 
       const result = await submitFiatQuotes(request);
 
-      expect(getRelayQuotesMock).not.toHaveBeenCalled();
+      expect(getRelayQuotesForRequestsMock).not.toHaveBeenCalled();
       expect(submitRelayQuotesMock).not.toHaveBeenCalled();
       expect(callMock).toHaveBeenCalledWith(
         'TransactionPayController:getAmountData',
@@ -1482,7 +1488,7 @@ describe('waitForOrderCompletion', () => {
   const POLL_TIMEOUT_MS = 10 * 60 * 1000;
 
   function getMessengerMock(getOrderMock: Mock): {
-    messenger: PayStrategyExecuteRequest<FiatQuote>['messenger'];
+    messenger: TokenQuotesExecuteRequest<FiatQuote>['messenger'];
   } {
     const actions: Record<string, (...args: unknown[]) => unknown> = {
       'RampsController:getOrder': getOrderMock,
@@ -1496,12 +1502,12 @@ describe('waitForOrderCompletion', () => {
         call: vi.fn((action: string, ...args: unknown[]) =>
           actions[action](...args),
         ),
-      } as unknown as PayStrategyExecuteRequest<FiatQuote>['messenger'],
+      } as unknown as TokenQuotesExecuteRequest<FiatQuote>['messenger'],
     };
   }
 
   function waitPastTimeout(
-    messenger: PayStrategyExecuteRequest<FiatQuote>['messenger'],
+    messenger: TokenQuotesExecuteRequest<FiatQuote>['messenger'],
   ): Promise<RampsOrder> {
     return waitForOrderCompletion({
       messenger,

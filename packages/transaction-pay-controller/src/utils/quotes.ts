@@ -2,16 +2,17 @@ import { TransactionStatus } from '@metamask/transaction-controller';
 import type { BatchTransaction } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { Hex, Json } from '@metamask/utils';
-import { createModuleLogger, parseCaipAssetType } from '@metamask/utils';
+import { createModuleLogger } from '@metamask/utils';
 
-import { PaymentOverride, TransactionPayStrategy } from '../constants.js';
+import { TransactionPayStrategy } from '../constants.js';
 import { projectLogger } from '../logger.js';
 import type {
   EvmPaymentToken,
-  QuoteRequest,
-  QuoteErrorInfo,
-  TransactionData,
   GetBalanceCallback,
+  QuoteErrorInfo,
+  PayStrategyGetQuoteRequest,
+  QuoteRequest,
+  TransactionData,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
   TransactionPayRequiredToken,
@@ -20,16 +21,10 @@ import type {
   TransactionPaymentToken,
   UpdateTransactionDataCallback,
 } from '../types.js';
-import {
-  accountSupports7702,
-  getAssetAccount,
-  getCaipAccountId,
-  getEvmAccountAddress,
-  getEvmAccountOverride,
-  withNonAtomicRequests,
-} from './account.js';
+import { getAssetAccount, getEvmAccountAddress } from './account.js';
 import type { AssetAccount } from './account.js';
 import { buildNoOpQuote } from './no-op-quote.js';
+import { getQuoteRequests } from './quote-requests.js';
 import { updateSourceAmounts } from './source-amounts.js';
 import {
   checkStrategyQuoteSupport,
@@ -38,7 +33,6 @@ import {
   getStrategyByName,
 } from './strategy.js';
 import {
-  buildCaipAssetType,
   computeTokenAmounts,
   getAssetBalance,
   getAssetFiatRate,
@@ -179,23 +173,14 @@ export async function updateQuotes(
 
   const {
     accountOverride,
-    atomic: requestedAtomic,
     fiatPayment,
-    isTrueExactOutput,
-    isHyperliquidSource,
-    isMaxAmount,
-    isPolymarketDepositWallet,
     isPostQuote,
-    isQuoteRequired,
-    paymentOverride,
     paymentToken: originalPaymentToken,
-    refundTo,
     sourceAmounts,
     tokens,
   } = transactionData;
 
   const transactionFrom = transaction.txParams.from as Hex;
-  const from = getFrom(messenger, transaction, transactionData);
 
   const controller = abortPreviousAndCreateController(transactionId);
   const { signal } = controller;
@@ -239,49 +224,21 @@ export async function updateQuotes(
     const latestSourceAmounts =
       getSourceAmounts(messenger, transactionId) ?? sourceAmounts;
 
-    const requests = buildQuoteRequests({
-      // Post-quote output is received by the EVM account override. Other flows
-      // send from the EVM account override, which is already `from`.
-      accountOverride: isPostQuote
-        ? getEvmAccountOverride(messenger, accountOverride)
-        : undefined,
-      atomic: requestedAtomic,
-      from,
-      isTrueExactOutput,
-      isHyperliquidSource,
-      isMaxAmount: isMaxAmount ?? false,
-      isPolymarketDepositWallet,
-      isPostQuote,
-      paymentOverride,
-      paymentToken,
-      refundTo,
-      sourceAddress: sourceAccount?.address ?? from,
-      sourceAmounts: latestSourceAmounts,
-      tokens,
-      transactionId,
-    });
-
-    const supports7702 = accountSupports7702(messenger, from);
-
-    const isPendingMaxPostQuote = shouldSkipNoOpQuote({
-      isPostQuote,
-      isMaxAmount: isMaxAmount ?? false,
-      requests,
-      tokens,
-    });
-
-    const { batchTransactions, error, quotes } = await getQuotes(
-      transaction,
-      from,
-      requests,
-      paymentToken,
-      isQuoteRequired ?? false,
-      supports7702,
-      getStrategies,
+    const quoteRequest: PayStrategyGetQuoteRequest = {
       messenger,
-      fiatPayment?.selectedPaymentMethodId,
       signal,
-      isPendingMaxPostQuote,
+      tokens,
+      transaction,
+      transactionData: {
+        ...transactionData,
+        paymentToken,
+        sourceAmounts: latestSourceAmounts,
+      },
+    };
+
+    const { batchTransactions, error, quote } = await getQuote(
+      quoteRequest,
+      getStrategies,
     );
 
     if (signal.aborted) {
@@ -292,14 +249,13 @@ export async function updateQuotes(
     // No-op quotes mark direct routes. They have no fees or amounts and the
     // transaction is signed and submitted locally, so totals and transaction
     // sync must treat them as "no quotes".
-    const executableQuotes = quotes.filter(
-      (quote) => quote.strategy !== TransactionPayStrategy.None,
-    );
+    const executableQuote =
+      quote?.strategy === TransactionPayStrategy.None ? undefined : quote;
 
     const totals = calculateTotals({
       fiatPaymentAmount: fiatPayment?.amountFiat,
       messenger,
-      quotes: executableQuotes,
+      quote: executableQuote,
       tokens,
       transaction,
     });
@@ -310,18 +266,18 @@ export async function updateQuotes(
       accountOverride,
       batchTransactions,
       selectedFiatPayment: fiatPayment?.selectedPaymentMethodId,
-      hasQuotes: executableQuotes.length > 0,
+      hasQuotes: Boolean(executableQuote),
       isPostQuote,
       messenger,
       paymentToken,
-      strategy: executableQuotes[0]?.strategy,
+      strategy: executableQuote?.strategy,
       totals,
       transactionId,
     });
 
     updateTransactionData(transactionId, (data) => {
       // oxlint-disable-next-line typescript/no-unnecessary-type-assertion
-      data.quotes = quotes as never;
+      data.quote = quote as never;
       data.quoteError = error;
       data.quotesLastUpdated = Date.now();
       data.totals = totals;
@@ -342,33 +298,6 @@ export async function updateQuotes(
   }
 
   return true;
-}
-
-/**
- * Get the account that sends quotes for a transaction.
- *
- * @param messenger - Controller messenger.
- * @param transaction - Transaction metadata.
- * @param transactionData - Transaction pay data.
- * @returns The quote sender address.
- */
-function getFrom(
-  messenger: TransactionPayControllerMessenger,
-  transaction: TransactionMeta,
-  transactionData: TransactionData,
-): Hex {
-  const transactionFrom = transaction.txParams.from as Hex;
-
-  // Post-quote output goes to `accountOverride`, so the funds holder sends.
-  if (transactionData.isPostQuote) {
-    return transactionFrom;
-  }
-
-  return getEvmAccountAddress(
-    messenger,
-    transactionData.accountOverride,
-    transactionFrom,
-  );
 }
 
 /**
@@ -477,26 +406,19 @@ export async function refreshQuotes(
 
   for (const transactionId of transactionIds) {
     const transactionData = state.transactionData[transactionId];
-    const { isLoading, quotes, quotesLastUpdated } = transactionData;
-
-    if (isLoading || !quotes?.length) {
-      continue;
-    }
+    const { isLoading, quote, quotesLastUpdated } = transactionData;
 
     // No-op quotes mark direct routes and have nothing to refresh. They are
     // regenerated whenever the transaction data changes.
-    if (
-      quotes.every((quote) => quote.strategy === TransactionPayStrategy.None)
-    ) {
+    if (isLoading || !quote || quote.strategy === TransactionPayStrategy.None) {
       continue;
     }
 
-    const strategyName = quotes[0].strategy;
+    const strategyName = quote.strategy;
     const strategy = getStrategyByName(strategyName);
 
     const refreshInterval =
       (await strategy.getRefreshInterval?.({
-        chainId: parseCaipAssetType(quotes[0].request.sourceAssetId).chainId,
         messenger,
         transactionId,
       })) ?? DEFAULT_REFRESH_INTERVAL;
@@ -574,218 +496,6 @@ function getSourceAmounts(
   return messenger.call('TransactionPayController:getState').transactionData[
     transactionId
   ]?.sourceAmounts;
-}
-
-/**
- * Build quote requests required to retrieve quotes using an EVM payment token.
- *
- * Requests are built the same way for every payment token, identifying the
- * source by its CAIP-19 asset type and the CAIP-10 account holding it.
- * Strategies support or reject them based on the protocol of the source
- * asset. Post-quote flows with a non-EVM destination token are not supported
- * and return no requests.
- *
- * @param request - Request parameters.
- * @param request.accountOverride - Optional account receiving post-quote output.
- * @param request.atomic - Whether the target transaction is executed atomically with the Relay quote.
- * @param request.from - Address from which the transaction is sent.
- * @param request.isTrueExactOutput - Whether the recipient must receive exactly the required amount.
- * @param request.isHyperliquidSource - Whether the source of funds is HyperLiquid.
- * @param request.isMaxAmount - Whether the transaction is a maximum amount transaction.
- * @param request.isPolymarketDepositWallet - Whether the source of funds is a Polymarket deposit wallet.
- * @param request.isPostQuote - Whether this is a post-quote flow.
- * @param request.paymentOverride - Optional payment override type for the transaction.
- * @param request.paymentToken - Payment token (source for standard flows, destination for post-quote).
- * @param request.refundTo - Optional address to receive refunds if the Relay transaction fails.
- * @param request.sourceAddress - Address of the account holding the payment token.
- * @param request.sourceAmounts - Source amounts for the transaction.
- * @param request.tokens - Required tokens for the transaction.
- * @param request.transactionId - ID of the transaction.
- * @returns Array of quote requests.
- */
-function buildQuoteRequests({
-  accountOverride,
-  atomic,
-  from,
-  isTrueExactOutput,
-  isHyperliquidSource,
-  isMaxAmount,
-  isPolymarketDepositWallet,
-  isPostQuote,
-  paymentOverride,
-  paymentToken,
-  refundTo,
-  sourceAddress,
-  sourceAmounts,
-  tokens,
-  transactionId,
-}: {
-  accountOverride?: Hex;
-  atomic?: boolean;
-  from: Hex;
-  isTrueExactOutput?: boolean;
-  isHyperliquidSource?: boolean;
-  isMaxAmount: boolean;
-  isPolymarketDepositWallet?: boolean;
-  isPostQuote?: boolean;
-  paymentOverride?: PaymentOverride;
-  paymentToken: TransactionPaymentToken | undefined;
-  refundTo?: Hex;
-  sourceAddress: string;
-  sourceAmounts: TransactionPaySourceAmount[] | undefined;
-  tokens: TransactionPayRequiredToken[];
-  transactionId: string;
-}): QuoteRequest[] {
-  if (!paymentToken) {
-    return [];
-  }
-
-  if (isPostQuote) {
-    const evmPaymentToken = getEvmPaymentToken(paymentToken);
-
-    if (!evmPaymentToken) {
-      return [];
-    }
-
-    return buildPostQuoteRequests({
-      accountOverride,
-      atomic,
-      destinationToken: evmPaymentToken,
-      from,
-      isHyperliquidSource,
-      isMaxAmount,
-      isPolymarketDepositWallet,
-      paymentOverride,
-      refundTo,
-      sourceAmounts,
-      transactionId,
-    });
-  }
-
-  const sourceAccountId = getCaipAccountId(paymentToken.assetId, sourceAddress);
-
-  // Standard flow: source = paymentToken, target = required tokens
-  const requests = (sourceAmounts ?? []).map((sourceAmount) => {
-    const token = tokens.find(
-      (singleToken) => singleToken.address === sourceAmount.targetTokenAddress,
-    ) as TransactionPayRequiredToken;
-
-    return {
-      atomic,
-      from,
-      ...(isTrueExactOutput ? { isTrueExactOutput } : {}),
-      isMaxAmount,
-      paymentOverride,
-      refundTo,
-      sourceAccountId,
-      sourceAssetId: paymentToken.assetId,
-      sourceBalanceRaw: paymentToken.balanceRaw,
-      sourceTokenAmount: sourceAmount.sourceAmountRaw,
-      targetAmountMinimum: token.allowUnderMinimum ? '0' : token.amountRaw,
-      targetChainId: token.chainId,
-      targetTokenAddress: token.address,
-    };
-  });
-
-  if (!requests.length) {
-    log('No quote requests', { transactionId });
-  }
-
-  return requests;
-}
-
-/**
- * Build quote requests for post-quote flows.
- * In this flow, the source is the transaction's required token,
- * and the target is the user's selected destination token (paymentToken).
- *
- * @param request - Request parameters.
- * @param request.accountOverride - Optional account receiving the output.
- * @param request.atomic - Whether the target transaction is executed atomically with the Relay quote.
- * @param request.destinationToken - Destination token (paymentToken in post-quote mode).
- * @param request.from - Address from which the transaction is sent.
- * @param request.isHyperliquidSource - Whether the source of funds is HyperLiquid.
- * @param request.isMaxAmount - Whether the transaction is a maximum amount transaction.
- * @param request.isPolymarketDepositWallet - Whether the source of funds is a Polymarket deposit wallet.
- * @param request.paymentOverride - Optional payment override type for the transaction.
- * @param request.refundTo - Optional address to receive refunds if the Relay transaction fails.
- * @param request.sourceAmounts - Source amounts for the transaction (includes source token info).
- * @param request.transactionId - ID of the transaction.
- * @returns Array of quote requests for post-quote flow.
- */
-function buildPostQuoteRequests({
-  accountOverride,
-  atomic,
-  destinationToken,
-  from,
-  isHyperliquidSource,
-  isMaxAmount,
-  isPolymarketDepositWallet,
-  paymentOverride,
-  refundTo,
-  sourceAmounts,
-  transactionId,
-}: {
-  accountOverride?: Hex;
-  atomic?: boolean;
-  destinationToken: EvmPaymentToken;
-  from: Hex;
-  isHyperliquidSource?: boolean;
-  isMaxAmount: boolean;
-  isPolymarketDepositWallet?: boolean;
-  paymentOverride?: PaymentOverride;
-  refundTo?: Hex;
-  sourceAmounts: TransactionPaySourceAmount[] | undefined;
-  transactionId: string;
-}): QuoteRequest[] {
-  // Find the source amount where targetTokenAddress matches the destination token
-  const sourceAmount = sourceAmounts?.find(
-    (amount) =>
-      amount.targetTokenAddress.toLowerCase() ===
-      destinationToken.address.toLowerCase(),
-  );
-
-  // Same-token-same-chain cases are already filtered in source-amounts.ts
-  if (
-    !sourceAmount?.sourceBalanceRaw ||
-    !sourceAmount.sourceChainId ||
-    !sourceAmount.sourceTokenAddress
-  ) {
-    log('No valid source amount found for post-quote request', {
-      transactionId,
-    });
-    return [];
-  }
-
-  const sourceAssetId = buildCaipAssetType(
-    sourceAmount.sourceChainId,
-    sourceAmount.sourceTokenAddress,
-  );
-
-  const request: QuoteRequest = {
-    accountOverride,
-    atomic,
-    from,
-    isHyperliquidSource,
-    isMaxAmount,
-    isPolymarketDepositWallet,
-    isPostQuote: true,
-    paymentOverride,
-    refundTo,
-    sourceAccountId: getCaipAccountId(sourceAssetId, from),
-    sourceAssetId,
-    sourceBalanceRaw: sourceAmount.sourceBalanceRaw,
-    sourceTokenAmount: sourceAmount.sourceAmountRaw,
-    targetAmountMinimum: '0',
-    targetChainId: destinationToken.chainId,
-    targetTokenAddress: destinationToken.address,
-  };
-
-  log('Post-quote request built', { transactionId, request });
-
-  // Currently only single token post-quote flows are supported.
-  // Multiple token support would require multiple quotes for each required token.
-  return [request];
 }
 
 async function refreshPaymentTokenBalance({
@@ -934,39 +644,32 @@ function refreshNonEvmPaymentTokenBalance({
 }
 
 /**
- * Retrieve quotes for a transaction.
+ * Retrieve a quote for a transaction.
  *
- * @param transaction - Transaction metadata.
- * @param from - Sending wallet address (`txParams.from` for post-quote, otherwise the EVM account override or `txParams.from`).
- * @param requests - Quote requests.
- * @param paymentToken - Selected payment token, if any.
- * @param isQuoteRequired - Whether a quote is always required for the transaction.
- * @param isAccountEIP7702Compatible - Whether the account supports EIP-7702.
+ * @param request - Strategy quote request.
  * @param getStrategies - Callback to get ordered strategy names for a transaction.
- * @param messenger - Controller messenger.
- * @param fiatPaymentMethod - Selected fiat payment method ID, if applicable.
- * @param signal - Signal that aborts when the quote request is superseded.
- * @param isPendingMaxPostQuote - Whether this is a pending max post-quote scenario (amount still 0).
- * @returns An object containing batch transactions and quotes.
+ * @returns An object containing batch transactions and the quote.
  */
-async function getQuotes(
-  transaction: TransactionMeta,
-  from: Hex,
-  requests: QuoteRequest[],
-  paymentToken: TransactionPaymentToken | undefined,
-  isQuoteRequired: boolean,
-  isAccountEIP7702Compatible: boolean,
+async function getQuote(
+  request: PayStrategyGetQuoteRequest,
   getStrategies: (transaction: TransactionMeta) => TransactionPayStrategy[],
-  messenger: TransactionPayControllerMessenger,
-  fiatPaymentMethod?: string,
-  signal?: AbortSignal,
-  isPendingMaxPostQuote?: boolean,
 ): Promise<{
   batchTransactions: BatchTransaction[];
   error?: QuoteErrorInfo;
-  quotes: TransactionPayQuote<Json>[];
+  quote?: TransactionPayQuote<Json>;
 }> {
+  const { messenger, signal, tokens, transaction, transactionData } = request;
+  const {
+    fiatPayment,
+    isMaxAmount,
+    isPostQuote,
+    isQuoteRequired,
+    paymentToken,
+  } = transactionData;
   const { id: transactionId } = transaction;
+  const fiatPaymentMethod = fiatPayment?.selectedPaymentMethodId;
+  const requests = getQuoteRequests(request);
+
   const strategies = getStrategiesByName(
     getStrategies(transaction),
     (strategyName) => {
@@ -986,10 +689,18 @@ async function getQuotes(
     // Also not applicable when this is a pending max post-quote scenario:
     // the amount is still 0 (funded by prepended transfer), so no quote should
     // be returned yet (loading state) until the amount is encoded.
-    const evmPaymentToken = getEvmPaymentToken(paymentToken);
+    const isPendingMaxPostQuote = shouldSkipNoOpQuote({
+      isPostQuote,
+      isMaxAmount: isMaxAmount ?? false,
+      requests,
+      tokens,
+    });
+
     const noOpQuote =
-      evmPaymentToken && !isQuoteRequired && !isPendingMaxPostQuote
-        ? buildNoOpQuote(from, evmPaymentToken)
+      getEvmPaymentToken(paymentToken) &&
+      !isQuoteRequired &&
+      !isPendingMaxPostQuote
+        ? buildNoOpQuote()
         : undefined;
 
     if (noOpQuote) {
@@ -1000,21 +711,9 @@ async function getQuotes(
 
     return {
       batchTransactions: [],
-      quotes: noOpQuote ? [noOpQuote] : [],
+      quote: noOpQuote,
     };
   }
-
-  // One place for every strategy. An MFA signing account never receives an
-  // atomic request, whichever strategy runs.
-  const request = withNonAtomicRequests({
-    accountSupports7702: isAccountEIP7702Compatible,
-    fiatPaymentMethod,
-    from,
-    messenger,
-    requests,
-    signal,
-    transaction,
-  });
 
   let error: QuoteErrorInfo | undefined;
 
@@ -1030,36 +729,36 @@ async function getQuotes(
         continue;
       }
 
-      const quotes = (await strategy.getQuotes(
-        request,
-      )) as TransactionPayQuote<Json>[];
+      const quote = (await strategy.getQuote(request)) as
+        | TransactionPayQuote<Json>
+        | undefined;
 
-      if (!quotes.length) {
-        log('Strategy returned no quotes', { strategy: name, transactionId });
+      if (!quote) {
+        log('Strategy returned no quote', { strategy: name, transactionId });
         continue;
       }
 
       const isQuoteSupported = await checkStrategyQuoteSupport(strategy, {
         messenger,
-        quotes,
+        quote,
         signal,
         transaction,
       });
 
       if (!isQuoteSupported) {
-        log('Strategy does not support quotes', {
+        log('Strategy does not support quote', {
           strategy: name,
           transactionId,
         });
         continue;
       }
 
-      log('Updated', { transactionId, quotes });
+      log('Updated', { transactionId, quote });
 
       const batchTransactions = strategy.getBatchTransactions
         ? await strategy.getBatchTransactions({
             messenger,
-            quotes,
+            quote,
             signal,
           })
         : [];
@@ -1068,7 +767,7 @@ async function getQuotes(
 
       return {
         batchTransactions,
-        quotes,
+        quote,
       };
     } catch (caughtError) {
       if (signal?.aborted) {
@@ -1082,16 +781,16 @@ async function getQuotes(
       if (
         isQuoteError(caughtError) &&
         caughtError.info.reason === 'insufficient-source-balance' &&
-        caughtError.quotes?.length
+        caughtError.quote
       ) {
-        log('Keeping quotes despite insufficient source balance', {
+        log('Keeping quote despite insufficient source balance', {
           strategy: name,
           transactionId,
         });
         return {
           batchTransactions: [],
           error: caughtError.info,
-          quotes: caughtError.quotes as TransactionPayQuote<Json>[],
+          quote: caughtError.quote as TransactionPayQuote<Json>,
         };
       }
 
@@ -1109,6 +808,5 @@ async function getQuotes(
   return {
     batchTransactions: [],
     error,
-    quotes: [],
   };
 }

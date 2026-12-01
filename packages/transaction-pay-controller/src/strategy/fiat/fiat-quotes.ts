@@ -9,11 +9,12 @@ import {
 } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type {
-  PayStrategyGetQuotesRequest,
   QuoteRequest,
+  QuoteRequestsContext,
+  TokenQuote,
   TransactionFiatPayment,
+  TransactionPayControllerMessenger,
   TransactionPayRequiredToken,
-  TransactionPayQuote,
 } from '../../types.js';
 import { getCaipAccountId } from '../../utils/account.js';
 import { getDirectMoneyMusdEnabled } from '../../utils/feature-flags.js';
@@ -23,7 +24,7 @@ import {
   getTokenFiatRate,
   getTokenInfo,
 } from '../../utils/token.js';
-import { getServerQuotes } from '../server/server-quotes.js';
+import { getServerQuotesForRequests } from '../server/server-quotes.js';
 import type { ServerQuote } from '../server/types.js';
 import type { TransactionPayFiatAsset } from './constants.js';
 import { getDirectMusdFiatQuote } from './fiat-direct-musd.js';
@@ -54,9 +55,9 @@ type FiatQuotePipelineOptions = {
  * @param request - Strategy quotes request.
  * @returns A single combined fiat strategy quote, or an empty array when inputs/quotes are unavailable.
  */
-export async function getFiatQuotes(
-  request: PayStrategyGetQuotesRequest,
-): Promise<TransactionPayQuote<FiatQuote>[]> {
+export async function getFiatQuotesForRequests(
+  request: QuoteRequestsContext,
+): Promise<TokenQuote<FiatQuote>[]> {
   const { messenger, transaction } = request;
 
   const state = messenger.call('TransactionPayController:getState');
@@ -101,9 +102,9 @@ export async function getFiatQuotes(
 }
 
 async function executeFiatQuotePipeline(
-  request: PayStrategyGetQuotesRequest,
+  request: QuoteRequestsContext,
   options: FiatQuotePipelineOptions,
-): Promise<TransactionPayQuote<FiatQuote>[]> {
+): Promise<TokenQuote<FiatQuote>[]> {
   const {
     accountSupports7702,
     from: walletAddress,
@@ -134,7 +135,7 @@ async function executeFiatQuotePipeline(
       throw new Error('Failed to build relay request from fiat amount');
     }
 
-    const relayQuotes = await getServerQuotes({
+    const relayQuotes = await getServerQuotesForRequests({
       accountSupports7702,
       from: walletAddress,
       messenger,
@@ -234,7 +235,7 @@ function buildRelayRequestFromAmountFiat({
     address: Hex;
     chainId: Hex;
   };
-  messenger: PayStrategyGetQuotesRequest['messenger'];
+  messenger: TransactionPayControllerMessenger;
   requiredToken: TransactionPayRequiredToken;
   walletAddress: Hex;
 }): QuoteRequest | undefined {
@@ -320,8 +321,8 @@ function combineQuotes({
   adjustedAmountFiat: string;
   amountFiat: string;
   fiatQuote: RampsQuote;
-  relayQuote: TransactionPayQuote<ServerQuote>;
-}): TransactionPayQuote<FiatQuote> {
+  relayQuote: TokenQuote<ServerQuote>;
+}): TokenQuote<FiatQuote> {
   const rampsProviderFee = getRampsProviderFee(fiatQuote);
   const totalProviderFee = new BigNumber(relayQuote.fees.provider.usd)
     .plus(rampsProviderFee)
@@ -371,18 +372,14 @@ function getRampsProviderFee(fiatQuote: RampsQuote): BigNumber {
   );
 }
 
-function getRelayTotalFeeUsd(
-  relayQuote: TransactionPayQuote<ServerQuote>,
-): BigNumber {
+function getRelayTotalFeeUsd(relayQuote: TokenQuote<ServerQuote>): BigNumber {
   return new BigNumber(relayQuote.fees.provider.usd)
     .plus(relayQuote.fees.sourceNetwork.estimate.usd)
     .plus(relayQuote.fees.targetNetwork.usd)
     .plus(relayQuote.fees.metaMask.usd);
 }
 
-function getNonGasRelayFeeUsd(
-  relayQuote: TransactionPayQuote<ServerQuote>,
-): BigNumber {
+function getNonGasRelayFeeUsd(relayQuote: TokenQuote<ServerQuote>): BigNumber {
   return new BigNumber(relayQuote.fees.provider.usd)
     .plus(relayQuote.fees.targetNetwork.usd)
     .plus(relayQuote.fees.metaMask.usd);

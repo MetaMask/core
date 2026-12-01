@@ -11,11 +11,11 @@ import { BigNumber } from 'bignumber.js';
 import { CHAIN_ID_HYPERCORE, TransactionPayStrategy } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type {
-  PayStrategyGetQuotesRequest,
   QuoteRequest,
+  QuoteRequestsContext,
+  TokenQuote,
   TransactionPayControllerMessenger,
   TransactionPayFees,
-  TransactionPayQuote,
 } from '../../types.js';
 import { getFiatValueFromUsd } from '../../utils/amounts.js';
 import {
@@ -121,9 +121,9 @@ function isTransactionStep(
  * @param request - Quote request context.
  * @returns Normalized server strategy quotes.
  */
-export async function getServerQuotes(
-  request: PayStrategyGetQuotesRequest,
-): Promise<TransactionPayQuote<ServerQuote>[]> {
+export async function getServerQuotesForRequests(
+  request: QuoteRequestsContext,
+): Promise<TokenQuote<ServerQuote>[]> {
   const quoteRequests = request.requests.filter(shouldRequestQuote);
 
   log('Fetching quotes', { quoteRequests });
@@ -150,8 +150,8 @@ export async function getServerQuotes(
 
 async function getQuotesForRequest(
   quoteRequest: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
-): Promise<TransactionPayQuote<ServerQuote>[]> {
+  fullRequest: QuoteRequestsContext,
+): Promise<TokenQuote<ServerQuote>[]> {
   try {
     if (quoteRequest.isMaxAmount) {
       return await getMaxQuotes({
@@ -194,9 +194,9 @@ async function getQuotesForRequest(
 
 async function requoteProvider(
   quoteRequest: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: QuoteRequestsContext,
   { provider }: ServerQuote,
-): Promise<TransactionPayQuote<ServerQuote>> {
+): Promise<TokenQuote<ServerQuote>> {
   const [quote] = await fetchQuotes(quoteRequest, fullRequest, provider);
 
   if (!quote) {
@@ -208,9 +208,9 @@ async function requoteProvider(
 
 async function fetchQuotes(
   quoteRequest: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: QuoteRequestsContext,
   provider?: string,
-): Promise<TransactionPayQuote<ServerQuote>[]> {
+): Promise<TokenQuote<ServerQuote>[]> {
   const { accountSupports7702, messenger, signal, transaction } = fullRequest;
 
   // Normalize Lighter requests up front before other normalization
@@ -695,7 +695,7 @@ async function normalizeQuote(
   transaction: TransactionMeta,
   accountSupports7702: boolean,
   requiresSecondLeg: boolean,
-): Promise<TransactionPayQuote<ServerQuote>> {
+): Promise<TokenQuote<ServerQuote>> {
   const { quote } = result;
   const { gasless } = quote;
   const isInputBased = body.tradeType === TradeType.ExactInput;
@@ -972,7 +972,7 @@ async function calculateSourceNetworkCost({
 
 function getServerMaxQuoteDetails({
   original,
-}: TransactionPayQuote<ServerQuote>): MaxQuoteDetails {
+}: TokenQuote<ServerQuote>): MaxQuoteDetails {
   const transactionSteps = original.steps.filter(isTransactionStep);
   const [firstStep] = transactionSteps;
 

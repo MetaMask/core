@@ -49,7 +49,7 @@ import {
   getTokenFiatRate,
   getTokenInfo,
 } from '../../utils/token.js';
-import { getRelayQuotes } from './relay-quotes.js';
+import { getRelayQuotesForRequests } from './relay-quotes.js';
 import { validateRelayQuotes } from './relay-validation.js';
 import type {
   RelayQuote,
@@ -293,14 +293,14 @@ describe('Relay Quotes Utils', () => {
     successfulFetchMock.mockRestore();
   });
 
-  describe('getRelayQuotes', () => {
+  describe('getRelayQuotesForRequests', () => {
     it('pays an ordinary Money Account withdrawal to the selected receiving account', async () => {
       successfulFetchMock.mockResolvedValue({
         ok: true,
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -327,7 +327,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -352,7 +352,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -372,7 +372,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -413,7 +413,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -437,7 +437,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -459,7 +459,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: false,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -479,7 +479,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
@@ -510,7 +510,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -531,7 +531,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -563,7 +563,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -602,7 +602,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -625,7 +625,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -655,7 +655,7 @@ describe('Relay Quotes Utils', () => {
 
     it('rejects max included transactions for post-quote requests', async () => {
       await expect(
-        getRelayQuotes({
+        getRelayQuotesForRequests({
           accountSupports7702: true,
           from: FROM_MOCK,
           messenger,
@@ -683,7 +683,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true, atomic: false }],
@@ -712,7 +712,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -777,7 +777,7 @@ describe('Relay Quotes Utils', () => {
           ],
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           from: FROM_MOCK,
           messenger,
@@ -813,7 +813,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -843,7 +843,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -870,7 +870,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -893,7 +893,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           from: FROM_MOCK,
           messenger,
@@ -922,7 +922,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -977,7 +977,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1004,7 +1004,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1035,7 +1035,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1070,7 +1070,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1097,7 +1097,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1141,7 +1141,7 @@ describe('Relay Quotes Utils', () => {
         },
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1160,7 +1160,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1182,7 +1182,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1213,7 +1213,7 @@ describe('Relay Quotes Utils', () => {
 
       const refundTo = '0xsafe000000000000000000000000000000000001' as Hex;
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1243,7 +1243,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1269,7 +1269,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1313,7 +1313,7 @@ describe('Relay Quotes Utils', () => {
         },
       } as TransactionMeta;
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1349,7 +1349,7 @@ describe('Relay Quotes Utils', () => {
         totalGasLimit: 100000,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1390,7 +1390,7 @@ describe('Relay Quotes Utils', () => {
         totalGasLimit: 71000,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1458,7 +1458,7 @@ describe('Relay Quotes Utils', () => {
         gasLimits: [130000],
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1517,7 +1517,7 @@ describe('Relay Quotes Utils', () => {
         gasLimits: [79000, 21000, 30000],
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1558,7 +1558,7 @@ describe('Relay Quotes Utils', () => {
         totalGasLimit: 80000,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1602,7 +1602,7 @@ describe('Relay Quotes Utils', () => {
 
       getGasBufferMock.mockReturnValue(1);
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1642,7 +1642,7 @@ describe('Relay Quotes Utils', () => {
         totalGasLimit: 80000,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1674,7 +1674,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1707,7 +1707,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1731,7 +1731,7 @@ describe('Relay Quotes Utils', () => {
 
       getGasBufferMock.mockReturnValue(1);
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1789,7 +1789,7 @@ describe('Relay Quotes Utils', () => {
         gasLimits: [51000],
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1828,7 +1828,7 @@ describe('Relay Quotes Utils', () => {
 
       const proxyAddress = '0xproxyAddress1234567890123456789012345678' as Hex;
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1863,7 +1863,7 @@ describe('Relay Quotes Utils', () => {
 
       const proxyAddress = '0xproxyAddress1234567890123456789012345678' as Hex;
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1910,7 +1910,7 @@ describe('Relay Quotes Utils', () => {
 
       const proxyAddress = '0xproxyAddress1234567890123456789012345678' as Hex;
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1957,7 +1957,7 @@ describe('Relay Quotes Utils', () => {
 
       const proxyAddress = '0xproxyAddress1234567890123456789012345678' as Hex;
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -2004,7 +2004,7 @@ describe('Relay Quotes Utils', () => {
           gasLimits: [50000, 50000],
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           from: FROM_MOCK,
           messenger,
@@ -2059,7 +2059,7 @@ describe('Relay Quotes Utils', () => {
 
       const proxyAddress = '0xproxyAddress1234567890123456789012345678' as Hex;
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -2095,7 +2095,7 @@ describe('Relay Quotes Utils', () => {
         simulationFails: undefined,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2131,7 +2131,7 @@ describe('Relay Quotes Utils', () => {
         gasLimits: [50000, 50000],
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2168,7 +2168,7 @@ describe('Relay Quotes Utils', () => {
 
       const proxyAddress = '0xproxyAddress1234567890123456789012345678' as Hex;
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         messenger,
         requests: [
           {
@@ -2213,7 +2213,7 @@ describe('Relay Quotes Utils', () => {
 
       const proxyAddress = '0xproxyAddress1234567890123456789012345678' as Hex;
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         messenger,
         requests: [
           {
@@ -2241,7 +2241,7 @@ describe('Relay Quotes Utils', () => {
       getTokenBalanceMock.mockReturnValue('0');
       getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -2267,7 +2267,7 @@ describe('Relay Quotes Utils', () => {
       getTokenBalanceMock.mockReturnValue('0');
       getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -2302,7 +2302,7 @@ describe('Relay Quotes Utils', () => {
       getTokenBalanceMock.mockReturnValue('0');
       getGasFeeTokensMock.mockResolvedValue([]);
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -2327,7 +2327,7 @@ describe('Relay Quotes Utils', () => {
 
       getTokenBalanceMock.mockReturnValue('0');
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -2353,7 +2353,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -2403,7 +2403,7 @@ describe('Relay Quotes Utils', () => {
         usd: '4.45',
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -2467,7 +2467,7 @@ describe('Relay Quotes Utils', () => {
         usd: '0.50',
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -2521,7 +2521,7 @@ describe('Relay Quotes Utils', () => {
         usd: '0.50',
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -2561,7 +2561,7 @@ describe('Relay Quotes Utils', () => {
         usd: '999',
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -2589,7 +2589,7 @@ describe('Relay Quotes Utils', () => {
       getTokenBalanceMock.mockReturnValue('0');
       getGasFeeTokensMock.mockRejectedValue(new Error('Simulation failed'));
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -2624,7 +2624,7 @@ describe('Relay Quotes Utils', () => {
         usd: '4.45',
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -2671,7 +2671,7 @@ describe('Relay Quotes Utils', () => {
         usd: '4.45',
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -2696,7 +2696,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2712,7 +2712,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2735,7 +2735,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2758,7 +2758,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2777,7 +2777,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2809,7 +2809,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2841,7 +2841,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2860,7 +2860,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -2880,7 +2880,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -2912,7 +2912,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => quoteMock,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -2930,7 +2930,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [
@@ -2972,7 +2972,7 @@ describe('Relay Quotes Utils', () => {
           getTokenBalanceMock.mockReturnValue('0');
           getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-          const result = await getRelayQuotes({
+          const result = await getRelayQuotesForRequests({
             accountSupports7702: false,
             messenger,
             requests: [
@@ -3016,7 +3016,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [
@@ -3085,7 +3085,7 @@ describe('Relay Quotes Utils', () => {
           gasLimits: [21000, 480000, 1000, 2000],
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3106,7 +3106,7 @@ describe('Relay Quotes Utils', () => {
         getTokenBalanceMock.mockReturnValue('1724999999999999');
         getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3139,7 +3139,7 @@ describe('Relay Quotes Utils', () => {
         getTokenBalanceMock.mockReturnValue('1724999999999999');
         getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: false,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3179,7 +3179,7 @@ describe('Relay Quotes Utils', () => {
         getTokenBalanceMock.mockReturnValue('1724999999999999');
         getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3232,7 +3232,7 @@ describe('Relay Quotes Utils', () => {
         getTokenBalanceMock.mockReturnValue('1724999999999999');
         gasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           from: FROM_MOCK,
           messenger,
@@ -3289,7 +3289,7 @@ describe('Relay Quotes Utils', () => {
         getTokenBalanceMock.mockReturnValue('1724999999999999');
         getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [
@@ -3334,7 +3334,7 @@ describe('Relay Quotes Utils', () => {
         getTokenBalanceMock.mockReturnValue('1725000000000000');
         getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3369,7 +3369,7 @@ describe('Relay Quotes Utils', () => {
           { ...GAS_FEE_TOKEN_MOCK, tokenAddress: '0xdef' },
         ]);
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3403,7 +3403,7 @@ describe('Relay Quotes Utils', () => {
         getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
         calculateGasFeeTokenCostMock.mockReturnValue(undefined);
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3439,7 +3439,7 @@ describe('Relay Quotes Utils', () => {
         getTokenBalanceMock.mockReturnValue('1724999999999999');
         getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3471,7 +3471,7 @@ describe('Relay Quotes Utils', () => {
           },
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3512,7 +3512,7 @@ describe('Relay Quotes Utils', () => {
         getTokenBalanceMock.mockReturnValue('1724999999999999');
         isEIP7702ChainMock.mockReturnValue(true);
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [lineaQuoteRequest],
@@ -3549,7 +3549,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => quoteMock,
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3571,7 +3571,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => quoteMock,
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3587,7 +3587,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3609,7 +3609,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => quoteMock,
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -3625,7 +3625,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [
@@ -3673,7 +3673,7 @@ describe('Relay Quotes Utils', () => {
           gasLimits: [51000],
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [
@@ -3750,7 +3750,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_REQUEST_MOCK],
@@ -3775,7 +3775,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [
@@ -3812,7 +3812,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_REQUEST_MOCK],
@@ -3841,7 +3841,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_REQUEST_MOCK],
@@ -3862,7 +3862,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_REQUEST_MOCK],
@@ -3886,7 +3886,7 @@ describe('Relay Quotes Utils', () => {
           getPaymentOverrideDataMock.mockResolvedValue({ calls });
 
           await expect(
-            getRelayQuotes({
+            getRelayQuotesForRequests({
               accountSupports7702: true,
               messenger,
               requests: [MONEY_ACCOUNT_REQUEST_MOCK],
@@ -3904,7 +3904,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_REQUEST_MOCK],
@@ -3928,7 +3928,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_REQUEST_MOCK],
@@ -3950,7 +3950,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_REQUEST_MOCK],
@@ -3977,7 +3977,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_REQUEST_MOCK],
@@ -4009,7 +4009,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_REQUEST_MOCK],
@@ -4045,7 +4045,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_REQUEST_MOCK],
@@ -4087,7 +4087,7 @@ describe('Relay Quotes Utils', () => {
       });
 
       it('does not embed transactions in the quote body when atomic is false', async () => {
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [
@@ -4112,7 +4112,7 @@ describe('Relay Quotes Utils', () => {
           recipient: CALLBACK_RECIPIENT_MOCK,
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [NON_ATOMIC_REQUEST],
@@ -4131,7 +4131,7 @@ describe('Relay Quotes Utils', () => {
         getPaymentOverrideDataMock.mockResolvedValue({ calls: [] });
 
         await expect(
-          getRelayQuotes({
+          getRelayQuotesForRequests({
             accountSupports7702: true,
             messenger,
             requests: [NON_ATOMIC_REQUEST],
@@ -4145,7 +4145,7 @@ describe('Relay Quotes Utils', () => {
         const transactionFrom =
           '0xcc00000000000000000000000000000000000042' as Hex;
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [{ ...QUOTE_REQUEST_MOCK, atomic: false }],
@@ -4165,7 +4165,7 @@ describe('Relay Quotes Utils', () => {
       });
 
       it('uses the shared payer and execution account for non-atomic deposits', async () => {
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [{ ...QUOTE_REQUEST_MOCK, atomic: false }],
@@ -4182,7 +4182,7 @@ describe('Relay Quotes Utils', () => {
       it('honours caller-specified refundTo when atomic is false', async () => {
         const refundTo = '0xaa00000000000000000000000000000000000042' as Hex;
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [{ ...NON_ATOMIC_REQUEST, refundTo }],
@@ -4348,7 +4348,7 @@ describe('Relay Quotes Utils', () => {
         const originalRequest = cloneDeep(MONEY_ACCOUNT_MAX_REQUEST);
         const originalTransaction = cloneDeep(MONEY_ACCOUNT_MAX_TRANSACTION);
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_MAX_REQUEST],
@@ -4422,7 +4422,7 @@ describe('Relay Quotes Utils', () => {
           },
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_MAX_REQUEST],
@@ -4448,7 +4448,7 @@ describe('Relay Quotes Utils', () => {
           ],
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           from: FROM_MOCK,
           messenger,
@@ -4485,7 +4485,7 @@ describe('Relay Quotes Utils', () => {
           ],
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           from: FROM_MOCK,
           messenger,
@@ -4509,7 +4509,7 @@ describe('Relay Quotes Utils', () => {
           ],
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           from: FROM_MOCK,
           messenger,
@@ -4538,7 +4538,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => unsubsidizedQuote,
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_MAX_REQUEST],
@@ -4558,7 +4558,7 @@ describe('Relay Quotes Utils', () => {
         async (atomic) => {
           mockRelayResponses(buildRelayQuote({ amountOut: SOURCE_CAP_RAW }));
 
-          const result = await getRelayQuotes({
+          const result = await getRelayQuotesForRequests({
             accountSupports7702: true,
             messenger,
             requests: [
@@ -4658,7 +4658,7 @@ describe('Relay Quotes Utils', () => {
           );
           const transaction = cloneDeep(MONEY_ACCOUNT_MAX_TRANSACTION);
 
-          const [quote] = await getRelayQuotes({
+          const [quote] = await getRelayQuotesForRequests({
             accountSupports7702: true,
             from: FROM_MOCK,
             messenger,
@@ -4695,7 +4695,7 @@ describe('Relay Quotes Utils', () => {
         'supports a non-Money Account transaction with atomic %s when enabled by the flag',
         async (atomic) => {
           mockRelayResponses();
-          const [quote] = await getRelayQuotes({
+          const [quote] = await getRelayQuotesForRequests({
             accountSupports7702: true,
             from: FROM_MOCK,
             messenger,
@@ -4725,7 +4725,7 @@ describe('Relay Quotes Utils', () => {
           );
 
           await expect(
-            getRelayQuotes({
+            getRelayQuotesForRequests({
               accountSupports7702: true,
               from: FROM_MOCK,
               messenger,
@@ -4743,7 +4743,7 @@ describe('Relay Quotes Utils', () => {
           buildRelayQuote({ subsidizedAmountUsd: '0' }),
         );
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [
@@ -4780,7 +4780,7 @@ describe('Relay Quotes Utils', () => {
         successfulFetchMock.mockRejectedValue(abortError);
 
         await expect(
-          getRelayQuotes({
+          getRelayQuotesForRequests({
             accountSupports7702: true,
             from: FROM_MOCK,
             messenger,
@@ -4801,7 +4801,7 @@ describe('Relay Quotes Utils', () => {
       it('uses the source budget for atomic max when the original target is zero', async () => {
         mockRelayResponses();
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [
@@ -4844,7 +4844,7 @@ describe('Relay Quotes Utils', () => {
           });
 
           await expect(
-            getRelayQuotes({
+            getRelayQuotesForRequests({
               accountSupports7702: true,
               from: FROM_MOCK,
               messenger,
@@ -4876,7 +4876,7 @@ describe('Relay Quotes Utils', () => {
             }),
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [
@@ -4909,7 +4909,7 @@ describe('Relay Quotes Utils', () => {
         );
 
         await expect(
-          getRelayQuotes({
+          getRelayQuotesForRequests({
             accountSupports7702: true,
             messenger,
             requests: [MONEY_ACCOUNT_MAX_REQUEST],
@@ -4935,7 +4935,7 @@ describe('Relay Quotes Utils', () => {
         );
         getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_MAX_REQUEST],
@@ -4967,7 +4967,7 @@ describe('Relay Quotes Utils', () => {
           usd: '1',
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_MAX_REQUEST],
@@ -5008,7 +5008,7 @@ describe('Relay Quotes Utils', () => {
           usd: '2',
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [nativeRequest],
@@ -5029,7 +5029,7 @@ describe('Relay Quotes Utils', () => {
         );
 
         await expect(
-          getRelayQuotes({
+          getRelayQuotesForRequests({
             accountSupports7702: true,
             messenger,
             requests: [MONEY_ACCOUNT_MAX_REQUEST],
@@ -5050,7 +5050,7 @@ describe('Relay Quotes Utils', () => {
         );
 
         await expect(
-          getRelayQuotes({
+          getRelayQuotesForRequests({
             accountSupports7702: true,
             messenger,
             requests: [MONEY_ACCOUNT_MAX_REQUEST],
@@ -5069,7 +5069,7 @@ describe('Relay Quotes Utils', () => {
         );
 
         await expect(
-          getRelayQuotes({
+          getRelayQuotesForRequests({
             accountSupports7702: true,
             messenger,
             requests: [QUOTE_REQUEST_MOCK],
@@ -5082,7 +5082,7 @@ describe('Relay Quotes Utils', () => {
         mockRelayResponses(buildRelayQuote({ amountOut: '0' }));
 
         await expect(
-          getRelayQuotes({
+          getRelayQuotesForRequests({
             accountSupports7702: true,
             messenger,
             requests: [MONEY_ACCOUNT_MAX_REQUEST],
@@ -5101,7 +5101,7 @@ describe('Relay Quotes Utils', () => {
         getAmountDataMock.mockResolvedValue({ updates: [] });
 
         await expect(
-          getRelayQuotes({
+          getRelayQuotesForRequests({
             accountSupports7702: true,
             messenger,
             requests: [MONEY_ACCOUNT_MAX_REQUEST],
@@ -5119,7 +5119,7 @@ describe('Relay Quotes Utils', () => {
         mockRelayResponses();
 
         await expect(
-          getRelayQuotes({
+          getRelayQuotesForRequests({
             accountSupports7702: true,
             messenger,
             requests: [MONEY_ACCOUNT_MAX_REQUEST],
@@ -5148,7 +5148,7 @@ describe('Relay Quotes Utils', () => {
         });
 
         await expect(
-          getRelayQuotes({
+          getRelayQuotesForRequests({
             accountSupports7702: true,
             messenger,
             requests: [MONEY_ACCOUNT_MAX_REQUEST],
@@ -5166,7 +5166,7 @@ describe('Relay Quotes Utils', () => {
         mockRelayResponses();
 
         await expect(
-          getRelayQuotes({
+          getRelayQuotesForRequests({
             accountSupports7702: true,
             messenger,
             requests: [MONEY_ACCOUNT_MAX_REQUEST],
@@ -5186,7 +5186,7 @@ describe('Relay Quotes Utils', () => {
       it('promotes when the discovery target needs normalization', async () => {
         mockRelayResponses(buildRelayQuote({ amountOut: '099000000' }));
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_MAX_REQUEST],
@@ -5202,7 +5202,7 @@ describe('Relay Quotes Utils', () => {
         getAmountDataMock.mockRejectedValueOnce('boom-string');
 
         await expect(
-          getRelayQuotes({
+          getRelayQuotesForRequests({
             accountSupports7702: true,
             messenger,
             requests: [MONEY_ACCOUNT_MAX_REQUEST],
@@ -5241,7 +5241,7 @@ describe('Relay Quotes Utils', () => {
         );
 
         await expect(
-          getRelayQuotes({
+          getRelayQuotesForRequests({
             accountSupports7702: true,
             messenger,
             requests: [QUOTE_REQUEST_MOCK, MONEY_ACCOUNT_MAX_REQUEST],
@@ -5254,7 +5254,7 @@ describe('Relay Quotes Utils', () => {
       it('validates the promoted batch carrying the embedded calls', async () => {
         mockRelayResponses();
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [MONEY_ACCOUNT_MAX_REQUEST],
@@ -5288,7 +5288,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [HL_REQUEST],
@@ -5309,7 +5309,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [HL_REQUEST],
@@ -5329,7 +5329,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [HL_REQUEST],
@@ -5348,7 +5348,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [HL_REQUEST],
@@ -5369,7 +5369,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -5388,7 +5388,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -5420,7 +5420,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
@@ -5439,7 +5439,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -5464,7 +5464,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -5481,7 +5481,7 @@ describe('Relay Quotes Utils', () => {
       successfulFetchMock.mockRejectedValue(new Error('Fetch error'));
 
       await expect(
-        getRelayQuotes({
+        getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -5499,7 +5499,7 @@ describe('Relay Quotes Utils', () => {
       });
 
       await expect(
-        getRelayQuotes({
+        getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -5520,7 +5520,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [arbitrumToHyperliquidRequest],
@@ -5556,7 +5556,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [arbitrumToHyperliquidRequest],
@@ -5590,7 +5590,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [predictDepositAndOrderRequest],
@@ -5621,7 +5621,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -5649,7 +5649,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -5680,7 +5680,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [arbitrumUsdcRequest],
@@ -5713,7 +5713,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [postQuoteRequest],
@@ -5748,7 +5748,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [polygonToHyperliquidRequest],
@@ -5778,7 +5778,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [polygonTargetRequest],
@@ -5810,7 +5810,7 @@ describe('Relay Quotes Utils', () => {
         simulationFails: undefined,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -5843,7 +5843,7 @@ describe('Relay Quotes Utils', () => {
 
       estimateGasMock.mockRejectedValue(new Error('Estimation failed'));
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -5871,7 +5871,7 @@ describe('Relay Quotes Utils', () => {
         },
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -5904,7 +5904,7 @@ describe('Relay Quotes Utils', () => {
         gasLimits: [50000, 50000],
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -5954,7 +5954,7 @@ describe('Relay Quotes Utils', () => {
         gasLimits: [30000, 50000],
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -5989,7 +5989,7 @@ describe('Relay Quotes Utils', () => {
       );
 
       await expect(
-        getRelayQuotes({
+        getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -6004,7 +6004,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -6027,7 +6027,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      await getRelayQuotes({
+      await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -6052,7 +6052,7 @@ describe('Relay Quotes Utils', () => {
       });
 
       await expect(
-        getRelayQuotes({
+        getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -6076,7 +6076,7 @@ describe('Relay Quotes Utils', () => {
       });
 
       await expect(
-        getRelayQuotes({
+        getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -6103,7 +6103,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [POLYMARKET_REQUEST],
@@ -6131,7 +6131,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        const result = await getRelayQuotes({
+        const result = await getRelayQuotesForRequests({
           accountSupports7702: true,
           from: FROM_MOCK,
           messenger,
@@ -6164,7 +6164,7 @@ describe('Relay Quotes Utils', () => {
 
         getGasBufferMock.mockReturnValue(1.5);
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -6200,7 +6200,7 @@ describe('Relay Quotes Utils', () => {
 
         getGasBufferMock.mockReturnValue(1.5);
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -6237,7 +6237,7 @@ describe('Relay Quotes Utils', () => {
 
         getGasBufferMock.mockReturnValue(1.5);
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -6274,7 +6274,7 @@ describe('Relay Quotes Utils', () => {
 
         getGasBufferMock.mockReturnValue(1.5);
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -6310,7 +6310,7 @@ describe('Relay Quotes Utils', () => {
 
         getGasBufferMock.mockReturnValue(1.5);
 
-        await getRelayQuotes({
+        await getRelayQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -6402,7 +6402,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => HYPERLIQUID_QUOTE_MOCK,
         });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [HYPERLIQUID_REQUEST_MOCK],
@@ -6439,7 +6439,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => HYPERLIQUID_QUOTE_MOCK,
         });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [HYPERLIQUID_REQUEST_MOCK],
@@ -6460,7 +6460,7 @@ describe('Relay Quotes Utils', () => {
         json: async () => HYPERLIQUID_QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [HYPERLIQUID_REQUEST_MOCK],
@@ -6513,7 +6513,7 @@ describe('Relay Quotes Utils', () => {
           json: async () => subsidizedQuote,
         });
 
-      const result = await getRelayQuotes({
+      const result = await getRelayQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [HYPERLIQUID_REQUEST_MOCK],

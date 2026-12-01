@@ -14,9 +14,10 @@ import {
   TransactionPayStrategy,
 } from '../../constants.js';
 import type {
-  PayStrategyGetQuotesRequest,
+  QuoteRequestsContext,
+  TokenQuote,
   TransactionFiatPayment,
-  TransactionPayQuote,
+  TransactionPayControllerMessenger,
   TransactionPayRequiredToken,
 } from '../../types.js';
 import {
@@ -25,11 +26,11 @@ import {
   getTokenFiatRate,
   getTokenInfo,
 } from '../../utils/token.js';
-import { getServerQuotes } from '../server/server-quotes.js';
+import { getServerQuotesForRequests } from '../server/server-quotes.js';
 import type { ServerQuote } from '../server/types.js';
 import type { TransactionPayFiatAsset } from './constants.js';
 import { DEFAULT_FIAT_CURRENCY, MUSD_MONAD_FIAT_ASSET } from './constants.js';
-import { getFiatQuotes } from './fiat-quotes.js';
+import { getFiatQuotesForRequests } from './fiat-quotes.js';
 import {
   deriveFiatAssetForFiatPayment,
   getRawSourceAmountFromOrderCryptoAmount,
@@ -115,7 +116,7 @@ function getRelayQuoteMock({
   providerUsd?: string;
   sourceNetworkUsd?: string;
   targetNetworkUsd?: string;
-} = {}): TransactionPayQuote<ServerQuote> {
+} = {}): TokenQuote<ServerQuote> {
   return {
     dust: { fiat: '0', usd: '0' },
     estimatedDuration: 1,
@@ -159,7 +160,7 @@ function getRequest({
   throwsOnRampsQuotes?: Error;
 } = {}): {
   callMock: Mock;
-  request: PayStrategyGetQuotesRequest;
+  request: QuoteRequestsContext;
 } {
   const callMock = vi.fn(
     (action: string, requestArg?: Record<string, unknown>) => {
@@ -213,7 +214,7 @@ function getRequest({
       from: WALLET_ADDRESS,
       messenger: {
         call: callMock,
-      } as unknown as PayStrategyGetQuotesRequest['messenger'],
+      } as unknown as TransactionPayControllerMessenger,
       requests: [],
       transaction: TRANSACTION_MOCK,
     },
@@ -222,9 +223,9 @@ function getRequest({
 
 const FIAT_ASSET_CAIP_ID_MOCK = 'eip155:137/slip44:966';
 
-describe('getFiatQuotes', () => {
+describe('getFiatQuotesForRequests', () => {
   const buildCaipAssetTypeMock = vi.mocked(buildCaipAssetType);
-  const getRelayQuotesMock = vi.mocked(getServerQuotes);
+  const getRelayQuotesForRequestsMock = vi.mocked(getServerQuotesForRequests);
   const getTokenFiatRateMock = vi.mocked(getTokenFiatRate);
   const getTokenInfoMock = vi.mocked(getTokenInfo);
   const computeRawFromFiatAmountMock = vi.mocked(computeRawFromFiatAmount);
@@ -253,17 +254,19 @@ describe('getFiatQuotes', () => {
     getRawSourceAmountFromOrderCryptoAmountMock.mockReturnValue(
       '5000000000000000000',
     );
-    getRelayQuotesMock.mockResolvedValue([getRelayQuoteMock()]);
+    getRelayQuotesForRequestsMock.mockResolvedValue([getRelayQuoteMock()]);
   });
 
   describe('standard flow', () => {
     it('returns combined fiat quote and calls ramps with adjusted amount', async () => {
       const { callMock, request } = getRequest();
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
-      expect(getRelayQuotesMock).toHaveBeenCalledTimes(1);
-      expect(getRelayQuotesMock.mock.calls[0][0].requests).toStrictEqual([
+      expect(getRelayQuotesForRequestsMock).toHaveBeenCalledTimes(1);
+      expect(
+        getRelayQuotesForRequestsMock.mock.calls[0][0].requests,
+      ).toStrictEqual([
         expect.objectContaining({
           from: WALLET_ADDRESS,
           isPostQuote: true,
@@ -341,7 +344,7 @@ describe('getFiatQuotes', () => {
         },
       });
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       // provider = relay(1) + ramps(3.1 + 0.2) = 4.3
       expect(result[0].fees.provider).toStrictEqual({
@@ -363,7 +366,7 @@ describe('getFiatQuotes', () => {
       deriveFiatAssetForFiatPaymentMock.mockReturnValue(nativeFiatAsset);
 
       const { request } = getRequest();
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toHaveLength(1);
       // amountFiat(10) + provider(1) + sourceNetwork(2) + targetNetwork(3) + metaMask(4) = 20
@@ -377,19 +380,19 @@ describe('getFiatQuotes', () => {
     it('returns empty array if amountFiat is missing', async () => {
       const { request } = getRequest({ amountFiat: '' });
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
-      expect(getRelayQuotesMock).not.toHaveBeenCalled();
+      expect(getRelayQuotesForRequestsMock).not.toHaveBeenCalled();
     });
 
     it('returns empty array if payment method is missing', async () => {
       const { request } = getRequest({ fiatPaymentMethod: '' });
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
-      expect(getRelayQuotesMock).not.toHaveBeenCalled();
+      expect(getRelayQuotesForRequestsMock).not.toHaveBeenCalled();
     });
 
     it('returns empty array if tokens array is empty', async () => {
@@ -397,10 +400,10 @@ describe('getFiatQuotes', () => {
         tokens: [],
       });
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
-      expect(getRelayQuotesMock).not.toHaveBeenCalled();
+      expect(getRelayQuotesForRequestsMock).not.toHaveBeenCalled();
     });
 
     it('returns empty array if tokens are undefined in transaction data', async () => {
@@ -425,72 +428,72 @@ describe('getFiatQuotes', () => {
         throw new Error(`Unexpected action: ${action}`);
       });
 
-      const result = await getFiatQuotes({
+      const result = await getFiatQuotesForRequests({
         accountSupports7702: false,
         fiatPaymentMethod: '/payments/debit-credit-card',
         from: WALLET_ADDRESS,
         messenger: {
           call: callMock,
-        } as unknown as PayStrategyGetQuotesRequest['messenger'],
+        } as unknown as TransactionPayControllerMessenger,
         requests: [],
         transaction: TRANSACTION_MOCK,
       });
 
       expect(result).toStrictEqual([]);
-      expect(getRelayQuotesMock).not.toHaveBeenCalled();
+      expect(getRelayQuotesForRequestsMock).not.toHaveBeenCalled();
     });
 
     it('returns empty array if source token fiat rate is missing', async () => {
       getTokenFiatRateMock.mockReturnValue(undefined);
       const { request } = getRequest();
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
-      expect(getRelayQuotesMock).not.toHaveBeenCalled();
+      expect(getRelayQuotesForRequestsMock).not.toHaveBeenCalled();
     });
 
     it('returns empty array if token info is unavailable', async () => {
       getTokenInfoMock.mockReturnValue(undefined);
       const { request } = getRequest();
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
-      expect(getRelayQuotesMock).not.toHaveBeenCalled();
+      expect(getRelayQuotesForRequestsMock).not.toHaveBeenCalled();
     });
 
     it('returns empty array if computeRawFromFiatAmount returns undefined', async () => {
       computeRawFromFiatAmountMock.mockReturnValue(undefined);
       const { request } = getRequest();
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
-      expect(getRelayQuotesMock).not.toHaveBeenCalled();
+      expect(getRelayQuotesForRequestsMock).not.toHaveBeenCalled();
     });
 
     it('returns empty array if source amount resolves to zero', async () => {
       computeRawFromFiatAmountMock.mockReturnValue(undefined);
       const { request } = getRequest({ amountFiat: '0' });
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
-      expect(getRelayQuotesMock).not.toHaveBeenCalled();
+      expect(getRelayQuotesForRequestsMock).not.toHaveBeenCalled();
     });
 
     it('returns empty array if relay quotes are unavailable', async () => {
-      getRelayQuotesMock.mockResolvedValue([]);
+      getRelayQuotesForRequestsMock.mockResolvedValue([]);
       const { request } = getRequest();
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
     });
 
     it('returns empty array if adjusted amount is non-positive', async () => {
-      getRelayQuotesMock.mockResolvedValue([
+      getRelayQuotesForRequestsMock.mockResolvedValue([
         getRelayQuoteMock({
           metaMaskUsd: '0',
           providerUsd: '-20',
@@ -500,7 +503,7 @@ describe('getFiatQuotes', () => {
       ]);
       const { callMock, request } = getRequest();
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
       expect(callMock).not.toHaveBeenCalledWith(
@@ -510,7 +513,7 @@ describe('getFiatQuotes', () => {
     });
 
     it('returns empty array if BigNumber adjusted amount is not finite', async () => {
-      getRelayQuotesMock.mockResolvedValue([
+      getRelayQuotesForRequestsMock.mockResolvedValue([
         getRelayQuoteMock({
           metaMaskUsd: 'Infinity',
           providerUsd: '0',
@@ -520,7 +523,7 @@ describe('getFiatQuotes', () => {
       ]);
       const { callMock, request } = getRequest();
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
       expect(callMock).not.toHaveBeenCalledWith(
@@ -530,7 +533,7 @@ describe('getFiatQuotes', () => {
     });
 
     it('returns empty array if adjusted amount overflows Number precision', async () => {
-      getRelayQuotesMock.mockResolvedValue([
+      getRelayQuotesForRequestsMock.mockResolvedValue([
         getRelayQuoteMock({
           metaMaskUsd: '0',
           providerUsd: '1e309',
@@ -540,7 +543,7 @@ describe('getFiatQuotes', () => {
       ]);
       const { callMock, request } = getRequest();
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
       expect(callMock).not.toHaveBeenCalledWith(
@@ -559,7 +562,7 @@ describe('getFiatQuotes', () => {
         },
       });
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
     });
@@ -573,7 +576,7 @@ describe('getFiatQuotes', () => {
         } as unknown as RampsQuotesResponse,
       });
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
     });
@@ -614,13 +617,13 @@ describe('getFiatQuotes', () => {
         },
       );
 
-      await getFiatQuotes({
+      await getFiatQuotesForRequests({
         accountSupports7702: false,
         fiatPaymentMethod: '/payments/debit-credit-card',
         from: WALLET_ADDRESS,
         messenger: {
           call: callMock,
-        } as unknown as PayStrategyGetQuotesRequest['messenger'],
+        } as unknown as TransactionPayControllerMessenger,
         requests: [],
         transaction: TRANSACTION_MOCK,
       });
@@ -633,7 +636,7 @@ describe('getFiatQuotes', () => {
         throwsOnRampsQuotes: new Error('ramps failed'),
       });
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
     });
@@ -677,13 +680,13 @@ describe('getFiatQuotes', () => {
         },
       );
 
-      await getFiatQuotes({
+      await getFiatQuotesForRequests({
         accountSupports7702: false,
         fiatPaymentMethod: '/payments/debit-credit-card',
         from: WALLET_ADDRESS,
         messenger: {
           call: callMock,
-        } as unknown as PayStrategyGetQuotesRequest['messenger'],
+        } as unknown as TransactionPayControllerMessenger,
         requests: [],
         transaction: TRANSACTION_MOCK,
       });
@@ -700,7 +703,7 @@ describe('getFiatQuotes', () => {
         tokens: [REQUIRED_TOKEN_MOCK, secondToken],
       });
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
     });
@@ -723,7 +726,7 @@ describe('getFiatQuotes', () => {
         },
       });
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toHaveLength(1);
       expect(result[0].fees.providerFiat).toStrictEqual({
@@ -783,7 +786,7 @@ describe('getFiatQuotes', () => {
       throwsOnRampsQuotes?: Error;
     } = {}): {
       callMock: Mock;
-      request: PayStrategyGetQuotesRequest;
+      request: QuoteRequestsContext;
     } {
       const callMock = vi.fn(
         (action: string, requestArg?: Record<string, unknown>) => {
@@ -838,7 +841,7 @@ describe('getFiatQuotes', () => {
           from: WALLET_ADDRESS,
           messenger: {
             call: callMock,
-          } as unknown as PayStrategyGetQuotesRequest['messenger'],
+          } as unknown as TransactionPayControllerMessenger,
           requests: [],
           transaction: MONEY_ACCOUNT_TX,
         },
@@ -848,7 +851,7 @@ describe('getFiatQuotes', () => {
     beforeEach(() => {
       isMoneyAccountDepositTransactionMock.mockReturnValue(true);
       buildCaipAssetTypeMock.mockReturnValue(MUSD_CAIP_ID_MOCK);
-      getRelayQuotesMock.mockImplementation(async ({ requests }) => [
+      getRelayQuotesForRequestsMock.mockImplementation(async ({ requests }) => [
         {
           ...getRelayQuoteMock({ isExecute: true }),
           request: requests[0],
@@ -859,7 +862,7 @@ describe('getFiatQuotes', () => {
     it('calls ramps quote with mUSD asset and money account address', async () => {
       const { callMock, request } = getDirectRequest();
 
-      await getFiatQuotes(request);
+      await getFiatQuotesForRequests(request);
 
       expect(callMock).toHaveBeenCalledWith(
         'RampsController:getQuoteWithFees',
@@ -879,9 +882,9 @@ describe('getFiatQuotes', () => {
     it('builds a direct pure-fiat quote without calling Relay', async () => {
       const { request } = getDirectRequest();
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
-      expect(getRelayQuotesMock).not.toHaveBeenCalled();
+      expect(getRelayQuotesForRequestsMock).not.toHaveBeenCalled();
       expect(result[0]).toStrictEqual(
         expect.objectContaining({
           fees: expect.objectContaining({
@@ -919,17 +922,17 @@ describe('getFiatQuotes', () => {
     it('does not require Relay execute for direct mUSD quoting', async () => {
       const { request } = getDirectRequest();
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toHaveLength(1);
       expect(result[0].original.relayQuote).toBeUndefined();
-      expect(getRelayQuotesMock).not.toHaveBeenCalled();
+      expect(getRelayQuotesForRequestsMock).not.toHaveBeenCalled();
     });
 
     it('returns combined quote when direct quote succeeds', async () => {
       const { request } = getDirectRequest();
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toHaveLength(1);
       expect(result[0].strategy).toBe(TransactionPayStrategy.Fiat);
@@ -938,7 +941,7 @@ describe('getFiatQuotes', () => {
     it('uses money account address as walletAddress for ramps quote', async () => {
       const { callMock, request } = getDirectRequest();
 
-      await getFiatQuotes(request);
+      await getFiatQuotesForRequests(request);
 
       const rampsCalls = callMock.mock.calls.filter(
         ([action]) => action === 'RampsController:getQuoteWithFees',
@@ -955,10 +958,10 @@ describe('getFiatQuotes', () => {
         rampsQuotes: { customActions: [], error: [], sorted: [], success: [] },
       });
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
-      expect(getRelayQuotesMock).not.toHaveBeenCalled();
+      expect(getRelayQuotesForRequestsMock).not.toHaveBeenCalled();
     });
 
     it('returns empty when direct quote throws', async () => {
@@ -966,20 +969,20 @@ describe('getFiatQuotes', () => {
         throwsOnRampsQuotes: new Error('Network error'),
       });
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
-      expect(getRelayQuotesMock).not.toHaveBeenCalled();
+      expect(getRelayQuotesForRequestsMock).not.toHaveBeenCalled();
     });
 
     it('returns empty when direct flow inputs are missing', async () => {
-      const emptyAmountResult = await getFiatQuotes(
+      const emptyAmountResult = await getFiatQuotesForRequests(
         getDirectRequest({ amountFiat: '' }).request,
       );
-      const emptyMethodResult = await getFiatQuotes(
+      const emptyMethodResult = await getFiatQuotesForRequests(
         getDirectRequest({ fiatPaymentMethod: '' }).request,
       );
-      const emptyTokensResult = await getFiatQuotes(
+      const emptyTokensResult = await getFiatQuotesForRequests(
         getDirectRequest({ tokens: [] }).request,
       );
 
@@ -1008,13 +1011,13 @@ describe('getFiatQuotes', () => {
         }
         throw new Error(`Unexpected action: ${action}`);
       });
-      const undefinedTokensResult = await getFiatQuotes({
+      const undefinedTokensResult = await getFiatQuotesForRequests({
         accountSupports7702: false,
         fiatPaymentMethod: '/payments/debit-credit-card',
         from: WALLET_ADDRESS,
         messenger: {
           call: callMock,
-        } as unknown as PayStrategyGetQuotesRequest['messenger'],
+        } as unknown as TransactionPayControllerMessenger,
         requests: [],
         transaction: MONEY_ACCOUNT_TX,
       });
@@ -1028,7 +1031,7 @@ describe('getFiatQuotes', () => {
     it('returns empty when direct flow has multiple tokens or invalid fiat amount', async () => {
       computeRawFromFiatAmountMock.mockReturnValue('5000000000000000000');
 
-      const multiTokenResult = await getFiatQuotes(
+      const multiTokenResult = await getFiatQuotesForRequests(
         getDirectRequest({
           tokens: [
             MUSD_TOKEN_MOCK,
@@ -1040,7 +1043,7 @@ describe('getFiatQuotes', () => {
         }).request,
       );
 
-      const overflowResult = await getFiatQuotes(
+      const overflowResult = await getFiatQuotesForRequests(
         getDirectRequest({ amountFiat: '1e+309' }).request,
       );
 
@@ -1053,16 +1056,16 @@ describe('getFiatQuotes', () => {
         throw new Error('Invalid fiat order crypto amount: 0');
       });
 
-      const result = await getFiatQuotes(getDirectRequest().request);
+      const result = await getFiatQuotesForRequests(getDirectRequest().request);
 
       expect(result).toStrictEqual([]);
-      expect(getRelayQuotesMock).not.toHaveBeenCalled();
+      expect(getRelayQuotesForRequestsMock).not.toHaveBeenCalled();
     });
 
     it('sets caipAssetId and rampsQuote via updateFiatPayment', async () => {
       const { callMock, request } = getDirectRequest();
 
-      await getFiatQuotes(request);
+      await getFiatQuotesForRequests(request);
 
       const updateCalls = callMock.mock.calls.filter(
         ([action]) => action === 'TransactionPayController:updateFiatPayment',
@@ -1079,10 +1082,10 @@ describe('getFiatQuotes', () => {
         } as unknown as RampsQuotesResponse,
       });
 
-      const result = await getFiatQuotes(request);
+      const result = await getFiatQuotesForRequests(request);
 
       expect(result).toStrictEqual([]);
-      expect(getRelayQuotesMock).not.toHaveBeenCalled();
+      expect(getRelayQuotesForRequestsMock).not.toHaveBeenCalled();
     });
   });
 });

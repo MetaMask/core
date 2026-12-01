@@ -5,10 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockModuleExcept } from '../../tests/mock-module-except.js';
 import type {
   GetAmountDataRequest,
-  PayStrategyGetQuotesRequest,
   QuoteRequest,
+  QuoteRequestsContext,
+  TokenQuote,
   TransactionPayControllerMessenger,
-  TransactionPayQuote,
 } from '../types.js';
 import { accountRequiresMfa } from './account.js';
 import {
@@ -41,7 +41,7 @@ type OriginalQuoteMock = {
   targetAmountRaw: string;
 };
 
-type QuoteMock = TransactionPayQuote<OriginalQuoteMock>;
+type QuoteMock = TokenQuote<OriginalQuoteMock>;
 
 const AMOUNT_DATA_MOCK = '0xabcdef' as Hex;
 
@@ -105,7 +105,7 @@ describe('max-quote', () => {
   const fullRequest = {
     messenger,
     transaction: TRANSACTION_MOCK,
-  } as PayStrategyGetQuotesRequest;
+  } as QuoteRequestsContext;
 
   let getQuotesMock: ReturnType<
     typeof vi.fn<MaxQuotesRequest<OriginalQuoteMock>['getQuotes']>

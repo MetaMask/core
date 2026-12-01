@@ -4,8 +4,8 @@ import { BigNumber } from 'bignumber.js';
 import { projectLogger } from '../logger.js';
 import type {
   QuoteRequest,
+  TokenQuote,
   TransactionPayControllerMessenger,
-  TransactionPayQuote,
 } from '../types.js';
 import { getGasStationCostBuffer } from './feature-flags.js';
 import type { GasStationStepData } from './gas-payment.js';
@@ -41,18 +41,16 @@ export type MaxGasStationQuoteDetails = {
 export type MaxGasStationRequest<OriginalQuote> = {
   /** Map a strategy quote to the details the flow needs. */
   getQuoteDetails: (
-    quote: TransactionPayQuote<OriginalQuote>,
+    quote: TokenQuote<OriginalQuote>,
   ) => MaxGasStationQuoteDetails;
 
   messenger: TransactionPayControllerMessenger;
 
   /** Quote for the full max source amount. */
-  quote: TransactionPayQuote<OriginalQuote>;
+  quote: TokenQuote<OriginalQuote>;
 
   /** Fetch a quote for an adjusted request from the same provider. */
-  requote: (
-    request: QuoteRequest,
-  ) => Promise<TransactionPayQuote<OriginalQuote>>;
+  requote: (request: QuoteRequest) => Promise<TokenQuote<OriginalQuote>>;
 };
 
 type MaxGasStationContext<OriginalQuote> = Pick<
@@ -82,7 +80,7 @@ type MaxGasStationContext<OriginalQuote> = Pick<
  */
 export async function getMaxGasStationQuote<OriginalQuote>(
   request: MaxGasStationRequest<OriginalQuote>,
-): Promise<TransactionPayQuote<OriginalQuote>> {
+): Promise<TokenQuote<OriginalQuote>> {
   const { getQuoteDetails, messenger, quote, requote } = request;
   const context: MaxGasStationContext<OriginalQuote> = {
     getQuoteDetails,
@@ -166,7 +164,7 @@ async function getAdjustedQuote<OriginalQuote>(
   adjustedSourceAmount: BigNumber,
   reservedGasCost: BigNumber,
   { request, requote }: MaxGasStationContext<OriginalQuote>,
-): Promise<TransactionPayQuote<OriginalQuote> | undefined> {
+): Promise<TokenQuote<OriginalQuote> | undefined> {
   log('Requesting adjusted max quote', {
     adjustedAmount: adjustedSourceAmount.toString(10),
     gasCostInSourceToken: reservedGasCost.toString(10),
@@ -189,7 +187,7 @@ function getAdjustedQuoteValidationError<OriginalQuote>({
   adjustedSourceAmount,
   sourceAmount,
 }: {
-  adjustedQuote: TransactionPayQuote<OriginalQuote>;
+  adjustedQuote: TokenQuote<OriginalQuote>;
   adjustedSourceAmount: BigNumber;
   sourceAmount: BigNumber;
 }): { message: string; params?: Record<string, unknown> } | undefined {
@@ -258,7 +256,7 @@ async function getProbeGasCost<OriginalQuote>(
     probeAmount,
   });
 
-  let probeQuote: TransactionPayQuote<OriginalQuote> | undefined;
+  let probeQuote: TokenQuote<OriginalQuote> | undefined;
 
   try {
     probeQuote = await requote({ ...request, sourceTokenAmount: probeAmount });
@@ -336,10 +334,10 @@ function getProbeAmount(
 }
 
 function fallback<OriginalQuote>(
-  quote: TransactionPayQuote<OriginalQuote>,
+  quote: TokenQuote<OriginalQuote>,
   message: string,
   params?: Record<string, unknown>,
-): TransactionPayQuote<OriginalQuote> {
+): TokenQuote<OriginalQuote> {
   log(`Using original max quote: ${message}`, params);
   return quote;
 }

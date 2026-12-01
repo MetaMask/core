@@ -5,8 +5,8 @@ import { mockModuleExcept } from '../../tests/mock-module-except.js';
 import { TransactionPayStrategy } from '../constants.js';
 import type {
   QuoteRequest,
+  TokenQuote,
   TransactionPayControllerMessenger,
-  TransactionPayQuote,
 } from '../types.js';
 import { getGasStationCostBuffer } from './feature-flags.js';
 import { resolveGasStationCost, shouldUseGasStation } from './gas-payment.js';
@@ -66,7 +66,7 @@ function makeQuote({
   isSourceGasFeeToken?: boolean;
   request?: QuoteRequest;
   withTransactions?: boolean;
-} = {}): TransactionPayQuote<OriginalQuoteMock> {
+} = {}): TokenQuote<OriginalQuoteMock> {
   return {
     dust: { fiat: '0', usd: '0' },
     estimatedDuration: 0,
@@ -109,11 +109,9 @@ describe('getMaxGasStationQuote', () => {
   });
 
   function run(
-    quote: TransactionPayQuote<OriginalQuoteMock>,
-    requote: (
-      request: QuoteRequest,
-    ) => Promise<TransactionPayQuote<OriginalQuoteMock>>,
-  ): Promise<TransactionPayQuote<OriginalQuoteMock>> {
+    quote: TokenQuote<OriginalQuoteMock>,
+    requote: (request: QuoteRequest) => Promise<TokenQuote<OriginalQuoteMock>>,
+  ): Promise<TokenQuote<OriginalQuoteMock>> {
     return getMaxGasStationQuote({
       getQuoteDetails: ({ original }) => original,
       messenger: MESSENGER_MOCK,

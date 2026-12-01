@@ -18,9 +18,9 @@ import { createModuleLogger } from '@metamask/utils';
 import { PERPS_DEPOSIT_TYPES } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type {
-  PayStrategyExecuteRequest,
+  TokenQuote,
+  TokenQuotesExecuteRequest,
   TransactionPayControllerMessenger,
-  TransactionPayQuote,
 } from '../../types.js';
 import { accountSupports7702 } from '../../utils/account.js';
 import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
@@ -59,7 +59,7 @@ type PreparedAcrossTransaction = {
  * @returns An object containing the transaction hash if available.
  */
 export async function submitAcrossQuotes(
-  request: PayStrategyExecuteRequest<AcrossQuote>,
+  request: TokenQuotesExecuteRequest<AcrossQuote>,
 ): Promise<{ transactionHash?: Hex }> {
   log('Executing quotes', request);
 
@@ -78,7 +78,7 @@ export async function submitAcrossQuotes(
 }
 
 async function executeSingleQuote(
-  quote: TransactionPayQuote<AcrossQuote>,
+  quote: TokenQuote<AcrossQuote>,
   messenger: TransactionPayControllerMessenger,
   transaction: TransactionMeta,
 ): Promise<{ transactionHash?: Hex }> {
@@ -127,7 +127,7 @@ async function executeSingleQuote(
  * @returns Hash of the last submitted transaction, if available.
  */
 async function submitTransactions(
-  quote: TransactionPayQuote<AcrossQuote>,
+  quote: TokenQuote<AcrossQuote>,
   parentTransaction: TransactionMeta,
   acrossDepositType: TransactionType,
   messenger: TransactionPayControllerMessenger,
@@ -452,7 +452,7 @@ function shouldEstimate7702SubmitBatch({
 }: {
   isGasFeeTokenPayment: boolean;
   parentTransaction: TransactionMeta;
-  quote: TransactionPayQuote<AcrossQuote>;
+  quote: TokenQuote<AcrossQuote>;
 }): boolean {
   return (
     hasTransactionType(parentTransaction, [TransactionType.predictWithdraw]) &&

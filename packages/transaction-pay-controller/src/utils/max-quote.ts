@@ -3,11 +3,11 @@ import type { TransactionMeta } from '@metamask/transaction-controller';
 import { BigNumber } from 'bignumber.js';
 
 import type {
-  PayStrategyGetQuotesRequest,
   PayStrategyGetRefreshIntervalRequest,
   QuoteRequest,
+  QuoteRequestsContext,
+  TokenQuote,
   TransactionPayControllerMessenger,
-  TransactionPayQuote,
 } from '../types.js';
 import { accountRequiresMfa } from './account.js';
 import { prefixError } from './error-prefix.js';
@@ -40,12 +40,10 @@ export type MaxQuoteDetails = MaxGasStationQuoteDetails & {
  */
 export type MaxQuotesRequest<OriginalQuote> = {
   /** Full quote context, including the original transaction. */
-  fullRequest: PayStrategyGetQuotesRequest;
+  fullRequest: QuoteRequestsContext;
 
   /** Map a strategy quote to the details the flow needs. */
-  getQuoteDetails: (
-    quote: TransactionPayQuote<OriginalQuote>,
-  ) => MaxQuoteDetails;
+  getQuoteDetails: (quote: TokenQuote<OriginalQuote>) => MaxQuoteDetails;
 
   /**
    * Fetch quotes from every available provider.
@@ -56,14 +54,14 @@ export type MaxQuotesRequest<OriginalQuote> = {
   getQuotes: (
     request: QuoteRequest,
     transaction: TransactionMeta,
-  ) => Promise<TransactionPayQuote<OriginalQuote>[]>;
+  ) => Promise<TokenQuote<OriginalQuote>[]>;
 
   /** Fetch a quote from the same provider as an existing quote. */
   requote: (
-    quote: TransactionPayQuote<OriginalQuote>,
+    quote: TokenQuote<OriginalQuote>,
     request: QuoteRequest,
     transaction: TransactionMeta,
-  ) => Promise<TransactionPayQuote<OriginalQuote>>;
+  ) => Promise<TokenQuote<OriginalQuote>>;
 
   /** Max-amount quote request. */
   request: QuoteRequest;
@@ -74,9 +72,7 @@ export type MaxQuotesRequest<OriginalQuote> = {
    * A failure is treated as a failed atomic promotion, so the next strategy is
    * tried.
    */
-  validateAtomicQuote?: (
-    quote: TransactionPayQuote<OriginalQuote>,
-  ) => Promise<void>;
+  validateAtomicQuote?: (quote: TokenQuote<OriginalQuote>) => Promise<void>;
 };
 
 /**
@@ -99,7 +95,7 @@ export type MaxQuotesRequest<OriginalQuote> = {
  */
 export async function getMaxQuotes<OriginalQuote>(
   options: MaxQuotesRequest<OriginalQuote>,
-): Promise<TransactionPayQuote<OriginalQuote>[]> {
+): Promise<TokenQuote<OriginalQuote>[]> {
   const { fullRequest, getQuotes, request } = options;
   const { messenger, transaction } = fullRequest;
 
@@ -154,7 +150,7 @@ export function isAtomicMaxSupported({
  * @returns Whether the quote is an atomic max quote.
  */
 export function isAtomicMaxQuote(
-  quote: Pick<TransactionPayQuote<unknown>, 'request'>,
+  quote: Pick<TokenQuote<unknown>, 'request'>,
 ): boolean {
   return quote.request.isMaxAmount === true && quote.request.atomic === true;
 }
@@ -185,7 +181,7 @@ export function getMaxAmountRefreshInterval(
 
 async function getAtomicFirstQuotes<OriginalQuote>(
   options: MaxQuotesRequest<OriginalQuote>,
-): Promise<TransactionPayQuote<OriginalQuote>[]> {
+): Promise<TokenQuote<OriginalQuote>[]> {
   const {
     fullRequest,
     getQuoteDetails,
@@ -225,7 +221,7 @@ async function getAtomicFirstQuotes<OriginalQuote>(
 
 async function getPromotedQuotes<OriginalQuote>(
   options: MaxQuotesRequest<OriginalQuote>,
-): Promise<TransactionPayQuote<OriginalQuote>[]> {
+): Promise<TokenQuote<OriginalQuote>[]> {
   const {
     fullRequest,
     getQuoteDetails,
@@ -308,9 +304,9 @@ async function withAtomicPromotionFailure<Result>(
 }
 
 function withGasStation<OriginalQuote>(
-  quote: TransactionPayQuote<OriginalQuote>,
+  quote: TokenQuote<OriginalQuote>,
   { fullRequest, getQuoteDetails, requote }: MaxQuotesRequest<OriginalQuote>,
-): Promise<TransactionPayQuote<OriginalQuote>> {
+): Promise<TokenQuote<OriginalQuote>> {
   return getMaxGasStationQuote({
     getQuoteDetails,
     messenger: fullRequest.messenger,
@@ -374,7 +370,7 @@ async function buildAtomicMaxRequest({
   request,
 }: {
   amount: string;
-  fullRequest: PayStrategyGetQuotesRequest;
+  fullRequest: QuoteRequestsContext;
   request: QuoteRequest;
 }): Promise<{ request: QuoteRequest; transaction: TransactionMeta }> {
   const targetAmount = validatePositiveIntegerString(amount);

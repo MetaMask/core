@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDefaultRemoteFeatureFlagControllerState } from '../../../../remote-feature-flag-controller/src/remote-feature-flag-controller.js';
 import { getMessengerMock } from '../../../tests/messenger-mock.js';
 import { TransactionPayStrategy } from '../../constants.js';
-import type { TransactionPayQuote } from '../../types.js';
+import type { TokenQuote } from '../../types.js';
 import { submitAcrossQuotes } from './across-submit.js';
 import * as acrossTransactions from './transactions.js';
 import type { AcrossQuote } from './types.js';
@@ -36,7 +36,7 @@ const TRANSACTION_META_MOCK = {
 const SOURCE_CHAIN_ID_MOCK = '0x1' as Hex;
 const SOURCE_TOKEN_ADDRESS_MOCK = '0xabc' as Hex;
 
-const QUOTE_MOCK: TransactionPayQuote<AcrossQuote> = {
+const QUOTE_MOCK: TokenQuote<AcrossQuote> = {
   dust: { usd: '0', fiat: '0' },
   estimatedDuration: 0,
   fees: {
@@ -193,7 +193,7 @@ describe('Across Submit', () => {
       });
     };
 
-    const buildDepositQuote = (): TransactionPayQuote<AcrossQuote> => ({
+    const buildDepositQuote = (): TokenQuote<AcrossQuote> => ({
       ...QUOTE_MOCK,
       original: {
         ...QUOTE_MOCK.original,
@@ -268,7 +268,7 @@ describe('Across Submit', () => {
             is7702: true,
           },
         },
-      } as unknown as TransactionPayQuote<AcrossQuote>;
+      } as unknown as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         accountSupports7702: true,
@@ -316,7 +316,7 @@ describe('Across Submit', () => {
           ...QUOTE_MOCK.request,
           isPostQuote: true,
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       getKeyringControllerStateMock.mockReturnValue({
         isUnlocked: true,
@@ -426,7 +426,7 @@ describe('Across Submit', () => {
           ...QUOTE_MOCK.request,
           isPostQuote: true,
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         accountSupports7702: true,
@@ -605,7 +605,7 @@ describe('Across Submit', () => {
             approvalTxns: [],
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         accountSupports7702: true,
@@ -638,7 +638,7 @@ describe('Across Submit', () => {
             approvalTxns: [],
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         messenger,
@@ -666,7 +666,7 @@ describe('Across Submit', () => {
             is7702: true,
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await expect(
         submitAcrossQuotes({
@@ -691,7 +691,7 @@ describe('Across Submit', () => {
             approvalTxns: [],
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         accountSupports7702: true,
@@ -733,7 +733,7 @@ describe('Across Submit', () => {
           ...QUOTE_MOCK.request,
           isPostQuote: true,
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         messenger,
@@ -796,7 +796,7 @@ describe('Across Submit', () => {
           ...QUOTE_MOCK.request,
           isPostQuote: true,
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         messenger,
@@ -865,7 +865,7 @@ describe('Across Submit', () => {
           ...QUOTE_MOCK.request,
           isPostQuote: true,
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         messenger,
@@ -908,7 +908,7 @@ describe('Across Submit', () => {
           ...QUOTE_MOCK.request,
           isPostQuote: true,
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         messenger,
@@ -972,7 +972,7 @@ describe('Across Submit', () => {
           ...QUOTE_MOCK.request,
           isPostQuote: true,
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         messenger,
@@ -1013,7 +1013,7 @@ describe('Across Submit', () => {
             approvalTxns: [],
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         accountSupports7702: true,
@@ -1044,7 +1044,7 @@ describe('Across Submit', () => {
             approvalTxns: [],
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         accountSupports7702: true,
@@ -1075,7 +1075,7 @@ describe('Across Submit', () => {
             approvalTxns: [],
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         accountSupports7702: true,
@@ -1110,7 +1110,7 @@ describe('Across Submit', () => {
             approvalTxns: [],
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       orderedTransactionsSpy.mockReturnValueOnce([
         {
@@ -1148,7 +1148,7 @@ describe('Across Submit', () => {
             approvalTxns: [],
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         accountSupports7702: true,
@@ -1203,7 +1203,7 @@ describe('Across Submit', () => {
             approvalTxns: [],
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       const result = await submitAcrossQuotes({
         accountSupports7702: true,
@@ -1259,7 +1259,7 @@ describe('Across Submit', () => {
             approvalTxns: [],
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         accountSupports7702: true,
@@ -1322,7 +1322,7 @@ describe('Across Submit', () => {
             id: 'deposit-id',
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       const result = await submitAcrossQuotes({
         accountSupports7702: true,
@@ -1431,7 +1431,7 @@ describe('Across Submit', () => {
             id: 'deposit-id',
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await expect(
         submitAcrossQuotes({
@@ -1640,7 +1640,7 @@ describe('Across Submit', () => {
             approvalTxns: [],
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         accountSupports7702: true,
@@ -1669,7 +1669,7 @@ describe('Across Submit', () => {
             approvalTxns: [],
           },
         },
-      } as unknown as TransactionPayQuote<AcrossQuote>;
+      } as unknown as TokenQuote<AcrossQuote>;
 
       await expect(
         submitAcrossQuotes({
@@ -1693,7 +1693,7 @@ describe('Across Submit', () => {
             gasLimits: [],
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await expect(
         submitAcrossQuotes({
@@ -1721,7 +1721,7 @@ describe('Across Submit', () => {
             approvalTxns: [],
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         accountSupports7702: true,
@@ -1755,7 +1755,7 @@ describe('Across Submit', () => {
             },
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         accountSupports7702: true,
@@ -1790,7 +1790,7 @@ describe('Across Submit', () => {
             ],
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         accountSupports7702: true,
@@ -1822,7 +1822,7 @@ describe('Across Submit', () => {
             },
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       await submitAcrossQuotes({
         accountSupports7702: true,
@@ -1847,7 +1847,7 @@ describe('Across Submit', () => {
             approvalTxns: [],
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       const quote2 = {
         ...QUOTE_MOCK,
@@ -1862,7 +1862,7 @@ describe('Across Submit', () => {
             },
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       const confirmedTransaction = {
         id: 'new-tx',
@@ -1915,7 +1915,7 @@ describe('Across Submit', () => {
             approvalTxns: [],
           },
         },
-      } as TransactionPayQuote<AcrossQuote>;
+      } as TokenQuote<AcrossQuote>;
 
       addTransactionMock.mockRejectedValue(new Error('submission failed'));
 

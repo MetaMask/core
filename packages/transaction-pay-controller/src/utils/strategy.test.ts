@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { buildTransactionPayQuote } from '../../tests/quote-factories.js';
 import { TransactionPayStrategy } from '../constants.js';
 import { AcrossStrategy } from '../strategy/across/AcrossStrategy.js';
 import { FiatStrategy } from '../strategy/fiat/FiatStrategy.js';
 import { RelayStrategy } from '../strategy/relay/RelayStrategy.js';
 import { ServerStrategy } from '../strategy/server/ServerStrategy.js';
-import type { PayStrategyGetQuotesRequest } from '../types.js';
+import type { PayStrategyGetQuoteRequest } from '../types.js';
 import {
   checkStrategyQuoteSupport,
   checkStrategySupport,
@@ -83,11 +84,11 @@ describe('Strategy Utils', () => {
   });
 
   describe('checkStrategySupport', () => {
-    const request = {} as PayStrategyGetQuotesRequest;
+    const request = {} as PayStrategyGetQuoteRequest;
 
     it('uses supports when available', async () => {
       const strategy = {
-        getQuotes: vi.fn(),
+        getQuote: vi.fn(),
         execute: vi.fn(),
         supports: vi.fn().mockReturnValue(true),
       };
@@ -98,7 +99,7 @@ describe('Strategy Utils', () => {
 
     it('supports async supports checks', async () => {
       const strategy = {
-        getQuotes: vi.fn(),
+        getQuote: vi.fn(),
         execute: vi.fn(),
         supports: vi.fn().mockResolvedValue(false),
       };
@@ -109,7 +110,7 @@ describe('Strategy Utils', () => {
 
     it('defaults to supported when no support check is provided', async () => {
       const strategy = {
-        getQuotes: vi.fn(),
+        getQuote: vi.fn(),
         execute: vi.fn(),
       };
 
@@ -119,13 +120,13 @@ describe('Strategy Utils', () => {
 
   describe('checkStrategyQuoteSupport', () => {
     const request = {
-      quotes: [],
+      quote: buildTransactionPayQuote(),
     } as never;
 
     it('returns false when checkQuoteSupport returns false', async () => {
       const strategy = {
         checkQuoteSupport: vi.fn().mockReturnValue(false),
-        getQuotes: vi.fn(),
+        getQuote: vi.fn(),
         execute: vi.fn(),
       };
 
@@ -135,7 +136,7 @@ describe('Strategy Utils', () => {
     it('returns true when checkQuoteSupport returns true', async () => {
       const strategy = {
         checkQuoteSupport: vi.fn().mockReturnValue(true),
-        getQuotes: vi.fn(),
+        getQuote: vi.fn(),
         execute: vi.fn(),
       };
 
@@ -144,7 +145,7 @@ describe('Strategy Utils', () => {
 
     it('defaults to supported when no post-quote support check is provided', async () => {
       const strategy = {
-        getQuotes: vi.fn(),
+        getQuote: vi.fn(),
         execute: vi.fn(),
       };
 

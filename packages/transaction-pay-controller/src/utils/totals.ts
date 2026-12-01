@@ -3,70 +3,63 @@ import { BigNumber } from 'bignumber.js';
 
 import { TransactionPayStrategy } from '../constants.js';
 import type {
+  Amount,
   FiatValue,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
   TransactionPayRequiredToken,
   TransactionPayTotals,
 } from '../types.js';
-import { sumAmounts } from './amounts.js';
 import { calculateTransactionGasCost } from './gas.js';
 
+const ZERO_AMOUNT: Amount = { fiat: '0', human: '0', raw: '0', usd: '0' };
+
+const ZERO_FIAT: FiatValue = { fiat: '0', usd: '0' };
+
 /**
- * Calculate totals for a list of quotes and tokens.
+ * Calculate totals for a quote and tokens.
  *
  * @param request - Request parameters.
  * @param request.fiatPaymentAmount - The amount of the transaction in fiat.
- * @param request.quotes - List of bridge quotes.
  * @param request.messenger - Controller messenger.
+ * @param request.quote - Executable quote for the transaction, if any.
  * @param request.tokens - List of required tokens.
  * @param request.transaction - Transaction metadata.
  * @returns The calculated totals in USD and fiat currency.
  */
 export function calculateTotals({
   fiatPaymentAmount,
-  quotes,
   messenger,
+  quote,
   tokens,
   transaction,
 }: {
   fiatPaymentAmount?: string;
-  quotes: TransactionPayQuote<unknown>[];
   messenger: TransactionPayControllerMessenger;
+  quote?: TransactionPayQuote<unknown>;
   tokens: TransactionPayRequiredToken[];
   transaction: TransactionMeta;
 }): TransactionPayTotals {
-  const metaMaskFee = sumFiat(quotes.map((quote) => quote.fees.metaMask));
-  const providerFee = sumFiat(quotes.map((quote) => quote.fees.provider));
-  const providerFiatFee = sumFiat(
-    quotes.map((quote) => quote.fees.providerFiat ?? { fiat: '0', usd: '0' }),
-  );
-  const hasFiatStrategy = quotes.some(
-    (quote) => quote.strategy === TransactionPayStrategy.Fiat,
-  );
+  const metaMaskFee = quote?.fees.metaMask ?? ZERO_FIAT;
+  const providerFee = quote?.fees.provider ?? ZERO_FIAT;
+  const providerFiatFee = quote?.fees.providerFiat ?? ZERO_FIAT;
+  const hasFiatStrategy = quote?.strategy === TransactionPayStrategy.Fiat;
+  const sourceNetworkFeeMax = quote?.fees.sourceNetwork.max ?? ZERO_AMOUNT;
 
-  const sourceNetworkFeeMax = sumAmounts(
-    quotes.map((quote) => quote.fees.sourceNetwork.max),
-  );
-
-  const sourceNetworkFeeEstimate = sumAmounts(
-    quotes.map((quote) => quote.fees.sourceNetwork.estimate),
-  );
+  const sourceNetworkFeeEstimate =
+    quote?.fees.sourceNetwork.estimate ?? ZERO_AMOUNT;
 
   const transactionNetworkFee = calculateTransactionGasCost(
     transaction,
     messenger,
   );
 
-  const targetNetworkFee = quotes?.length
-    ? {
-        ...sumFiat(quotes.map((quote) => quote.fees.targetNetwork)),
-        isGasFeeToken: false,
-      }
+  const targetNetworkFee = quote
+    ? { ...quote.fees.targetNetwork, isGasFeeToken: false }
     : transactionNetworkFee;
 
-  const sourceAmount = sumAmounts(quotes.map((quote) => quote.sourceAmount));
-  const targetAmount = sumFiat(quotes.map((quote) => quote.targetAmount));
+  const sourceAmount = quote?.sourceAmount ?? ZERO_AMOUNT;
+  const targetAmount = quote?.targetAmount ?? ZERO_FIAT;
 
   const quoteTokens = tokens.filter(
     (singleToken) => !singleToken.skipIfBalance,
@@ -74,9 +67,8 @@ export function calculateTotals({
 
   const amountFiat = sumProperty(quoteTokens, (token) => token.amountFiat);
   const amountUsd = sumProperty(quoteTokens, (token) => token.amountUsd);
-  const hasQuotes = quotes.length > 0;
-  const isInputBased =
-    hasQuotes && quotes.every((quote) => quote.isInputBased === true);
+  const hasQuotes = Boolean(quote);
+  const isInputBased = quote?.isInputBased === true;
 
   const sourceAmountFiat = getSourceAmount({
     hasFiatStrategy,
@@ -96,14 +88,12 @@ export function calculateTotals({
     useTargetAmount: isInputBased,
   });
 
-  const includedFees = sumFiat(
-    quotes
-      .filter((quote) => quote.areFeesIncludedInSourceAmount)
-      .map((quote) => ({
+  const includedFees = quote?.areFeesIncludedInSourceAmount
+    ? {
         fiat: getQuoteFeeTotal(quote, 'fiat'),
         usd: getQuoteFeeTotal(quote, 'usd'),
-      })),
-  );
+      }
+    : ZERO_FIAT;
 
   const totalFiat = new BigNumber(providerFee.fiat)
     .plus(metaMaskFee.fiat)
@@ -121,17 +111,12 @@ export function calculateTotals({
     .minus(includedFees.usd)
     .toString(10);
 
-  const estimatedDuration = Number(
-    sumProperty(quotes, (quote) => quote.estimatedDuration),
-  );
-
-  const isSourceGasFeeToken = quotes.some(
-    (quote) => quote.fees.isSourceGasFeeToken,
-  );
+  const estimatedDuration = quote?.estimatedDuration ?? 0;
+  const isSourceGasFeeToken = quote?.fees.isSourceGasFeeToken === true;
 
   const isTargetGasFeeToken =
     Boolean(targetNetworkFee.isGasFeeToken) ||
-    quotes.some((quote) => quote.fees.isTargetGasFeeToken);
+    quote?.fees.isTargetGasFeeToken === true;
 
   return {
     estimatedDuration,
@@ -204,18 +189,6 @@ function getSourceAmount({
   }
 
   return tokenAmount;
-}
-
-/**
- * Sum a list of fiat value.
- *
- * @param data - List of fiat values.
- * @returns Total fiat value.
- */
-function sumFiat(data: FiatValue[]): FiatValue {
-  const fiat = sumProperty(data, (item) => item.fiat);
-  const usd = sumProperty(data, (item) => item.usd);
-  return { fiat, usd };
 }
 
 /**

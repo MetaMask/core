@@ -13,9 +13,9 @@ import { getMessengerMock } from '../../../tests/messenger-mock.js';
 import { mockModuleExcept } from '../../../tests/mock-module-except.js';
 import { PaymentOverride } from '../../constants.js';
 import type {
-  PayStrategyExecuteRequest,
+  TokenQuote,
+  TokenQuotesExecuteRequest,
   TransactionPayControllerMessenger,
-  TransactionPayQuote,
 } from '../../types.js';
 import type { FeatureFlags } from '../../utils/feature-flags.js';
 import {
@@ -121,7 +121,7 @@ const STATUS_RESPONSE_MOCK = {
 
 const SOURCE_AMOUNT_RAW_MOCK = '1000000';
 
-const REQUEST_MOCK: PayStrategyExecuteRequest<RelayQuote> = {
+const REQUEST_MOCK: TokenQuotesExecuteRequest<RelayQuote> = {
   accountSupports7702: true,
   quotes: [
     {
@@ -139,7 +139,7 @@ const REQUEST_MOCK: PayStrategyExecuteRequest<RelayQuote> = {
         fiat: '1',
         usd: '1',
       },
-    } as TransactionPayQuote<RelayQuote>,
+    } as TokenQuote<RelayQuote>,
   ],
   messenger: {} as TransactionPayControllerMessenger,
   isSmartTransaction: () => false,
@@ -171,7 +171,7 @@ describe('Relay Submit Utils', () => {
     messenger,
   } = getMessengerMock();
 
-  let request: PayStrategyExecuteRequest<RelayQuote>;
+  let request: TokenQuotesExecuteRequest<RelayQuote>;
 
   const waitForTransactionConfirmedMock = vi.mocked(
     waitForTransactionConfirmed,

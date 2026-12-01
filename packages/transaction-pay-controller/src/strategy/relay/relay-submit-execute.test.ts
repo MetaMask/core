@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 
 import { getMessengerMock } from '../../../tests/messenger-mock.js';
-import type { TransactionPayQuote } from '../../types.js';
+import type { TokenQuote } from '../../types.js';
 import type { FeatureFlags } from '../../utils/feature-flags.js';
 import {
   getFeatureFlags,
@@ -114,7 +114,7 @@ describe('Relay Submit Execute', () => {
   } = getMessengerMock();
 
   let successfulFetchMock: MockInstance;
-  let quote: TransactionPayQuote<RelayQuote>;
+  let quote: TokenQuote<RelayQuote>;
   let transaction: TransactionMeta;
   let allParams: TransactionParams[];
 
@@ -151,7 +151,7 @@ describe('Relay Submit Execute', () => {
         fiat: '1',
         usd: '1',
       },
-    } as TransactionPayQuote<RelayQuote>;
+    } as TokenQuote<RelayQuote>;
 
     transaction = {
       id: '123-456',

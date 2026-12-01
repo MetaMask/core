@@ -1,22 +1,28 @@
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import {
+  buildGetQuoteRequest,
+  buildTokenQuote,
+  buildTransactionPayQuote,
+} from '../../../tests/quote-factories.js';
 import type { TransactionPayControllerMessenger } from '../../index.js';
-import type { TransactionPayQuote } from '../../types.js';
-import { getRelayQuotes } from './relay-quotes.js';
+import type { QuoteRequestsContext } from '../../types.js';
+import { getQuoteRequestsContext } from '../../utils/quote-requests.js';
+import { getRelayQuotesForRequests } from './relay-quotes.js';
 import { submitRelayQuotes } from './relay-submit.js';
 import { RelayStrategy } from './RelayStrategy.js';
 import type { RelayQuote } from './types.js';
 
 vi.mock(import('./relay-quotes.js'));
 vi.mock(import('./relay-submit.js'));
+vi.mock(import('../../utils/quote-requests.js'));
 
-const QUOTE_MOCK = {
-  estimatedDuration: 5,
-} as TransactionPayQuote<RelayQuote>;
+const QUOTE_MOCK = buildTokenQuote<RelayQuote>({ estimatedDuration: 5 });
 
 describe('RelayStrategy', () => {
-  const getBridgeQuotesMock = vi.mocked(getRelayQuotes);
+  const getBridgeQuotesMock = vi.mocked(getRelayQuotesForRequests);
+  const getQuoteRequestsContextMock = vi.mocked(getQuoteRequestsContext);
   const submitRelayQuotesMock = vi.mocked(submitRelayQuotes);
 
   beforeEach(() => {
@@ -24,15 +30,21 @@ describe('RelayStrategy', () => {
     getBridgeQuotesMock.mockResolvedValue([QUOTE_MOCK]);
   });
 
-  describe('getQuotes', () => {
-    it('returns result from util', async () => {
-      const result = new RelayStrategy().getQuotes({
+  describe('getQuote', () => {
+    it('returns aggregated result from util', async () => {
+      const context = {
         messenger: {} as TransactionPayControllerMessenger,
         requests: [],
         transaction: {} as TransactionMeta,
-      });
+      } as unknown as QuoteRequestsContext;
 
-      expect(await result).toStrictEqual([QUOTE_MOCK]);
+      getQuoteRequestsContextMock.mockReturnValue(context);
+
+      const result = await new RelayStrategy().getQuote(buildGetQuoteRequest());
+
+      expect(result?.original).toStrictEqual([QUOTE_MOCK]);
+      expect(result?.estimatedDuration).toBe(5);
+      expect(getBridgeQuotesMock).toHaveBeenCalledWith(context);
     });
   });
 
@@ -41,13 +53,17 @@ describe('RelayStrategy', () => {
       submitRelayQuotesMock.mockResolvedValue({ transactionHash: '0x1234' });
 
       await new RelayStrategy().execute({
+        accountSupports7702: false,
         isSmartTransaction: () => false,
-        quotes: [QUOTE_MOCK],
         messenger: {} as TransactionPayControllerMessenger,
+        quote: buildTransactionPayQuote({ original: [QUOTE_MOCK] }),
         transaction: { txParams: { from: '0x1' } } as TransactionMeta,
       });
 
       expect(submitRelayQuotesMock).toHaveBeenCalledTimes(1);
+      expect(submitRelayQuotesMock.mock.calls[0][0].quotes).toStrictEqual([
+        QUOTE_MOCK,
+      ]);
       expect(
         submitRelayQuotesMock.mock.calls[0][0].transaction.txParams.from,
       ).toBe('0x1');

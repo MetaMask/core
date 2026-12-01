@@ -6,9 +6,9 @@ import { createModuleLogger } from '@metamask/utils';
 import { projectLogger } from '../../logger.js';
 import type {
   PayStrategy,
-  PayStrategyExecuteRequest,
-  TransactionPayFiatOptions,
+  TokenQuotesExecuteRequest,
   TransactionPayControllerMessenger,
+  TransactionPayFiatOptions,
 } from '../../types.js';
 import { getEvmAccountOverride } from '../../utils/account.js';
 import { prefixError } from '../../utils/error-prefix.js';
@@ -54,7 +54,7 @@ const TERMINAL_FAILURE_STATUSES: RampsOrderStatus[] = [
  * @returns An object containing the relay transaction hash if available.
  */
 export async function submitFiatQuotes(
-  request: PayStrategyExecuteRequest<FiatQuote>,
+  request: TokenQuotesExecuteRequest<FiatQuote>,
 ): ReturnType<PayStrategy<FiatQuote>['execute']> {
   const { messenger, transaction } = request;
   const transactionId = transaction.id;
@@ -266,7 +266,7 @@ async function submitRelayAfterFiatCompletion({
   request,
 }: {
   order: RampsOrder;
-  request: PayStrategyExecuteRequest<FiatQuote>;
+  request: TokenQuotesExecuteRequest<FiatQuote>;
 }): Promise<{ transactionHash?: Hex }> {
   const { messenger, quotes, transaction } = request;
   const transactionId = transaction.id;
@@ -338,8 +338,8 @@ function getWalletAddress({
   accountOverride,
 }: {
   messenger: TransactionPayControllerMessenger;
-  quotes: PayStrategyExecuteRequest<FiatQuote>['quotes'];
-  transaction: PayStrategyExecuteRequest<FiatQuote>['transaction'];
+  quotes: TokenQuotesExecuteRequest<FiatQuote>['quotes'];
+  transaction: TokenQuotesExecuteRequest<FiatQuote>['transaction'];
   accountOverride: string | undefined;
 }): Hex {
   const address = isDirectMusdMoneyAccountQuote(quotes[0])

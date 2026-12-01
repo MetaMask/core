@@ -116,10 +116,10 @@ export class QuoteRefresher {
 
   #onStateChange(state: TransactionPayControllerState): void {
     // No-op quotes never refresh, so they don't need the refresh loop.
-    const hasQuotes = Object.values(state.transactionData).some((transaction) =>
-      transaction.quotes?.some(
-        (quote) => quote.strategy !== TransactionPayStrategy.None,
-      ),
+    const hasQuotes = Object.values(state.transactionData).some(
+      (data) =>
+        data.quote !== undefined &&
+        data.quote.strategy !== TransactionPayStrategy.None,
     );
 
     if (hasQuotes && !this.#isRunning) {

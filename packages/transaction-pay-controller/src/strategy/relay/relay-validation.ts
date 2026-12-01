@@ -8,8 +8,8 @@ import { BigNumber } from 'bignumber.js';
 
 import { projectLogger } from '../../logger.js';
 import type {
+  TokenQuote,
   TransactionPayControllerMessenger,
-  TransactionPayQuote,
 } from '../../types.js';
 import { isMpcMoneyAccountPayer } from '../../utils/account.js';
 import {
@@ -37,7 +37,7 @@ const log = createModuleLogger(projectLogger, 'relay-validation');
 
 export type ValidateRelayQuotesRequest = {
   messenger: TransactionPayControllerMessenger;
-  quotes: TransactionPayQuote<RelayQuote>[];
+  quotes: TokenQuote<RelayQuote>[];
   signal?: AbortSignal;
   transaction: TransactionMeta;
 };
@@ -61,7 +61,7 @@ export async function validateRelayQuotes(
 }
 
 function shouldSkipValidation(
-  quote: TransactionPayQuote<RelayQuote>,
+  quote: TokenQuote<RelayQuote>,
   transaction: TransactionMeta,
   messenger: TransactionPayControllerMessenger,
 ): boolean {
@@ -101,7 +101,7 @@ function shouldSkipValidation(
 
 async function buildValidationSimulation(
   request: ValidateRelayQuotesRequest,
-  quote: TransactionPayQuote<RelayQuote>,
+  quote: TokenQuote<RelayQuote>,
 ): Promise<QuoteSimulation> {
   if (quote.request.isPolymarketDepositWallet) {
     return await buildPolymarketDepositWalletSimulation({
@@ -138,7 +138,7 @@ async function buildValidationSimulation(
 
 function buildRelayValidationSimulation(
   messenger: TransactionPayControllerMessenger,
-  quote: TransactionPayQuote<RelayQuote>,
+  quote: TokenQuote<RelayQuote>,
   calls: TransactionParams[],
   executeRequest?: Omit<RelayExecuteRequest, 'metamask'>,
 ): QuoteSimulation {
@@ -159,7 +159,7 @@ function buildRelayValidationSimulation(
 }
 
 function buildRelayExecuteSimulation(
-  quote: TransactionPayQuote<RelayQuote>,
+  quote: TokenQuote<RelayQuote>,
   executeRequest: Omit<RelayExecuteRequest, 'metamask'>,
 ): QuoteSimulation {
   const { authorizationList, data, to, value } = executeRequest.data;
@@ -176,7 +176,7 @@ function buildRelayExecuteSimulation(
 
 function buildRelay7702BatchSimulation(
   messenger: TransactionPayControllerMessenger,
-  quote: TransactionPayQuote<RelayQuote>,
+  quote: TokenQuote<RelayQuote>,
   calls: TransactionParams[],
 ): QuoteSimulation {
   const { from } = quote.request;

@@ -13,10 +13,10 @@ import { projectLogger } from '../../logger.js';
 import type {
   Amount,
   FiatRates,
-  PayStrategyGetQuotesRequest,
   QuoteRequest,
+  QuoteRequestsContext,
+  TokenQuote,
   TransactionPayControllerMessenger,
-  TransactionPayQuote,
 } from '../../types.js';
 import { getFiatValueFromUsd, sumAmounts } from '../../utils/amounts.js';
 import {
@@ -58,9 +58,9 @@ type AcrossQuoteWithoutMetaMask = Omit<AcrossQuote, 'metamask'>;
  * @param request - Request object.
  * @returns Array of quotes.
  */
-export async function getAcrossQuotes(
-  request: PayStrategyGetQuotesRequest,
-): Promise<TransactionPayQuote<AcrossQuote>[]> {
+export async function getAcrossQuotesForRequests(
+  request: QuoteRequestsContext,
+): Promise<TokenQuote<AcrossQuote>[]> {
   const { requests } = request;
 
   log('Fetching quotes', requests);
@@ -94,8 +94,8 @@ export async function getAcrossQuotes(
 
 async function getSingleQuote(
   request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
-): Promise<TransactionPayQuote<AcrossQuote>> {
+  fullRequest: QuoteRequestsContext,
+): Promise<TokenQuote<AcrossQuote>> {
   const { messenger, signal, transaction } = fullRequest;
   const normalizedRequest = normalizeAcrossRequest(request, transaction);
   const {
@@ -174,8 +174,8 @@ function getAcrossDestinationForRequest(
 
 async function getQuoteWithGasStationHandling(
   request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
-): Promise<TransactionPayQuote<AcrossQuote>> {
+  fullRequest: QuoteRequestsContext,
+): Promise<TokenQuote<AcrossQuote>> {
   // Phase 1 uses the requested source amount to discover whether Across will
   // pay source-chain gas with the source token, and what the max gas cost is.
   // Phase 2 repeats the quote with that max gas cost reserved from the source
@@ -345,8 +345,8 @@ async function requestAcrossApproval(
 async function normalizeQuote(
   original: AcrossQuoteWithoutMetaMask,
   request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
-): Promise<TransactionPayQuote<AcrossQuote>> {
+  fullRequest: QuoteRequestsContext,
+): Promise<TokenQuote<AcrossQuote>> {
   const { messenger } = fullRequest;
   const { quote } = original;
 
@@ -558,7 +558,7 @@ async function calculateSourceNetworkCost(
   transaction: TransactionMeta,
   accountSupports7702: boolean,
 ): Promise<{
-  sourceNetwork: TransactionPayQuote<AcrossQuote>['fees']['sourceNetwork'];
+  sourceNetwork: TokenQuote<AcrossQuote>['fees']['sourceNetwork'];
   gasLimits: AcrossGasLimits;
   isGasFeeToken?: boolean;
   is7702: boolean;
@@ -599,7 +599,7 @@ async function calculateSourceNetworkCost(
   const { batchGasLimit, is7702, requiresAuthorizationList, totalGasEstimate } =
     gasEstimates;
 
-  let sourceNetwork: TransactionPayQuote<AcrossQuote>['fees']['sourceNetwork'];
+  let sourceNetwork: TokenQuote<AcrossQuote>['fees']['sourceNetwork'];
   let gasLimits: AcrossGasLimits;
 
   if (is7702) {
@@ -724,7 +724,7 @@ async function calculateSourceNetworkCost(
   });
 
   let gasFeeTokenNetwork:
-    | TransactionPayQuote<AcrossQuote>['fees']['sourceNetwork']
+    | TokenQuote<AcrossQuote>['fees']['sourceNetwork']
     | undefined;
 
   if (gasFeeTokenCost) {
@@ -765,10 +765,10 @@ function calculateSourceGasFeeTokenNetworkFallback({
   request,
 }: {
   messenger: TransactionPayControllerMessenger;
-  nativeSourceNetwork: TransactionPayQuote<AcrossQuote>['fees']['sourceNetwork'];
+  nativeSourceNetwork: TokenQuote<AcrossQuote>['fees']['sourceNetwork'];
   quote: AcrossSwapApprovalResponse;
   request: QuoteRequest;
-}): TransactionPayQuote<AcrossQuote>['fees']['sourceNetwork'] | undefined {
+}): TokenQuote<AcrossQuote>['fees']['sourceNetwork'] | undefined {
   const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
     getEvmQuoteSource(request);
   const sourceFiatRate = getTokenFiatRate(
@@ -914,7 +914,7 @@ async function estimateAcrossQuoteGasLimits({
 
 function combinePostQuoteGas(
   gasResult: {
-    sourceNetwork: TransactionPayQuote<AcrossQuote>['fees']['sourceNetwork'];
+    sourceNetwork: TokenQuote<AcrossQuote>['fees']['sourceNetwork'];
     gasLimits: AcrossGasLimits;
     is7702: boolean;
     requiresAuthorizationList?: true;
@@ -980,7 +980,7 @@ function calculateOriginalSourceNetworkCost({
   messenger: TransactionPayControllerMessenger;
   swapTx: AcrossSwapApprovalResponse['swapTx'];
   transaction: TransactionMeta;
-}): TransactionPayQuote<AcrossQuote>['fees']['sourceNetwork'] {
+}): TokenQuote<AcrossQuote>['fees']['sourceNetwork'] {
   const originalTransactionWithGas = transaction.nestedTransactions?.find(
     (tx) => tx.gas,
   );

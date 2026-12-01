@@ -12,6 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add the optional `secondLeg` flag to `GetAmountDataRequest`, set only when encoding calls for the settled amount in the non-atomic second leg ([#11787](https://github.com/MetaMask/core/pull/11787)).
 - Add the optional `to` field to `GetAmountDataResponse` updates; the second leg uses it to retarget a call (e.g. a Money Account premium teller deposit) ([#11787](https://github.com/MetaMask/core/pull/11787)).
 
+### Changed
+
+- **BREAKING:** Return one quote per transaction from each pay strategy instead of one quote per required token ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+  - Replace `TransactionData.quotes` with `TransactionData.quote`, a single `TransactionPayQuote` covering the cost of the entire operation, or `undefined` when no quote is available.
+  - Remove `request` from `TransactionPayQuote`, including no-op quotes for direct routes. Derive source and target tokens from `TransactionData.paymentToken` and `TransactionData.tokens` instead.
+  - Aggregate dust, fees, source and target amounts, and estimated duration across required tokens. `isInputBased` and `areFeesIncludedInSourceAmount` are true only when true for every required token, and `requiresSecondLeg` when true for any.
+  - Change `TransactionPayQuote.original` for the `relay`, `across`, `server` and `fiat` strategies to strategy-specific data holding the internal per-token quotes. Treat it as opaque.
+
 ## [33.4.0]
 
 ### Changed

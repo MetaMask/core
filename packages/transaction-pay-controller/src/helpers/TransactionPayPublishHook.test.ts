@@ -23,9 +23,8 @@ const TRANSACTION_META_MOCK = {
 } as TransactionMeta;
 
 const QUOTE_MOCK = {
-  request: { sourceAssetId: 'eip155:1/slip44:60' },
   strategy: TransactionPayStrategy.Across,
-} as unknown as TransactionPayQuote<unknown>;
+} as TransactionPayQuote<unknown>;
 
 describe('TransactionPayPublishHook', () => {
   const isSmartTransactionMock = vi.fn();
@@ -72,7 +71,7 @@ describe('TransactionPayPublishHook', () => {
 
     getStrategyByNameMock.mockReturnValue({
       execute: executeMock,
-      getQuotes: vi.fn(),
+      getQuote: vi.fn(),
     });
 
     isSmartTransactionMock.mockReturnValue(false);
@@ -80,7 +79,7 @@ describe('TransactionPayPublishHook', () => {
     getControllerStateMock.mockReturnValue({
       transactionData: {
         [TRANSACTION_META_MOCK.id]: {
-          quotes: [QUOTE_MOCK, QUOTE_MOCK],
+          quote: QUOTE_MOCK,
         },
       },
     });
@@ -90,13 +89,13 @@ describe('TransactionPayPublishHook', () => {
     });
   });
 
-  it('executes strategy with quotes', async () => {
+  it('executes strategy with quote', async () => {
     await runHook();
 
     expect(executeMock).toHaveBeenCalledWith(
       expect.objectContaining({
         accountSupports7702: true,
-        quotes: [QUOTE_MOCK, QUOTE_MOCK],
+        quote: QUOTE_MOCK,
       }),
     );
   });
@@ -141,7 +140,7 @@ describe('TransactionPayPublishHook', () => {
         [TRANSACTION_META_MOCK.id]: {
           isLoading: false,
           paymentToken: { address: '0x123' },
-          quotes: [{ strategy: TransactionPayStrategy.None }],
+          quote: { strategy: TransactionPayStrategy.None },
           tokens: [],
         },
       },

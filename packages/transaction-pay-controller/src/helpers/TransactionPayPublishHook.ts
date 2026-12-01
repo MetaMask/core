@@ -67,15 +67,18 @@ export class TransactionPayPublishHook {
     const transactionData = controllerState.transactionData?.[transactionId];
 
     // No-op quotes mark direct routes and cannot be executed by any strategy.
-    const quotes = (
-      (transactionData?.quotes as TransactionPayQuote<unknown>[]) ?? []
-    ).filter((quote) => quote.strategy !== TransactionPayStrategy.None);
+    const quote = transactionData?.quote as
+      | TransactionPayQuote<unknown>
+      | undefined;
+
+    const executableQuote =
+      quote?.strategy === TransactionPayStrategy.None ? undefined : quote;
 
     const isFiatSelected = Boolean(
       transactionData?.fiatPayment?.selectedPaymentMethodId,
     );
 
-    if (!quotes.length) {
+    if (!executableQuote) {
       if (isFiatSelected) {
         throw new Error('Fiat: Missing quote');
       }
@@ -96,14 +99,14 @@ export class TransactionPayPublishHook {
       },
     );
 
-    const strategy = getStrategyByName(quotes[0].strategy);
+    const strategy = getStrategyByName(executableQuote.strategy);
     const from = transactionMeta.txParams.from as Hex;
 
     return await strategy.execute({
       accountSupports7702: accountSupports7702(this.#messenger, from),
       isSmartTransaction: this.#isSmartTransaction,
-      quotes,
       messenger: this.#messenger,
+      quote: executableQuote,
       transaction: transactionMeta,
     });
   }

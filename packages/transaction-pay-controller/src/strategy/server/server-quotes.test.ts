@@ -46,7 +46,7 @@ import {
 } from './constants.js';
 import { getLighterAccountIndex } from './lighter.js';
 import { fetchServerQuote } from './server-api.js';
-import { getServerQuotes } from './server-quotes.js';
+import { getServerQuotesForRequests } from './server-quotes.js';
 import { validateServerQuotes } from './server-validation.js';
 import type { ServerQuote } from './types.js';
 
@@ -270,7 +270,7 @@ describe('server-quotes', () => {
   it('validates the normalized quotes', async () => {
     const abortController = new AbortController();
 
-    const result = await getServerQuotes({
+    const result = await getServerQuotesForRequests({
       accountSupports7702: true,
       from: FROM_MOCK,
       messenger,
@@ -290,7 +290,7 @@ describe('server-quotes', () => {
   it('does not validate when there are no quotes', async () => {
     fetchServerQuoteMock.mockResolvedValue({ results: [] });
 
-    await getServerQuotes({
+    await getServerQuotesForRequests({
       accountSupports7702: true,
       from: FROM_MOCK,
       messenger,
@@ -307,7 +307,7 @@ describe('server-quotes', () => {
     );
 
     await expect(
-      getServerQuotes({
+      getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -318,7 +318,7 @@ describe('server-quotes', () => {
   });
 
   it('maps transactions without bundled calls to EXACT_INPUT quote requests', async () => {
-    await getServerQuotes({
+    await getServerQuotesForRequests({
       accountSupports7702: true,
       messenger,
       requests: [QUOTE_REQUEST_MOCK],
@@ -344,7 +344,7 @@ describe('server-quotes', () => {
   it('requests the Lighter perps asset with the account index as recipient when the payment override is PerpsLighter', async () => {
     vi.mocked(getLighterAccountIndex).mockResolvedValue('770167');
 
-    const result = await getServerQuotes({
+    const result = await getServerQuotesForRequests({
       accountSupports7702: true,
       from: FROM_MOCK,
       messenger,
@@ -375,7 +375,7 @@ describe('server-quotes', () => {
   });
 
   it('requests native tokens as SLIP-44 assets', async () => {
-    await getServerQuotes({
+    await getServerQuotesForRequests({
       accountSupports7702: true,
       from: FROM_MOCK,
       messenger,
@@ -401,7 +401,7 @@ describe('server-quotes', () => {
   });
 
   it('maps max-amount transactions to input-based EXACT_INPUT quotes', async () => {
-    const result = await getServerQuotes({
+    const result = await getServerQuotesForRequests({
       accountSupports7702: true,
       messenger,
       requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
@@ -420,7 +420,7 @@ describe('server-quotes', () => {
   });
 
   it('requests an exact output on the target amount to the transfer recipient when isTrueExactOutput is set', async () => {
-    const result = await getServerQuotes({
+    const result = await getServerQuotesForRequests({
       accountSupports7702: true,
       from: FROM_MOCK,
       messenger,
@@ -445,7 +445,7 @@ describe('server-quotes', () => {
   });
 
   it('omits useTrueExactOutput from the request when isTrueExactOutput is not set', async () => {
-    await getServerQuotes({
+    await getServerQuotesForRequests({
       accountSupports7702: true,
       from: FROM_MOCK,
       messenger,
@@ -459,7 +459,7 @@ describe('server-quotes', () => {
   });
 
   it('decodes ERC-20 transfer calldata and uses the transfer recipient', async () => {
-    await getServerQuotes({
+    await getServerQuotesForRequests({
       accountSupports7702: true,
       messenger,
       requests: [QUOTE_REQUEST_MOCK],
@@ -477,7 +477,7 @@ describe('server-quotes', () => {
   });
 
   it('pays ordinary post-quote withdrawals to the selected receiving account', async () => {
-    const result = await getServerQuotes({
+    const result = await getServerQuotesForRequests({
       accountSupports7702: true,
       from: FROM_MOCK,
       messenger,
@@ -500,7 +500,7 @@ describe('server-quotes', () => {
       const MONEY_ACCOUNT_MOCK =
         '0xaaaa000000000000000000000000000000000001' as Hex;
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -533,7 +533,7 @@ describe('server-quotes', () => {
   );
 
   it('settles on the sender when no account override is active', async () => {
-    await getServerQuotes({
+    await getServerQuotesForRequests({
       accountSupports7702: true,
       messenger,
       requests: [QUOTE_REQUEST_MOCK],
@@ -551,7 +551,7 @@ describe('server-quotes', () => {
   });
 
   it('decodes ERC-20 transfer calldata from a single nested transaction', async () => {
-    await getServerQuotes({
+    await getServerQuotesForRequests({
       accountSupports7702: true,
       messenger,
       requests: [QUOTE_REQUEST_MOCK],
@@ -569,7 +569,7 @@ describe('server-quotes', () => {
   });
 
   it('builds calls from delegation for complex non-transfer transactions', async () => {
-    await getServerQuotes({
+    await getServerQuotesForRequests({
       accountSupports7702: true,
       messenger,
       requests: [QUOTE_REQUEST_MOCK],
@@ -612,7 +612,7 @@ describe('server-quotes', () => {
       authorizationList: [],
     });
 
-    await getServerQuotes({
+    await getServerQuotesForRequests({
       accountSupports7702: true,
       messenger,
       requests: [QUOTE_REQUEST_MOCK],
@@ -627,7 +627,7 @@ describe('server-quotes', () => {
   });
 
   it('keeps the authorizationList on the quote when the calls are embedded', async () => {
-    const result = await getServerQuotes({
+    const result = await getServerQuotesForRequests({
       accountSupports7702: true,
       from: FROM_MOCK,
       messenger,
@@ -657,7 +657,7 @@ describe('server-quotes', () => {
       ],
     });
 
-    const result = await getServerQuotes({
+    const result = await getServerQuotesForRequests({
       accountSupports7702: true,
       from: FROM_MOCK,
       messenger,
@@ -669,7 +669,7 @@ describe('server-quotes', () => {
   });
 
   it('does not build delegation calls for Hypercore transactions', async () => {
-    await getServerQuotes({
+    await getServerQuotesForRequests({
       accountSupports7702: true,
       messenger,
       requests: [
@@ -692,7 +692,7 @@ describe('server-quotes', () => {
   it('sets supportsGasless when the account supports 7702 and the source chain is EIP-7702-capable', async () => {
     isEIP7702ChainMock.mockReturnValue(true);
 
-    await getServerQuotes({
+    await getServerQuotesForRequests({
       accountSupports7702: true,
       messenger,
       requests: [QUOTE_REQUEST_MOCK],
@@ -710,7 +710,7 @@ describe('server-quotes', () => {
     isEIP7702ChainMock.mockReturnValue(true);
     vi.mocked(isServerGaslessEnabled).mockReturnValue(false);
 
-    await getServerQuotes({
+    await getServerQuotesForRequests({
       accountSupports7702: true,
       from: FROM_MOCK,
       messenger,
@@ -734,7 +734,7 @@ describe('server-quotes', () => {
     async (_label, supports7702, eip7702Chain) => {
       isEIP7702ChainMock.mockReturnValue(eip7702Chain);
 
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: supports7702,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -754,7 +754,7 @@ describe('server-quotes', () => {
       results: [REJECTED_RESULT_MOCK],
     });
 
-    const result = await getServerQuotes({
+    const result = await getServerQuotesForRequests({
       accountSupports7702: true,
       messenger,
       requests: [QUOTE_REQUEST_MOCK],
@@ -774,7 +774,7 @@ describe('server-quotes', () => {
       ],
     });
 
-    const result = await getServerQuotes({
+    const result = await getServerQuotesForRequests({
       accountSupports7702: true,
       messenger,
       requests: [QUOTE_REQUEST_MOCK],
@@ -797,7 +797,7 @@ describe('server-quotes', () => {
       ],
     });
 
-    const result = await getServerQuotes({
+    const result = await getServerQuotesForRequests({
       accountSupports7702: true,
       from: FROM_MOCK,
       messenger,
@@ -809,7 +809,7 @@ describe('server-quotes', () => {
   });
 
   it('omits signature from the normalized quote when not returned', async () => {
-    const result = await getServerQuotes({
+    const result = await getServerQuotesForRequests({
       accountSupports7702: true,
       from: FROM_MOCK,
       messenger,
@@ -821,7 +821,7 @@ describe('server-quotes', () => {
   });
 
   it('normalizes network fees to zero for gasless quotes and uses the server strategy', async () => {
-    const result = await getServerQuotes({
+    const result = await getServerQuotesForRequests({
       accountSupports7702: true,
       messenger,
       requests: [QUOTE_REQUEST_MOCK],
@@ -884,7 +884,7 @@ describe('server-quotes', () => {
       usdRate: '1.5',
     });
 
-    const result = await getServerQuotes({
+    const result = await getServerQuotesForRequests({
       accountSupports7702: true,
       messenger,
       requests: [QUOTE_REQUEST_MOCK],
@@ -907,7 +907,7 @@ describe('server-quotes', () => {
       usdRate: '1.5',
     });
 
-    const result = await getServerQuotes({
+    const result = await getServerQuotesForRequests({
       accountSupports7702: true,
       messenger,
       requests: [QUOTE_REQUEST_MOCK],
@@ -928,7 +928,7 @@ describe('server-quotes', () => {
   });
 
   it('filters zero target amount requests unless they are post-quote or max amount requests', async () => {
-    await getServerQuotes({
+    await getServerQuotesForRequests({
       accountSupports7702: true,
       messenger,
       requests: [
@@ -945,7 +945,7 @@ describe('server-quotes', () => {
   it('logs and returns empty array when fetchServerQuote throws', async () => {
     fetchServerQuoteMock.mockRejectedValue(new Error('network error'));
 
-    const result = await getServerQuotes({
+    const result = await getServerQuotesForRequests({
       accountSupports7702: true,
       messenger,
       requests: [QUOTE_REQUEST_MOCK],
@@ -1006,7 +1006,7 @@ describe('server-quotes', () => {
       };
 
       it('zeroes source network fees', async () => {
-        const result = await getServerQuotes({
+        const result = await getServerQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [SAME_CHAIN_REQUEST_MOCK],
@@ -1022,7 +1022,7 @@ describe('server-quotes', () => {
       });
 
       it('reports a zero gas limit in 7702 mode', async () => {
-        const result = await getServerQuotes({
+        const result = await getServerQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [SAME_CHAIN_REQUEST_MOCK],
@@ -1036,7 +1036,7 @@ describe('server-quotes', () => {
       });
 
       it('skips gas estimation entirely', async () => {
-        await getServerQuotes({
+        await getServerQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [SAME_CHAIN_REQUEST_MOCK],
@@ -1048,7 +1048,7 @@ describe('server-quotes', () => {
       });
 
       it('does not zero fees when the route is cross-chain', async () => {
-        const result = await getServerQuotes({
+        const result = await getServerQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [QUOTE_REQUEST_MOCK],
@@ -1059,7 +1059,7 @@ describe('server-quotes', () => {
       });
 
       it('does not zero fees when the account cannot sign 7702 authorizations', async () => {
-        const result = await getServerQuotes({
+        const result = await getServerQuotesForRequests({
           accountSupports7702: false,
           messenger,
           requests: [SAME_CHAIN_REQUEST_MOCK],
@@ -1070,7 +1070,7 @@ describe('server-quotes', () => {
       });
 
       it('does not zero fees when the parent transaction is not sponsored', async () => {
-        const result = await getServerQuotes({
+        const result = await getServerQuotesForRequests({
           accountSupports7702: true,
           messenger,
           requests: [SAME_CHAIN_REQUEST_MOCK],
@@ -1087,7 +1087,7 @@ describe('server-quotes', () => {
     it('returns gas cost estimate and max when native balance is sufficient', async () => {
       vi.mocked(getTokenBalance).mockReturnValue('9999999999999999999999');
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1104,7 +1104,7 @@ describe('server-quotes', () => {
         isAvailable: false,
       });
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1121,7 +1121,7 @@ describe('server-quotes', () => {
         isAvailable: true,
       });
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1146,7 +1146,7 @@ describe('server-quotes', () => {
         isAvailable: true,
       });
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1162,7 +1162,7 @@ describe('server-quotes', () => {
       async (accountSupports7702) => {
         vi.mocked(getTokenBalance).mockReturnValue('0');
 
-        await getServerQuotes({
+        await getServerQuotesForRequests({
           accountSupports7702,
           from: FROM_MOCK,
           messenger,
@@ -1202,7 +1202,7 @@ describe('server-quotes', () => {
         ],
       });
 
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -1236,7 +1236,7 @@ describe('server-quotes', () => {
         ],
       });
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1273,7 +1273,7 @@ describe('server-quotes', () => {
         ],
       });
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1292,7 +1292,7 @@ describe('server-quotes', () => {
         totalGasLimit: 50000,
       });
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -1332,7 +1332,7 @@ describe('server-quotes', () => {
         ],
       });
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1362,7 +1362,7 @@ describe('server-quotes', () => {
         ],
       });
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1404,7 +1404,7 @@ describe('server-quotes', () => {
     it('rejects a missing recipient even when the override returns empty calls', async () => {
       getPaymentOverrideDataMock.mockResolvedValue({ calls: [] });
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -1423,7 +1423,7 @@ describe('server-quotes', () => {
     });
 
     it('adds override calls to server quote body when isPostQuote + MoneyAccount', async () => {
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1448,7 +1448,7 @@ describe('server-quotes', () => {
     });
 
     it('prices the quote as exact output on the deposit amount', async () => {
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1472,7 +1472,7 @@ describe('server-quotes', () => {
     });
 
     it('settles on the money account and carries only the deposit calls', async () => {
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1506,7 +1506,7 @@ describe('server-quotes', () => {
         authorizationList: undefined,
       });
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1539,7 +1539,7 @@ describe('server-quotes', () => {
         ],
       });
 
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1570,7 +1570,7 @@ describe('server-quotes', () => {
         transactionData: {},
       });
 
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1600,7 +1600,7 @@ describe('server-quotes', () => {
         authorizationList: undefined,
       });
 
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1634,7 +1634,7 @@ describe('server-quotes', () => {
         authorizationList: undefined,
       });
 
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1657,7 +1657,7 @@ describe('server-quotes', () => {
 
   describe('requiresSecondLeg', () => {
     it('is true when the quote could not embed the calls', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -1682,7 +1682,7 @@ describe('server-quotes', () => {
     });
 
     it('is true when atomic is false, and the calls are left out of the quote', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [{ ...QUOTE_REQUEST_MOCK, atomic: false }],
@@ -1698,7 +1698,7 @@ describe('server-quotes', () => {
     });
 
     it('is false when the calls are embedded in the quote', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1709,7 +1709,7 @@ describe('server-quotes', () => {
     });
 
     it('is false when there are no calls to run', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
@@ -1720,7 +1720,7 @@ describe('server-quotes', () => {
     });
 
     it('is false for plain token transfers', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
@@ -1734,7 +1734,7 @@ describe('server-quotes', () => {
     });
 
     it('is false when the nested calls carry no calldata', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
@@ -1748,7 +1748,7 @@ describe('server-quotes', () => {
     });
 
     it('is false when the resolved calldata is empty', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
@@ -1762,7 +1762,7 @@ describe('server-quotes', () => {
     });
 
     it('is false when the target chain is HyperCore', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1779,7 +1779,7 @@ describe('server-quotes', () => {
     });
 
     it('is false when the source chain is HyperCore', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1799,7 +1799,7 @@ describe('server-quotes', () => {
     });
 
     it('is false for perps deposits rewritten to HyperCore', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [
@@ -1828,7 +1828,7 @@ describe('server-quotes', () => {
     });
 
     it('is false for post-quote flows, which submit the original transaction separately', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [{ ...QUOTE_REQUEST_MOCK, isPostQuote: true }],
@@ -1845,7 +1845,7 @@ describe('server-quotes', () => {
         recipient: OVERRIDE_RECIPIENT_MOCK,
       });
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -1866,7 +1866,7 @@ describe('server-quotes', () => {
         ],
       });
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1886,7 +1886,7 @@ describe('server-quotes', () => {
         ],
       });
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         messenger,
         requests: [QUOTE_REQUEST_MOCK],
@@ -1920,7 +1920,7 @@ describe('server-quotes', () => {
             },
           ],
         });
-        const result = await getServerQuotes({
+        const result = await getServerQuotesForRequests({
           accountSupports7702: true,
           from: FROM_MOCK,
           messenger,
@@ -2000,7 +2000,7 @@ describe('server-quotes', () => {
       ) => {
         isEIP7702ChainMock.mockReturnValue(eip7702Chain);
 
-        await getServerQuotes({
+        await getServerQuotesForRequests({
           accountSupports7702,
           messenger,
           requests: [{ ...QUOTE_REQUEST_MOCK, ...request }],
@@ -2023,7 +2023,7 @@ describe('server-quotes', () => {
 
   describe('refundTo', () => {
     it('honours the caller refund address for post-quote flows', async () => {
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2041,7 +2041,7 @@ describe('server-quotes', () => {
     });
 
     it('ignores the caller refund address when the calls are embedded', async () => {
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2073,7 +2073,7 @@ describe('server-quotes', () => {
     });
 
     it('quotes the USDC.e unwrapped from the deposit wallet to a deposit address', async () => {
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2098,7 +2098,7 @@ describe('server-quotes', () => {
     });
 
     it('embeds no calls', async () => {
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2132,7 +2132,7 @@ describe('server-quotes', () => {
         ],
       });
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2154,7 +2154,7 @@ describe('server-quotes', () => {
         results: [NON_GASLESS_DEPOSIT_RESULT_MOCK],
       });
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2177,7 +2177,7 @@ describe('server-quotes', () => {
         results: [NON_GASLESS_DEPOSIT_RESULT_MOCK],
       });
 
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2223,7 +2223,7 @@ describe('server-quotes', () => {
     });
 
     it('settles on the Money Account without embedding the override calls', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2252,7 +2252,7 @@ describe('server-quotes', () => {
       const executionAccount =
         '0xaaaa000000000000000000000000000000000001' as Hex;
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2268,7 +2268,7 @@ describe('server-quotes', () => {
     });
 
     it('requires the target-side vault deposit after settling a HyperCore withdrawal', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2284,7 +2284,7 @@ describe('server-quotes', () => {
     });
 
     it('does not replace the second-leg recipient with source transfer calldata', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2331,7 +2331,7 @@ describe('server-quotes', () => {
     });
 
     it('estimates gas for the original transaction and the quote steps', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2353,7 +2353,7 @@ describe('server-quotes', () => {
     });
 
     it('estimates deposit routes from the Safe', async () => {
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2379,7 +2379,7 @@ describe('server-quotes', () => {
         ],
       });
 
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2395,7 +2395,7 @@ describe('server-quotes', () => {
     });
 
     it('looks up gas fee tokens on the Safe', async () => {
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2452,7 +2452,7 @@ describe('server-quotes', () => {
     });
 
     it('re-quotes the same provider with gas reserved from the source amount', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2481,7 +2481,7 @@ describe('server-quotes', () => {
           results: [{ ...REQUOTE_RESULT_MOCK, provider: 'across' }],
         });
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2495,7 +2495,7 @@ describe('server-quotes', () => {
     });
 
     it('does not re-quote flows that are not post-quote', async () => {
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2523,7 +2523,7 @@ describe('server-quotes', () => {
     async function getMaxQuoteDetails(): Promise<
       ReturnType<Parameters<typeof getMaxQuotes>[0]['getQuoteDetails']>
     > {
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2542,7 +2542,7 @@ describe('server-quotes', () => {
       const maxQuote = { id: 'max' } as never;
       getMaxQuotesMock.mockResolvedValue([maxQuote]);
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2562,7 +2562,7 @@ describe('server-quotes', () => {
     it('returns no quotes if max quoting fails', async () => {
       getMaxQuotesMock.mockRejectedValue(new Error('Test error'));
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2632,7 +2632,7 @@ describe('server-quotes', () => {
     });
 
     it('quotes with the provided transaction', async () => {
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2648,7 +2648,7 @@ describe('server-quotes', () => {
     });
 
     it('re-quotes the same provider', async () => {
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2678,7 +2678,7 @@ describe('server-quotes', () => {
     });
 
     it('is not used for requests that are not max amount', async () => {
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2703,7 +2703,7 @@ describe('server-quotes', () => {
       it('embeds calls as an exact output quote if atomic max is supported', async () => {
         isAtomicMaxSupportedMock.mockReturnValue(true);
 
-        await getServerQuotes({
+        await getServerQuotesForRequests({
           accountSupports7702: true,
           from: FROM_MOCK,
           messenger,
@@ -2725,7 +2725,7 @@ describe('server-quotes', () => {
       });
 
       it('does not embed calls if atomic max is not supported', async () => {
-        await getServerQuotes({
+        await getServerQuotesForRequests({
           accountSupports7702: true,
           from: FROM_MOCK,
           messenger,
@@ -2742,7 +2742,7 @@ describe('server-quotes', () => {
       it('does not embed calls if not atomic', async () => {
         isAtomicMaxSupportedMock.mockReturnValue(true);
 
-        await getServerQuotes({
+        await getServerQuotesForRequests({
           accountSupports7702: true,
           from: FROM_MOCK,
           messenger,
@@ -2777,7 +2777,7 @@ describe('server-quotes', () => {
     it('applies the fee to the HyperCore-normalized request', async () => {
       const abortController = new AbortController();
 
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2804,7 +2804,7 @@ describe('server-quotes', () => {
         reserveFeeMock,
       );
 
-      await getServerQuotes({
+      await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2820,7 +2820,7 @@ describe('server-quotes', () => {
         reserveFeeMock,
       );
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2840,7 +2840,7 @@ describe('server-quotes', () => {
         reserveFeeMock,
       );
 
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
@@ -2852,7 +2852,7 @@ describe('server-quotes', () => {
     });
 
     it('does not set the fee on the quote request when none is reserved', async () => {
-      const result = await getServerQuotes({
+      const result = await getServerQuotesForRequests({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,

@@ -26,6 +26,25 @@ export function sumAmounts(amounts: Amount[]): Amount {
 }
 
 /**
+ * Sum a list of fiat values.
+ *
+ * @param values - List of fiat values.
+ * @returns Total fiat value.
+ */
+export function sumFiat(values: FiatValue[]): FiatValue {
+  return values.reduce(
+    (total, value) => ({
+      fiat: new BigNumber(total.fiat).plus(value.fiat).toString(10),
+      usd: new BigNumber(total.usd).plus(value.usd).toString(10),
+    }),
+    {
+      fiat: '0',
+      usd: '0',
+    },
+  );
+}
+
+/**
  * Converts USD value to fiat value.
  *
  * @param usdValue - USD value.

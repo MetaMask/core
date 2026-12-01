@@ -6,7 +6,7 @@ import { ServerStrategy } from '../strategy/server/ServerStrategy.js';
 import type {
   PayStrategy,
   PayStrategyCheckQuoteSupportRequest,
-  PayStrategyGetQuotesRequest,
+  PayStrategyGetQuoteRequest,
 } from '../types.js';
 
 export type NamedStrategy = {
@@ -81,19 +81,19 @@ export function getStrategiesByName(
  */
 export async function checkStrategySupport(
   strategy: PayStrategy<unknown>,
-  request: PayStrategyGetQuotesRequest,
+  request: PayStrategyGetQuoteRequest,
 ): Promise<boolean> {
   return strategy.supports ? await strategy.supports(request) : true;
 }
 
 /**
- * Check whether a strategy supports quotes after quote construction.
+ * Check whether a strategy supports a quote after quote construction.
  *
  * Defaults to supported when the strategy has no post-quote limitations.
  *
  * @param strategy - Strategy instance.
  * @param request - Post-quote support request.
- * @returns Whether the strategy supports the quotes.
+ * @returns Whether the strategy supports the quote.
  */
 export async function checkStrategyQuoteSupport(
   strategy: PayStrategy<unknown>,
