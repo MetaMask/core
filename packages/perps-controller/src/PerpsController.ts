@@ -115,7 +115,6 @@ import type {
   FeeCalculationResult,
   FlipPositionParams,
   Funding,
-  GetAccountStateParams,
   PerpsGetAccountStateParams,
   GetAccountSupportParams,
   GetExchangeAccountStatusParams,
@@ -312,21 +311,6 @@ const isLighterTransferProvider = (
   provider.protocolId === 'lighter' &&
   typeof (provider as Partial<LighterTransferProvider>).submitTransfer ===
     'function';
-
-/**
- * Strip the explicit route from account-state read params. The route is a
- * controller-boundary concern: a provider must never receive it, even from a
- * caller that bypasses the public types.
- *
- * @param params - The controller read params, with the route set.
- * @returns The venue-local read options.
- */
-const stripAccountStateRoute = (
-  params: PerpsGetAccountStateParams,
-): GetAccountStateParams => {
-  const { providerId: _providerId, ...readParams } = params;
-  return readParams;
-};
 
 /**
  * Keys that must never index into a persisted state record. Assigning under
@@ -3578,7 +3562,7 @@ export class PerpsController extends BaseController<
    * @returns The active provider once initialization completes.
    */
   async #getActiveProviderWhenReady(): Promise<PerpsProvider> {
-    if (this.#isLifecycleSettled()) {
+    if (this.#getPendingLifecycleOperation() === undefined) {
       // Same turn as the call: no await may run between the readiness
       // decision and the provider lookup, or a reinitialization that starts
       // immediately after this call would turn a ready read into a
@@ -3591,20 +3575,29 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * Whether no lifecycle transition is in flight, so an active-provider or
-   * registry lookup can run in the caller's turn without awaiting.
+   * The lifecycle operation an action must settle before selecting a
+   * provider, or undefined when the lifecycle is settled. Single owner of
+   * that decision: the wait loop below and the same-turn fast paths in
+   * `#getActiveProviderWhenReady` and the routed account read all read it,
+   * so a future lifecycle change needs one edit.
    *
-   * @returns True when the lifecycle wait loop would not wait.
+   * @returns The first unsettled lifecycle operation, if any.
    */
-  #isLifecycleSettled(): boolean {
-    return (
-      !this.#disconnectOperationPromise &&
-      !this.#reinitializationOperationPromise &&
-      !(
-        this.state.initializationState === InitializationState.Initializing &&
-        this.#initializationPromise
-      )
-    );
+  #getPendingLifecycleOperation(): Promise<void> | undefined {
+    if (this.#disconnectOperationPromise) {
+      return this.#disconnectOperationPromise;
+    }
+    if (this.#reinitializationOperationPromise) {
+      return this.#reinitializationOperationPromise;
+    }
+    const pendingInitialization = this.#initializationPromise;
+    if (
+      this.state.initializationState === InitializationState.Initializing &&
+      pendingInitialization
+    ) {
+      return pendingInitialization;
+    }
+    return undefined;
   }
 
   /**
@@ -3635,51 +3628,40 @@ export class PerpsController extends BaseController<
     let awaitedInitializationStart = false;
     while (true) {
       const pendingDisconnect = this.#disconnectOperationPromise;
-      if (pendingDisconnect) {
-        awaitedDisconnect = true;
-        await pendingDisconnect;
-        continue;
-      }
-
-      const pendingReinitialization = this.#reinitializationOperationPromise;
-      if (pendingReinitialization) {
-        await pendingReinitialization;
-        continue;
-      }
-
       const pendingInitialization = this.#initializationPromise;
-      if (
-        this.state.initializationState === InitializationState.Initializing &&
-        pendingInitialization
-      ) {
-        await pendingInitialization;
-        continue;
+      const pending = this.#getPendingLifecycleOperation();
+      if (!pending) {
+        // Clients reconnect with disconnect() followed by init(), and the
+        // disconnect settles before init() is called. Give that init a
+        // bounded window to start rather than failing an action the
+        // reconnect will serve. Nothing here starts a connection the client
+        // did not ask for.
+        if (
+          awaitedDisconnect &&
+          !awaitedInitializationStart &&
+          !this.isInitialized &&
+          !pendingInitialization
+        ) {
+          awaitedInitializationStart = true;
+          await this.#waitForInitializationStart(
+            PERPS_CONSTANTS.ConnectionTimeoutMs,
+          );
+          continue;
+        }
+
+        if (awaitedDisconnect && this.#getActionContext() !== issuedContext) {
+          throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
+        }
+
+        // The settled point: run the selection here, in the same turn as
+        // the final checks.
+        return select();
       }
 
-      // Clients reconnect with disconnect() followed by init(), and the
-      // disconnect settles before init() is called. Give that init a bounded
-      // window to start rather than failing an action the reconnect will
-      // serve. Nothing here starts a connection the client did not ask for.
-      if (
-        awaitedDisconnect &&
-        !awaitedInitializationStart &&
-        !this.isInitialized &&
-        !pendingInitialization
-      ) {
-        awaitedInitializationStart = true;
-        await this.#waitForInitializationStart(
-          PERPS_CONSTANTS.ConnectionTimeoutMs,
-        );
-        continue;
+      if (pending === pendingDisconnect) {
+        awaitedDisconnect = true;
       }
-
-      if (awaitedDisconnect && this.#getActionContext() !== issuedContext) {
-        throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
-      }
-
-      // The settled point: run the selection here, in the same turn as the
-      // final checks.
-      return select();
+      await pending;
     }
   }
 
@@ -6502,19 +6484,16 @@ export class PerpsController extends BaseController<
   async getAccountState(
     params?: PerpsGetAccountStateParams,
   ): Promise<AccountState> {
-    // The route is consumed here. Providers receive only venue-local read
-    // options, even from callers that bypass the type, and an absent params
-    // object stays absent.
-    const providerId = params?.providerId;
-    const readParams =
-      params === undefined || providerId === undefined
-        ? params
-        : stripAccountStateRoute(params);
-    if (providerId !== undefined) {
-      // The route is consumed here: quiet readiness checks and the registry
-      // lookup. They must run in the same turn as the lifecycle settle — a
-      // transition that starts right after the wait would otherwise turn a
-      // ready read into a spurious refusal — and never write home state.
+    if (params?.providerId !== undefined) {
+      // The route is consumed here. The named branch destructures the
+      // venue-local read options out of the caller's params, so providers
+      // never receive the route even from callers that bypass the public
+      // types. Unrouted paths below leave params alone.
+      const { providerId, ...readParams } = params;
+      // Quiet readiness checks and the registry lookup. They must run in the
+      // same turn as the lifecycle settle — a transition that starts right
+      // after the wait would otherwise turn a ready read into a spurious
+      // refusal — and never write home state.
       const selectRoutedProvider = (): PerpsProvider => {
         // Mirror getActiveProvider's readiness rejections, but report them
         // only to the caller.
@@ -6536,9 +6515,10 @@ export class PerpsController extends BaseController<
         }
         return routedProvider;
       };
-      const routedProvider = this.#isLifecycleSettled()
-        ? selectRoutedProvider()
-        : await this.#awaitProviderLifecycleThen(selectRoutedProvider);
+      const routedProvider =
+        this.#getPendingLifecycleOperation() === undefined
+          ? selectRoutedProvider()
+          : await this.#awaitProviderLifecycleThen(selectRoutedProvider);
       // No state manager and no account-data context: an off-venue read is a
       // plain data result and must not overwrite the active account snapshot
       // or the home last-error state.
@@ -6557,19 +6537,19 @@ export class PerpsController extends BaseController<
 
     // For standalone mode, access provider directly without initialization check
     // This allows discovery use cases (checking if user has perps funds) without full perps setup
-    if (readParams?.standalone && readParams.userAddress) {
+    if (params?.standalone && params.userAddress) {
       // Use activeProviderInstance if available (respects provider abstraction)
       // Fallback to cached standalone provider for pre-initialization discovery
       const provider =
         this.activeProviderInstance ?? this.#getOrCreateStandaloneProvider();
-      const operation = provider.getAccountState(readParams);
+      const operation = provider.getAccountState(params);
       return provider === this.#standaloneProvider
         ? this.#trackStandaloneProviderOperation(provider, operation)
         : operation;
     }
 
     const provider = this.getActiveProvider();
-    const accountId = readParams?.accountId;
+    const accountId = params?.accountId;
     const selectedAddress = this.#reconcileSelectedTradingAddress(accountId);
     const requestAddress =
       accountId === undefined
@@ -6578,7 +6558,7 @@ export class PerpsController extends BaseController<
     const selectedAccountGeneration = this.#selectedAccountGeneration;
     return this.#marketDataService.getAccountState({
       provider,
-      params: readParams,
+      params,
       context: this.#createServiceContext('getAccountState', {
         accountDataContext: {
           // Match the live account data context. A combined snapshot is
