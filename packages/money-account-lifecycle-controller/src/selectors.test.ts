@@ -4,6 +4,7 @@ import type {
 } from '@metamask/chomp-api-service';
 import type {
   BindingMigrationPhase,
+  BindingMigrationResult,
   BindingMigratorStatus,
 } from '@metamask/money-account-utils';
 import type { Hex } from '@metamask/utils';
@@ -64,9 +65,18 @@ const MIGRATED: MoneyAccountLifecycle = {
   },
 };
 
+const BLOCKED_RESULT: BindingMigrationResult = {
+  status: 'blocked',
+  reason: 'Needs a fix',
+};
+
 function buildState(
   lifecycle: MoneyAccountLifecycle,
-  migrators: [BindingMigrationPhase, BindingMigratorStatus['status']][],
+  migrators: [
+    BindingMigrationPhase,
+    BindingMigratorStatus['status'],
+    BindingMigrationResult?,
+  ][],
 ): MoneyAccountLifecycleControllerState {
   return {
     ...getDefaultMoneyAccountLifecycleControllerState(),
@@ -76,9 +86,9 @@ function buildState(
       previousAddress: PREVIOUS_ADDRESS,
       currentAddress: CURRENT_ADDRESS,
       migrators: Object.fromEntries(
-        migrators.map(([phase, status], index) => [
+        migrators.map(([phase, status, lastResult = null], index) => [
           `migrator-${index}`,
-          { phase, status, details: null, lastResult: null, lastError: null },
+          { phase, status, details: null, lastResult, lastError: null },
         ]),
       ),
     },
@@ -138,6 +148,34 @@ describe('moneyAccountLifecycleControllerSelectors', () => {
       },
     );
 
+    it.each(['pending', 'unknown'] as const)(
+      'is false when the last run of a migrator that is now %s was blocked, as only reconcile reads what it needs fresh',
+      (status) => {
+        expect(
+          selectHasUnfinishedBindingMigrations(
+            buildState(MIGRATING, [
+              ['afterLink', status, BLOCKED_RESULT],
+              ['afterDone', 'pending'],
+            ]),
+          ),
+        ).toBe(false);
+      },
+    );
+
+    it.each(['completed', 'not_required'] as const)(
+      'ignores a blocked last run once the migrator is %s',
+      (status) => {
+        expect(
+          selectHasUnfinishedBindingMigrations(
+            buildState(MIGRATING, [
+              ['afterLink', status, BLOCKED_RESULT],
+              ['afterDone', 'pending'],
+            ]),
+          ),
+        ).toBe(true);
+      },
+    );
+
     it('is true when an unfinished migrator comes before a blocked phase', () => {
       expect(
         selectHasUnfinishedBindingMigrations(
@@ -191,6 +229,20 @@ describe('moneyAccountLifecycleControllerSelectors', () => {
       ).toStrictEqual(['migrator-0', 'migrator-2']);
     });
 
+    it('lists the ids of pending or unknown migrators whose last run was blocked', () => {
+      expect(
+        selectBlockedBindingMigrations(
+          buildState(MIGRATING, [
+            ['afterLink', 'pending', BLOCKED_RESULT],
+            ['afterLink', 'unknown', BLOCKED_RESULT],
+            ['afterLink', 'completed', BLOCKED_RESULT],
+            ['afterLink', 'not_required', BLOCKED_RESULT],
+            ['afterLink', 'pending', { status: 'pending', reason: 'Retry' }],
+          ]),
+        ),
+      ).toStrictEqual(['migrator-0', 'migrator-1']);
+    });
+
     it('returns the same array while the binding migrations are unchanged', () => {
       const state = buildState(MIGRATED, [['afterDone', 'blocked']]);
 
@@ -240,6 +292,17 @@ describe('moneyAccountLifecycleControllerSelectors', () => {
         ).toStrictEqual(['migrator-0', 'migrator-2']);
       },
     );
+
+    it('leaves out a migrator of a passed phase whose last run was blocked, as it is listed as blocked', () => {
+      expect(
+        selectSkippedBindingMigrations(
+          buildState(MIGRATED, [
+            ['afterLink', 'pending', BLOCKED_RESULT],
+            ['afterLink', 'pending'],
+          ]),
+        ),
+      ).toStrictEqual(['migrator-1']);
+    });
 
     it('returns the same array while the state is unchanged', () => {
       const state = buildState(MIGRATED, [['afterLink', 'unknown']]);
