@@ -44,6 +44,34 @@ import {
 
 vi.mock('uuid', () => ({ v4: () => 'mock-trace-id' }));
 
+/**
+ * A Chase snapshot for a waiting session: active, owning no child.
+ *
+ * @returns The snapshot.
+ */
+const waitingChaseSnapshot = (): Record<string, unknown> => ({
+  handle: 'chase-handle',
+  symbol: 'BTC',
+  side: 'buy',
+  originalSize: '0.1',
+  remainingSize: '0.1',
+  arrivalPrice: '50000',
+  restingOrderId: null,
+  repricings: 0,
+  startedAt: 1_700_000_000_000,
+  status: 'active',
+});
+
+/**
+ * Flush the watcher's async read chain.
+ * Awaits a macrotask so every microtask in the chain has settled.
+ */
+const flushChaseWatch = async (): Promise<void> => {
+  await new Promise<void>((resolve) => {
+    setTimeout(resolve, 0);
+  });
+};
+
 describe('TradingService', () => {
   let mockProvider: Mocked<PerpsProvider>;
   let mockContext: ServiceContext;
@@ -58,6 +86,20 @@ describe('TradingService', () => {
     calculateUserFeeDiscount: Mock;
     resolveFee: Mock;
   };
+
+  /**
+   * Statuses of every trade-transaction event emitted so far.
+   *
+   * @returns The `status` property of each event, in emission order.
+   */
+  const tradeTransactionStatuses = (): unknown[] =>
+    (
+      mockDeps.metrics.trackPerpsEvent as Mock<
+        (...args: [PerpsAnalyticsEvent, Record<string, unknown>]) => void
+      >
+    ).mock.calls
+      .filter((call) => call[0] === PerpsAnalyticsEvent.TradeTransaction)
+      .map((call) => call[1][PERPS_EVENT_PROPERTY.STATUS]);
 
   const defaultFeeResolution: PerpsFeeResolution = {
     feeBips: 10,
@@ -975,7 +1017,91 @@ describe('TradingService', () => {
       );
     });
 
-    it('tracks a waiting Chase handle as submitted, not executed', async () => {
+    it('emits no result event for a waiting Chase and reports its first rest exactly once', async () => {
+      const orderParams: OrderParams = {
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        orderType: 'chase',
+        leverage: 10,
+        trackingData: { source: 'trending', tradeWithToken: false },
+      };
+      mockProvider.placeOrder.mockResolvedValue({
+        success: true,
+        orderId: 'chase-handle',
+        childOrderIds: [],
+        placement: 'waiting',
+        submittedSize: '0.1',
+      });
+      mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+        undefined,
+      );
+
+      const callbacks: (() => void)[] = [];
+      const unsubscribe = vi.fn();
+      (
+        mockProvider.subscribeToChaseOrderChanges as Mock<
+          (params: { callback: () => void }) => () => void
+        >
+      ).mockImplementation(({ callback }: { callback: () => void }) => {
+        callbacks.push(callback);
+        return unsubscribe;
+      });
+      (mockProvider.getChaseOrders as Mock).mockResolvedValue([
+        waitingChaseSnapshot(),
+      ]);
+
+      await tradingService.placeOrder({
+        provider: mockProvider,
+        params: orderParams,
+        context: mockContext,
+        reportOrderToDataLake: mockReportOrderToDataLake,
+      });
+
+      // Only the pre-call submission event: no duplicate submitted, and no
+      // executed for a handle the venue has not accepted anything for.
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+      ]);
+      expect(mockProvider.subscribeToChaseOrderChanges).toHaveBeenCalled();
+
+      // The session's first child rests: the boundary fires exactly once,
+      // with the full result property set and a completion duration.
+      (mockProvider.getChaseOrders as Mock).mockResolvedValue([
+        { ...waitingChaseSnapshot(), restingOrderId: '55' },
+      ]);
+      callbacks[0]();
+      await flushChaseWatch();
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+        PERPS_EVENT_VALUE.STATUS.EXECUTED,
+      ]);
+      expect(unsubscribe).toHaveBeenCalled();
+      expect(mockDeps.metrics.trackPerpsEvent).toHaveBeenCalledWith(
+        PerpsAnalyticsEvent.TradeTransaction,
+        expect.objectContaining({
+          [PERPS_EVENT_PROPERTY.STATUS]: PERPS_EVENT_VALUE.STATUS.EXECUTED,
+          [PERPS_EVENT_PROPERTY.ASSET]: 'BTC',
+          [PERPS_EVENT_PROPERTY.DIRECTION]: PERPS_EVENT_VALUE.DIRECTION.LONG,
+          [PERPS_EVENT_PROPERTY.ORDER_TYPE]: 'chase',
+          [PERPS_EVENT_PROPERTY.LEVERAGE]: 10,
+          [PERPS_EVENT_PROPERTY.ORDER_SIZE]: 0.1,
+          [PERPS_EVENT_PROPERTY.SOURCE]: 'trending',
+          [PERPS_EVENT_PROPERTY.TRADE_WITH_TOKEN]: false,
+          [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: expect.any(Number),
+        }),
+      );
+
+      // A second change of the same session emits nothing more.
+      callbacks[0]();
+      await flushChaseWatch();
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+        PERPS_EVENT_VALUE.STATUS.EXECUTED,
+      ]);
+    });
+
+    it('stops watching a waiting Chase that ends without resting', async () => {
       const orderParams: OrderParams = {
         symbol: 'BTC',
         isBuy: true,
@@ -983,14 +1109,69 @@ describe('TradingService', () => {
         orderType: 'chase',
         leverage: 10,
       };
-      // A waiting Chase: the strategy was accepted but no child rests yet, so
-      // the venue has not accepted a placement and the status must not be
-      // executed.
       mockProvider.placeOrder.mockResolvedValue({
         success: true,
         orderId: 'chase-handle',
         childOrderIds: [],
+        placement: 'waiting',
         submittedSize: '0.1',
+      });
+      mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+        undefined,
+      );
+
+      const callbacks: (() => void)[] = [];
+      const unsubscribe = vi.fn();
+      (
+        mockProvider.subscribeToChaseOrderChanges as Mock<
+          (params: { callback: () => void }) => () => void
+        >
+      ).mockImplementation(({ callback }: { callback: () => void }) => {
+        callbacks.push(callback);
+        return unsubscribe;
+      });
+      // The session stops before any child rests: its snapshot is terminal
+      // with no resting order.
+      (mockProvider.getChaseOrders as Mock).mockResolvedValue([
+        {
+          ...waitingChaseSnapshot(),
+          status: 'canceled',
+          stopReason: 'duration_reached',
+        },
+      ]);
+
+      await tradingService.placeOrder({
+        provider: mockProvider,
+        params: orderParams,
+        context: mockContext,
+        reportOrderToDataLake: mockReportOrderToDataLake,
+      });
+
+      callbacks[0]();
+      await flushChaseWatch();
+
+      // No executed, no failed: the snapshot carries the outcome.
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+      ]);
+      expect(unsubscribe).toHaveBeenCalled();
+    });
+
+    it('tracks a filled Chase without remaining children as executed', async () => {
+      // Lighter reports a filled Chase with an empty `childOrderIds` and no
+      // `placement`: an empty array is not a waiting handle, so the result
+      // keeps its executed boundary.
+      const orderParams: OrderParams = {
+        symbol: 'ETH',
+        isBuy: true,
+        size: '1',
+        orderType: 'chase',
+        leverage: 5,
+      };
+      mockProvider.placeOrder.mockResolvedValue({
+        success: true,
+        orderId: 'lighter-chase',
+        childOrderIds: [],
       });
       mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
         undefined,
@@ -1003,16 +1184,11 @@ describe('TradingService', () => {
         reportOrderToDataLake: mockReportOrderToDataLake,
       });
 
-      const statuses = (
-        mockDeps.metrics.trackPerpsEvent as Mock<
-          (...args: [PerpsAnalyticsEvent, Record<string, unknown>]) => void
-        >
-      ).mock.calls
-        .filter((call) => call[0] === PerpsAnalyticsEvent.TradeTransaction)
-        .map((call) => call[1][PERPS_EVENT_PROPERTY.STATUS]);
-      expect(statuses).toContain(PERPS_EVENT_VALUE.STATUS.SUBMITTED);
-      expect(statuses).not.toContain(PERPS_EVENT_VALUE.STATUS.EXECUTED);
-      expect(statuses).not.toContain(PERPS_EVENT_VALUE.STATUS.FAILED);
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+        PERPS_EVENT_VALUE.STATUS.EXECUTED,
+      ]);
+      expect(mockProvider.subscribeToChaseOrderChanges).not.toHaveBeenCalled();
     });
 
     it('tracks accepted Scale size and weighted limit price separately from execution price', async () => {

@@ -576,6 +576,16 @@ export type OrderResult = {
   // These IDs establish ownership, not current resting status; re-read before
   // cancellation. They exclude the old protection cancelled by replacement.
   childOrderIds?: string[];
+  /**
+   * Whether the placement's strategy accepted with a child already resting on
+   * the book, or is still waiting for a venue slot its retries keep refusing
+   * (a confirmed post-only would-cross refusal, for example). Only a waiting
+   * strategy sets this: `resting` is the default every other successful
+   * result means, including a strategy whose child rested inside the call.
+   * Consumers must not treat `success: true` as a venue acceptance without
+   * checking it — a waiting handle is neither a fill nor a resting order.
+   */
+  placement?: 'resting' | 'waiting';
   providerId?: PerpsProviderType; // Multi-provider: which provider executed this order (injected by aggregator)
   /**
    * Structured record of venue state that was ALREADY committed before the
@@ -757,10 +767,18 @@ export type ChaseOrder = {
   originalSize: string;
   remainingSize: string;
   arrivalPrice: string;
-  restingPrice: string;
+  /**
+   * Price the resting child sits at. Absent while no child rests: a Chase
+   * waiting to retry a refused attempt owns no child, so it has no resting
+   * price to show — the next attempt is priced from the book it reads then.
+   */
+  restingPrice?: string;
   restingOrderId: string | null;
-  /** Adverse distance of the resting child from arrival, rounded to whole bps. */
-  distanceChasedBps: number;
+  /**
+   * Adverse distance of the resting child from arrival, rounded to whole bps.
+   * Absent while no child rests, together with `restingPrice`.
+   */
+  distanceChasedBps?: number;
   /**
    * Optional adverse-touch stop, strictly between 0 and 10,000 bps.
    * The resting child may sit just inside this boundary after price-grid rounding.

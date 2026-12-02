@@ -40,6 +40,7 @@ export const createMockHyperLiquidProvider = (): Mocked<HyperLiquidProvider> =>
     cancelOrders: vi.fn(),
     getTwapOrders: vi.fn().mockResolvedValue([]),
     getChaseOrders: vi.fn().mockResolvedValue([]),
+    subscribeToChaseOrderChanges: vi.fn(() => vi.fn()),
     suspendChaseOrders: vi.fn().mockResolvedValue([]),
     closePosition: vi.fn(),
     closePositions: vi.fn(),
