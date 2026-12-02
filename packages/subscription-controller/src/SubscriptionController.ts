@@ -14,7 +14,6 @@ import { BigNumber } from 'bignumber.js';
 import deepEqual from 'fast-deep-equal';
 
 import {
-  ACTIVE_SUBSCRIPTION_STATUSES,
   controllerName,
   DEFAULT_POLLING_INTERVAL,
   REFUND_ELIGIBLE_COUNTRIES,
@@ -24,6 +23,7 @@ import {
 import { createModuleLogger, projectLogger } from './logger.js';
 import {
   getSubscriptionByProduct,
+  hasExistingSubscriptionForStart,
   selectIsActiveSubscriber,
 } from './selectors.js';
 import type { SubscriptionControllerMethodActions } from './SubscriptionController-method-action-types.js';
@@ -1311,14 +1311,7 @@ export class SubscriptionController extends StaticIntervalPollingController()<
   }
 
   #assertIsUserNotSubscribed({ products }: { products: ProductType[] }): void {
-    const subscription = this.state.subscriptions.find((sub) =>
-      sub.products.some((product) => products.includes(product.name)),
-    );
-
-    if (
-      subscription &&
-      ACTIVE_SUBSCRIPTION_STATUSES.includes(subscription.status)
-    ) {
+    if (hasExistingSubscriptionForStart(this.state.subscriptions, products)) {
       throw new Error(SubscriptionControllerErrorMessage.UserAlreadySubscribed);
     }
   }

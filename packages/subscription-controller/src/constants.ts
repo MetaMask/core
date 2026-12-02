@@ -120,6 +120,19 @@ export const ACTIVE_SUBSCRIPTION_STATUSES = [
 ] as string[];
 
 /**
+ * Subscription statuses treated as an existing Money Account Plus membership
+ * when checking whether a user can start a new subscription. Includes active
+ * statuses plus recoverable statuses awaiting payment or recovery.
+ */
+export const MONEY_ACCOUNT_PLUS_MEMBERSHIP_STATUSES = [
+  ...ACTIVE_SUBSCRIPTION_STATUSES,
+  SUBSCRIPTION_STATUSES.awaitingFunds,
+  SUBSCRIPTION_STATUSES.paused,
+  SUBSCRIPTION_STATUSES.pastDue,
+  SUBSCRIPTION_STATUSES.unpaid,
+] as string[];
+
+/**
  * ISO 3166-1 alpha-2 country codes eligible for refund (EU 27 + EEA).
  *
  * Used to set `isEligibleForRefund` when starting a subscription.
