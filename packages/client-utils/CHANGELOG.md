@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `eth-chainlist` from `^0.0.881` to `^0.0.888` ([#11815](https://github.com/MetaMask/core/pull/11815))
 
+### Fixed
+
+- Map spoofed outgoing ERC-20 Transfer events (address poisoning) to `contractInteraction` instead of `send` when the subject did not sign the transaction and it is an ERC-20 `transfer` call or classified as `SPAM_TOKEN_TRANSFER` ([#11847](https://github.com/MetaMask/core/pull/11847))
+
 ## [3.4.1]
 
 ### Changed
