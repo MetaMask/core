@@ -882,18 +882,27 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
       it.each<{
         description: string;
         settle: (deferred: DeferredPromise<BindingMigrationResult>) => void;
+        lastResult: BindingMigrationResult;
+        lastError: string | null;
+        reports: number;
       }>([
         {
           description: 'completes',
           settle: ({ resolve }): void => resolve({ status: 'completed' }),
+          lastResult: { status: 'completed' },
+          lastError: null,
+          reports: 1,
         },
         {
           description: 'fails',
           settle: ({ reject }): void => reject(new Error('Too late')),
+          lastResult: { status: 'pending', reason: 'Too late' },
+          lastError: 'Too late',
+          reports: 2,
         },
       ])(
-        'ignores a migrator that $description after timing out',
-        async ({ settle }) => {
+        'records the result of a migrator that $description after timing out',
+        async ({ settle, lastResult, lastError, reports }) => {
           await withController(async ({ controller, mocks }) => {
             mocks.getDerivedIdentities
               .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
@@ -911,14 +920,105 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
               .catch((error: unknown) => error);
             await vi.advanceTimersByTimeAsync(1000);
             await migration;
+            slow.getStatus.mockClear();
             settle(deferred);
             await vi.advanceTimersByTimeAsync(0);
 
-            expect(getMigrators(controller).slow?.lastResult).toStrictEqual({
-              status: 'pending',
-              reason: 'Timed out after 1000 ms',
+            expect(getMigrators(controller).slow).toMatchObject({
+              lastResult,
+              lastError,
             });
-            expect(mocks.captureException).toHaveBeenCalledTimes(1);
+            expect(slow.getStatus).toHaveBeenCalled();
+            expect(mocks.captureException).toHaveBeenCalledTimes(reports);
+          });
+        },
+      );
+
+      it('reports an error recording the result of a migrator that settles after timing out', async () => {
+        await withController(async ({ controller, mocks }) => {
+          mocks.getDerivedIdentities
+            .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+            .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+            .mockResolvedValue({
+              identities: [MIGRATING_TO_SUCCESSOR_IDENTITY],
+            });
+          const deferred = createDeferredPromise<BindingMigrationResult>();
+          const slow = buildBindingMigrator({ id: 'slow', timeoutMs: 1000 });
+          slow.reconcile.mockReturnValue(deferred.promise);
+          controller.registerBindingMigrator(slow);
+
+          const migration = controller
+            .startMigration()
+            .catch((error: unknown) => error);
+          await vi.advanceTimersByTimeAsync(1000);
+          await migration;
+          const error = new Error('Keyring unavailable');
+          mocks.getMoneyAccount.mockImplementation(() => {
+            throw error;
+          });
+          deferred.resolve({ status: 'completed' });
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(mocks.captureException).toHaveBeenCalledWith(error);
+        });
+      });
+
+      it.each<{
+        description: string;
+        interrupt: (args: {
+          controller: MoneyAccountLifecycleController;
+          gates: { isUnlocked: boolean };
+        }) => void;
+        bindingMigrations: unknown;
+      }>([
+        {
+          description: 'the wallet is locked',
+          interrupt: ({ gates }): void => {
+            gates.isUnlocked = false;
+          },
+          bindingMigrations: expect.objectContaining({
+            migrators: {
+              slow: expect.objectContaining({
+                lastResult: {
+                  status: 'pending',
+                  reason: 'Timed out after 1000 ms',
+                },
+              }),
+            },
+          }),
+        },
+        {
+          description: 'the state was cleared',
+          interrupt: ({ controller }): void => controller.clearState(),
+          bindingMigrations: null,
+        },
+      ])(
+        'ignores the result of a migrator that settles after timing out when $description',
+        async ({ interrupt, bindingMigrations }) => {
+          await withController(async ({ controller, gates, mocks }) => {
+            mocks.getDerivedIdentities
+              .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+              .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+              .mockResolvedValue({
+                identities: [MIGRATING_TO_SUCCESSOR_IDENTITY],
+              });
+            const deferred = createDeferredPromise<BindingMigrationResult>();
+            const slow = buildBindingMigrator({ id: 'slow', timeoutMs: 1000 });
+            slow.reconcile.mockReturnValue(deferred.promise);
+            controller.registerBindingMigrator(slow);
+
+            const migration = controller
+              .startMigration()
+              .catch((error: unknown) => error);
+            await vi.advanceTimersByTimeAsync(1000);
+            await migration;
+            interrupt({ controller, gates });
+            deferred.resolve({ status: 'completed' });
+            await vi.advanceTimersByTimeAsync(0);
+
+            expect(controller.state.bindingMigrations).toStrictEqual(
+              bindingMigrations,
+            );
           });
         },
       );
@@ -986,7 +1086,7 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
         );
       });
 
-      it('throws naming an incomplete afterDone migrator', async () => {
+      it('resolves once the funds transfer has started even when an afterDone migrator is incomplete, recording its result', async () => {
         await withController(
           { mpcAccountAddress: MFA_ACCOUNT_ADDRESS },
           async ({ controller, mocks }) => {
@@ -1007,21 +1107,37 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
             });
             controller.registerBindingMigrator(migrator);
 
-            const migration = controller
-              .startMigration()
-              .catch((error: unknown) => error);
+            const migration = controller.startMigration();
             await vi.advanceTimersByTimeAsync(2000);
 
-            expect(await migration).toStrictEqual(
-              new BindingMigrationIncompleteError('afterDone', [
-                {
-                  migratorId: 'rewards',
-                  result: { status: 'pending', reason: 'Busy' },
-                },
-              ]),
-            );
+            expect(await migration).toBeUndefined();
+            expect(
+              controller.state.bindingMigrations?.migrators.rewards.lastResult,
+            ).toStrictEqual({ status: 'pending', reason: 'Busy' });
+            expect(mocks.captureException).not.toHaveBeenCalled();
           },
         );
+      });
+
+      it('resolves and reports the error when the migration finished on another MPC Money Account', async () => {
+        await withController(async ({ controller, mocks }) => {
+          mocks.getDerivedIdentityByAddress.mockResolvedValue(
+            buildMigratedIdentityResponse(),
+          );
+          const migrator = buildBindingMigrator({ phase: 'afterDone' });
+          controller.registerBindingMigrator(migrator);
+
+          const migration = controller.startMigration();
+          await vi.advanceTimersByTimeAsync(2000);
+
+          expect(await migration).toBeUndefined();
+          expect(migrator.reconcile).not.toHaveBeenCalled();
+          expect(mocks.captureException).toHaveBeenCalledWith(
+            new Error(
+              `Money Account ${MONEY_ACCOUNT_ADDRESS} has migrated to ${MIGRATED_IDENTITY.currentAddress}, which is not the MPC Money Account of this wallet`,
+            ),
+          );
+        });
       });
 
       it('gives up waiting after a minute, backing off between checks, without running the afterDone migrators', async () => {
@@ -1097,23 +1213,37 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
         );
       });
 
-      it('throws when the wallet locks while waiting', async () => {
+      it('resolves without running the afterDone migrators when the wallet locks while waiting, as the funds are already moving', async () => {
         await withController(async ({ controller, gates, mocks }) => {
-          controller.registerBindingMigrator(
-            buildBindingMigrator({ phase: 'afterDone' }),
-          );
+          const migrator = buildBindingMigrator({ phase: 'afterDone' });
+          controller.registerBindingMigrator(migrator);
 
-          const migration = controller
-            .startMigration()
-            .catch((error: unknown) => error);
+          const migration = controller.startMigration();
           await vi.advanceTimersByTimeAsync(1000);
           gates.isUnlocked = false;
           await vi.advanceTimersByTimeAsync(1000);
 
-          expect(await migration).toStrictEqual(
-            new Error('Money Account migration is not available'),
-          );
+          expect(await migration).toBeUndefined();
           expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(1);
+          expect(migrator.reconcile).not.toHaveBeenCalled();
+          expect(mocks.captureException).not.toHaveBeenCalled();
+        });
+      });
+
+      it('resolves without running the afterDone migrators when the state is cleared while waiting', async () => {
+        await withController(async ({ controller, mocks }) => {
+          const migrator = buildBindingMigrator({ phase: 'afterDone' });
+          controller.registerBindingMigrator(migrator);
+
+          const migration = controller.startMigration();
+          await vi.advanceTimersByTimeAsync(1000);
+          controller.clearState();
+          await vi.advanceTimersByTimeAsync(1000);
+
+          expect(await migration).toBeUndefined();
+          expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(1);
+          expect(migrator.reconcile).not.toHaveBeenCalled();
+          expect(mocks.captureException).not.toHaveBeenCalled();
         });
       });
 

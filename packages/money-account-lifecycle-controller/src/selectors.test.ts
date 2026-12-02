@@ -199,13 +199,48 @@ describe('moneyAccountLifecycleControllerSelectors', () => {
         ]);
 
         expect(selectHasUnfinishedBindingMigrations(state)).toBe(false);
-        expect(
-          selectHasUnfinishedBindingMigrations(
-            buildState(lifecycle, [['afterDone', 'pending']]),
-          ),
-        ).toBe(true);
       },
     );
+
+    it.each<[BindingMigratorStatus['status'], 'transfer' | 'premiumTransfer']>([
+      ['pending', 'transfer'],
+      ['unknown', 'transfer'],
+      ['pending', 'premiumTransfer'],
+    ])(
+      'ignores a %s afterDone migrator while the %s is in progress, as startMigration could only wait for it',
+      (status, transferKey) => {
+        const lifecycle: MoneyAccountLifecycle = {
+          type: 'migrating',
+          identity: {
+            ...MIGRATING_IDENTITY,
+            migration: {
+              ...MIGRATION,
+              [transferKey]: { requestId: 'request-id', status: 'PENDING' },
+            },
+          },
+        };
+
+        expect(
+          selectHasUnfinishedBindingMigrations(
+            buildState(lifecycle, [['afterDone', status]]),
+          ),
+        ).toBe(false);
+      },
+    );
+
+    it.each([
+      ['before the funds transfer starts', MIGRATING],
+      ['once the money account has migrated', MIGRATED],
+    ])('counts an unfinished afterDone migrator %s', (_description, lifecycle) => {
+      expect(
+        selectHasUnfinishedBindingMigrations(
+          buildState(lifecycle, [
+            ['afterLink', 'completed'],
+            ['afterDone', 'pending'],
+          ]),
+        ),
+      ).toBe(true);
+    });
   });
 
   describe('selectBlockedBindingMigrations', () => {
