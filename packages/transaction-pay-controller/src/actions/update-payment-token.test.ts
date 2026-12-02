@@ -4,7 +4,11 @@ import { noop } from 'lodash-es';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mockModuleExcept } from '../../tests/mock-module-except.js';
-import type { TransactionData, TransactionPaymentToken } from '../types.js';
+import type {
+  TransactionData,
+  TransactionPaymentToken,
+  UpdateTransactionDataCallback,
+} from '../types.js';
 import { getEvmAccountAddress, getAssetAccount } from '../utils/account.js';
 import type { AssetAccount } from '../utils/account.js';
 import {
@@ -27,6 +31,13 @@ vi.mock(import('../utils/transaction.js'));
 
 const TOKEN_ADDRESS_MOCK = '0x123';
 const ASSET_ID_MOCK: CaipAssetType = `eip155:1/erc20:${TOKEN_ADDRESS_MOCK}`;
+const NATIVE_ETH_ASSET_ID_MOCK: CaipAssetType = 'eip155:1/slip44:60';
+const NATIVE_POLYGON_ERC20_ASSET_ID_MOCK: CaipAssetType =
+  'eip155:137/erc20:0x0000000000000000000000000000000000001010';
+const NATIVE_POLYGON_ZERO_ASSET_ID_MOCK: CaipAssetType =
+  'eip155:137/erc20:0x0000000000000000000000000000000000000000';
+const NATIVE_GNOSIS_ERC20_ASSET_ID_MOCK: CaipAssetType =
+  'eip155:100/erc20:0x0000000000000000000000000000000000000000';
 const FROM_MOCK = '0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed';
 const FROM_CHECKSUM_MOCK = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 const FROM_ACCOUNT_ID_MOCK = 'from-account-id';
@@ -370,6 +381,127 @@ describe('Update Payment Token Action', () => {
       ),
     ).toThrow('Transaction not found');
   });
+
+  describe('isMaxAmount handling', () => {
+    it.each([
+      ['EVM slip44 native token', NATIVE_ETH_ASSET_ID_MOCK],
+      ['Polygon native ERC-20 sentinel', NATIVE_POLYGON_ERC20_ASSET_ID_MOCK],
+      ['Polygon zero-address native token', NATIVE_POLYGON_ZERO_ASSET_ID_MOCK],
+      ['EVM zero-address native token', NATIVE_GNOSIS_ERC20_ASSET_ID_MOCK],
+    ])(
+      'clears isMaxAmount when switching to %s in non-post-quote flow',
+      (_label, assetId) => {
+        const updateTransactionDataMock =
+          vi.fn<UpdateTransactionDataCallback>();
+        const paymentOverride = {
+          chainId: '0x1',
+          tokenAddress: '0x1111111111111111111111111111111111111111',
+        };
+        const messenger = createMessengerMock({
+          [TRANSACTION_ID_MOCK]: { isMaxAmount: true },
+        });
+
+        updatePaymentToken(
+          {
+            assetId,
+            transactionId: TRANSACTION_ID_MOCK,
+          },
+          {
+            messenger,
+            updateTransactionData: updateTransactionDataMock,
+          },
+        );
+
+        const transactionDataMock = {
+          isMaxAmount: true,
+          paymentOverride,
+          refundTo: FROM_MOCK,
+          atomic: true,
+        } as unknown as TransactionData;
+        updateTransactionDataMock.mock.calls[0][1](transactionDataMock);
+
+        expect(transactionDataMock.isMaxAmount).toBe(false);
+        expect(transactionDataMock.paymentOverride).toStrictEqual(
+          paymentOverride,
+        );
+        expect(transactionDataMock.refundTo).toBe(FROM_MOCK);
+        expect(transactionDataMock.atomic).toBe(true);
+      },
+    );
+
+    it('keeps isMaxAmount when switching to a non-native EVM token', () => {
+      const updateTransactionDataMock = vi.fn<UpdateTransactionDataCallback>();
+      const messenger = createMessengerMock({
+        [TRANSACTION_ID_MOCK]: { isMaxAmount: true },
+      });
+
+      updatePaymentToken(
+        {
+          assetId: ASSET_ID_MOCK,
+          transactionId: TRANSACTION_ID_MOCK,
+        },
+        {
+          messenger,
+          updateTransactionData: updateTransactionDataMock,
+        },
+      );
+
+      const transactionDataMock = {
+        isMaxAmount: true,
+      } as TransactionData;
+      updateTransactionDataMock.mock.calls[0][1](transactionDataMock);
+
+      expect(transactionDataMock.isMaxAmount).toBe(true);
+    });
+
+    it('keeps isMaxAmount when switching to a native EVM token in post-quote flow', () => {
+      const updateTransactionDataMock = vi.fn<UpdateTransactionDataCallback>();
+      const messenger = createMessengerMock({
+        [TRANSACTION_ID_MOCK]: { isMaxAmount: true, isPostQuote: true },
+      });
+
+      updatePaymentToken(
+        {
+          assetId: NATIVE_ETH_ASSET_ID_MOCK,
+          transactionId: TRANSACTION_ID_MOCK,
+        },
+        {
+          messenger,
+          updateTransactionData: updateTransactionDataMock,
+        },
+      );
+
+      const transactionDataMock = {
+        isMaxAmount: true,
+        isPostQuote: true,
+      } as TransactionData;
+      updateTransactionDataMock.mock.calls[0][1](transactionDataMock);
+
+      expect(transactionDataMock.isMaxAmount).toBe(true);
+    });
+
+    it('leaves isMaxAmount undefined when switching to a native token without max set', () => {
+      const updateTransactionDataMock = vi.fn<UpdateTransactionDataCallback>();
+      const messenger = createMessengerMock();
+
+      updatePaymentToken(
+        {
+          assetId: NATIVE_ETH_ASSET_ID_MOCK,
+          transactionId: TRANSACTION_ID_MOCK,
+        },
+        {
+          messenger,
+          updateTransactionData: updateTransactionDataMock,
+        },
+      );
+
+      const transactionDataMock = {} as TransactionData;
+      updateTransactionDataMock.mock.calls[0][1](transactionDataMock);
+
+      expect(transactionDataMock.isMaxAmount).toBeUndefined();
+    });
+  });
+
   describe('non-EVM payment token', () => {
     const getAssetAccountMock = vi.mocked(getAssetAccount);
 
@@ -511,6 +643,86 @@ describe('Update Payment Token Action', () => {
           },
         ),
       ).toThrow('Payment token not found');
+    });
+
+    it('clears isMaxAmount when switching to a non-EVM native token in non-post-quote flow', () => {
+      const updateTransactionDataMock = vi.fn<UpdateTransactionDataCallback>();
+      const messenger = createMessengerMock({
+        [TRANSACTION_ID_MOCK]: { isMaxAmount: true },
+      });
+
+      updatePaymentToken(
+        {
+          assetId: SOL_ASSET_ID_MOCK,
+          transactionId: TRANSACTION_ID_MOCK,
+        },
+        {
+          messenger,
+          updateTransactionData: updateTransactionDataMock,
+        },
+      );
+
+      const transactionDataMock = {
+        isMaxAmount: true,
+      } as TransactionData;
+      updateTransactionDataMock.mock.calls[0][1](transactionDataMock);
+
+      expect(transactionDataMock.isMaxAmount).toBe(false);
+    });
+
+    it('keeps isMaxAmount when switching to a non-EVM native token in post-quote flow', () => {
+      const updateTransactionDataMock = vi.fn<UpdateTransactionDataCallback>();
+      const messenger = createMessengerMock({
+        [TRANSACTION_ID_MOCK]: { isMaxAmount: true, isPostQuote: true },
+      });
+
+      updatePaymentToken(
+        {
+          assetId: SOL_ASSET_ID_MOCK,
+          transactionId: TRANSACTION_ID_MOCK,
+        },
+        {
+          messenger,
+          updateTransactionData: updateTransactionDataMock,
+        },
+      );
+
+      const transactionDataMock = {
+        isMaxAmount: true,
+        isPostQuote: true,
+      } as TransactionData;
+      updateTransactionDataMock.mock.calls[0][1](transactionDataMock);
+
+      expect(transactionDataMock.isMaxAmount).toBe(true);
+    });
+
+    it('keeps isMaxAmount when switching to a non-native SPL token', () => {
+      getAssetInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
+      getAssetFiatRateMock.mockReturnValue({ fiatRate: '0.85', usdRate: '1' });
+      getAssetBalanceMock.mockReturnValue('2500000');
+
+      const updateTransactionDataMock = vi.fn<UpdateTransactionDataCallback>();
+      const messenger = createMessengerMock({
+        [TRANSACTION_ID_MOCK]: { isMaxAmount: true },
+      });
+
+      updatePaymentToken(
+        {
+          assetId: SPL_ASSET_ID_MOCK,
+          transactionId: TRANSACTION_ID_MOCK,
+        },
+        {
+          messenger,
+          updateTransactionData: updateTransactionDataMock,
+        },
+      );
+
+      const transactionDataMock = {
+        isMaxAmount: true,
+      } as TransactionData;
+      updateTransactionDataMock.mock.calls[0][1](transactionDataMock);
+
+      expect(transactionDataMock.isMaxAmount).toBe(true);
     });
   });
 });
