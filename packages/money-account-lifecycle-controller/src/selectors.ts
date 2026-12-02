@@ -40,7 +40,8 @@ const selectMoneyAccounts = (
  * of phases that have passed are left out, as `startMigration` never runs
  * them again. A blocked migrator needs investigation rather than another run,
  * and `startMigration` stops at its phase, so nothing from that phase onwards
- * counts.
+ * counts. Neither do `afterDone` migrators while the funds transfer is in
+ * progress, as `startMigration` could only wait for it to finish.
  *
  * @param state - The MoneyAccountLifecycleController state.
  * @returns True if a binding migrator that can still run is pending or
@@ -53,9 +54,16 @@ const selectHasUnfinishedBindingMigrations = createSelector(
       return false;
     }
     const migrators = Object.values(bindingMigrations.migrators);
-    for (const phase of getRunnableBindingMigrationPhases(
-      moneyAccounts[bindingMigrations.previousAddress],
-    )) {
+    const lifecycle = moneyAccounts[bindingMigrations.previousAddress];
+    const migration =
+      lifecycle?.type === 'migrating' ? lifecycle.identity.migration : null;
+    const isTransferringFunds = Boolean(
+      migration?.transfer ?? migration?.premiumTransfer,
+    );
+    for (const phase of getRunnableBindingMigrationPhases(lifecycle)) {
+      if (phase === 'afterDone' && isTransferringFunds) {
+        continue;
+      }
       const statuses = migrators
         .filter((migrator) => migrator.phase === phase)
         .map(getEffectiveStatus);

@@ -90,6 +90,11 @@ const DEFAULT_BINDING_MIGRATOR_TIMEOUT_MS = 30_000;
 
 const MAX_TIMEOUT_MS = 2 ** 31 - 1;
 
+type BindingMigratorOutcome = {
+  result: BindingMigrationResult;
+  error?: string;
+};
+
 const TIMED_OUT = Symbol('timed out');
 
 // Not an estimate of how long CHOMP takes to move the funds: there are no
@@ -560,7 +565,10 @@ export class MoneyAccountLifecycleController extends BaseController<
    * registered, this then waits up to a minute for CHOMP to finish moving the
    * funds and runs them. If the funds have not moved by then, or their
    * transfer failed, this resolves without running them; calling this again
-   * once the migration has finished runs them.
+   * once the migration has finished runs them. Once this call has started the
+   * funds transfer, which can't be undone, it resolves whatever happens while
+   * waiting or running the `afterDone` migrators: their outcome is recorded
+   * in `bindingMigrations`.
    *
    * Only one migration runs at a time. A call made while one is in flight
    * joins it instead of starting another: it gets the same promise, so it
@@ -575,7 +583,8 @@ export class MoneyAccountLifecycleController extends BaseController<
    * wallet stops being ready part way, or linking the successor, moving the
    * subscription, registering the intents or starting the funds transfer
    * fails. A `BindingMigrationIncompleteError` once every binding migrator of
-   * a phase has run, if any of them is pending or blocked.
+   * a phase has run, if any of them is pending or blocked, except for the
+   * `afterDone` migrators run after this call started the funds transfer.
    */
   async startMigration(): Promise<void> {
     const inFlight = this.#migrationInFlight;
@@ -845,6 +854,27 @@ export class MoneyAccountLifecycleController extends BaseController<
     if (!this.#hasBindingMigrators('afterDone')) {
       return;
     }
+    try {
+      await this.#finishMigration(moneyAccountAddress);
+    } catch (error) {
+      if (
+        !(error instanceof BindingMigrationIncompleteError) &&
+        this.#isCurrent(this.#migrationGeneration)
+      ) {
+        this.#reportError(error);
+      }
+    }
+  }
+
+  /**
+   * Waits for CHOMP to finish moving the funds, then runs the `afterDone`
+   * migrators. The migration can no longer be cancelled by then, so
+   * `#startMigration` does not let this fail it: the outcome of the
+   * migrators is recorded in `bindingMigrations`.
+   *
+   * @param moneyAccountAddress - The address of the Money Account.
+   */
+  async #finishMigration(moneyAccountAddress: Hex): Promise<void> {
     const migratedIdentity =
       await this.#waitForMigrationDone(moneyAccountAddress);
     if (!migratedIdentity) {
@@ -864,7 +894,8 @@ export class MoneyAccountLifecycleController extends BaseController<
    *
    * @param moneyAccountAddress - The address of the Money Account.
    * @returns The identity once it is `DONE`, or `undefined` when it is not
-   * `DONE` within the time limit or its funds transfer failed.
+   * `DONE` within the time limit, its funds transfer failed, or the wallet
+   * stops being ready.
    */
   async #waitForMigrationDone(
     moneyAccountAddress: Hex,
@@ -875,7 +906,9 @@ export class MoneyAccountLifecycleController extends BaseController<
       const wait = Math.min(delay, MIGRATION_DONE_TIMEOUT_MS - waited);
       await sleep(wait);
       waited += wait;
-      this.#assertReadyToMigrate();
+      if (!this.#isCurrent(this.#migrationGeneration)) {
+        return undefined;
+      }
       try {
         const response = await this.messenger.call(
           'ChompApiService:getDerivedIdentityByAddress',
@@ -977,50 +1010,102 @@ export class MoneyAccountLifecycleController extends BaseController<
   async #reconcileBindingMigrator(
     migrator: BindingMigrator,
     context: BindingMigrationContext,
-  ): Promise<{ result: BindingMigrationResult; error?: string }> {
+  ): Promise<BindingMigratorOutcome> {
     const timeoutMs = migrator.timeoutMs ?? DEFAULT_BINDING_MIGRATOR_TIMEOUT_MS;
+    const settled = this.#reconcile(migrator, context)
+      .then((outcome) => this.#toBindingMigratorOutcome(migrator, outcome))
+      .catch((error: unknown): BindingMigratorOutcome => {
+        this.#reportError(error);
+        const message = getSafeErrorMessage(error);
+        return { result: { status: 'pending', reason: message }, error: message };
+      });
+
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
     try {
       const outcome = await Promise.race([
-        this.#reconcile(migrator, context),
+        settled,
         new Promise<typeof TIMED_OUT>((resolve) => {
           timeoutId = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
         }),
       ]);
-      if (outcome === TIMED_OUT) {
-        const reason = `Timed out after ${timeoutMs} ms`;
-        this.#reportError(
-          new Error(
-            `Binding migrator '${migrator.id}' timed out after ${timeoutMs} ms`,
-          ),
-        );
-        return { result: { status: 'pending', reason }, error: reason };
+      if (outcome !== TIMED_OUT) {
+        return outcome;
       }
-      const result = sanitizeBindingMigrationResult(outcome);
-      if (!result) {
-        const reason = 'Invalid result';
-        this.#reportError(
-          new Error(
-            `Binding migrator '${migrator.id}' returned an invalid result`,
-          ),
-        );
-        return { result: { status: 'pending', reason }, error: reason };
-      }
-      if (result.status === 'blocked') {
-        this.#reportError(
-          new Error(
-            `Binding migrator '${migrator.id}' is blocked: ${result.reason}`,
-          ),
-        );
-      }
-      return { result };
-    } catch (error) {
-      this.#reportError(error);
-      const message = getSafeErrorMessage(error);
-      return { result: { status: 'pending', reason: message }, error: message };
+
+      const reason = `Timed out after ${timeoutMs} ms`;
+      this.#reportError(
+        new Error(
+          `Binding migrator '${migrator.id}' timed out after ${timeoutMs} ms`,
+        ),
+      );
+      const timedOut: BindingMigratorOutcome = {
+        result: { status: 'pending', reason },
+        error: reason,
+      };
+      this.#recordLateOutcome(migrator, context, timedOut.result, settled);
+      return timedOut;
     } finally {
       clearTimeout(timeoutId);
     }
+  }
+
+  #toBindingMigratorOutcome(
+    migrator: BindingMigrator,
+    outcome: unknown,
+  ): BindingMigratorOutcome {
+    const result = sanitizeBindingMigrationResult(outcome);
+    if (!result) {
+      const reason = 'Invalid result';
+      this.#reportError(
+        new Error(`Binding migrator '${migrator.id}' returned an invalid result`),
+      );
+      return { result: { status: 'pending', reason }, error: reason };
+    }
+    if (result.status === 'blocked') {
+      this.#reportError(
+        new Error(
+          `Binding migrator '${migrator.id}' is blocked: ${result.reason}`,
+        ),
+      );
+    }
+    return { result };
+  }
+
+  /**
+   * Records what a migrator's `reconcile` settles with after it timed out,
+   * so `bindingMigrations` does not wait for the next identity fetch. Only
+   * while the timed out result is still the one recorded for it, so neither
+   * a newer run nor a lock or `clearState` since is overwritten.
+   *
+   * @param migrator - The binding migrator.
+   * @param context - The migration context it ran with.
+   * @param timedOutResult - The result recorded when it timed out.
+   * @param settled - What its `reconcile` settles with.
+   */
+  #recordLateOutcome(
+    migrator: BindingMigrator,
+    context: BindingMigrationContext,
+    timedOutResult: BindingMigrationResult,
+    settled: Promise<BindingMigratorOutcome>,
+  ): void {
+    const generation = this.#generation;
+    settled
+      .then(({ result, error }) => {
+        if (
+          !this.#isCurrent(generation) ||
+          this.#bindingMigrationResults.get(migrator.id)?.lastResult !==
+            timedOutResult
+        ) {
+          return;
+        }
+        this.#bindingMigrationResults.set(migrator.id, {
+          migrationId: context.migrationId,
+          lastResult: result,
+          lastError: error ?? null,
+        });
+        this.#recordBindingMigratorStatuses(context.previousAddress);
+      })
+      .catch((error: unknown) => this.#reportError(error));
   }
 
   /**
