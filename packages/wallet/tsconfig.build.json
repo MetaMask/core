@@ -109,6 +109,9 @@
     },
     {
       "path": "../eth-json-rpc-middleware/tsconfig.build.json"
+    },
+    {
+      "path": "../multichain-api-middleware/tsconfig.build.json"
     }
   ],
   "include": ["../../types", "./src"]

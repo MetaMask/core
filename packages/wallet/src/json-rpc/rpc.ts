@@ -10,6 +10,7 @@ import type {
   RootMessenger,
 } from '../initialization/defaults.js';
 import { createDuplicateRequestFilterStream } from './duplicate-filter-stream.js';
+import { createCaipEngine } from './engines/caip.js';
 import { createEip1193Engine } from './engines/eip1193.js';
 import type { RpcOptions } from './types.js';
 
@@ -26,9 +27,14 @@ export type ConnectProviderRpcOptions = {
 
 export function connectProviderRpc(options: ConnectProviderRpcOptions): void {
   const { stream } = options;
-  const { engine, destroy } = createEip1193Engine(options);
+  const { engine: eip1193Engine, destroy: destroyEip1193Engine } =
+    createEip1193Engine(options);
+  const { engine: caipEngine, destroy: destroyCaipEngine } =
+    createCaipEngine(options);
+
   // TODO: Determine how to port this to v2.
-  const providerStream = createEngineStream({ engine });
+  const eipProviderStream = createEngineStream({ engine: eip1193Engine });
+  const caipProviderStream = createEngineStream({ engine: caipEngine });
   const mux = setupMultiplex(stream);
 
   // TODO: Refactor to support CAIP stream/engine
@@ -38,10 +44,23 @@ export function connectProviderRpc(options: ConnectProviderRpcOptions): void {
   pipeline(
     eipStream,
     createDuplicateRequestFilterStream(),
-    providerStream,
+    eipProviderStream,
     eipStream,
     (error) => {
-      destroy();
+      destroyEip1193Engine();
+      if (error && !error.message?.match('Premature close')) {
+        console.error(error);
+      }
+    },
+  );
+
+  pipeline(
+    caipStream,
+    createDuplicateRequestFilterStream(),
+    caipProviderStream,
+    caipStream,
+    (error) => {
+      destroyCaipEngine();
       if (error && !error.message?.match('Premature close')) {
         console.error(error);
       }
