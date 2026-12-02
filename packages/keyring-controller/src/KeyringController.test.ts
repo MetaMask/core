@@ -3534,6 +3534,24 @@ describe('KeyringController', () => {
   });
 
   describe('submitEncryptionKey', () => {
+    it('skips the upgrade transaction when restoration leaves the keyring unchanged', async () => {
+      await withController(async ({ controller, initialState, encryptor }) => {
+        await controller.setLocked();
+        const serializeSpy = vi.spyOn(HdKeyring.prototype, 'serialize');
+        const encryptWithKeySpy = vi.spyOn(encryptor, 'encryptWithKey');
+
+        await controller.submitEncryptionKey(
+          MOCK_ENCRYPTION_KEY,
+          initialState.encryptionSalt,
+        );
+
+        expect(controller.state).toStrictEqual(initialState);
+        // Restoration serializes once; no upgrade snapshot is needed.
+        expect(serializeSpy).toHaveBeenCalledTimes(1);
+        expect(encryptWithKeySpy).not.toHaveBeenCalled();
+      });
+    });
+
     it('should submit encryption key and decrypt', async () => {
       await withController(async ({ controller, initialState }) => {
         await controller.submitEncryptionKey(
