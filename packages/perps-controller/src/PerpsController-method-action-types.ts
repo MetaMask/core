@@ -824,19 +824,7 @@ export type PerpsControllerGetFundingAction = {
 };
 
 /**
- * Get account state (balances, etc.)
- * Thin delegation to MarketDataService
- *
- * For standalone mode, bypasses getActiveProvider() to allow account state queries
- * without full perps initialization (e.g., for checking if user has perps funds)
- *
- * With an explicit `providerId`, the read goes to that registered venue
- * instead of the active provider and returns its ordinary account state as
- * a plain result: the active account snapshot and the home error state are
- * left untouched. The route overrides standalone discovery and needs an
- * initialized controller — a cold read rejects with
- * `CLIENT_NOT_INITIALIZED` without reporting it to home state. Unknown IDs
- * and known but unregistered venues reject with `PROVIDER_NOT_FOUND`.
+ * Read account state using the controller request options.
  *
  * @param params - The operation parameters.
  * @returns A promise that resolves to the result.

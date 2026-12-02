@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `PerpsGetAccountStateParams` with an optional `providerId` for `getAccountState`: read a named registered venue and get that venue's ordinary `AccountState` as a plain result, leaving the active provider selection and the home account snapshot untouched. Unknown venues and known but unregistered venues reject with `PROVIDER_NOT_FOUND`. The provider-facing `GetAccountStateParams` is unchanged. ([#11862](https://github.com/MetaMask/core/pull/11862))
+- Add `ControllerGetAccountStateParams` with an optional `providerId` for `getAccountState`: read a named registered venue and get that venue's ordinary `AccountState` as a plain result, leaving the active provider selection and the home account snapshot untouched. Unknown venues and known but unregistered venues reject with `PROVIDER_NOT_FOUND`. The provider-facing `GetAccountStateParams` is unchanged. ([#11862](https://github.com/MetaMask/core/pull/11862))
 
 ### Fixed
 

@@ -2149,12 +2149,14 @@ export type GetAccountStateParams = {
  * read options plus an optional explicit route. The route is consumed by the
  * controller and never reaches a provider.
  */
-export type PerpsGetAccountStateParams = GetAccountStateParams & {
+export type ControllerGetAccountStateParams = GetAccountStateParams & {
   /**
    * Read this registered venue instead of the active provider. The result is
    * the venue's ordinary account state as a plain result: the active account
    * snapshot and the home error state are left untouched. An explicit route
-   * overrides standalone discovery and needs an initialized controller — a
+   * selects the venue, preserving standalone and wallet-scope options. Unsupported
+   * scopes reject. Changes to the action context reject with `PROVIDER_LIFECYCLE_STALE`.
+   * A routed read needs an initialized controller — a
    * cold controller rejects with `CLIENT_NOT_INITIALIZED` without reporting
    * it to home state. Rejects with `PROVIDER_NOT_FOUND` when the ID is not a
    * supported venue or is not registered on the ready registry. Omit it to

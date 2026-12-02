@@ -57,6 +57,7 @@ import {
   isAvailableToTradeUnavailableError,
 } from './internal/availableToTrade.js';
 import type { PerpsControllerMethodActions } from './PerpsController-method-action-types.js';
+import type { PerpsErrorCode } from './perpsErrorCodes.js';
 import { PERPS_ERROR_CODES } from './perpsErrorCodes.js';
 import { AggregatedPerpsProvider } from './providers/AggregatedPerpsProvider.js';
 import { HyperLiquidProvider } from './providers/HyperLiquidProvider.js';
@@ -115,7 +116,7 @@ import type {
   FeeCalculationResult,
   FlipPositionParams,
   Funding,
-  PerpsGetAccountStateParams,
+  ControllerGetAccountStateParams,
   GetAccountSupportParams,
   GetExchangeAccountStatusParams,
   ExchangeAccountStatus,
@@ -3517,25 +3518,13 @@ export class PerpsController extends BaseController<
    * @throws Error if provider is not initialized or reinitializing
    */
   getActiveProvider(): PerpsProvider {
-    // Check if we're in the middle of reinitializing
-    if (this.isCurrentlyReinitializing()) {
+    const error = this.#getReadinessErrorCode();
+    if (error) {
       this.update((state) => {
-        state.lastError = PERPS_ERROR_CODES.CLIENT_REINITIALIZING;
+        state.lastError = error;
         state.lastUpdateTimestamp = Date.now();
       });
-      throw new Error(PERPS_ERROR_CODES.CLIENT_REINITIALIZING);
-    }
-
-    // Check if not initialized
-    if (
-      this.state.initializationState !== InitializationState.Initialized ||
-      !this.isInitialized
-    ) {
-      this.update((state) => {
-        state.lastError = PERPS_ERROR_CODES.CLIENT_NOT_INITIALIZED;
-        state.lastUpdateTimestamp = Date.now();
-      });
-      throw new Error(PERPS_ERROR_CODES.CLIENT_NOT_INITIALIZED);
+      throw new Error(error);
     }
 
     // Return the active provider instance (set during initialization based on providerMode)
@@ -3562,13 +3551,6 @@ export class PerpsController extends BaseController<
    * @returns The active provider once initialization completes.
    */
   async #getActiveProviderWhenReady(): Promise<PerpsProvider> {
-    if (this.#getPendingLifecycleOperation() === undefined) {
-      // Same turn as the call: no await may run between the readiness
-      // decision and the provider lookup, or a reinitialization that starts
-      // immediately after this call would turn a ready read into a
-      // CLIENT_REINITIALIZING refusal.
-      return this.getActiveProvider();
-    }
     return await this.#awaitProviderLifecycleThen(() =>
       this.getActiveProvider(),
     );
@@ -3576,10 +3558,7 @@ export class PerpsController extends BaseController<
 
   /**
    * The lifecycle operation an action must settle before selecting a
-   * provider, or undefined when the lifecycle is settled. Single owner of
-   * that decision: the wait loop below and the same-turn fast paths in
-   * `#getActiveProviderWhenReady` and the routed account read all read it,
-   * so a future lifecycle change needs one edit.
+   * provider, or undefined when the lifecycle is settled.
    *
    * @returns The first unsettled lifecycle operation, if any.
    */
@@ -3604,21 +3583,6 @@ export class PerpsController extends BaseController<
    * Wait for in-flight disconnect, initialization and reinitialization to
    * settle, and give a reconnect's initialization a bounded window to start,
    * then run `select` in the same turn as the final lifecycle check.
-   *
-   * Running the selection here — not one promise turn later — keeps a
-   * transition that starts immediately after the wait (for example a second
-   * toggle chained on the first's completion) from slipping between the
-   * check and the lookup.
-   *
-   * The wait itself never writes home state; whether the selection does is
-   * the selector's choice. The active-provider selector publishes
-   * `getActiveProvider`'s readiness errors to home state (for example a
-   * pre-init `getExchangeAccountStatus` records `CLIENT_NOT_INITIALIZED`),
-   * while the routed account read's registry selector reports readiness and
-   * registration failures only to its caller. The context the action was
-   * issued under is checked the same way — a client reconnect (disconnect
-   * then init) that switches account, network or provider must not carry
-   * the action into the new context.
    *
    * @param select - The provider selection to run at the settled point.
    * @returns The selection's result.
@@ -3702,14 +3666,9 @@ export class PerpsController extends BaseController<
   async getExchangeAccountStatus(
     params: GetExchangeAccountStatusParams,
   ): Promise<ExchangeAccountStatus> {
-    await this.#getActiveProviderWhenReady();
-    if (!isPerpsProviderType(params.providerId)) {
-      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
-    }
-    const provider = this.providers.get(params.providerId);
-    if (!provider) {
-      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
-    }
+    const provider = await this.#awaitProviderLifecycleThen(() =>
+      this.#selectRegisteredProvider(params.providerId),
+    );
     if (!provider.getExchangeAccountStatus) {
       return { registered: true };
     }
@@ -3799,6 +3758,33 @@ export class PerpsController extends BaseController<
     ].join('|');
   }
 
+  #getReadinessErrorCode(): PerpsErrorCode | undefined {
+    if (this.isCurrentlyReinitializing()) {
+      return PERPS_ERROR_CODES.CLIENT_REINITIALIZING;
+    }
+    if (
+      this.state.initializationState !== InitializationState.Initialized ||
+      !this.isInitialized
+    ) {
+      return PERPS_ERROR_CODES.CLIENT_NOT_INITIALIZED;
+    }
+    return undefined;
+  }
+
+  #selectRegisteredProvider(providerId: PerpsProviderType): PerpsProvider {
+    const error = this.#getReadinessErrorCode();
+    if (error) {
+      throw new Error(error);
+    }
+    const provider = isPerpsProviderType(providerId)
+      ? this.providers.get(providerId)
+      : undefined;
+    if (!provider) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+    return provider;
+  }
+
   /**
    * Get the currently active provider, returning null if not available
    * Use this method when the caller can gracefully handle a missing provider
@@ -3807,16 +3793,7 @@ export class PerpsController extends BaseController<
    * @returns The active provider, or null if not initialized/reinitializing
    */
   getActiveProviderOrNull(): PerpsProvider | null {
-    // Return null during reinitialization
-    if (this.isCurrentlyReinitializing()) {
-      return null;
-    }
-
-    // Return null if not initialized
-    if (
-      this.state.initializationState !== InitializationState.Initialized ||
-      !this.isInitialized
-    ) {
+    if (this.#getReadinessErrorCode()) {
       return null;
     }
 
@@ -6467,65 +6444,24 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * Get account state (balances, etc.)
-   * Thin delegation to MarketDataService
-   *
-   * For standalone mode, bypasses getActiveProvider() to allow account state queries
-   * without full perps initialization (e.g., for checking if user has perps funds)
-   *
-   * With an explicit `providerId`, the read goes to that registered venue
-   * instead of the active provider and returns its ordinary account state as
-   * a plain result: the active account snapshot and the home error state are
-   * left untouched. The route overrides standalone discovery and needs an
-   * initialized controller — a cold read rejects with
-   * `CLIENT_NOT_INITIALIZED` without reporting it to home state. Unknown IDs
-   * and known but unregistered venues reject with `PROVIDER_NOT_FOUND`.
+   * Read account state using the controller request options.
    *
    * @param params - The operation parameters.
    * @returns A promise that resolves to the result.
    */
   async getAccountState(
-    params?: PerpsGetAccountStateParams,
+    params?: ControllerGetAccountStateParams,
   ): Promise<AccountState> {
     if (params?.providerId !== undefined) {
-      // The route is consumed here. The named branch destructures the
-      // venue-local read options out of the caller's params, so providers
-      // never receive the route even from callers that bypass the public
-      // types. Unrouted paths below leave params alone.
+      const issuedContext = this.#getActionContext();
       const { providerId, ...readParams } = params;
-      // Quiet readiness checks and the registry lookup. They must run in the
-      // same turn as the lifecycle settle — a transition that starts right
-      // after the wait would otherwise turn a ready read into a spurious
-      // refusal — and never write home state.
-      const selectRoutedProvider = (): PerpsProvider => {
-        // Mirror getActiveProvider's readiness rejections, but report them
-        // only to the caller.
-        if (this.isCurrentlyReinitializing()) {
-          throw new Error(PERPS_ERROR_CODES.CLIENT_REINITIALIZING);
-        }
-        if (
-          this.state.initializationState !== InitializationState.Initialized ||
-          !this.isInitialized
-        ) {
-          throw new Error(PERPS_ERROR_CODES.CLIENT_NOT_INITIALIZED);
-        }
-        if (!isPerpsProviderType(providerId)) {
-          throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
-        }
-        const routedProvider = this.providers.get(providerId);
-        if (!routedProvider) {
-          throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
-        }
-        return routedProvider;
-      };
-      const routedProvider =
-        this.#getPendingLifecycleOperation() === undefined
-          ? selectRoutedProvider()
-          : await this.#awaitProviderLifecycleThen(selectRoutedProvider);
-      // No state manager and no account-data context: an off-venue read is a
-      // plain data result and must not overwrite the active account snapshot
-      // or the home last-error state.
-      return await this.#marketDataService.getAccountState({
+      const routedProvider = await this.#awaitProviderLifecycleThen(() =>
+        this.#selectRegisteredProvider(providerId),
+      );
+      if (issuedContext !== this.#getActionContext()) {
+        throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
+      }
+      const result = await this.#marketDataService.getAccountState({
         provider: routedProvider,
         params: readParams,
         context: this.#createServiceContext('getAccountState', {
@@ -6536,6 +6472,10 @@ export class PerpsController extends BaseController<
           stateManager: undefined,
         }),
       });
+      if (issuedContext !== this.#getActionContext()) {
+        throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
+      }
+      return result;
     }
 
     // For standalone mode, access provider directly without initialization check

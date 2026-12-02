@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import {
   LIGHTER_MAX_WIRE_PRICE,
@@ -70,7 +70,7 @@ import type {
   GetExchangeAccountStatusParams,
   ExchangeAccountStatus,
   GetAccountStateParams,
-  PerpsGetAccountStateParams,
+  ControllerGetAccountStateParams,
   AccountState,
   UpdatePositionTPSLParams,
   ReplacePositionTPSLLegParams,
@@ -187,20 +187,14 @@ describe('@metamask/perps-controller public API', () => {
 
   it('exports the routed account-state read and keeps provider options venue-local', () => {
     const handler: (
-      params?: PerpsGetAccountStateParams,
+      params?: ControllerGetAccountStateParams,
     ) => Promise<AccountState> = PerpsController.prototype.getAccountState;
     expect(typeof handler).toBe('function');
 
-    // The controller request carries the optional route.
-    const controllerRequest: PerpsGetAccountStateParams = {};
-    controllerRequest.providerId = 'lighter';
-    expect(controllerRequest.providerId).toBe('lighter');
-
-    // The provider-facing read options do not advertise the route: the
-    // controller consumes it before any provider sees params.
-    const providerOptions: GetAccountStateParams = {};
-    // @ts-expect-error - provider read options reject an explicit route.
-    providerOptions.providerId = 'lighter';
+    expectTypeOf<ControllerGetAccountStateParams>().toHaveProperty(
+      'providerId',
+    );
+    expectTypeOf<GetAccountStateParams>().not.toHaveProperty('providerId');
   });
 
   it('exports the withdrawal route resolution method and action', () => {

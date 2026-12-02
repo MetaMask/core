@@ -309,10 +309,12 @@ describe('PerpsController default provider', () => {
     controller.testSetActiveProvider(aggregatedProvider);
   };
 
+  let selectedAddress: string;
   const createController = (
     state: Partial<PerpsControllerState> = {},
     withLighter = false,
   ) => {
+    selectedAddress = '0x1234567890123456789012345678901234567890';
     const mockCall = vi.fn().mockImplementation((action: string) => {
       if (action === 'RemoteFeatureFlagController:getState') {
         return { remoteFeatureFlags };
@@ -322,7 +324,7 @@ describe('PerpsController default provider', () => {
       ) {
         return [
           {
-            address: '0x1234567890123456789012345678901234567890',
+            address: selectedAddress,
             type: 'eip155:eoa',
             id: 'account-1',
             options: {},
@@ -951,9 +953,7 @@ describe('PerpsController default provider', () => {
 
         // Neither off-venue read replaced the active or combined snapshot.
         expect(controller.state.accountState?.totalBalance).toBe(homeBalance);
-        expect(controller.state.activeProvider).toBe(
-          activeProvider === 'aggregated' ? 'aggregated' : activeProvider,
-        );
+        expect(controller.state.activeProvider).toBe(activeProvider);
       },
     );
 
@@ -1054,6 +1054,9 @@ describe('PerpsController default provider', () => {
         }),
       ).rejects.toThrow(PERPS_ERROR_CODES.CLIENT_NOT_INITIALIZED);
 
+      await expect(
+        controller.getExchangeAccountStatus({ providerId: 'lighter' }),
+      ).rejects.toThrow(PERPS_ERROR_CODES.CLIENT_NOT_INITIALIZED);
       expect(controller.state.lastError).toBe('seed-error');
       expect(controller.state.lastUpdateTimestamp).toBe(123);
       expect(lighterProvider.getAccountState).not.toHaveBeenCalled();
@@ -1085,49 +1088,45 @@ describe('PerpsController default provider', () => {
       expect(controller.state.lastUpdateTimestamp).toBe(123);
     });
 
-    it('resolves ready reads in the same turn, before a same-turn reinitialization', async () => {
+    it('rejects a routed read across a network change', async () => {
       await useRealMarketDataService();
       createController({}, true);
       await controller.init();
-
-      // Both reads are issued unawaited; the reinitialization starts in the
-      // same turn, after them. The reads must have captured their ready
-      // provider and issued their venue read before the toggle could begin.
-      const supportRead = controller.getAccountSupport();
-      const routedRead = controller.getAccountState({ providerId: 'lighter' });
-      const toggling = controller.toggleTestnet();
-
-      // No CLIENT_REINITIALIZING refusal from either read.
-      await expect(supportRead).resolves.toStrictEqual({ isSupported: true });
-      await expect(routedRead).resolves.toStrictEqual(
-        accountWith('lighter', '200'),
-      );
-      await toggling;
+      const read = controller.getAccountState({ providerId: 'lighter' });
+      await Promise.all([
+        expect(read).rejects.toThrow(
+          PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
+        ),
+        controller.toggleTestnet(),
+      ]);
     });
 
-    it('captures the provider when an awaited toggle settles, before a chained toggle starts', async () => {
+    it('rejects a HyperLiquid balance when the selected account changes during the venue read', async () => {
       await useRealMarketDataService();
-      createController({}, true);
-      await controller.init();
-
-      // Both reads are issued during the first toggle, so they wait on the
-      // lifecycle instead of taking the settled fast path. The active read
-      // and the named-venue read select through different call sites.
-      const firstToggle = controller.toggleTestnet();
-      const supportRead = controller.getAccountSupport();
-      const routedRead = controller.getAccountState({ providerId: 'lighter' });
-
-      // A second toggle starts as soon as the first completes.
-      const secondToggle = firstToggle.then(() => controller.toggleTestnet());
-
-      // Both reads captured their provider in the same turn the wait
-      // settled — the second toggle starts one turn later and cannot refuse
-      // either.
-      await expect(supportRead).resolves.toStrictEqual({ isSupported: true });
-      await expect(routedRead).resolves.toStrictEqual(
-        accountWith('lighter', '200'),
+      createController({ activeProvider: 'lighter' });
+      controller.testMarkInitialized();
+      controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+      controller.testSetActiveProvider(lighterProvider);
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let started!: () => void;
+      const reading = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      mockProvider.getAccountState.mockImplementationOnce(async () => {
+        started();
+        await held;
+        return accountWith('hyperliquid', '100');
+      });
+      const read = controller.getAccountState({ providerId: 'hyperliquid' });
+      await reading;
+      selectedAddress = '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd';
+      release();
+      await expect(read).rejects.toThrow(
+        PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
       );
-      await secondToggle;
     });
 
     it('rejects missing providers on both reads without answering from another venue', async () => {
