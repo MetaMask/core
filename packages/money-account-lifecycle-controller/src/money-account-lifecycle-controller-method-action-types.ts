@@ -138,7 +138,10 @@ export type MoneyAccountLifecycleControllerUpgradeMoneyAccountAction = {
  * registered, this then waits up to a minute for CHOMP to finish moving the
  * funds and runs them. If the funds have not moved by then, or their
  * transfer failed, this resolves without running them; calling this again
- * once the migration has finished runs them.
+ * once the migration has finished runs them. Once this call has started the
+ * funds transfer, which can't be undone, it resolves whatever happens while
+ * waiting or running the `afterDone` migrators: their outcome is recorded
+ * in `bindingMigrations`.
  *
  * Only one migration runs at a time. A call made while one is in flight
  * joins it instead of starting another: it gets the same promise, so it
@@ -152,8 +155,12 @@ export type MoneyAccountLifecycleControllerUpgradeMoneyAccountAction = {
  * @throws If a Money Account upgrade is in flight, the checks fail, the
  * wallet stops being ready part way, or linking the successor, moving the
  * subscription, registering the intents or starting the funds transfer
- * fails. A `BindingMigrationIncompleteError` once every binding migrator of
- * a phase has run, if any of them is pending or blocked.
+ * fails. A `BindingMigrationRefusedError`, before anything is created or
+ * linked, if a binding migrator's `checkBeforeLink` refuses a migration this
+ * call would start. A `BindingMigrationIncompleteError` once every binding
+ * migrator of a phase has run, if any of them is pending or blocked, except
+ * for the `afterDone` migrators run after this call started the funds
+ * transfer.
  */
 export type MoneyAccountLifecycleControllerStartMigrationAction = {
   type: `MoneyAccountLifecycleController:startMigration`;
