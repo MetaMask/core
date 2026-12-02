@@ -358,6 +358,11 @@ import {
   prepareLighterNativeEdit,
 } from '../utils/lighterNativeEdit.js';
 import type { LighterNativeEditJournal } from '../utils/lighterNativeEdit.js';
+import { previewLighterPositionModify } from '../utils/lighterPositionPreview.js';
+import type {
+  LighterPreviewCrossAccount,
+  LighterPreviewMarketInputs,
+} from '../utils/lighterPositionPreview.js';
 import {
   buildLighterScaleLadder,
   captureExpectedScaleLadder,
@@ -19717,9 +19722,101 @@ export class LighterProvider implements PerpsProvider {
   }
 
   async previewPositionModify(
-    _params: PositionModifyPreviewParams,
+    params: PositionModifyPreviewParams,
   ): Promise<PositionModifyPreviewResult> {
-    return { status: 'unsupported', reason: 'provider' };
+    this.#ensureSessionBinding();
+    const generation = this.#sessionGeneration;
+
+    // Market risk metadata and mark price, from one authoritative
+    // orderBookDetails read (the margin cache holds lastTradePrice, not the
+    // mark price the margin formulas use).
+    let market: LighterPreviewMarketInputs = {};
+    try {
+      const details = await this.#clientService.getOrderBookDetails();
+      this.#assertSession(generation);
+      const detail = details.orderBookDetails.find(
+        (row) => row.symbol === params.position.symbol,
+      );
+      if (detail) {
+        market = {
+          maintenanceFraction:
+            detail.maintenanceMarginFraction === undefined
+              ? undefined
+              : detail.maintenanceMarginFraction / 10_000,
+          minInitialFraction:
+            detail.minInitialMarginFraction === undefined
+              ? undefined
+              : detail.minInitialMarginFraction / 10_000,
+          markPrice: detail.markPrice,
+        };
+      }
+    } catch (error) {
+      this.#deps.debugLogger.log(
+        '[LighterProvider] position preview market metadata unavailable',
+        {
+          symbol: params.position?.symbol,
+          error: ensureError(error, 'LighterProvider.previewPositionModify'),
+        },
+      );
+    }
+
+    // The account payload: the isolated position's allocated margin, and
+    // the Cross account's figures. A read failure withholds the figures it
+    // carried instead of guessing them.
+    let allocatedMargin: number | undefined;
+    let crossAccount: LighterPreviewCrossAccount | null = null;
+    try {
+      const accountIndex = await this.#readAccountIndex(generation);
+      const response =
+        await this.#clientService.getAccountByIndex(accountIndex);
+      this.#assertSession(generation);
+      const account = response.accounts[0];
+      if (account) {
+        this.#assertAccountOwnership(account);
+        // Only Standard accounts are served; the unified-account collateral
+        // model is unverified, so its Cross figures are withheld.
+        if (account.accountType === 0) {
+          const row = account.positions?.find(
+            (position) => position.symbol === params.position.symbol,
+          );
+          allocatedMargin =
+            row === undefined
+              ? undefined
+              : (parseLighterStrictDecimal(row.allocatedMargin ?? '') ??
+                undefined);
+          if (params.position.leverage.type === 'cross') {
+            const summary = await this.#readCrossMarginSummary(
+              account,
+              adaptAccountStateFromLighter(account),
+            );
+            if (summary) {
+              crossAccount = {
+                accountValue: Number(summary.accountValue),
+                maintenanceMargin: Number(summary.maintenanceMargin),
+              };
+            }
+          }
+        }
+      }
+    } catch (error) {
+      if (this.#mustSurfaceReadError(error)) {
+        throw error;
+      }
+      this.#deps.debugLogger.log(
+        '[LighterProvider] position preview account figures unavailable',
+        {
+          symbol: params.position?.symbol,
+          error: ensureError(error, 'LighterProvider.previewPositionModify'),
+        },
+      );
+    }
+
+    return previewLighterPositionModify({
+      ...params,
+      allocatedMargin,
+      market,
+      crossAccount,
+    });
   }
 
   async estimateCrossLiquidation(
