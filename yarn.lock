@@ -5712,6 +5712,7 @@ __metadata:
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/money-account-controller": "npm:^3.0.1"
     "@metamask/money-account-utils": "npm:^2.2.1"
+    "@metamask/multichain-transactions-controller": "npm:^9.0.0"
     "@metamask/network-controller": "npm:^38.0.1"
     "@metamask/polling-controller": "npm:^17.0.0"
     "@metamask/profile-sync-controller": "npm:^36.2.0"
