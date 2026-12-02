@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `getSessionProperties` now passes the EVM chain IDs permitted by the caveat value to the `getCapabilities` hook as `chainIds` alongside `address` ([#11885](https://github.com/MetaMask/core/pull/11885))
+- `getSessionProperties` now passes the permitted EVM `chainIds` to the `getCapabilities` hook ([#11885](https://github.com/MetaMask/core/pull/11885))
 
 ## [3.0.0]
 

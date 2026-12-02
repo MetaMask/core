@@ -153,9 +153,7 @@ export const getSessionScopes = (
  * @param caip25CaveatValue - The CAIP-25 CaveatValue to get the session properties from.
  * @param hooks - An object containing the following properties:
  * @param hooks.getCapabilities - A function that resolves the per-chain capabilities for a given address.
- * It also receives the EVM chain IDs permitted by the caveat value (`chainIds`), so implementations can
- * avoid computing or disclosing capabilities for chains the origin was not granted. `chainIds` is an
- * empty array when no EVM chain is permitted.
+ * It also receives the permitted EVM `chainIds` (empty when none).
  * @returns A promise that resolves to the session properties merged with an `eip155Capabilities` record keyed by account address.
  */
 export const getSessionProperties = async (

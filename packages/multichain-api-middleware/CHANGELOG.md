@@ -9,14 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `createSessionCapabilitiesCache` to cache the capabilities that hydrate `sessionProperties.eip155Capabilities` ([#11885](https://github.com/MetaMask/core/pull/11885))
-  - Clients pass the returned `getCapabilities` hook to the session handlers instead of implementing their own cache. It uses stale while revalidate semantics with in flight deduplication and a 5 minute freshness window, and never waits for a cold cache: it starts the computation in the background and rejects with `Session capabilities are not ready yet`, so the address is left out of that response.
-  - Also export `SESSION_CAPABILITIES_FRESH_MS`, `SESSION_CAPABILITIES_NOT_READY_MESSAGE` and the `SessionCapabilities`, `SessionCapabilitiesCache` and `SessionCapabilitiesCacheOptions` types.
+- Add `createSessionCapabilitiesCache` to cache the `getCapabilities` results that hydrate `sessionProperties.eip155Capabilities` ([#11885](https://github.com/MetaMask/core/pull/11885))
 
 ### Changed
 
-- The `getCapabilities` hook now receives the EVM chain IDs permitted by the session as `chainIds` alongside `address`, so implementations can avoid computing capabilities for chains the origin was not granted ([#11885](https://github.com/MetaMask/core/pull/11885))
-  - Existing hooks that only read `address` keep working.
+- The `getCapabilities` hook now receives the permitted EVM `chainIds` alongside `address` ([#11885](https://github.com/MetaMask/core/pull/11885))
 
 ## [5.1.2]
 
