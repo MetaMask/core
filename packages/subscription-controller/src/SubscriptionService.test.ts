@@ -1895,7 +1895,7 @@ describe('SubscriptionService', () => {
   });
 
   describe('replacePaymentMethod', () => {
-    const crypto = {
+    const cryptoPayload = {
       chainId: '0x1',
       payerAddress: '0x0000000000000000000000000000000000000001',
       tokenSymbol: 'USDC',
@@ -1904,7 +1904,7 @@ describe('SubscriptionService', () => {
       subscriptionId: 'sub_123456789',
       type: 'crypto',
       crypto: {
-        ...crypto,
+        ...cryptoPayload,
         authMethod: CRYPTO_AUTH_METHODS.ERC20_APPROVAL,
         rawTransaction: '0xdeadbeef',
         billingCycles: 3,
@@ -1941,7 +1941,7 @@ describe('SubscriptionService', () => {
           createMockResponse({ jsonData: MOCK_SUBSCRIPTION }),
         );
         const delegation = {
-          ...crypto,
+          ...cryptoPayload,
           authMethod: CRYPTO_AUTH_METHODS.DELEGATION,
           delegationHash: '0xabcdef',
         } as const;
@@ -1965,24 +1965,35 @@ describe('SubscriptionService', () => {
     });
 
     it.each([
-      ['neither auth field', {}],
-      ['both auth fields', { delegationHash: '0xabcdef' }],
+      [
+        'neither auth field',
+        { ...cryptoPayload, authMethod: CRYPTO_AUTH_METHODS.ERC20_APPROVAL },
+      ],
+      [
+        'missing authMethod',
+        { ...cryptoPayload, rawTransaction: '0xdeadbeef', billingCycles: 3 },
+      ],
+      [
+        'both auth fields',
+        {
+          ...erc20Request.crypto,
+          delegationHash: '0xabcdef',
+        },
+      ],
       [
         'delegation with raw transaction',
         {
+          ...erc20Request.crypto,
           authMethod: CRYPTO_AUTH_METHODS.DELEGATION,
-          delegationHash: undefined,
         },
       ],
-    ])('should reject an invalid auth combo: %s', async (_name, override) => {
+    ])('should reject an invalid auth combo: %s', async (_name, payload) => {
       await withMockSubscriptionService(async ({ service, fetchMock }) => {
         const request = {
-          ...erc20Request,
-          crypto: { ...erc20Request.crypto, ...override },
+          subscriptionId: 'sub_123456789',
+          type: 'crypto',
+          crypto: payload,
         } as unknown as ReplacePaymentMethodRequest;
-        if (_name === 'neither auth field') {
-          delete (request.crypto as { rawTransaction?: string }).rawTransaction;
-        }
 
         await expect(service.replacePaymentMethod(request)).rejects.toThrow(
           SubscriptionServiceErrorMessage.InvalidCryptoAuthCombo,
@@ -1998,12 +2009,17 @@ describe('SubscriptionService', () => {
             createMockResponse({
               status: 409,
               ok: false,
-              jsonData: { code: 'E109' },
+              jsonData: { message: 'Conflict', errorCode: 'E109' },
             }),
           );
 
-          await expect(service.replacePaymentMethod(erc20Request)).rejects.toThrow(
-            SubscriptionServiceError,
+          const error = await service
+            .replacePaymentMethod(erc20Request)
+            .catch((caught: unknown) => caught);
+
+          expect(error).toBeInstanceOf(SubscriptionServiceError);
+          expect((error as SubscriptionServiceError).cause?.message).toContain(
+            'statusCode: 409, errorCode: E109',
           );
           expect(captureExceptionMock).toHaveBeenCalledTimes(1);
         },
@@ -2015,9 +2031,9 @@ describe('SubscriptionService', () => {
         async ({ service, fetchMock, captureExceptionMock }) => {
           fetchMock.mockRejectedValue(new Error('Network error'));
 
-          await expect(service.replacePaymentMethod(erc20Request)).rejects.toThrow(
-            SubscriptionServiceError,
-          );
+          await expect(
+            service.replacePaymentMethod(erc20Request),
+          ).rejects.toThrow(SubscriptionServiceError);
           expect(captureExceptionMock).toHaveBeenCalledTimes(1);
         },
       );

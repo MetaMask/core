@@ -367,11 +367,18 @@ export class SubscriptionService extends BaseDataService<
   async replacePaymentMethod(
     request: ReplacePaymentMethodRequest,
   ): Promise<ReplacePaymentMethodResponse> {
-    const { subscriptionId, type, crypto } = request;
+    const { subscriptionId, type, crypto: cryptoMethod } = request;
+    // The backend requires `authMethod`, unlike the start flow, which defaults
+    // to ERC-20 approval.
+    if (!cryptoMethod.authMethod) {
+      throw new SubscriptionServiceError(
+        SubscriptionServiceErrorMessage.InvalidCryptoAuthCombo,
+      );
+    }
     this.#assertValidCryptoAuthCombo({
-      cryptoAuthMethod: crypto.authMethod,
-      rawTransaction: crypto.rawTransaction,
-      delegationHash: crypto.delegationHash,
+      cryptoAuthMethod: cryptoMethod.authMethod,
+      rawTransaction: cryptoMethod.rawTransaction,
+      delegationHash: cryptoMethod.delegationHash,
     });
 
     const { profileKey, bearerToken } = await this.#getAuthenticatedContext();
@@ -382,8 +389,9 @@ export class SubscriptionService extends BaseDataService<
       requestParams: request,
       path: `subscriptions/${subscriptionId}/payment-method`,
       method: 'POST',
-      body: { type, crypto },
-      errorMessage: SubscriptionServiceErrorMessage.FailedToReplacePaymentMethod,
+      body: { type, crypto: cryptoMethod },
+      errorMessage:
+        SubscriptionServiceErrorMessage.FailedToReplacePaymentMethod,
     });
 
     return create(jsonResponse, SubscriptionStruct);
