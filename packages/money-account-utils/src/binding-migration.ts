@@ -49,6 +49,21 @@ export type BindingMigratorStatus = {
 };
 
 /**
+ * What a binding migrator's `checkBeforeLink` receives. The MPC Money Account
+ * does not exist yet.
+ */
+export type BindingMigrationCheckContext = {
+  /**
+   * The SRP Money Account, lowercased.
+   */
+  previousAddress: Hex;
+};
+
+export type BindingMigrationCheckResult =
+  | { status: 'allowed' }
+  | { status: 'refused'; reason: string };
+
+/**
  * Moves one integration bound to the Money Account address, such as a
  * deposit destination, to the successor when the Money Account migrates.
  */
@@ -74,4 +89,15 @@ export type BindingMigrator = {
    * network calls.
    */
   getStatus(context: BindingMigrationContext): BindingMigratorStatus;
+  /**
+   * Runs when `startMigration` starts a migration, before the MPC Money
+   * Account is created and linked as the successor, which freezes the Money
+   * Account until the migration completes. Returns `refused` when this
+   * migrator could not complete the migration, so nothing is frozen. Must not
+   * change anything. A thrown error, or taking longer than `timeoutMs`, also
+   * refuses.
+   */
+  checkBeforeLink?(
+    context: BindingMigrationCheckContext,
+  ): Promise<BindingMigrationCheckResult>;
 };

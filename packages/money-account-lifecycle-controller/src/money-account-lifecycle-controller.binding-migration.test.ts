@@ -2,10 +2,15 @@ import type {
   DerivedIdentity,
   DerivedIdentityMigration,
 } from '@metamask/chomp-api-service';
-import type { BindingMigrationResult } from '@metamask/money-account-utils';
+import type {
+  BindingMigrationCheckContext,
+  BindingMigrationCheckResult,
+  BindingMigrationResult,
+} from '@metamask/money-account-utils';
 import { createDeferredPromise } from '@metamask/utils';
 import type { DeferredPromise, Hex } from '@metamask/utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 
 import {
   MFA_ACCOUNT_ADDRESS,
@@ -22,7 +27,10 @@ import {
   getLifecycle,
   withController,
 } from '../tests/helpers.js';
-import { BindingMigrationIncompleteError } from './binding-migration.js';
+import {
+  BindingMigrationIncompleteError,
+  BindingMigrationRefusedError,
+} from './binding-migration.js';
 import type { BindingMigrationsState } from './binding-migration.js';
 import type { MoneyAccountLifecycleController } from './money-account-lifecycle-controller.js';
 
@@ -1408,6 +1416,11 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
         "Binding migrator 'vba' needs reconcile and getStatus functions",
       ],
       [
+        'a checkBeforeLink that is not a function',
+        { checkBeforeLink: 'allowed' },
+        "Binding migrator 'vba' has a checkBeforeLink that is not a function",
+      ],
+      [
         'a timeout that is not a number',
         { timeoutMs: '5000' },
         "The timeout of binding migrator 'vba' must be a positive number of milliseconds up to 2147483647",
@@ -1823,6 +1836,221 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
         expect(mocks.createMoneyAccount).toHaveBeenCalledTimes(2);
         expect(migrator.reconcile).toHaveBeenCalledTimes(2);
       });
+    });
+  });
+
+  describe('checking before linking', () => {
+    function withCheck(
+      migrator: ReturnType<typeof buildBindingMigrator>,
+      result: Promise<BindingMigrationCheckResult>,
+    ): Mock<
+      (
+        context: BindingMigrationCheckContext,
+      ) => Promise<BindingMigrationCheckResult>
+    > {
+      const check = vi
+        .fn<
+          (
+            context: BindingMigrationCheckContext,
+          ) => Promise<BindingMigrationCheckResult>
+        >()
+        .mockReturnValue(result);
+      migrator.checkBeforeLink = check;
+      return check;
+    }
+
+    it('checks every migrator, whatever its phase, before creating the MPC Money Account', async () => {
+      await withController(async ({ controller, mocks }) => {
+        const afterLink = buildBindingMigrator({ id: 'afterLink' });
+        const afterDone = buildBindingMigrator({
+          id: 'afterDone',
+          phase: 'afterDone',
+        });
+        const afterLinkCheck = withCheck(
+          afterLink,
+          Promise.resolve({ status: 'allowed' }),
+        );
+        const afterDoneCheck = withCheck(
+          afterDone,
+          Promise.resolve({ status: 'allowed' }),
+        );
+        controller.registerBindingMigrator(afterLink);
+        controller.registerBindingMigrator(afterDone);
+        mocks.getDerivedIdentityByAddress.mockResolvedValue(
+          buildMigratedIdentityResponse(),
+        );
+
+        await controller.startMigration().catch(() => undefined);
+
+        const context = {
+          previousAddress: MONEY_ACCOUNT_ADDRESS.toLowerCase(),
+        };
+        expect(afterLinkCheck).toHaveBeenCalledWith(context);
+        expect(afterDoneCheck).toHaveBeenCalledWith(context);
+        expect(afterDoneCheck.mock.invocationCallOrder[0]).toBeLessThan(
+          mocks.createMoneyAccount.mock.invocationCallOrder[0],
+        );
+        expect(afterLink.reconcile).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('refuses without creating or linking anything once every migrator has been checked', async () => {
+      await withController(async ({ controller, mocks }) => {
+        const vba = buildBindingMigrator({ id: 'vba' });
+        const card = buildBindingMigrator({ id: 'card' });
+        const payer = buildBindingMigrator({ id: 'payer' });
+        withCheck(
+          vba,
+          Promise.resolve({ status: 'refused', reason: 'No price' }),
+        );
+        const cardCheck = withCheck(
+          card,
+          Promise.resolve({ status: 'allowed' }),
+        );
+        withCheck(
+          payer,
+          Promise.resolve({ status: 'refused', reason: 'Paid by card' }),
+        );
+        controller.registerBindingMigrator(vba);
+        controller.registerBindingMigrator(card);
+        controller.registerBindingMigrator(payer);
+
+        await expect(controller.startMigration()).rejects.toStrictEqual(
+          new BindingMigrationRefusedError([
+            { migratorId: 'vba', reason: 'No price' },
+            { migratorId: 'payer', reason: 'Paid by card' },
+          ]),
+        );
+        expect(cardCheck).toHaveBeenCalledTimes(1);
+        expect(mocks.createMoneyAccount).not.toHaveBeenCalled();
+        expect(mocks.upgradeSuccessorAccount).not.toHaveBeenCalled();
+        expect(vba.reconcile).not.toHaveBeenCalled();
+        expect(mocks.captureException).not.toHaveBeenCalled();
+      });
+    });
+
+    it.each<[string, () => Promise<BindingMigrationCheckResult>, string]>([
+      [
+        'throws',
+        async (): Promise<BindingMigrationCheckResult> => {
+          throw new Error('Subscriptions unavailable');
+        },
+        'Subscriptions unavailable',
+      ],
+      [
+        'returns an invalid result',
+        async (): Promise<BindingMigrationCheckResult> =>
+          ({ status: 'refused' }) as unknown as BindingMigrationCheckResult,
+        'Invalid result',
+      ],
+    ])(
+      'refuses and reports when a check %s',
+      async (_description, check, reason) => {
+        await withController(async ({ controller, mocks }) => {
+          const migrator = buildBindingMigrator({ id: 'vba' });
+          migrator.checkBeforeLink = check;
+          controller.registerBindingMigrator(migrator);
+
+          await expect(controller.startMigration()).rejects.toStrictEqual(
+            new BindingMigrationRefusedError([{ migratorId: 'vba', reason }]),
+          );
+          expect(mocks.createMoneyAccount).not.toHaveBeenCalled();
+          expect(mocks.captureException).toHaveBeenCalledTimes(1);
+        });
+      },
+    );
+
+    it('refuses and reports when a check takes longer than the timeout of its migrator', async () => {
+      vi.useFakeTimers();
+      try {
+        await withController(async ({ controller, mocks }) => {
+          const migrator = buildBindingMigrator({ id: 'vba', timeoutMs: 1000 });
+          withCheck(migrator, new Promise(() => undefined));
+          controller.registerBindingMigrator(migrator);
+
+          const migration = controller
+            .startMigration()
+            .catch((error: unknown) => error);
+          await vi.advanceTimersByTimeAsync(1000);
+
+          expect(await migration).toStrictEqual(
+            new BindingMigrationRefusedError([
+              { migratorId: 'vba', reason: 'Timed out after 1000 ms' },
+            ]),
+          );
+          expect(mocks.createMoneyAccount).not.toHaveBeenCalled();
+          expect(mocks.captureException).toHaveBeenCalledWith(
+            new Error(
+              "Binding migrator 'vba' timed out after 1000 ms checking before linking",
+            ),
+          );
+        });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('throws without creating anything when the wallet locks while checking', async () => {
+      await withController(async ({ controller, gates, mocks }) => {
+        const migrator = buildBindingMigrator({ id: 'vba' });
+        migrator.checkBeforeLink = async (): Promise<BindingMigrationCheckResult> => {
+          gates.isUnlocked = false;
+          return { status: 'allowed' };
+        };
+        controller.registerBindingMigrator(migrator);
+
+        await expect(controller.startMigration()).rejects.toThrow(
+          'Money Account migration is not available',
+        );
+        expect(mocks.createMoneyAccount).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not check when resuming a migration, as the Money Account is already frozen', async () => {
+      await withController(
+        { mpcAccountAddress: MFA_ACCOUNT_ADDRESS },
+        async ({ controller, mocks }) => {
+          mocks.getDerivedIdentities.mockResolvedValue({
+            identities: [MIGRATING_TO_SUCCESSOR_IDENTITY],
+          });
+          const migrator = buildBindingMigrator({ id: 'vba' });
+          const check = withCheck(
+            migrator,
+            Promise.resolve({ status: 'refused', reason: 'No price' }),
+          );
+          controller.registerBindingMigrator(migrator);
+
+          await controller.startMigration();
+
+          expect(check).not.toHaveBeenCalled();
+          expect(migrator.reconcile).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('does not check once the Money Account has migrated', async () => {
+      await withController(
+        { mpcAccountAddress: MFA_ACCOUNT_ADDRESS },
+        async ({ controller, mocks }) => {
+          mocks.getDerivedIdentities.mockResolvedValue({
+            identities: [MIGRATED_IDENTITY],
+          });
+          const migrator = buildBindingMigrator({
+            id: 'rewards',
+            phase: 'afterDone',
+          });
+          const check = withCheck(
+            migrator,
+            Promise.resolve({ status: 'refused', reason: 'No price' }),
+          );
+          controller.registerBindingMigrator(migrator);
+
+          await controller.startMigration();
+
+          expect(check).not.toHaveBeenCalled();
+          expect(migrator.reconcile).toHaveBeenCalledTimes(1);
+        },
+      );
     });
   });
 });
