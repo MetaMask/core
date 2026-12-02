@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Fail closed in `TransactionPayPublishHook` when a MetaMask Pay transaction has no executable quote, skip generating no-op quotes for empty token or batch payloads, and skip writing quote updates after a transaction is no longer unapproved
+- Fail closed in `TransactionPayPublishHook` when a MetaMask Pay transaction has no executable quote, skip generating no-op quotes for empty token or batch payloads, and skip writing quote updates after a transaction is no longer unapproved ([#11874](https://github.com/MetaMask/core/pull/11874))
 
 ## [33.5.0]
 
