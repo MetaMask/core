@@ -19,7 +19,7 @@ const threeSignificantDigits = {
 
 const numberFormatCache: Record<string, Intl.NumberFormat> = {};
 const dateTimeFormatCache: Record<string, Intl.DateTimeFormat> = {};
-const zeroFractionPatternCache: Record<string, RegExp> = {};
+const zeroFractionPatternCache: Record<string, RegExp | null> = {};
 
 type Value = number | bigint | `${number}`;
 
@@ -29,7 +29,7 @@ type Value = number | bigint | `${number}`;
  */
 export type TrailingZeroDisplay = 'auto' | 'stripIfInteger';
 
-type CurrencyOptions = Intl.NumberFormatOptions & {
+export type FormatCurrencyOptions = Intl.NumberFormatOptions & {
   trailingZeroDisplay?: TrailingZeroDisplay;
 };
 
@@ -112,25 +112,28 @@ function withLessThan(signed: string, unsigned: string): string {
 
 /**
  * Get a pattern for a decimal separator followed only by zeros, such as `.00`
- * in `$28.00` or `,00` in `28,00 €`.
+ * in `$28.00`, `,00` in `28,00 €` or `٫٠٠` in `٢٨٫٠٠ US$`.
  *
  * @param locale - The locale.
- * @returns The pattern.
+ * @returns The pattern, or `null` when the locale's currency output shows no
+ * decimal separator or digits to build it from.
  */
-function getZeroFractionPattern(locale: string): RegExp {
-  if (!zeroFractionPatternCache[locale]) {
-    const separator = getCachedNumberFormat(locale, {
+function getZeroFractionPattern(locale: string): RegExp | null {
+  if (zeroFractionPatternCache[locale] === undefined) {
+    const format = getCachedNumberFormat(locale, {
       style: 'currency',
       currency: 'USD',
-    })
+    });
+    const separator = format
       .format(1.5)
       .replace(/^[^\p{Nd}]*\p{Nd}/u, '')
       .replace(/\p{Nd}+[^\p{Nd}]*$/u, '');
+    const zero = /\p{Nd}/u.exec(format.format(0))?.[0];
     const escapedSeparator = separator.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-    zeroFractionPatternCache[locale] = new RegExp(
-      `${escapedSeparator}0+(?!\\p{Nd})`,
-      'u',
-    );
+    zeroFractionPatternCache[locale] =
+      separator && zero
+        ? new RegExp(`${escapedSeparator}${zero}+(?!\\p{Nd})`, 'u')
+        : null;
   }
   return zeroFractionPatternCache[locale];
 }
@@ -156,34 +159,50 @@ function formatCurrency(
   config: FormattersConfig,
   value: Value,
   currency: Intl.NumberFormatOptions['currency'],
-  options: CurrencyOptions = {},
+  options: FormatCurrencyOptions = {},
 ): string {
   if (!Number.isFinite(Number(value))) {
     return '';
   }
 
-  // Hermes ignores `trailingZeroDisplay`, so it never reaches `Intl` and the
-  // zeros are stripped from the output on every runtime instead.
+  // Hermes ignores `trailingZeroDisplay`, so it is handled here, not by `Intl`.
   const { trailingZeroDisplay = config.trailingZeroDisplay, ...intlOptions } =
     options;
+  const formatOptions: Intl.NumberFormatOptions = {
+    style: 'currency',
+    currency,
+    ...(config.currencyDisplay
+      ? { currencyDisplay: config.currencyDisplay }
+      : {}),
+    ...intlOptions,
+  };
 
   const formatted = formatNumberWithHermesFallbacks(
     getCachedNumberFormat,
     config.locale,
-    {
-      style: 'currency',
-      currency,
-      ...(config.currencyDisplay
-        ? { currencyDisplay: config.currencyDisplay }
-        : {}),
-      ...intlOptions,
-    },
+    formatOptions,
     value,
   );
 
-  return trailingZeroDisplay === 'stripIfInteger'
-    ? formatted.replace(getZeroFractionPattern(config.locale), '')
-    : formatted;
+  if (
+    trailingZeroDisplay !== 'stripIfInteger' ||
+    !getZeroFractionPattern(config.locale)?.test(formatted)
+  ) {
+    return formatted;
+  }
+
+  // Format again so plural currency names agree with the whole number.
+  const {
+    minimumSignificantDigits,
+    maximumSignificantDigits,
+    ...wholeOptions
+  } = formatOptions;
+  return formatNumberWithHermesFallbacks(
+    getCachedNumberFormat,
+    config.locale,
+    { ...wholeOptions, minimumFractionDigits: 0, maximumFractionDigits: 0 },
+    value,
+  );
 }
 
 function formatCurrencyCompact(
@@ -425,7 +444,7 @@ export type Formatters = {
   formatCurrency: (
     value: Value,
     currency: Intl.NumberFormatOptions['currency'],
-    options?: CurrencyOptions,
+    options?: FormatCurrencyOptions,
   ) => string;
   formatCurrencyCompact: (
     value: Value,

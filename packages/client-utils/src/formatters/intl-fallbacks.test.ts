@@ -699,6 +699,35 @@ describe('formatNumberWithHermesFallbacks', () => {
     });
   });
 
+  describe('when currency output has no decimals', () => {
+    const NoCurrencyDecimalsNumberFormat = class extends NativeNumberFormat {
+      constructor(
+        locales?: string | string[],
+        options: Intl.NumberFormatOptions = {},
+      ) {
+        super(
+          locales,
+          options.style === 'currency'
+            ? { ...options, minimumFractionDigits: 0, maximumFractionDigits: 0 }
+            : options,
+        );
+      }
+    };
+
+    it('keeps the zeros in whole amounts', async () => {
+      const { createFormatters } = await loadWithRuntime(
+        NoCurrencyDecimalsNumberFormat,
+      );
+      const { formatCurrency } = createFormatters({
+        locale: 'en',
+        trailingZeroDisplay: 'stripIfInteger',
+      });
+
+      expect(formatCurrency(100, 'USD')).toBe('$100');
+      expect(formatCurrency(1_000_000, 'USD')).toBe('$1,000,000');
+    });
+  });
+
   describe('when signed output drops the symbol', () => {
     const ParenthesesNumberFormat = class extends IosHermesNumberFormat {
       format(value: number | bigint): string {

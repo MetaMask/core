@@ -1,5 +1,6 @@
 export { createFormatters } from './formatters/create-formatters.js';
 export type {
+  FormatCurrencyOptions,
   Formatters,
   FormatterValue,
   TrailingZeroDisplay,

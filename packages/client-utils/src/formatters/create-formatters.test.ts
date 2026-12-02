@@ -163,6 +163,7 @@ describe('currencyDisplay shared config', () => {
 describe('trailingZeroDisplay shared config', () => {
   const languages = ['de', 'el', 'en', 'es', 'fr', 'hi', 'id', 'ja', 'ko'];
   const moreLanguages = ['pt', 'ru', 'fil', 'tr', 'vi', 'zh', 'nl', 'en-IN'];
+  const nativeDigitLanguages = ['ar-EG', 'bn', 'fa', 'mr', 'my'];
   const currencies = ['USD', 'EUR', 'JPY', 'INR', 'KWD', 'CHF'];
   const values = [0, 28, -28, 28.5, 28.05, 27.999, 1234, 1_000_000, 0.001];
 
@@ -170,7 +171,11 @@ describe('trailingZeroDisplay shared config', () => {
     const actualResults: string[] = [];
     const expectedResults: string[] = [];
 
-    for (const language of [...languages, ...moreLanguages]) {
+    for (const language of [
+      ...languages,
+      ...moreLanguages,
+      ...nativeDigitLanguages,
+    ]) {
       const { formatCurrency, formatCurrencyCompact } = createFormatters({
         locale: language,
         trailingZeroDisplay: 'stripIfInteger',
@@ -210,6 +215,38 @@ describe('trailingZeroDisplay shared config', () => {
             expectedResults.push(`${label}: ${expected}`);
           }
         }
+      }
+    }
+
+    expect(actualResults).toStrictEqual(expectedResults);
+  });
+
+  it('matches native stripIfInteger output for currency names', () => {
+    const actualResults: string[] = [];
+    const expectedResults: string[] = [];
+
+    for (const language of ['en', 'fr', 'ru', 'ar-EG']) {
+      const { formatCurrency } = createFormatters({
+        locale: language,
+        currencyDisplay: 'name',
+        trailingZeroDisplay: 'stripIfInteger',
+      });
+      for (const value of [1, 2, 21, 1.5]) {
+        // ES2022 types lack `trailingZeroDisplay`, but Node supports it.
+        const nativeOptions: Intl.NumberFormatOptions & {
+          trailingZeroDisplay: TrailingZeroDisplay;
+        } = {
+          style: 'currency',
+          currency: 'USD',
+          currencyDisplay: 'name',
+          trailingZeroDisplay: 'stripIfInteger',
+        };
+        const expected = new Intl.NumberFormat(language, nativeOptions).format(
+          value,
+        );
+        const label = `${language} ${value}`;
+        actualResults.push(`${label}: ${formatCurrency(value, 'USD')}`);
+        expectedResults.push(`${label}: ${expected}`);
       }
     }
 

@@ -11,9 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add optional `trailingZeroDisplay` option to `createFormatters` ([#11895](https://github.com/MetaMask/core/pull/11895))
   - With `'stripIfInteger'`, the currency helpers drop zero decimals from whole amounts (`$28.00` becomes `$28`, `$28.50` stays)
-  - The zeros are removed from the output instead of passed to `Intl`, so it also works on Hermes, which ignores this option
+  - The option is handled by the formatters instead of passed to `Intl`, so it also works on Hermes, which ignores it
   - Per-call `options.trailingZeroDisplay` passed to `formatCurrency` takes precedence
-- Export the `FormatterValue` and `TrailingZeroDisplay` types ([#11895](https://github.com/MetaMask/core/pull/11895))
+- Export the `FormatCurrencyOptions`, `FormatterValue` and `TrailingZeroDisplay` types ([#11895](https://github.com/MetaMask/core/pull/11895))
 
 ### Changed
 
