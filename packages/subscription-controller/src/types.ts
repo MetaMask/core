@@ -250,7 +250,8 @@ export type SubscriptionCryptoPaymentMethod = {
 };
 
 export type SubscriptionPaymentMethod =
-  SubscriptionCardPaymentMethod | SubscriptionCryptoPaymentMethod;
+  | SubscriptionCardPaymentMethod
+  | SubscriptionCryptoPaymentMethod;
 
 export type GetSubscriptionsResponse = {
   customerId?: string;
@@ -609,7 +610,8 @@ export type PricingCryptoPaymentMethod = {
  * crypto fields; crypto rows may include `cryptoAuthMethod` and `chains`.
  */
 export type PricingPaymentMethod =
-  PricingCardPaymentMethod | PricingCryptoPaymentMethod;
+  | PricingCardPaymentMethod
+  | PricingCryptoPaymentMethod;
 
 export type PricingResponse = {
   products: ProductPricing[];
@@ -772,9 +774,9 @@ export type ISubscriptionService = {
   updatePaymentMethodCrypto(
     request: UpdatePaymentMethodCryptoRequest,
   ): Promise<void>;
-  createPaymentMethod(
-    request: CreatePaymentMethodRequest,
-  ): Promise<CreatePaymentMethodResponse>;
+  replacePaymentMethod(
+    request: ReplacePaymentMethodRequest,
+  ): Promise<ReplacePaymentMethodResponse>;
   payLastInvoice(request: { subscriptionId: string }): Promise<Subscription>;
   verifyPaymentMethod(request: {
     subscriptionId: string;
@@ -884,67 +886,43 @@ export type UpdatePaymentMethodCryptoRequest =
   | UpdateErc20PaymentMethodCryptoRequest
   | UpdateDelegationPaymentMethodCryptoRequest;
 
-/**
- * Request to create or change a subscription's card payment method.
- */
-export type CreateCardPaymentMethodRequest = {
-  paymentType: Extract<PaymentType, 'card'>;
-  subscriptionId: string;
-  recurringInterval: RecurringInterval;
-  successUrl?: string;
-  cancelUrl?: string;
-};
-
-type CreateCryptoPaymentMethodRequestBase = {
-  paymentType: Extract<PaymentType, 'crypto'>;
-  subscriptionId: string;
+type ReplaceCryptoPaymentMethodBase = {
   chainId: Hex;
   payerAddress: Hex;
   tokenSymbol: string;
-  recurringInterval: RecurringInterval;
-  billingCycles: number;
+  recurringInterval?: RecurringInterval;
 };
 
 /**
- * ERC-20 approval crypto payment-method request.
- * `cryptoAuthMethod` defaults to `CRYPTO_AUTH_METHODS.ERC20_APPROVAL`.
+ * ERC-20 approval payload of `POST /subscriptions/:id/payment-method`.
  */
-export type CreateErc20CryptoPaymentMethodRequest =
-  CreateCryptoPaymentMethodRequestBase & {
-    cryptoAuthMethod?: typeof CRYPTO_AUTH_METHODS.ERC20_APPROVAL;
-    rawTransaction: Hex;
-    delegationHash?: never;
-  };
+export type ReplaceErc20PaymentMethod = ReplaceCryptoPaymentMethodBase & {
+  authMethod: typeof CRYPTO_AUTH_METHODS.ERC20_APPROVAL;
+  rawTransaction: Hex;
+  billingCycles: number;
+  delegationHash?: never;
+};
 
 /**
- * Delegation crypto payment-method request.
+ * Delegation payload of `POST /subscriptions/:id/payment-method`.
  */
-export type CreateDelegationCryptoPaymentMethodRequest =
-  CreateCryptoPaymentMethodRequestBase & {
-    cryptoAuthMethod: typeof CRYPTO_AUTH_METHODS.DELEGATION;
-    delegationHash: Hex;
-    rawTransaction?: never;
-  };
-
-export type CreateCryptoPaymentMethodRequest =
-  | CreateErc20CryptoPaymentMethodRequest
-  | CreateDelegationCryptoPaymentMethodRequest;
+export type ReplaceDelegationPaymentMethod = ReplaceCryptoPaymentMethodBase & {
+  authMethod: typeof CRYPTO_AUTH_METHODS.DELEGATION;
+  delegationHash: Hex;
+  rawTransaction?: never;
+};
 
 /**
- * Request of `POST /subscriptions/:id/payment-method`.
- * Discriminated by `paymentType`.
+ * Request of `POST /subscriptions/:id/payment-method`. Crypto only. Use
+ * `updatePaymentMethod` for card.
  */
-export type CreatePaymentMethodRequest =
-  CreateCardPaymentMethodRequest | CreateCryptoPaymentMethodRequest;
+export type ReplacePaymentMethodRequest = {
+  subscriptionId: string;
+  type: Extract<PaymentType, 'crypto'>;
+  crypto: ReplaceErc20PaymentMethod | ReplaceDelegationPaymentMethod;
+};
 
-/**
- * Response of `POST /subscriptions/:id/payment-method`.
- *
- * Card returns a checkout redirect URL. Crypto returns the updated
- * subscription.
- */
-export type CreatePaymentMethodResponse =
-  UpdatePaymentMethodCardResponse | Subscription;
+export type ReplacePaymentMethodResponse = Subscription;
 
 export type BillingPortalResponse = {
   url: string;

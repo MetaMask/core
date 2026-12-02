@@ -108,7 +108,8 @@ export function selectHasEntitlement<TProduct extends ProductType>(
 ): boolean {
   const entitlements = state.productEntitlements?.[productType]
     ?.entitlements as
-    Record<ProductEntitlementFeatureMap[TProduct], boolean> | undefined;
+    | Record<ProductEntitlementFeatureMap[TProduct], boolean>
+    | undefined;
 
   return Boolean(entitlements?.[feature]);
 }
