@@ -47,7 +47,7 @@ import {
   submitServerIntent,
 } from './server-api.js';
 import { getServerQuotes } from './server-quotes.js';
-import { submitServerSolanaTransaction } from './server-solana.js';
+import { submitServerSnapTransaction } from './server-snap.js';
 import { getServerSubmitParams, submitServerQuotes } from './server-submit.js';
 import { ServerStatus } from './types.js';
 import type {
@@ -71,7 +71,7 @@ vi.mock(import('../../utils/provider.js'), async (importOriginal) => ({
   rpcRequest: vi.fn(),
 }));
 vi.mock(import('../../utils/second-leg.js'));
-vi.mock(import('./server-solana.js'));
+vi.mock(import('./server-snap.js'));
 vi.mock(import('../../utils/token.js'), async (importOriginal) => ({
   ...(await importOriginal()),
   getLiveTokenBalanceOrUndefined: vi.fn(),
@@ -518,10 +518,10 @@ describe('submitServerQuotes', () => {
       };
     });
 
-    it('submits the Solana transaction instead of the EVM steps, then polls the server', async () => {
+    it('submits the Snap transaction instead of the EVM steps, then polls the server', async () => {
       const result = await submitServerQuotes(request);
 
-      expect(submitServerSolanaTransaction).toHaveBeenCalledWith(
+      expect(submitServerSnapTransaction).toHaveBeenCalledWith(
         request.quotes[0],
         messenger,
         request.transaction,
@@ -532,13 +532,13 @@ describe('submitServerQuotes', () => {
       expect(result).toStrictEqual({ transactionHash: TARGET_HASH_MOCK });
     });
 
-    it('does not poll the server when the Solana transaction fails', async () => {
-      vi.mocked(submitServerSolanaTransaction).mockRejectedValue(
-        new Error('Solana transaction failed'),
+    it('does not poll the server when the Snap transaction fails', async () => {
+      vi.mocked(submitServerSnapTransaction).mockRejectedValue(
+        new Error('Snap transaction failed'),
       );
 
       await expect(submitServerQuotes(request)).rejects.toThrow(
-        'Solana transaction failed',
+        'Snap transaction failed',
       );
       expect(getServerStatusMock).not.toHaveBeenCalled();
     });
