@@ -303,6 +303,7 @@ describe('Wallet', () => {
       wallet.connectProviderRpc({
         origin: 'https://example.com',
         stream: walletStream,
+        subjectType: SubjectType.Website,
       });
 
       const clientMux = new ObjectMultiplex();
