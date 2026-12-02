@@ -1140,9 +1140,6 @@ export class PermissionController<
    * Checks whether the permission of the subject corresponding to the given
    * origin has a caveat of the specified type.
    *
-   * Throws an error if the subject does not have a permission with the
-   * specified target name.
-   *
    * @template TargetName - The permission target name. Should be inferred.
    * @template CaveatType - The valid caveat types for the permission. Should
    * be inferred.
@@ -1166,16 +1163,14 @@ export class PermissionController<
    * Gets the caveat of the specified type, if any, for the permission of
    * the subject corresponding to the given origin.
    *
-   * Throws an error if the subject does not have a permission with the
-   * specified target name.
-   *
    * @template TargetName - The permission target name. Should be inferred.
    * @template CaveatType - The valid caveat types for the permission. Should
    * be inferred.
    * @param origin - The origin of the subject.
    * @param target - The target name of the permission.
    * @param caveatType - The type of the caveat to get.
-   * @returns The caveat, or `undefined` if no such caveat exists.
+   * @returns The caveat, or `undefined` if the permission is not granted or
+   * the caveat does not exist on the permission.
    */
   getCaveat<
     TargetName extends ExtractPermission<
@@ -1191,7 +1186,7 @@ export class PermissionController<
   ): ExtractCaveat<ControllerCaveatSpecification, CaveatType> | undefined {
     const permission = this.getPermission(origin, target);
     if (!permission) {
-      throw new PermissionDoesNotExistError(origin, target);
+      return undefined;
     }
 
     return findCaveat(permission, caveatType) as
