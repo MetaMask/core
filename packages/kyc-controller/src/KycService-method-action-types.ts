@@ -172,6 +172,8 @@ export type KycServiceFetchIdosRelayJwksAction = {
  * Authorization bearer value.
  * @param params.partnerIdentityToken - Optional partner identity token for
  * the session's vendor audience, sent as `partnerIdentityToken`.
+ * @param params.kycLevel - Optional KYC level, sent as `kycLevel`. Omitted
+ * from the request body when not provided. `0` is sent.
  * @returns The UKYC session id and encryption schemas.
  */
 export type KycServiceCreateUkycSessionAction = {

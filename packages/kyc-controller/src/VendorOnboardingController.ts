@@ -523,6 +523,8 @@ export class VendorOnboardingController extends BaseController<
         aal2Token: params.aal2Token,
         partnerIdentityToken,
         ...(signedRequests && { signedRequests }),
+        // Kalshi opens at level 0. Other vendors leave the level unset.
+        ...(vendor === 'kalshi' ? { kycLevel: 0 } : {}),
       });
       // The session id is not saved: kyc-api reports it in the step, so a
       // failed consent post below is retried against this session instead of
