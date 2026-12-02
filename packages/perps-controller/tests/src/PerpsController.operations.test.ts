@@ -378,8 +378,13 @@ class TestablePerpsController extends PerpsController {
   public testReportOrderToDataLake(
     data: any,
     provider: PerpsProvider,
+    ownership?: { isTestnet: boolean; userAddress?: string },
   ): Promise<any> {
-    return this.reportOrderToDataLake(data, provider);
+    return this.reportOrderToDataLake(data, provider, ownership);
+  }
+
+  public testMessenger(): PerpsController['messenger'] {
+    return this.messenger;
   }
 
   public testHasStandaloneProvider(): boolean {
@@ -3170,6 +3175,92 @@ describe('PerpsController', () => {
         retryCount: undefined,
         _traceId: undefined,
       });
+    });
+
+    const selectMessengerAccount = (account: {
+      address: `0x${string}`;
+    }): void => {
+      (controller.testMessenger().call as unknown as Mock).mockImplementation(
+        (action: string) => {
+          if (
+            action ===
+            'AccountTreeController:getAccountsFromSelectedAccountGroup'
+          ) {
+            return [account];
+          }
+          return undefined;
+        },
+      );
+    };
+
+    it('reports with the placement network and account when they still match', async () => {
+      vi.spyOn(mockDataLakeServiceInstance, 'reportOrder').mockResolvedValue({
+        success: true,
+        error: undefined,
+      });
+      selectMessengerAccount(createMockEvmAccount());
+
+      await controller.testReportOrderToDataLake(
+        { action: 'open' as const, symbol: 'BTC' },
+        mockProvider,
+        {
+          isTestnet: false,
+          userAddress: createMockEvmAccount().address.toLowerCase(),
+        },
+      );
+
+      expect(mockDataLakeServiceInstance.reportOrder).toHaveBeenCalledWith(
+        expect.objectContaining({ isTestnet: false }),
+      );
+    });
+
+    it('pins the deferred report to the placement network, not the current one', async () => {
+      vi.spyOn(mockDataLakeServiceInstance, 'reportOrder').mockResolvedValue({
+        success: true,
+        error: undefined,
+      });
+      // The controller has since been toggled to testnet; the deferred
+      // report must still carry the placement's mainnet flag.
+      controller.testUpdate((state) => {
+        state.isTestnet = true;
+      });
+      selectMessengerAccount(createMockEvmAccount());
+
+      await controller.testReportOrderToDataLake(
+        { action: 'open' as const, symbol: 'BTC' },
+        mockProvider,
+        {
+          isTestnet: false,
+          userAddress: createMockEvmAccount().address.toLowerCase(),
+        },
+      );
+
+      expect(mockDataLakeServiceInstance.reportOrder).toHaveBeenCalledWith(
+        expect.objectContaining({ isTestnet: false }),
+      );
+    });
+
+    it('skips a deferred report when the selected account has changed', async () => {
+      vi.spyOn(mockDataLakeServiceInstance, 'reportOrder');
+      selectMessengerAccount({
+        ...createMockEvmAccount(),
+        address: '0x9999999999999999999999999999999999999999' as `0x${string}`,
+      });
+
+      const result = await controller.testReportOrderToDataLake(
+        { action: 'open' as const, symbol: 'BTC' },
+        mockProvider,
+        {
+          isTestnet: false,
+          userAddress: createMockEvmAccount().address.toLowerCase(),
+        },
+      );
+
+      expect(result).toEqual({
+        success: false,
+        error: 'Selected account changed since placement',
+      });
+      expect(mockDataLakeServiceInstance.reportOrder).not.toHaveBeenCalled();
     });
 
     describe('lighter', () => {
