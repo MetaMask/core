@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** `KycController` requires `idosRelayInserterId` and sends a storage-only token plus a separate Kwil action token for session creation, normal authorization refresh, and AAL2 deletion. `CompleteDeletionParams` also requires `wrappedRegistryActionToken` ([#11838](https://github.com/MetaMask/core/pull/11838))
   - Pass the canonical lowercase inserter UUID for the exact configured idOS Relay URL, including any override or fallback. Direct `KycService:completeDeletion` callers must supply both wrapped delete-only tokens.
   - Start in staging. Verify that the target kyc-api forwards the pair and the exact Relay/Kwil deployment accepts it before upgrading clients.
-- **BREAKING:** `VendorOnboardingController` requires `idosRelayInserterId` and sends separate read/write storage and Kwil action tokens when `startSession` creates or resumes a session. `SetAuthorizationsParams` now requires `wrappedRegistryActionToken` ([#0000](https://github.com/MetaMask/core/pull/0000))
+- **BREAKING:** `VendorOnboardingController` requires `idosRelayInserterId` and sends separate read/write storage and Kwil action tokens when `startSession` creates or resumes a session. `SetAuthorizationsParams` now requires `wrappedRegistryActionToken` ([#11892](https://github.com/MetaMask/core/pull/11892))
   - Pass the canonical lowercase inserter UUID for the configured idOS Relay, including any override or fallback. Direct callers of `KycService.setAuthorizations` or `KycService:setAuthorizations` must supply the wrapped registry token alongside the wrapped DEK and storage token.
 
 ## [1.1.0]
