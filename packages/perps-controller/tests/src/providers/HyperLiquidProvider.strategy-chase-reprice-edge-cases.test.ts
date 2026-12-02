@@ -344,7 +344,7 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
     ]);
   });
 
-  it('ends failed once the venue keeps refusing the replacement', async () => {
+  it('keeps refusing replacements from failing the session', async () => {
     const order = vi
       .fn()
       .mockResolvedValueOnce(restedAs(55))
@@ -354,7 +354,8 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
     const l2Book = vi
       .fn()
       .mockResolvedValueOnce(ethBook([{ px: '2999', sz: '10' }]))
-      .mockResolvedValue(ethBook([{ px: '2998', sz: '10' }]));
+      .mockResolvedValueOnce(ethBook([{ px: '2998', sz: '10' }]))
+      .mockResolvedValue(ethBook([{ px: '2990', sz: '10' }]));
     useStrategyClients({ exchange: { order }, info: { l2Book } });
 
     const placed = await provider.placeOrder({
@@ -363,20 +364,34 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
       chaseIntervalMs: 1000,
     });
 
-    await vi.advanceTimersByTimeAsync(2000);
-    expect(order).toHaveBeenCalledTimes(3);
-    expect(await provider.getChaseOrders()).toStrictEqual([
-      expect.objectContaining({ status: CHASE_ORDER_STATUS.Active }),
-    ]);
-
-    // The third refusal in a row ends the chase; nothing more is submitted.
-    await vi.advanceTimersByTimeAsync(5000);
+    // Three refusals in a row leave the session active, waiting for its next
+    // cycle; nothing rests and nothing has failed.
+    await vi.advanceTimersByTimeAsync(3000);
     expect(order).toHaveBeenCalledTimes(4);
     expect(await provider.getChaseOrders()).toStrictEqual([
       expect.objectContaining({
         handle: placed.orderId,
         restingOrderId: null,
-        status: CHASE_ORDER_STATUS.Failed,
+        status: CHASE_ORDER_STATUS.Active,
+      }),
+    ]);
+
+    // The next accepted attempt rests one child at the newly read touch.
+    order.mockResolvedValueOnce(restedAs(77));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(order).toHaveBeenCalledTimes(5);
+    expect(order).toHaveBeenNthCalledWith(
+      5,
+      expect.objectContaining({
+        orders: [expect.objectContaining({ p: '2990.1', s: '1' })],
+      }),
+    );
+    expect(await provider.getChaseOrders()).toStrictEqual([
+      expect.objectContaining({
+        handle: placed.orderId,
+        restingOrderId: '77',
+        restingPrice: '2990.1',
+        status: CHASE_ORDER_STATUS.Active,
       }),
     ]);
   });
@@ -487,7 +502,110 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
     },
   );
 
-  it('ends a chase failed rather than backgrounded when nothing rests', async () => {
+  it('rests only the confirmed remainder after refused replacements', async () => {
+    const order = vi
+      .fn()
+      .mockResolvedValueOnce(restedAs(55))
+      .mockRejectedValue(
+        new Error('Post only order would have immediately matched'),
+      );
+    const l2Book = vi
+      .fn()
+      .mockResolvedValueOnce(ethBook([{ px: '2999', sz: '10' }]))
+      .mockResolvedValueOnce(ethBook([{ px: '2998', sz: '10' }]))
+      .mockResolvedValue(ethBook([{ px: '2997', sz: '10' }]));
+    const { exchangeClient, infoClient } = useStrategyClients({
+      exchange: { order },
+      info: { l2Book },
+    });
+    // Child 55 fills down to 0.4 before the tick cancels it; its confirmed
+    // remainder is the only size a replacement may carry.
+    const statusFor = (
+      oid: number,
+      status: string,
+      sz: string,
+    ): Record<string, unknown> => ({
+      status: 'order',
+      order: {
+        status,
+        order: {
+          coin: 'ETH',
+          side: 'B',
+          limitPx: '2999.1',
+          sz,
+          origSz: '1',
+          oid,
+          timestamp: 1_700_000_000_000,
+          isTrigger: false,
+          triggerCondition: 'N/A',
+          triggerPx: '0',
+          children: [],
+          isPositionTpsl: false,
+          reduceOnly: false,
+          orderType: 'Limit',
+        },
+      },
+    });
+    // Child 55 fills down to 0.4 before the tick cancels it; its confirmed
+    // remainder is the only size a replacement may carry. The reads, in
+    // order: the tick's own-order liveness check, the remainder after the
+    // cancel, then the resting replacement.
+    infoClient.orderStatus
+      .mockResolvedValueOnce(statusFor(55, 'open', '0.4'))
+      .mockResolvedValueOnce(statusFor(55, 'canceled', '0.4'))
+      .mockResolvedValue(statusFor(66, 'open', '0.4'));
+
+    const placed = await provider.placeOrder({
+      ...baseOrder,
+      orderType: 'chase',
+      chaseIntervalMs: 1000,
+    });
+
+    // Tick 1: cancel 55, confirm the 0.4 remainder, refuse the replacement.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(exchangeClient.cancel).toHaveBeenCalledTimes(1);
+    expect(order).toHaveBeenCalledTimes(2);
+    expect(await provider.getChaseOrders()).toStrictEqual([
+      expect.objectContaining({
+        handle: placed.orderId,
+        restingOrderId: null,
+        remainingSize: '0.4',
+        status: CHASE_ORDER_STATUS.Active,
+      }),
+    ]);
+
+    // Two more refused replacements still leave the session active.
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(order).toHaveBeenCalledTimes(4);
+    expect(await provider.getChaseOrders()).toStrictEqual([
+      expect.objectContaining({
+        handle: placed.orderId,
+        restingOrderId: null,
+        status: CHASE_ORDER_STATUS.Active,
+      }),
+    ]);
+
+    // The next accepted attempt rests exactly the confirmed remainder.
+    order.mockResolvedValueOnce(restedAs(66));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(order).toHaveBeenCalledTimes(5);
+    expect(order).toHaveBeenNthCalledWith(
+      5,
+      expect.objectContaining({
+        orders: [expect.objectContaining({ p: '2997.1', s: '0.4' })],
+      }),
+    );
+    expect(await provider.getChaseOrders()).toStrictEqual([
+      expect.objectContaining({
+        handle: placed.orderId,
+        restingOrderId: '66',
+        remainingSize: '0.4',
+        status: CHASE_ORDER_STATUS.Active,
+      }),
+    ]);
+  });
+
+  it('ends backgrounded rather than failed when a waiting chase is suspended', async () => {
     const order = vi
       .fn()
       .mockResolvedValueOnce(restedAs(55))
@@ -498,7 +616,8 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
     const l2Book = vi
       .fn()
       .mockResolvedValueOnce(ethBook([{ px: '2999', sz: '10' }]))
-      .mockResolvedValue(ethBook([{ px: '2998', sz: '10' }]));
+      .mockResolvedValueOnce(ethBook([{ px: '2998', sz: '10' }]))
+      .mockResolvedValue(ethBook([{ px: '2997', sz: '10' }]));
     useStrategyClients({ exchange: { order }, info: { l2Book } });
 
     const placed = await provider.placeOrder({
@@ -514,25 +633,25 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
       expect.objectContaining({
         handle: placed.orderId,
         restingOrderId: null,
-        status: CHASE_ORDER_STATUS.Failed,
+        status: CHASE_ORDER_STATUS.Backgrounded,
       }),
     ]);
     await vi.advanceTimersByTimeAsync(3000);
     expect(order).toHaveBeenCalledTimes(2);
   });
 
-  it('ends a chase failed rather than duration-reached when nothing rests', async () => {
+  it('ends duration-reached rather than failed when the window closes on a waiting chase', async () => {
     const order = vi
       .fn()
       .mockResolvedValueOnce(restedAs(55))
-      .mockRejectedValueOnce(
+      .mockRejectedValue(
         new Error('Post only order would have immediately matched'),
-      )
-      .mockResolvedValue(restedAs(77));
+      );
     const l2Book = vi
       .fn()
       .mockResolvedValueOnce(ethBook([{ px: '2999', sz: '10' }]))
-      .mockResolvedValue(ethBook([{ px: '2998', sz: '10' }]));
+      .mockResolvedValueOnce(ethBook([{ px: '2998', sz: '10' }]))
+      .mockResolvedValue(ethBook([{ px: '2997', sz: '10' }]));
     useStrategyClients({ exchange: { order }, info: { l2Book } });
 
     const placed = await provider.placeOrder({
@@ -549,7 +668,42 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
       expect.objectContaining({
         handle: placed.orderId,
         restingOrderId: null,
-        status: CHASE_ORDER_STATUS.Failed,
+        status: CHASE_ORDER_STATUS.DurationReached,
+      }),
+    ]);
+  });
+
+  it('stops a waiting chase at the distance bound without another retry', async () => {
+    const order = vi
+      .fn()
+      .mockResolvedValueOnce(restedAs(55))
+      .mockRejectedValue(
+        new Error('Post only order would have immediately matched'),
+      );
+    const l2Book = vi
+      .fn()
+      .mockResolvedValueOnce(ethBook([{ px: '2999', sz: '10' }]))
+      // More than 10 bps above arrival: past the session's configured
+      // boundary for a buy chase.
+      .mockResolvedValue(ethBook([{ px: '3010', sz: '10' }]));
+    useStrategyClients({ exchange: { order }, info: { l2Book } });
+
+    const placed = await provider.placeOrder({
+      ...baseOrder,
+      orderType: 'chase',
+      chaseIntervalMs: 1000,
+      chaseMaxDistanceBps: 10,
+    });
+
+    // The refused replacement's retry tick reads a touch at the boundary and
+    // stops instead of resting another child.
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(order).toHaveBeenCalledTimes(2);
+    expect(await provider.getChaseOrders()).toStrictEqual([
+      expect.objectContaining({
+        handle: placed.orderId,
+        restingOrderId: null,
+        status: CHASE_ORDER_STATUS.MaxDistanceReached,
       }),
     ]);
   });

@@ -975,6 +975,46 @@ describe('TradingService', () => {
       );
     });
 
+    it('tracks a waiting Chase handle as submitted, not executed', async () => {
+      const orderParams: OrderParams = {
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        orderType: 'chase',
+        leverage: 10,
+      };
+      // A waiting Chase: the strategy was accepted but no child rests yet, so
+      // the venue has not accepted a placement and the status must not be
+      // executed.
+      mockProvider.placeOrder.mockResolvedValue({
+        success: true,
+        orderId: 'chase-handle',
+        childOrderIds: [],
+        submittedSize: '0.1',
+      });
+      mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+        undefined,
+      );
+
+      await tradingService.placeOrder({
+        provider: mockProvider,
+        params: orderParams,
+        context: mockContext,
+        reportOrderToDataLake: mockReportOrderToDataLake,
+      });
+
+      const statuses = (
+        mockDeps.metrics.trackPerpsEvent as Mock<
+          (...args: [PerpsAnalyticsEvent, Record<string, unknown>]) => void
+        >
+      ).mock.calls
+        .filter((call) => call[0] === PerpsAnalyticsEvent.TradeTransaction)
+        .map((call) => call[1][PERPS_EVENT_PROPERTY.STATUS]);
+      expect(statuses).toContain(PERPS_EVENT_VALUE.STATUS.SUBMITTED);
+      expect(statuses).not.toContain(PERPS_EVENT_VALUE.STATUS.EXECUTED);
+      expect(statuses).not.toContain(PERPS_EVENT_VALUE.STATUS.FAILED);
+    });
+
     it('tracks accepted Scale size and weighted limit price separately from execution price', async () => {
       const orderParams: OrderParams = {
         symbol: 'ETH',

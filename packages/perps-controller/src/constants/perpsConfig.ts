@@ -127,7 +127,13 @@ export const ORDER_SLIPPAGE_CONFIG = {
  * native chase ignores these entirely.
  */
 export const CHASE_ORDER_CONFIG = {
-  /** Maximum submissions used to survive a touch moving before an ALO rests. */
+  /**
+   * How many submissions in a row may fail with a retryable refusal that is
+   * not a confirmed post-only would-cross rejection — an oracle-distance
+   * refusal, for example — before the placement reports failure. A confirmed
+   * would-cross refusal is not counted against this: nothing rested on that
+   * attempt, so the session keeps waiting and reprices on its next cycle.
+   */
   InitialPlacementAttempts: 3,
   /** How often the touch is re-read when the caller does not say. */
   DefaultIntervalMs: 15000,
