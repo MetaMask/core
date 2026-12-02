@@ -4410,10 +4410,12 @@ describe('AggregatedPerpsProvider', () => {
         expect(
           mockHLProvider.subscribeToAvailableToTrade,
         ).not.toHaveBeenCalled();
+        // Lighter's mock has no venue value: reported, not left silent.
+        expect(onError).toHaveBeenCalledTimes(1);
 
         aggregatedProvider.setDefaultProvider('hyperliquid');
 
-        expect(onError).toHaveBeenCalledWith(expect.any(Error));
+        expect(onError).toHaveBeenCalledTimes(2);
         expect(mockHLProvider.subscribeToAvailableToTrade).toHaveBeenCalledWith(
           {
             symbol: 'BTC',
@@ -4425,7 +4427,7 @@ describe('AggregatedPerpsProvider', () => {
         cleanup();
         expect(unsubscribe).toHaveBeenCalledTimes(1);
         aggregatedProvider.setDefaultProvider('lighter');
-        expect(onError).toHaveBeenCalledTimes(1);
+        expect(onError).toHaveBeenCalledTimes(2);
       });
 
       it('closes and invalidates the HyperLiquid stream when the default moves to Lighter', () => {
@@ -4502,14 +4504,16 @@ describe('AggregatedPerpsProvider', () => {
         ).not.toHaveBeenCalled();
       });
 
-      it('leaves the value unknown when the routed provider has no venue value', () => {
+      it('reports an error when the routed provider has no venue value', () => {
         mockHLProvider.subscribeToAvailableToTrade = vi.fn();
         const callback = vi.fn();
+        const onError = vi.fn();
 
         const cleanup = aggregatedProvider.subscribeToAvailableToTrade({
           symbol: 'BTC',
           providerId: 'lighter',
           callback,
+          onError,
         });
         cleanup();
 
@@ -4517,24 +4521,28 @@ describe('AggregatedPerpsProvider', () => {
           mockHLProvider.subscribeToAvailableToTrade,
         ).not.toHaveBeenCalled();
         expect(callback).not.toHaveBeenCalled();
+        expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
       });
 
-      it('leaves the value unknown when the route is not registered', () => {
+      it('reports an error when the route is not registered', () => {
         const providerWithoutLighter = new AggregatedPerpsProvider({
           providers: new Map([['hyperliquid', mockHLProvider]]),
           defaultProvider: 'hyperliquid',
           infrastructure: mockInfrastructure,
         });
         const callback = vi.fn();
+        const onError = vi.fn();
 
         const cleanup = providerWithoutLighter.subscribeToAvailableToTrade({
           symbol: 'BTC',
           providerId: 'lighter',
           callback,
+          onError,
         });
         cleanup();
 
         expect(callback).not.toHaveBeenCalled();
+        expect(onError).toHaveBeenCalledExactlyOnceWith(expect.any(Error));
       });
     });
   });

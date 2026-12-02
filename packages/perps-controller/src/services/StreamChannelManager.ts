@@ -166,6 +166,8 @@ type Channel = {
   /** A value arrived since the source last started. */
   delivered: boolean;
   retryTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Non-retried error reported by the current source, replayed to late readers. */
+  unretriedError: { error: Error; detail: unknown[] } | undefined;
   /** Deliveries that arrived while the stream was paused. */
   held: unknown[][];
 };
@@ -364,6 +366,7 @@ export class StreamChannelManager {
     const { hasValue } = channel;
     channel.last = undefined;
     channel.hasValue = false;
+    channel.unretriedError = undefined;
     channel.held = [];
     channel.attempts = 0;
     // A seed read still in flight answers for the old key.
@@ -479,6 +482,27 @@ export class StreamChannelManager {
    */
   #join(channel: Channel, reader: Reader): void {
     channel.readers.add(reader);
+    const { unretriedError, generation } = channel;
+    if (unretriedError) {
+      // Replay after `subscribe` returns, so callers hold their cleanup.
+      queueMicrotask(() => {
+        if (
+          reader.channel === channel &&
+          channel.readers.has(reader) &&
+          channel.generation === generation &&
+          channel.unretriedError === unretriedError
+        ) {
+          try {
+            reader.subscriber.onError?.(
+              unretriedError.error,
+              ...unretriedError.detail,
+            );
+          } catch (callbackError) {
+            this.#onError(callbackError, channel.key);
+          }
+        }
+      });
+    }
     if (this.#pauses.has(channel.key.stream)) {
       reader.joinedPaused = true;
       return;
@@ -530,6 +554,7 @@ export class StreamChannelManager {
       startedAt: 0,
       delivered: false,
       retryTimer: undefined,
+      unretriedError: undefined,
       held: [],
     };
   }
@@ -563,6 +588,7 @@ export class StreamChannelManager {
     channel.generation += 1;
     channel.failed = false;
     channel.delivered = false;
+    channel.unretriedError = undefined;
     channel.startedAt = Date.now();
     const { generation } = channel;
     const isCurrent = (): boolean =>
@@ -661,6 +687,7 @@ export class StreamChannelManager {
     const { source } = channel;
     channel.last = source.reduce ? source.reduce(channel.last, args) : args;
     channel.hasValue = true;
+    channel.unretriedError = undefined;
     channel.version += 1;
     if (this.#pauses.has(channel.key.stream)) {
       channel.held = combine(channel.source, channel.held, args);
@@ -684,6 +711,7 @@ export class StreamChannelManager {
    */
   #fail(channel: Channel, error: Error, detail: unknown[]): void {
     if (channel.source.shouldRetry?.(error) === false) {
+      channel.unretriedError = { error, detail };
       this.#report(channel, error, detail);
       return;
     }

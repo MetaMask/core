@@ -109,12 +109,14 @@ import { OrderBookTransportPool } from './OrderBookTransportPool.js';
  */
 type UserDataBinding = { address: Hex; discoveringDexs: boolean };
 
-// A market's leverage setting from the last activeAssetData frame.
-type ActiveAssetLeverageFrame = {
+// The last activeAssetData frame for a wallet and market, with its leverage
+// setting and the connection it arrived on.
+type ActiveAssetFrame = {
   user: string;
   coin: string;
   leverage: ActiveAssetDataWsEvent['leverage'];
   epoch: number;
+  data: ActiveAssetDataWsEvent;
 };
 
 type SubscriptionWallet = Pick<
@@ -286,8 +288,12 @@ export class HyperLiquidSubscriptionService {
   readonly #activeAssetDataStreams = new Set<{
     reopen: () => void;
     retire: () => void;
-    // Last frame's leverage, for margin-mode lock reads on this connection.
-    getLatest: () => ActiveAssetLeverageFrame | undefined;
+    // Last frame, for margin-mode lock reads on this connection and for
+    // replaying to a stream that joins the same venue subscription.
+    getLatest: () => ActiveAssetFrame | undefined;
+    // True while the last frame is no longer refreshed (the open failed or the
+    // SDK dropped it), so it must not be replayed.
+    isDropped: () => boolean;
   }>();
 
   // Track in-progress activeAssetCtx subscription promises to prevent leaks
@@ -4817,6 +4823,25 @@ export class HyperLiquidSubscriptionService {
     return null;
   }
 
+  #findLiveActiveAssetFrame(
+    symbol: string,
+    userAddress: string,
+  ): ActiveAssetFrame | undefined {
+    const epoch = this.#clientService.getConnectionEpoch();
+    const user = userAddress.toLowerCase();
+    for (const stream of this.#activeAssetDataStreams) {
+      const latest = stream.isDropped() ? undefined : stream.getLatest();
+      if (
+        latest?.coin === symbol &&
+        latest.user === user &&
+        latest.epoch === epoch
+      ) {
+        return latest;
+      }
+    }
+    return undefined;
+  }
+
   #hasUserDataWallet(userAddress: string): boolean {
     return (
       this.#userDataBinding?.address.toLowerCase() === userAddress.toLowerCase()
@@ -6366,12 +6391,15 @@ export class HyperLiquidSubscriptionService {
     // Bumped on every open, failure and retirement: a subscription, frame or
     // error that an older attempt delivers afterwards is dropped.
     let generation = 0;
-    // Leverage from the last frame on the current open.
-    let latest: ActiveAssetLeverageFrame | undefined;
+    // Last frame on the current open.
+    let latest: ActiveAssetFrame | undefined;
     // Consecutive failures, at open or after it, since the last frame. One
     // budget for both paths, so a venue that accepts the subscribe and then
     // fails it cannot retry forever.
     let failures = 0;
+    // True once the current open failed or was dropped by the SDK, so the
+    // frame kept in `latest` is no longer refreshed.
+    let dropped = false;
 
     const unsubscribe = (sub: ISubscription): void => {
       sub.unsubscribe().catch((error: unknown) => {
@@ -6402,6 +6430,7 @@ export class HyperLiquidSubscriptionService {
       release();
       generation += 1;
       latest = undefined;
+      dropped = false;
       const thisGeneration = generation;
       const isCurrent = (): boolean =>
         !retired && thisGeneration === generation;
@@ -6415,6 +6444,7 @@ export class HyperLiquidSubscriptionService {
           return;
         }
         generation += 1;
+        dropped = true;
         // Never opened, or already dropped by the SDK.
         subscription = undefined;
         failures += 1;
@@ -6481,6 +6511,7 @@ export class HyperLiquidSubscriptionService {
               coin: symbol,
               leverage: data.leverage,
               epoch: this.#clientService.getConnectionEpoch(),
+              data,
             };
             callback(data);
           },
@@ -6496,11 +6527,32 @@ export class HyperLiquidSubscriptionService {
           return;
         }
         subscription = sub;
+        // The SDK shares one venue subscription per payload, so a stream that
+        // joins a live one gets no snapshot and would wait for the next push.
+        // Replay the latest frame of a live stream for the same wallet and
+        // market on this connection.
+        if (latest === undefined) {
+          const sibling = this.#findLiveActiveAssetFrame(symbol, user);
+          if (sibling) {
+            latest = sibling;
+            try {
+              callback(sibling.data);
+            } catch (error) {
+              // A consumer error is not a failed open, so it must not reach
+              // `fail` and retry the subscription.
+              this.#deps.debugLogger.log(
+                'activeAssetData replay callback failed',
+                { symbol, error },
+              );
+            }
+          }
+        }
       })().catch(fail);
     };
 
     const stream = {
-      getLatest: (): ActiveAssetLeverageFrame | undefined => latest,
+      getLatest: (): ActiveAssetFrame | undefined => latest,
+      isDropped: (): boolean => dropped,
       reopen: (): void => {
         // A replacement transport starts a fresh retry budget.
         failures = 0;

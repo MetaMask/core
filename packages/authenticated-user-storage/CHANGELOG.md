@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.3.0]
+
+### Added
+
+- Add `kalshi` to `IdentitySharingAudience` and the identity-sharing consent record, so a Kalshi partner identity token can be consented and minted ([#11824](https://github.com/MetaMask/core/pull/11824))
+
+### Changed
+
+- Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
+
 ## [4.2.0]
 
 ### Added
@@ -132,7 +142,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BREAKING**: Rename `SocialAIPreference.traderProfileIds` to `mutedTraderProfileIds` in types and notification-preferences validation to match the API payload. ([#8536](https://github.com/MetaMask/core/pull/8536))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/authenticated-user-storage@4.2.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/authenticated-user-storage@4.3.0...HEAD
+[4.3.0]: https://github.com/MetaMask/core/compare/@metamask/authenticated-user-storage@4.2.0...@metamask/authenticated-user-storage@4.3.0
 [4.2.0]: https://github.com/MetaMask/core/compare/@metamask/authenticated-user-storage@4.1.0...@metamask/authenticated-user-storage@4.2.0
 [4.1.0]: https://github.com/MetaMask/core/compare/@metamask/authenticated-user-storage@4.0.0...@metamask/authenticated-user-storage@4.1.0
 [4.0.0]: https://github.com/MetaMask/core/compare/@metamask/authenticated-user-storage@3.0.2...@metamask/authenticated-user-storage@4.0.0

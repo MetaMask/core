@@ -287,6 +287,7 @@ async function buildServerQuoteRequest(
   const {
     atomic,
     from,
+    isTrueExactOutput,
     isMaxAmount,
     isPolymarketDepositWallet,
     isPostQuote,
@@ -431,10 +432,8 @@ async function buildServerQuoteRequest(
     // Prefer atomic execution, but let providers that cannot run the calls
     // still quote for the funds. The response determines whether execution is
     // deferred. Post-quote flows submit their own calls and must not opt in.
-    // Atomic max quotes are only valid when the calls are executed by the
-    // provider, so they must not opt in either.
+    // Max quotes whose calls are deferred run the calls as a second leg.
     if (
-      !isMaxAmount &&
       canDeferCalls({
         accountSupports7702,
         messenger,
@@ -459,10 +458,15 @@ async function buildServerQuoteRequest(
 
   const pricing = getQuotePricing({
     hasCalls: Boolean(body.calls?.length),
+    isTrueExactOutput,
     sourceTokenAmount,
     targetAmountMinimum,
     transaction,
   });
+
+  if (isTrueExactOutput) {
+    body.useTrueExactOutput = true;
+  }
 
   return {
     ...body,

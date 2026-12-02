@@ -7,9 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.4.0]
+
+### Added
+
+- Add `getVaultWhitelistSignature` method and `SentinelApiService:getVaultWhitelistSignature` action to request a vault deposit signature via `POST /api/vault-whitelist-sign` ([#11788](https://github.com/MetaMask/core/pull/11788))
+  - Accepts a `SentinelVaultWhitelistSignRequest` (`chainId`, `sender`, `recipient`, `amount`) and returns a `SentinelVaultWhitelistSignResponse`: `{ eligible: true, signature, deadline }`, or `{ eligible: false }` when neither sender nor recipient is a subscriber.
+  - Not cached. Each call requests a fresh, single-use signature.
+  - Rejects with a `TimeoutError` when the whole call takes longer than 10 seconds. Other non-2xx responses throw `HttpError` with the response body on `data` when it is JSON. Throws `SentinelChainNotSupportedError` when the chain is not in the registry.
+  - Add the `SentinelApiServiceGetVaultWhitelistSignatureAction` type.
+
 ### Changed
 
-- Bump `@tanstack/query-core` from `^5.103.2` to `^5.107.1` ([#11645](https://github.com/MetaMask/core/pull/11645))
+- Bump `@tanstack/query-core` from `^5.103.2` to `^5.108.4` ([#11645](https://github.com/MetaMask/core/pull/11645), [#11815](https://github.com/MetaMask/core/pull/11815))
+- Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 
 ## [2.3.0]
 
@@ -87,7 +98,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial commit ([#9466](https://github.com/MetaMask/core/pull/9466))
   - Supports `getNetworks`, `simulateTransactions`, `submitRelayTransaction`, and `getSmartTransaction`
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.3.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.4.0...HEAD
+[2.4.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.3.0...@metamask/sentinel-api-service@2.4.0
 [2.3.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.2.0...@metamask/sentinel-api-service@2.3.0
 [2.2.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.1.0...@metamask/sentinel-api-service@2.2.0
 [2.1.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.0.0...@metamask/sentinel-api-service@2.1.0

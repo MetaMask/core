@@ -39,7 +39,6 @@ import { Mutex } from 'async-mutex';
 import type { MutexInterface } from 'async-mutex';
 import * as ethereumjsWallet from 'ethereumjs-wallet';
 import type { Patch } from 'immer';
-import { cloneDeep } from 'lodash-es';
 // When generating a ULID within the same millisecond, monotonicFactory provides some guarantees regarding sort order.
 import { ulid } from 'ulid';
 
@@ -52,6 +51,27 @@ import type {
   PersonalMessageParams,
   TypedMessageParams,
 } from './types.js';
+import { VaultTransaction } from './VaultTransaction.js';
+import type {
+  VaultOperations,
+  VaultPersistPolicy,
+  VaultSession,
+  WalletTransactionScope,
+} from './VaultTransaction.js';
+
+/** Options for a transaction that snapshots the whole wallet. */
+type WalletTransactionOptions = {
+  type: 'wallet';
+  persist?: WalletTransactionScope['persist'];
+};
+
+/** Options for selecting and snapshotting one keyring. */
+type KeyringTransactionOptions = {
+  type: 'keyring';
+  v2: boolean;
+  select: () => Promise<KeyringEntry | undefined>;
+  create: () => Promise<KeyringEntry | undefined>;
+};
 
 /**
  * `ethereumjs-wallet` is CommonJS, and Node cannot reliably detect its named
@@ -360,7 +380,7 @@ export type SerializedKeyring = {
 /**
  * Cached encryption key used to encrypt/decrypt the vault.
  */
-type CachedEncryptionKey = {
+export type CachedEncryptionKey = {
   /**
    * The serialized encryption key.
    */
@@ -369,14 +389,6 @@ type CachedEncryptionKey = {
    * The salt used to derive the encryption key.
    */
   salt: string;
-};
-
-/**
- * State/data that can be updated during a `withKeyring` operation.
- */
-type SessionState = {
-  keyrings: SerializedKeyring[];
-  encryptionKey?: CachedEncryptionKey;
 };
 
 export type EncryptionResultConstraint<SupportedKeyMetadata> = {
@@ -595,8 +607,8 @@ export type KeyringV2Builder = {
 };
 
 /**
- * A function executed within a mutually exclusive lock, with
- * a mutex releaser in its option bag.
+ * A function executed within a mutually exclusive lock, with a mutex
+ * releaser in its option bag.
  *
  * @param releaseLock - A function to release the lock.
  */
@@ -789,6 +801,16 @@ function normalize(address: string): string | undefined {
 }
 
 /**
+ * The standard wallet persist policy: the vault is written when the
+ * session state changed since the transaction began.
+ *
+ * @param hasChanged - Lazily checks whether the session state changed.
+ * @returns Whether the vault should be written.
+ */
+const persistWhenSessionChanged: VaultPersistPolicy = (hasChanged) =>
+  hasChanged();
+
+/**
  * Controller responsible for establishing and managing user identity.
  *
  * This class is a wrapper around the `eth-keyring-controller` package. The
@@ -914,7 +936,9 @@ export class KeyringController<
   async addNewAccount(accountCount?: number): Promise<string> {
     this.#assertIsUnlocked();
 
-    return this.#persistOrRollback(async () => {
+    // TODO: Migrate this to `#withKeyringOrRollback` so that only the
+    // operated keyring is snapshotted and diffed.
+    return this.#withTransaction({ type: 'wallet' }, async () => {
       const primaryKeyring = this.getKeyringsByType('HD Key Tree')[0] as
         | EthKeyring
         | undefined;
@@ -963,7 +987,9 @@ export class KeyringController<
     // ethereum compatible, but "Snap Keyring" might not be.
     this.#assertIsUnlocked();
 
-    return this.#persistOrRollback(async () => {
+    // TODO: Migrate this to `#withKeyringOrRollback` so that only the
+    // operated keyring is snapshotted and diffed.
+    return this.#withTransaction({ type: 'wallet' }, async () => {
       const oldAccounts = await this.#getAccountsFromKeyrings();
 
       if (accountCount && oldAccounts.length !== accountCount) {
@@ -1001,10 +1027,10 @@ export class KeyringController<
     password: string,
     seed: Uint8Array,
   ): Promise<void> {
-    return this.#persistOrRollback(async () => {
+    return this.#withTransaction({ type: 'wallet' }, async (transaction) => {
       assertIsValidPassword(password);
 
-      await this.#createNewVaultWithKeyring(password, {
+      await this.#createNewVaultWithKeyring(transaction, password, {
         type: KeyringTypes.hd,
         opts: {
           mnemonic: seed,
@@ -1024,10 +1050,10 @@ export class KeyringController<
    * @returns Promise resolving when the operation ends successfully.
    */
   async createNewVaultAndKeychain(password: string): Promise<void> {
-    return this.#persistOrRollback(async () => {
+    return this.#withTransaction({ type: 'wallet' }, async (transaction) => {
       const accounts = await this.#getAccountsFromKeyrings();
       if (!accounts.length) {
-        await this.#createNewVaultWithKeyring(password, {
+        await this.#createNewVaultWithKeyring(transaction, password, {
           type: KeyringTypes.hd,
         });
       }
@@ -1048,8 +1074,12 @@ export class KeyringController<
   ): Promise<KeyringMetadata> {
     this.#assertIsUnlocked();
 
+    // TODO: Migrate this to `#withKeyringOrRollback` so that only the
+    // operated keyring is snapshotted and diffed.
     return this.#getKeyringMetadata(
-      await this.#persistOrRollback(async () => this.#newKeyring(type, opts)),
+      await this.#withTransaction({ type: 'wallet' }, async () =>
+        this.#newKeyring(type, opts),
+      ),
     );
   }
 
@@ -1337,12 +1367,15 @@ export class KeyringController<
    * operation completes.
    */
   async persistAllKeyrings(): Promise<boolean> {
-    return this.#withRollback(async () => {
-      this.#assertIsUnlocked();
+    return this.#withTransaction(
+      // The deprecated method's contract is an unconditional vault write.
+      { type: 'wallet', persist: () => true },
+      async () => {
+        this.#assertIsUnlocked();
 
-      await this.#updateVault();
-      return true;
-    });
+        return true;
+      },
+    );
   }
 
   /**
@@ -1360,7 +1393,10 @@ export class KeyringController<
     args: any[],
   ): Promise<string> {
     this.#assertIsUnlocked();
-    return this.#persistOrRollback(async () => {
+
+    // TODO: Migrate this to `#withKeyringOrRollback` so that only the
+    // operated keyring is snapshotted and diffed.
+    return this.#withTransaction({ type: 'wallet' }, async () => {
       let privateKey;
       switch (strategy) {
         case AccountImportStrategy.privateKey: {
@@ -1427,7 +1463,9 @@ export class KeyringController<
   async removeAccount(address: string): Promise<void> {
     this.#assertIsUnlocked();
 
-    await this.#persistOrRollback(async () => {
+    // TODO: Migrate this to `#withKeyringOrRollback` so that only the
+    // operated keyring is snapshotted and diffed.
+    await this.#withTransaction({ type: 'wallet' }, async (transaction) => {
       const keyringIndex = await this.#findKeyringIndexForAccount(address);
 
       if (keyringIndex === -1) {
@@ -1436,7 +1474,8 @@ export class KeyringController<
         );
       }
 
-      const { keyring, keyringV2 } = this.#keyrings[keyringIndex];
+      const entry = this.#keyrings[keyringIndex];
+      const { keyring } = entry;
 
       const isPrimaryKeyring = keyringIndex === 0;
       const shouldRemoveKeyring = (await keyring.getAccounts()).length === 1;
@@ -1465,8 +1504,7 @@ export class KeyringController<
       await keyring.removeAccount(address as Hex);
 
       if (shouldRemoveKeyring) {
-        this.#keyrings.splice(keyringIndex, 1);
-        await this.#destroyKeyring(keyring, keyringV2);
+        await transaction.remove(entry);
       }
     });
 
@@ -1481,19 +1519,24 @@ export class KeyringController<
   async setLocked(): Promise<void> {
     this.#assertIsUnlocked();
 
-    return this.#withRollback(async () => {
-      this.#encryptionKey = undefined;
-      await this.#clearKeyrings();
+    return this.#withTransaction(
+      // Locking clears the session without rewriting the vault, and the
+      // encryption key is gone by commit time anyway.
+      { type: 'wallet', persist: () => false },
+      async (transaction) => {
+        this.#encryptionKey = undefined;
+        await this.#clearKeyrings(transaction);
 
-      this.update((state) => {
-        state.isUnlocked = false;
-        state.keyrings = [];
-        delete state.encryptionKey;
-        delete state.encryptionSalt;
-      });
+        this.update((state) => {
+          state.isUnlocked = false;
+          state.keyrings = [];
+          delete state.encryptionKey;
+          delete state.encryptionSalt;
+        });
 
-      this.messenger.publish(`${name}:lock`);
-    });
+        this.messenger.publish(`${name}:lock`);
+      },
+    );
   }
 
   /**
@@ -1755,7 +1798,7 @@ export class KeyringController<
   changePassword(password: string): Promise<void> {
     this.#assertIsUnlocked();
 
-    return this.#persistOrRollback(async () => {
+    return this.#withTransaction({ type: 'wallet' }, async () => {
       assertIsValidPassword(password);
       await this.#deriveAndSetEncryptionKey(password, {
         ignoreExistingVault: true,
@@ -1776,23 +1819,27 @@ export class KeyringController<
     encryptionKey: string,
     encryptionSalt?: string,
   ): Promise<void> {
-    const { hasChanged } = await this.#withRollback(async () => {
-      const result = await this.#unlockKeyrings({
-        encryptionKey,
-        encryptionSalt,
-      });
-      this.#setUnlocked();
-      return result;
-    });
+    const { hasChanged } = await this.#withTransaction(
+      // Unlock without persisting; upgrade below only if restoration changed state.
+      { type: 'wallet', persist: () => false },
+      async (transaction) => {
+        const result = await this.#unlockKeyrings(transaction, {
+          encryptionKey,
+          encryptionSalt,
+        });
+        this.#setUnlocked();
+        return result;
+      },
+    );
 
     try {
-      // if new metadata has been generated during login, we
-      // can attempt to upgrade the vault.
-      await this.#withRollback(async () => {
-        if (hasChanged) {
-          await this.#updateVault();
-        }
-      });
+      // Persist changes made during restoration, such as new metadata.
+      if (hasChanged) {
+        await this.#withTransaction(
+          { type: 'wallet', persist: () => true },
+          async () => undefined,
+        );
+      }
     } catch (error) {
       // We don't want to throw an error if the upgrade fails
       // since the controller is already unlocked.
@@ -1822,27 +1869,44 @@ export class KeyringController<
    * @returns Promise resolving when the operation completes.
    */
   async submitPassword(password: string): Promise<void> {
-    const { hasChanged } = await this.#withRollback(async () => {
-      const result = await this.#unlockKeyrings({ password });
-      this.#setUnlocked();
-      return result;
-    });
+    const { hasChanged } = await this.#withTransaction(
+      // The unlock transaction is a rollback safety net: whether to
+      // upgrade the vault is the next transaction's decision.
+      { type: 'wallet', persist: () => false },
+      async (transaction) => {
+        const result = await this.#unlockKeyrings(transaction, { password });
+        this.#setUnlocked();
+        return result;
+      },
+    );
 
     try {
       // If there are stronger encryption params available, or
       // if the keyring state has changed during deserialization, we
       // can attempt to upgrade the vault.
-      await this.#withRollback(async () => {
-        if (hasChanged || this.#isNewEncryptionAvailable()) {
-          await this.#deriveAndSetEncryptionKey(password, {
-            // If the vault is being upgraded, we want to ignore the metadata
-            // that is already in the vault, so we can effectively
-            // re-encrypt the vault with the new encryption config.
-            ignoreExistingVault: true,
-          });
-          await this.#updateVault();
-        }
-      });
+      await this.#withTransaction(
+        // The criterion combines the restoration's change flag from the
+        // unlock above — not this transaction's own session diff — with
+        // the available encryption params, and gates the re-derivation
+        // of the encryption key on it.
+        {
+          type: 'wallet',
+          persist: async () => {
+            if (hasChanged || this.#isNewEncryptionAvailable()) {
+              // If the vault is being upgraded, we want to ignore the
+              // metadata that is already in the vault, so we can
+              // effectively re-encrypt the vault with the new encryption
+              // config.
+              await this.#deriveAndSetEncryptionKey(password, {
+                ignoreExistingVault: true,
+              });
+              return true;
+            }
+            return false;
+          },
+        },
+        async () => undefined,
+      );
     } catch (error) {
       // We don't want to throw an error if the upgrade fails
       // since the controller is already unlocked.
@@ -1898,6 +1962,9 @@ export class KeyringController<
    * function execution, or rolls back the changes if an error
    * is thrown.
    *
+   * Only the selected keyring is snapshotted, persisted, and rolled back:
+   * the operation must not mutate other keyrings.
+   *
    * @param selector - Keyring selector object.
    * @param operation - Function to execute with the selected keyring.
    * @param options - Additional options.
@@ -1928,6 +1995,9 @@ export class KeyringController<
    * The method automatically persists changes at the end of the
    * function execution, or rolls back the changes if an error
    * is thrown.
+   *
+   * Only the selected keyring is snapshotted, persisted, and rolled back:
+   * the operation must not mutate other keyrings.
    *
    * @param selector - Keyring selector object.
    * @param operation - Function to execute with the selected keyring.
@@ -1963,36 +2033,28 @@ export class KeyringController<
   ): Promise<CallbackResult> {
     this.#assertIsUnlocked();
 
-    return this.#persistOrRollback(async () => {
-      let entry: KeyringEntry | undefined = await this.#selectKeyringEntry({
-        v2: false,
-        selector,
-      });
-
-      if (!entry && 'type' in selector && options.createIfMissing) {
+    return this.#withKeyringOrRollback(
+      { v2: false },
+      () => this.#selectKeyringEntry({ v2: false, selector }),
+      async () => {
+        if (!options.createIfMissing || !('type' in selector)) {
+          return;
+        }
         const newKeyring = (await this.#newKeyring(
           selector.type,
           options.createWithData,
         )) as SelectedKeyring;
-        entry = this.#keyrings.find(({ keyring }) => keyring === newKeyring);
-      }
-
-      if (!entry) {
-        throw new KeyringControllerError(
-          KeyringControllerErrorMessage.KeyringNotFound,
-        );
-      }
-
-      const { metadata } = entry;
-      const keyring = entry.keyring as SelectedKeyring;
-
-      return this.#assertNoUnsafeDirectKeyringAccess(
-        await this.#cleanUpEmptiedKeyringsAfter(async () =>
-          operation({ keyring, metadata }),
+        return this.#keyrings.find(({ keyring }) => keyring === newKeyring);
+      },
+      async ({ keyring, metadata }) =>
+        this.#assertNoUnsafeDirectKeyringAccess(
+          await operation({
+            keyring: keyring as SelectedKeyring,
+            metadata,
+          }),
+          keyring,
         ),
-        keyring,
-      );
-    });
+    );
   }
 
   /**
@@ -2079,6 +2141,9 @@ export class KeyringController<
    * function execution, or rolls back the changes if an error
    * is thrown.
    *
+   * Only the selected keyring is snapshotted, persisted, and rolled back:
+   * the operation must not mutate other keyrings.
+   *
    * @param selector - Keyring selector object.
    * @param operation - Function to execute with the wrapped V2 keyring.
    * @returns Promise resolving to the result of the function execution.
@@ -2099,37 +2164,19 @@ export class KeyringController<
   ): Promise<CallbackResult> {
     this.#assertIsUnlocked();
 
-    return this.#persistOrRollback(async () => {
-      const entry = await this.#selectKeyringEntry({
-        v2: true,
-        selector,
-      });
-
-      if (!entry) {
-        throw new KeyringControllerError(
-          KeyringControllerErrorMessage.KeyringNotFound,
-        );
-      }
-
-      if (!entry.keyringV2) {
-        throw new KeyringControllerError(
-          KeyringControllerErrorMessage.KeyringV2NotSupported,
-        );
-      }
-
-      const { metadata } = entry;
-      const keyring = entry.keyringV2 as SelectedKeyring;
-
-      return this.#assertNoUnsafeDirectKeyringAccess(
-        await this.#cleanUpEmptiedKeyringsAfter(async () =>
-          operation({
-            keyring,
+    return this.#withKeyringOrRollback(
+      { v2: true },
+      () => this.#selectKeyringEntry({ v2: true, selector }),
+      async () => undefined,
+      async ({ keyringV2, metadata }) =>
+        this.#assertNoUnsafeDirectKeyringAccess(
+          await operation({
+            keyring: keyringV2 as SelectedKeyring,
             metadata,
           }),
+          keyringV2,
         ),
-        keyring,
-      );
-    });
+    );
   }
 
   /**
@@ -2229,7 +2276,7 @@ export class KeyringController<
   ): Promise<CallbackResult> {
     this.#assertIsUnlocked();
 
-    return this.#persistOrRollback(async () => {
+    return this.#withTransaction({ type: 'wallet' }, async (transaction) => {
       // Track created and removed keyrings during the operation execution.
       const createdEntries = new Set<KeyringEntry>();
       const removedEntries = new Set<KeyringEntry>();
@@ -2286,9 +2333,7 @@ export class KeyringController<
         entries: Iterable<KeyringEntry>,
       ): Promise<void> => {
         await Promise.all(
-          [...entries].map(({ keyring, keyringV2 }) =>
-            this.#destroyKeyring(keyring, keyringV2),
-          ),
+          [...entries].map((entry) => transaction.destroy(entry)),
         );
       };
 
@@ -2482,6 +2527,7 @@ export class KeyringController<
    * creates a new wallet with 1 account.
    *
    * @fires KeyringController:unlock
+   * @param transaction - The transaction creating the new vault.
    * @param password - The password to encrypt the vault with.
    * @param keyring - A object containing the params to instantiate a new keyring.
    * @param keyring.type - The keyring type.
@@ -2489,6 +2535,7 @@ export class KeyringController<
    * @returns A promise that resolves to the state.
    */
   async #createNewVaultWithKeyring(
+    transaction: VaultTransaction,
     password: string,
     keyring: {
       type: string;
@@ -2510,7 +2557,7 @@ export class KeyringController<
       ignoreExistingVault: true,
     });
 
-    await this.#clearKeyrings();
+    await this.#clearKeyrings(transaction);
     await this.#createKeyringWithFirstAccount(keyring.type, keyring.opts);
     this.#setUnlocked();
   }
@@ -2674,17 +2721,11 @@ export class KeyringController<
 
   /**
    * Serialize the current array of keyring instances,
-   * including unsupported keyrings by default.
+   * including unsupported keyrings.
    *
-   * @param options - Method options.
-   * @param options.includeUnsupported - Whether to include unsupported keyrings.
    * @returns The serialized keyrings.
    */
-  async #getSerializedKeyrings(
-    { includeUnsupported }: { includeUnsupported: boolean } = {
-      includeUnsupported: true,
-    },
-  ): Promise<SerializedKeyring[]> {
+  async #getSerializedKeyrings(): Promise<SerializedKeyring[]> {
     const serializedKeyrings: SerializedKeyring[] = await Promise.all(
       this.#keyrings.map(async ({ keyring, metadata }) => {
         return {
@@ -2695,39 +2736,26 @@ export class KeyringController<
       }),
     );
 
-    if (includeUnsupported) {
-      serializedKeyrings.push(...this.#unsupportedKeyrings);
-    }
+    serializedKeyrings.push(...this.#unsupportedKeyrings);
 
     return serializedKeyrings;
   }
 
   /**
-   * Get a snapshot of session data held by instance variables.
-   *
-   * @returns An object with serialized keyrings, keyrings metadata,
-   * and the user password.
-   */
-  async #getSessionState(): Promise<SessionState> {
-    return {
-      keyrings: await this.#getSerializedKeyrings(),
-      encryptionKey: this.#encryptionKey,
-    };
-  }
-
-  /**
    * Restore a serialized keyrings array.
    *
+   * @param transaction - The transaction restoring the keyrings.
    * @param serializedKeyrings - The serialized keyrings array.
    * @returns The restored keyrings.
    */
   async #restoreSerializedKeyrings(
+    transaction: VaultTransaction,
     serializedKeyrings: SerializedKeyring[],
   ): Promise<{
     keyrings: { keyring: EthKeyring; metadata: KeyringMetadata }[];
     hasChanged: boolean;
   }> {
-    await this.#clearKeyrings();
+    await this.#clearKeyrings(transaction);
     const keyrings: { keyring: EthKeyring; metadata: KeyringMetadata }[] = [];
     let hasChanged = false;
 
@@ -2749,10 +2777,14 @@ export class KeyringController<
    * Unlock Keyrings, decrypting the vault and deserializing all
    * keyrings contained in it, using a password or an encryption key with salt.
    *
+   * @param transaction - The transaction unlocking the keyrings.
    * @param credentials - The credentials to unlock the keyrings.
    * @returns A promise resolving to the deserialized keyrings array.
    */
-  async #unlockKeyrings(credentials: Credentials): Promise<{
+  async #unlockKeyrings(
+    transaction: VaultTransaction,
+    credentials: Credentials,
+  ): Promise<{
     keyrings: { keyring: EthKeyring; metadata: KeyringMetadata }[];
     hasChanged: boolean;
   }> {
@@ -2792,8 +2824,10 @@ export class KeyringController<
         );
       }
 
-      const { keyrings, hasChanged } =
-        await this.#restoreSerializedKeyrings(vault);
+      const { keyrings, hasChanged } = await this.#restoreSerializedKeyrings(
+        transaction,
+        vault,
+      );
 
       const updatedKeyrings = await this.#getUpdatedKeyrings();
 
@@ -2890,20 +2924,10 @@ export class KeyringController<
   async #getAccountsFromKeyrings(
     additionalKeyrings: EthKeyring[] = [],
   ): Promise<string[]> {
-    const keyrings = this.#keyrings.map(({ keyring }) => keyring);
-
-    const keyringArrays = await Promise.all(
-      [...keyrings, ...additionalKeyrings].map(async (keyring) =>
-        keyring.getAccounts(),
-      ),
-    );
-    const addresses = keyringArrays.reduce((res, arr) => {
-      return res.concat(arr);
-    }, []);
-
-    // Cast to `string[]` here is safe here because `addresses` has no nullish
-    // values, and `normalize` returns `string` unless given a nullish value
-    return addresses.map(normalize) as string[];
+    return await getAccountsFromKeyrings([
+      ...this.#keyrings.map(({ keyring }) => keyring),
+      ...additionalKeyrings,
+    ]);
   }
 
   /**
@@ -3027,81 +3051,15 @@ export class KeyringController<
   }
 
   /**
-   * Run the given operation and afterwards clean up any keyring whose
-   * account list transitioned from non-empty to empty during the operation.
-   *
-   * This mirrors the cleanup behavior of {@link KeyringController.removeAccount}
-   * for code paths where the consumer mutates a keyring directly via
-   * {@link KeyringController.withKeyring} or
-   * {@link KeyringController.withKeyringV2}: if the consumer drains the last
-   * account from a keyring, the now-empty keyring is removed from
-   * {@link KeyringController.#keyrings} and destroyed before persistence runs.
-   *
-   * Pre-existing empty keyrings (e.g. those created intentionally via
-   * {@link KeyringController.addNewKeyring} without subsequent account
-   * creation) are left alone, as are keyrings created within the operation
-   * itself (they are not part of the pre-operation snapshot). The primary
-   * keyring (see {@link KeyringController.#isPrimaryKeyring}) is also preserved
-   * unconditionally to keep `removeAccount`'s primary-keyring invariant intact.
-   *
-   * @param operation - The operation to execute.
-   * @returns The result of the operation.
-   * @template Result - The type of the value resolved by the operation.
-   */
-  async #cleanUpEmptiedKeyringsAfter<Result>(
-    operation: () => Promise<Result>,
-  ): Promise<Result> {
-    // Only the primary keyring exists, which is never auto-removed, so there
-    // is nothing to clean up regardless of what the operation does.
-    if (this.#keyrings.length <= 1) {
-      return operation();
-    }
-
-    const wasNonEmpty = new WeakSet<EthKeyring>();
-    await Promise.all(
-      this.#keyrings.map(async ({ keyring }) => {
-        if ((await keyring.getAccounts()).length > 0) {
-          wasNonEmpty.add(keyring);
-        }
-      }),
-    );
-
-    const result = await operation();
-
-    const isNowEmpty = await Promise.all(
-      this.#keyrings.map(
-        async ({ keyring }) => (await keyring.getAccounts()).length === 0,
-      ),
-    );
-
-    const emptied = this.#keyrings.filter(
-      (entry, index) =>
-        !this.#isPrimaryKeyring(entry, this.#keyrings) &&
-        wasNonEmpty.has(entry.keyring) &&
-        isNowEmpty[index],
-    );
-
-    if (emptied.length > 0) {
-      const removed = new Set(emptied);
-      this.#keyrings = this.#keyrings.filter((entry) => !removed.has(entry));
-      await Promise.all(
-        emptied.map(({ keyring, keyringV2 }) =>
-          this.#destroyKeyring(keyring, keyringV2),
-        ),
-      );
-    }
-
-    return result;
-  }
-
-  /**
    * Remove all managed keyrings, destroying all their
    * instances in memory.
+   *
+   * @param transaction - The transaction clearing the keyrings.
    */
-  async #clearKeyrings(): Promise<void> {
+  async #clearKeyrings(transaction: VaultTransaction): Promise<void> {
     this.#assertControllerMutexIsLocked();
-    for (const { keyring, keyringV2 } of this.#keyrings) {
-      await this.#destroyKeyring(keyring, keyringV2);
+    for (const entry of this.#keyrings) {
+      await transaction.destroy(entry);
     }
     this.#keyrings = [];
     this.#unsupportedKeyrings = [];
@@ -3164,26 +3122,6 @@ export class KeyringController<
   }
 
   /**
-   * Destroy Keyring
-   *
-   * Some keyrings support a method called `destroy`, that destroys the
-   * keyring along with removing all its event listeners and, in some cases,
-   * clears the keyring bridge iframe from the DOM.
-   *
-   * @param keyring - The keyring to destroy.
-   * @param keyringV2 - The keyring v2 to destroy (if any).
-   */
-  async #destroyKeyring(
-    keyring: EthKeyring,
-    keyringV2?: KeyringV2,
-  ): Promise<void> {
-    await keyring.destroy?.();
-    if (keyringV2) {
-      await keyringV2.destroy?.();
-    }
-  }
-
-  /**
    * Assert that there are no duplicate accounts in the keyrings.
    *
    * @param additionalKeyrings - Additional keyrings to include in the check.
@@ -3192,13 +3130,10 @@ export class KeyringController<
   async #assertNoDuplicateAccounts(
     additionalKeyrings: EthKeyring[] = [],
   ): Promise<void> {
-    const accounts = await this.#getAccountsFromKeyrings(additionalKeyrings);
-
-    if (new Set(accounts).size !== accounts.length) {
-      throw new KeyringControllerError(
-        KeyringControllerErrorMessage.DuplicatedAccount,
-      );
-    }
+    await assertNoDuplicateAccounts([
+      ...this.#keyrings.map(({ keyring }) => keyring),
+      ...additionalKeyrings,
+    ]);
   }
 
   /**
@@ -3230,54 +3165,262 @@ export class KeyringController<
   }
 
   /**
-   * Execute the given function after acquiring the controller lock
-   * and save the vault to state after it (only if needed), or rollback to their
-   * previous state in case of error.
+   * Execute a transaction that operates on a single keyring entry, selected
+   * (and possibly created) before the transaction starts. Only that keyring
+   * is snapshotted, diffed, persisted, and rolled back; the other keyrings
+   * keep their instances even if the transaction fails. This relies on the
+   * `withKeyring` family only mutating the keyring it is given.
    *
-   * @param callback - The function to execute.
-   * @returns The result of the function.
+   * If the operation drains the operated keyring of all its accounts, the
+   * keyring is removed and destroyed (mirroring `removeAccount`), unless it
+   * is the primary keyring. A setup failure — selection, creation, or
+   * validation — never triggers a rollback; see
+   * `#beginKeyringTransaction`.
+   *
+   * @param options - Transaction options.
+   * @param options.v2 - Whether the transaction operates on the keyring's
+   *   V2 adapter. The selected or created entry must then have one.
+   * @param select - Selects the keyring entry to operate on, if any.
+   * @param create - Creates the keyring entry to operate on when selection
+   *   found nothing, if needed.
+   * @param run - Runs the operation with the selected or created entry.
+   * @returns The result of the operation.
    */
-  async #persistOrRollback<Result>(
-    callback: MutuallyExclusiveCallback<Result>,
+  async #withKeyringOrRollback<Result>(
+    { v2 }: { v2: boolean },
+    select: () => Promise<KeyringEntry | undefined>,
+    create: () => Promise<KeyringEntry | undefined>,
+    run: (entry: KeyringEntry) => Promise<Result>,
   ): Promise<Result> {
-    return this.#withRollback(async ({ releaseLock }) => {
-      const oldState = JSON.stringify(await this.#getSessionState());
-      const callbackResult = await callback({ releaseLock });
-      const newState = JSON.stringify(await this.#getSessionState());
+    return this.#withTransaction(
+      { type: 'keyring', v2, select, create },
+      async (transaction, entry) => {
+        // The drain cleanup below can only fire when the wallet holds
+        // other keyrings: the bracketing account reads are skipped
+        // entirely otherwise, so single-keyring wallets make no extra
+        // `getAccounts` calls. For a created keyring, the wallet holds it
+        // already, so even a `getAccounts` rejection before the operation
+        // runs must still be rolled back.
+        const canDrain = this.#keyrings.length > 1;
+        const wasNonEmpty =
+          canDrain && (await entry.keyring.getAccounts()).length > 0;
 
-      // State is committed only if the operation is successful and need to trigger a vault update.
-      if (oldState !== newState) {
-        await this.#updateVault();
-      }
+        const result = await run(entry);
 
-      return callbackResult;
-    });
+        const isEmpty =
+          canDrain && (await entry.keyring.getAccounts()).length === 0;
+
+        // Only the operated keyring can have transitioned to empty.
+        if (
+          wasNonEmpty &&
+          isEmpty &&
+          !this.#isPrimaryKeyring(entry, this.#keyrings)
+        ) {
+          await transaction.remove(entry);
+        }
+
+        // The vault is updated by the commit, only if the operated keyring
+        // changed.
+        return result;
+      },
+    );
   }
 
   /**
-   * Execute the given function after acquiring the controller lock
-   * and rollback keyrings and password states in case of error.
+   * Begin a keyring-scoped transaction: select, or create, the entry to
+   * operate on, validate it, and snapshot the operated keyring.
    *
-   * @param callback - The function to execute atomically.
-   * @returns The result of the function.
+   * Everything here runs before the transaction starts, so a failure
+   * leaves the controller untouched and never triggers a rollback: the
+   * rollback of an entry without a snapshot would misread it as created
+   * by the transaction, destroying a pre-existing keyring. The V2
+   * validation happens before any of the keyring's accounts are read, so
+   * that the missing adapter takes precedence over keyring-level errors.
+   *
+   * @param options - Transaction options.
+   * @param options.v2 - Whether the transaction operates on the keyring's
+   *   V2 adapter.
+   * @param select - Selects the keyring entry to operate on, if any.
+   * @param create - Creates the keyring entry to operate on when selection
+   *   found nothing, if needed.
+   * @returns The transaction, and the operated entry.
    */
-  async #withRollback<Result>(
-    callback: MutuallyExclusiveCallback<Result>,
+  async #beginKeyringTransaction(
+    { v2 }: { v2: boolean },
+    select: () => Promise<KeyringEntry | undefined>,
+    create: () => Promise<KeyringEntry | undefined>,
+  ): Promise<{
+    transaction: VaultTransaction;
+    setup: KeyringEntry;
+  }> {
+    const selected = await select();
+    const entry = selected ?? (await create());
+
+    if (!entry) {
+      throw new KeyringControllerError(
+        KeyringControllerErrorMessage.KeyringNotFound,
+      );
+    }
+
+    if (v2 && !entry.keyringV2) {
+      throw new KeyringControllerError(
+        KeyringControllerErrorMessage.KeyringV2NotSupported,
+      );
+    }
+
+    const transaction = new VaultTransaction(
+      { type: 'keyring', entry, created: !selected },
+      this.#vaultSession(),
+      this.#vaultOperations(),
+    );
+    await transaction.begin();
+
+    return { transaction, setup: entry };
+  }
+
+  /**
+   * The vault session state, as the transactions see it: what they
+   * snapshot at `begin()`, mutate through, and restore on `rollback()`.
+   *
+   * @returns The vault session.
+   */
+  #vaultSession(): VaultSession {
+    return {
+      getKeyrings: () => [...this.#keyrings],
+      replaceKeyrings: (keyrings) => {
+        this.#keyrings = keyrings;
+      },
+      removeKeyring: (entry) => {
+        const index = this.#keyrings.indexOf(entry);
+        if (index !== -1) {
+          this.#keyrings.splice(index, 1);
+          return true;
+        }
+        return false;
+      },
+      insertKeyringAt: (index, entry) => {
+        this.#keyrings.splice(index, 0, entry);
+      },
+      getUnsupportedKeyrings: () => [...this.#unsupportedKeyrings],
+      setUnsupportedKeyrings: (keyrings) => {
+        this.#unsupportedKeyrings = keyrings;
+      },
+      parkUnsupportedKeyring: (keyring) => {
+        this.#unsupportedKeyrings.push(keyring);
+      },
+      getEncryptionKey: () => this.#encryptionKey,
+      setEncryptionKey: (key) => {
+        this.#encryptionKey = key;
+      },
+    };
+  }
+
+  /**
+   * The controller-owned primitives the transactions drive: building new
+   * keyring entries, and enforcing the no-duplicate-accounts invariant on
+   * an explicit list of keyrings.
+   *
+   * @returns The vault operations.
+   */
+  #vaultOperations(): VaultOperations {
+    return {
+      createKeyring: async (type, data, metadata) =>
+        await this.#createKeyring(type, data, metadata),
+      assertNoDuplicateAccounts: async (keyrings) =>
+        await assertNoDuplicateAccounts(keyrings),
+      updateVault: async () => await this.#updateVault(),
+    };
+  }
+
+  /**
+   * Execute the given function inside a vault transaction, after
+   * acquiring the controller lock. The transaction is constructed and
+   * begun before the function runs — a failure there leaves the
+   * controller untouched — and committed after the function succeeds, or
+   * rolled back if it throws.
+   *
+   * @param options - The transaction scope and setup or persistence options.
+   * @param run - Runs the operation with the transaction and, for keyring
+   *   transactions, the selected entry.
+   * @returns The result of the operation.
+   */
+  async #withTransaction<Result>(
+    options: WalletTransactionOptions,
+    run: (transaction: VaultTransaction) => Promise<Result>,
+  ): Promise<Result>;
+  async #withTransaction<Result>(
+    options: KeyringTransactionOptions,
+    run: (
+      transaction: VaultTransaction,
+      entry: KeyringEntry,
+    ) => Promise<Result>,
+  ): Promise<Result>;
+  async #withTransaction<Result>(
+    options: WalletTransactionOptions | KeyringTransactionOptions,
+    run:
+      | ((transaction: VaultTransaction) => Promise<Result>)
+      | ((
+          transaction: VaultTransaction,
+          entry: KeyringEntry,
+        ) => Promise<Result>),
   ): Promise<Result> {
-    return this.#withControllerLock(async ({ releaseLock }) => {
-      const currentSerializedKeyrings = await this.#getSerializedKeyrings();
-      const currentEncryptionKey = cloneDeep(this.#encryptionKey);
+    return this.#withControllerLock(async () => {
+      let transaction: VaultTransaction;
+      let operation: () => Promise<Result>;
+      if (options.type === 'keyring') {
+        const begun = await this.#beginKeyringTransaction(
+          { v2: options.v2 },
+          options.select,
+          options.create,
+        );
+        transaction = begun.transaction;
+        operation = async (): Promise<Result> =>
+          await run(transaction, begun.setup);
+      } else {
+        transaction = await this.#beginWalletTransaction(
+          options.persist ?? persistWhenSessionChanged,
+        );
+        // TypeScript cannot correlate options with run; the wallet overload guarantees this signature.
+        const runWallet = run as (
+          transaction: VaultTransaction,
+        ) => Promise<Result>;
+        operation = async (): Promise<Result> => await runWallet(transaction);
+      }
 
       try {
-        return await callback({ releaseLock });
+        const result = await operation();
+        await transaction.commit();
+
+        return result;
       } catch (error) {
-        // Keyrings and encryption credentials are restored to their previous state
-        this.#encryptionKey = currentEncryptionKey;
-        await this.#restoreSerializedKeyrings(currentSerializedKeyrings);
+        // What the transaction owns is restored to its previous state.
+        await transaction.rollback();
 
         throw error;
       }
     });
+  }
+
+  /**
+   * Begin a wallet-scoped transaction, snapshotting the whole session.
+   *
+   * @param persist - Decides, when the transaction commits, whether the
+   *   vault is written.
+   * @returns The transaction.
+   */
+  async #beginWalletTransaction(
+    persist: WalletTransactionScope['persist'],
+  ): Promise<VaultTransaction> {
+    const transaction = new VaultTransaction(
+      { type: 'wallet', persist },
+      this.#vaultSession(),
+      this.#vaultOperations(),
+    );
+    // The snapshot is taken before the transaction starts: a failure
+    // here leaves the controller untouched.
+    await transaction.begin();
+
+    return transaction;
   }
 
   /**
@@ -3397,6 +3540,45 @@ async function withLock<Result>(
  */
 function getDefaultKeyringMetadata(): KeyringMetadata {
   return { id: ulid(), name: '' };
+}
+
+/**
+ * Retrieves all the accounts held by the given keyrings.
+ *
+ * @param keyrings - The keyrings to read the accounts from.
+ * @returns A promise resolving to an array of accounts.
+ */
+async function getAccountsFromKeyrings(
+  keyrings: EthKeyring[],
+): Promise<string[]> {
+  const keyringArrays = await Promise.all(
+    keyrings.map(async (keyring) => keyring.getAccounts()),
+  );
+  const addresses = keyringArrays.reduce((res, arr) => {
+    return res.concat(arr);
+  }, []);
+
+  // Cast to `string[]` here is safe here because `addresses` has no nullish
+  // values, and `normalize` returns `string` unless given a nullish value
+  return addresses.map(normalize) as string[];
+}
+
+/**
+ * Assert that there are no duplicate accounts across the given keyrings.
+ *
+ * @param keyrings - The keyrings to check.
+ * @throws If there are duplicate accounts.
+ */
+async function assertNoDuplicateAccounts(
+  keyrings: EthKeyring[],
+): Promise<void> {
+  const accounts = await getAccountsFromKeyrings(keyrings);
+
+  if (new Set(accounts).size !== accounts.length) {
+    throw new KeyringControllerError(
+      KeyringControllerErrorMessage.DuplicatedAccount,
+    );
+  }
 }
 
 export default KeyringController;

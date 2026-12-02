@@ -183,6 +183,30 @@ export type ProfileServiceDisconnectXAction = {
 };
 
 /**
+ * Searches public profiles by fuzzy-matching usernames and display names.
+ * Results are ranked by the API and returned 10 at a time; pass the returned
+ * `next_cursor` back as `cursor` to fetch the next page. The API caps the
+ * total depth per query, after which `next_cursor` is `null`.
+ *
+ * The search text is sent as typed; the API normalizes it. Responses are
+ * cached for 30 seconds, matching the API's `Cache-Control` header.
+ *
+ * @param params - The search parameters.
+ * @param params.query - The text to search for (2 to 50 characters after
+ * normalization).
+ * @param params.cursor - The `next_cursor` from the previous page, if any.
+ * @returns A page of profile summaries and the cursor for the next page, or
+ * `null` when there are no more results.
+ * @throws {ProfileServiceError} If the API returns a non-2xx response (for
+ * example `400` for an invalid query or cursor, or `429` when throttled).
+ * @throws {StructError} If the response does not match the expected shape.
+ */
+export type ProfileServiceSearchProfilesAction = {
+  type: `ProfileService:searchProfiles`;
+  handler: ProfileService['searchProfiles'];
+};
+
+/**
  * Union of all ProfileService action types.
  */
 export type ProfileServiceMethodActions =
@@ -198,4 +222,5 @@ export type ProfileServiceMethodActions =
   | ProfileServiceGetXAuthUrlAction
   | ProfileServiceConnectXAction
   | ProfileServiceGetXAccountAction
-  | ProfileServiceDisconnectXAction;
+  | ProfileServiceDisconnectXAction
+  | ProfileServiceSearchProfilesAction;

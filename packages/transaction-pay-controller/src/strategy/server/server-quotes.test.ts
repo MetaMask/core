@@ -419,6 +419,45 @@ describe('server-quotes', () => {
     );
   });
 
+  it('requests an exact output on the target amount to the transfer recipient when isTrueExactOutput is set', async () => {
+    const result = await getServerQuotes({
+      accountSupports7702: true,
+      from: FROM_MOCK,
+      messenger,
+      requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
+      transaction: {
+        txParams: { data: TOKEN_TRANSFER_DATA_MOCK, from: FROM_MOCK },
+      } as TransactionMeta,
+    });
+
+    const body = fetchServerQuoteMock.mock.calls[0][1];
+
+    expect(body).toStrictEqual(
+      expect.objectContaining({
+        amount: QUOTE_REQUEST_MOCK.targetAmountMinimum,
+        useTrueExactOutput: true,
+        recipient: TOKEN_TRANSFER_RECIPIENT_MOCK,
+        tradeType: TradeType.ExactOutput,
+      }),
+    );
+    expect(body.calls).toBeUndefined();
+    expect(result[0].isInputBased).toBe(false);
+  });
+
+  it('omits useTrueExactOutput from the request when isTrueExactOutput is not set', async () => {
+    await getServerQuotes({
+      accountSupports7702: true,
+      from: FROM_MOCK,
+      messenger,
+      requests: [QUOTE_REQUEST_MOCK],
+      transaction: TRANSACTION_META_MOCK,
+    });
+
+    expect(fetchServerQuoteMock.mock.calls[0][1]).not.toHaveProperty(
+      'useTrueExactOutput',
+    );
+  });
+
   it('decodes ERC-20 transfer calldata and uses the transfer recipient', async () => {
     await getServerQuotes({
       accountSupports7702: true,
@@ -2661,7 +2700,7 @@ describe('server-quotes', () => {
         isEIP7702ChainMock.mockReturnValue(true);
       });
 
-      it('embeds calls as an exact output quote if atomic max is supported', async () => {
+      it('embeds calls as an exact output quote supporting deferred calls if atomic max is supported', async () => {
         isAtomicMaxSupportedMock.mockReturnValue(true);
 
         await getServerQuotes({
@@ -2677,7 +2716,7 @@ describe('server-quotes', () => {
         expect(body.calls).toHaveLength(2);
         expect(body.amount).toBe(QUOTE_REQUEST_MOCK.targetAmountMinimum);
         expect(body.tradeType).toBe(TradeType.ExactOutput);
-        expect(body.supportsDeferredCalls).toBeUndefined();
+        expect(body.supportsDeferredCalls).toBe(true);
         expect(isAtomicMaxSupportedMock).toHaveBeenCalledWith({
           messenger,
           request: expect.objectContaining({ isMaxAmount: true }),

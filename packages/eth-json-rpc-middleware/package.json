@@ -57,7 +57,7 @@
     "@metamask/message-manager": "^15.0.1",
     "@metamask/rpc-errors": "^7.0.3",
     "@metamask/superstruct": "^3.4.1",
-    "@metamask/utils": "^12.0.2",
+    "@metamask/utils": "^12.1.0",
     "klona": "^2.0.6",
     "safe-stable-stringify": "^3.0.1"
   },
@@ -69,8 +69,8 @@
     "rimraf": "^6.1.4",
     "typedoc": "^0.28.20",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.3.8",
-    "vitest": "5.1.1"
+    "vite": "^8.4.0",
+    "vitest": "5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"
