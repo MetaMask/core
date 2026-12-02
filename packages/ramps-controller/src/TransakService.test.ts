@@ -100,6 +100,28 @@ const MOCK_TRANSLATION = {
   fiatCurrency: 'USD',
 };
 
+// Real translate endpoint bodies. The endpoint returns only the fields that
+// were requested and that it could map.
+// GET .../native/translate?paymentMethod=credit_debit_card (37 bytes)
+const PAYMENT_METHOD_ONLY_TRANSLATION = { paymentMethod: 'credit_debit_card' };
+// GET .../native/translate?paymentMethod=sepa_bank_transfer (38 bytes)
+const BANK_TRANSFER_ONLY_TRANSLATION = { paymentMethod: 'sepa_bank_transfer' };
+// mUSD on Monad, USD, card (100 bytes)
+const FULL_TRANSLATION = {
+  paymentMethod: 'credit_debit_card',
+  cryptoCurrency: 'MUSD',
+  network: 'monad',
+  fiatCurrency: 'USD',
+};
+// Unmapped asset and chain, USD, card (58 bytes)
+const UNMAPPED_ASSET_TRANSLATION = {
+  paymentMethod: 'credit_debit_card',
+  fiatCurrency: 'USD',
+};
+
+const MUSD_MONAD_ASSET_ID =
+  'eip155:143/erc20:0xaca92e438df0b2401ff60da7e4337b687a2435da';
+
 const MOCK_KYC_REQUIREMENT = {
   status: 'APPROVED' as const,
   kycType: 'L2',
@@ -282,7 +304,7 @@ function authenticateService(service: TransakService): void {
  * @returns The nock interceptor.
  */
 function nockTranslation(
-  translationResponse = MOCK_TRANSLATION,
+  translationResponse: Record<string, unknown> = MOCK_TRANSLATION,
   queryOverrides?: Record<string, string>,
 ): nock.Interceptor {
   return nock(STAGING_ORDERS_BASE)
@@ -292,8 +314,15 @@ function nockTranslation(
         return false;
       }
       if (queryOverrides) {
-        return Object.entries(queryOverrides).every(
-          ([key, value]) => query[key] === value,
+        // Match the exact query so a test proves no other params were sent.
+        const expected = {
+          action: query.action,
+          context: query.context,
+          ...queryOverrides,
+        };
+        return (
+          Object.keys(query).length === Object.keys(expected).length &&
+          Object.entries(expected).every(([key, value]) => query[key] === value)
         );
       }
       return true;
@@ -1184,6 +1213,199 @@ describe('TransakService', () => {
 
       expect(await promise).toBeDefined();
     });
+
+    it('returns quote with MiCA/EEA termsIds for disclaimers', async () => {
+      nockTranslation();
+
+      const quoteWithTermsIds = {
+        ...MOCK_BUY_QUOTE,
+        termsIds: ['MICA_EEA_BUY', 'MICA_EEA_SELL'],
+      };
+
+      nock(STAGING_TRANSAK_BASE)
+        .get('/api/v2/lookup/quotes')
+        .query(true)
+        .reply(200, { data: quoteWithTermsIds });
+
+      const { service } = getService();
+
+      const promise = service.getBuyQuote(
+        'EUR',
+        'eip155:1/slip44:60',
+        'eip155:1',
+        'credit_debit_card',
+        '100',
+      );
+      await vi.runAllTimersAsync();
+      await flushPromises();
+      const result = await promise;
+
+      expect(result.termsIds).toStrictEqual(['MICA_EEA_BUY', 'MICA_EEA_SELL']);
+    });
+
+    it('returns quote without termsIds when not provided by API', async () => {
+      nockTranslation();
+
+      nock(STAGING_TRANSAK_BASE)
+        .get('/api/v2/lookup/quotes')
+        .query(true)
+        .reply(200, { data: MOCK_BUY_QUOTE });
+
+      const { service } = getService();
+
+      const promise = service.getBuyQuote(
+        'USD',
+        'eip155:1/slip44:60',
+        'eip155:1',
+        'credit_debit_card',
+        '100',
+      );
+      await vi.runAllTimersAsync();
+      await flushPromises();
+      const result = await promise;
+
+      expect(result.termsIds).toBeUndefined();
+    });
+
+    it('sends the translated values from a full translation body', async () => {
+      nockTranslation(FULL_TRANSLATION, {
+        cryptoCurrencyId: MUSD_MONAD_ASSET_ID,
+        chainId: 'eip155:143',
+        fiatCurrencyId: 'USD',
+        paymentMethod: 'credit_debit_card',
+      });
+
+      nock(STAGING_TRANSAK_BASE)
+        .get('/api/v2/lookup/quotes')
+        .query({
+          apiKey: MOCK_API_KEY,
+          cryptoCurrency: 'MUSD',
+          network: 'monad',
+          fiatCurrency: 'USD',
+          paymentMethod: 'credit_debit_card',
+          isBuyOrSell: 'BUY',
+          fiatAmount: '100',
+          isFeeExcludedFromFiat: 'true',
+        })
+        .reply(200, { data: MOCK_BUY_QUOTE });
+
+      const { service } = getService();
+
+      const promise = service.getBuyQuote(
+        'USD',
+        MUSD_MONAD_ASSET_ID,
+        'eip155:143',
+        'credit_debit_card',
+        '100',
+      );
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      expect(await promise).toStrictEqual({
+        ...MOCK_BUY_QUOTE,
+        requestedAssetId: MUSD_MONAD_ASSET_ID,
+        requestedChainId: 'eip155:143',
+      });
+    });
+
+    it('rejects without requesting a quote when the asset and chain are not mapped', async () => {
+      nockTranslation(UNMAPPED_ASSET_TRANSLATION);
+      const quoteScope = nock(STAGING_TRANSAK_BASE)
+        .get('/api/v2/lookup/quotes')
+        .query(true)
+        .reply(200, { data: MOCK_BUY_QUOTE });
+
+      const { service } = getService();
+
+      const promise = service.getBuyQuote(
+        'USD',
+        'eip155:999/erc20:0xdead',
+        'eip155:999',
+        'credit_debit_card',
+        '100',
+      );
+      promise.catch(() => undefined);
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      await expect(promise).rejects.toThrow(
+        "Transak does not support this currency, asset or network. Missing cryptoCurrency and network for fiat currency 'USD', asset 'eip155:999/erc20:0xdead' and chain 'eip155:999'.",
+      );
+      expect(quoteScope.isDone()).toBe(false);
+    });
+
+    it('lists every missing field in the error', async () => {
+      nockTranslation(PAYMENT_METHOD_ONLY_TRANSLATION);
+      const { service } = getService();
+
+      const promise = service.getBuyQuote(
+        'USD',
+        MUSD_MONAD_ASSET_ID,
+        'eip155:143',
+        'credit_debit_card',
+        '100',
+      );
+      promise.catch(() => undefined);
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      await expect(promise).rejects.toThrow(
+        'Missing fiatCurrency, cryptoCurrency and network for',
+      );
+    });
+
+    it('sends the quote request when a translated field is an empty string', async () => {
+      nockTranslation({ ...FULL_TRANSLATION, cryptoCurrency: '' });
+      const quoteScope = nock(STAGING_TRANSAK_BASE)
+        .get('/api/v2/lookup/quotes')
+        .query((query) => query.cryptoCurrency === '')
+        .reply(200, { data: MOCK_BUY_QUOTE });
+
+      const { service } = getService();
+
+      const promise = service.getBuyQuote(
+        'USD',
+        MUSD_MONAD_ASSET_ID,
+        'eip155:143',
+        'credit_debit_card',
+        '100',
+      );
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      expect(await promise).toBeDefined();
+      expect(quoteScope.isDone()).toBe(true);
+    });
+
+    it.each(['fiatCurrency', 'cryptoCurrency', 'network'] as const)(
+      'rejects when the translation has no %s',
+      async (missingField) => {
+        const { [missingField]: _omitted, ...translation } = FULL_TRANSLATION;
+        nockTranslation(translation);
+        const quoteScope = nock(STAGING_TRANSAK_BASE)
+          .get('/api/v2/lookup/quotes')
+          .query(true)
+          .reply(200, { data: MOCK_BUY_QUOTE });
+
+        const { service } = getService();
+
+        const promise = service.getBuyQuote(
+          'USD',
+          MUSD_MONAD_ASSET_ID,
+          'eip155:143',
+          'credit_debit_card',
+          '100',
+        );
+        promise.catch(() => undefined);
+        await vi.runAllTimersAsync();
+        await flushPromises();
+
+        await expect(promise).rejects.toThrow(
+          `Transak does not support this currency, asset or network. Missing ${missingField} for`,
+        );
+        expect(quoteScope.isDone()).toBe(false);
+      },
+    );
   });
 
   describe('getTranslation', () => {
@@ -1218,7 +1440,7 @@ describe('TransakService', () => {
       nock(PRODUCTION_ORDERS_BASE)
         .get(`${PRODUCTION_PROVIDER_PATH}/native/translate`)
         .query(true)
-        .reply(200, MOCK_TRANSLATION);
+        .reply(200, { fiatCurrency: 'USD' });
 
       const { service } = getService({
         options: { environment: TransakEnvironment.Production },
@@ -1228,8 +1450,109 @@ describe('TransakService', () => {
       await vi.runAllTimersAsync();
       await flushPromises();
 
-      expect(await promise).toStrictEqual(MOCK_TRANSLATION);
+      expect(await promise).toStrictEqual({ fiatCurrency: 'USD' });
     });
+
+    it('returns a payment-method-only body for a payment-method-only request', async () => {
+      nockTranslation(PAYMENT_METHOD_ONLY_TRANSLATION, {
+        paymentMethod: 'credit_debit_card',
+      });
+
+      const { service } = getService();
+
+      const promise = service.getTranslation({
+        paymentMethod: 'credit_debit_card',
+      });
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      expect(await promise).toStrictEqual(PAYMENT_METHOD_ONLY_TRANSLATION);
+    });
+
+    it('returns the full body for a full request', async () => {
+      nockTranslation(FULL_TRANSLATION, {
+        cryptoCurrencyId: MUSD_MONAD_ASSET_ID,
+        chainId: 'eip155:143',
+        fiatCurrencyId: 'USD',
+        paymentMethod: 'credit_debit_card',
+      });
+
+      const { service } = getService();
+
+      const promise = service.getTranslation({
+        cryptoCurrencyId: MUSD_MONAD_ASSET_ID,
+        chainId: 'eip155:143',
+        fiatCurrencyId: 'USD',
+        paymentMethod: 'credit_debit_card',
+      });
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      expect(await promise).toStrictEqual(FULL_TRANSLATION);
+    });
+
+    it('still rejects a translation field with the wrong type', async () => {
+      nockTranslation({
+        paymentMethod: 'credit_debit_card',
+        cryptoCurrency: 42,
+      });
+
+      const { service } = getService();
+
+      const promise = service.getTranslation({
+        paymentMethod: 'credit_debit_card',
+      });
+      promise.catch(() => undefined);
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      await expect(promise).rejects.toThrow(
+        'Query function for "TransakService:getTranslation" returned an unexpected response',
+      );
+    });
+
+    it('still rejects a translation body that is an array', async () => {
+      nock(STAGING_ORDERS_BASE)
+        .get(`${STAGING_PROVIDER_PATH}/native/translate`)
+        .query(true)
+        .reply(200, []);
+
+      const { service } = getService();
+
+      const promise = service.getTranslation({
+        paymentMethod: 'credit_debit_card',
+      });
+      promise.catch(() => undefined);
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      await expect(promise).rejects.toThrow(
+        'Query function for "TransakService:getTranslation" returned an unexpected response',
+      );
+    });
+
+    it.each(['"ok"', '42', 'null'])(
+      'still rejects a translation body that is not an object (%s)',
+      async (body) => {
+        nock(STAGING_ORDERS_BASE)
+          .get(`${STAGING_PROVIDER_PATH}/native/translate`)
+          .query(true)
+          .reply(200, body, { 'Content-Type': 'application/json' });
+
+        const { service } = getService();
+
+        const promise = service.getTranslation({
+          paymentMethod: 'credit_debit_card',
+        });
+        promise.catch(() => undefined);
+        await vi.runAllTimersAsync();
+        await flushPromises();
+
+        await expect(promise).rejects.toThrow(
+          'Query function for "TransakService:getTranslation" returned an unexpected response',
+        );
+      },
+    );
 
     it('omits undefined values from query params', async () => {
       nock(STAGING_ORDERS_BASE)
@@ -1386,6 +1709,131 @@ describe('TransakService', () => {
       expect(result).toStrictEqual(MOCK_ADDITIONAL_REQUIREMENTS);
     });
 
+    it('fetches MiCA/EEA CONSENT form requirement with metadata', async () => {
+      const micaConsentRequirement = {
+        formsRequired: [
+          {
+            type: 'CONSENT',
+            metadata: {
+              expiresAt: '2025-12-31T00:00:00.000Z',
+            },
+          },
+        ],
+      };
+
+      nock(STAGING_TRANSAK_BASE)
+        .get('/api/v2/kyc/additional-requirements')
+        .query((query) => query['metadata[quoteId]'] === 'quote-mica-1')
+        .reply(200, { data: micaConsentRequirement });
+
+      const { service } = getService();
+      authenticateService(service);
+
+      const promise = service.getAdditionalRequirements('quote-mica-1');
+      await vi.runAllTimersAsync();
+      await flushPromises();
+      const result = await promise;
+
+      expect(result).toStrictEqual(micaConsentRequirement);
+      expect(result.formsRequired[0].type).toBe('CONSENT');
+    });
+
+    it('fetches MiCA/EEA SOURCE_OF_INCOME form requirement with option lists', async () => {
+      const sourceOfIncomeRequirement = {
+        formsRequired: [
+          {
+            type: 'SOURCE_OF_INCOME',
+            metadata: {
+              sourceOfFundsTypeOptions: [
+                { name: 'Salary', value: 'salary' },
+                { name: 'Business Income', value: 'business_income' },
+                { name: 'Savings', value: 'savings' },
+              ],
+              employmentStatusOptions: [
+                { name: 'Employed', value: 'employed' },
+                { name: 'Self-Employed', value: 'self_employed' },
+                { name: 'Unemployed', value: 'unemployed' },
+              ],
+              countryOfCitizenshipOptions: [
+                { name: 'Germany', value: 'DE' },
+                { name: 'France', value: 'FR' },
+                { name: 'Spain', value: 'ES' },
+              ],
+            },
+          },
+        ],
+      };
+
+      nock(STAGING_TRANSAK_BASE)
+        .get('/api/v2/kyc/additional-requirements')
+        .query((query) => query['metadata[quoteId]'] === 'quote-eea-1')
+        .reply(200, { data: sourceOfIncomeRequirement });
+
+      const { service } = getService();
+      authenticateService(service);
+
+      const promise = service.getAdditionalRequirements('quote-eea-1');
+      await vi.runAllTimersAsync();
+      await flushPromises();
+      const result = await promise;
+
+      expect(result).toStrictEqual(sourceOfIncomeRequirement);
+      expect(result.formsRequired[0].type).toBe('SOURCE_OF_INCOME');
+      expect(
+        result.formsRequired[0].metadata?.sourceOfFundsTypeOptions,
+      ).toHaveLength(3);
+      expect(
+        result.formsRequired[0].metadata?.employmentStatusOptions,
+      ).toHaveLength(3);
+      expect(
+        result.formsRequired[0].metadata?.countryOfCitizenshipOptions,
+      ).toHaveLength(3);
+    });
+
+    it('preserves both string[] and option-object shapes for metadata.options', async () => {
+      const mixedRequirements = {
+        formsRequired: [
+          {
+            type: 'id-proof',
+            metadata: { options: ['passport', 'drivers_license'] },
+          },
+          {
+            type: 'SOURCE_OF_INCOME',
+            metadata: {
+              options: [
+                { name: 'Salary', value: 'salary' },
+                { name: 'Savings', value: 'savings' },
+              ],
+            },
+          },
+        ],
+      };
+
+      nock(STAGING_TRANSAK_BASE)
+        .get('/api/v2/kyc/additional-requirements')
+        .query((query) => query['metadata[quoteId]'] === 'quote-mixed-1')
+        .reply(200, { data: mixedRequirements });
+
+      const { service } = getService();
+      authenticateService(service);
+
+      const promise = service.getAdditionalRequirements('quote-mixed-1');
+      await vi.runAllTimersAsync();
+      await flushPromises();
+      const result = await promise;
+
+      expect(result).toStrictEqual(mixedRequirements);
+      const [idProof, sourceOfIncome] = result.formsRequired;
+      expect(idProof.metadata?.options).toStrictEqual([
+        'passport',
+        'drivers_license',
+      ]);
+      expect(sourceOfIncome.metadata?.options).toStrictEqual([
+        { name: 'Salary', value: 'salary' },
+        { name: 'Savings', value: 'savings' },
+      ]);
+    });
+
     it('throws when not authenticated', async () => {
       const { service } = getService();
       await expect(service.getAdditionalRequirements('q-1')).rejects.toThrow(
@@ -1418,6 +1866,263 @@ describe('TransakService', () => {
       await expect(
         service.submitSsnDetails('111-22-3333', 'q1'),
       ).rejects.toThrow('Authentication required');
+    });
+  });
+
+  describe('submitMicaConsent', () => {
+    it('submits MiCA consent with ISO 8601 timestamp', async () => {
+      const consentedAt = '2025-01-15T10:30:00.000Z';
+
+      nock(STAGING_TRANSAK_BASE)
+        .post(
+          '/api/v2/user/consent',
+          (body) => body.consentedAt === consentedAt,
+        )
+        .reply(200, { data: { status: 'SUCCESS' } });
+
+      const { service } = getService();
+      authenticateService(service);
+
+      const promise = service.submitMicaConsent(consentedAt);
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      const result = await promise;
+      expect(result).toEqual({ status: 'SUCCESS' });
+    });
+
+    it('submits MiCA consent with ISO 8601 timestamp with offset', async () => {
+      const consentedAt = '2025-01-15T10:30:00+01:00';
+
+      nock(STAGING_TRANSAK_BASE)
+        .post(
+          '/api/v2/user/consent',
+          (body) => body.consentedAt === consentedAt,
+        )
+        .reply(200, { data: { status: 'SUCCESS' } });
+
+      const { service } = getService();
+      authenticateService(service);
+
+      const promise = service.submitMicaConsent(consentedAt);
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      const result = await promise;
+      expect(result).toEqual({ status: 'SUCCESS' });
+    });
+
+    it('throws when not authenticated', async () => {
+      const { service } = getService();
+      await expect(
+        service.submitMicaConsent('2025-01-15T10:30:00.000Z'),
+      ).rejects.toThrow('Authentication required');
+    });
+
+    it('throws when the API returns an error', async () => {
+      nock(STAGING_TRANSAK_BASE)
+        .post('/api/v2/user/consent')
+        .reply(400, { error: { code: '5001', message: 'Invalid timestamp' } });
+
+      const { service } = getService();
+      authenticateService(service);
+
+      const promise = service.submitMicaConsent('invalid-timestamp');
+      promise.catch(() => undefined);
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      await expect(promise).rejects.toThrow("failed with status '400'");
+    });
+  });
+
+  describe('submitSourceOfIncome', () => {
+    it('submits source of income details', async () => {
+      nock(STAGING_TRANSAK_BASE)
+        .post(
+          '/api/v2/user/source-of-income',
+          (body) =>
+            body.monthlyVolume === '5000' &&
+            body.sourceOfFundsType === 'salary' &&
+            body.employmentStatus === undefined &&
+            body.countryOfCitizenship === undefined,
+        )
+        .reply(200, { data: { status: 'SUCCESS' } });
+
+      const { service } = getService();
+      authenticateService(service);
+
+      const promise = service.submitSourceOfIncome('5000', 'salary');
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      const result = await promise;
+      expect(result).toStrictEqual({ status: 'SUCCESS' });
+    });
+
+    it('submits source of income with different type', async () => {
+      nock(STAGING_TRANSAK_BASE)
+        .post(
+          '/api/v2/user/source-of-income',
+          (body) =>
+            body.monthlyVolume === '10000' &&
+            body.sourceOfFundsType === 'business_income' &&
+            body.employmentStatus === undefined &&
+            body.countryOfCitizenship === undefined,
+        )
+        .reply(200, { data: { status: 'SUCCESS' } });
+
+      const { service } = getService();
+      authenticateService(service);
+
+      const promise = service.submitSourceOfIncome('10000', 'business_income');
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      const result = await promise;
+      expect(result).toStrictEqual({ status: 'SUCCESS' });
+    });
+
+    it('throws when not authenticated', async () => {
+      const { service } = getService();
+      await expect(
+        service.submitSourceOfIncome('5000', 'salary'),
+      ).rejects.toThrow('Authentication required');
+    });
+
+    it('throws when the API returns an error', async () => {
+      nock(STAGING_TRANSAK_BASE)
+        .post('/api/v2/user/source-of-income')
+        .reply(422, {
+          error: { code: '5002', message: 'Invalid source of funds type' },
+        });
+
+      const { service } = getService();
+      authenticateService(service);
+
+      const promise = service.submitSourceOfIncome('5000', 'invalid-type');
+      promise.catch(() => undefined);
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      await expect(promise).rejects.toThrow("failed with status '422'");
+    });
+  });
+
+  describe('submitAdditionalDetailsNationality', () => {
+    it('submits additional nationality details', async () => {
+      nock(STAGING_TRANSAK_BASE)
+        .post(
+          '/api/v2/kyc/additional-details-nationality',
+          (body) =>
+            body.employmentStatus === 'mid_level_employee' &&
+            body.countryOfCitizenship === 'DE',
+        )
+        .reply(200, { data: { status: 'SUBMITTED' } });
+
+      const { service } = getService();
+      authenticateService(service);
+
+      const promise = service.submitAdditionalDetailsNationality(
+        'mid_level_employee',
+        'DE',
+      );
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      const result = await promise;
+      expect(result).toStrictEqual({ status: 'SUBMITTED' });
+    });
+
+    it('submits additional nationality details for a different country', async () => {
+      nock(STAGING_TRANSAK_BASE)
+        .post(
+          '/api/v2/kyc/additional-details-nationality',
+          (body) =>
+            body.employmentStatus === 'student' &&
+            body.countryOfCitizenship === 'FR',
+        )
+        .reply(200, { data: { status: 'SUBMITTED' } });
+
+      const { service } = getService();
+      authenticateService(service);
+
+      const promise = service.submitAdditionalDetailsNationality(
+        'student',
+        'FR',
+      );
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      const result = await promise;
+      expect(result).toStrictEqual({ status: 'SUBMITTED' });
+    });
+
+    it('throws when not authenticated', async () => {
+      const { service } = getService();
+      await expect(
+        service.submitAdditionalDetailsNationality('employed', 'DE'),
+      ).rejects.toThrow('Authentication required');
+    });
+
+    it('throws when the API returns error code 2034', async () => {
+      nock(STAGING_TRANSAK_BASE)
+        .post('/api/v2/kyc/additional-details-nationality')
+        .reply(400, {
+          error: { code: '2034', message: 'Invalid country selection' },
+        });
+
+      const { service } = getService();
+      authenticateService(service);
+
+      const promise = service.submitAdditionalDetailsNationality(
+        'employed',
+        'XX',
+      );
+      promise.catch(() => undefined);
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      await expect(promise).rejects.toThrow("failed with status '400'");
+    });
+
+    it('throws when the API returns error code 2035', async () => {
+      nock(STAGING_TRANSAK_BASE)
+        .post('/api/v2/kyc/additional-details-nationality')
+        .reply(400, {
+          error: { code: '2035', message: 'Invalid employment status' },
+        });
+
+      const { service } = getService();
+      authenticateService(service);
+
+      const promise = service.submitAdditionalDetailsNationality(
+        'invalid',
+        'DE',
+      );
+      promise.catch(() => undefined);
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      await expect(promise).rejects.toThrow("failed with status '400'");
+    });
+
+    it('throws when the API returns error code 9001', async () => {
+      nock(STAGING_TRANSAK_BASE)
+        .post('/api/v2/kyc/additional-details-nationality')
+        .reply(400, {
+          error: { code: '9001', message: 'Invalid request payload input' },
+        });
+
+      const { service } = getService();
+      authenticateService(service);
+
+      const promise = service.submitAdditionalDetailsNationality('', '');
+      promise.catch(() => undefined);
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      await expect(promise).rejects.toThrow("failed with status '400'");
     });
   });
 
@@ -1479,7 +2184,9 @@ describe('TransakService', () => {
 
   describe('createOrder', () => {
     it('creates an order and returns the deposit-formatted order', async () => {
-      nockTranslation();
+      nockTranslation(PAYMENT_METHOD_ONLY_TRANSLATION, {
+        paymentMethod: 'credit_debit_card',
+      });
 
       nock(STAGING_TRANSAK_BASE)
         .post(
@@ -1512,8 +2219,41 @@ describe('TransakService', () => {
       expect(result.orderType).toBe('DEPOSIT');
     });
 
+    it('creates a manual bank transfer order from a bank-transfer-only translation', async () => {
+      nockTranslation(BANK_TRANSFER_ONLY_TRANSLATION, {
+        paymentMethod: 'sepa_bank_transfer',
+      });
+
+      nock(STAGING_TRANSAK_BASE)
+        .post(
+          '/api/v2/orders',
+          (body: { paymentInstrumentId: string }) =>
+            body.paymentInstrumentId === 'sepa_bank_transfer',
+        )
+        .reply(200, { data: MOCK_TRANSAK_ORDER });
+
+      nock(STAGING_ORDERS_BASE)
+        .get(`${STAGING_PROVIDER_PATH}/orders/order-abc-123`)
+        .query(true)
+        .reply(200, MOCK_DEPOSIT_ORDER);
+
+      const { service } = getService();
+      authenticateService(service);
+
+      const promise = service.createOrder(
+        'quote-123',
+        '0x1234',
+        'sepa_bank_transfer',
+      );
+      await vi.runAllTimersAsync();
+      await flushPromises();
+      const result = await promise;
+
+      expect(result.id).toBe(`${STAGING_PROVIDER_PATH}/orders/order-abc-123`);
+    });
+
     it('throws when the order creation API returns an error', async () => {
-      nockTranslation();
+      nockTranslation(PAYMENT_METHOD_ONLY_TRANSLATION);
 
       nock(STAGING_TRANSAK_BASE).post('/api/v2/orders').reply(400);
 
@@ -1928,7 +2668,9 @@ describe('TransakService', () => {
 
   describe('getUserLimits', () => {
     it('fetches user limits with translated payment method', async () => {
-      nockTranslation();
+      nockTranslation(PAYMENT_METHOD_ONLY_TRANSLATION, {
+        paymentMethod: 'credit_debit_card',
+      });
 
       nock(STAGING_TRANSAK_BASE)
         .get('/api/v2/orders/user-limit')
@@ -2302,7 +3044,9 @@ describe('TransakService', () => {
 
   describe('confirmPayment', () => {
     it('confirms payment with translated payment method', async () => {
-      nockTranslation();
+      nockTranslation(PAYMENT_METHOD_ONLY_TRANSLATION, {
+        paymentMethod: 'credit_debit_card',
+      });
 
       nock(STAGING_TRANSAK_BASE)
         .post(
@@ -2328,8 +3072,34 @@ describe('TransakService', () => {
       expect(result).toStrictEqual({ success: true });
     });
 
+    it('confirms a manual bank transfer from a bank-transfer-only translation', async () => {
+      nockTranslation(BANK_TRANSFER_ONLY_TRANSLATION, {
+        paymentMethod: 'sepa_bank_transfer',
+      });
+
+      nock(STAGING_TRANSAK_BASE)
+        .post('/api/v2/orders/payment-confirmation', {
+          orderId: 'order-abc-123',
+          paymentMethod: 'sepa_bank_transfer',
+          apiKey: MOCK_API_KEY,
+        })
+        .reply(200, { data: { success: true } });
+
+      const { service } = getService();
+      authenticateService(service);
+
+      const promise = service.confirmPayment(
+        `${STAGING_PROVIDER_PATH}/orders/order-abc-123`,
+        'sepa_bank_transfer',
+      );
+      await vi.runAllTimersAsync();
+      await flushPromises();
+
+      expect(await promise).toStrictEqual({ success: true });
+    });
+
     it('extracts Transak order ID from deposit order ID', async () => {
-      nockTranslation();
+      nockTranslation(PAYMENT_METHOD_ONLY_TRANSLATION);
 
       nock(STAGING_TRANSAK_BASE)
         .post(
@@ -2904,7 +3674,7 @@ describe('TransakService', () => {
       });
 
       it('accepts user limits without a shortage', async () => {
-        nockTranslation();
+        nockTranslation(PAYMENT_METHOD_ONLY_TRANSLATION);
         const limits = {
           limits: { '1': 5000, '30': 25000, '365': 100000 },
           spent: { '1': 0, '30': 0, '365': 0 },
@@ -2926,7 +3696,7 @@ describe('TransakService', () => {
       });
 
       it('accepts a created order whose payment details are null', async () => {
-        nockTranslation();
+        nockTranslation(PAYMENT_METHOD_ONLY_TRANSLATION);
         nock(STAGING_TRANSAK_BASE)
           .post('/api/v2/orders')
           .reply(200, {

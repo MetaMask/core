@@ -1,6 +1,6 @@
 {
   "name": "@metamask/client-utils",
-  "version": "3.4.0",
+  "version": "3.4.1",
   "description": "Shared functions and utilities used across MetaMask clients (extension and mobile)",
   "keywords": [
     "Ethereum",
@@ -54,12 +54,12 @@
   "dependencies": {
     "@metamask/contract-metadata": "^2.5.0",
     "@metamask/controller-utils": "^13.0.0",
-    "@metamask/core-backend": "^14.1.0",
+    "@metamask/core-backend": "^15.0.0",
     "@metamask/keyring-api": "^24.3.0",
     "@metamask/slip44": "^4.5.0",
-    "@metamask/transaction-controller": "^74.3.0",
-    "@metamask/utils": "^12.0.2",
-    "eth-chainlist": "^0.0.881"
+    "@metamask/transaction-controller": "^74.6.0",
+    "@metamask/utils": "^12.1.0",
+    "eth-chainlist": "^0.0.888"
   },
   "devDependencies": {
     "@ethersproject/abi": "^5.8.0",
@@ -69,8 +69,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.3.8",
-    "vitest": "5.1.1"
+    "vite": "^8.4.0",
+    "vitest": "5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"
