@@ -1,5 +1,5 @@
 import type { Messenger } from '@metamask/messenger';
-import { stringToBytes, wrapError } from '@metamask/utils';
+import { wrapError } from '@metamask/utils';
 
 import { generateKeyPair } from '../crypto.js';
 import { toBase64Url } from '../encoding.js';
@@ -11,7 +11,6 @@ import type {
   KycServiceSetAuthorizationsAction,
 } from '../KycService-method-action-types.js';
 import type {
-  CapabilityAuthorization,
   EncryptionSchema,
   JwksResponse,
   UkycSessionResponse,
@@ -21,23 +20,18 @@ import type {
   KycSignedRequest,
   OnboardingVendor,
 } from '../VendorOnboardingTypes.js';
+import {
+  UKYC_CAPABILITY_TOKEN_TTL_MS,
+  UKYC_SESSION_OPERATIONS,
+} from './constants.js';
 import { deriveClientMaterial } from './deriveClientMaterial.js';
 import type { UkycClientMaterial } from './deriveClientMaterial.js';
 import { assertAttestedServerPublicKey } from './jwtChain.js';
 import type { Jwk } from './jwtChain.js';
 import { getOrCreateLocalUserSecret } from './localUserSecret.js';
 import type { UkycLocalUserSecretStore } from './localUserSecret.js';
-import {
-  encodeStorageAccessTokenForHeader,
-  signStorageAccessToken,
-} from './storageAccessToken.js';
+import { wrapCapabilityTokens } from './wrapCapabilityTokens.js';
 import { wrapEncryptionKey } from './wrapEncryptionKey.js';
-
-/**
- * How long the capability token that lets idOS read and write the user's
- * encrypted KYC data stays valid.
- */
-const UKYC_CAPABILITY_TOKEN_TTL_MS = 72 * 60 * 60 * 1000;
 
 /**
  * Messenger that can call the `KycService` actions session authorization uses.
@@ -62,14 +56,15 @@ type SessionAuthorizationMessenger = {
 };
 
 /**
- * Creates a UKYC session for the vendor, then wraps the
- * `data_encryption_key` and `ukyc_capability_token` for the session server
- * and submits both. Only the wrapped (encrypted) material leaves the device.
+ * Creates a UKYC session for the vendor, then wraps and submits the data
+ * encryption key and separate storage and Kwil action tokens. Only the
+ * wrapped material leaves the device.
  *
  * @param params - The session parameters.
  * @param params.messenger - Messenger that can call `KycService`.
  * @param params.localUserSecretStore - Encrypted User Storage for the
  * `local_user_secret`.
+ * @param params.inserterId - Configured idOS Relay inserter UUID.
  * @param params.vendor - Vendor for the session.
  * @param params.residenceCountry - ISO 3166-1 alpha-3 country of residence.
  * @param params.aal2Token - AAL2 token, sent as the bearer value for session
@@ -83,6 +78,7 @@ type SessionAuthorizationMessenger = {
 export async function createUkycSession(params: {
   messenger: SessionAuthorizationMessenger;
   localUserSecretStore: UkycLocalUserSecretStore;
+  inserterId: string;
   vendor: OnboardingVendor;
   residenceCountry: string;
   aal2Token: string;
@@ -90,9 +86,8 @@ export async function createUkycSession(params: {
   signedRequests?: readonly KycSignedRequest[];
 }): Promise<KycSessionStatus> {
   const { messenger, localUserSecretStore } = params;
-  // A per-session X25519 keypair seals both secrets. The private half stays
-  // on the device. The public half is registered on the session so the
-  // server can open the authorizations.
+  // The public half is registered on the session so the server can open the
+  // authorizations. The private half stays on the device.
   const { privateKey: sessionClientPrivateKey, publicKey } =
     await generateKeyPair();
   const sessionClientPublicKey = toBase64Url(publicKey);
@@ -117,6 +112,7 @@ export async function createUkycSession(params: {
   return await setAuthorizations({
     messenger,
     localUserSecretStore,
+    inserterId: params.inserterId,
     sessionId,
     sessionClientPrivateKey,
     encryptionDataKeySchema,
@@ -126,19 +122,20 @@ export async function createUkycSession(params: {
 
 /**
  * Issues new wrapping keys for an existing session and submits fresh
- * authorizations. Used when the session reports its capability authorization
- * as `new` or `expired`.
+ * authorizations when `startSession` resumes it.
  *
  * @param params - The parameters.
  * @param params.messenger - Messenger that can call `KycService`.
  * @param params.localUserSecretStore - Encrypted User Storage for the
  * `local_user_secret`.
+ * @param params.inserterId - Configured idOS Relay inserter UUID.
  * @param params.sessionId - The UKYC session id.
  * @returns The session status after the authorizations are applied.
  */
 export async function refreshAuthorizations(params: {
   messenger: SessionAuthorizationMessenger;
   localUserSecretStore: UkycLocalUserSecretStore;
+  inserterId: string;
   sessionId: string;
 }): Promise<KycSessionStatus> {
   const { messenger, localUserSecretStore, sessionId } = params;
@@ -157,6 +154,7 @@ export async function refreshAuthorizations(params: {
   return await setAuthorizations({
     messenger,
     localUserSecretStore,
+    inserterId: params.inserterId,
     sessionId,
     sessionClientPrivateKey,
     encryptionDataKeySchema,
@@ -165,21 +163,23 @@ export async function refreshAuthorizations(params: {
 }
 
 /**
- * Verifies the encryption schemas, wraps both secrets and submits them.
+ * Verifies the encryption schemas, then wraps and submits all three authorizations.
  *
  * @param params - Session key material and encryption schemas.
  * @param params.messenger - Messenger that can call `KycService`.
  * @param params.localUserSecretStore - Encrypted User Storage for the
  * `local_user_secret`.
+ * @param params.inserterId - Configured idOS Relay inserter UUID.
  * @param params.sessionId - UKYC session id to authorize.
  * @param params.sessionClientPrivateKey - Per-session X25519 private key.
  * @param params.encryptionDataKeySchema - Schema for the data encryption key.
- * @param params.capabilityTokenSchema - Schema for the capability token.
+ * @param params.capabilityTokenSchema - Relay schema for both capability tokens.
  * @returns The session status after the authorizations are applied.
  */
 async function setAuthorizations(params: {
   messenger: SessionAuthorizationMessenger;
   localUserSecretStore: UkycLocalUserSecretStore;
+  inserterId: string;
   sessionId: string;
   sessionClientPrivateKey: Uint8Array<ArrayBuffer>;
   encryptionDataKeySchema: EncryptionSchema;
@@ -188,6 +188,7 @@ async function setAuthorizations(params: {
   const {
     messenger,
     localUserSecretStore,
+    inserterId,
     sessionId,
     sessionClientPrivateKey,
     encryptionDataKeySchema,
@@ -206,16 +207,19 @@ async function setAuthorizations(params: {
     encryptionDataKeySchema.serverPublicKey.x,
     clientMaterial.dataEncryptionKey,
   );
-  const wrappedUkycCapabilityToken = await wrapCapabilityToken({
+  const wrappedTokens = await wrapCapabilityTokens({
     clientMaterial,
     sessionClientPrivateKey,
-    serverPublicKeyX: capabilityTokenSchema.serverPublicKey.x,
+    relayPublicKeyX: capabilityTokenSchema.serverPublicKey.x,
+    inserterId,
+    operations: UKYC_SESSION_OPERATIONS,
+    ttlMs: UKYC_CAPABILITY_TOKEN_TTL_MS,
   });
 
   return (await messenger.call('KycService:setAuthorizations', {
     sessionId,
     wrappedEncryptionDataKey,
-    wrappedUkycCapabilityToken,
+    ...wrappedTokens,
   })) as KycSessionStatus;
 }
 
@@ -274,34 +278,4 @@ async function getClientMaterial(
 ): Promise<UkycClientMaterial> {
   const localUserSecret = await getOrCreateLocalUserSecret(store);
   return await deriveClientMaterial(localUserSecret);
-}
-
-/**
- * Mints a `ukyc_capability_token` that grants read and write for the session
- * and seals it for the capability-token server key.
- *
- * @param params - Key material.
- * @param params.clientMaterial - Client material from `local_user_secret`.
- * @param params.sessionClientPrivateKey - X25519 private key used to seal.
- * @param params.serverPublicKeyX - Server X25519 public key (unpadded
- * base64url) from the capability-token schema.
- * @returns The wrapped capability token.
- */
-async function wrapCapabilityToken(params: {
-  clientMaterial: UkycClientMaterial;
-  sessionClientPrivateKey: Uint8Array<ArrayBuffer>;
-  serverPublicKeyX: string;
-}): Promise<CapabilityAuthorization> {
-  const ukycCapabilityToken = await signStorageAccessToken({
-    material: params.clientMaterial,
-    // TODO: Confirm with idOS when this can be switched back to read and a
-    // separate token is sent for write (same open question as KycController).
-    operations: ['read', 'write'],
-    expiresAt: new Date(Date.now() + UKYC_CAPABILITY_TOKEN_TTL_MS),
-  });
-  return await wrapEncryptionKey(
-    params.sessionClientPrivateKey,
-    params.serverPublicKeyX,
-    stringToBytes(encodeStorageAccessTokenForHeader(ukycCapabilityToken)),
-  );
 }

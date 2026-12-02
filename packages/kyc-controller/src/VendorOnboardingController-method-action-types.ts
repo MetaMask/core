@@ -69,10 +69,10 @@ export type VendorOnboardingControllerSubmitTermsAction = {
  * (`mfa`), with the token MFA returned.
  *
  * A new session creates the user's `local_user_secret` when it is missing,
- * then wraps the encryption key and a capability token for idOS. The
- * consents the user gave on the terms pages are posted to the new session,
- * then cleared from the phone. An existing session gets fresh
- * authorizations every time, because the step does not say whether its
+ * then wraps the encryption key and separate storage and Kwil action
+ * tokens for idOS. The consents the user gave on the terms pages are posted
+ * to the new session, then cleared from the phone. An existing session gets
+ * fresh authorizations every time, because the step does not say whether its
  * capability authorization is still valid, and any consents still waiting
  * on the phone are posted to it. A Kalshi email given while resuming sends
  * a code to that address.

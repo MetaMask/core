@@ -11,6 +11,7 @@ import type {
   CompleteDeletionParams,
   EncryptionSchema,
   KycServiceMessenger,
+  SetAuthorizationsParams,
 } from './KycService.js';
 import { KycService } from './KycService.js';
 
@@ -609,8 +610,9 @@ describe('KycService', () => {
   describe('setAuthorizations', () => {
     const wrappedEncryptionDataKey = { nonce: 'nonce-1', data: 'data-1' };
     const wrappedUkycCapabilityToken = { nonce: 'nonce-2', data: 'data-2' };
+    const wrappedRegistryActionToken = { nonce: 'nonce-3', data: 'data-3' };
     const statusResponse = {
-      id: 'sid',
+      id: 'a/b',
       finalStatus: 'approved',
       statusMessage: 'All good',
       externalUserId: 'ext-1',
@@ -620,51 +622,31 @@ describe('KycService', () => {
       currentStep: 'approved',
     };
 
-    it('posts the wrapped secrets and returns the session status', async () => {
-      nock(MOCK_API_URL)
-        .post('/sessions/sid/authorizations', {
+    it('rejects a missing wrapped registry token without sending a request', async () => {
+      const authorizations = nock(MOCK_API_URL)
+        .post('/sessions/a%2Fb/authorizations', {
           wrappedEncryptionDataKey,
           wrappedUkycCapabilityToken,
         })
         .reply(200, statusResponse);
       const { service } = getService();
 
-      expect(
-        await service.setAuthorizations({
-          sessionId: 'sid',
+      await expect(
+        service.setAuthorizations({
+          sessionId: 'a/b',
           wrappedEncryptionDataKey,
           wrappedUkycCapabilityToken,
-        }),
-      ).toStrictEqual(statusResponse);
+        } as SetAuthorizationsParams),
+      ).rejects.toThrow('wrappedRegistryActionToken is required');
+      expect(authorizations.isDone()).toBe(false);
     });
 
-    it('posts the wrapped action token alongside the existing authorizations', async () => {
-      const wrappedRegistryActionToken = { nonce: 'nonce-3', data: 'data-3' };
-      nock(MOCK_API_URL)
-        .post('/sessions/sid/authorizations', {
-          wrappedEncryptionDataKey,
-          wrappedUkycCapabilityToken,
-          wrappedRegistryActionToken,
-        })
-        .matchHeader('authorization', 'Bearer test-bearer')
-        .reply(200, statusResponse);
-      const { service } = getService();
-
-      expect(
-        await service.setAuthorizations({
-          sessionId: 'sid',
-          wrappedEncryptionDataKey,
-          wrappedUkycCapabilityToken,
-          wrappedRegistryActionToken,
-        }),
-      ).toStrictEqual(statusResponse);
-    });
-
-    it('posts the legacy body to the URL-encoded session id without an action token', async () => {
+    it('posts all three envelopes to the URL-encoded session id and returns the session status', async () => {
       nock(MOCK_API_URL)
         .post('/sessions/a%2Fb/authorizations', {
           wrappedEncryptionDataKey,
           wrappedUkycCapabilityToken,
+          wrappedRegistryActionToken,
         })
         .matchHeader('authorization', 'Bearer test-bearer')
         .reply(200, statusResponse);
@@ -675,6 +657,7 @@ describe('KycService', () => {
           sessionId: 'a/b',
           wrappedEncryptionDataKey,
           wrappedUkycCapabilityToken,
+          wrappedRegistryActionToken,
         }),
       ).toStrictEqual(statusResponse);
     });
@@ -690,6 +673,7 @@ describe('KycService', () => {
           sessionId: 'sid',
           wrappedEncryptionDataKey,
           wrappedUkycCapabilityToken,
+          wrappedRegistryActionToken,
         }),
       ).rejects.toThrow(/Malformed response received from authorizations API/u);
     });
