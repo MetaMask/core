@@ -5,86 +5,24 @@ import {
 } from '@metamask/json-rpc-engine';
 import { asLegacyMiddleware } from '@metamask/json-rpc-engine/v2';
 import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
-import { createEngineStream } from '@metamask/json-rpc-middleware-stream';
-import ObjectMultiplex from '@metamask/object-multiplex';
 import { createPermissionMiddleware } from '@metamask/permission-controller';
-import type { SubjectType } from '@metamask/permission-controller';
 import { createSelectedNetworkMiddleware } from '@metamask/selected-network-controller';
 import type { Json, JsonRpcRequest } from '@metamask/utils';
-import type { Duplex } from 'readable-stream';
-import { pipeline } from 'readable-stream';
 
-import type {
-  DefaultActions,
-  DefaultEvents,
-  RootMessenger,
-} from '../initialization/defaults.js';
-import { createDefaultApi } from './default-api.js';
-import { createDuplicateRequestFilterStream } from './duplicate-filter-stream.js';
+import { createDefaultApi } from '../default-api.js';
 import {
   createFilterMiddleware,
   createSubscriptionManager,
-} from './filters.js';
-import { createUnsupportedMethodMiddleware } from './middleware/unsupported-methods.js';
-import type { RpcOptions } from './types.js';
-
-const METAMASK_EIP_1193_PROVIDER = 'metamask-provider';
-const METAMASK_CAIP_MULTICHAIN_PROVIDER = 'metamask-multichain-provider';
-
-export type ConnectProviderRpcOptions = {
-  messenger: RootMessenger<DefaultActions, DefaultEvents>;
-  origin: string;
-  subjectType: SubjectType;
-  stream: Duplex;
-  rpcOptions?: RpcOptions;
-};
-
-export function connectProviderRpc(options: ConnectProviderRpcOptions): void {
-  const { stream } = options;
-  const { engine, destroy } = createJsonRpcEngine(options);
-  // TODO: Determine how to port this to v2.
-  const providerStream = createEngineStream({ engine });
-  const mux = setupMultiplex(stream);
-
-  // TODO: Refactor to support CAIP stream/engine
-  const outStream = mux.createStream(METAMASK_EIP_1193_PROVIDER);
-
-  pipeline(
-    outStream,
-    createDuplicateRequestFilterStream(),
-    providerStream,
-    outStream,
-    (error) => {
-      destroy();
-      if (error && !error.message?.match('Premature close')) {
-        console.error(error);
-      }
-    },
-  );
-}
-
-/**
- * Sets up stream multiplexing for the given stream.
- *
- * @param connectionStream - The stream to mux.
- * @returns The multiplexed stream.
- */
-export function setupMultiplex(connectionStream: Duplex): ObjectMultiplex {
-  const mux = new ObjectMultiplex();
-  pipeline(connectionStream, mux, connectionStream, (error) => {
-    if (error && !error.message?.match('Premature close')) {
-      console.error(error);
-    }
-  });
-  return mux;
-}
+} from '../filters.js';
+import { createUnsupportedMethodMiddleware } from '../middleware/unsupported-methods.js';
+import { ConnectProviderRpcOptions } from '../rpc.js';
 
 export type CreateJsonRpcEngineOptions = Pick<
   ConnectProviderRpcOptions,
   'messenger' | 'origin' | 'rpcOptions'
 >;
 
-function createJsonRpcEngine({
+export function createEip1193Engine({
   messenger,
   origin,
   rpcOptions,
