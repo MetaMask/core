@@ -3781,9 +3781,10 @@ describe('LighterProvider', () => {
       });
       expect(fees.protocolFeeRate).toBe(parseFloat(BTC_MARKET.takerFee));
       expect(fees.feeAmount).toBe(100 * parseFloat(BTC_MARKET.takerFee));
+      // No position to project from: nothing is modified, and nothing is
+      // reported as a computed zero.
       expect(await provider.previewPositionModify({} as never)).toStrictEqual({
-        status: 'unsupported',
-        reason: 'provider',
+        status: 'none',
       });
     });
 

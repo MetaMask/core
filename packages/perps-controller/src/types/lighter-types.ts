@@ -487,6 +487,8 @@ export type LighterOrderBooksResponse = {
  */
 export type LighterOrderBookDetail = LighterOrderBookMeta & {
   lastTradePrice: number;
+  /** Mark price the margin formulas use. Optional on the wire. */
+  markPrice?: number;
   /** Default initial margin fraction, hundredths of a percent (666 = 6.66%). */
   defaultInitialMarginFraction?: number;
   /** Minimum initial margin fraction, hundredths of a percent (400 → 25x max). */
