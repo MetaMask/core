@@ -10,11 +10,16 @@ import type {
   JsonRpcEngineNextCallback,
   MethodHandler,
 } from '@metamask/json-rpc-engine';
+import type { Messenger } from '@metamask/messenger';
 import {
   CaveatMutatorOperation,
-  GenericPermissionController,
   PermissionDoesNotExistError,
   UnrecognizedSubjectError,
+} from '@metamask/permission-controller';
+import type {
+  PermissionControllerGetCaveatAction,
+  PermissionControllerRevokePermissionAction,
+  PermissionControllerUpdateCaveatAction,
 } from '@metamask/permission-controller';
 import { rpcErrors } from '@metamask/rpc-errors';
 import { isObject } from '@metamask/utils';
@@ -24,18 +29,14 @@ import type {
   PendingJsonRpcResponse,
 } from '@metamask/utils';
 
-import type { Caip25Caveat, GetCaveatForOriginHook } from './types.js';
+import type { Caip25Caveat } from './types.js';
 
-export type WalletRevokeSessionHooks = GetCaveatForOriginHook & {
-  revokePermissionForOrigin: (
-    permissionName: string,
-  ) => ReturnType<GenericPermissionController['revokePermissions']>;
-  updateCaveat: (
-    target: string,
-    caveatType: string,
-    caveatValue: Caip25CaveatValue,
-  ) => ReturnType<GenericPermissionController['updateCaveat']>;
-};
+export type WalletRevokeSessionActions =
+  | PermissionControllerGetCaveatAction
+  | PermissionControllerUpdateCaveatAction
+  | PermissionControllerRevokePermissionAction;
+
+type WalletRevokeSessionMessenger = Messenger<string, WalletRevokeSessionActions>;
 
 type WalletRevokeSessionParams = { scopes?: string[] };
 
@@ -64,17 +65,18 @@ function isPermissionError(error: unknown) {
  * Revokes specific session scopes from an existing caveat.
  * Fully revokes permission if no accounts remain permitted after iterating through scopes.
  *
+ * @param messenger - The messenger.
  * @param scopes - Array of scope strings to remove from the caveat.
- * @param hooks - The hooks object.
- * @param hooks.revokePermissionForOrigin - The hook for revoking a permission for an origin function.
- * @param hooks.updateCaveat - The hook used to conditionally update the caveat rather than fully revoke the permission.
- * @param hooks.getCaveatForOrigin - The hook to fetch an existing caveat for the origin of the request.
+ * @param origin - The origin whose session is being revoked.
  */
 function partialRevokePermissions(
+  messenger: WalletRevokeSessionMessenger,
   scopes: string[],
-  hooks: WalletRevokeSessionHooks,
+  origin: string,
 ) {
-  const caveat = hooks.getCaveatForOrigin(
+  const caveat = messenger.call(
+    'PermissionController:getCaveat',
+    origin,
     Caip25EndowmentPermissionName,
     Caip25CaveatType,
   ) as Caip25Caveat | undefined;
@@ -108,13 +110,19 @@ function partialRevokePermissions(
 
   // We fully revoke permission if no accounts are left after scope removal loop.
   if (caipAccountIds.length) {
-    hooks.updateCaveat(
+    messenger.call(
+      'PermissionController:updateCaveat',
+      origin,
       Caip25EndowmentPermissionName,
       Caip25CaveatType,
       updatedCaveatValue,
     );
   } else {
-    hooks.revokePermissionForOrigin(Caip25EndowmentPermissionName);
+    messenger.call(
+      'PermissionController:revokePermission',
+      origin,
+      Caip25EndowmentPermissionName,
+    );
   }
 }
 
@@ -129,10 +137,8 @@ function partialRevokePermissions(
  * @param response - The JSON-RPC response object.
  * @param _next - The next middleware function. Unused.
  * @param end - The end callback function.
- * @param hooks - The hooks object.
- * @param hooks.revokePermissionForOrigin - The hook for revoking a permission for an origin function.
- * @param hooks.updateCaveat - The hook used to conditionally update the caveat rather than fully revoke the permission.
- * @param hooks.getCaveatForOrigin - The hook to fetch an existing caveat for the origin of the request.
+ * @param _hooks - The hooks object. Unused.
+ * @param messenger - The messenger.
  * @returns Nothing.
  */
 async function handleWalletRevokeSession(
@@ -140,13 +146,22 @@ async function handleWalletRevokeSession(
   response: PendingJsonRpcResponse<Json>,
   _next: JsonRpcEngineNextCallback,
   end: JsonRpcEngineEndCallback,
-  hooks: WalletRevokeSessionHooks,
+  _hooks: Record<string, never>,
+  messenger: WalletRevokeSessionMessenger,
 ) {
   try {
     if (request.params?.scopes?.length) {
-      partialRevokePermissions(request.params.scopes, hooks);
+      partialRevokePermissions(
+        messenger,
+        request.params.scopes,
+        request.origin,
+      );
     } else {
-      hooks.revokePermissionForOrigin(Caip25EndowmentPermissionName);
+      messenger.call(
+        'PermissionController:revokePermission',
+        request.origin,
+        Caip25EndowmentPermissionName,
+      );
     }
   } catch (err) {
     if (!isPermissionError(err)) {
@@ -160,8 +175,8 @@ async function handleWalletRevokeSession(
 }
 
 export type WalletRevokeSessionHandler = MethodHandler<
-  WalletRevokeSessionHooks,
   never,
+  WalletRevokeSessionActions,
   WalletRevokeSessionParams,
   Json,
   { origin: string }
@@ -169,9 +184,9 @@ export type WalletRevokeSessionHandler = MethodHandler<
 
 export const walletRevokeSessionHandler = {
   implementation: handleWalletRevokeSession,
-  hookNames: {
-    revokePermissionForOrigin: true,
-    updateCaveat: true,
-    getCaveatForOrigin: true,
-  },
+  actionNames: [
+    'PermissionController:getCaveat',
+    'PermissionController:updateCaveat',
+    'PermissionController:revokePermission',
+  ],
 } satisfies WalletRevokeSessionHandler;
