@@ -43,9 +43,16 @@ const selectMoneyAccounts = (
  * counts. Neither do `afterDone` migrators while the funds transfer is in
  * progress, as `startMigration` could only wait for it to finish.
  *
+ * It is also true while the Money Account migrates and the funds transfer
+ * has not started, once no `afterLink` or `beforeFundsTransfer` migrator
+ * holds the migration back. Those migrators can finish outside a run, for
+ * example when a timed-out `reconcile` settles, after `startMigration` stopped
+ * at their phase, so `startMigration` still has to register the migration
+ * intents and start the funds transfer.
+ *
  * @param state - The MoneyAccountLifecycleController state.
  * @returns True if a binding migrator that can still run is pending or
- * unknown.
+ * unknown, or the migration still has to start its funds transfer.
  */
 const selectHasUnfinishedBindingMigrations = createSelector(
   [selectBindingMigrations, selectMoneyAccounts],
@@ -61,8 +68,8 @@ const selectHasUnfinishedBindingMigrations = createSelector(
       migration?.transfer ?? migration?.premiumTransfer,
     );
     for (const phase of getRunnableBindingMigrationPhases(lifecycle)) {
-      if (phase === 'afterDone' && isTransferringFunds) {
-        continue;
+      if (phase === 'afterDone' && lifecycle?.type === 'migrating') {
+        return !isTransferringFunds;
       }
       const statuses = migrators
         .filter((migrator) => migrator.phase === phase)
