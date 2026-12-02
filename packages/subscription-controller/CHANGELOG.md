@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `SubscriptionController.changePaymentMethod` and `SubscriptionService.createPaymentMethod` (with messenger actions) for `POST /subscriptions/:id/payment-method` ([#11866](https://github.com/MetaMask/core/pull/11866))
+- Add `SubscriptionController.replacePaymentMethod` and `SubscriptionService.replacePaymentMethod` (with messenger actions) for `POST /subscriptions/:id/payment-method`, crypto only ([#11866](https://github.com/MetaMask/core/pull/11866))
 
 ### Changed
 

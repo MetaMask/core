@@ -35,7 +35,6 @@ import {
   SubscriptionEligibilityArrayStruct,
   SubscriptionStruct,
   UpdatePaymentMethodCardResponseStruct,
-  CreatePaymentMethodResponseStruct,
 } from './SubscriptionService-structs.js';
 import { CRYPTO_AUTH_METHODS } from './types.js';
 import type {
@@ -56,8 +55,8 @@ import type {
   SubscriptionApiGeneralResponse,
   SubscriptionBenefitsResponse,
   SubscriptionEligibility,
-  CreatePaymentMethodRequest,
-  CreatePaymentMethodResponse,
+  ReplacePaymentMethodRequest,
+  ReplacePaymentMethodResponse,
   UpdatePaymentMethodCardRequest,
   UpdatePaymentMethodCardResponse,
   UpdatePaymentMethodCryptoRequest,
@@ -75,7 +74,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'unCancelSubscription',
   'startSubscriptionWithCard',
   'startSubscriptionWithCrypto',
-  'createPaymentMethod',
+  'replacePaymentMethod',
   'updatePaymentMethodCard',
   'updatePaymentMethodCrypto',
   'payLastInvoice',
@@ -93,7 +92,8 @@ export type SubscriptionServiceInvalidateQueriesAction =
   DataServiceInvalidateQueriesAction<typeof serviceName>;
 
 export type SubscriptionServiceActions =
-  SubscriptionServiceMethodActions | SubscriptionServiceInvalidateQueriesAction;
+  | SubscriptionServiceMethodActions
+  | SubscriptionServiceInvalidateQueriesAction;
 
 type AllowedActions =
   | AuthenticationController.AuthenticationControllerGetBearerTokenAction
@@ -359,32 +359,34 @@ export class SubscriptionService extends BaseDataService<
   }
 
   /**
-   * Creates or changes a subscription's payment method.
+   * Replaces a subscription's crypto payment method.
    *
-   * @param request - The create payment method request.
-   * @returns A checkout redirect URL (card) or the updated subscription (crypto).
+   * @param request - The replace payment method request.
+   * @returns The updated subscription.
    */
-  async createPaymentMethod(
-    request: CreatePaymentMethodRequest,
-  ): Promise<CreatePaymentMethodResponse> {
-    if (request.paymentType === 'crypto') {
-      this.#assertValidCryptoAuthCombo(request);
-    }
+  async replacePaymentMethod(
+    request: ReplacePaymentMethodRequest,
+  ): Promise<ReplacePaymentMethodResponse> {
+    const { subscriptionId, type, crypto } = request;
+    this.#assertValidCryptoAuthCombo({
+      cryptoAuthMethod: crypto.authMethod,
+      rawTransaction: crypto.rawTransaction,
+      delegationHash: crypto.delegationHash,
+    });
 
     const { profileKey, bearerToken } = await this.#getAuthenticatedContext();
-    const { subscriptionId, ...body } = request;
     const jsonResponse = await this.#fetchJson({
       profileKey,
       bearerToken,
-      methodName: 'createPaymentMethod',
+      methodName: 'replacePaymentMethod',
       requestParams: request,
       path: `subscriptions/${subscriptionId}/payment-method`,
       method: 'POST',
-      body,
-      errorMessage: SubscriptionServiceErrorMessage.FailedToCreatePaymentMethod,
+      body: { type, crypto },
+      errorMessage: SubscriptionServiceErrorMessage.FailedToReplacePaymentMethod,
     });
 
-    return create(jsonResponse, CreatePaymentMethodResponseStruct);
+    return create(jsonResponse, SubscriptionStruct);
   }
 
   /**

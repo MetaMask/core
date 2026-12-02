@@ -326,7 +326,7 @@ const SUBSCRIPTION_SERVICE_ACTIONS = [
   'SubscriptionService:unCancelSubscription',
   'SubscriptionService:startSubscriptionWithCard',
   'SubscriptionService:startSubscriptionWithCrypto',
-  'SubscriptionService:createPaymentMethod',
+  'SubscriptionService:replacePaymentMethod',
   'SubscriptionService:updatePaymentMethodCard',
   'SubscriptionService:updatePaymentMethodCrypto',
   'SubscriptionService:payLastInvoice',
@@ -439,7 +439,7 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
     startSubscriptionWithCard: Mock;
     getPricing: Mock;
     startSubscriptionWithCrypto: Mock;
-    createPaymentMethod: Mock;
+    replacePaymentMethod: Mock;
     updatePaymentMethodCard: Mock;
     updatePaymentMethodCrypto: Mock;
     payLastInvoice: Mock;
@@ -460,7 +460,7 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
   mockStartSubscriptionWithCrypto: Mock;
   mockUpdatePaymentMethodCard: Mock;
   mockUpdatePaymentMethodCrypto: Mock;
-  mockCreatePaymentMethod: Mock;
+  mockReplacePaymentMethod: Mock;
   mockSubmitSponsorshipIntents: Mock;
   mockAssignUserToCohort: Mock;
 } {
@@ -473,7 +473,7 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
   const mockStartSubscriptionWithCrypto = vi.fn();
   const mockUpdatePaymentMethodCard = vi.fn();
   const mockUpdatePaymentMethodCrypto = vi.fn();
-  const mockCreatePaymentMethod = vi.fn();
+  const mockReplacePaymentMethod = vi.fn();
   const mockPayLastInvoice = vi.fn();
   const mockVerifyPaymentMethod = vi.fn();
   const mockGetBillingPortalUrl = vi.fn();
@@ -512,8 +512,8 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
     mockStartSubscriptionWithCrypto,
   );
   rootMessenger.registerActionHandler(
-    'SubscriptionService:createPaymentMethod',
-    mockCreatePaymentMethod,
+    'SubscriptionService:replacePaymentMethod',
+    mockReplacePaymentMethod,
   );
   rootMessenger.registerActionHandler(
     'SubscriptionService:updatePaymentMethodCard',
@@ -564,7 +564,7 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
     startSubscriptionWithCard: mockStartSubscriptionWithCard,
     getPricing: mockGetPricing,
     startSubscriptionWithCrypto: mockStartSubscriptionWithCrypto,
-    createPaymentMethod: mockCreatePaymentMethod,
+    replacePaymentMethod: mockReplacePaymentMethod,
     updatePaymentMethodCard: mockUpdatePaymentMethodCard,
     updatePaymentMethodCrypto: mockUpdatePaymentMethodCrypto,
     payLastInvoice: mockPayLastInvoice,
@@ -5078,61 +5078,35 @@ describe('SubscriptionController', () => {
     });
   });
 
-  describe('changePaymentMethod', () => {
-    const cryptoRequest = {
-      paymentType: PAYMENT_TYPES.byCrypto,
+  describe('replacePaymentMethod', () => {
+    const request = {
       subscriptionId: 'sub_123456789',
-      chainId: '0x1',
-      payerAddress: '0x0000000000000000000000000000000000000001',
-      tokenSymbol: 'USDC',
-      rawTransaction: '0xdeadbeef',
-      recurringInterval: RECURRING_INTERVALS.month,
-      billingCycles: 3,
+      type: 'crypto',
+      crypto: {
+        authMethod: CRYPTO_AUTH_METHODS.ERC20_APPROVAL,
+        chainId: '0x1',
+        payerAddress: '0x0000000000000000000000000000000000000001',
+        tokenSymbol: 'USDC',
+        rawTransaction: '0xdeadbeef',
+        billingCycles: 3,
+      },
     } as const;
 
-    it('should return card redirect without refreshing state', async () => {
+    it('should delegate, refresh subscriptions and token', async () => {
       await withController(
         async ({ controller, rootMessenger, mockService }) => {
-          mockService.createPaymentMethod.mockResolvedValue({
-            redirectUrl: 'https://redirect.com',
-          });
-          const refreshSpy = vi.spyOn(controller, 'triggerAccessTokenRefresh');
-          const request = {
-            paymentType: PAYMENT_TYPES.byCard,
-            subscriptionId: 'sub_123456789',
-            recurringInterval: RECURRING_INTERVALS.month,
-          } as const;
-
-          const result = await rootMessenger.call(
-            'SubscriptionController:changePaymentMethod',
-            request,
-          );
-
-          expect(mockService.createPaymentMethod).toHaveBeenCalledWith(request);
-          expect(result).toStrictEqual({ redirectUrl: 'https://redirect.com' });
-          expect(mockService.getSubscriptions).not.toHaveBeenCalled();
-          expect(refreshSpy).not.toHaveBeenCalled();
-        },
-      );
-    });
-
-    it('should refresh subscriptions and token for crypto', async () => {
-      await withController(
-        async ({ controller, rootMessenger, mockService }) => {
-          mockService.createPaymentMethod.mockResolvedValue(MOCK_SUBSCRIPTION);
+          mockService.replacePaymentMethod.mockResolvedValue(MOCK_SUBSCRIPTION);
           mockService.getSubscriptions.mockResolvedValue(
             MOCK_GET_SUBSCRIPTIONS_RESPONSE,
           );
           const refreshSpy = vi.spyOn(controller, 'triggerAccessTokenRefresh');
 
           const result = await rootMessenger.call(
-            'SubscriptionController:changePaymentMethod',
-            cryptoRequest,
+            'SubscriptionController:replacePaymentMethod',
+            request,
           );
 
-          expect(mockService.createPaymentMethod).toHaveBeenCalledWith(
-            cryptoRequest,
-          );
+          expect(mockService.replacePaymentMethod).toHaveBeenCalledWith(request);
           expect(result).toStrictEqual(MOCK_SUBSCRIPTION);
           expect(controller.state.subscriptions).toStrictEqual([
             MOCK_SUBSCRIPTION,
@@ -5145,13 +5119,13 @@ describe('SubscriptionController', () => {
     it('should propagate service errors without refreshing', async () => {
       await withController(
         async ({ controller, rootMessenger, mockService }) => {
-          mockService.createPaymentMethod.mockRejectedValue(new Error('boom'));
+          mockService.replacePaymentMethod.mockRejectedValue(new Error('boom'));
           const refreshSpy = vi.spyOn(controller, 'triggerAccessTokenRefresh');
 
           await expect(
             rootMessenger.call(
-              'SubscriptionController:changePaymentMethod',
-              cryptoRequest,
+              'SubscriptionController:replacePaymentMethod',
+              request,
             ),
           ).rejects.toThrow('boom');
           expect(mockService.getSubscriptions).not.toHaveBeenCalled();

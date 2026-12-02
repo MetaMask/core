@@ -178,11 +178,6 @@ export const UpdatePaymentMethodCardResponseStruct = type({
   redirectUrl: string(),
 });
 
-export const CreatePaymentMethodResponseStruct = union([
-  UpdatePaymentMethodCardResponseStruct,
-  SubscriptionStruct,
-]);
-
 export const BillingPortalResponseStruct = type({
   url: string(),
 });
