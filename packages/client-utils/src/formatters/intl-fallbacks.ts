@@ -4,12 +4,27 @@ import {
 } from './narrow-currency-symbols.js';
 
 /**
- * Some JavaScript engines, notably Hermes in React Native, ship an
- * `Intl.NumberFormat` that ignores or breaks options the formatters use:
- * `currencyDisplay: 'narrowSymbol'`, `notation: 'compact'`, `signDisplay`, and
- * half-away-from-zero rounding. Each option is checked once by looking at real
- * output, and only the broken ones are rebuilt here. Engines that get them
- * right, such as V8, always take the native path.
+ * Hermes-only workarounds for `Intl.NumberFormat`. Browsers never need them.
+ *
+ * Hermes (the React Native engine) ignores or breaks options the formatters
+ * use: `currencyDisplay: 'narrowSymbol'` and compact currency on iOS and
+ * Android, plus compact numbers, `signDisplay` and half-away-from-zero rounding
+ * on iOS. Each option is checked once by looking at real output, and only the
+ * broken ones are rebuilt here. Engines that get them right, such as V8 in the
+ * extension, always take the native path.
+ *
+ * Alternatives rejected in #11854 (December 2026):
+ * - `@formatjs/intl-numberformat` polyfill: same output, but 3 to 13 times
+ *   slower per call in a release build on an iPhone.
+ * - FormatJS native Intl SDK: about 500 MB per CPU architecture, and its
+ *   install throws under LavaMoat lockdown.
+ *
+ * When to remove: once `getIntlSupport()` returns true for every option on the
+ * Hermes shipped by React Native on both iOS and Android, or the FormatJS
+ * native SDK becomes small enough to ship. Then delete this file,
+ * `narrow-currency-symbols.ts`, `scripts/generate-narrow-currency-symbols.ts`
+ * and its package script, and call `getCachedNumberFormat(...).format(value)`
+ * directly in `create-formatters.ts`.
  */
 
 export type NumberFormatValue = number | bigint | `${number}`;
@@ -768,8 +783,9 @@ function getNarrowSymbolReplacement(
 }
 
 /**
- * Format a value with `Intl.NumberFormat`, rebuilding the options the runtime
- * gets wrong. On runtimes without gaps this is a plain `format` call.
+ * Format a value with `Intl.NumberFormat`, rebuilding the options Hermes gets
+ * wrong. On runtimes without gaps, such as browsers, this is a plain `format`
+ * call. See the top of this file for when to remove it.
  *
  * @param getNumberFormat - Returns a cached formatter for a locale and options.
  * @param locale - The locale.
@@ -777,7 +793,7 @@ function getNarrowSymbolReplacement(
  * @param value - The value to format.
  * @returns The formatted value.
  */
-export function formatNumberWithFallbacks(
+export function formatNumberWithHermesFallbacks(
   getNumberFormat: GetNumberFormat,
   locale: string,
   options: Intl.NumberFormatOptions,

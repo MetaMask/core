@@ -5,7 +5,7 @@ import type * as IntlFallbacksModule from './intl-fallbacks.js';
 
 type Modules = {
   createFormatters: (typeof CreateFormattersModule)['createFormatters'];
-  formatNumberWithFallbacks: (typeof IntlFallbacksModule)['formatNumberWithFallbacks'];
+  formatNumberWithHermesFallbacks: (typeof IntlFallbacksModule)['formatNumberWithHermesFallbacks'];
   getNarrowCurrencySymbol: (typeof IntlFallbacksModule)['getNarrowCurrencySymbol'];
 };
 
@@ -163,11 +163,11 @@ async function loadWithRuntime(
   });
   vi.resetModules();
   const { createFormatters } = await import('./create-formatters.js');
-  const { formatNumberWithFallbacks, getNarrowCurrencySymbol } =
+  const { formatNumberWithHermesFallbacks, getNarrowCurrencySymbol } =
     await import('./intl-fallbacks.js');
   return {
     createFormatters,
-    formatNumberWithFallbacks,
+    formatNumberWithHermesFallbacks,
     getNarrowCurrencySymbol,
   };
 }
@@ -221,7 +221,7 @@ function findMismatches(
   locales: string[],
   includeCompact: boolean,
 ): string[] {
-  const { formatNumberWithFallbacks, getNarrowCurrencySymbol } = modules;
+  const { formatNumberWithHermesFallbacks, getNarrowCurrencySymbol } = modules;
   const getNumberFormat = (
     locale: string,
     options: Intl.NumberFormatOptions,
@@ -232,7 +232,7 @@ function findMismatches(
     options: Intl.NumberFormatOptions,
     value: number,
   ): void => {
-    const actual = formatNumberWithFallbacks(
+    const actual = formatNumberWithHermesFallbacks(
       getNumberFormat,
       locale,
       options,
@@ -287,7 +287,7 @@ function restoreNumberFormat(): void {
   });
 }
 
-describe('formatNumberWithFallbacks', () => {
+describe('formatNumberWithHermesFallbacks', () => {
   afterEach(restoreNumberFormat);
 
   describe('on a runtime without gaps', () => {
@@ -433,7 +433,7 @@ describe('formatNumberWithFallbacks', () => {
     });
 
     it('supports signDisplay negative', async () => {
-      const { formatNumberWithFallbacks } = await loadWithRuntime(
+      const { formatNumberWithHermesFallbacks } = await loadWithRuntime(
         IosHermesNumberFormat,
       );
       const getNumberFormat = (
@@ -445,14 +445,14 @@ describe('formatNumberWithFallbacks', () => {
       Reflect.set(options, 'signDisplay', 'negative');
 
       expect(
-        formatNumberWithFallbacks(getNumberFormat, 'en', options, -5),
+        formatNumberWithHermesFallbacks(getNumberFormat, 'en', options, -5),
       ).toBe('-5');
       expect(
-        formatNumberWithFallbacks(getNumberFormat, 'en', options, -0.001),
+        formatNumberWithHermesFallbacks(getNumberFormat, 'en', options, -0.001),
       ).toBe('0');
-      expect(formatNumberWithFallbacks(getNumberFormat, 'en', options, 5)).toBe(
-        '5',
-      );
+      expect(
+        formatNumberWithHermesFallbacks(getNumberFormat, 'en', options, 5),
+      ).toBe('5');
     });
 
     it('keeps the code for a currency Intl rejects', async () => {

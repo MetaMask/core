@@ -1,4 +1,4 @@
-import { formatNumberWithFallbacks } from './intl-fallbacks.js';
+import { formatNumberWithHermesFallbacks } from './intl-fallbacks.js';
 
 const FALLBACK_LOCALE = 'en';
 
@@ -73,7 +73,7 @@ function formatNumber(
     return '';
   }
 
-  return formatNumberWithFallbacks(
+  return formatNumberWithHermesFallbacks(
     getCachedNumberFormat,
     config.locale,
     options,
@@ -91,7 +91,7 @@ function formatCurrency(
     return '';
   }
 
-  return formatNumberWithFallbacks(
+  return formatNumberWithHermesFallbacks(
     getCachedNumberFormat,
     config.locale,
     {
@@ -184,7 +184,7 @@ function formatToken(
     return '';
   }
 
-  const formattedNumber = formatNumberWithFallbacks(
+  const formattedNumber = formatNumberWithHermesFallbacks(
     getCachedNumberFormat,
     config.locale,
     { style: 'decimal', ...options },
