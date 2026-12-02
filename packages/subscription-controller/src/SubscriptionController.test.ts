@@ -5106,7 +5106,9 @@ describe('SubscriptionController', () => {
             request,
           );
 
-          expect(mockService.replacePaymentMethod).toHaveBeenCalledWith(request);
+          expect(mockService.replacePaymentMethod).toHaveBeenCalledWith(
+            request,
+          );
           expect(result).toStrictEqual(MOCK_SUBSCRIPTION);
           expect(controller.state.subscriptions).toStrictEqual([
             MOCK_SUBSCRIPTION,
