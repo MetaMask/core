@@ -25,6 +25,10 @@ import {
  * `narrow-currency-symbols.ts`, `scripts/generate-narrow-currency-symbols.ts`
  * and its package script, and call `getCachedNumberFormat(...).format(value)`
  * directly in `create-formatters.ts`.
+ *
+ * Check these for progress:
+ * - Hermes plan for fixing `Intl`: https://github.com/meta/hermes/discussions/1211
+ * - Android `narrowSymbol` fix, one gap only: https://github.com/meta/hermes/pull/2333
  */
 
 export type NumberFormatValue = number | bigint | `${number}`;
