@@ -20,5 +20,7 @@ jobs:
       statuses: read
       id-token: write
     uses: MetaMask/github-tools/.github/workflows/remind-dependabot-prs.yml@v1
+    with:
+      maintainer-team: core-platform
     secrets:
       slack-webhook-url: ${{ secrets.DEPENDENCY_UPDATES_SLACK_WEBHOOK_URL }}
