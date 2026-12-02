@@ -21,6 +21,8 @@ const TAR_INITIAL_BATCH_SIZE = 256 * 1024;
 const TAR_INPUT_BATCH_SIZE = 2 * 1024 * 1024;
 const TAR_DOWNLOAD_HIGH_WATER_MARK = 1024 * 1024;
 const GZIP_OUTPUT_CHUNK_SIZE = 1024 * 1024;
+// Keep tar's pull-based codecStream: gzip output follows reader demand, and
+// tar checks its decompression ratio before passing each output chunk to extraction.
 const foundryTarCodecs = zlibCodecs()
   .filter(({ name }) => name === 'gzip')
   .map((codec) => ({
