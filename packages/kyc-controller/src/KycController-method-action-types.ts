@@ -258,13 +258,13 @@ export type KycControllerHasCompletedVendorDisclaimersAction = {
 };
 
 /**
- * Deletes the caller's encrypted KYC blobs from MetaMask servers.
+ * Deletes the caller's encrypted KYC blobs and requests irreversible
+ * deletion of the caller's idOS registry data.
  *
- * Mints a fresh X25519 keypair, fetches a wrapping key from
- * `POST /deletions`, seals a `delete`-scoped `ukyc_capability_token` (4 hour
- * lifetime, client-presented) for that key, and submits it to
- * `DELETE /deletions/{deletionId}`. Both KYC API calls are authenticated
- * with `params.aal2Token`. Does not clear controller state.
+ * After AAL2 preparation and Relay key attestation, seals a `delete`-only
+ * storage token and a separate `delete`-only Kwil token.
+ * Both tokens have a four-hour lifetime. The same `params.aal2Token`
+ * authenticates preparation and completion. Does not clear controller state.
  *
  * @param params - The deletion parameters.
  * @param params.aal2Token - AAL2 authentication token sent as the

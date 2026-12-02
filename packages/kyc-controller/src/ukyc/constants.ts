@@ -53,20 +53,21 @@ export const UKYC_STORAGE_ACCESS_TOKEN_AUDIENCE =
   'metamask:user-storage:ukyc' as const;
 
 /**
- * Audience identifying the idOS Kwil credential-registry nodes. Required by
- * idOS Kwil when it verifies a `storage_access_token`.
+ * Audience identifying the idOS Kwil credential-registry nodes in legacy
+ * storage access tokens and draft idOS action tokens.
  */
 export const UKYC_KWIL_AUDIENCE = 'idos:kwil' as const;
 
 /**
- * Full audience list bound into every `storage_access_token` payload. `aud`
- * lists every verifier that may accept the token, so both UKYC Storage and
- * idOS Kwil can each find their own entry.
+ * Default legacy `storage_access_token` audiences: UKYC Storage and idOS Kwil.
+ * Storage-only tokens use just the UKYC Storage audience.
  */
 export const UKYC_STORAGE_ACCESS_TOKEN_AUDIENCES = [
   UKYC_STORAGE_ACCESS_TOKEN_AUDIENCE,
   UKYC_KWIL_AUDIENCE,
 ] as const;
+
+export const UKYC_SESSION_OPERATIONS = ['read', 'write'] as const;
 
 /**
  * Authorization scheme under which a signed `storage_access_token` envelope is

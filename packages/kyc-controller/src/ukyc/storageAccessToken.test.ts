@@ -3,18 +3,16 @@ import { ed25519 } from '@noble/curves/ed25519';
 import { describe, expect, it, beforeAll } from 'vitest';
 
 import {
-  UKYC_KWIL_AUDIENCE,
   UKYC_LOCAL_USER_SECRET_SIZE_BYTES,
-  UKYC_STORAGE_ACCESS_TOKEN_AUDIENCE,
   UKYC_STORAGE_ACCESS_TOKEN_VERSION,
 } from './constants.js';
 import { deriveClientMaterial } from './deriveClientMaterial.js';
 import type { UkycClientMaterial } from './deriveClientMaterial.js';
 import {
-  canonicalizeJson,
   encodeStorageAccessTokenForHeader,
   signStorageAccessToken,
 } from './storageAccessToken.js';
+import { canonicalizeJson } from './tokenSigning.js';
 
 const LOCAL_USER_SECRET = new Uint8Array(
   UKYC_LOCAL_USER_SECRET_SIZE_BYTES,
@@ -80,7 +78,7 @@ describe('UKYC signStorageAccessToken', () => {
 
     expect(token.payload).toStrictEqual({
       version: UKYC_STORAGE_ACCESS_TOKEN_VERSION,
-      aud: [UKYC_STORAGE_ACCESS_TOKEN_AUDIENCE, UKYC_KWIL_AUDIENCE],
+      aud: ['metamask:user-storage:ukyc', 'idos:kwil'],
       storage_id: expect.stringMatching(/^[A-Za-z0-9_-]+$/u),
       signing_public_key: expect.stringMatching(/^[A-Za-z0-9_-]+$/u),
       operations: ['delete'],
@@ -103,23 +101,38 @@ describe('UKYC signStorageAccessToken', () => {
     expect(token.payload.expires_at).toBe('2026-07-07T04:00:00Z');
   });
 
-  it('produces a signature that verifies against the signing public key', async () => {
-    const token = await signStorageAccessToken({
-      material: MATERIAL,
-      operations: ['read', 'write'],
-      presenter: 'idos-relay',
-      sessionId: 'session-1',
-      issuedAt: ISSUED_AT,
-      expiresAt: EXPIRES_AT,
-    });
+  it.each([
+    { storageOnly: false, aud: ['metamask:user-storage:ukyc', 'idos:kwil'] },
+    { storageOnly: true, aud: ['metamask:user-storage:ukyc'] },
+  ])(
+    'binds the expected audience when storageOnly is $storageOnly',
+    async ({ storageOnly, aud }) => {
+      const token = await signStorageAccessToken({
+        material: MATERIAL,
+        operations: ['read', 'write'],
+        presenter: 'idos-relay',
+        sessionId: 'session-1',
+        storageOnly,
+        issuedAt: ISSUED_AT,
+        expiresAt: EXPIRES_AT,
+      });
 
-    const message = new TextEncoder().encode(canonicalizeJson(token.payload));
-    const signature = fromBase64Url(token.signature);
+      const encoder = new TextEncoder();
+      const message = encoder.encode(canonicalizeJson(token.payload));
+      const tamperedMessage = encoder.encode(
+        canonicalizeJson({ ...token.payload, aud: [] }),
+      );
+      const signature = fromBase64Url(token.signature);
 
-    expect(ed25519.verify(signature, message, MATERIAL.signingPublicKey)).toBe(
-      true,
-    );
-  });
+      expect(token.payload.aud).toStrictEqual(aud);
+      expect(
+        ed25519.verify(signature, message, MATERIAL.signingPublicKey),
+      ).toBe(true);
+      expect(
+        ed25519.verify(signature, tamperedMessage, MATERIAL.signingPublicKey),
+      ).toBe(false);
+    },
+  );
 
   it('binds session_id for Relay-presented tokens', async () => {
     const token = await signStorageAccessToken({

@@ -1,12 +1,16 @@
-import { sign } from '@metamask/cryptography/ed25519';
-import { stringToBytes } from '@metamask/utils';
-
 import { toBase64Url } from '../encoding.js';
 import {
+  UKYC_STORAGE_ACCESS_TOKEN_AUDIENCE,
   UKYC_STORAGE_ACCESS_TOKEN_AUDIENCES,
   UKYC_STORAGE_ACCESS_TOKEN_VERSION,
 } from './constants.js';
 import type { UkycClientMaterial } from './deriveClientMaterial.js';
+import {
+  assertValidOperations,
+  encodeSignedToken,
+  signPayload,
+  toRfc3339Seconds,
+} from './tokenSigning.js';
 
 /**
  * Mints `storage_access_token` capabilities — the client-signed, scoped,
@@ -73,85 +77,13 @@ export type SignStorageAccessTokenParams = {
   presenter?: UkycTokenPresenter;
   /** UKYC session id. Required when presenter is `idos-relay`. */
   sessionId?: string;
+  /** Use only the UKYC Storage audience instead of the legacy dual audience. */
+  storageOnly?: boolean;
   /** Token issue time. Defaults to now. */
   issuedAt?: Date;
   /** Token expiry. Must be strictly after `issuedAt`. */
   expiresAt: Date;
 };
-
-type JsonValue =
-  | null
-  | boolean
-  | number
-  | string
-  | JsonValue[]
-  | { [key: string]: JsonValue | undefined };
-
-/**
- * Serializes a JSON value to RFC 8785 (JCS) canonical form.
- *
- * Scope note: this implementation covers the JSON shapes used by UKYC storage
- * payloads — objects, arrays, strings, integers, booleans, and null. Object
- * members are sorted by their UTF-16 code units (matching JS default string
- * ordering, which is what JCS requires) and `undefined` members are dropped.
- * Non-finite and non-integer numbers are rejected, since the payloads never
- * contain them and correct JCS number formatting for the general case is
- * intentionally out of scope here.
- *
- * @param value - The value to canonicalize.
- * @returns The canonical JSON string.
- */
-export function canonicalizeJson(value: JsonValue): string {
-  if (value === null) {
-    return 'null';
-  }
-
-  if (typeof value === 'boolean') {
-    return value ? 'true' : 'false';
-  }
-
-  if (typeof value === 'number') {
-    if (!Number.isInteger(value)) {
-      throw new Error(
-        'UKYC: cannot canonicalize a non-integer number for JCS.',
-      );
-    }
-    return JSON.stringify(value);
-  }
-
-  if (typeof value === 'string') {
-    return JSON.stringify(value);
-  }
-
-  if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalizeJson(item)).join(',')}]`;
-  }
-
-  const entries = Object.keys(value)
-    .sort()
-    .reduce<string[]>((acc, key) => {
-      const child = value[key];
-      if (child !== undefined) {
-        acc.push(`${JSON.stringify(key)}:${canonicalizeJson(child)}`);
-      }
-      return acc;
-    }, []);
-
-  return `{${entries.join(',')}}`;
-}
-
-/**
- * Formats a date as RFC 3339 UTC with whole-second precision (e.g.
- * `2026-07-07T00:00:00Z`). `Date.prototype.toISOString` always emits
- * milliseconds (`...:00.000Z`); the `storage_access_token` wire format omits
- * fractional seconds, so the sub-second component is truncated (not rounded).
- *
- * @param date - The date to format.
- * @returns The RFC 3339 timestamp without fractional seconds.
- */
-function toRfc3339Seconds(date: Date): string {
-  return `${date.toISOString().slice(0, 19)}Z`;
-}
 
 /**
  * Builds and signs a `storage_access_token`.
@@ -167,6 +99,7 @@ export async function signStorageAccessToken(
     operations,
     presenter = 'client',
     sessionId,
+    storageOnly = false,
     issuedAt = new Date(),
     expiresAt,
   } = params;
@@ -195,7 +128,9 @@ export async function signStorageAccessToken(
 
   const payload: UkycStorageAccessTokenPayload = {
     version: UKYC_STORAGE_ACCESS_TOKEN_VERSION,
-    aud: [...UKYC_STORAGE_ACCESS_TOKEN_AUDIENCES],
+    aud: storageOnly
+      ? [UKYC_STORAGE_ACCESS_TOKEN_AUDIENCE]
+      : [...UKYC_STORAGE_ACCESS_TOKEN_AUDIENCES],
     storage_id: toBase64Url(material.storageId),
     signing_public_key: toBase64Url(material.signingPublicKey),
     operations,
@@ -210,17 +145,11 @@ export async function signStorageAccessToken(
     payload.session_id = sessionId;
   }
 
-  const message = stringToBytes(canonicalizeJson(payload));
-  const signature = await sign(material.signingKey, message);
-
-  return {
-    payload,
-    signature: toBase64Url(signature),
-  };
+  return await signPayload(material.signingKey, payload);
 }
 
 /**
- * Serializes a signed token to a compact string suitable for header transport
+ * Serializes a signed storage token to a compact string for header transport
  * (`Authorization: AccessToken <token>`, see `UKYC_CAPABILITY_AUTH_SCHEME`). The
  * complete envelope is base64url-encoded; the private `signing_key` is never
  * included.
@@ -231,32 +160,5 @@ export async function signStorageAccessToken(
 export function encodeStorageAccessTokenForHeader(
   token: UkycStorageAccessToken,
 ): string {
-  return toBase64Url(stringToBytes(JSON.stringify(token)));
-}
-
-/**
- * Validates that an operations list is one storage understands: a non-empty set
- * of `read`/`write`, or exactly `['delete']`. `delete` is never combined with
- * other operations.
- *
- * @param operations - The requested operations.
- */
-function assertValidOperations(operations: UkycStorageOperation[]): void {
-  if (operations.length === 0) {
-    throw new Error(
-      'UKYC: storage_access_token requires at least one operation.',
-    );
-  }
-
-  const unique = new Set(operations);
-
-  if (unique.size !== operations.length) {
-    throw new Error('UKYC: storage_access_token operations must be unique.');
-  }
-
-  if (unique.has('delete') && operations.length > 1) {
-    throw new Error(
-      'UKYC: a delete-scoped storage_access_token must contain only "delete".',
-    );
-  }
+  return encodeSignedToken(token);
 }

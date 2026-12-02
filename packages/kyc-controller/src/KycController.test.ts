@@ -5,6 +5,7 @@ import type {
   MessengerEvents,
 } from '@metamask/messenger';
 import { base64ToBytes, bytesToBase64, bytesToString } from '@metamask/utils';
+import { xsalsa20poly1305 } from '@noble/ciphers/salsa';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, MockedFunction } from 'vitest';
 
@@ -15,12 +16,17 @@ import type {
   KycAnalyticsVerificationOutcomePayload,
 } from './analytics.js';
 import { getKycAnalyticsStatus } from './analytics.js';
+import { generateKeyPair } from './crypto.js';
 import { base64UrlToBytes, toBase64Url } from './encoding.js';
 import {
   getDefaultKycControllerState,
   KycController,
 } from './KycController.js';
-import type { KycControllerMessenger } from './KycController.js';
+import type {
+  KycControllerMessenger,
+  KycControllerOptions,
+} from './KycController.js';
+import type { CompleteDeletionParams } from './KycService.js';
 import { traceLogger } from './logger.js';
 import type { KycSumSubLauncher } from './providers/sumsub.js';
 import { KYC_CURRENT_STEPS } from './types.js';
@@ -38,7 +44,10 @@ import {
   assertAttestedServerPublicKey,
   verifyJwtChain,
 } from './ukyc/jwtChain.js';
-import { wrapEncryptionKey } from './ukyc/wrapEncryptionKey.js';
+import {
+  deriveEncryptionKey,
+  wrapEncryptionKey,
+} from './ukyc/wrapEncryptionKey.js';
 
 vi.mock(import('./ukyc/jwtChain.js'), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -93,10 +102,15 @@ const MOCK_SUMSUB_DISCLAIMERS_ACCEPTED: KycConsentRecord[] =
   }));
 
 const AAL2_TOKEN = 'aal2-token';
+const IDOS_RELAY_INSERTER_ID = 'abcdef01-2345-4678-9abc-def012345678';
 
 const ENCRYPTION_SCHEMA = {
   serverPublicKey: { kty: 'OKP', crv: 'X25519', x: 'spk-x' },
   jwtChain: 'jwt.chain.sig',
+};
+const ENCLAVE_ENCRYPTION_SCHEMA = {
+  ...ENCRYPTION_SCHEMA,
+  serverPublicKey: { ...ENCRYPTION_SCHEMA.serverPublicKey, x: 'enclave-spk-x' },
 };
 
 describe('KycController', () => {
@@ -115,13 +129,51 @@ describe('KycController', () => {
     it('uses default state when none is provided', async () => {
       await withController(({ controller }) => {
         expect(controller.state).toStrictEqual(getDefaultKycControllerState());
+        expect(controller.state).not.toHaveProperty('idosRelayInserterId');
       });
     });
+
+    it.each([
+      ['missing', {}],
+      ['empty', { idosRelayInserterId: '' }],
+      ['malformed', { idosRelayInserterId: 'not-a-uuid' }],
+      [
+        'uppercase',
+        { idosRelayInserterId: IDOS_RELAY_INSERTER_ID.toUpperCase() },
+      ],
+    ])(
+      'rejects the %s Relay inserter ID before registering with the messenger',
+      (_label, config) => {
+        const messenger: KycControllerMessenger = new Messenger({
+          namespace: 'KycController',
+        });
+        const registerInitialEventPayload = vi.spyOn(
+          messenger,
+          'registerInitialEventPayload',
+        );
+        const options = {
+          messenger,
+          sumsubLauncher: { isAvailable: vi.fn(), launch: vi.fn() },
+          ...config,
+        } as KycControllerOptions;
+
+        expect(() => new KycController(options)).toThrow('lowercase UUID');
+        expect(() => messenger.call('KycController:getState')).toThrow(
+          'has not been registered',
+        );
+        expect(registerInitialEventPayload).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('startSession', () => {
-    it('creates a UKYC session when the vendor has no latest session', async () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('creates a UKYC session with separate storage and Kwil authorizations when the vendor has no latest session', async () => {
       await withController(async ({ controller, handlers }) => {
+        const expectAuthorizations = prepareSplitAuthorizationAssertions();
         handlers.getGeoCountry.mockResolvedValue('USA');
         handlers.getSessionStatusForVendor.mockResolvedValue(null);
 
@@ -162,7 +214,7 @@ describe('KycController', () => {
         expect(
           handlers.createVendorCustomer.mock.invocationCallOrder[0],
         ).toBeLessThan(handlers.createUkycSession.mock.invocationCallOrder[0]);
-        expect(handlers.setAuthorizations).toHaveBeenCalled();
+        expectAuthorizations(handlers.setAuthorizations);
         expect(result).toStrictEqual(sessionStatus('approved'));
         expect(controller.state.sessionStatus).toStrictEqual(result);
         expect(controller.state.email).toBe('a@b.co');
@@ -219,112 +271,84 @@ describe('KycController', () => {
       );
     });
 
-    it('refreshes capability authorization when the existing session is expired', async () => {
-      const expired = sessionStatus('pending', {
-        capabilityAuthorizationStatus: 'expired',
-      });
-      const refreshed = sessionStatus('pending', {
-        capabilityAuthorizationStatus: 'stored',
-      });
-      await withController(
-        {
-          options: {
-            state: {
-              email: 'a@b.co',
-              vendor: 'iron',
-              geoCountry: 'USA',
-              sessionStatus: sessionStatus('pending', {
-                capabilityAuthorizationStatus: 'stored',
-              }),
+    it.each(['new', 'expired'] as const)(
+      'refreshes an existing session with separate storage and Kwil authorizations when the server reports %s',
+      async (authorizationStatus) => {
+        const status = sessionStatus('pending', {
+          capabilityAuthorizationStatus: authorizationStatus,
+        });
+        const refreshed = sessionStatus('pending', {
+          capabilityAuthorizationStatus: 'stored',
+        });
+        await withController(
+          {
+            options: {
+              state: {
+                email: 'a@b.co',
+                vendor: 'iron',
+                geoCountry: 'USA',
+                sessionStatus: sessionStatus('pending', {
+                  capabilityAuthorizationStatus: 'stored',
+                }),
+              },
             },
           },
-        },
-        async ({ controller, handlers }) => {
-          handlers.getGeoCountry.mockResolvedValue('USA');
-          handlers.getSessionStatus.mockResolvedValue(expired);
-          handlers.setAuthorizations.mockResolvedValue(refreshed);
+          async ({ controller, handlers }) => {
+            handlers.getGeoCountry.mockResolvedValue('USA');
+            handlers.getSessionStatus.mockResolvedValue(status);
+            handlers.setAuthorizations.mockResolvedValue(refreshed);
+            const expectAuthorizations = prepareSplitAuthorizationAssertions();
 
-          expect(
-            await controller.startSession({ vendor: 'iron' }),
-          ).toStrictEqual(refreshed);
-          expect(handlers.createVendorCustomer).not.toHaveBeenCalled();
-          expect(handlers.getSessionStatus).toHaveBeenCalledWith({
-            sessionId: 'sid',
-          });
-          expect(handlers.createUkycSession).not.toHaveBeenCalled();
-          expectResetWrappingKeys(handlers.resetWrappingKeys, 'sid');
-          expect(handlers.setAuthorizations).toHaveBeenCalled();
-          expect(controller.state.sessionStatus).toStrictEqual(refreshed);
-        },
-      );
-    });
+            expect(
+              await controller.startSession({ vendor: 'iron' }),
+            ).toStrictEqual(refreshed);
+            expect(handlers.createVendorCustomer).not.toHaveBeenCalled();
+            expect(handlers.getSessionStatus).toHaveBeenCalledWith({
+              sessionId: 'sid',
+            });
+            expect(handlers.createUkycSession).not.toHaveBeenCalled();
+            expectResetWrappingKeys(handlers.resetWrappingKeys, 'sid');
+            expectAuthorizations(handlers.setAuthorizations);
+            expect(controller.state.sessionStatus).toStrictEqual(refreshed);
+          },
+        );
+      },
+    );
 
-    it('submits capability authorization when the existing session is new', async () => {
-      const fresh = sessionStatus('pending', {
-        capabilityAuthorizationStatus: 'new',
-      });
-      const stored = sessionStatus('pending', {
-        capabilityAuthorizationStatus: 'stored',
-      });
-      await withController(
-        {
-          options: {
-            state: {
-              email: 'a@b.co',
-              vendor: 'iron',
-              geoCountry: 'USA',
-              sessionStatus: sessionStatus('pending'),
+    it.each(['pending', 'stored', 'wiped'] as const)(
+      'does not refresh authorizations when capability status is %s',
+      async (authorizationStatus) => {
+        const currentStatus = sessionStatus('pending', {
+          capabilityAuthorizationStatus: authorizationStatus,
+        });
+        await withController(
+          {
+            options: {
+              state: {
+                email: 'a@b.co',
+                vendor: 'iron',
+                geoCountry: 'USA',
+                sessionStatus: sessionStatus('pending'),
+              },
             },
           },
-        },
-        async ({ controller, handlers }) => {
-          handlers.getGeoCountry.mockResolvedValue('USA');
-          handlers.getSessionStatus.mockResolvedValue(fresh);
-          handlers.setAuthorizations.mockResolvedValue(stored);
+          async ({ controller, handlers }) => {
+            handlers.getGeoCountry.mockResolvedValue('USA');
+            handlers.getSessionStatus.mockResolvedValue(currentStatus);
 
-          expect(
-            await controller.startSession({ vendor: 'iron' }),
-          ).toStrictEqual(stored);
-          expect(handlers.getSessionStatus).toHaveBeenCalledWith({
-            sessionId: 'sid',
-          });
-          expect(handlers.createUkycSession).not.toHaveBeenCalled();
-          expectResetWrappingKeys(handlers.resetWrappingKeys, 'sid');
-          expect(handlers.setAuthorizations).toHaveBeenCalled();
-        },
-      );
-    });
-
-    it('does not submit capability authorization when status is pending', async () => {
-      const pendingAuth = sessionStatus('pending', {
-        capabilityAuthorizationStatus: 'pending',
-      });
-      await withController(
-        {
-          options: {
-            state: {
-              email: 'a@b.co',
-              vendor: 'iron',
-              geoCountry: 'USA',
-              sessionStatus: sessionStatus('pending'),
-            },
+            expect(
+              await controller.startSession({ vendor: 'iron' }),
+            ).toStrictEqual(currentStatus);
+            expect(handlers.getSessionStatus).toHaveBeenCalledWith({
+              sessionId: 'sid',
+            });
+            expect(handlers.createUkycSession).not.toHaveBeenCalled();
+            expect(handlers.resetWrappingKeys).not.toHaveBeenCalled();
+            expect(handlers.setAuthorizations).not.toHaveBeenCalled();
           },
-        },
-        async ({ controller, handlers }) => {
-          handlers.getGeoCountry.mockResolvedValue('USA');
-          handlers.getSessionStatus.mockResolvedValue(pendingAuth);
-
-          expect(
-            await controller.startSession({ vendor: 'iron' }),
-          ).toStrictEqual(pendingAuth);
-          expect(handlers.getSessionStatus).toHaveBeenCalledWith({
-            sessionId: 'sid',
-          });
-          expect(handlers.createUkycSession).not.toHaveBeenCalled();
-          expect(handlers.setAuthorizations).not.toHaveBeenCalled();
-        },
-      );
-    });
+        );
+      },
+    );
 
     it('does not refresh capability authorization when finalStatus is approved', async () => {
       const approvedExpired = sessionStatus('approved', {
@@ -368,6 +392,7 @@ describe('KycController', () => {
         handlers.getGeoCountry.mockResolvedValue('USA');
         handlers.getSessionStatusForVendor.mockResolvedValue(expired);
         handlers.setAuthorizations.mockResolvedValue(refreshed);
+        const expectAuthorizations = prepareSplitAuthorizationAssertions();
 
         expect(await controller.startSession({ vendor: 'iron' })).toStrictEqual(
           refreshed,
@@ -376,7 +401,7 @@ describe('KycController', () => {
         expect(handlers.getSessionStatus).not.toHaveBeenCalled();
         expect(handlers.createUkycSession).not.toHaveBeenCalled();
         expectResetWrappingKeys(handlers.resetWrappingKeys, 'sid');
-        expect(handlers.setAuthorizations).toHaveBeenCalled();
+        expectAuthorizations(handlers.setAuthorizations);
       });
     });
 
@@ -683,6 +708,42 @@ describe('KycController', () => {
         });
         expect(handlers.setAuthorizations).not.toHaveBeenCalled();
         expect(controller.state.sessionStatus).toBeNull();
+      });
+    });
+
+    it('does not wrap or submit session authorizations when only Relay attestation fails', async () => {
+      await withController(async ({ controller, handlers }) => {
+        mockWrapEncryptionKey.mockClear();
+        const relayAttestationError = new Error('Relay attestation failed');
+        mockAssertAttestedServerPublicKey
+          .mockClear()
+          .mockResolvedValueOnce(undefined)
+          .mockRejectedValueOnce(relayAttestationError);
+
+        await expect(
+          controller.startSession({ vendor: 'iron', aal2Token: AAL2_TOKEN }),
+        ).rejects.toMatchObject({ cause: relayAttestationError });
+
+        expect(mockAssertAttestedServerPublicKey.mock.calls).toStrictEqual([
+          [[], ENCLAVE_ENCRYPTION_SCHEMA],
+          [[], ENCRYPTION_SCHEMA],
+        ]);
+        expect(mockWrapEncryptionKey).not.toHaveBeenCalled();
+        expect(handlers.setAuthorizations).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not retry with a single token when session authorization is rejected', async () => {
+      await withController(async ({ controller, handlers }) => {
+        const error = new Error('authorization rejected');
+        handlers.setAuthorizations.mockRejectedValueOnce(error);
+        const expectAuthorizations = prepareSplitAuthorizationAssertions();
+
+        await expect(
+          controller.startSession({ vendor: 'iron', aal2Token: AAL2_TOKEN }),
+        ).rejects.toThrow(error);
+
+        expectAuthorizations(handlers.setAuthorizations);
       });
     });
   });
@@ -2738,62 +2799,104 @@ describe('KycController', () => {
   });
 
   describe('deleteEncryptedStorage', () => {
-    it('wraps a delete-scoped token and completes the deletion', async () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('seals two delete-only tokens to the attested Relay key after AAL2 preparation', async () => {
       await withController(async ({ controller, handlers }) => {
-        mockWrapEncryptionKey.mockClear();
+        const relayKeyPair = await generateKeyPair();
+        const schema = {
+          ...ENCRYPTION_SCHEMA,
+          serverPublicKey: {
+            ...ENCRYPTION_SCHEMA.serverPublicKey,
+            x: toBase64Url(relayKeyPair.publicKey),
+          },
+        };
+        const { wrapEncryptionKey: wrap } = await vi.importActual<{
+          wrapEncryptionKey: typeof wrapEncryptionKey;
+        }>('./ukyc/wrapEncryptionKey.js');
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('2026-07-07T01:02:03.715Z'));
+        handlers.createDeletion.mockResolvedValue({
+          deletionId: 'deletion-1',
+          ukycCapabilityToken: schema,
+        });
         mockAssertAttestedServerPublicKey.mockClear();
+        mockWrapEncryptionKey
+          .mockClear()
+          .mockImplementationOnce(async (...args) => {
+            vi.setSystemTime(new Date('2026-07-07T01:02:04.715Z'));
+            return await wrap(...args);
+          })
+          .mockImplementationOnce(wrap);
 
         await controller.deleteEncryptedStorage({ aal2Token: AAL2_TOKEN });
 
-        const createParams = handlers.createDeletion.mock.calls[0][0] as {
-          sessionClientPublicKey: string;
-          aal2Token: string;
-        };
-        expect(createParams.aal2Token).toBe(AAL2_TOKEN);
-        expect(typeof createParams.sessionClientPublicKey).toBe('string');
-        expect(createParams.sessionClientPublicKey).not.toHaveLength(0);
-        expect(handlers.fetchIdosEnclaveJwks).not.toHaveBeenCalled();
-        expect(handlers.fetchIdosRelayJwks).toHaveBeenCalledOnce();
-        expect(mockAssertAttestedServerPublicKey).toHaveBeenCalledOnce();
-        expect(mockAssertAttestedServerPublicKey).toHaveBeenCalledWith(
-          [],
-          ENCRYPTION_SCHEMA,
-        );
-
-        const plaintext = bytesToString(mockWrapEncryptionKey.mock.calls[0][2]);
-        const token = JSON.parse(
-          bytesToString(base64UrlToBytes(plaintext)),
-        ) as {
-          payload: {
-            operations: string[];
-            presenter: string;
-            session_id?: string;
-            issued_at: string;
-            expires_at: string;
-          };
-        };
-        expect(token.payload.operations).toStrictEqual(['delete']);
-        expect(token.payload.presenter).toBe('client');
-        expect(token.payload.session_id).toBeUndefined();
-        const tokenLifetimeMs =
-          Date.parse(token.payload.expires_at) -
-          Date.parse(token.payload.issued_at);
-        // Both timestamps drop fractional seconds, so a mint that crosses a
-        // second boundary is one second short of four hours.
-        expect(tokenLifetimeMs).toBeGreaterThanOrEqual(
-          4 * 60 * 60 * 1000 - 1000,
-        );
-        expect(tokenLifetimeMs).toBeLessThanOrEqual(4 * 60 * 60 * 1000);
-        expect(mockWrapEncryptionKey).toHaveBeenCalledWith(
-          expect.any(Uint8Array),
-          ENCRYPTION_SCHEMA.serverPublicKey.x,
-          expect.any(Uint8Array),
-        );
-        expect(handlers.completeDeletion).toHaveBeenCalledWith({
-          deletionId: 'deletion-1',
-          wrappedUkycCapabilityToken: { data: 'enc', nonce: 'nonce' },
+        const [{ sessionClientPublicKey }] = handlers.createDeletion.mock
+          .calls[0] as [{ sessionClientPublicKey: string }];
+        expect(handlers.createDeletion).toHaveBeenCalledExactlyOnceWith({
+          sessionClientPublicKey: expect.any(String),
           aal2Token: AAL2_TOKEN,
         });
+        expect(sessionClientPublicKey).not.toHaveLength(0);
+        expect(handlers.fetchIdosEnclaveJwks).not.toHaveBeenCalled();
+        expect(handlers.fetchIdosRelayJwks).toHaveBeenCalledOnce();
+        expect(
+          mockAssertAttestedServerPublicKey,
+        ).toHaveBeenCalledExactlyOnceWith([], schema);
+        expect(handlers.createDeletion).toHaveBeenCalledBefore(
+          mockAssertAttestedServerPublicKey,
+        );
+        expect(mockAssertAttestedServerPublicKey).toHaveBeenCalledBefore(
+          handlers.performGetStorage,
+        );
+        expect(mockWrapEncryptionKey).toHaveBeenCalledTimes(2);
+        const [
+          {
+            wrappedUkycCapabilityToken: storageEnvelope,
+            wrappedRegistryActionToken: registryEnvelope,
+          },
+        ] = handlers.completeDeletion.mock.calls[0] as [CompleteDeletionParams];
+        expect(handlers.completeDeletion).toHaveBeenCalledExactlyOnceWith({
+          deletionId: 'deletion-1',
+          wrappedUkycCapabilityToken: storageEnvelope,
+          wrappedRegistryActionToken: registryEnvelope,
+          aal2Token: AAL2_TOKEN,
+        });
+        expect(registryEnvelope.nonce).not.toBe(storageEnvelope.nonce);
+        const key = await deriveEncryptionKey(
+          relayKeyPair.privateKey,
+          base64UrlToBytes(sessionClientPublicKey),
+        );
+        const [storage, registry] = [storageEnvelope, registryEnvelope].map(
+          ({ data, nonce }) =>
+            decodeWrappedToken(
+              xsalsa20poly1305(key, base64UrlToBytes(nonce)).decrypt(
+                base64UrlToBytes(data),
+              ),
+            ),
+        );
+        expect(storage).toStrictEqual({
+          version: 1,
+          aud: ['metamask:user-storage:ukyc'],
+          storage_id: expect.any(String),
+          operations: ['delete'],
+          presenter: 'client',
+          signing_public_key: expect.any(String),
+          issued_at: '2026-07-07T01:02:03Z',
+          expires_at: '2026-07-07T05:02:03Z',
+        });
+        expect(registry).toStrictEqual({
+          version: 1,
+          aud: ['idos:kwil'],
+          operations: ['delete'],
+          act: { sub: IDOS_RELAY_INSERTER_ID },
+          signing_public_key: storage.signing_public_key,
+          issued_at: storage.issued_at,
+          expires_at: storage.expires_at,
+        });
+        expect(handlers.setAuthorizations).not.toHaveBeenCalled();
       });
     });
 
@@ -2808,11 +2911,15 @@ describe('KycController', () => {
 
     it('does not complete the deletion when preparing it fails', async () => {
       await withController(async ({ controller, handlers }) => {
+        mockWrapEncryptionKey.mockClear();
         handlers.createDeletion.mockRejectedValue(new Error('prepare failed'));
 
         await expect(
           controller.deleteEncryptedStorage({ aal2Token: AAL2_TOKEN }),
         ).rejects.toThrow('prepare failed');
+        expect(handlers.fetchIdosRelayJwks).not.toHaveBeenCalled();
+        expect(handlers.performGetStorage).not.toHaveBeenCalled();
+        expect(mockWrapEncryptionKey).not.toHaveBeenCalled();
         expect(handlers.completeDeletion).not.toHaveBeenCalled();
       });
     });
@@ -2839,10 +2946,11 @@ describe('KycController', () => {
       const verificationError = new Error(
         'UKYC: jwtChain signature verification failed against JWKS.',
       );
-      mockAssertAttestedServerPublicKey.mockImplementationOnce(() => {
-        throw verificationError;
-      });
+      mockAssertAttestedServerPublicKey.mockRejectedValueOnce(
+        verificationError,
+      );
       await withController(async ({ controller, handlers }) => {
+        mockWrapEncryptionKey.mockClear();
         await expect(
           controller.deleteEncryptedStorage({ aal2Token: AAL2_TOKEN }),
         ).rejects.toMatchObject({
@@ -2850,7 +2958,64 @@ describe('KycController', () => {
             'KycController.#verifyCapabilityTokenSchema: Failed to verify the wrapping keys.',
           cause: verificationError,
         });
+        expect(handlers.performGetStorage).not.toHaveBeenCalled();
+        expect(mockWrapEncryptionKey).not.toHaveBeenCalled();
         expect(handlers.completeDeletion).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not complete deletion when the registry token cannot be minted', async () => {
+      await withController(async ({ controller, handlers }) => {
+        vi.useFakeTimers({ toFake: ['Date'] });
+        vi.setSystemTime(new Date('+010000-01-01T00:00:00.000Z'));
+
+        await expect(
+          controller.deleteEncryptedStorage({ aal2Token: AAL2_TOKEN }),
+        ).rejects.toThrow('RFC 3339');
+
+        expect(handlers.completeDeletion).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not complete deletion when wrapping the storage token fails', async () => {
+      await withController(async ({ controller, handlers }) => {
+        mockWrapEncryptionKey.mockRejectedValueOnce(new Error('wrap failed'));
+
+        await expect(
+          controller.deleteEncryptedStorage({ aal2Token: AAL2_TOKEN }),
+        ).rejects.toThrow('wrap failed');
+
+        expect(handlers.completeDeletion).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not complete deletion when wrapping the registry token fails', async () => {
+      await withController(async ({ controller, handlers }) => {
+        mockWrapEncryptionKey
+          .mockResolvedValueOnce({ nonce: 'nonce', data: 'data' })
+          .mockRejectedValueOnce(new Error('wrap failed'));
+
+        await expect(
+          controller.deleteEncryptedStorage({ aal2Token: AAL2_TOKEN }),
+        ).rejects.toThrow('wrap failed');
+
+        expect(handlers.completeDeletion).not.toHaveBeenCalled();
+      });
+    });
+
+    it('does not fall back to legacy deletion when split completion fails', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.completeDeletion.mockRejectedValueOnce(
+          new Error('completion failed'),
+        );
+
+        await expect(
+          controller.deleteEncryptedStorage({ aal2Token: AAL2_TOKEN }),
+        ).rejects.toThrow('completion failed');
+        expect(handlers.completeDeletion).toHaveBeenCalledOnce();
+        expect(handlers.completeDeletion.mock.calls[0][0]).toHaveProperty(
+          'wrappedRegistryActionToken',
+        );
       });
     });
   });
@@ -2917,27 +3082,111 @@ function unsignedJwt(payload: unknown): string {
 }
 
 /**
+ * Decodes the signed capability payload from the bytes passed to wrapping.
+ *
+ * @param plaintext - The base64url token envelope as bytes.
+ * @returns The payload as sent by the controller.
+ */
+function decodeWrappedToken(plaintext: Uint8Array): {
+  version: number;
+  aud: string[];
+  presenter?: string;
+  issued_at: string;
+  expires_at: string;
+  signing_public_key: string;
+  operations: string[];
+  act?: { sub: string };
+} {
+  const { payload } = JSON.parse(
+    bytesToString(base64UrlToBytes(bytesToString(plaintext))),
+  ) as { payload: ReturnType<typeof decodeWrappedToken> };
+  return payload;
+}
+
+/**
+ * Sets a fixed issue time and gives each wrap a distinct result for the
+ * assertions shared by session creation and refresh.
+ *
+ * @returns An assertion for the submitted authorizations and tokens.
+ */
+function prepareSplitAuthorizationAssertions(): (
+  setAuthorizations: Mock,
+) => void {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-07-07T01:02:03.715Z'));
+
+  const wrappedEncryptionDataKey = { data: 'wrapped-dek', nonce: 'dek-nonce' };
+  const wrappedUkycCapabilityToken = {
+    data: 'wrapped-storage',
+    nonce: 'storage-nonce',
+  };
+  const wrappedRegistryActionToken = {
+    data: 'wrapped-kwil',
+    nonce: 'kwil-nonce',
+  };
+  mockWrapEncryptionKey
+    .mockClear()
+    .mockResolvedValueOnce(wrappedEncryptionDataKey)
+    .mockImplementationOnce(async () => {
+      // Crossing a second boundary must not give the two tokens different times.
+      vi.setSystemTime(new Date('2026-07-07T01:02:04.715Z'));
+      return wrappedUkycCapabilityToken;
+    })
+    .mockResolvedValueOnce(wrappedRegistryActionToken);
+
+  return (setAuthorizations) => {
+    expect(setAuthorizations).toHaveBeenCalledExactlyOnceWith({
+      sessionId: 'sid',
+      wrappedEncryptionDataKey,
+      wrappedUkycCapabilityToken,
+      wrappedRegistryActionToken,
+    });
+    const wraps = mockWrapEncryptionKey.mock.calls;
+    expect(wraps.map(([, serverKey]) => serverKey)).toStrictEqual([
+      ENCLAVE_ENCRYPTION_SCHEMA.serverPublicKey.x,
+      ENCRYPTION_SCHEMA.serverPublicKey.x,
+      ENCRYPTION_SCHEMA.serverPublicKey.x,
+    ]);
+    expect(wraps[1][0]).toBe(wraps[0][0]);
+    expect(wraps[2][0]).toBe(wraps[0][0]);
+    const storage = decodeWrappedToken(wraps[1][2]);
+    const kwil = decodeWrappedToken(wraps[2][2]);
+    expect(storage).toStrictEqual({
+      version: 1,
+      aud: ['metamask:user-storage:ukyc'],
+      storage_id: expect.any(String),
+      operations: ['read', 'write'],
+      presenter: 'client',
+      signing_public_key: expect.any(String),
+      issued_at: '2026-07-07T01:02:03Z',
+      expires_at: '2026-07-10T01:02:03Z',
+    });
+    expect(kwil).toStrictEqual({
+      version: 1,
+      aud: ['idos:kwil'],
+      act: { sub: IDOS_RELAY_INSERTER_ID },
+      operations: ['read', 'write'],
+      signing_public_key: storage.signing_public_key,
+      issued_at: storage.issued_at,
+      expires_at: storage.expires_at,
+    });
+  };
+}
+
+/**
  * Builds a UKYC session-creation payload with encryption schemas.
  *
- * @param overrides - Fields to overlay on the default session response.
  * @returns A complete session-creation response.
  */
-function ukycSessionResponse(
-  overrides: Partial<{
-    sessionId: string;
-    encryptionDataKey: typeof ENCRYPTION_SCHEMA;
-    ukycCapabilityToken: typeof ENCRYPTION_SCHEMA;
-  }> = {},
-): {
+function ukycSessionResponse(): {
   sessionId: string;
   encryptionDataKey: typeof ENCRYPTION_SCHEMA;
   ukycCapabilityToken: typeof ENCRYPTION_SCHEMA;
 } {
   return {
     sessionId: 'sid',
-    encryptionDataKey: ENCRYPTION_SCHEMA,
+    encryptionDataKey: ENCLAVE_ENCRYPTION_SCHEMA,
     ukycCapabilityToken: ENCRYPTION_SCHEMA,
-    ...overrides,
   };
 }
 
@@ -3226,6 +3475,7 @@ function withController<ReturnValue>(
   const controller = new KycController({
     messenger,
     sumsubLauncher: launcher,
+    idosRelayInserterId: IDOS_RELAY_INSERTER_ID,
     ...options,
   });
 

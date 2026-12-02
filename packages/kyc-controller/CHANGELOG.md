@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING:** `KycController` requires `idosRelayInserterId` and sends a storage-only token plus a separate Kwil action token for session creation, normal authorization refresh, and AAL2 deletion. `CompleteDeletionParams` also requires `wrappedRegistryActionToken` ([#11838](https://github.com/MetaMask/core/pull/11838))
+  - Pass the canonical lowercase inserter UUID for the exact configured idOS Relay URL, including any override or fallback. Direct `KycService:completeDeletion` callers must supply both wrapped delete-only tokens.
+  - Start in staging. Verify that the target kyc-api forwards the pair and the exact Relay/Kwil deployment accepts it before upgrading clients.
+
 ## [1.1.0]
 
 ### Added
