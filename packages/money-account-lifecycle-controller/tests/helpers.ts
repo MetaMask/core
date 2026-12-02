@@ -19,7 +19,6 @@ import type {
   GetMoneyAccountSelector,
   MoneyAccount,
 } from '@metamask/money-account-controller';
-import type { MoneyAccountRegistrationStatus } from '@metamask/money-account-upgrade-controller';
 import type {
   FeatureFlags,
   RemoteFeatureFlagControllerState,
@@ -244,9 +243,6 @@ type Mocks = {
   getMoneyAccount: Mock<
     (selector?: GetMoneyAccountSelector) => MoneyAccount | undefined
   >;
-  getRegistrationStatus: Mock<
-    (address: Hex) => Promise<MoneyAccountRegistrationStatus>
-  >;
   upgradeAccount: Mock<(address: Hex) => Promise<void>>;
   upgradeSuccessorAccount: Mock<
     (address: Hex, predecessorAddress: Hex) => Promise<void>
@@ -344,7 +340,6 @@ function getMessenger(
       'MoneyAccountController:createMoneyAccount',
       'MoneyAccountController:getMoneyAccount',
       'MoneyAccountController:setDefaultMoneyAccount',
-      'MoneyAccountUpgradeController:getRegistrationStatus',
       'MoneyAccountUpgradeController:upgradeAccount',
       'MoneyAccountUpgradeController:upgradeSuccessorAccount',
       'MoneyAccountUpgradeController:registerMigrationIntents',
@@ -436,9 +431,6 @@ export async function withController<ReturnValue>(
           ? mpcAccount
           : sfaAccount;
       }),
-    getRegistrationStatus: vi
-      .fn<(address: Hex) => Promise<MoneyAccountRegistrationStatus>>()
-      .mockResolvedValue({ isRegistered: true }),
     upgradeAccount: vi
       .fn<(address: Hex) => Promise<void>>()
       .mockResolvedValue(undefined),
@@ -509,10 +501,6 @@ export async function withController<ReturnValue>(
   rootMessenger.registerActionHandler(
     'MoneyAccountController:setDefaultMoneyAccount',
     mocks.setDefaultMoneyAccount,
-  );
-  rootMessenger.registerActionHandler(
-    'MoneyAccountUpgradeController:getRegistrationStatus',
-    mocks.getRegistrationStatus,
   );
   rootMessenger.registerActionHandler(
     'MoneyAccountUpgradeController:upgradeAccount',

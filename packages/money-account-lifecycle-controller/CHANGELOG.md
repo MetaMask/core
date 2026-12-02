@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Record the monitoring retirement of each previous address of the Money Account identity ([#11879](https://github.com/MetaMask/core/pull/11879))
-  - Each time the identity is fetched, the controller looks up every previous address with `ChompApiService:getDerivedIdentityByAddress` and records its retirement in the new `addressRetirements` state, keyed by lowercased address.
+  - Each time the identity is fetched, the controller records the retirement of every previous address in the new `addressRetirements` state, keyed by lowercased address.
 
 ### Changed
 
@@ -18,6 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Code that builds the state, such as test fixtures, must now set it; its default is `{}`. Persisted state without it is still accepted, because the constructor merges the given state over the defaults.
 - **BREAKING:** Add required `retirements` property to `MoneyAccountIdentity`, returned by `getMoneyAccountIdentity` ([#11879](https://github.com/MetaMask/core/pull/11879))
   - It maps each previous address that has a recorded retirement to that retirement, including when the address migrated and when it retires.
+- **BREAKING:** Remove `MoneyAccountUpgradeController:getRegistrationStatus` from the actions `MoneyAccountLifecycleControllerMessenger` allows ([#11879](https://github.com/MetaMask/core/pull/11879))
+  - The controller now looks up each address of the Money Account once with `ChompApiService:getDerivedIdentityByAddress`, and takes both its registration status and its retirement from that response. Clients must stop delegating `MoneyAccountUpgradeController:getRegistrationStatus` to this controller's messenger.
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/subscription-controller` from `^16.0.0` to `^16.0.1` ([#11800](https://github.com/MetaMask/core/pull/11800))
 

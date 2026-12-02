@@ -702,13 +702,24 @@ describe('MoneyAccountLifecycleController', () => {
             mocks.getDerivedIdentityByAddress.mockResolvedValue(
               SUBSCRIPTION_INTENT_MISSING,
             );
-            mocks.getSubscriptions.mockResolvedValue([
-              MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
-            ]);
+            let lookupsBeforeSubscriptionMove = 0;
+            mocks.getSubscriptions.mockImplementation(async () => {
+              lookupsBeforeSubscriptionMove =
+                mocks.getDerivedIdentityByAddress.mock.calls.length;
+              return [MONEY_ACCOUNT_PLUS_SUBSCRIPTION];
+            });
+            let lookupsAfterSubscriptionMove = 0;
+            mocks.updatePaymentMethod.mockImplementation(async () => {
+              lookupsAfterSubscriptionMove =
+                mocks.getDerivedIdentityByAddress.mock.calls.length;
+              return [MONEY_ACCOUNT_PLUS_SUBSCRIPTION];
+            });
 
             await controller.startMigration();
 
-            expect(mocks.getDerivedIdentityByAddress).not.toHaveBeenCalled();
+            expect(lookupsAfterSubscriptionMove).toBe(
+              lookupsBeforeSubscriptionMove,
+            );
             expect(mocks.updatePaymentMethod).toHaveBeenCalledTimes(1);
           });
         });

@@ -38,7 +38,7 @@ describe('MoneyAccountLifecycleController', () => {
         await init();
 
         expect(controller.state.moneyAccounts).toStrictEqual({});
-        expect(mocks.getRegistrationStatus).not.toHaveBeenCalled();
+        expect(mocks.getDerivedIdentityByAddress).not.toHaveBeenCalled();
         expect(mocks.captureException).toHaveBeenCalledWith(error);
       });
     });

@@ -434,7 +434,7 @@ describe('MoneyAccountLifecycleController', () => {
     it('refreshes the registration status', async () => {
       await withController(async ({ controller, mocks, init }) => {
         await init();
-        mocks.getRegistrationStatus.mockResolvedValue({ isRegistered: false });
+        mocks.getDerivedIdentityByAddress.mockResolvedValue(null);
 
         await controller.refresh();
         await flushPromises();
@@ -575,23 +575,7 @@ describe('MoneyAccountLifecycleController', () => {
       });
     });
 
-    it('discards a registration status response that arrives after it is called', async () => {
-      await withController(async ({ controller, mocks, init }) => {
-        const { promise, resolve } = createDeferredPromise<{
-          isRegistered: boolean;
-        }>();
-        mocks.getRegistrationStatus.mockReturnValue(promise);
-
-        await init();
-        controller.clearState();
-        resolve({ isRegistered: true });
-        await flushPromises();
-
-        expect(controller.state.addressRegistrations).toStrictEqual({});
-      });
-    });
-
-    it('discards a retirement response that arrives after it is called', async () => {
+    it('discards an address lookup response that arrives after it is called', async () => {
       await withController(async ({ controller, mocks, init }) => {
         const { promise, resolve } =
           createDeferredPromise<AddressIdentityResponse>();
@@ -605,6 +589,7 @@ describe('MoneyAccountLifecycleController', () => {
         resolve(buildPreviousAddressResponse(SCHEDULED_RETIREMENT));
         await flushPromises();
 
+        expect(controller.state.addressRegistrations).toStrictEqual({});
         expect(controller.state.addressRetirements).toStrictEqual({});
       });
     });

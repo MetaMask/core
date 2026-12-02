@@ -6,6 +6,7 @@ import type {
 import { BaseController } from '@metamask/base-controller';
 import { ChompApiError } from '@metamask/chomp-api-service';
 import type {
+  AddressIdentityResponse,
   AddressMonitoringRetirement,
   ChompApiServiceGetDerivedIdentitiesAction,
   ChompApiServiceGetDerivedIdentityByAddressAction,
@@ -28,8 +29,6 @@ import type {
   MoneyAccountControllerStateChangeEvent,
 } from '@metamask/money-account-controller';
 import type {
-  MoneyAccountRegistrationStatus,
-  MoneyAccountUpgradeControllerGetRegistrationStatusAction,
   MoneyAccountUpgradeControllerRegisterMigrationIntentsAction,
   MoneyAccountUpgradeControllerUpgradeAccountAction,
   MoneyAccountUpgradeControllerUpgradeSuccessorAccountAction,
@@ -168,7 +167,6 @@ type AllowedActions =
   | MoneyAccountControllerCreateMoneyAccountAction
   | MoneyAccountControllerGetMoneyAccountAction
   | MoneyAccountControllerSetDefaultMoneyAccountAction
-  | MoneyAccountUpgradeControllerGetRegistrationStatusAction
   | MoneyAccountUpgradeControllerRegisterMigrationIntentsAction
   | MoneyAccountUpgradeControllerUpgradeAccountAction
   | MoneyAccountUpgradeControllerUpgradeSuccessorAccountAction
@@ -221,14 +219,9 @@ export class MoneyAccountLifecycleController extends BaseController<
 
   readonly #upgradesInFlight = new Map<string, Promise<void>>();
 
-  readonly #registrationStatusRequests = new Map<
+  readonly #addressDetailsRequests = new Map<
     string,
-    Promise<MoneyAccountRegistrationStatus>
-  >();
-
-  readonly #retirementRequests = new Map<
-    string,
-    Promise<AddressMonitoringRetirement | null>
+    Promise<AddressIdentityResponse | null>
   >();
 
   #isMigrationInFlight = false;
@@ -571,8 +564,7 @@ export class MoneyAccountLifecycleController extends BaseController<
     this.#derivedIdentitiesRequest = undefined;
     this.#isFetchingDerivedIdentities = false;
     this.#derivedIdentities = undefined;
-    this.#registrationStatusRequests.clear();
-    this.#retirementRequests.clear();
+    this.#addressDetailsRequests.clear();
 
     this.update(() => getDefaultMoneyAccountLifecycleControllerState());
   }
@@ -943,21 +935,18 @@ export class MoneyAccountLifecycleController extends BaseController<
         return;
       }
 
-      this.#fetchRegistrationStatus(moneyAccount.address as Hex).catch(
-        (error: unknown) => this.#reportError(error),
-      );
-      if (lifecycle.type === 'mfa') {
-        this.#fetchRegistrationStatus(lifecycle.identity.currentAddress).catch(
-          (error: unknown) => this.#reportError(error),
-        );
-      }
-      if (lifecycle.type !== 'notInIdentity') {
-        for (const previousAddress of lifecycle.identity.previousAddresses) {
-          this.#fetchRetirement(previousAddress).catch((error: unknown) =>
-            this.#reportError(error),
-          );
-        }
-      }
+      this.#fetchAddressDetails({
+        registrationAddresses: [
+          moneyAccount.address as Hex,
+          ...(lifecycle.type === 'mfa'
+            ? [lifecycle.identity.currentAddress]
+            : []),
+        ],
+        retirementAddresses:
+          lifecycle.type === 'notInIdentity'
+            ? []
+            : lifecycle.identity.previousAddresses,
+      });
     } catch (error) {
       this.#reportError(error);
     }
@@ -982,62 +971,115 @@ export class MoneyAccountLifecycleController extends BaseController<
     );
   }
 
-  async #fetchRegistrationStatus(address: Hex): Promise<void> {
-    const addressKey = address.toLowerCase();
-    const request = this.messenger.call(
-      'MoneyAccountUpgradeController:getRegistrationStatus',
-      address,
+  /**
+   * Looks up each address with CHOMP once, recording whether the address is
+   * registered and, for a previous address of the identity, its monitoring
+   * retirement. CHOMP reports both in the same response.
+   *
+   * @param args - The addresses to look up.
+   * @param args.registrationAddresses - Addresses whose registration status
+   * is recorded.
+   * @param args.retirementAddresses - Previous addresses whose monitoring
+   * retirement is recorded.
+   */
+  #fetchAddressDetails({
+    registrationAddresses,
+    retirementAddresses,
+  }: {
+    registrationAddresses: Hex[];
+    retirementAddresses: Hex[];
+  }): void {
+    const lookups = new Map<
+      string,
+      { address: Hex; recordRegistration: boolean; recordRetirement: boolean }
+    >();
+    const addLookup = (
+      address: Hex,
+      record: 'recordRegistration' | 'recordRetirement',
+    ): void => {
+      const addressKey = address.toLowerCase();
+      const lookup = lookups.get(addressKey) ?? {
+        address,
+        recordRegistration: false,
+        recordRetirement: false,
+      };
+      lookup[record] = true;
+      lookups.set(addressKey, lookup);
+    };
+    registrationAddresses.forEach((address) =>
+      addLookup(address, 'recordRegistration'),
     );
-    this.#registrationStatusRequests.set(addressKey, request);
+    retirementAddresses.forEach((address) =>
+      addLookup(address, 'recordRetirement'),
+    );
 
-    try {
-      const { isRegistered } = await request;
-      if (this.#registrationStatusRequests.get(addressKey) === request) {
-        this.update((state) => {
-          state.addressRegistrations[addressKey] = { isRegistered };
-        });
-      }
-    } finally {
-      if (this.#registrationStatusRequests.get(addressKey) === request) {
-        this.#registrationStatusRequests.delete(addressKey);
-      }
+    for (const { address, ...record } of lookups.values()) {
+      this.#fetchAddressDetail(address, record).catch((error: unknown) =>
+        this.#reportError(error),
+      );
     }
   }
 
   /**
-   * Records the monitoring retirement of a previous address of the Money
-   * Account identity. CHOMP only reports it once it has scheduled the
-   * retirement, so until then nothing is recorded for the address.
+   * Looks up an address with CHOMP and records what was asked for. CHOMP only
+   * reports a retirement once it has scheduled it, so until then nothing is
+   * recorded for the address.
    *
-   * @param address - The previous address.
+   * @param address - The address.
+   * @param options - What to record.
+   * @param options.recordRegistration - Whether to record if the address is
+   * registered.
+   * @param options.recordRetirement - Whether to record the monitoring
+   * retirement of the address.
    */
-  async #fetchRetirement(address: Hex): Promise<void> {
+  async #fetchAddressDetail(
+    address: Hex,
+    {
+      recordRegistration,
+      recordRetirement,
+    }: { recordRegistration: boolean; recordRetirement: boolean },
+  ): Promise<void> {
     const addressKey = address.toLowerCase();
-    const request = this.messenger
-      .call('ChompApiService:getDerivedIdentityByAddress', address)
-      .then((response) => response?.address.retirement ?? null);
-    this.#retirementRequests.set(addressKey, request);
+    const request = this.messenger.call(
+      'ChompApiService:getDerivedIdentityByAddress',
+      address,
+    );
+    this.#addressDetailsRequests.set(addressKey, request);
 
     try {
-      const retirement = await request;
-      if (
-        this.#retirementRequests.get(addressKey) === request &&
-        !deepEqual(
-          this.state.addressRetirements[addressKey],
-          retirement ?? undefined,
-        )
-      ) {
-        this.update((state) => {
+      const response = await request;
+      if (this.#addressDetailsRequests.get(addressKey) !== request) {
+        return;
+      }
+
+      const isRegistered = response !== null;
+      const retirement = response?.address.retirement ?? undefined;
+      const registrationChanged =
+        recordRegistration &&
+        this.state.addressRegistrations[addressKey]?.isRegistered !==
+          isRegistered;
+      const retirementChanged =
+        recordRetirement &&
+        !deepEqual(this.state.addressRetirements[addressKey], retirement);
+      if (!registrationChanged && !retirementChanged) {
+        return;
+      }
+
+      this.update((state) => {
+        if (registrationChanged) {
+          state.addressRegistrations[addressKey] = { isRegistered };
+        }
+        if (retirementChanged) {
           if (retirement) {
             state.addressRetirements[addressKey] = retirement;
           } else {
             delete state.addressRetirements[addressKey];
           }
-        });
-      }
+        }
+      });
     } finally {
-      if (this.#retirementRequests.get(addressKey) === request) {
-        this.#retirementRequests.delete(addressKey);
+      if (this.#addressDetailsRequests.get(addressKey) === request) {
+        this.#addressDetailsRequests.delete(addressKey);
       }
     }
   }
