@@ -244,8 +244,8 @@ export type KycServiceCreateDeletionAction = {
 
 /**
  * Completes a prepared deletion (`DELETE /deletions/{deletionId}`) by
- * forwarding the wrapped `delete`-scoped storage token and, when provided,
- * the separately wrapped `delete`-scoped Kwil action token.
+ * forwarding the wrapped `delete`-scoped storage token and the separately
+ * wrapped `delete`-scoped Kwil action token.
  *
  * Authenticated with `params.aal2Token` as the `Authorization` bearer
  * value. The KYC API requires `ext.aal` of at least 2.
@@ -253,7 +253,7 @@ export type KycServiceCreateDeletionAction = {
  * @param params - The wrapped deletion.
  * @param params.deletionId - Deletion id from {@link KycService.createDeletion}.
  * @param params.wrappedUkycCapabilityToken - Sealed `delete`-scoped storage token.
- * @param params.wrappedRegistryActionToken - Optional sealed `delete`-scoped Kwil action token.
+ * @param params.wrappedRegistryActionToken - Sealed `delete`-scoped Kwil action token.
  * @param params.aal2Token - AAL2 authentication token used as the
  * Authorization bearer value.
  */

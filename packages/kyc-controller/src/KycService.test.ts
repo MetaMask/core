@@ -7,7 +7,11 @@ import type {
 import nock from 'nock';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { EncryptionSchema, KycServiceMessenger } from './KycService.js';
+import type {
+  CompleteDeletionParams,
+  EncryptionSchema,
+  KycServiceMessenger,
+} from './KycService.js';
 import { KycService } from './KycService.js';
 
 const MOCK_API_URL = 'https://kyc-api.dev-api.cx.metamask.io';
@@ -745,26 +749,27 @@ describe('KycService', () => {
 
   describe('completeDeletion', () => {
     const wrappedUkycCapabilityToken = { nonce: 'nonce-1', data: 'data-1' };
+    const wrappedRegistryActionToken = { nonce: 'nonce-2', data: 'data-2' };
 
-    it('deletes with only the legacy wrapped token and accepts an empty response', async () => {
-      nock(MOCK_API_URL, {
+    it('rejects a missing wrapped registry token without sending a request', async () => {
+      const deletion = nock(MOCK_API_URL, {
         reqheaders: { authorization: `Bearer ${AAL2_TOKEN}` },
       })
         .delete('/deletions/deletion-1', { wrappedUkycCapabilityToken })
         .reply(204);
       const { service } = getService();
 
-      expect(
-        await service.completeDeletion({
+      await expect(
+        service.completeDeletion({
           deletionId: 'deletion-1',
           wrappedUkycCapabilityToken,
           aal2Token: AAL2_TOKEN,
-        }),
-      ).toBeUndefined();
+        } as CompleteDeletionParams),
+      ).rejects.toThrow('wrappedRegistryActionToken is required');
+      expect(deletion.isDone()).toBe(false);
     });
 
     it('deletes with both wrapped tokens and the supplied AAL2 bearer', async () => {
-      const wrappedRegistryActionToken = { nonce: 'nonce-2', data: 'data-2' };
       nock(MOCK_API_URL, {
         reqheaders: { authorization: `Bearer ${AAL2_TOKEN}` },
       })
@@ -791,6 +796,7 @@ describe('KycService', () => {
         service.completeDeletion({
           deletionId: 'deletion-1',
           wrappedUkycCapabilityToken,
+          wrappedRegistryActionToken,
           aal2Token: '',
         }),
       ).rejects.toThrow(/aal2Token is required/u);
@@ -804,6 +810,7 @@ describe('KycService', () => {
         await service.completeDeletion({
           deletionId: 'a/b',
           wrappedUkycCapabilityToken,
+          wrappedRegistryActionToken,
           aal2Token: AAL2_TOKEN,
         }),
       ).toBeUndefined();

@@ -143,51 +143,51 @@ Endpoints:
 | `fetchIdosEnclaveJwks`               | `GET`  | `{idosEnclaveBaseUrl}/.well-known/jwks.json` | idOS enclave JWKS for `encryptionDataKey` attestation                                  |
 | `fetchIdosRelayJwks`                 | `GET`  | `{idosRelayBaseUrl}/.well-known/jwks.json`   | idOS relay JWKS for `ukycCapabilityToken` attestation                                  |
 | `createUkycSession`                  | `POST` | `/sessions`                                  | Start SumSub sub-flow; registers session client public key; returns encryption schemas |
-| `setAuthorizations`                  | `POST` | `/sessions/{id}/authorizations`              | Submit wrapped `data_encryption_key` and wrapped `ukyc_capability_token`               |
+| `setAuthorizations`                  | `POST` | `/sessions/{id}/authorizations`              | Submit wrapped DEK and capability token(s)                                             |
 | `createJourney`                      | `POST` | `/sessions/{id}/journey`                     | Create verification journey → applicant token                                          |
 
-##### Separate storage and Kwil authorization (local draft)
+##### Separate storage and Kwil authorization
 
-To opt in, the host app passes `idosRelayInserterId` to `KycController` as a
-lowercase canonical UUID. Pair it with the exact Relay URL in use after
-resolving `IDOS_RELAY_URL` and any local override or fallback. A build label
-alone is not enough. There is no runtime lookup. For new sessions and
-authorization refreshes, the controller wraps the storage and Kwil tokens
-independently using the existing attested Relay key, without adding an encryption
-schema. `KycService` passes the Kwil token through as `wrappedRegistryActionToken`,
-an optional field on `POST /sessions/{id}/authorizations`. Both session tokens
-use exactly `['read', 'write']`. On Kwil, `read` lists credentials and `write`
-creates users or credentials. With the option set, storage tokens are
-storage-only and Kwil tokens are Kwil-only, with the inserter UUID as signed
-`act.sub`. Without the option, the legacy dual-audience storage token is sent
-alone.
+The host app must pass `idosRelayInserterId` to `KycController` as a canonical
+lowercase UUID. Pair it with the exact Relay URL in use after resolving
+`IDOS_RELAY_URL` and any local override or fallback. A build label alone is not
+enough. The controller validates the ID before registering with the messenger.
+It does not look up the ID or persist it in state.
 
-For opted-in deletion, the controller mints two `['delete']` tokens in the
-same MFA step: one to delete encrypted blobs from UKYC Storage and one to
-request irreversible freeze and wipe in Kwil. It mints them only after AAL2
-`POST /deletions` succeeds and the controller verifies the Relay key. The two
-tokens share the signing key, issue time, and four-hour expiry. They are sealed
-separately to the same attested key and sent to `DELETE /deletions/{deletionId}`
-with the same AAL2 bearer. The Registry envelope uses `wrappedRegistryActionToken`
-here too. Without opt-in, deletion still sends only the legacy token.
+On session creation and normal status-gated refresh, `KycController` wraps the
+DEK to the attested enclave key and wraps two tokens independently to the same
+attested Relay key. The pair shares a user signing key, issue time, and 72-hour
+lifetime. Both tokens grant exactly `['read', 'write']`. The storage token has
+only the `metamask:user-storage:ukyc` audience. The registry token has only the
+`idos:kwil` audience and includes signed `act.sub` set to the inserter UUID.
+On Kwil, `read` lists credentials and `write` creates users or credentials.
+Changing client configuration does not force a refresh. Accepted authorizations
+expire on their normal schedule.
 
-**Rollout:** Start in staging. Before opting in, confirm token lifetimes and
-obtain an idOS-compatible fixture. Verify that the target kyc-api accepts and
-forwards `wrappedRegistryActionToken` on both endpoints and that Relay and Kwil
-use the registry token.
+For deletion, the controller mints both tokens only after AAL2 `POST /deletions`
+succeeds and it verifies the Relay wrapping key. Each token grants exactly
+`['delete']`, with a shared user signing key, issue time, and four-hour lifetime.
+The controller seals each token to the same attested key and sends them to
+`DELETE /deletions/{deletionId}` with the same AAL2 bearer. If either token
+cannot be minted or wrapped, the controller does not request completion. Relay
+must validate both tokens for the same user and prepared deletion before either
+irreversible operation: deleting encrypted blobs from UKYC Storage or freezing
+and wiping the user's idOS registry data. This does not erase historic ledger
+entries.
 
-With opt-in, the controller sends both tokens on session creation, normal
-authorization refresh, and AAL2 deletion. Opt-in alone does not trigger a
-refresh. Accepted authorizations expire on their normal schedule.
+`KycService` sends the registry envelope as `wrappedRegistryActionToken` on
+both endpoints. `CompleteDeletionParams` requires it, while
+`SetAuthorizationsParams` still allows omission for `VendorOnboardingController`.
+The kyc-api contract remains optional on both endpoints. idOS decides whether
+to accept legacy single-token requests. `KycController` does not retry with one
+token or roll back after rejection. The standalone storage signer and test-token
+utility still default to a dual-audience token. idOS must keep the storage half
+of a split pair out of Kwil.
 
-On both endpoints, kyc-api forwards `wrappedRegistryActionToken` when present
-and omits the field otherwise. idOS decides whether to accept single-token
-requests. The legacy path continues while idOS accepts those requests. MetaMask
-adds no cutoff, forced refresh, fallback, or rollback. Rejections follow the
-existing error path.
-
-When the tokens are split, idOS must keep storage tokens out of Kwil. The split
-does not erase historic ledger entries.
+**Rollout:** Start in staging with an idOS-compatible fixture. Verify that
+the target kyc-api forwards both envelopes for session creation, refresh, and
+deletion, and that the exact configured Relay and Kwil deployment accepts the
+pair and enforces its scopes and lifetimes before rolling out the client.
 
 ### 2.3 `crypto.ts`
 
@@ -481,8 +481,8 @@ sequenceDiagram
     opt kycRequired === true → auto-launch document verification
         Ctrl->>Svc: createUkycSession({ jwtToken, sessionClientPublicKey, residenceCountry, vendorMetadata })
         Svc->>API: POST /sessions
-        Note over Ctrl: verify encryptionDataKey vs idOS enclave JWKS,<br/>ukycCapabilityToken vs idOS relay JWKS;<br/>wrap data_encryption_key and ukyc_capability_token
-        Ctrl->>Svc: setAuthorizations({ sessionId, wrappedEncryptionDataKey, wrappedUkycCapabilityToken })
+        Note over Ctrl: verify encryptionDataKey vs idOS enclave JWKS,<br/>ukycCapabilityToken vs idOS relay JWKS;<br/>wrap the DEK and both capability tokens
+        Ctrl->>Svc: setAuthorizations({ sessionId, wrappedEncryptionDataKey, wrappedUkycCapabilityToken, wrappedRegistryActionToken })
         Svc->>API: POST /sessions/{id}/authorizations
         Ctrl->>Svc: createJourney(sessionId)
         Svc->>API: POST /sessions/{id}/journey
@@ -658,7 +658,7 @@ graph TB
     subgraph app["metamask-mobile"]
         direction TB
         subgraph engine["Engine wiring"]
-            CInit["kyc-controller-init.ts<br/>new KycController({ messenger, state, sumsubLauncher })"]
+            CInit["kyc-controller-init.ts<br/>new KycController({ messenger, state, sumsubLauncher, idosRelayInserterId })"]
             SInit["kyc-service-init.ts<br/>new KycService({ messenger, baseUrl, idosEnclaveBaseUrl, idosRelayBaseUrl })"]
             CMsgr["kyc-controller-messenger.ts<br/>delegates KycService:*"]
             SMsgr["kyc-service-messenger.ts<br/>delegates Auth + Geolocation"]
@@ -700,7 +700,8 @@ graph TB
 #### 9.1 Engine wiring
 
 - **`kyc-controller-init.ts`** constructs `KycController` with the persisted
-  state slice and injects `reactNativeSumSubLauncher`.
+  state slice and injects `reactNativeSumSubLauncher`. When upgrading, pass
+  `idosRelayInserterId` for the same Relay URL used by `KycService`.
 - **`kyc-service-init.ts`** constructs `KycService` with an `env` derived from
   `isProduction()` and (currently) a dev `baseUrl` override. It does not inject
   a `fetch`; `KycService` defaults to the runtime's native `fetch`.

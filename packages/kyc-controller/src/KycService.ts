@@ -419,7 +419,7 @@ export type SetAuthorizationsParams = {
   sessionId: string;
   wrappedEncryptionDataKey: CapabilityAuthorization;
   wrappedUkycCapabilityToken: CapabilityAuthorization;
-  /** Kwil action token sealed to the same attested Relay key as the uKYC capability token. */
+  /** Kwil action token sealed to the same attested Relay key. Optional for the legacy Vendor flow. */
   wrappedRegistryActionToken?: CapabilityAuthorization;
 };
 
@@ -446,7 +446,7 @@ export type CompleteDeletionParams = {
   /** `delete`-scoped uKYC capability token, sealed with `wrapEncryptionKey`. */
   wrappedUkycCapabilityToken: CapabilityAuthorization;
   /** `delete`-scoped Kwil action token, sealed to the same attested Relay key. */
-  wrappedRegistryActionToken?: CapabilityAuthorization;
+  wrappedRegistryActionToken: CapabilityAuthorization;
   /**
    * AAL2 authentication token sent as the `Authorization` bearer value.
    * `DELETE /deletions/{deletionId}` rejects a canonical JWT whose `ext.aal`
@@ -1041,8 +1041,8 @@ export class KycService extends BaseDataService<
 
   /**
    * Completes a prepared deletion (`DELETE /deletions/{deletionId}`) by
-   * forwarding the wrapped `delete`-scoped storage token and, when provided,
-   * the separately wrapped `delete`-scoped Kwil action token.
+   * forwarding the wrapped `delete`-scoped storage token and the separately
+   * wrapped `delete`-scoped Kwil action token.
    *
    * Authenticated with `params.aal2Token` as the `Authorization` bearer
    * value. The KYC API requires `ext.aal` of at least 2.
@@ -1050,7 +1050,7 @@ export class KycService extends BaseDataService<
    * @param params - The wrapped deletion.
    * @param params.deletionId - Deletion id from {@link KycService.createDeletion}.
    * @param params.wrappedUkycCapabilityToken - Sealed `delete`-scoped storage token.
-   * @param params.wrappedRegistryActionToken - Optional sealed `delete`-scoped Kwil action token.
+   * @param params.wrappedRegistryActionToken - Sealed `delete`-scoped Kwil action token.
    * @param params.aal2Token - AAL2 authentication token used as the
    * Authorization bearer value.
    */
@@ -1058,6 +1058,11 @@ export class KycService extends BaseDataService<
     if (!params.aal2Token) {
       throw new Error(
         'KycService.completeDeletion: aal2Token is required to authenticate deletion.',
+      );
+    }
+    if (!params.wrappedRegistryActionToken) {
+      throw new Error(
+        'KycService.completeDeletion: wrappedRegistryActionToken is required to complete deletion.',
       );
     }
 

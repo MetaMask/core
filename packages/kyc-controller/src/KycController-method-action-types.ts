@@ -258,11 +258,11 @@ export type KycControllerHasCompletedVendorDisclaimersAction = {
 };
 
 /**
- * Deletes the caller's encrypted KYC blobs and, when opted in, requests
- * irreversible deletion of the caller's idOS registry data.
+ * Deletes the caller's encrypted KYC blobs and requests irreversible
+ * deletion of the caller's idOS registry data.
  *
  * After AAL2 preparation and Relay key attestation, seals a `delete`-only
- * storage token and, if configured, a separate `delete`-only Kwil token.
+ * storage token and a separate `delete`-only Kwil token.
  * Both tokens have a four-hour lifetime. The same `params.aal2Token`
  * authenticates preparation and completion. Does not clear controller state.
  *
