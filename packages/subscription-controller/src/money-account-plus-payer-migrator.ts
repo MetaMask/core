@@ -65,7 +65,6 @@ export type MoneyAccountPlusPayerMigratorMessenger = Messenger<
 type MoneyAccountPlusCryptoPayment = {
   subscription: Subscription;
   cryptoPayment: SubscriptionCryptoPaymentMethod['crypto'];
-  payerAddress: string;
 };
 
 /**
@@ -112,11 +111,14 @@ export function createMoneyAccountPlusPayerMigrator({
  * CHOMP makes a migration premium when the Money Account has premium
  * eligibility, which any Money Account Plus subscription that has not ended
  * gives, whoever pays for it, except one awaiting funds. A premium migration
- * can only complete once the MPC Money Account pays for the subscription,
- * so it is refused unless the Money Account pays for it in crypto and Money
- * Account Plus has a price for its interval. The payer of a canceled
- * subscription cannot be changed, so a premium migration is refused while
- * only a canceled subscription gives the eligibility.
+ * can only complete once the MPC Money Account pays for a subscription that
+ * gives the eligibility, so it is refused unless the Money Account pays for
+ * one in crypto. The payer of a canceled subscription cannot be changed, so a
+ * premium migration is refused while only a canceled subscription gives the
+ * eligibility. Whenever `reconcile` would move a subscription, premium or
+ * not, the migration is also refused while Money Account Plus has no price
+ * for its interval, as `reconcile` would be blocked once the Money Account
+ * is frozen.
  *
  * @param messenger - The messenger of the migrator.
  * @param context - The check context.
@@ -129,35 +131,22 @@ async function checkBeforeLink(
   const subscriptions = await messenger.call(
     'SubscriptionController:getSubscriptions',
   );
-  const isPremium = subscriptions.some(
-    (subscription) =>
-      isMoneyAccountPlusSubscription(subscription) &&
-      subscription.status !== SUBSCRIPTION_STATUSES.awaitingFunds,
+  const payment = findMoneyAccountPlusCryptoPayment(
+    subscriptions,
+    context.previousAddress,
   );
-  if (!isPremium) {
+  const isPremium = subscriptions.some(givesPremiumEligibility);
+  if (
+    isPremium &&
+    !(payment && givesPremiumEligibility(payment.subscription))
+  ) {
+    return {
+      status: 'refused',
+      reason: getPremiumRefusalReason(subscriptions),
+    };
+  }
+  if (!payment) {
     return { status: 'allowed' };
-  }
-
-  const subscription = subscriptions.find(
-    isMovableMoneyAccountPlusSubscription,
-  );
-  if (!subscription) {
-    return {
-      status: 'refused',
-      reason:
-        'Money Account Plus was canceled, and the payer of a canceled subscription cannot be changed until its paid period is over',
-    };
-  }
-  const payment = findMoneyAccountPlusCryptoPayment(subscriptions);
-  if (payment?.payerAddress !== context.previousAddress) {
-    const payer =
-      subscription.paymentMethod.type === PAYMENT_TYPES.byCrypto
-        ? 'another account'
-        : 'card';
-    return {
-      status: 'refused',
-      reason: `Money Account Plus is paid by ${payer}, and the migration can only move a payment in crypto from the Money Account`,
-    };
   }
 
   const recurringInterval = payment.subscription.interval;
@@ -191,11 +180,15 @@ async function reconcile(
   context: BindingMigrationContext,
 ): Promise<BindingMigrationResult> {
   const { previousAddress, currentAddress } = context;
+  const subscriptions = await messenger.call(
+    'SubscriptionController:getSubscriptions',
+  );
   const payment = findMoneyAccountPlusCryptoPayment(
-    await messenger.call('SubscriptionController:getSubscriptions'),
+    subscriptions,
+    previousAddress,
   );
 
-  if (payment?.payerAddress === previousAddress) {
+  if (payment) {
     const { subscription, cryptoPayment } = payment;
     const recurringInterval = subscription.interval;
     const price = findMoneyAccountPlusPrice(
@@ -235,12 +228,16 @@ async function reconcile(
     response?.identity.migration,
   );
 
-  if (payment?.payerAddress === currentAddress) {
+  const currentPayment = findMoneyAccountPlusCryptoPayment(
+    subscriptions,
+    currentAddress,
+  );
+  if (currentPayment) {
     if (isIntentMissing) {
       await prepareSubscriptionDelegation(
         messenger,
         currentAddress,
-        payment.subscription.interval,
+        currentPayment.subscription.interval,
       );
     }
     return { status: 'completed' };
@@ -274,8 +271,7 @@ function getStatus(
   const { previousAddress, currentAddress, identityStatus, migration } =
     context;
   const { subscriptions } = messenger.call('SubscriptionController:getState');
-  const payment = findMoneyAccountPlusCryptoPayment(subscriptions);
-  if (payment?.payerAddress === previousAddress) {
+  if (findMoneyAccountPlusCryptoPayment(subscriptions, previousAddress)) {
     return { status: 'pending' };
   }
 
@@ -283,27 +279,61 @@ function getStatus(
     return { status: 'unknown' };
   }
   const isIntentMissing = isSubscriptionIntentMissing(migration);
-  if (payment?.payerAddress === currentAddress) {
+  if (findMoneyAccountPlusCryptoPayment(subscriptions, currentAddress)) {
     return { status: isIntentMissing ? 'pending' : 'completed' };
   }
   return { status: isIntentMissing ? 'unknown' : 'not_required' };
 }
 
+/**
+ * Finds a Money Account Plus subscription the migrator can move that an
+ * address pays for in crypto, preferring one that gives premium eligibility,
+ * so the result does not depend on the order of the subscriptions.
+ *
+ * @param subscriptions - The subscriptions.
+ * @param payerAddress - The lowercase address of the payer.
+ * @returns The subscription and its crypto payment, if any.
+ */
 function findMoneyAccountPlusCryptoPayment(
   subscriptions: Subscription[],
+  payerAddress: Hex,
 ): MoneyAccountPlusCryptoPayment | undefined {
-  const subscription = subscriptions.find(
-    isMovableMoneyAccountPlusSubscription,
+  const payments = subscriptions.flatMap((subscription) => {
+    const { paymentMethod } = subscription;
+    return isMovableMoneyAccountPlusSubscription(subscription) &&
+      paymentMethod.type === PAYMENT_TYPES.byCrypto &&
+      paymentMethod.crypto.payerAddress.toLowerCase() === payerAddress
+      ? [{ subscription, cryptoPayment: paymentMethod.crypto }]
+      : [];
+  });
+  return (
+    payments.find(({ subscription }) =>
+      givesPremiumEligibility(subscription),
+    ) ?? payments[0]
   );
-  if (subscription?.paymentMethod.type !== PAYMENT_TYPES.byCrypto) {
-    return undefined;
+}
+
+/**
+ * Explains why a premium migration is refused when the Money Account pays
+ * in crypto for no subscription that gives premium eligibility.
+ *
+ * @param subscriptions - The subscriptions.
+ * @returns The reason.
+ */
+function getPremiumRefusalReason(subscriptions: Subscription[]): string {
+  const subscription = subscriptions.find(
+    (entry) =>
+      givesPremiumEligibility(entry) &&
+      isMovableMoneyAccountPlusSubscription(entry),
+  );
+  if (!subscription) {
+    return 'Money Account Plus was canceled, and the payer of a canceled subscription cannot be changed until its paid period is over';
   }
-  const cryptoPayment = subscription.paymentMethod.crypto;
-  return {
-    subscription,
-    cryptoPayment,
-    payerAddress: cryptoPayment.payerAddress.toLowerCase(),
-  };
+  const payer =
+    subscription.paymentMethod.type === PAYMENT_TYPES.byCrypto
+      ? 'another account'
+      : 'card';
+  return `Money Account Plus is paid by ${payer}, and the migration can only move a payment in crypto from the Money Account`;
 }
 
 /**
@@ -341,6 +371,20 @@ function isMovableMoneyAccountPlusSubscription(
   return (
     isMoneyAccountPlusSubscription(subscription) &&
     subscription.status !== SUBSCRIPTION_STATUSES.canceled
+  );
+}
+
+/**
+ * A Money Account Plus subscription that gives premium eligibility, whoever
+ * pays for it: one that has not ended and is not awaiting funds.
+ *
+ * @param subscription - The subscription.
+ * @returns Whether the subscription gives premium eligibility.
+ */
+function givesPremiumEligibility(subscription: Subscription): boolean {
+  return (
+    isMoneyAccountPlusSubscription(subscription) &&
+    subscription.status !== SUBSCRIPTION_STATUSES.awaitingFunds
   );
 }
 
