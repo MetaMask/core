@@ -10,6 +10,7 @@ import type {
   PerpsLeverageFormatOptions as ImportedPerpsLeverageFormatOptions,
   PerpsProvider as ImportedPerpsProvider,
   PerpsProviderType as ImportedPerpsProviderType,
+  WaitingChaseSettled as ImportedWaitingChaseSettled,
   PositionModifyPreviewKind as ImportedPositionModifyPreviewKind,
   PositionModifyPreviewParams as ImportedPositionModifyPreviewParams,
   PositionModifyPreviewResult as ImportedPositionModifyPreviewResult,
@@ -2029,4 +2030,47 @@ export type AccountSummaryModeContracts = [
       AccountMetaSummaryParams
     >
   >,
+];
+
+// Waiting Chase contracts (post-only would-cross retries): the settle push's
+// two outcomes are disjoint shapes, the waiting result carries the
+// discriminant with a handle, and the snapshot omits the resting fields
+// before the first rest.
+export type WaitingChaseSettledContracts = [
+  AssertTrue<
+    IsExact<ImportedWaitingChaseSettled['outcome'], 'rested' | 'ended'>
+  >,
+  AssertTrue<
+    IsExact<
+      Extract<
+        ImportedWaitingChaseSettled,
+        { outcome: 'rested' }
+      >['restingOrderId'],
+      string
+    >
+  >,
+  AssertTrue<
+    IsExact<
+      Extract<
+        ImportedWaitingChaseSettled,
+        { outcome: 'rested' }
+      >['restingPrice'],
+      string
+    >
+  >,
+  AssertTrue<
+    IsExact<
+      Extract<ImportedWaitingChaseSettled, { outcome: 'ended' }>,
+      {
+        handle: string;
+        timestamp: number;
+        providerId: ImportedPerpsProviderType;
+      } & { outcome: 'ended' }
+    >
+  >,
+  AssertTrue<
+    IsExact<OrderResult['placement'] | undefined, 'waiting' | undefined>
+  >,
+  AssertTrue<IsExact<ChaseOrder['restingPrice'], string | undefined>>,
+  AssertTrue<IsExact<ChaseOrder['distanceChasedBps'], number | undefined>>,
 ];

@@ -95,7 +95,8 @@ const isWaitingChaseResult = (
 ): result is OrderResult & { orderId: string; placement: 'waiting' } =>
   result?.success === true &&
   params.orderType === 'chase' &&
-  result.placement === 'waiting';
+  result.placement === 'waiting' &&
+  typeof result.orderId === 'string';
 
 /**
  * The data-lake report closure `placeOrder` and the close paths receive.
@@ -121,6 +122,14 @@ type WaitingChaseWatch = {
   context: ServiceContext;
   reportOrderToDataLake: ReportOrderToDataLake;
 };
+
+/**
+ * Cap on settlements retained for watches that had not registered yet. Every
+ * waiting session originates from one `placeOrder` call, so retained
+ * settlements are consumed when its result finishes propagating; the bound
+ * only guards against a placement that never completes.
+ */
+const EARLY_SETTLEMENT_RETENTION = 25;
 
 /**
  * Controller-level dependencies for TradingService.
@@ -214,6 +223,27 @@ export class TradingService {
    * handle. The provider pushes the outcome once — first rest, or end
    * without resting — which settles and drops the entry. */
   readonly #waitingChases = new Map<string, WaitingChaseWatch>();
+
+  /** Settle pushes that arrived before their watch registered, keyed by
+   * handle; registration consumes them. */
+  readonly #earlySettlements = new Map<string, WaitingChaseSettled>();
+
+  /**
+   * Retain a settlement whose watch had not registered yet, bounded so a
+   * placement that never completes cannot grow the map.
+   *
+   * @param event - The settlement that arrived early.
+   */
+  #retainEarlySettlement(event: WaitingChaseSettled): void {
+    this.#earlySettlements.set(event.handle, event);
+    while (this.#earlySettlements.size > EARLY_SETTLEMENT_RETENTION) {
+      const oldest = this.#earlySettlements.keys().next().value;
+      if (oldest === undefined) {
+        break;
+      }
+      this.#earlySettlements.delete(oldest);
+    }
+  }
 
   /**
    * Create a new TradingService instance
@@ -552,7 +582,7 @@ export class TradingService {
    * Track order result analytics event (success or failure). A waiting Chase
    * emits nothing: its only submission event is the `submitted` one emitted
    * before the provider call, and its executed boundary, if it ever rests,
-   * is reported by `handleChaseFirstRest`.
+   * is reported by `handleWaitingChaseSettled`.
    *
    * @param options - The configuration options.
    * @param options.result - The transaction result to check.
@@ -664,6 +694,11 @@ export class TradingService {
   handleWaitingChaseSettled(event: WaitingChaseSettled): void {
     const watch = this.#waitingChases.get(event.handle);
     if (!watch) {
+      // The watch may still be propagating through `placeOrder`'s wrappers:
+      // suspension can release the placement waiter before the result
+      // finishes, so a settlement can arrive before registration. Retain it;
+      // registration consumes it.
+      this.#retainEarlySettlement(event);
       return;
     }
     this.#waitingChases.delete(event.handle);
@@ -1075,7 +1110,8 @@ export class TradingService {
           // executed boundary and the data-lake report wait for the
           // session's first rest, pushed once by the provider through the
           // callback wired by the controller; an end without resting drops
-          // the entry.
+          // the entry. A settlement that arrived while the result was still
+          // propagating is consumed here.
           this.#waitingChases.set(result.orderId, {
             params,
             result,
@@ -1084,6 +1120,11 @@ export class TradingService {
             context,
             reportOrderToDataLake,
           });
+          const early = this.#earlySettlements.get(result.orderId);
+          if (early) {
+            this.#earlySettlements.delete(result.orderId);
+            this.handleWaitingChaseSettled(early);
+          }
         }
         await this.#handleOrderSuccess({
           params,

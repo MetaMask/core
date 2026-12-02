@@ -969,6 +969,151 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
     },
   );
 
+  it('reports a first rest, never an end, when a cancel lands during the waiting submission', async () => {
+    const onWaitingChaseSettled = vi.fn();
+    provider = createTestProvider({ onWaitingChaseSettled });
+    const wouldCross = new Error(
+      'Post only order would have immediately matched',
+    );
+    let release!: (response: Record<string, unknown>) => void;
+    const held = new Promise<Record<string, unknown>>((resolve) => {
+      release = resolve;
+    });
+    const order = vi
+      .fn()
+      .mockRejectedValueOnce(wouldCross)
+      .mockRejectedValueOnce(wouldCross)
+      .mockRejectedValueOnce(wouldCross)
+      .mockImplementationOnce(() => held);
+    useStrategyClients({ exchange: { order } });
+
+    vi.useFakeTimers();
+    const placed = await provider.placeOrder({
+      ...baseOrder,
+      orderType: 'chase',
+      chaseIntervalMs: 1000,
+    });
+    expect(placed.placement).toBe('waiting');
+
+    // The waiting tick's first submission is in flight when the cancel lands.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(order).toHaveBeenCalledTimes(4);
+    const cancelPromise = provider.cancelOrder({
+      orderId: placed.orderId as string,
+      symbol: 'ETH',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The venue accepts: the settlement is a first rest, exactly once.
+    release(restedAs(66));
+    const cancelResult = await cancelPromise;
+    expect(cancelResult.success).toBe(true);
+    expect(onWaitingChaseSettled).toHaveBeenCalledTimes(1);
+    expect(onWaitingChaseSettled).toHaveBeenCalledWith({
+      handle: placed.orderId,
+      outcome: 'rested',
+      restingOrderId: '66',
+      restingPrice: '2999.1',
+      timestamp: expect.any(Number),
+      providerId: 'hyperliquid',
+    });
+    vi.useRealTimers();
+  });
+
+  it('reports an end when a cancel lands during a first submission the venue refuses', async () => {
+    const onWaitingChaseSettled = vi.fn();
+    provider = createTestProvider({ onWaitingChaseSettled });
+    const wouldCross = new Error(
+      'Post only order would have immediately matched',
+    );
+    let rejectHeld!: (error: Error) => void;
+    const held = new Promise<Record<string, unknown>>((_resolve, reject) => {
+      rejectHeld = reject;
+    });
+    const order = vi
+      .fn()
+      .mockRejectedValueOnce(wouldCross)
+      .mockRejectedValueOnce(wouldCross)
+      .mockRejectedValueOnce(wouldCross)
+      .mockImplementationOnce(() => held);
+    useStrategyClients({ exchange: { order } });
+
+    vi.useFakeTimers();
+    const placed = await provider.placeOrder({
+      ...baseOrder,
+      orderType: 'chase',
+      chaseIntervalMs: 1000,
+    });
+
+    await vi.advanceTimersByTimeAsync(1000);
+    const cancelPromise = provider.cancelOrder({
+      orderId: placed.orderId as string,
+      symbol: 'ETH',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    // The venue refuses: the session owns nothing, so the settlement is the
+    // ended outcome, and the cancel's snapshot carries the cancellation.
+    rejectHeld(wouldCross);
+    const cancelResult = await cancelPromise;
+    expect(cancelResult.success).toBe(true);
+    expect(cancelResult.chaseOrder).toMatchObject({
+      handle: placed.orderId,
+      restingOrderId: null,
+      status: CHASE_ORDER_STATUS.Canceled,
+    });
+    expect(onWaitingChaseSettled).toHaveBeenCalledTimes(1);
+    expect(onWaitingChaseSettled).toHaveBeenCalledWith({
+      handle: placed.orderId,
+      outcome: 'ended',
+      timestamp: expect.any(Number),
+      providerId: 'hyperliquid',
+    });
+    vi.useRealTimers();
+  });
+
+  it('reports an end when the provider disconnects during a first submission', async () => {
+    const onWaitingChaseSettled = vi.fn();
+    provider = createTestProvider({ onWaitingChaseSettled });
+    const wouldCross = new Error(
+      'Post only order would have immediately matched',
+    );
+    let rejectHeld!: (error: Error) => void;
+    const held = new Promise<Record<string, unknown>>((_resolve, reject) => {
+      rejectHeld = reject;
+    });
+    const order = vi
+      .fn()
+      .mockRejectedValueOnce(wouldCross)
+      .mockRejectedValueOnce(wouldCross)
+      .mockRejectedValueOnce(wouldCross)
+      .mockImplementationOnce(() => held);
+    useStrategyClients({ exchange: { order } });
+
+    vi.useFakeTimers();
+    await provider.placeOrder({
+      ...baseOrder,
+      orderType: 'chase',
+      chaseIntervalMs: 1000,
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+
+    const disconnectPromise = provider.disconnect();
+    await vi.advanceTimersByTimeAsync(0);
+    rejectHeld(wouldCross);
+    await disconnectPromise;
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(onWaitingChaseSettled).toHaveBeenCalledTimes(1);
+    expect(onWaitingChaseSettled).toHaveBeenCalledWith({
+      handle: expect.stringMatching(/^chase-/u),
+      outcome: 'ended',
+      timestamp: expect.any(Number),
+      providerId: 'hyperliquid',
+    });
+    vi.useRealTimers();
+  });
+
   it('pushes a settled waiting session when three oracle refusals end it', async () => {
     const onWaitingChaseSettled = vi.fn();
     provider = createTestProvider({ onWaitingChaseSettled });

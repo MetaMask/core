@@ -9749,7 +9749,7 @@ export class HyperLiquidProvider implements PerpsProvider {
           sessionId,
           session,
           maxDistanceBps: session.maxDistanceBps,
-          restingPrice: quotePrice,
+          boundaryPrice: quotePrice,
         });
         await this.#rebalanceChaseSession(session);
         return;
@@ -9905,7 +9905,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         sessionId,
         session,
         maxDistanceBps: session.maxDistanceBps,
-        restingPrice: session.restingPrice,
+        boundaryPrice: session.restingPrice,
       });
       await this.#rebalanceChaseSession(session);
       return;
@@ -10411,6 +10411,12 @@ export class HyperLiquidProvider implements PerpsProvider {
    * calls this; it reports only one that was waiting and owns no child, so
    * the watch of any other session stays untouched.
    *
+   * A stop can arrive while the session's first submission is in flight — a
+   * cancel or a disconnect during the waiting tick. The venue's answer to
+   * that submission decides the outcome, so the push waits for it to
+   * settle: an accepted attempt is reported by the first-rest path instead,
+   * and only a refused one ends the watch here.
+   *
    * @param sessionId - Session that stopped.
    * @param session - The session itself.
    */
@@ -10420,6 +10426,21 @@ export class HyperLiquidProvider implements PerpsProvider {
       !session.pendingInitialPlacement ||
       session.orderId !== null
     ) {
+      return;
+    }
+    if (session.pendingReplacement) {
+      // Re-evaluated after the in-flight submission settles: if it rested,
+      // the first-rest path reports the watch; if it was refused, the
+      // session owns nothing and the ended outcome fires below.
+      session.pendingReplacement
+        .then(() => {
+          if (session.active) {
+            // A tick re-admitted the session; its own paths report.
+            return;
+          }
+          this.#reportWaitingSessionEnded(sessionId, session);
+        })
+        .catch(() => undefined);
       return;
     }
     session.settledReported = true;
@@ -10436,26 +10457,29 @@ export class HyperLiquidProvider implements PerpsProvider {
    * log it and report the boundary through the callback.
    *
    * A session with a surviving child keeps the `max_distance_reached` status
-   * itself — the child really is resting as an ordinary limit order. One with
-   * nothing resting takes `canceled` with the reason in `stopReason`, so the
-   * status never reads as a resting child that is not there.
+   * itself — the child really is resting as an ordinary limit order, and the
+   * event names its price. One with nothing resting takes `canceled` with the
+   * reason in `stopReason`, and its event carries no resting price: the
+   * boundary quote it never used stays in the log under its own name.
    *
    * @param options - Stop inputs.
    * @param options.sessionId - Session being stopped.
    * @param options.session - The session itself.
    * @param options.maxDistanceBps - The configured boundary, already narrowed
    * by the caller.
-   * @param options.restingPrice - The price that child rests at, or the price
-   * the next attempt would have used when nothing rests.
+   * @param options.boundaryPrice - The clamped quote the next attempt would
+   * have rested at.
    */
   #stopChaseAtMaxDistance(options: {
     sessionId: string;
     session: ChaseSession;
     maxDistanceBps: number;
-    restingPrice: string;
+    boundaryPrice: string;
   }): void {
-    const { sessionId, session, maxDistanceBps, restingPrice } = options;
+    const { sessionId, session, maxDistanceBps, boundaryPrice } = options;
     const restingOrderId = session.orderId;
+    const restingPrice =
+      restingOrderId === null ? undefined : session.restingPrice;
     session.active = false;
     if (restingOrderId === null) {
       session.status = CHASE_ORDER_STATUS.Canceled;
@@ -10467,7 +10491,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     this.#deps.debugLogger.log('Chase max distance reached', {
       sessionId,
       restingOrderId,
-      restingPrice,
+      ...(restingPrice === undefined ? { boundaryPrice } : { restingPrice }),
       maxDistanceBps,
     });
     this.#onChaseOrderMaxDistanceReached?.({
@@ -10475,10 +10499,10 @@ export class HyperLiquidProvider implements PerpsProvider {
       symbol: session.symbol,
       side: session.isBuy ? 'buy' : 'sell',
       restingOrderId,
-      restingPrice,
+      ...(restingPrice === undefined ? {} : { restingPrice }),
       maxDistanceBps,
       timestamp: Date.now(),
-      providerId: PROVIDER_CONFIG.DefaultProvider,
+      providerId: this.protocolId,
     });
   }
 
@@ -11411,10 +11435,15 @@ export class HyperLiquidProvider implements PerpsProvider {
     // Nothing rests: the order filled, something else cancelled it, or a
     // replacement failed to go up. Either way the session ends cleanly.
     if (session.orderId === null) {
-      // The session already holds its ending, unless it was still running.
-      const chaseOrder = isChaseOrderRunning(session)
-        ? undefined
-        : this.#chaseSnapshot(params.orderId, session);
+      // A session that was still running is being cancelled by its caller:
+      // give it a terminal status and a snapshot, so the caller's merger
+      // records the cancellation instead of dropping the row. A session that
+      // never rested — a waiting Chase cancelled before its first child —
+      // publishes no price, per the snapshot's never-rested semantics.
+      if (isChaseOrderRunning(session)) {
+        session.status = CHASE_ORDER_STATUS.Canceled;
+      }
+      const chaseOrder = this.#chaseSnapshot(params.orderId, session);
       session.removeAfterRebalance = true;
       if (await this.#rebalanceChaseSession(session)) {
         this.#chaseSessions.delete(params.orderId);
@@ -11422,7 +11451,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       return {
         success: true,
         orderId: params.orderId,
-        ...(chaseOrder ? { chaseOrder } : {}),
+        chaseOrder,
       };
     }
 

@@ -970,7 +970,12 @@ export type ChaseOrderMaxDistanceReached = {
   symbol: string;
   side: 'buy' | 'sell';
   restingOrderId: string | null;
-  restingPrice: string;
+  /**
+   * Price the resting child sits at. Absent when nothing rests — a Chase
+   * stopped at the boundary before its first child, which never used a
+   * resting price.
+   */
+  restingPrice?: string;
   maxDistanceBps: number;
   timestamp: number;
   providerId: PerpsProviderType;
