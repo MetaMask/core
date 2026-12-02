@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `getVaultWhitelistSignature` method and `SentinelApiService:getVaultWhitelistSignature` action to request a vault deposit signature via `POST /api/vault-whitelist-sign` ([#11788](https://github.com/MetaMask/core/pull/11788))
+  - Accepts a `SentinelVaultWhitelistSignRequest` (`chainId`, `sender`, `recipient`, `amount`) and returns a `SentinelVaultWhitelistSignResponse`: `{ eligible: true, signature, deadline }`, or `{ eligible: false }` when neither sender nor recipient is a subscriber.
+  - Not cached. Each call requests a fresh, single-use signature.
+  - Rejects with a `TimeoutError` when the whole call takes longer than 10 seconds. Other non-2xx responses throw `HttpError` with the response body on `data` when it is JSON. Throws `SentinelChainNotSupportedError` when the chain is not in the registry.
+  - Add the `SentinelApiServiceGetVaultWhitelistSignatureAction` type.
+
 ### Changed
 
 - Bump `@tanstack/query-core` from `^5.103.2` to `^5.108.4` ([#11645](https://github.com/MetaMask/core/pull/11645), [#11815](https://github.com/MetaMask/core/pull/11815))
