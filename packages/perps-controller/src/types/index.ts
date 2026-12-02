@@ -580,8 +580,8 @@ export type OrderResult = {
    * Set only when the placement's strategy was accepted while no child rests:
    * its first attempts were refused (a confirmed post-only would-cross
    * refusal, for example) and the session waits for its next eligible cycle.
-   * The flag means the session has never rested, for as long as it lives —
-   * whether it goes on to rest or stops waiting. Omitted everywhere else —
+   * It describes the state at the moment `placeOrder` returned — the session
+   * may go on to rest or stop waiting after that. Omitted everywhere else —
    * every other successful result rested a child inside the call. Consumers
    * must not treat `success: true` as a venue acceptance without checking it
    * — a waiting handle is neither a fill nor a resting order.
@@ -997,20 +997,6 @@ export type WaitingChaseSettled = {
       outcome: 'ended';
     }
 );
-
-export type ChaseOrderFirstRest = {
-  handle: string;
-  /**
-   * The child that first rested, or null when the waiting session stopped
-   * without ever resting — the watch's terminal outcome, reported so it can
-   * be dropped. No venue acceptance happened in that case.
-   */
-  restingOrderId: string | null;
-  /** Price the first child rests at. Absent when it never rested. */
-  restingPrice?: string;
-  timestamp: number;
-  providerId: PerpsProviderType;
-};
 
 export type Position = {
   symbol: string; // Asset identifier (e.g., 'ETH', 'BTC', 'xyz:TSLA')
