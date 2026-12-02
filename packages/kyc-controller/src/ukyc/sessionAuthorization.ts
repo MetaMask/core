@@ -86,8 +86,6 @@ export async function createUkycSession(params: {
   signedRequests?: readonly KycSignedRequest[];
 }): Promise<KycSessionStatus> {
   const { messenger, localUserSecretStore } = params;
-  // The public half is registered on the session so the server can open the
-  // authorizations. The private half stays on the device.
   const { privateKey: sessionClientPrivateKey, publicKey } =
     await generateKeyPair();
   const sessionClientPublicKey = toBase64Url(publicKey);

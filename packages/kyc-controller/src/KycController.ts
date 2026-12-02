@@ -994,10 +994,6 @@ export class KycController extends BaseController<
     aal2Token: string;
     partnerIdentityToken: string;
   }): Promise<KycSessionStatus> {
-    // Establish a per-session X25519 keypair used to seal authorizations. The
-    // private half stays on the device; the public half is registered on the
-    // session so the server can open later authorizations. Each encryption
-    // schema from session creation supplies the matching server public key.
     const keyPair = await generateKeyPair();
     const sessionClientPrivateKey = keyPair.privateKey;
     const sessionClientPublicKey = toBase64Url(keyPair.publicKey);
