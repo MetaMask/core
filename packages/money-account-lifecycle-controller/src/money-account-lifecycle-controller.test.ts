@@ -1,5 +1,8 @@
 import { deriveStateFromMetadata } from '@metamask/base-controller';
-import type { DerivedIdentitiesResponse } from '@metamask/chomp-api-service';
+import type {
+  AddressIdentityResponse,
+  DerivedIdentitiesResponse,
+} from '@metamask/chomp-api-service';
 import { createDeferredPromise } from '@metamask/utils';
 import { describe, it, expect, vi } from 'vitest';
 
@@ -10,6 +13,8 @@ import {
   SFA_IDENTITY,
   MFA_IDENTITY,
   MIGRATING_IDENTITY,
+  SCHEDULED_RETIREMENT,
+  buildPreviousAddressResponse,
   getLifecycle,
   flushPromises,
   withController,
@@ -23,6 +28,7 @@ describe('MoneyAccountLifecycleController', () => {
         expect(controller.state).toStrictEqual({
           moneyAccounts: {},
           addressRegistrations: {},
+          addressRetirements: {},
         });
       });
     });
@@ -37,6 +43,9 @@ describe('MoneyAccountLifecycleController', () => {
         },
         addressRegistrations: {
           [MONEY_ACCOUNT_KEY]: { isRegistered: true },
+        },
+        addressRetirements: {
+          [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
         },
       };
 
@@ -308,6 +317,7 @@ describe('MoneyAccountLifecycleController', () => {
               currentAddress: lifecycle.identity.currentAddress,
               previousAddresses: lifecycle.identity.previousAddresses,
               status: lifecycle.identity.status,
+              retirements: {},
             });
           },
         );
@@ -326,6 +336,7 @@ describe('MoneyAccountLifecycleController', () => {
           currentAddress: SUCCESSOR_ADDRESS,
           previousAddresses: [MONEY_ACCOUNT_ADDRESS],
           status: 'DONE',
+          retirements: {},
         });
       });
     });
@@ -344,6 +355,7 @@ describe('MoneyAccountLifecycleController', () => {
             currentAddress: MONEY_ACCOUNT_KEY,
             previousAddresses: [],
             status: 'NONE',
+            retirements: {},
           });
         },
       );
@@ -369,6 +381,33 @@ describe('MoneyAccountLifecycleController', () => {
         },
         ({ controller }) => {
           expect(controller.getMoneyAccountIdentity()).toBeUndefined();
+        },
+      );
+    });
+
+    it('includes the recorded retirement of each previous address', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              moneyAccounts: {
+                [MONEY_ACCOUNT_KEY]: { type: 'mfa', identity: MFA_IDENTITY },
+              },
+              addressRetirements: {
+                [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
+                '0x00000000000000000000000000000000000000ee':
+                  SCHEDULED_RETIREMENT,
+              },
+            },
+          },
+        },
+        ({ controller }) => {
+          expect(controller.getMoneyAccountIdentity()).toStrictEqual({
+            currentAddress: SUCCESSOR_ADDRESS,
+            previousAddresses: [MONEY_ACCOUNT_ADDRESS],
+            status: 'DONE',
+            retirements: { [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT },
+          });
         },
       );
     });
@@ -502,6 +541,7 @@ describe('MoneyAccountLifecycleController', () => {
         expect(controller.state).toStrictEqual({
           moneyAccounts: {},
           addressRegistrations: {},
+          addressRetirements: {},
         });
       });
     });
@@ -548,6 +588,24 @@ describe('MoneyAccountLifecycleController', () => {
         await flushPromises();
 
         expect(controller.state.addressRegistrations).toStrictEqual({});
+      });
+    });
+
+    it('discards a retirement response that arrives after it is called', async () => {
+      await withController(async ({ controller, mocks, init }) => {
+        const { promise, resolve } =
+          createDeferredPromise<AddressIdentityResponse>();
+        mocks.getDerivedIdentities.mockResolvedValue({
+          identities: [MFA_IDENTITY],
+        });
+        mocks.getDerivedIdentityByAddress.mockReturnValue(promise);
+
+        await init();
+        controller.clearState();
+        resolve(buildPreviousAddressResponse(SCHEDULED_RETIREMENT));
+        await flushPromises();
+
+        expect(controller.state.addressRetirements).toStrictEqual({});
       });
     });
 
@@ -706,6 +764,7 @@ describe('MoneyAccountLifecycleController', () => {
         ).toMatchInlineSnapshot(`
           {
             "addressRegistrations": {},
+            "addressRetirements": {},
             "moneyAccounts": {},
           }
         `);
@@ -723,6 +782,7 @@ describe('MoneyAccountLifecycleController', () => {
         ).toMatchInlineSnapshot(`
           {
             "addressRegistrations": {},
+            "addressRetirements": {},
             "moneyAccounts": {},
           }
         `);
@@ -739,6 +799,7 @@ describe('MoneyAccountLifecycleController', () => {
           ),
         ).toMatchInlineSnapshot(`
           {
+            "addressRetirements": {},
             "moneyAccounts": {},
           }
         `);

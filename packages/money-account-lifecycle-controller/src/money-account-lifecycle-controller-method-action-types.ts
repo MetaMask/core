@@ -16,9 +16,11 @@ import type { MoneyAccountLifecycleController } from './money-account-lifecycle-
  * successor, or a valid MFA, along with its identity. After each fetch, or
  * when the recorded lifecycle changes, looks up whether the Money Account
  * address, and the identity's current address for a valid MFA, are
- * registered with CHOMP. For a valid MFA, makes `MoneyAccountController`'s
- * MPC money account its default once that account exists and matches the
- * identity's current address; it never creates the MPC money account.
+ * registered with CHOMP, and records the monitoring retirement of each
+ * previous address of the identity. For a valid MFA, makes
+ * `MoneyAccountController`'s MPC money account its default once that
+ * account exists and matches the identity's current address; it never
+ * creates the MPC money account.
  * Never upgrades the Money Account itself; clients do so through
  * `upgradeMoneyAccount`.
  */
@@ -36,8 +38,9 @@ export type MoneyAccountLifecycleControllerInitAction = {
  * A Money Account that is not in an identity has not been registered with
  * CHOMP yet, so it is projected as its own identity with status `NONE`.
  *
- * @returns The identity's current address, previous addresses, and status,
- * or `undefined` when there is no Money Account or no lifecycle has been
+ * @returns The identity's current address, previous addresses, status, and
+ * the recorded monitoring retirement of each previous address, or
+ * `undefined` when there is no Money Account or no lifecycle has been
  * recorded for it yet.
  */
 export type MoneyAccountLifecycleControllerGetMoneyAccountIdentityAction = {
@@ -47,7 +50,7 @@ export type MoneyAccountLifecycleControllerGetMoneyAccountIdentityAction = {
 
 /**
  * Refetches derived identities from CHOMP and re-records the Money Account
- * lifecycle and registration statuses. CHOMP cannot push updates, so clients
+ * lifecycle, registration statuses, and previous address retirements. CHOMP cannot push updates, so clients
  * call this to pick up changes made elsewhere, such as another device
  * migrating the Money Account to MFA (for example, when a screen gains focus).
  * Joins a fetch already in flight instead of starting another.
@@ -138,9 +141,10 @@ export type MoneyAccountLifecycleControllerStartMigrationAction = {
 };
 
 /**
- * Clears all recorded lifecycles and address registrations, for example
- * when the wallet is reset. Also discards the derived identities and any
- * identity or registration status request in flight, so nothing from the
+ * Clears all recorded lifecycles, address registrations, and address
+ * retirements, for example when the wallet is reset. Also discards the
+ * derived identities and any identity, registration status, or retirement
+ * request in flight, so nothing from the
  * previous wallet is recorded afterwards, and the next sync fetches
  * identities again. An upgrade in flight stops without refetching
  * identities, and a migration in flight throws before its next step.

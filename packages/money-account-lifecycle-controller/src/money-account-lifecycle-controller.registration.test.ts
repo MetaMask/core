@@ -1,4 +1,8 @@
-import type { DerivedIdentitiesResponse } from '@metamask/chomp-api-service';
+import type {
+  AddressIdentityResponse,
+  AddressMonitoringRetirement,
+  DerivedIdentitiesResponse,
+} from '@metamask/chomp-api-service';
 import type { MoneyAccountRegistrationStatus } from '@metamask/money-account-upgrade-controller';
 import { createDeferredPromise } from '@metamask/utils';
 import { describe, it, expect } from 'vitest';
@@ -10,6 +14,8 @@ import {
   SFA_IDENTITY,
   MFA_IDENTITY,
   MIGRATING_IDENTITY,
+  SCHEDULED_RETIREMENT,
+  buildPreviousAddressResponse,
   flushPromises,
   getLifecycle,
   withController,
@@ -142,6 +148,155 @@ describe('MoneyAccountLifecycleController', () => {
           [MONEY_ACCOUNT_KEY]: { isRegistered: true },
         });
       });
+    });
+  });
+
+  describe('address retirement', () => {
+    it('records the retirement of each previous address of an MFA, keyed by lowercased address', async () => {
+      await withController(async ({ controller, mocks, init }) => {
+        mocks.getDerivedIdentities.mockResolvedValue({
+          identities: [MFA_IDENTITY],
+        });
+        mocks.getDerivedIdentityByAddress.mockResolvedValue(
+          buildPreviousAddressResponse(SCHEDULED_RETIREMENT),
+        );
+
+        await init();
+        await flushPromises();
+
+        expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(1);
+        expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledWith(
+          MONEY_ACCOUNT_ADDRESS,
+        );
+        expect(controller.state.addressRetirements).toStrictEqual({
+          [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
+        });
+        expect(controller.getMoneyAccountIdentity()?.retirements).toStrictEqual(
+          { [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT },
+        );
+      });
+    });
+
+    it('does not look up retirements for an SFA, which has no previous addresses', async () => {
+      await withController(async ({ controller, mocks, init }) => {
+        await init();
+        await flushPromises();
+
+        expect(mocks.getDerivedIdentityByAddress).not.toHaveBeenCalled();
+        expect(controller.state.addressRetirements).toStrictEqual({});
+      });
+    });
+
+    it.each([
+      ['no retirement', buildPreviousAddressResponse(null)],
+      ['no address identity', null],
+    ])(
+      'removes a recorded retirement when CHOMP reports %s for the address',
+      async (_description, response) => {
+        await withController(
+          {
+            options: {
+              state: {
+                addressRetirements: {
+                  [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
+                },
+              },
+            },
+          },
+          async ({ controller, mocks, init }) => {
+            mocks.getDerivedIdentities.mockResolvedValue({
+              identities: [MFA_IDENTITY],
+            });
+            mocks.getDerivedIdentityByAddress.mockResolvedValue(response);
+
+            await init();
+            await flushPromises();
+
+            expect(controller.state.addressRetirements).toStrictEqual({});
+          },
+        );
+      },
+    );
+
+    it('leaves the recorded retirements untouched when CHOMP reports the same retirement', async () => {
+      const addressRetirements = {
+        [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
+      };
+      await withController(
+        { options: { state: { addressRetirements } } },
+        async ({ controller, mocks, init }) => {
+          mocks.getDerivedIdentities.mockResolvedValue({
+            identities: [MFA_IDENTITY],
+          });
+          mocks.getDerivedIdentityByAddress.mockResolvedValue(
+            buildPreviousAddressResponse({ ...SCHEDULED_RETIREMENT }),
+          );
+          const recorded = controller.state.addressRetirements;
+
+          await init();
+          await flushPromises();
+
+          expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(1);
+          expect(controller.state.addressRetirements).toBe(recorded);
+        },
+      );
+    });
+
+    it('discards a lookup response that arrives after a newer lookup for the same address', async () => {
+      await withController(async ({ controller, mocks, init }) => {
+        const { promise, resolve } =
+          createDeferredPromise<AddressIdentityResponse>();
+        const retired: AddressMonitoringRetirement = {
+          ...SCHEDULED_RETIREMENT,
+          state: 'RETIRED',
+          retiredAt: SCHEDULED_RETIREMENT.retiresAt,
+        };
+        mocks.getDerivedIdentities.mockResolvedValue({
+          identities: [MFA_IDENTITY],
+        });
+        mocks.getDerivedIdentityByAddress
+          .mockReturnValueOnce(promise)
+          .mockResolvedValueOnce(buildPreviousAddressResponse(retired));
+        await init();
+
+        await controller.refresh();
+        await flushPromises();
+        resolve(buildPreviousAddressResponse(SCHEDULED_RETIREMENT));
+        await flushPromises();
+
+        expect(controller.state.addressRetirements).toStrictEqual({
+          [MONEY_ACCOUNT_KEY]: retired,
+        });
+      });
+    });
+
+    it('reports a failed lookup and keeps the previously recorded retirement', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              addressRetirements: {
+                [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
+              },
+            },
+          },
+        },
+        async ({ controller, mocks, init }) => {
+          const error = new Error('Lookup failed');
+          mocks.getDerivedIdentities.mockResolvedValue({
+            identities: [MFA_IDENTITY],
+          });
+          mocks.getDerivedIdentityByAddress.mockRejectedValue(error);
+
+          await init();
+          await flushPromises();
+
+          expect(mocks.captureException).toHaveBeenCalledWith(error);
+          expect(controller.state.addressRetirements).toStrictEqual({
+            [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
+          });
+        },
+      );
     });
   });
 
@@ -422,6 +577,7 @@ describe('MoneyAccountLifecycleController', () => {
           currentAddress: MONEY_ACCOUNT_ADDRESS,
           previousAddresses: [],
           status: 'DONE',
+          retirements: {},
         });
       });
     });

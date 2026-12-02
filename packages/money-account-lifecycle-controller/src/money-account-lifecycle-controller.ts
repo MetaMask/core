@@ -6,6 +6,7 @@ import type {
 import { BaseController } from '@metamask/base-controller';
 import { ChompApiError } from '@metamask/chomp-api-service';
 import type {
+  AddressMonitoringRetirement,
   ChompApiServiceGetDerivedIdentitiesAction,
   ChompApiServiceGetDerivedIdentityByAddressAction,
   ChompApiServiceStartFundsTransferAction,
@@ -88,6 +89,15 @@ export type MoneyAccountLifecycleControllerState = {
   addressRegistrations: {
     [address: string]: AddressRegistration;
   };
+  /**
+   * The monitoring retirement of each previous address of the Money Account
+   * identity, keyed by lowercased address, including when the migration away
+   * from it completed. An address is absent until CHOMP has scheduled its
+   * retirement.
+   */
+  addressRetirements: {
+    [address: string]: AddressMonitoringRetirement;
+  };
 };
 
 const moneyAccountLifecycleControllerMetadata = {
@@ -103,12 +113,19 @@ const moneyAccountLifecycleControllerMetadata = {
     persist: true,
     usedInUi: false,
   },
+  addressRetirements: {
+    includeInDebugSnapshot: false,
+    includeInStateLogs: true,
+    persist: true,
+    usedInUi: true,
+  },
 } satisfies StateMetadata<MoneyAccountLifecycleControllerState>;
 
 export function getDefaultMoneyAccountLifecycleControllerState(): MoneyAccountLifecycleControllerState {
   return {
     moneyAccounts: {},
     addressRegistrations: {},
+    addressRetirements: {},
   };
 }
 
@@ -124,7 +141,14 @@ const MESSENGER_EXPOSED_METHODS = [
 export type MoneyAccountIdentity = Pick<
   DerivedIdentity,
   'currentAddress' | 'previousAddresses' | 'status'
->;
+> & {
+  /**
+   * The monitoring retirement of each previous address, keyed by lowercased
+   * address, including when the migration away from it completed. A previous
+   * address is absent until CHOMP has scheduled its retirement.
+   */
+  retirements: Record<Hex, AddressMonitoringRetirement>;
+};
 
 export type MoneyAccountLifecycleControllerGetStateAction =
   ControllerGetStateAction<
@@ -202,6 +226,11 @@ export class MoneyAccountLifecycleController extends BaseController<
     Promise<MoneyAccountRegistrationStatus>
   >();
 
+  readonly #retirementRequests = new Map<
+    string,
+    Promise<AddressMonitoringRetirement | null>
+  >();
+
   #isMigrationInFlight = false;
 
   /**
@@ -251,9 +280,11 @@ export class MoneyAccountLifecycleController extends BaseController<
    * successor, or a valid MFA, along with its identity. After each fetch, or
    * when the recorded lifecycle changes, looks up whether the Money Account
    * address, and the identity's current address for a valid MFA, are
-   * registered with CHOMP. For a valid MFA, makes `MoneyAccountController`'s
-   * MPC money account its default once that account exists and matches the
-   * identity's current address; it never creates the MPC money account.
+   * registered with CHOMP, and records the monitoring retirement of each
+   * previous address of the identity. For a valid MFA, makes
+   * `MoneyAccountController`'s MPC money account its default once that
+   * account exists and matches the identity's current address; it never
+   * creates the MPC money account.
    * Never upgrades the Money Account itself; clients do so through
    * `upgradeMoneyAccount`.
    */
@@ -286,8 +317,9 @@ export class MoneyAccountLifecycleController extends BaseController<
    * A Money Account that is not in an identity has not been registered with
    * CHOMP yet, so it is projected as its own identity with status `NONE`.
    *
-   * @returns The identity's current address, previous addresses, and status,
-   * or `undefined` when there is no Money Account or no lifecycle has been
+   * @returns The identity's current address, previous addresses, status, and
+   * the recorded monitoring retirement of each previous address, or
+   * `undefined` when there is no Money Account or no lifecycle has been
    * recorded for it yet.
    */
   getMoneyAccountIdentity(): MoneyAccountIdentity | undefined {
@@ -310,16 +342,25 @@ export class MoneyAccountLifecycleController extends BaseController<
         currentAddress: moneyAccountKey,
         previousAddresses: [],
         status: 'NONE',
+        retirements: {},
       };
     }
 
     const { currentAddress, previousAddresses, status } = lifecycle.identity;
-    return { currentAddress, previousAddresses, status };
+    const retirements: Record<Hex, AddressMonitoringRetirement> = {};
+    for (const previousAddress of previousAddresses) {
+      const addressKey = previousAddress.toLowerCase() as Hex;
+      const retirement = this.state.addressRetirements[addressKey];
+      if (retirement) {
+        retirements[addressKey] = retirement;
+      }
+    }
+    return { currentAddress, previousAddresses, status, retirements };
   }
 
   /**
    * Refetches derived identities from CHOMP and re-records the Money Account
-   * lifecycle and registration statuses. CHOMP cannot push updates, so clients
+   * lifecycle, registration statuses, and previous address retirements. CHOMP cannot push updates, so clients
    * call this to pick up changes made elsewhere, such as another device
    * migrating the Money Account to MFA (for example, when a screen gains focus).
    * Joins a fetch already in flight instead of starting another.
@@ -515,9 +556,10 @@ export class MoneyAccountLifecycleController extends BaseController<
   }
 
   /**
-   * Clears all recorded lifecycles and address registrations, for example
-   * when the wallet is reset. Also discards the derived identities and any
-   * identity or registration status request in flight, so nothing from the
+   * Clears all recorded lifecycles, address registrations, and address
+   * retirements, for example when the wallet is reset. Also discards the
+   * derived identities and any identity, registration status, or retirement
+   * request in flight, so nothing from the
    * previous wallet is recorded afterwards, and the next sync fetches
    * identities again. An upgrade in flight stops without refetching
    * identities, and a migration in flight throws before its next step.
@@ -530,6 +572,7 @@ export class MoneyAccountLifecycleController extends BaseController<
     this.#isFetchingDerivedIdentities = false;
     this.#derivedIdentities = undefined;
     this.#registrationStatusRequests.clear();
+    this.#retirementRequests.clear();
 
     this.update(() => getDefaultMoneyAccountLifecycleControllerState());
   }
@@ -908,6 +951,13 @@ export class MoneyAccountLifecycleController extends BaseController<
           (error: unknown) => this.#reportError(error),
         );
       }
+      if (lifecycle.type !== 'notInIdentity') {
+        for (const previousAddress of lifecycle.identity.previousAddresses) {
+          this.#fetchRetirement(previousAddress).catch((error: unknown) =>
+            this.#reportError(error),
+          );
+        }
+      }
     } catch (error) {
       this.#reportError(error);
     }
@@ -950,6 +1000,44 @@ export class MoneyAccountLifecycleController extends BaseController<
     } finally {
       if (this.#registrationStatusRequests.get(addressKey) === request) {
         this.#registrationStatusRequests.delete(addressKey);
+      }
+    }
+  }
+
+  /**
+   * Records the monitoring retirement of a previous address of the Money
+   * Account identity. CHOMP only reports it once it has scheduled the
+   * retirement, so until then nothing is recorded for the address.
+   *
+   * @param address - The previous address.
+   */
+  async #fetchRetirement(address: Hex): Promise<void> {
+    const addressKey = address.toLowerCase();
+    const request = this.messenger
+      .call('ChompApiService:getDerivedIdentityByAddress', address)
+      .then((response) => response?.address.retirement ?? null);
+    this.#retirementRequests.set(addressKey, request);
+
+    try {
+      const retirement = await request;
+      if (
+        this.#retirementRequests.get(addressKey) === request &&
+        !deepEqual(
+          this.state.addressRetirements[addressKey],
+          retirement ?? undefined,
+        )
+      ) {
+        this.update((state) => {
+          if (retirement) {
+            state.addressRetirements[addressKey] = retirement;
+          } else {
+            delete state.addressRetirements[addressKey];
+          }
+        });
+      }
+    } finally {
+      if (this.#retirementRequests.get(addressKey) === request) {
+        this.#retirementRequests.delete(addressKey);
       }
     }
   }

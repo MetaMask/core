@@ -1,5 +1,6 @@
 import type {
   AddressIdentityResponse,
+  AddressMonitoringRetirement,
   DerivedIdentitiesResponse,
   DerivedIdentity,
   DerivedIdentityMigration,
@@ -62,6 +63,14 @@ export const MFA_IDENTITY: DerivedIdentity = {
   migration: null,
 };
 
+export const SCHEDULED_RETIREMENT: AddressMonitoringRetirement = {
+  state: 'SCHEDULED',
+  migratedAt: '2026-12-02T11:54:35.682Z',
+  retiresAt: '2027-03-02T11:54:35.682Z',
+  retiredAt: null,
+  restoredAt: null,
+};
+
 export const MFA_ACCOUNT_ADDRESS = '0x00000000000000000000000000000000000000Dd';
 
 export const MFA_MONEY_ACCOUNT = {
@@ -108,6 +117,29 @@ export function buildLinkedIdentityResponse(
       role: 'CURRENT',
       predecessor: null,
       successor: to,
+      retirement: null,
+    },
+  };
+}
+
+/**
+ * Builds the CHOMP response for the money account address once it is a
+ * previous address of an MFA identity.
+ *
+ * @param retirement - The monitoring retirement CHOMP reports for the address.
+ * @returns The address identity response.
+ */
+export function buildPreviousAddressResponse(
+  retirement: AddressMonitoringRetirement | null,
+): AddressIdentityResponse {
+  return {
+    identity: MFA_IDENTITY,
+    address: {
+      address: MONEY_ACCOUNT_KEY as Hex,
+      role: 'PREVIOUS',
+      predecessor: null,
+      successor: SUCCESSOR_ADDRESS.toLowerCase() as Hex,
+      retirement,
     },
   };
 }

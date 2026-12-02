@@ -7,8 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Record the monitoring retirement of each previous address of the Money Account identity ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+  - Each time the identity is fetched, the controller looks up every previous address with `ChompApiService:getDerivedIdentityByAddress` and records its retirement in the new `addressRetirements` state, keyed by lowercased address.
+
 ### Changed
 
+- **BREAKING:** Add required `addressRetirements` property to `MoneyAccountLifecycleControllerState` ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+  - Code that builds the state, such as test fixtures, must now set it; its default is `{}`. Persisted state without it is still accepted, because the constructor merges the given state over the defaults.
+- **BREAKING:** Add required `retirements` property to `MoneyAccountIdentity`, returned by `getMoneyAccountIdentity` ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+  - It maps each previous address that has a recorded retirement to that retirement, including when the address migrated and when it retires.
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/subscription-controller` from `^16.0.0` to `^16.0.1` ([#11800](https://github.com/MetaMask/core/pull/11800))
 
