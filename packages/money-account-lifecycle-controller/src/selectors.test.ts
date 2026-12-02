@@ -231,16 +231,19 @@ describe('moneyAccountLifecycleControllerSelectors', () => {
     it.each([
       ['before the funds transfer starts', MIGRATING],
       ['once the money account has migrated', MIGRATED],
-    ])('counts an unfinished afterDone migrator %s', (_description, lifecycle) => {
-      expect(
-        selectHasUnfinishedBindingMigrations(
-          buildState(lifecycle, [
-            ['afterLink', 'completed'],
-            ['afterDone', 'pending'],
-          ]),
-        ),
-      ).toBe(true);
-    });
+    ])(
+      'counts an unfinished afterDone migrator %s',
+      (_description, lifecycle) => {
+        expect(
+          selectHasUnfinishedBindingMigrations(
+            buildState(lifecycle, [
+              ['afterLink', 'completed'],
+              ['afterDone', 'pending'],
+            ]),
+          ),
+        ).toBe(true);
+      },
+    );
   });
 
   describe('selectBlockedBindingMigrations', () => {
