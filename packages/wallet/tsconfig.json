@@ -111,6 +111,9 @@
     },
     {
       "path": "../eth-json-rpc-middleware"
+    },
+    {
+      "path": "../multichain-api-middleware"
     }
   ],
   "include": ["../../types", "./src"]
