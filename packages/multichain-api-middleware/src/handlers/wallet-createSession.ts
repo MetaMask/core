@@ -1,4 +1,4 @@
-import type { AccountsController } from '@metamask/accounts-controller';
+import type { AccountsControllerListAccountsAction } from '@metamask/accounts-controller';
 import {
   Caip25CaveatType,
   Caip25EndowmentPermissionName,
@@ -25,14 +25,16 @@ import type {
   JsonRpcEngineEndCallback,
   JsonRpcEngineNextCallback,
 } from '@metamask/json-rpc-engine';
-import type { NetworkController } from '@metamask/network-controller';
+import type { Messenger } from '@metamask/messenger';
+import type { NetworkControllerGetNetworkConfigurationByChainIdAction } from '@metamask/network-controller';
 import { invalidParams } from '@metamask/permission-controller';
-import type {
-  GenericPermissionController,
-  RequestedPermissions,
-} from '@metamask/permission-controller';
+import type { PermissionControllerRequestPermissionsAction } from '@metamask/permission-controller';
 import { JsonRpcError, rpcErrors } from '@metamask/rpc-errors';
-import type { MultichainRoutingService } from '@metamask/snaps-controllers';
+import type {
+  MultichainRoutingServiceGetSupportedAccountsAction,
+  MultichainRoutingServiceGetSupportedMethodsAction,
+  MultichainRoutingServiceIsSupportedScopeAction,
+} from '@metamask/snaps-controllers';
 import {
   isPlainObject,
   KnownCaipNamespace,
@@ -40,6 +42,7 @@ import {
 } from '@metamask/utils';
 import type {
   CaipAccountId,
+  CaipChainId,
   Hex,
   Json,
   JsonRpcRequest,
@@ -48,27 +51,25 @@ import type {
 
 import type {
   GetCapabilitiesHook,
-  GetNonEvmSupportedMethodsHook,
   SortAccountIdsByLastSelectedHook,
 } from './types.js';
 
 const SOLANA_CAIP_CHAIN_ID = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
 
-export type WalletCreateSessionHooks = GetNonEvmSupportedMethodsHook &
-  SortAccountIdsByLastSelectedHook &
+export type WalletCreateSessionHooks = SortAccountIdsByLastSelectedHook &
   GetCapabilitiesHook & {
-    listAccounts: AccountsController['listAccounts'];
-    findNetworkClientIdByChainId: NetworkController['findNetworkClientIdByChainId'];
-    requestPermissionsForOrigin: (
-      requestedPermissions: RequestedPermissions,
-      metadata?: Record<string, Json>,
-    ) => ReturnType<GenericPermissionController['requestPermissions']>;
-    isNonEvmScopeSupported: MultichainRoutingService['isSupportedScope'];
-    getNonEvmAccountAddresses: MultichainRoutingService['getSupportedAccounts'];
     trackSessionCreatedEvent:
       | ((approvedCaip25CaveatValue: Caip25CaveatValue) => void)
       | null;
   };
+
+export type WalletCreateSessionActions =
+  | AccountsControllerListAccountsAction
+  | NetworkControllerGetNetworkConfigurationByChainIdAction
+  | PermissionControllerRequestPermissionsAction
+  | MultichainRoutingServiceGetSupportedMethodsAction
+  | MultichainRoutingServiceIsSupportedScopeAction
+  | MultichainRoutingServiceGetSupportedAccountsAction;
 
 type Params = Caip25Authorization;
 
@@ -93,15 +94,10 @@ type Result = {
  * @param _next - The next middleware function.
  * @param end - The end function.
  * @param hooks - The hooks object.
- * @param hooks.listAccounts - The hook that returns an array of the wallet's evm accounts.
- * @param hooks.findNetworkClientIdByChainId - The hook that returns the networkClientId for a chainId.
- * @param hooks.requestPermissionsForOrigin - The hook that approves and grants requested permissions.
- * @param hooks.getNonEvmSupportedMethods - The hook that returns the supported methods for a non EVM scope.
- * @param hooks.isNonEvmScopeSupported - The hook that returns true if a non EVM scope is supported.
- * @param hooks.getNonEvmAccountAddresses - The hook that returns a list of CaipAccountIds that are supported for a CaipChainId.
  * @param hooks.sortAccountIdsByLastSelected - A function that accepts an array of CaipAccountId and returns an array of CaipAccountId sorted by last selected.
  * @param hooks.getCapabilities - A function that returns the capabilities for a given address.
  * @param hooks.trackSessionCreatedEvent - An optional hook for platform specific logic to run.
+ * @param messenger - The messenger.
  * @returns A promise with wallet_createSession handler
  */
 async function handleWalletCreateSession(
@@ -110,6 +106,7 @@ async function handleWalletCreateSession(
   _next: JsonRpcEngineNextCallback,
   end: JsonRpcEngineEndCallback,
   hooks: WalletCreateSessionHooks,
+  messenger: Messenger<string, WalletCreateSessionActions>,
 ): Promise<void> {
   if (!isPlainObject(req.params)) {
     return end(invalidParams({ data: { request: req } }));
@@ -130,23 +127,26 @@ async function handleWalletCreateSession(
     const { normalizedRequiredScopes, normalizedOptionalScopes } =
       validateAndNormalizeScopes(requiredScopes || {}, optionalScopes || {});
 
+    const getNonEvmSupportedMethods = (scope: CaipChainId) =>
+      messenger.call('MultichainRoutingService:getSupportedMethods', scope);
+
+    const isNonEvmScopeSupported = (scope: CaipChainId) =>
+      messenger.call('MultichainRoutingService:isSupportedScope', scope);
+
     const requiredScopesWithSupportedMethodsAndNotifications =
       getSupportedScopeObjects(normalizedRequiredScopes, {
-        getNonEvmSupportedMethods: hooks.getNonEvmSupportedMethods,
+        getNonEvmSupportedMethods,
       });
     const optionalScopesWithSupportedMethodsAndNotifications =
       getSupportedScopeObjects(normalizedOptionalScopes, {
-        getNonEvmSupportedMethods: hooks.getNonEvmSupportedMethods,
+        getNonEvmSupportedMethods,
       });
 
-    const networkClientExistsForChainId = (chainId: Hex) => {
-      try {
-        hooks.findNetworkClientIdByChainId(chainId);
-        return true;
-      } catch {
-        return false;
-      }
-    };
+    const networkClientExistsForChainId = (chainId: Hex) =>
+      messenger.call(
+        'NetworkController:getNetworkConfigurationByChainId',
+        chainId,
+      ) !== undefined;
 
     // if solana is a requested scope but not supported, we add a promptToCreateSolanaAccount flag to request
     const isSolanaRequested =
@@ -161,8 +161,10 @@ async function handleWalletCreateSession(
 
     let promptToCreateSolanaAccount = false;
     if (isSolanaRequested) {
-      const supportedSolanaAccounts =
-        hooks.getNonEvmAccountAddresses(SOLANA_CAIP_CHAIN_ID);
+      const supportedSolanaAccounts = messenger.call(
+        'MultichainRoutingService:getSupportedAccounts',
+        SOLANA_CAIP_CHAIN_ID,
+      );
       promptToCreateSolanaAccount = supportedSolanaAccounts.length === 0;
     }
 
@@ -171,8 +173,8 @@ async function handleWalletCreateSession(
       {
         isEvmChainIdSupported: networkClientExistsForChainId,
         isEvmChainIdSupportable: () => false, // intended for future usage with eip3085 scopedProperties
-        getNonEvmSupportedMethods: hooks.getNonEvmSupportedMethods,
-        isNonEvmScopeSupported: hooks.isNonEvmScopeSupported,
+        getNonEvmSupportedMethods,
+        isNonEvmScopeSupported,
       },
     );
 
@@ -181,8 +183,8 @@ async function handleWalletCreateSession(
       {
         isEvmChainIdSupported: networkClientExistsForChainId,
         isEvmChainIdSupportable: () => false, // intended for future usage with eip3085 scopedProperties
-        getNonEvmSupportedMethods: hooks.getNonEvmSupportedMethods,
-        isNonEvmScopeSupported: hooks.isNonEvmScopeSupported,
+        getNonEvmSupportedMethods,
+        isNonEvmScopeSupported,
       },
     );
 
@@ -196,8 +198,8 @@ async function handleWalletCreateSession(
       supportedOptionalScopes,
     ]);
 
-    const existingEvmAddresses = hooks
-      .listAccounts()
+    const existingEvmAddresses = messenger
+      .call('AccountsController:listAccounts')
       .map((account) => account.address);
 
     const supportedRequestedAccountAddresses =
@@ -215,8 +217,8 @@ async function handleWalletCreateSession(
           }
 
           // If the namespace is not eip155 (EVM) we do a case sensitive check
-          return hooks
-            .getNonEvmAccountAddresses(caipChainId)
+          return messenger
+            .call('MultichainRoutingService:getSupportedAccounts', caipChainId)
             .some((existingCaipAddress) => {
               return requestedAccountAddress === existingCaipAddress;
             });
@@ -255,7 +257,9 @@ async function handleWalletCreateSession(
       }
     }
 
-    const [grantedPermissions] = await hooks.requestPermissionsForOrigin(
+    const [grantedPermissions] = await messenger.call(
+      'PermissionController:requestPermissions',
+      { origin: req.origin },
       {
         [Caip25EndowmentPermissionName]: {
           caveats: [
@@ -281,7 +285,7 @@ async function handleWalletCreateSession(
     }
 
     const sessionScopes = getSessionScopes(approvedCaip25CaveatValue, {
-      getNonEvmSupportedMethods: hooks.getNonEvmSupportedMethods,
+      getNonEvmSupportedMethods,
       sortAccountIdsByLastSelected: hooks.sortAccountIdsByLastSelected,
     });
 
@@ -306,7 +310,7 @@ async function handleWalletCreateSession(
 
 export type WalletCreateSessionHandler = MethodHandler<
   WalletCreateSessionHooks,
-  never,
+  WalletCreateSessionActions,
   Params,
   Result,
   { origin: string }
@@ -315,14 +319,16 @@ export type WalletCreateSessionHandler = MethodHandler<
 export const walletCreateSessionHandler = {
   implementation: handleWalletCreateSession,
   hookNames: {
-    findNetworkClientIdByChainId: true,
-    listAccounts: true,
-    requestPermissionsForOrigin: true,
-    getNonEvmSupportedMethods: true,
-    isNonEvmScopeSupported: true,
-    getNonEvmAccountAddresses: true,
     sortAccountIdsByLastSelected: true,
     getCapabilities: true,
     trackSessionCreatedEvent: true,
   },
+  actionNames: [
+    'AccountsController:listAccounts',
+    'NetworkController:getNetworkConfigurationByChainId',
+    'PermissionController:requestPermissions',
+    'MultichainRoutingService:getSupportedMethods',
+    'MultichainRoutingService:isSupportedScope',
+    'MultichainRoutingService:getSupportedAccounts',
+  ],
 } satisfies WalletCreateSessionHandler;

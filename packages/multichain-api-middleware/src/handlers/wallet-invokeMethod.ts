@@ -11,15 +11,19 @@ import type {
   JsonRpcEngineNextCallback,
   MethodHandler,
 } from '@metamask/json-rpc-engine';
+import type { Messenger } from '@metamask/messenger';
 import type {
-  NetworkClientId,
-  NetworkController,
+  NetworkControllerFindNetworkClientIdByChainIdAction,
+  NetworkControllerGetStateAction,
 } from '@metamask/network-controller';
+import type { PermissionControllerGetCaveatAction } from '@metamask/permission-controller';
 import { providerErrors, rpcErrors } from '@metamask/rpc-errors';
-import type { MultichainRoutingService } from '@metamask/snaps-controllers';
+import type {
+  MultichainRoutingServiceGetSupportedMethodsAction,
+  MultichainRoutingServiceHandleRequestAction,
+} from '@metamask/snaps-controllers';
 import { isObject, KnownCaipNamespace, numberToHex } from '@metamask/utils';
 import type {
-  CaipAccountId,
   CaipChainId,
   Json,
   JsonRpcRequest,
@@ -28,8 +32,6 @@ import type {
 
 import type {
   Caip25Caveat,
-  GetCaveatForOriginHook,
-  GetNonEvmSupportedMethodsHook,
   SortAccountIdsByLastSelectedHook,
 } from './types.js';
 
@@ -43,17 +45,14 @@ export type WalletInvokeMethodRequest =
     origin: string;
   };
 
-export type WalletInvokeMethodHooks = GetCaveatForOriginHook &
-  GetNonEvmSupportedMethodsHook &
-  SortAccountIdsByLastSelectedHook & {
-    findNetworkClientIdByChainId: NetworkController['findNetworkClientIdByChainId'];
-    getSelectedNetworkClientId: () => NetworkClientId;
-    handleNonEvmRequestForOrigin: (params: {
-      connectedAddresses: CaipAccountId[];
-      scope: CaipChainId;
-      request: JsonRpcRequest;
-    }) => ReturnType<MultichainRoutingService['handleRequest']>;
-  };
+export type WalletInvokeMethodHooks = SortAccountIdsByLastSelectedHook;
+
+export type WalletInvokeMethodActions =
+  | PermissionControllerGetCaveatAction
+  | NetworkControllerFindNetworkClientIdByChainIdAction
+  | NetworkControllerGetStateAction
+  | MultichainRoutingServiceGetSupportedMethodsAction
+  | MultichainRoutingServiceHandleRequestAction;
 
 /**
  * Handler for the `wallet_invokeMethod` RPC method as specified by [CAIP-27](https://chainagnostic.org/CAIPs/caip-27).
@@ -65,12 +64,8 @@ export type WalletInvokeMethodHooks = GetCaveatForOriginHook &
  * @param next - The next middleware function.
  * @param end - The end function.
  * @param hooks - The hooks object.
- * @param hooks.getCaveatForOrigin - the hook for getting a caveat from a permission for an origin.
- * @param hooks.findNetworkClientIdByChainId - the hook for finding the networkClientId for a chainId.
- * @param hooks.getSelectedNetworkClientId - the hook for getting the current globally selected networkClientId.
- * @param hooks.getNonEvmSupportedMethods - A function that returns the supported methods for a non EVM scope.
  * @param hooks.sortAccountIdsByLastSelected - A function that sorts accounts by their last selected order.
- * @param hooks.handleNonEvmRequestForOrigin - A function that sends a request to the MultichainRouter for processing.
+ * @param messenger - The messenger.
  * @returns Nothing.
  */
 async function handleWalletInvokeMethod(
@@ -79,6 +74,7 @@ async function handleWalletInvokeMethod(
   next: JsonRpcEngineNextCallback,
   end: JsonRpcEngineEndCallback,
   hooks: WalletInvokeMethodHooks,
+  messenger: Messenger<string, WalletInvokeMethodActions>,
 ) {
   if (!isObject(request.params)) {
     return end(rpcErrors.invalidParams({ data: { request } }));
@@ -87,21 +83,22 @@ async function handleWalletInvokeMethod(
   const { scope, request: wrappedRequest } = request.params;
   assertIsInternalScopeString(scope);
 
-  let caveat: Caip25Caveat | undefined;
-  try {
-    caveat = hooks.getCaveatForOrigin(
-      Caip25EndowmentPermissionName,
-      Caip25CaveatType,
-    ) as Caip25Caveat | undefined;
-  } catch {
-    // noop
-  }
+  const caveat = messenger.call(
+    'PermissionController:getCaveat',
+    request.origin,
+    Caip25EndowmentPermissionName,
+    Caip25CaveatType,
+  ) as Caip25Caveat | undefined;
   if (!caveat) {
     return end(providerErrors.unauthorized());
   }
 
   const scopeObject = getSessionScopes(caveat.value, {
-    getNonEvmSupportedMethods: hooks.getNonEvmSupportedMethods,
+    getNonEvmSupportedMethods: (supportedScope) =>
+      messenger.call(
+        'MultichainRoutingService:getSupportedMethods',
+        supportedScope,
+      ),
     sortAccountIdsByLastSelected: hooks.sortAccountIdsByLastSelected,
   })[scope];
 
@@ -126,10 +123,13 @@ async function handleWalletInvokeMethod(
   if (isEvmRequest) {
     let networkClientId;
     if (namespace === KnownCaipNamespace.Wallet) {
-      networkClientId = hooks.getSelectedNetworkClientId();
+      networkClientId = messenger.call(
+        'NetworkController:getState',
+      ).selectedNetworkClientId;
     } else if (namespace === KnownCaipNamespace.Eip155) {
       if (reference) {
-        networkClientId = hooks.findNetworkClientIdByChainId(
+        networkClientId = messenger.call(
+          'NetworkController:findNetworkClientIdByChainId',
           numberToHex(parseInt(reference, 10)),
         );
       }
@@ -151,13 +151,17 @@ async function handleWalletInvokeMethod(
   }
 
   try {
-    response.result = await hooks.handleNonEvmRequestForOrigin({
-      connectedAddresses: scopeObject.accounts,
-      // Type assertion: We know that scope is not "wallet" by now because it
-      // is already being handled above.
-      scope: scope as CaipChainId,
-      request: unwrappedRequest,
-    });
+    response.result = await messenger.call(
+      'MultichainRoutingService:handleRequest',
+      {
+        connectedAddresses: scopeObject.accounts,
+        origin: request.origin,
+        // Type assertion: We know that scope is not "wallet" by now because it
+        // is already being handled above.
+        scope: scope as CaipChainId,
+        request: unwrappedRequest,
+      },
+    );
   } catch (err) {
     return end(err);
   }
@@ -166,7 +170,7 @@ async function handleWalletInvokeMethod(
 
 export type WalletInvokeMethodHandler = MethodHandler<
   WalletInvokeMethodHooks,
-  never,
+  WalletInvokeMethodActions,
   WalletInvokeMethodParams,
   Json,
   { origin: string }
@@ -175,11 +179,13 @@ export type WalletInvokeMethodHandler = MethodHandler<
 export const walletInvokeMethodHandler = {
   implementation: handleWalletInvokeMethod,
   hookNames: {
-    getCaveatForOrigin: true,
-    findNetworkClientIdByChainId: true,
-    getSelectedNetworkClientId: true,
-    getNonEvmSupportedMethods: true,
     sortAccountIdsByLastSelected: true,
-    handleNonEvmRequestForOrigin: true,
   },
+  actionNames: [
+    'PermissionController:getCaveat',
+    'NetworkController:findNetworkClientIdByChainId',
+    'NetworkController:getState',
+    'MultichainRoutingService:getSupportedMethods',
+    'MultichainRoutingService:handleRequest',
+  ],
 } satisfies WalletInvokeMethodHandler;
