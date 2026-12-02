@@ -62,10 +62,10 @@
     "@metamask/keyring-api": "^24.3.0",
     "@metamask/keyring-internal-api": "^12.1.2",
     "@metamask/messenger": "^3.0.0",
-    "@metamask/utils": "^12.0.2",
+    "@metamask/utils": "^12.1.0",
     "async-mutex": "^0.5.0",
     "ethereumjs-wallet": "^1.0.2",
-    "immer": "^11.2.10",
+    "immer": "^11.2.13",
     "lodash-es": "^4.18.1",
     "ulid": "^2.4.0"
   },
@@ -83,8 +83,8 @@
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "uuid": "^14.0.3",
-    "vite": "^8.3.8",
-    "vitest": "5.1.1"
+    "vite": "^8.4.0",
+    "vitest": "5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

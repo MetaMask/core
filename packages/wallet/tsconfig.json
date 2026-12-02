@@ -83,7 +83,13 @@
       "path": "../geolocation-controller"
     },
     {
+      "path": "../json-rpc-engine"
+    },
+    {
       "path": "../signature-controller"
+    },
+    {
+      "path": "../core-backend"
     }
   ],
   "include": ["../../types", "./src"]
