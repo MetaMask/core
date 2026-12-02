@@ -7,7 +7,8 @@ import { asLegacyMiddleware } from '@metamask/json-rpc-engine/v2';
 import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
 import { createEngineStream } from '@metamask/json-rpc-middleware-stream';
 import ObjectMultiplex from '@metamask/object-multiplex';
-import { createPermissionMiddleware, SubjectType } from '@metamask/permission-controller';
+import { createPermissionMiddleware } from '@metamask/permission-controller';
+import type { SubjectType } from '@metamask/permission-controller';
 import { createSelectedNetworkMiddleware } from '@metamask/selected-network-controller';
 import type { Json, JsonRpcRequest } from '@metamask/utils';
 import type { Duplex } from 'readable-stream';
@@ -25,6 +26,7 @@ import {
   createSubscriptionManager,
 } from './filters.js';
 import { createUnsupportedMethodMiddleware } from './middleware/unsupported-methods.js';
+import type { RpcOptions } from './types.js';
 
 const METAMASK_EIP_1193_PROVIDER = 'metamask-provider';
 const METAMASK_CAIP_MULTICHAIN_PROVIDER = 'metamask-multichain-provider';
@@ -34,6 +36,7 @@ export type ConnectProviderRpcOptions = {
   origin: string;
   subjectType: SubjectType;
   stream: Duplex;
+  rpcOptions?: RpcOptions;
 };
 
 export function connectProviderRpc(options: ConnectProviderRpcOptions): void {
@@ -78,12 +81,13 @@ export function setupMultiplex(connectionStream: Duplex): ObjectMultiplex {
 
 export type CreateJsonRpcEngineOptions = Pick<
   ConnectProviderRpcOptions,
-  'messenger' | 'origin'
+  'messenger' | 'origin' | 'rpcOptions'
 >;
 
 function createJsonRpcEngine({
   messenger,
   origin,
+  rpcOptions,
 }: CreateJsonRpcEngineOptions): { engine: JsonRpcEngine; destroy: () => void } {
   const engine = new JsonRpcEngine();
 
@@ -120,10 +124,10 @@ function createJsonRpcEngine({
   // middleware above.
   engine.push(
     asLegacyMiddleware(
-      ...(createDefaultApi({ messenger }) as unknown as JsonRpcMiddleware<
-        JsonRpcRequest,
-        Json
-      >[]),
+      ...(createDefaultApi({
+        messenger,
+        methodHandlers: rpcOptions?.methodHandlers,
+      }) as unknown as JsonRpcMiddleware<JsonRpcRequest, Json>[]),
     ),
   );
 
