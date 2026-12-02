@@ -17,9 +17,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `yargs` from `^17.7.2` to `^18.2.0` ([#10446](https://github.com/MetaMask/core/pull/10446), [#10603](https://github.com/MetaMask/core/pull/10603))
 - Bump `yargs-parser` from `^21.1.1` to `^22.0.0` ([#10604](https://github.com/MetaMask/core/pull/10604))
 - Bump `unzipper` from `^0.12.3` to `^0.12.5` ([#11645](https://github.com/MetaMask/core/pull/11645))
-
-### Removed
-
 - Remove the direct `minipass` dependency ([#11896](https://github.com/MetaMask/core/pull/11896))
 
 ## [2.0.0]
