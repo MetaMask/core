@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/ramps-controller` from `^31.0.0` to `^31.0.1` ([#11850](https://github.com/MetaMask/core/pull/11850))
 - Bump `@metamask/sentinel-api-service` from `^2.3.0` to `^2.4.0` ([#11869](https://github.com/MetaMask/core/pull/11869))
 
+### Fixed
+
+- Fail closed in `TransactionPayPublishHook` when a MetaMask Pay transaction has no executable quote, skip generating no-op quotes for empty token or batch payloads, and skip writing quote updates after a transaction is no longer unapproved
+
 ## [33.5.0]
 
 ### Added

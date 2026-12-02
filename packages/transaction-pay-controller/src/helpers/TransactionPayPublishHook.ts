@@ -7,6 +7,7 @@ import { createModuleLogger } from '@metamask/utils';
 import { TransactionPayStrategy } from '../constants.js';
 import { projectLogger } from '../logger.js';
 import type {
+  TransactionData,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../types.js';
@@ -66,10 +67,13 @@ export class TransactionPayPublishHook {
 
     const transactionData = controllerState.transactionData?.[transactionId];
 
+    const rawQuotes =
+      (transactionData?.quotes as TransactionPayQuote<unknown>[]) ?? [];
+
     // No-op quotes mark direct routes and cannot be executed by any strategy.
-    const quotes = (
-      (transactionData?.quotes as TransactionPayQuote<unknown>[]) ?? []
-    ).filter((quote) => quote.strategy !== TransactionPayStrategy.None);
+    const quotes = rawQuotes.filter(
+      (quote) => quote.strategy !== TransactionPayStrategy.None,
+    );
 
     const isFiatSelected = Boolean(
       transactionData?.fiatPayment?.selectedPaymentMethodId,
@@ -78,6 +82,10 @@ export class TransactionPayPublishHook {
     if (!quotes.length) {
       if (isFiatSelected) {
         throw new Error('Fiat: Missing quote');
+      }
+
+      if (this.#requiresExecutableQuote(transactionData, rawQuotes)) {
+        throw new Error('Missing quote');
       }
 
       log('Skipping as no executable quotes found', { transactionId });
@@ -106,5 +114,45 @@ export class TransactionPayPublishHook {
       messenger: this.#messenger,
       transaction: transactionMeta,
     });
+  }
+
+  #requiresExecutableQuote(
+    transactionData: TransactionData | undefined,
+    rawQuotes: TransactionPayQuote<unknown>[],
+  ): boolean {
+    if (!transactionData) {
+      return false;
+    }
+
+    const {
+      isHyperliquidSource,
+      isPolymarketDepositWallet,
+      isQuoteRequired,
+      paymentOverride,
+      paymentToken,
+      sourceAmounts,
+    } = transactionData;
+
+    if (
+      isHyperliquidSource ||
+      isPolymarketDepositWallet ||
+      isQuoteRequired ||
+      Boolean(paymentOverride) ||
+      Boolean(sourceAmounts?.length)
+    ) {
+      return true;
+    }
+
+    if (!paymentToken) {
+      return false;
+    }
+
+    const noOpQuote = rawQuotes.find(
+      (quote) => quote.strategy === TransactionPayStrategy.None,
+    );
+
+    const noOpAssetId = noOpQuote?.request?.sourceAssetId?.toLowerCase();
+
+    return !noOpAssetId || noOpAssetId !== paymentToken.assetId.toLowerCase();
   }
 }
