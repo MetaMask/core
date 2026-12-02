@@ -385,6 +385,19 @@ describe('formatNumberWithHermesFallbacks', () => {
       expect(formatNumber(1_500_000, { notation: 'compact' })).toBe('1.5M');
     });
 
+    it('keeps the sign on values below the minimum thresholds', async () => {
+      const { createFormatters } = await loadWithRuntime(IosHermesNumberFormat);
+      const { formatCurrencyWithMinThreshold, formatPercentWithMinThreshold } =
+        createFormatters({ locale: 'en', currencyDisplay: 'narrowSymbol' });
+
+      expect(formatCurrencyWithMinThreshold(-0.001, 'CAD')).toBe('-<$0.01');
+      expect(formatCurrencyWithMinThreshold(0.4, 'JPY')).toBe('<¥1');
+      expect(
+        formatPercentWithMinThreshold(0.00001, { signDisplay: 'always' }),
+      ).toBe('+<0.01%');
+      expect(formatPercentWithMinThreshold(-0.00001)).toBe('-<0.01%');
+    });
+
     it('handles bigint, numeric strings, and extreme values', async () => {
       const { createFormatters } = await loadWithRuntime(IosHermesNumberFormat);
       const { formatCurrency, formatCompact, formatNumber } = createFormatters({

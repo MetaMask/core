@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Each option (`currencyDisplay: 'narrowSymbol'`, `notation: 'compact'`, `signDisplay`, and rounding of exact ties) is checked once against real output, and only the broken ones are rebuilt
   - Runtimes that get them right, such as V8, keep the native output
   - Where the runtime has no compact support at all, compact numbers use English suffixes (`K`, `M`, `B`, `T`)
+- Show the sign and the right threshold for values too small to display ([#11857](https://github.com/MetaMask/core/pull/11857))
+  - `formatCurrencyWithMinThreshold` keeps the minus sign (`-<$0.01`, was `<$0.01`) and uses the currency's smallest unit as the threshold (`<¥1`, was `¥0`)
+  - `formatPercentWithMinThreshold` shows `<0.01%` instead of rounding tiny values up to `0.01%`, and follows `signDisplay` (`+<0.01%`, `-<0.01%`)
 
 ## [3.4.1]
 
