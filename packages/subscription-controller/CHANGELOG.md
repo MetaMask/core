@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Clients that migrate Money Accounts should register it with `MoneyAccountLifecycleController:registerBindingMigrator` before calling `startMigration`.
 - Add `SubscriptionController.replacePaymentMethod` and `SubscriptionService.replacePaymentMethod` (with messenger actions) for `POST /subscriptions/:id/payment-method`, crypto only ([#11866](https://github.com/MetaMask/core/pull/11866))
 
+### Changed
+
+- **BREAKING:** `SubscriptionControllerMessenger` requires the `SubscriptionService:replacePaymentMethod` action ([#11866](https://github.com/MetaMask/core/pull/11866))
+- **BREAKING:** `ISubscriptionService` now requires `replacePaymentMethod` ([#11866](https://github.com/MetaMask/core/pull/11866))
 ## [16.0.1]
 
 ### Changed
