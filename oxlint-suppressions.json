@@ -320,11 +320,6 @@
       "count": 2
     }
   },
-  "packages/advanced-chart-core/src/features/indicators/__tests__/legend.test.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 56
-    }
-  },
   "packages/advanced-chart-core/src/features/indicators/__tests__/subPane.test.ts": {
     "typescript/no-unsafe-member-access": {
       "count": 1
@@ -341,9 +336,6 @@
   "packages/advanced-chart-core/src/features/indicators/legend.ts": {
     "no-shadow": {
       "count": 10
-    },
-    "unicorn/no-useless-undefined": {
-      "count": 1
     }
   },
   "packages/advanced-chart-core/src/features/indicators/studies.ts": {
