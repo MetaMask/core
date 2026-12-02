@@ -16,7 +16,7 @@ or
 
 ## Money Account Plus payer migrator
 
-`createMoneyAccountPlusPayerMigrator` creates the `money-account-plus-payer` binding migrator for `@metamask/money-account-lifecycle-controller`. In the `afterLink` phase of a Money Account migration, it moves an active Money Account Plus subscription paid in crypto by the Money Account to the MPC Money Account: the MPC Money Account signs a new subscription delegation, which also registers its subscription intent with CHOMP, and becomes the payer. CHOMP only accepts the intents of a premium migration once the MPC Money Account pays, so clients that migrate Money Accounts must register it before calling `startMigration`. It does nothing until it is registered.
+`createMoneyAccountPlusPayerMigrator` creates the `money-account-plus-payer` binding migrator for `@metamask/money-account-lifecycle-controller`. In the `afterLink` phase of a Money Account migration, it moves a Money Account Plus subscription paid in crypto by the Money Account to the MPC Money Account, whatever its status unless it has ended (`canceled` or `incomplete_expired`): the MPC Money Account signs a new subscription delegation, which also registers its subscription intent with CHOMP, and becomes the payer. CHOMP only accepts the intents of a premium migration once the MPC Money Account pays, so clients that migrate Money Accounts must register it before calling `startMigration`. It does nothing until it is registered.
 
 ```ts
 const migratorMessenger: MoneyAccountPlusPayerMigratorMessenger = new Messenger(
