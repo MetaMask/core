@@ -1,5 +1,9 @@
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import { createModuleLogger } from '@metamask/utils';
+import {
+  createModuleLogger,
+  KnownCaipNamespace,
+  parseCaipAssetType,
+} from '@metamask/utils';
 
 import { projectLogger } from '../../logger.js';
 import type {
@@ -16,7 +20,7 @@ import {
   isServerSolanaEnabled,
 } from '../../utils/feature-flags.js';
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
-import { isSolanaQuoteRequest } from '../../utils/solana.js';
+import { isSnapQuoteRequest } from '../../utils/snap-transaction.js';
 import { isEvmQuoteRequest } from '../../utils/token.js';
 import { isLighterSourceRequest } from './lighter.js';
 import { getServerQuotes } from './server-quotes.js';
@@ -116,9 +120,10 @@ export class ServerStrategy implements PayStrategy<ServerQuote> {
 }
 
 /**
- * Whether every quote request is paid from a supported source. A Solana source
- * is gated by the `solanaEnabled` flag, and is signed with a single Snap
- * request, so it is only supported alone.
+ * Whether every quote request is paid from a supported source. A non-EVM
+ * source is signed with a single Snap request, so it is only supported alone.
+ * The Snap flow is chain agnostic, but only Solana sources are enabled for
+ * now, gated by the `solanaEnabled` flag.
  *
  * @param request - Quotes request.
  * @returns True if the sources are supported.
@@ -126,9 +131,25 @@ export class ServerStrategy implements PayStrategy<ServerQuote> {
 function isSupportedSource(request: PayStrategyGetQuotesRequest): boolean {
   const { messenger, requests } = request;
 
-  if (requests.some(isSolanaQuoteRequest)) {
-    return requests.length === 1 && isServerSolanaEnabled(messenger);
+  if (requests.some(isSnapQuoteRequest)) {
+    return (
+      requests.length === 1 &&
+      isSolanaQuoteRequest(requests[0]) &&
+      isServerSolanaEnabled(messenger)
+    );
   }
 
   return requests.every(isEvmQuoteRequest);
+}
+
+function isSolanaQuoteRequest(
+  request: Pick<
+    PayStrategyGetQuotesRequest['requests'][number],
+    'sourceAssetId'
+  >,
+): boolean {
+  return (
+    parseCaipAssetType(request.sourceAssetId).chain.namespace ===
+    KnownCaipNamespace.Solana
+  );
 }

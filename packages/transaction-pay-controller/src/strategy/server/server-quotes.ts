@@ -51,10 +51,7 @@ import {
 } from '../../utils/quote-gas.js';
 import type { QuoteGasTransaction } from '../../utils/quote-gas.js';
 import { resolveQuoteRecipient } from '../../utils/quote-recipient.js';
-import {
-  isSolanaQuoteRequest,
-  isSolanaNativeRequest,
-} from '../../utils/solana.js';
+import { isSnapQuoteRequest } from '../../utils/snap-transaction.js';
 import {
   buildCaipAssetType,
   getAssetFiatRate,
@@ -81,11 +78,11 @@ import {
 import { normalizeServerPerpsRequest } from './perps.js';
 import { fetchServerQuote } from './server-api.js';
 import {
-  getServerSolanaNetworkCost,
-  getServerSolanaSender,
-  requoteServerSolanaMax,
-  validateServerSolanaBalance,
-} from './server-solana.js';
+  getServerSnapNetworkCost,
+  getServerSnapSender,
+  requoteServerSnapMax,
+  validateServerSnapBalance,
+} from './server-snap.js';
 import { validateServerQuotes } from './server-validation.js';
 import type {
   ServerQuote,
@@ -93,7 +90,7 @@ import type {
   ServerQuoteRequest,
   ServerQuoteResponse,
   ServerQuoteResult,
-  ServerSolanaQuote,
+  ServerSnapQuote,
   ServerTransactionStep,
 } from './types.js';
 
@@ -163,8 +160,8 @@ export async function getServerQuotes(
     )
   ).flat();
 
-  if (quoteRequests.some(isSolanaQuoteRequest)) {
-    validateServerSolanaBalance(request.messenger, quotes);
+  if (quoteRequests.some(isSnapQuoteRequest)) {
+    validateServerSnapBalance(request.messenger, quotes);
   } else if (quotes.length) {
     await validateServerQuotes({
       messenger: request.messenger,
@@ -182,8 +179,8 @@ async function getQuotesForRequest(
   fullRequest: PayStrategyGetQuotesRequest,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
   try {
-    if (isSolanaQuoteRequest(quoteRequest)) {
-      return await getSolanaQuotes(quoteRequest, fullRequest);
+    if (isSnapQuoteRequest(quoteRequest)) {
+      return await getSnapQuotes(quoteRequest, fullRequest);
     }
 
     if (quoteRequest.isMaxAmount) {
@@ -231,26 +228,27 @@ async function getQuotesForRequest(
 }
 
 /**
- * Fetch quotes for a Solana source. A native SOL max quote is re-quoted with
- * the network fee and rent reserve withheld, as Solana gas is paid in SOL.
+ * Fetch quotes for a non-EVM source. A native max quote is re-quoted with the
+ * network fee and reserve withheld, as the network fee is paid in the native
+ * asset.
  *
- * @param quoteRequest - Solana quote request.
+ * @param quoteRequest - Non-EVM quote request.
  * @param fullRequest - Full quotes request.
  * @returns Normalized server quotes.
  */
-async function getSolanaQuotes(
+async function getSnapQuotes(
   quoteRequest: QuoteRequest,
   fullRequest: PayStrategyGetQuotesRequest,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
   const quotes = await fetchQuotes(quoteRequest, fullRequest);
 
-  if (!quoteRequest.isMaxAmount || !isSolanaNativeRequest(quoteRequest)) {
+  if (!quoteRequest.isMaxAmount) {
     return quotes;
   }
 
   return await Promise.all(
     quotes.map((quote) =>
-      requoteServerSolanaMax(quote, (sourceTokenAmount) =>
+      requoteServerSnapMax(quote, (sourceTokenAmount) =>
         requoteProvider(
           { ...quoteRequest, sourceTokenAmount },
           fullRequest,
@@ -413,7 +411,7 @@ async function buildServerQuoteRequest(
 
   const isHypercoreSource =
     body.sourceAsset === SERVER_HYPERLIQUID_PERPS_USDC_ASSET;
-  const isSolanaSource = isSolanaQuoteRequest(normalizedRequest);
+  const isSnapSource = isSnapQuoteRequest(normalizedRequest);
 
   if (isPolymarketDepositWallet) {
     await applyDepositWalletOverrides(
@@ -443,10 +441,10 @@ async function buildServerQuoteRequest(
     atomic === false ||
     (isPostQuote ?? false) ||
     // Max requests only embed calls when quoted atomically, as the calls must
-    // be re-encoded for the amount the max quote delivers. Solana max quotes
-    // are never atomic, as the fee and rent reserve are withheld afterwards.
+    // be re-encoded for the amount the max quote delivers. Non-EVM max quotes
+    // are never atomic, as the fee and reserve are withheld afterwards.
     (isMaxAmount === true &&
-      (isSolanaSource ||
+      (isSnapSource ||
         !isAtomicMaxSupported({
           messenger,
           request: normalizedRequest,
@@ -507,8 +505,8 @@ async function buildServerQuoteRequest(
   } else if (isPostQuote || atomic === false) {
     // Honour the caller's refund address so a failed quote refunds the account
     // the funds came from, such as the Predict Safe, rather than the payer. A
-    // deposit wallet or Solana refund address is kept, as refunds must land on
-    // the source chain.
+    // deposit wallet or non-EVM refund address is kept, as refunds must land
+    // on the source chain.
     body.refundTo ??= refundTo;
   }
 
@@ -536,8 +534,8 @@ async function buildServerQuoteRequest(
 /**
  * Build the source fields of a server quote request.
  *
- * A Solana source is sent and refunded from the Solana account holding the
- * source asset, and never quotes gasless.
+ * A non-EVM source is sent and refunded from the account holding the source
+ * asset, and never quotes gasless.
  *
  * @param request - Normalized quote request.
  * @param messenger - Controller messenger.
@@ -552,8 +550,8 @@ function buildServerQuoteSource(
   ServerQuoteRequestDraft,
   'refundTo' | 'sender' | 'slippage' | 'sourceAsset' | 'supportsGasless'
 > {
-  if (isSolanaQuoteRequest(request)) {
-    const sender = getServerSolanaSender(messenger, request);
+  if (isSnapQuoteRequest(request)) {
+    const sender = getServerSnapSender(messenger, request);
 
     return {
       refundTo: sender,
@@ -898,7 +896,7 @@ async function normalizeQuote(
   const { quote } = result;
   const { gasless } = quote;
   const isInputBased = body.tradeType === TradeType.ExactInput;
-  const { solana, sourceNetwork } = await getSourceNetworkCost({
+  const { snap, sourceNetwork } = await getSourceNetworkCost({
     accountSupports7702,
     body,
     gasless,
@@ -979,7 +977,7 @@ async function normalizeQuote(
       provider: result.provider,
       sender: body.sender,
       ...(quote.signature ? { signature: quote.signature } : {}),
-      ...(solana ? { solana } : {}),
+      ...(snap ? { snap } : {}),
       steps: quote.steps,
     },
     request: quoteRequest,
@@ -1015,8 +1013,8 @@ async function normalizeQuote(
 }
 
 /**
- * Get the source network cost of a quote. A Solana source pays the network
- * fee of its Solana transaction step, priced through the account Snap.
+ * Get the source network cost of a quote. A non-EVM source pays the network
+ * fee of its Snap transaction step, priced through the account Snap.
  *
  * @param options - Options bag.
  * @param options.accountSupports7702 - Whether the account supports EIP-7702.
@@ -1026,7 +1024,7 @@ async function normalizeQuote(
  * @param options.quoteRequest - Quote request.
  * @param options.steps - Steps of the server quote.
  * @param options.transaction - Original transaction meta.
- * @returns The source network cost, and the Solana details of a Solana source.
+ * @returns The source network cost, and the details of a non-EVM source.
  */
 async function getSourceNetworkCost({
   accountSupports7702,
@@ -1044,16 +1042,16 @@ async function getSourceNetworkCost({
   quoteRequest: QuoteRequest;
   steps: ServerQuote['steps'];
   transaction: TransactionMeta;
-}): Promise<{ solana?: ServerSolanaQuote; sourceNetwork: SourceNetworkCost }> {
-  if (isSolanaQuoteRequest(quoteRequest)) {
-    const { fee, solana } = await getServerSolanaNetworkCost({
+}): Promise<{ snap?: ServerSnapQuote; sourceNetwork: SourceNetworkCost }> {
+  if (isSnapQuoteRequest(quoteRequest)) {
+    const { fee, snap } = await getServerSnapNetworkCost({
       messenger,
       quoteRequest,
       steps,
     });
 
     return {
-      solana,
+      snap,
       sourceNetwork: {
         estimate: fee,
         gasLimits: [],
@@ -1265,7 +1263,7 @@ function getSourceFiatRate(
   messenger: TransactionPayControllerMessenger,
   quoteRequest: QuoteRequest,
 ): FiatRates | undefined {
-  if (isSolanaQuoteRequest(quoteRequest)) {
+  if (isSnapQuoteRequest(quoteRequest)) {
     return getAssetFiatRate(messenger, quoteRequest.sourceAssetId);
   }
 

@@ -51,11 +51,11 @@ import { processLighterRequest } from './lighter.js';
 import { fetchServerQuote } from './server-api.js';
 import { getServerQuotes } from './server-quotes.js';
 import {
-  getServerSolanaNetworkCost,
-  getServerSolanaSender,
-  requoteServerSolanaMax,
-  validateServerSolanaBalance,
-} from './server-solana.js';
+  getServerSnapNetworkCost,
+  getServerSnapSender,
+  requoteServerSnapMax,
+  validateServerSnapBalance,
+} from './server-snap.js';
 import { validateServerQuotes } from './server-validation.js';
 import type { ServerQuote } from './types.js';
 
@@ -71,7 +71,7 @@ vi.mock(import('../../utils/feature-flags.js'), async (importOriginal) => ({
   isServerGaslessEnabled: vi.fn(),
 }));
 vi.mock(import('./server-api.js'));
-vi.mock(import('./server-solana.js'));
+vi.mock(import('./server-snap.js'));
 vi.mock(import('./server-validation.js'));
 // `resolveGasPayment` is a pure resolver, so keep the real implementation and
 // only stub the gas station lookup that performs network work. This lets the
@@ -3384,7 +3384,7 @@ describe('server-quotes', () => {
   });
 
   describe('Solana source', () => {
-    const SOLANA_SCOPE = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
+    const SOLANA_SCOPE = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp' as const;
     const SOLANA_ADDRESS = '7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z';
     const SOLANA_NATIVE_ASSET = `${SOLANA_SCOPE}/slip44:501` as const;
     const SOLANA_USDC_ASSET =
@@ -3397,8 +3397,9 @@ describe('server-quotes', () => {
     };
 
     const SOLANA_STEP_MOCK = {
+      chainId: SOLANA_SCOPE,
       transaction: 'base64',
-      type: 'solanaTransaction' as const,
+      type: 'snapTransaction' as const,
     };
 
     const SOLANA_FEE_MOCK = {
@@ -3408,7 +3409,11 @@ describe('server-quotes', () => {
       usd: '1',
     };
 
-    const SOLANA_QUOTE_MOCK = { feeRaw: '5000', rentReserveRaw: '890880' };
+    const SOLANA_QUOTE_MOCK = {
+      feeRaw: '5000',
+      nativeAssetId: SOLANA_NATIVE_ASSET,
+      reserveRaw: '890880',
+    };
 
     beforeEach(() => {
       fetchServerQuoteMock.mockResolvedValue({
@@ -3428,10 +3433,10 @@ describe('server-quotes', () => {
           },
         ],
       });
-      vi.mocked(getServerSolanaSender).mockReturnValue(SOLANA_ADDRESS);
-      vi.mocked(getServerSolanaNetworkCost).mockResolvedValue({
+      vi.mocked(getServerSnapSender).mockReturnValue(SOLANA_ADDRESS);
+      vi.mocked(getServerSnapNetworkCost).mockResolvedValue({
         fee: SOLANA_FEE_MOCK,
-        solana: SOLANA_QUOTE_MOCK,
+        snap: SOLANA_QUOTE_MOCK,
       });
       vi.mocked(getAssetFiatRate).mockReturnValue({
         fiatRate: '0.9',
@@ -3491,7 +3496,7 @@ describe('server-quotes', () => {
         transaction: TRANSACTION_META_MOCK,
       });
 
-      expect(getServerSolanaNetworkCost).toHaveBeenCalledWith({
+      expect(getServerSnapNetworkCost).toHaveBeenCalledWith({
         messenger,
         quoteRequest: expect.objectContaining({
           sourceAssetId: SOLANA_USDC_ASSET,
@@ -3506,7 +3511,7 @@ describe('server-quotes', () => {
         estimate: SOLANA_FEE_MOCK,
         max: SOLANA_FEE_MOCK,
       });
-      expect(quote.original.solana).toStrictEqual(SOLANA_QUOTE_MOCK);
+      expect(quote.original.snap).toStrictEqual(SOLANA_QUOTE_MOCK);
       expect(quote.original.client).toStrictEqual({
         gasLimits: [],
         is7702: false,
@@ -3518,7 +3523,7 @@ describe('server-quotes', () => {
       );
     });
 
-    it('validates the Solana balance instead of simulating', async () => {
+    it('validates the source balance instead of simulating', async () => {
       const quotes = await getServerQuotes({
         accountSupports7702: true,
         from: FROM_MOCK,
@@ -3527,16 +3532,13 @@ describe('server-quotes', () => {
         transaction: TRANSACTION_META_MOCK,
       });
 
-      expect(validateServerSolanaBalance).toHaveBeenCalledWith(
-        messenger,
-        quotes,
-      );
+      expect(validateServerSnapBalance).toHaveBeenCalledWith(messenger, quotes);
       expect(validateServerQuotes).not.toHaveBeenCalled();
     });
 
-    it('re-quotes a native SOL max quote with the fee and reserve withheld', async () => {
+    it('re-quotes a max quote with the fee and reserve withheld', async () => {
       const maxQuote = { id: 'max' } as never;
-      vi.mocked(requoteServerSolanaMax).mockResolvedValue(maxQuote);
+      vi.mocked(requoteServerSnapMax).mockResolvedValue(maxQuote);
 
       const result = await getServerQuotes({
         accountSupports7702: true,
@@ -3556,7 +3558,7 @@ describe('server-quotes', () => {
       expect(getMaxQuotes).not.toHaveBeenCalled();
       expect(fetchServerQuoteMock.mock.calls[0][1].calls).toBeUndefined();
 
-      const [, requote] = vi.mocked(requoteServerSolanaMax).mock.calls[0];
+      const [, requote] = vi.mocked(requoteServerSnapMax).mock.calls[0];
       await requote('123');
 
       expect(fetchServerQuoteMock).toHaveBeenLastCalledWith(
@@ -3566,16 +3568,16 @@ describe('server-quotes', () => {
       );
     });
 
-    it('does not re-quote an SPL token max quote', async () => {
+    it('does not re-quote a quote that is not max', async () => {
       await getServerQuotes({
         accountSupports7702: true,
         from: FROM_MOCK,
         messenger,
-        requests: [{ ...SOLANA_REQUEST_MOCK, isMaxAmount: true }],
+        requests: [SOLANA_REQUEST_MOCK],
         transaction: TRANSACTION_META_MOCK,
       });
 
-      expect(requoteServerSolanaMax).not.toHaveBeenCalled();
+      expect(requoteServerSnapMax).not.toHaveBeenCalled();
     });
   });
 });

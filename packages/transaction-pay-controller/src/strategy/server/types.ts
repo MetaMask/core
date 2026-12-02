@@ -1,5 +1,5 @@
 import type { Base58 } from '@metamask/transaction-controller';
-import type { CaipAssetType, Hex } from '@metamask/utils';
+import type { CaipAssetType, CaipChainId, Hex } from '@metamask/utils';
 
 import type { TradeType } from '../../utils/trade-type.js';
 
@@ -38,13 +38,19 @@ export type ServerSignatureStep = {
   };
 };
 
-/** Solana transaction for the sender to sign and broadcast. */
-export type ServerSolanaTransactionStep = {
-  type: 'solanaTransaction';
+/**
+ * Unsigned non-EVM transaction for the sender to sign and broadcast with the
+ * account Snap of `chainId`. Every non-EVM chain uses this step.
+ */
+export type ServerSnapTransactionStep = {
+  type: 'snapTransaction';
+
+  /** CAIP-2 chain ID of the transaction. */
+  chainId: CaipChainId;
 
   /**
-   * Base64 wire encoding of the unsigned v0 transaction, built by the server
-   * with the sender as fee payer and a recent blockhash.
+   * Unsigned transaction, encoded as the account Snap of `chainId` expects,
+   * such as a base64 Solana v0 transaction with a recent blockhash.
    */
   transaction: string;
 };
@@ -52,7 +58,7 @@ export type ServerSolanaTransactionStep = {
 export type ServerStep =
   | ServerTransactionStep
   | ServerSignatureStep
-  | ServerSolanaTransactionStep;
+  | ServerSnapTransactionStep;
 
 /** A call to include in the quote request (for delegation flows). */
 export type ServerCall = {
@@ -82,14 +88,14 @@ export type ServerQuoteRequest = {
   amount: string;
   tradeType: TradeType;
 
-  /** Sender on the source chain, a base58 address for a Solana source. */
-  sender: Hex | Base58;
+  /** Sender address on the source chain, such as a base58 Solana address. */
+  sender: string;
 
   /** Address of the recipient, or another identifier such as a Lighter account index. */
   recipient: string;
 
-  /** Refund address on the source chain, a base58 address for a Solana source. */
-  refundTo?: Hex | Base58;
+  /** Refund address on the source chain, such as a base58 Solana address. */
+  refundTo?: string;
   slippage?: number;
   providers?: string[];
   calls?: ServerCall[];
@@ -195,17 +201,23 @@ export type ServerQuote = {
   /** Opaque value to send back unchanged when submitting the quote. */
   signature?: string;
 
-  /** Solana source details, set when the quote is paid with a Solana asset. */
-  solana?: ServerSolanaQuote;
+  /** Non-EVM source details, set when the quote is paid with a Snap account. */
+  snap?: ServerSnapQuote;
 };
 
-/** Solana source details of a server quote, all amounts in lamports. */
-export type ServerSolanaQuote = {
-  /** Network fee of the compiled source transaction. */
+/**
+ * Non-EVM source details of a server quote, with amounts in atomic units of
+ * the native asset.
+ */
+export type ServerSnapQuote = {
+  /** Network fee of the unsigned source transaction. */
   feeRaw: string;
 
-  /** Rent-exempt reserve kept in the source account. */
-  rentReserveRaw: string;
+  /** CAIP-19 native asset that pays the network fee. */
+  nativeAssetId: CaipAssetType;
+
+  /** Native balance kept in the source account, such as Solana rent. */
+  reserveRaw: string;
 };
 
 /** Log from the source transaction receipt sent to POST /status. */

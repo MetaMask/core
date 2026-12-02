@@ -134,10 +134,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Support Solana source assets in `ServerStrategy`, so SOL and SPL tokens can pay for a transaction ([#10273](https://github.com/MetaMask/core/pull/10273))
-  - Quotes send the CAIP-19 Solana asset with the Solana source account as sender and refund address, and expect a single `solanaTransaction` step with the unsigned transaction built by the intents API.
-  - The source network fee is the account Snap `computeFee` of that transaction. Native SOL must also cover the amount, fee and rent-exempt reserve, and SPL sources need SOL for the fee and reserve, or the quote reports `insufficient-source-balance`.
-  - Native SOL max quotes are re-quoted with the network fee and rent reserve withheld.
-  - Submission makes one `signAndSendTransaction` Snap request, waits until `MultichainTransactionsController` reports the signature as confirmed or failed, and then polls the intents API as for EVM sources.
+  - Non-EVM sources use one chain-agnostic Snap flow, enabled for Solana only for now.
+  - Quotes send the CAIP-19 source asset with the source account as sender and refund address, and expect a single `snapTransaction` step with the unsigned transaction built by the intents API.
+  - The source network fee is the account Snap `computeFee` of that transaction. A native source must also cover the amount, fee and native reserve (the Solana rent-exempt minimum), and a token source needs the native asset for the fee and reserve, or the quote reports `insufficient-source-balance`.
+  - Native max quotes are re-quoted with the network fee and reserve withheld.
+  - Submission makes one `signAndSendTransaction` Snap request, waits until `MultichainTransactionsController` reports the transaction as confirmed or failed, and then polls the intents API as for EVM sources.
   - Gated by the fail-closed `confirmations_pay_extended.payStrategies.server.solanaEnabled` flag, in addition to `payStrategies.server.enabledTransactionTypes` like every server flow.
 - Add `isTrueExactOutput` to `TransactionConfig` so token transfers deliver exactly the required amount to the recipient, supported by `ServerStrategy` and `RelayStrategy` ([#11775](https://github.com/MetaMask/core/pull/11775))
 
