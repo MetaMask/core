@@ -1027,8 +1027,9 @@ describe('TradingService', () => {
       // The session's first child rests: the boundary fires exactly once,
       // with the full result property set, a completion duration, and the
       // deferred "open" report.
-      tradingService.handleChaseFirstRest({
+      tradingService.handleWaitingChaseSettled({
         handle: 'chase-handle',
+        outcome: 'rested',
         restingOrderId: '55',
         restingPrice: '50000',
         timestamp: Date.now(),
@@ -1057,8 +1058,9 @@ describe('TradingService', () => {
       );
 
       // The entry is dropped: a second push emits nothing more.
-      tradingService.handleChaseFirstRest({
+      tradingService.handleWaitingChaseSettled({
         handle: 'chase-handle',
+        outcome: 'rested',
         restingOrderId: '55',
         restingPrice: '50000',
         timestamp: Date.now(),
@@ -1098,9 +1100,9 @@ describe('TradingService', () => {
 
       // The session stops without ever resting: no executed, no failed —
       // the chase snapshot's status is the outcome.
-      tradingService.handleChaseFirstRest({
+      tradingService.handleWaitingChaseSettled({
         handle: 'chase-handle',
-        restingOrderId: null,
+        outcome: 'ended',
         timestamp: Date.now(),
         providerId: 'hyperliquid',
       });
@@ -1110,8 +1112,9 @@ describe('TradingService', () => {
       expect(mockReportOrderToDataLake).not.toHaveBeenCalled();
 
       // The entry is dropped, so a later rest cannot revive it.
-      tradingService.handleChaseFirstRest({
+      tradingService.handleWaitingChaseSettled({
         handle: 'chase-handle',
+        outcome: 'rested',
         restingOrderId: '55',
         restingPrice: '50000',
         timestamp: Date.now(),

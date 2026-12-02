@@ -109,6 +109,7 @@ import type {
   ReconcileChaseOrderCancellationResult,
   PerpsChaseOrderOwnership,
   ChaseOrderMaxDistanceReached,
+  WaitingChaseSettled,
   ClosePositionParams,
   ClosePositionsParams,
   ClosePositionsResult,
@@ -2166,6 +2167,14 @@ export class PerpsController extends BaseController<
     );
   };
 
+  /** Hands a waiting Chase's settle push to the analytics owner.
+   *
+   * @param event - The settle push from the provider.
+   */
+  readonly #onWaitingChaseSettled = (event: WaitingChaseSettled): void => {
+    this.#tradingService.handleWaitingChaseSettled(event);
+  };
+
   constructor({
     messenger,
     state = {},
@@ -2916,9 +2925,7 @@ export class PerpsController extends BaseController<
         this.#options.clientConfig?.providerCredentials?.hyperliquid
           ?.subscriptionBuilderAddressMainnet,
       onChaseOrderMaxDistanceReached: this.#publishChaseOrderMaxDistanceReached,
-      onChaseOrderFirstRest: (event): void => {
-        this.#tradingService.handleChaseFirstRest(event);
-      },
+      onWaitingChaseSettled: this.#onWaitingChaseSettled,
     });
     this.#standaloneProviderIsTestnet = currentIsTestnet;
     this.#standaloneProviderHip3Version = currentHip3Version;
@@ -3732,9 +3739,7 @@ export class PerpsController extends BaseController<
         this.#options.clientConfig?.providerCredentials?.hyperliquid
           ?.subscriptionBuilderAddressMainnet,
       onChaseOrderMaxDistanceReached: this.#publishChaseOrderMaxDistanceReached,
-      onChaseOrderFirstRest: (event): void => {
-        this.#tradingService.handleChaseFirstRest(event);
-      },
+      onWaitingChaseSettled: this.#onWaitingChaseSettled,
       getAgentSigner: this.#agentBindings.resolve,
       hasAgentSource: this.#agentBindings.hasSource,
       onAgentRejected: (account, agentAddress): void => {

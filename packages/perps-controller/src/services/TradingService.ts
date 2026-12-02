@@ -49,7 +49,7 @@ import type {
   PerpsPlatformDependencies,
   PerpsFeeResolution,
   PerpsTraceStatus,
-  ChaseOrderFirstRest,
+  WaitingChaseSettled,
 } from '../types/index.js';
 
 import {
@@ -102,8 +102,19 @@ const isWaitingChaseResult = (
   result.placement === 'waiting';
 
 /**
+ * The data-lake report closure `placeOrder` and the close paths receive.
+ */
+type ReportOrderToDataLake = (params: {
+  action: 'open' | 'close';
+  symbol: string;
+  providerId?: PerpsProviderType;
+  slPrice?: number;
+  tpPrice?: number;
+}) => Promise<{ success: boolean; error?: string }>;
+
+/**
  * A waiting Chase registered for its first venue acceptance, pushed by the
- * provider through `handleChaseFirstRest`.
+ * provider through `handleWaitingChaseSettled`.
  */
 type WaitingChaseWatch = {
   params: OrderParams;
@@ -113,13 +124,7 @@ type WaitingChaseWatch = {
   marginType?: MarginMode;
   providerId?: PerpsProviderType;
   context: ServiceContext;
-  reportOrderToDataLake: (params: {
-    action: 'open' | 'close';
-    symbol: string;
-    providerId?: PerpsProviderType;
-    slPrice?: number;
-    tpPrice?: number;
-  }) => Promise<{ success: boolean; error?: string }>;
+  reportOrderToDataLake: ReportOrderToDataLake;
 };
 
 /**
@@ -709,7 +714,7 @@ export class TradingService {
   }
 
   /**
-   * Settle a waiting Chase's first venue acceptance, pushed by the provider.
+   * Settle a waiting Chase's outcome, pushed by the provider.
    *
    * `placeOrder` for a waiting Chase emitted only `submitted` and registered
    * the order here: the strategy was accepted but no child rests, so the
@@ -718,19 +723,19 @@ export class TradingService {
    *
    * A rest emits the `executed` boundary exactly once, with the full result
    * property set and the completion duration measured from submit start, and
-   * defers the data-lake "open" report to the same point. An end without
-   * resting drops the entry: no result event, by design — the chase
+   * runs the deferred data-lake "open" report at the same point. An end
+   * without resting drops the entry: no result event, by design — the chase
    * snapshot's status is that Chase's outcome.
    *
-   * @param event - The first-rest push from the provider.
+   * @param event - The settle push from the provider.
    */
-  handleChaseFirstRest(event: ChaseOrderFirstRest): void {
+  handleWaitingChaseSettled(event: WaitingChaseSettled): void {
     const watch = this.#waitingChases.get(event.handle);
     if (!watch) {
       return;
     }
     this.#waitingChases.delete(event.handle);
-    if (event.restingOrderId === null) {
+    if (event.outcome === 'ended') {
       return;
     }
 
@@ -766,13 +771,7 @@ export class TradingService {
     params: OrderParams;
     providerId?: PerpsProviderType;
     context: ServiceContext;
-    reportOrderToDataLake: (params: {
-      action: 'open' | 'close';
-      symbol: string;
-      providerId?: PerpsProviderType;
-      slPrice?: number;
-      tpPrice?: number;
-    }) => Promise<{ success: boolean; error?: string }>;
+    reportOrderToDataLake: ReportOrderToDataLake;
     deferDataLakeReport?: boolean;
   }): Promise<void> {
     const { params, providerId, context, reportOrderToDataLake } = options;
@@ -820,13 +819,7 @@ export class TradingService {
     params: OrderParams;
     providerId?: PerpsProviderType;
     context: ServiceContext;
-    reportOrderToDataLake: (params: {
-      action: 'open' | 'close';
-      symbol: string;
-      providerId?: PerpsProviderType;
-      slPrice?: number;
-      tpPrice?: number;
-    }) => Promise<{ success: boolean; error?: string }>;
+    reportOrderToDataLake: ReportOrderToDataLake;
   }): void {
     const { params, providerId, context, reportOrderToDataLake } = options;
 
@@ -973,13 +966,7 @@ export class TradingService {
     provider: PerpsProvider;
     params: OrderParams;
     context: ServiceContext;
-    reportOrderToDataLake: (params: {
-      action: 'open' | 'close';
-      symbol: string;
-      providerId?: PerpsProviderType;
-      slPrice?: number;
-      tpPrice?: number;
-    }) => Promise<{ success: boolean; error?: string }>;
+    reportOrderToDataLake: ReportOrderToDataLake;
   }): Promise<OrderResult> {
     const { provider, context, reportOrderToDataLake } = options;
     let params = { ...options.params };
@@ -1174,20 +1161,14 @@ export class TradingService {
           ? executedVenue
           : undefined;
         const waiting = isWaitingChaseResult(result, params);
-        await this.#handleOrderSuccess({
-          params,
-          providerId: routedProviderId,
-          context,
-          reportOrderToDataLake,
-          // A waiting Chase reports "open" at its first rest, with its
-          // executed event.
-          deferDataLakeReport: waiting,
-        });
         if (waiting) {
-          // One submitted event went out before the call. The executed
-          // boundary and the data-lake report wait for the session's first
-          // rest, pushed once by the provider through the callback wired by
-          // the controller; an end without resting drops the entry.
+          // Registered before the await: the provider may settle the session
+          // while `#handleOrderSuccess` runs, and its push must find the
+          // entry. One submitted event went out before the call; the
+          // executed boundary and the data-lake report wait for the
+          // session's first rest, pushed once by the provider through the
+          // callback wired by the controller; an end without resting drops
+          // the entry.
           this.#waitingChases.set(result.orderId, {
             params,
             result,
@@ -1198,6 +1179,15 @@ export class TradingService {
             reportOrderToDataLake,
           });
         }
+        await this.#handleOrderSuccess({
+          params,
+          providerId: routedProviderId,
+          context,
+          reportOrderToDataLake,
+          // A waiting Chase reports "open" at its first rest, with its
+          // executed event.
+          deferDataLakeReport: waiting,
+        });
         traceData = {
           success: true,
           orderId: result.orderId ?? '',
@@ -1218,8 +1208,8 @@ export class TradingService {
       }
 
       // Track analytics (success or failure). A waiting Chase emits no
-      // result event: its outcome arrives as the provider's first-rest push
-      // (see `handleChaseFirstRest`).
+      // result event: its outcome arrives as the provider's settle push
+      // (see `handleWaitingChaseSettled`).
       if (!isWaitingChaseResult(result, params)) {
         this.#trackOrderResult({
           result,
@@ -1864,11 +1854,7 @@ export class TradingService {
    * @param providerId - The venue that executed the order, when known.
    */
   #handleDataLakeReporting(
-    reportOrderToDataLake: (params: {
-      action: 'open' | 'close';
-      symbol: string;
-      providerId?: PerpsProviderType;
-    }) => Promise<{ success: boolean; error?: string }>,
+    reportOrderToDataLake: ReportOrderToDataLake,
     symbol: string,
     context: ServiceContext,
     providerId?: PerpsProviderType,
@@ -3055,11 +3041,7 @@ export class TradingService {
     provider: PerpsProvider;
     params: ClosePositionParams;
     context: ServiceContext;
-    reportOrderToDataLake: (params: {
-      action: 'open' | 'close';
-      symbol: string;
-      providerId?: PerpsProviderType;
-    }) => Promise<{ success: boolean; error?: string }>;
+    reportOrderToDataLake: ReportOrderToDataLake;
     bulkActionId?: string;
   }): Promise<OrderResult> {
     const { provider, params, context, reportOrderToDataLake, bulkActionId } =

@@ -101,7 +101,7 @@ import type {
   CancelOrderResult,
   CancelOrdersResult,
   ChaseOrder,
-  ChaseOrderFirstRest,
+  WaitingChaseSettled,
   ChaseOrderMaxDistanceReached,
   ChaseOrderStatus,
   CandleData,
@@ -1099,7 +1099,7 @@ type ChaseOrderMaxDistanceReachedHandler = (
   event: ChaseOrderMaxDistanceReached,
 ) => void;
 
-type ChaseOrderFirstRestHandler = (event: ChaseOrderFirstRest) => void;
+type ChaseOrderFirstRestHandler = (event: WaitingChaseSettled) => void;
 
 type HyperLiquidProviderOptions = {
   isTestnet?: boolean;
@@ -1119,10 +1119,11 @@ type HyperLiquidProviderOptions = {
   subscriptionBuilderAddressMainnet?: string;
   onChaseOrderMaxDistanceReached?: ChaseOrderMaxDistanceReachedHandler;
   /**
-   * Told when a waiting Chase first rests, or stops without ever resting.
-   * One push per settled waiting session; no reads are made to deliver it.
+   * Told when a waiting Chase settles: its first child rests, or it stops
+   * without ever resting. One push per settled waiting session; no reads are
+   * made to deliver it.
    */
-  onChaseOrderFirstRest?: ChaseOrderFirstRestHandler;
+  onWaitingChaseSettled?: ChaseOrderFirstRestHandler;
   getAgentSigner?: HyperLiquidCredentials['getAgentSigner'];
   // Whether an account can sign with an agent at all; without it, any
   // `getAgentSigner` counts as one.
@@ -1455,6 +1456,8 @@ type ChaseSession = {
    * rests, so that first rest is not counted as a repricing.
    */
   pendingInitialPlacement: boolean;
+  /** True once the session's settle push has been sent, whatever it said. */
+  firstRestReported: boolean;
   /** Why this session stopped without a resting child, when the status alone
    * would read as one that kept a child on the book. */
   stopReason?: ChaseOrderStatus;
@@ -2161,7 +2164,7 @@ export class HyperLiquidProvider implements PerpsProvider {
 
   readonly #onChaseOrderMaxDistanceReached?: ChaseOrderMaxDistanceReachedHandler;
 
-  readonly #onChaseOrderFirstRest?: ChaseOrderFirstRestHandler;
+  readonly #onWaitingChaseSettled?: ChaseOrderFirstRestHandler;
 
   constructor(options: HyperLiquidProviderOptions) {
     this.#deps = options.platformDependencies;
@@ -2186,7 +2189,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     this.#getCurrentIsTestnet = options.getCurrentIsTestnet;
     this.#onChaseOrderMaxDistanceReached =
       options.onChaseOrderMaxDistanceReached;
-    this.#onChaseOrderFirstRest = options.onChaseOrderFirstRest;
+    this.#onWaitingChaseSettled = options.onWaitingChaseSettled;
     this.#priceDeviationLimit =
       options.priceDeviationLimit ??
       HYPERLIQUID_CONFIG.OraclePriceDeviationLimit;
@@ -9917,6 +9920,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       retryingOrderId: null,
       pendingReplacement: null,
       pendingInitialPlacement: !orderId,
+      firstRestReported: false,
       restingPrice: quotePrice,
       arrivalPrice: quotePrice,
       startedAt: Date.now(),
@@ -10253,6 +10257,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     if (session.orderId === null && !session.replacementRetryDue) {
       session.active = false;
       session.status = CHASE_ORDER_STATUS.Failed;
+      this.#reportWaitingSessionEnded(sessionId, session);
       this.#deps.debugLogger.log('Chase ended with nothing resting', {
         sessionId,
       });
@@ -10333,6 +10338,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       session.active = false;
       session.status = rawQuotePrice.status;
       session.size = rawQuotePrice.remainingSize ?? '0';
+      this.#reportWaitingSessionEnded(sessionId, session);
       this.#deps.debugLogger.log('Chase order ended between ticks', {
         sessionId,
         status: session.status,
@@ -10483,6 +10489,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         if (remainder.remainingSize !== null) {
           session.size = remainder.remainingSize;
         }
+        this.#reportWaitingSessionEnded(sessionId, session);
         this.#deps.debugLogger.log('Chase order no longer resting', {
           sessionId,
           status: session.status,
@@ -10538,6 +10545,7 @@ export class HyperLiquidProvider implements PerpsProvider {
           session.size = remainder.remainingSize ?? '0';
           session.status =
             remainder.terminalStatus ?? CHASE_ORDER_STATUS.Failed;
+          this.#reportWaitingSessionEnded(sessionId, session);
           this.#deps.debugLogger.log('Chase order has no remainder', {
             sessionId,
             status: session.status,
@@ -10573,6 +10581,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     if (session.repricings >= session.maxRepricings) {
       session.active = false;
       session.status = CHASE_ORDER_STATUS.RepricingLimitReached;
+      this.#reportWaitingSessionEnded(sessionId, session);
       this.#deps.debugLogger.log('Chase repricing cap reached', { sessionId });
       await this.#rebalanceChaseSession(session);
       return;
@@ -10625,6 +10634,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         parseFloat(size) < parseFloat(session.originalSize)
           ? CHASE_ORDER_STATUS.Filled
           : CHASE_ORDER_STATUS.Failed;
+      this.#reportWaitingSessionEnded(sessionId, session);
       this.#deps.debugLogger.log('Chase remainder below venue minimum', {
         sessionId,
         remainingSize: size,
@@ -10708,12 +10718,14 @@ export class HyperLiquidProvider implements PerpsProvider {
       // boundary: pushed once as data, so the analytics owner needs no read
       // and no subscription to see it.
       session.pendingInitialPlacement = false;
-      this.#onChaseOrderFirstRest?.({
+      session.firstRestReported = true;
+      this.#onWaitingChaseSettled?.({
         handle: sessionId,
+        outcome: 'rested',
         restingOrderId: session.orderId,
         restingPrice: price,
         timestamp: Date.now(),
-        providerId: PROVIDER_CONFIG.DefaultProvider,
+        providerId: this.protocolId,
       });
     } else {
       session.repricings += 1;
@@ -11068,16 +11080,29 @@ export class HyperLiquidProvider implements PerpsProvider {
    * @param sessionId - Session that stopped.
    * @param session - The session itself.
    */
+  /**
+   * Settle the first-rest watch of a session that stopped without ever
+   * resting, pushing that outcome once. Every path that stops a session
+   * calls this; it reports only one that was waiting and owns no child, so
+   * the watch of any other session stays untouched.
+   *
+   * @param sessionId - Session that stopped.
+   * @param session - The session itself.
+   */
   #reportWaitingSessionEnded(sessionId: string, session: ChaseSession): void {
-    if (!session.pendingInitialPlacement || session.orderId !== null) {
+    if (
+      session.firstRestReported ||
+      !session.pendingInitialPlacement ||
+      session.orderId !== null
+    ) {
       return;
     }
-    session.pendingInitialPlacement = false;
-    this.#onChaseOrderFirstRest?.({
+    session.firstRestReported = true;
+    this.#onWaitingChaseSettled?.({
       handle: sessionId,
-      restingOrderId: null,
+      outcome: 'ended',
       timestamp: Date.now(),
-      providerId: PROVIDER_CONFIG.DefaultProvider,
+      providerId: this.protocolId,
     });
   }
 
@@ -11569,6 +11594,7 @@ export class HyperLiquidProvider implements PerpsProvider {
                 }
                 session.status = liveRemainder.terminalStatus;
                 snapshotRemainingSize = session.size;
+                this.#reportWaitingSessionEnded(handle, session);
               }
             }
           } catch (error) {

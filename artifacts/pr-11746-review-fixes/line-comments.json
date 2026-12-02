@@ -1,0 +1,6 @@
+{
+  "pr_number": 11746,
+  "recommendation": "APPROVE",
+  "summary": "Review-fix delta for PR #11746 addresses all eight actionable findings from rounds 6055537783 and 6054710024: the Lighter orders stream now recovers after transient auth failures (resume marker kept for any auth-step failure while no signer is ready), a stale empty account lookup can no longer hide a concurrently cached account index, listeners joining during discovery replay the venue-confirmed empty base, reconnect token-refresh failures notify orders subscribers and set the retry marker, and the read-only auth path re-checks mid-flight permission upgrades. Docs (architecture.md, api-keys.md), the changelog wording, the constant placement and the PR contract matrix are updated. Two regression tests added; the marker test was verified to fail without the fix. All 1693 Lighter provider tests, tsc build and oxlint pass.",
+  "comments": []
+}
