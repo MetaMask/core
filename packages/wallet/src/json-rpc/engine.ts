@@ -7,7 +7,7 @@ import { asLegacyMiddleware } from '@metamask/json-rpc-engine/v2';
 import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
 import { createEngineStream } from '@metamask/json-rpc-middleware-stream';
 import ObjectMultiplex from '@metamask/object-multiplex';
-import { createPermissionMiddleware } from '@metamask/permission-controller';
+import { createPermissionMiddleware, SubjectType } from '@metamask/permission-controller';
 import { createSelectedNetworkMiddleware } from '@metamask/selected-network-controller';
 import type { Json, JsonRpcRequest } from '@metamask/utils';
 import type { Duplex } from 'readable-stream';
@@ -32,6 +32,7 @@ const METAMASK_CAIP_MULTICHAIN_PROVIDER = 'metamask-multichain-provider';
 export type ConnectProviderRpcOptions = {
   messenger: RootMessenger<DefaultActions, DefaultEvents>;
   origin: string;
+  subjectType: SubjectType;
   stream: Duplex;
 };
 
