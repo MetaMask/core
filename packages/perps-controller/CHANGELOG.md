@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add `ControllerGetAccountStateParams` with an optional `providerId` for `getAccountState`: read a named registered venue and get that venue's ordinary `AccountState` as a plain result, leaving the active provider selection and the home account snapshot untouched. Unknown venues and known but unregistered venues reject with `PROVIDER_NOT_FOUND`. The provider-facing `GetAccountStateParams` is unchanged. ([#11862](https://github.com/MetaMask/core/pull/11862))
+- Add `WaitingChaseSettled` and the HyperLiquid provider option `onWaitingChaseSettled`: a waiting Chase (a strategy accepted while its first child is still being refused) pushes its outcome once — `outcome: 'rested'` with the first resting child's ID and price, or `outcome: 'ended'` when it stops without ever resting. `PerpsController` hands the push to `TradingService` for the Chase analytics boundary. ([#11885](https://github.com/MetaMask/core/pull/11885))
 
 ### Changed
 

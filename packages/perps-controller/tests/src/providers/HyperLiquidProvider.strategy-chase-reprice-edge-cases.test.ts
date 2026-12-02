@@ -632,16 +632,17 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
     // child on the book.
     await vi.advanceTimersByTimeAsync(1000);
 
-    expect(await provider.suspendChaseOrders()).toStrictEqual([
-      expect.objectContaining({
-        handle: placed.orderId,
-        restingOrderId: null,
-        // Nothing rests, so the status must not read as a resting limit
-        // order; the reason travels in stopReason.
-        status: CHASE_ORDER_STATUS.Canceled,
-        stopReason: CHASE_ORDER_STATUS.Backgrounded,
-      }),
-    ]);
+    const [suspended] = await provider.suspendChaseOrders();
+    // Nothing rests, so the status must not read as a resting limit order;
+    // the reason travels in stopReason. The chase rested once, so its last
+    // chased price stays published.
+    expect(suspended).toMatchObject({
+      handle: placed.orderId,
+      restingOrderId: null,
+      restingPrice: '2999.1',
+      status: CHASE_ORDER_STATUS.Canceled,
+      stopReason: CHASE_ORDER_STATUS.Backgrounded,
+    });
     await vi.advanceTimersByTimeAsync(3000);
     expect(order).toHaveBeenCalledTimes(2);
   });
@@ -670,14 +671,14 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
     await vi.advanceTimersByTimeAsync(2000);
 
     expect(order).toHaveBeenCalledTimes(2);
-    expect(await provider.getChaseOrders()).toStrictEqual([
-      expect.objectContaining({
-        handle: placed.orderId,
-        restingOrderId: null,
-        status: CHASE_ORDER_STATUS.Canceled,
-        stopReason: CHASE_ORDER_STATUS.DurationReached,
-      }),
-    ]);
+    const [snapshot] = await provider.getChaseOrders();
+    expect(snapshot).toMatchObject({
+      handle: placed.orderId,
+      restingOrderId: null,
+      restingPrice: '2999.1',
+      status: CHASE_ORDER_STATUS.Canceled,
+      stopReason: CHASE_ORDER_STATUS.DurationReached,
+    });
   });
 
   it('stops a waiting chase at the distance bound without another retry', async () => {
@@ -706,14 +707,14 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
     // stops instead of resting another child.
     await vi.advanceTimersByTimeAsync(3000);
     expect(order).toHaveBeenCalledTimes(2);
-    expect(await provider.getChaseOrders()).toStrictEqual([
-      expect.objectContaining({
-        handle: placed.orderId,
-        restingOrderId: null,
-        status: CHASE_ORDER_STATUS.Canceled,
-        stopReason: CHASE_ORDER_STATUS.MaxDistanceReached,
-      }),
-    ]);
+    const [stopped] = await provider.getChaseOrders();
+    expect(stopped).toMatchObject({
+      handle: placed.orderId,
+      restingOrderId: null,
+      restingPrice: '2999.1',
+      status: CHASE_ORDER_STATUS.Canceled,
+      stopReason: CHASE_ORDER_STATUS.MaxDistanceReached,
+    });
   });
 
   it('keeps a waiting session running when one replacement is refused for oracle distance', async () => {
@@ -811,9 +812,9 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
     ]);
   });
 
-  it('pushes the first rest to the onChaseOrderFirstRest callback', async () => {
-    const onChaseOrderFirstRest = vi.fn();
-    provider = createTestProvider({ onChaseOrderFirstRest });
+  it('pushes the first rest to the onWaitingChaseSettled callback', async () => {
+    const onWaitingChaseSettled = vi.fn();
+    provider = createTestProvider({ onWaitingChaseSettled });
     const order = vi
       .fn()
       .mockRejectedValueOnce(
@@ -830,13 +831,14 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
 
     vi.useFakeTimers();
     await provider.placeOrder({ ...baseOrder, orderType: 'chase' });
-    expect(onChaseOrderFirstRest).not.toHaveBeenCalled();
+    expect(onWaitingChaseSettled).not.toHaveBeenCalled();
 
     await vi.advanceTimersByTimeAsync(15_000);
 
-    expect(onChaseOrderFirstRest).toHaveBeenCalledTimes(1);
-    expect(onChaseOrderFirstRest).toHaveBeenCalledWith({
+    expect(onWaitingChaseSettled).toHaveBeenCalledTimes(1);
+    expect(onWaitingChaseSettled).toHaveBeenCalledWith({
       handle: expect.stringMatching(/^chase-/u),
+      outcome: 'rested',
       restingOrderId: '55',
       restingPrice: '2999.1',
       timestamp: expect.any(Number),
@@ -846,8 +848,8 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
   });
 
   it('pushes a settled waiting session to the callback when it stops without resting', async () => {
-    const onChaseOrderFirstRest = vi.fn();
-    provider = createTestProvider({ onChaseOrderFirstRest });
+    const onWaitingChaseSettled = vi.fn();
+    provider = createTestProvider({ onWaitingChaseSettled });
     const order = vi
       .fn()
       .mockRejectedValue(
@@ -859,7 +861,7 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
       ...baseOrder,
       orderType: 'chase',
     });
-    expect(onChaseOrderFirstRest).not.toHaveBeenCalled();
+    expect(onWaitingChaseSettled).not.toHaveBeenCalled();
 
     await provider.cancelOrder({
       orderId: placed.orderId as string,
@@ -868,10 +870,190 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
 
     // The terminal outcome of a session that never rested: one push, with no
     // resting order, so the watch is dropped without an executed event.
-    expect(onChaseOrderFirstRest).toHaveBeenCalledTimes(1);
-    expect(onChaseOrderFirstRest).toHaveBeenCalledWith({
+    expect(onWaitingChaseSettled).toHaveBeenCalledTimes(1);
+    expect(onWaitingChaseSettled).toHaveBeenCalledWith({
+      handle: placed.orderId,
+      outcome: 'ended',
+      timestamp: expect.any(Number),
+      providerId: 'hyperliquid',
+    });
+  });
+
+  it.each([
+    {
+      stop: 'suspension',
+      orderParams: {},
+      run: async (target: HyperLiquidProvider): Promise<unknown> =>
+        await target.suspendChaseOrders(),
+      expected: {
+        status: CHASE_ORDER_STATUS.Canceled,
+        stopReason: CHASE_ORDER_STATUS.Backgrounded,
+      },
+    },
+    {
+      stop: 'deadline',
+      orderParams: { chaseMaxDurationMs: 15_000 },
+      run: async (target: HyperLiquidProvider): Promise<unknown> => {
+        await vi.advanceTimersByTimeAsync(15_000);
+        return await target.getChaseOrders();
+      },
+      expected: {
+        status: CHASE_ORDER_STATUS.Canceled,
+        stopReason: CHASE_ORDER_STATUS.DurationReached,
+      },
+    },
+    {
+      stop: 'distance bound',
+      orderParams: {},
+      run: async (target: HyperLiquidProvider): Promise<unknown> => {
+        await vi.advanceTimersByTimeAsync(15_000);
+        return await target.getChaseOrders();
+      },
+      expected: {
+        status: CHASE_ORDER_STATUS.Canceled,
+        stopReason: CHASE_ORDER_STATUS.MaxDistanceReached,
+      },
+    },
+  ])(
+    'keeps a never-rested chase priceless when it stops by $stop',
+    async (meta) => {
+      const { run, expected } = meta;
+      const onWaitingChaseSettled = vi.fn();
+      provider = createTestProvider({ onWaitingChaseSettled });
+      const order = vi
+        .fn()
+        .mockRejectedValue(
+          new Error('Post only order would have immediately matched'),
+        );
+      const levels = (bid: string): unknown => [
+        [{ px: bid, sz: '10', n: 1 }],
+        [{ px: '3001', sz: '10', n: 1 }],
+      ];
+      const l2Book = vi
+        .fn()
+        // The preflight read and the two inline refreshes see the old touch.
+        .mockResolvedValueOnce({ coin: 'ETH', levels: levels('2999') })
+        .mockResolvedValueOnce({ coin: 'ETH', levels: levels('2999') })
+        .mockResolvedValueOnce({ coin: 'ETH', levels: levels('2999') })
+        // The waiting tick reads a touch more than 10 bps above arrival.
+        .mockResolvedValue({ coin: 'ETH', levels: levels('3010') });
+      useStrategyClients({ exchange: { order }, info: { l2Book } });
+
+      const placed = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'chase',
+        chaseIntervalMs: 15_000,
+        chaseMaxDistanceBps: 10,
+        ...meta.orderParams,
+      });
+
+      const snapshots = (await run(provider)) as { handle?: string }[];
+      const snapshot = snapshots[0];
+      expect(snapshot).toMatchObject({
+        handle: placed.orderId,
+        restingOrderId: null,
+        ...expected,
+      });
+      // A Chase that never rested publishes no price at all — not the quote
+      // a refused attempt used.
+      expect(snapshot).not.toHaveProperty('restingPrice');
+      expect(snapshot).not.toHaveProperty('distanceChasedBps');
+      expect(onWaitingChaseSettled).toHaveBeenCalledTimes(1);
+      expect(onWaitingChaseSettled).toHaveBeenCalledWith({
+        handle: placed.orderId,
+        outcome: 'ended',
+        timestamp: expect.any(Number),
+        providerId: 'hyperliquid',
+      });
+      expect(order).toHaveBeenCalledTimes(3);
+    },
+  );
+
+  it('pushes a settled waiting session when three oracle refusals end it', async () => {
+    const onWaitingChaseSettled = vi.fn();
+    provider = createTestProvider({ onWaitingChaseSettled });
+    // The initial placement is refused three times (would-cross), so the
+    // session waits with nothing ever rested; its next three attempts are
+    // refused for oracle distance, which exceeds the cap on the retry and
+    // ends the childless session as failed.
+    const wouldCross = new Error(
+      'Post only order would have immediately matched',
+    );
+    const order = vi
+      .fn()
+      .mockRejectedValueOnce(wouldCross)
+      .mockRejectedValueOnce(wouldCross)
+      .mockRejectedValueOnce(wouldCross)
+      .mockRejectedValue(new Error('Price too far from oracle'));
+    useStrategyClients({ exchange: { order } });
+
+    vi.useFakeTimers();
+    const placed = await provider.placeOrder({
+      ...baseOrder,
+      orderType: 'chase',
+      chaseIntervalMs: 1000,
+    });
+    expect(placed.placement).toBe('waiting');
+
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(order).toHaveBeenCalledTimes(6);
+    const [snapshot] = await provider.getChaseOrders();
+    expect(snapshot).toMatchObject({
       handle: placed.orderId,
       restingOrderId: null,
+      status: CHASE_ORDER_STATUS.Failed,
+    });
+    expect(snapshot).not.toHaveProperty('restingPrice');
+    expect(snapshot).not.toHaveProperty('distanceChasedBps');
+
+    expect(onWaitingChaseSettled).toHaveBeenCalledTimes(1);
+    expect(onWaitingChaseSettled).toHaveBeenCalledWith({
+      handle: placed.orderId,
+      outcome: 'ended',
+      timestamp: expect.any(Number),
+      providerId: 'hyperliquid',
+    });
+    vi.useRealTimers();
+  });
+
+  it('pushes a settled waiting session when its remainder drops under the venue minimum', async () => {
+    const onWaitingChaseSettled = vi.fn();
+    provider = createTestProvider({ onWaitingChaseSettled });
+    // The waiting session's first attempt is refused would-cross; its retry
+    // reads a touch that puts the full size under the venue's per-order
+    // minimum, so nothing can rest and the chase ends failed.
+    const order = vi
+      .fn()
+      .mockRejectedValue(
+        new Error('Post only order would have immediately matched'),
+      );
+    const l2Book = vi
+      .fn()
+      .mockResolvedValueOnce(ethBook([{ px: '2999', sz: '10' }]))
+      .mockResolvedValue(ethBook([{ px: '2940', sz: '10' }]));
+    useStrategyClients({ exchange: { order }, info: { l2Book } });
+
+    const placed = await provider.placeOrder({
+      ...baseOrder,
+      size: '0.0034',
+      usdAmount: '10.2',
+      orderType: 'chase',
+      chaseIntervalMs: 1000,
+    });
+
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(await provider.getChaseOrders()).toStrictEqual([
+      expect.objectContaining({
+        handle: placed.orderId,
+        restingOrderId: null,
+        status: CHASE_ORDER_STATUS.Failed,
+      }),
+    ]);
+
+    expect(onWaitingChaseSettled).toHaveBeenCalledTimes(1);
+    expect(onWaitingChaseSettled).toHaveBeenCalledWith({
+      handle: placed.orderId,
+      outcome: 'ended',
       timestamp: expect.any(Number),
       providerId: 'hyperliquid',
     });

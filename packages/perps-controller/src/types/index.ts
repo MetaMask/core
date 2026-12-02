@@ -580,10 +580,11 @@ export type OrderResult = {
    * Set only when the placement's strategy was accepted while no child rests:
    * its first attempts were refused (a confirmed post-only would-cross
    * refusal, for example) and the session waits for its next eligible cycle.
-   * Omitted everywhere else — every other successful result rested a child
-   * inside the call. Consumers must not treat `success: true` as a venue
-   * acceptance without checking it — a waiting handle is neither a fill nor a
-   * resting order.
+   * The flag means the session has never rested, for as long as it lives —
+   * whether it goes on to rest or stops waiting. Omitted everywhere else —
+   * every other successful result rested a child inside the call. Consumers
+   * must not treat `success: true` as a venue acceptance without checking it
+   * — a waiting handle is neither a fill nor a resting order.
    */
   placement?: 'waiting';
   providerId?: PerpsProviderType; // Multi-provider: which provider executed this order (injected by aggregator)
@@ -974,6 +975,28 @@ export type ChaseOrderMaxDistanceReached = {
   timestamp: number;
   providerId: PerpsProviderType;
 };
+
+/**
+ * The outcome of a Chase that was accepted while no child rested, pushed
+ * once by its provider when the session settles: either its first child
+ * finally rested, or it stopped without ever resting.
+ */
+export type WaitingChaseSettled = {
+  handle: string;
+  timestamp: number;
+  providerId: PerpsProviderType;
+} & (
+  | {
+      /** The session's first child rests: first venue acceptance. */
+      outcome: 'rested';
+      restingOrderId: string;
+      restingPrice: string;
+    }
+  | {
+      /** The session stopped without ever resting: no venue acceptance. */
+      outcome: 'ended';
+    }
+);
 
 export type ChaseOrderFirstRest = {
   handle: string;

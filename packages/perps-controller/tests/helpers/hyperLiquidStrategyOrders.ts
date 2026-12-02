@@ -10,7 +10,7 @@ import { HyperLiquidWalletService } from '../../src/services/HyperLiquidWalletSe
 import { TradingReadinessCache } from '../../src/services/TradingReadinessCache.js';
 import type {
   ChaseOrderMaxDistanceReached,
-  ChaseOrderFirstRest,
+  WaitingChaseSettled,
   PerpsPlatformDependencies,
 } from '../../src/types/index.js';
 import * as hyperLiquidAdapterModule from '../../src/utils/hyperLiquidAdapter.js';
@@ -356,7 +356,7 @@ let mockMessenger = createMockMessenger();
  * @param options.useUnifiedAccount - Whether HIP-3 orders use unified collateral.
  * @param options.priceDeviationLimit - Oracle price deviation limit override.
  * @param options.onChaseOrderMaxDistanceReached - Chase boundary callback.
- * @param options.onChaseOrderFirstRest - Chase first-rest callback.
+ * @param options.onWaitingChaseSettled - Chase first-rest callback.
  * @returns The provider under test.
  */
 export const createTestProvider = (
@@ -371,7 +371,7 @@ export const createTestProvider = (
     onChaseOrderMaxDistanceReached?: (
       event: ChaseOrderMaxDistanceReached,
     ) => void;
-    onChaseOrderFirstRest?: (event: ChaseOrderFirstRest) => void;
+    onWaitingChaseSettled?: (event: WaitingChaseSettled) => void;
   } = {},
 ): HyperLiquidProvider =>
   new HyperLiquidProvider({
