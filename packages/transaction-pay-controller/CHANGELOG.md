@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **BREAKING:** Identify required tokens by CAIP-19 asset ID ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+- **BREAKING:** Identify required tokens by CAIP-19 asset ID ([#11889](https://github.com/MetaMask/core/pull/11889))
   - `TransactionPayRequiredToken` replaces `address` and `chainId` with `assetId`.
   - `TransactionPaySourceAmount` replaces `targetTokenAddress` with `targetAssetId`.
   - Required tokens are read from `RequiredAsset.assetId`, including the chain, and non-EVM required assets are ignored.

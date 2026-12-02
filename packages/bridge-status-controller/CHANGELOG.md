@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Set the CAIP-19 `assetId` of the Money Account deposit required asset ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+- Set the CAIP-19 `assetId` of the Money Account deposit required asset ([#11889](https://github.com/MetaMask/core/pull/11889))
 
 ## [80.0.0]
 
