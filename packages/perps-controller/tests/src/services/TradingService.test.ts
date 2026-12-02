@@ -1125,6 +1125,64 @@ describe('TradingService', () => {
       ]);
     });
 
+    it('consumes a settlement that arrives before the watch registers', async () => {
+      // Suspension during initial placement releases the placement waiter
+      // before the result finishes propagating, so the provider's `ended`
+      // push can arrive while `placeOrder` is still running. The early
+      // settlement is retained, and registration consumes it: no watch is
+      // left behind that can never settle.
+      const orderParams: OrderParams = {
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        orderType: 'chase',
+        leverage: 10,
+      };
+      mockProvider.placeOrder.mockImplementation(async () => {
+        tradingService.handleWaitingChaseSettled({
+          handle: 'chase-handle',
+          outcome: 'ended',
+          timestamp: Date.now(),
+          providerId: 'hyperliquid',
+        });
+        return {
+          success: true,
+          orderId: 'chase-handle',
+          childOrderIds: [],
+          placement: 'waiting',
+          submittedSize: '0.1',
+        } as OrderResult;
+      });
+      mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+        undefined,
+      );
+
+      await tradingService.placeOrder({
+        provider: mockProvider,
+        params: orderParams,
+        context: mockContext,
+        reportOrderToDataLake: mockReportOrderToDataLake,
+      });
+
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+      ]);
+
+      // A later push finds no watch: the early settlement already settled it.
+      tradingService.handleWaitingChaseSettled({
+        handle: 'chase-handle',
+        outcome: 'rested',
+        restingOrderId: '55',
+        restingPrice: '50000',
+        timestamp: Date.now(),
+        providerId: 'hyperliquid',
+      });
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+      ]);
+      expect(mockReportOrderToDataLake).not.toHaveBeenCalled();
+    });
+
     it('tracks a filled Chase without remaining children as executed', async () => {
       // Lighter reports a filled Chase with an empty `childOrderIds` and no
       // `placement`: an empty array is not a waiting handle, so the result
