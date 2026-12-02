@@ -345,10 +345,22 @@ export class TradingService {
   }): void {
     const { result, error, params, duration } = options;
 
-    const status =
-      result?.success === true
-        ? PERPS_EVENT_VALUE.STATUS.EXECUTED
-        : PERPS_EVENT_VALUE.STATUS.FAILED;
+    // A Chase that returned a waiting handle is a success the venue has not
+    // accepted yet: no child rests, so this is not an execution. The executed
+    // boundary fires once, when the session's first child actually rests; a
+    // Chase that rests within `placeOrder` reports executed here as before.
+    const isWaitingChase =
+      result?.success === true &&
+      params.orderType === 'chase' &&
+      (result.childOrderIds ?? []).length === 0;
+    let status: string;
+    if (isWaitingChase) {
+      status = PERPS_EVENT_VALUE.STATUS.SUBMITTED;
+    } else if (result?.success === true) {
+      status = PERPS_EVENT_VALUE.STATUS.EXECUTED;
+    } else {
+      status = PERPS_EVENT_VALUE.STATUS.FAILED;
+    }
     // A known zero fill can still represent accepted resting exposure.
     // Keep execution quantities intact on the receipt and partial-fill event.
     const trackedFillSize =
