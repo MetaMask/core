@@ -2490,9 +2490,6 @@
     }
   },
   "packages/core-backend/src/api/accounts/client.test.ts": {
-    "typescript/no-unsafe-call": {
-      "count": 2
-    },
     "vitest/no-conditional-in-test": {
       "count": 8
     }
@@ -3660,42 +3657,9 @@
       "count": 1
     }
   },
-  "packages/kyc-controller/src/KycController.ts": {
-    "typescript/return-await": {
-      "count": 10
-    }
-  },
-  "packages/kyc-controller/src/KycService.test.ts": {
-    "typescript/no-unsafe-member-access": {
-      "count": 10
-    },
-    "vitest/no-conditional-in-test": {
-      "count": 14
-    }
-  },
-  "packages/kyc-controller/src/KycService.ts": {
-    "typescript/return-await": {
-      "count": 3
-    }
-  },
-  "packages/kyc-controller/src/crypto.ts": {
-    "typescript/return-await": {
-      "count": 1
-    }
-  },
-  "packages/kyc-controller/src/ukyc/deriveClientMaterial.ts": {
-    "typescript/return-await": {
-      "count": 1
-    }
-  },
   "packages/kyc-controller/src/ukyc/localUserSecret.test.ts": {
     "typescript/no-unsafe-argument": {
       "count": 1
-    }
-  },
-  "packages/kyc-controller/src/ukyc/localUserSecret.ts": {
-    "typescript/return-await": {
-      "count": 2
     }
   },
   "packages/kyc-controller/src/ukyc/testToken.test.ts": {
@@ -6395,11 +6359,6 @@
       "count": 4
     }
   },
-  "packages/selected-network-controller/src/SelectedNetworkMiddleware.ts": {
-    "typescript/explicit-function-return-type": {
-      "count": 1
-    }
-  },
   "packages/selected-network-controller/tests/SelectedNetworkController.test.ts": {
     "typescript/explicit-function-return-type": {
       "count": 4
@@ -7941,14 +7900,6 @@
     },
     "typescript/return-await": {
       "count": 1
-    }
-  },
-  "scripts/lint-teams-json.ts": {
-    "n/no-unsupported-features/node-builtins": {
-      "count": 1
-    },
-    "typescript/no-unsafe-return": {
-      "count": 2
     }
   },
   "scripts/lint-tsconfigs/lint-tsconfigs.ts": {

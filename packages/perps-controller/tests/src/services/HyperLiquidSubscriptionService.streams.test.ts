@@ -1012,6 +1012,216 @@ describe('HyperLiquidSubscriptionService', () => {
       expect(callback).toHaveBeenCalledWith(frame);
     });
 
+    describe('late joiner replay', () => {
+      it('replays the latest frame of a live stream for the same account and market', async () => {
+        const { emit } = captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit(frame);
+        captureListener();
+        const lateCallback = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: lateCallback,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lateCallback).toHaveBeenCalledTimes(1);
+        expect(lateCallback).toHaveBeenCalledWith(frame);
+      });
+
+      it('does not replay before any stream has received a frame', async () => {
+        captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        const lateCallback = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: lateCallback,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lateCallback).not.toHaveBeenCalled();
+      });
+
+      it('does not replay a frame for another market', async () => {
+        const { emit } = captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'ETH',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit({ ...frame, coin: 'ETH' });
+        captureListener();
+        const lateCallback = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: lateCallback,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lateCallback).not.toHaveBeenCalled();
+      });
+
+      it('does not replay a frame for another account', async () => {
+        const { emit } = captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit(frame);
+        captureListener();
+        mockWalletService.getUserAddressWithDefault.mockResolvedValue(
+          '0x456' as Hex,
+        );
+        const lateCallback = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: lateCallback,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lateCallback).not.toHaveBeenCalled();
+      });
+
+      it('does not replay a frame from an earlier connection', async () => {
+        const { emit } = captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit(frame);
+        captureListener();
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        const lateCallback = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: lateCallback,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lateCallback).not.toHaveBeenCalled();
+      });
+
+      it('does not replay a frame from a stream that failed', async () => {
+        const { emit, fail } = captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+          onError: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit(frame);
+        fail(new Error('resubscribe rejected'));
+        captureListener();
+        const lateCallback = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: lateCallback,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lateCallback).not.toHaveBeenCalled();
+      });
+
+      it('does not replay a frame from a stream that was cleaned up', async () => {
+        const { emit } = captureListener();
+        const cleanup = service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit(frame);
+        cleanup();
+        captureListener();
+        const lateCallback = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: lateCallback,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lateCallback).not.toHaveBeenCalled();
+      });
+
+      it('does not replay when the stream received its own frame while opening', async () => {
+        const { emit } = captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit(frame);
+        const ownFrame = { ...frame, availableToTrade: ['500', '510'] };
+        let lateListener: ((data: unknown) => void) | undefined;
+        let resolveOpen: (sub: MockSubscription) => void = () => undefined;
+        mockSubscriptionClient.activeAssetData = vi.fn(
+          (_params: unknown, callback: (data: unknown) => void) => {
+            lateListener = callback;
+            return new Promise<MockSubscription>((resolve) => {
+              resolveOpen = resolve;
+            });
+          },
+        );
+        const lateCallback = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: lateCallback,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        lateListener?.(ownFrame);
+        resolveOpen({ unsubscribe: vi.fn().mockResolvedValue(undefined) });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lateCallback).toHaveBeenCalledTimes(1);
+        expect(lateCallback).toHaveBeenCalledWith(ownFrame);
+      });
+
+      it('does not treat a callback error during the replay as a failed open', async () => {
+        const { emit } = captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit(frame);
+        captureListener();
+        const onError = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: () => {
+            throw new Error('consumer failed');
+          },
+          onError,
+        });
+        await vi.advanceTimersByTimeAsync(5000);
+
+        expect(onError).not.toHaveBeenCalled();
+        expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledTimes(1);
+        expect(mockDeps.debugLogger.log).toHaveBeenCalledWith(
+          'activeAssetData replay callback failed',
+          expect.objectContaining({ symbol: 'BTC' }),
+        );
+      });
+    });
+
     it("serves the market's streamed leverage only for that wallet, market and connection", async () => {
       const { emit } = captureListener();
 
