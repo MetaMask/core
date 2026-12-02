@@ -125,7 +125,8 @@ export type SubscriptionControllerGetStateAction = ControllerGetStateAction<
   SubscriptionControllerState
 >;
 export type SubscriptionControllerActions =
-  SubscriptionControllerGetStateAction | SubscriptionControllerMethodActions;
+  | SubscriptionControllerGetStateAction
+  | SubscriptionControllerMethodActions;
 
 type AllowedActions =
   | SubscriptionServiceGetPricingAction
