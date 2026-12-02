@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `VendorOnboardingController.startSession` sends `kycLevel: 0` when it creates a Kalshi session. Sessions for other vendors omit `kycLevel`
+- `KycService.createUkycSession` accepts an optional `kycLevel` and sends it on `POST /sessions`. The field is omitted from the body when it is not provided, and `0` is sent when it is
+
 ## [1.1.0]
 
 ### Added
