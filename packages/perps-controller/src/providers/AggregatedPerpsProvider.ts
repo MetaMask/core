@@ -1216,6 +1216,26 @@ export class AggregatedPerpsProvider implements PerpsProvider {
   }
 
   /**
+   * @param venues - Venues named by a qualified selector, or all active venues.
+   * @returns Batch-routable Chase handles tagged with their owning venue.
+   */
+  async getChaseOrdersForBatchCancel(
+    venues?: ReadonlySet<PerpsProviderType>,
+  ): Promise<
+    Pick<ChaseOrder, 'handle' | 'symbol' | 'restingOrderId' | 'providerId'>[]
+  > {
+    const targets = await Promise.all(
+      this.#getActiveProviders()
+        .filter(([id]) => !venues || venues.has(id))
+        .map(async ([providerId, provider]) => {
+          const chases = await provider.getChaseOrdersForBatchCancel?.();
+          return (chases ?? []).map((chase) => ({ ...chase, providerId }));
+        }),
+    );
+    return targets.flat();
+  }
+
+  /**
    * Read all available snapshots, retaining successful providers on a partial failure.
    *
    * @returns Chase snapshots from every provider that responded successfully.
