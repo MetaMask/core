@@ -284,22 +284,7 @@ export class VaultTransaction {
       return await this.#hasWalletChanged();
     }
 
-    const { entry, created } = scope;
-    const exists = this.#session.getKeyrings().includes(entry);
-
-    // A keyring created by the transaction is a change — unless the
-    // transaction drained it right away, leaving the session as it was
-    // before the keyring existed.
-    if (created) {
-      return exists;
-    }
-
-    // The operated keyring was removed by the drained-keyring cleanup.
-    if (!exists) {
-      return true;
-    }
-
-    return !(await this.#isUnchanged(entry, this.#requireKeyringSnapshot()));
+    return await this.#hasKeyringChanged(scope);
   }
 
   /**
@@ -669,6 +654,31 @@ export class VaultTransaction {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Check whether the operated keyring changed since `begin()`.
+   *
+   * @param scope - The keyring scope to compare against its snapshot.
+   * @returns Whether the operated keyring changed.
+   */
+  async #hasKeyringChanged(scope: KeyringTransactionScope): Promise<boolean> {
+    const { entry, created } = scope;
+    const exists = this.#session.getKeyrings().includes(entry);
+
+    // A keyring created by the transaction is a change — unless the
+    // transaction drained it right away, leaving the session as it was
+    // before the keyring existed.
+    if (created) {
+      return exists;
+    }
+
+    // The operated keyring was removed by the drained-keyring cleanup.
+    if (!exists) {
+      return true;
+    }
+
+    return !(await this.#isUnchanged(entry, this.#requireKeyringSnapshot()));
   }
 
   /**
