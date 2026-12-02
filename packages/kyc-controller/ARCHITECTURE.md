@@ -199,9 +199,9 @@ touches `KycController` state.
   60 seconds, and it checks each answer against the route and kyc-api's
   limits (16 string headers, 4 KB body). A Kalshi session also sends a
   partner identity token minted for the `kalshi` audience; kyc-api registers
-  that token's verified `ext.email`, and every signed `users/link` must carry
-  that address: any other is refused with `kalshi_signed_request_email_mismatch`
-  before it is signed. `kalshi_phone_link` is the phone and its code, and it is
+  that token's verified `ext.email`, and every signed `users/link` carries
+  that address, even when it differs from the one the user typed. A token with
+  no verified email is refused before anything is signed. `kalshi_phone_link` is the phone and its code, and it is
   not signed here. kyc-api forwards the signed calls to the relay, which is
   the only Kalshi client. Relay errors reach the client as a `KycApiError`
   whose `code` `getKycKalshiErrorCode` reads. Iron uses `terms`, `mfa`,

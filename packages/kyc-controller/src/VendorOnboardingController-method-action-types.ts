@@ -91,9 +91,8 @@ export type VendorOnboardingControllerSubmitTermsAction = {
  * @param params.email - The Kalshi email the phone signs into `users/link`.
  * Required when creating a Kalshi session, and when resuming one to send a
  * code. kyc-api does not receive it: the relay is given the verified email
- * from the partner identity token, so this must be that address. Any other
- * is refused with `kalshi_signed_request_email_mismatch` before anything is
- * signed.
+ * from the partner identity token, and that is the address signed into
+ * `users/link`, even when it differs from this one.
  * @param params.intentOpen - Whether the user already has an open Kalshi
  * enrollment intent. The phone then signs `users/link` alone, where a new
  * session signs `enrollment/intents` first.

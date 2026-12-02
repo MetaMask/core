@@ -454,9 +454,8 @@ export class VendorOnboardingController extends BaseController<
    * @param params.email - The Kalshi email the phone signs into `users/link`.
    * Required when creating a Kalshi session, and when resuming one to send a
    * code. kyc-api does not receive it: the relay is given the verified email
-   * from the partner identity token, so this must be that address. Any other
-   * is refused with `kalshi_signed_request_email_mismatch` before anything is
-   * signed.
+   * from the partner identity token, and that is the address signed into
+   * `users/link`, even when it differs from this one.
    * @param params.intentOpen - Whether the user already has an open Kalshi
    * enrollment intent. The phone then signs `users/link` alone, where a new
    * session signs `enrollment/intents` first.
@@ -489,10 +488,9 @@ export class VendorOnboardingController extends BaseController<
           'VendorOnboardingController.startSession: aal2Token is required to create a KYC session.',
         );
       }
-      const typedEmail =
-        vendor === 'kalshi'
-          ? this.#requireKalshiEmail(params.email?.trim())
-          : undefined;
+      if (vendor === 'kalshi') {
+        this.#requireKalshiEmail(params.email?.trim());
+      }
       const residenceCountry = await this.messenger.call(
         'KycService:getGeoCountry',
       );
@@ -501,9 +499,9 @@ export class VendorOnboardingController extends BaseController<
       // beside the signed calls.
       const partnerIdentityToken = await this.#mintPartnerIdentityToken(vendor);
       const email =
-        typedEmail === undefined
-          ? undefined
-          : this.#matchVerifiedEmail(typedEmail, partnerIdentityToken);
+        vendor === 'kalshi'
+          ? this.#getVerifiedEmail(partnerIdentityToken)
+          : undefined;
       // A signature lasts 60 seconds, so this is the last thing before the
       // call that carries it.
       const signedRequests =
@@ -584,8 +582,9 @@ export class VendorOnboardingController extends BaseController<
   }
 
   /**
-   * Signs `users/link` for the Kalshi email, after checking it is the
-   * verified MetaMask email the relay will compare it with.
+   * Signs `users/link` for the verified MetaMask email in the vendor's
+   * partner identity token, which is what the relay compares it with. It
+   * need not match the address the user gave.
    *
    * @param vendor - The vendor whose partner identity token holds the email.
    * @param email - The address the user gave.
@@ -595,9 +594,8 @@ export class VendorOnboardingController extends BaseController<
     vendor: OnboardingVendor,
     email: string | undefined,
   ): Promise<KycSignedRequest> {
-    const typed = this.#requireKalshiEmail(email?.trim());
-    const verified = this.#matchVerifiedEmail(
-      typed,
+    this.#requireKalshiEmail(email?.trim());
+    const verified = this.#getVerifiedEmail(
       await this.#mintPartnerIdentityToken(vendor),
     );
     // A signature lasts 60 seconds, so this is the last thing before the
@@ -967,33 +965,23 @@ export class VendorOnboardingController extends BaseController<
   /**
    * The relay creates the Kalshi account from the verified email in the
    * partner identity token and rejects a signed `users/link` for any other
-   * address (`kalshi_signed_request_email_mismatch`). The address signed to
-   * open a session is therefore the token's, matched to what the user typed
-   * without regard to letter case, and a different address is refused here
-   * with the relay's code, before anything is signed. The error does not name
-   * the address, so it can be logged. A token without a verified email is
-   * refused the same way, before anything is signed.
+   * address (`kalshi_signed_request_email_mismatch`). The address signed is
+   * therefore always the token's, whether or not it matches what the user
+   * typed. A token without a verified email is refused before anything is
+   * signed.
    *
-   * @param typed - The address the user typed.
    * @param partnerIdentityToken - The token the session is created with.
    * @returns The address to sign.
    */
-  #matchVerifiedEmail(typed: string, partnerIdentityToken: string): string {
-    let verified: string;
+  #getVerifiedEmail(partnerIdentityToken: string): string {
     try {
-      verified = getEmailFromPartnerIdentityToken(partnerIdentityToken);
+      return getEmailFromPartnerIdentityToken(partnerIdentityToken);
     } catch (error) {
       throw new Error(
         'VendorOnboardingController: the partner identity token has no verified MetaMask email.',
         { cause: error },
       );
     }
-    if (verified.toLowerCase() !== typed.toLowerCase()) {
-      throw new Error(
-        'VendorOnboardingController: the Kalshi email has to be the verified MetaMask email (kalshi_signed_request_email_mismatch).',
-      );
-    }
-    return verified;
   }
 
   /**

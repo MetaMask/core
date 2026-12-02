@@ -1122,8 +1122,10 @@ describe('VendorOnboardingController', () => {
       );
     });
 
-    it('refuses an address other than the verified one with the relay code, without naming it, and signs nothing', async () => {
-      const signer: KalshiRequestSigner = vi.fn();
+    it('signs the identity token address when the user typed a different one', async () => {
+      const signer: KalshiRequestSigner = vi
+        .fn()
+        .mockResolvedValue([SIGNED_INTENT, SIGNED_LINK]);
       await withController(
         { options: { kalshiRequestSigner: signer } },
         async ({ controller, handlers }) => {
@@ -1131,23 +1133,19 @@ describe('VendorOnboardingController', () => {
             partnerTokenFor('ann@example.com'),
           );
 
-          await expect(
-            controller.startSession({
-              vendor: 'kalshi',
-              aal2Token: AAL2_TOKEN,
-              email: 'other@example.com',
-            }),
-          ).rejects.toThrow(
-            'VendorOnboardingController: the Kalshi email has to be the verified MetaMask email (kalshi_signed_request_email_mismatch).',
-          );
-
-          expect(signer).not.toHaveBeenCalled();
-          expect(handlers.createUkycSession).not.toHaveBeenCalled();
-          expect(controller.state.vendors.kalshi).toStrictEqual({
-            ...VENDOR_DEFAULTS,
-            step: 'terms',
-            status: 'none',
+          await controller.startSession({
+            vendor: 'kalshi',
+            aal2Token: AAL2_TOKEN,
+            email: 'other@example.com',
           });
+
+          expect(signer).toHaveBeenCalledWith({
+            requests: [
+              { operation: 'enrollment/intents' },
+              { operation: 'users/link', email: 'ann@example.com' },
+            ],
+          });
+          expect(handlers.createUkycSession).toHaveBeenCalledTimes(1);
         },
       );
     });
@@ -1597,26 +1595,36 @@ describe('VendorOnboardingController', () => {
       });
     });
 
-    it('refuses to resume with an address other than the verified one', async () => {
-      await withController(async ({ controller, handlers }) => {
-        handlers.getStep.mockResolvedValue({
-          step: 'kalshi_email_link',
-          status: 'none',
-          sessionId: 'sid-1',
-        });
-        handlers.getPartnerIdentityToken.mockResolvedValue(
-          partnerTokenFor('ann@example.com'),
-        );
+    it('signs the verified address when it resumes with a different one', async () => {
+      const signer: KalshiRequestSigner = vi
+        .fn()
+        .mockResolvedValue([SIGNED_LINK]);
+      await withController(
+        { options: { kalshiRequestSigner: signer } },
+        async ({ controller, handlers }) => {
+          handlers.getStep.mockResolvedValue({
+            step: 'kalshi_email_link',
+            status: 'none',
+            sessionId: 'sid-1',
+          });
+          handlers.getPartnerIdentityToken.mockResolvedValue(
+            partnerTokenFor('ann@example.com'),
+          );
 
-        await expect(
-          controller.startSession({
+          await controller.startSession({
             vendor: 'kalshi',
             email: 'other@example.com',
-          }),
-        ).rejects.toThrow('kalshi_signed_request_email_mismatch');
+          });
 
-        expect(handlers.sendEmailOtp).not.toHaveBeenCalled();
-      });
+          expect(signer).toHaveBeenCalledWith({
+            requests: [{ operation: 'users/link', email: 'ann@example.com' }],
+          });
+          expect(handlers.sendEmailOtp).toHaveBeenCalledWith({
+            sessionId: 'sid-1',
+            signedRequest: SIGNED_LINK,
+          });
+        },
+      );
     });
 
     it('looks the session up before signing a new email code', async () => {

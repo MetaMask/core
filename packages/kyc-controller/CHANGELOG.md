@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `VendorOnboardingController` no longer refuses a Kalshi email that differs from the verified email in the partner identity token. Every signed `users/link` carries the token's verified email, whatever the user typed, and `kalshi_signed_request_email_mismatch` is no longer thrown by the client. A token with no verified email is still refused before anything is signed ([#0000](https://github.com/MetaMask/core/pull/0000))
+
 ## [1.2.0]
 
 ### Changed
