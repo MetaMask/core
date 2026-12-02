@@ -34,6 +34,7 @@ import type {
   MoneyAccountUpgradeControllerUpgradeSuccessorAccountAction,
 } from '@metamask/money-account-upgrade-controller';
 import type {
+  BindingMigrationCheckContext,
   BindingMigrationContext,
   BindingMigrationPhase,
   BindingMigrationResult,
@@ -65,12 +66,15 @@ import deepEqual from 'fast-deep-equal';
 import {
   BINDING_MIGRATION_PHASES,
   BindingMigrationIncompleteError,
+  BindingMigrationRefusedError,
   buildBindingMigrationContext,
   getRunnableBindingMigrationPhases,
+  sanitizeBindingMigrationCheckResult,
   sanitizeBindingMigrationResult,
   sanitizeBindingMigratorStatus,
 } from './binding-migration.js';
 import type {
+  BindingMigrationRefusal,
   BindingMigrationsState,
   BindingMigratorState,
   IncompleteBindingMigration,
@@ -582,9 +586,12 @@ export class MoneyAccountLifecycleController extends BaseController<
    * @throws If a Money Account upgrade is in flight, the checks fail, the
    * wallet stops being ready part way, or linking the successor, moving the
    * subscription, registering the intents or starting the funds transfer
-   * fails. A `BindingMigrationIncompleteError` once every binding migrator of
-   * a phase has run, if any of them is pending or blocked, except for the
-   * `afterDone` migrators run after this call started the funds transfer.
+   * fails. A `BindingMigrationRefusedError`, before anything is created or
+   * linked, if a binding migrator's `checkBeforeLink` refuses a migration this
+   * call would start. A `BindingMigrationIncompleteError` once every binding
+   * migrator of a phase has run, if any of them is pending or blocked, except
+   * for the `afterDone` migrators run after this call started the funds
+   * transfer.
    */
   async startMigration(): Promise<void> {
     const inFlight = this.#migrationInFlight;
@@ -805,6 +812,9 @@ export class MoneyAccountLifecycleController extends BaseController<
       return;
     }
 
+    if (!migration) {
+      await this.#checkBindingMigratorsBeforeLink(moneyAccountAddress);
+    }
     const successorAddress = migration
       ? await this.#getResumableSuccessor(moneyAccountAddress, migration)
       : await this.#createSuccessor(moneyAccountAddress);
@@ -961,6 +971,84 @@ export class MoneyAccountLifecycleController extends BaseController<
         'DONE',
       ),
     );
+  }
+
+  /**
+   * Runs the `checkBeforeLink` of every registered migrator, whatever its
+   * phase, in registration order, before anything is created or linked.
+   *
+   * @param moneyAccountAddress - The address of the Money Account.
+   * @throws A `BindingMigrationRefusedError` once every migrator has been
+   * checked, if any of them refused.
+   */
+  async #checkBindingMigratorsBeforeLink(
+    moneyAccountAddress: Hex,
+  ): Promise<void> {
+    const context = { previousAddress: moneyAccountAddress.toLowerCase() as Hex };
+    const refusals: BindingMigrationRefusal[] = [];
+    for (const migrator of this.#bindingMigrators.values()) {
+      if (!migrator.checkBeforeLink) {
+        continue;
+      }
+      const reason = await this.#checkBindingMigratorBeforeLink(
+        migrator,
+        context,
+      );
+      this.#assertReadyToMigrate();
+      if (reason !== undefined) {
+        refusals.push({ migratorId: migrator.id, reason });
+      }
+    }
+    if (refusals.length > 0) {
+      throw new BindingMigrationRefusedError(refusals);
+    }
+  }
+
+  /**
+   * @param migrator - The binding migrator.
+   * @param context - The check context.
+   * @returns Why the migrator refused the migration, or `undefined` when it
+   * allowed it. A check that throws, times out or returns an invalid result
+   * refuses, and is reported.
+   */
+  async #checkBindingMigratorBeforeLink(
+    migrator: BindingMigrator,
+    context: BindingMigrationCheckContext,
+  ): Promise<string | undefined> {
+    const timeoutMs = migrator.timeoutMs ?? DEFAULT_BINDING_MIGRATOR_TIMEOUT_MS;
+    let timeoutId: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const outcome = await Promise.race([
+        (async (): Promise<unknown> =>
+          await migrator.checkBeforeLink?.(context))(),
+        new Promise<typeof TIMED_OUT>((resolve) => {
+          timeoutId = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
+        }),
+      ]);
+      if (outcome === TIMED_OUT) {
+        this.#reportError(
+          new Error(
+            `Binding migrator '${migrator.id}' timed out after ${timeoutMs} ms checking before linking`,
+          ),
+        );
+        return `Timed out after ${timeoutMs} ms`;
+      }
+      const result = sanitizeBindingMigrationCheckResult(outcome);
+      if (!result) {
+        this.#reportError(
+          new Error(
+            `Binding migrator '${migrator.id}' returned an invalid check result`,
+          ),
+        );
+        return 'Invalid result';
+      }
+      return result.status === 'refused' ? result.reason : undefined;
+    } catch (error) {
+      this.#reportError(error);
+      return getSafeErrorMessage(error);
+    } finally {
+      clearTimeout(timeoutId);
+    }
   }
 
   #hasBindingMigrators(phase: BindingMigrationPhase): boolean {
@@ -1548,6 +1636,14 @@ function assertValidBindingMigrator(migrator: BindingMigrator): void {
   ) {
     throw new Error(
       `Binding migrator '${id}' needs reconcile and getStatus functions`,
+    );
+  }
+  if (
+    migrator.checkBeforeLink !== undefined &&
+    typeof migrator.checkBeforeLink !== 'function'
+  ) {
+    throw new Error(
+      `Binding migrator '${id}' has a checkBeforeLink that is not a function`,
     );
   }
   if (

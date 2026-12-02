@@ -1,4 +1,5 @@
 import type {
+  BindingMigrationCheckResult,
   BindingMigrationContext,
   BindingMigrationPhase,
   BindingMigrationResult,
@@ -84,6 +85,30 @@ export class BindingMigrationIncompleteError extends Error {
   }
 }
 
+export type BindingMigrationRefusal = {
+  migratorId: string;
+  reason: string;
+};
+
+/**
+ * Thrown by `startMigration` when a binding migrator's `checkBeforeLink`
+ * refuses a migration, before anything is created or linked. Every
+ * migrator has been checked.
+ */
+export class BindingMigrationRefusedError extends Error {
+  readonly refusals: BindingMigrationRefusal[];
+
+  constructor(refusals: BindingMigrationRefusal[]) {
+    super(
+      `Binding migrators refused the migration: ${refusals
+        .map(({ migratorId, reason }) => `${migratorId} (${reason})`)
+        .join(', ')}`,
+    );
+    this.name = 'BindingMigrationRefusedError';
+    this.refusals = refusals;
+  }
+}
+
 export function getBindingMigrationId(
   previousAddress: string,
   currentAddress: string,
@@ -141,6 +166,29 @@ export function sanitizeBindingMigrationResult(
     (status === 'pending' || status === 'blocked') &&
     typeof reason === 'string'
   ) {
+    return { status, reason };
+  }
+  return undefined;
+}
+
+/**
+ * Copies the result a migrator's `checkBeforeLink` resolved with, keeping
+ * only the fields of a valid result.
+ *
+ * @param value - What `checkBeforeLink` resolved with.
+ * @returns The result, or `undefined` when it is not a valid result.
+ */
+export function sanitizeBindingMigrationCheckResult(
+  value: unknown,
+): BindingMigrationCheckResult | undefined {
+  if (!isObject(value)) {
+    return undefined;
+  }
+  const { status, reason } = value;
+  if (status === 'allowed') {
+    return { status };
+  }
+  if (status === 'refused' && typeof reason === 'string') {
     return { status, reason };
   }
   return undefined;

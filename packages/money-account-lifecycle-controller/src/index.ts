@@ -17,14 +17,18 @@ export type { MoneyAccountLifecycle } from './get-money-account-lifecycle.js';
 export { moneyAccountLifecycleControllerSelectors } from './selectors.js';
 export {
   BindingMigrationIncompleteError,
+  BindingMigrationRefusedError,
   getBindingMigrationId,
 } from './binding-migration.js';
 export type {
+  BindingMigrationRefusal,
   BindingMigrationsState,
   BindingMigratorState,
   IncompleteBindingMigration,
 } from './binding-migration.js';
 export type {
+  BindingMigrationCheckContext,
+  BindingMigrationCheckResult,
   BindingMigrationContext,
   BindingMigrationPhase,
   BindingMigrationResult,

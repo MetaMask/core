@@ -44,6 +44,8 @@ export type {
   MoneyAccountWithdrawPlaceholderBatchResult,
 } from './transactions.js';
 export type {
+  BindingMigrationCheckContext,
+  BindingMigrationCheckResult,
   BindingMigrationContext,
   BindingMigrationPhase,
   BindingMigrationResult,

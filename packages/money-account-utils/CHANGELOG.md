@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `BindingMigrator`, `BindingMigrationContext`, `BindingMigrationPhase`, `BindingMigrationResult` and `BindingMigratorStatus` types, for binding migrators registered with `@metamask/money-account-lifecycle-controller` ([#11782](https://github.com/MetaMask/core/pull/11782))
+- Add `BindingMigrator`, `BindingMigrationCheckContext`, `BindingMigrationCheckResult`, `BindingMigrationContext`, `BindingMigrationPhase`, `BindingMigrationResult` and `BindingMigratorStatus` types, for binding migrators registered with `@metamask/money-account-lifecycle-controller` ([#11782](https://github.com/MetaMask/core/pull/11782))
 
 ### Changed
 

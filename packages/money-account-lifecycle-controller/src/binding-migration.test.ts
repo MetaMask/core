@@ -10,6 +10,7 @@ import {
   buildBindingMigrationContext,
   getBindingMigrationId,
   getRunnableBindingMigrationPhases,
+  sanitizeBindingMigrationCheckResult,
   sanitizeBindingMigrationResult,
   sanitizeBindingMigratorStatus,
 } from './binding-migration.js';
@@ -142,6 +143,34 @@ describe('getRunnableBindingMigrationPhases', () => {
         identity: { ...identity, status: 'DONE', migration: null },
       }),
     ).toStrictEqual(['afterDone']);
+  });
+});
+
+describe('sanitizeBindingMigrationCheckResult', () => {
+  it.each([{ status: 'allowed' }, { status: 'refused', reason: 'No price' }])(
+    'keeps the valid result %o',
+    (result) => {
+      expect(sanitizeBindingMigrationCheckResult(result)).toStrictEqual(result);
+    },
+  );
+
+  it('drops fields that are not part of the result', () => {
+    expect(
+      sanitizeBindingMigrationCheckResult({
+        status: 'allowed',
+        signature: '0xdeadbeef',
+      }),
+    ).toStrictEqual({ status: 'allowed' });
+  });
+
+  it.each([
+    undefined,
+    'allowed',
+    { status: 'completed' },
+    { status: 'refused' },
+    { status: 'refused', reason: 1 },
+  ])('rejects %o', (value) => {
+    expect(sanitizeBindingMigrationCheckResult(value)).toBeUndefined();
   });
 });
 

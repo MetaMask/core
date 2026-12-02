@@ -42,6 +42,24 @@ Register migrators when the client starts, before it can call `startMigration`. 
   - `{ status: 'blocked'; reason: string }`: terminal, needs investigation.
 - `getStatus` returns `{ status, details? }`, where `status` is one of the `reconcile` statuses or `unknown` (the migrator has no local record yet, for example after a reinstall), and `details` is any JSON the migrator wants to expose.
 - The controller stores copies of what `reconcile` and `getStatus` return, keeping only the fields above. A `reconcile` result it does not recognise is treated as `pending` and reported; a `getStatus` result it does not recognise is recorded as `unknown` and reported.
+- `checkBeforeLink` is optional. See [Checking before linking](#checking-before-linking).
+
+### Checking before linking
+
+Linking the MPC Money Account as the successor freezes the Money Account until the migration completes. A migrator that can tell up front that it could not complete a migration implements `checkBeforeLink`, so `startMigration` refuses it before anything is frozen:
+
+```ts
+checkBeforeLink: async ({ previousAddress }) =>
+  (await canMoveBinding(previousAddress))
+    ? { status: 'allowed' }
+    : { status: 'refused', reason: 'The binding cannot be moved' },
+```
+
+- When `startMigration` starts a migration, it calls the `checkBeforeLink` of every registered migrator, whatever its phase, in registration order, before it creates the MPC Money Account. It is not called when a migration resumes, as the Money Account is already frozen, or once it has finished.
+- The context only holds `previousAddress`, as the MPC Money Account does not exist yet.
+- If any migrator refuses, `startMigration` throws a `BindingMigrationRefusedError` listing each refusal's `migratorId` and `reason`, without creating or linking anything. Clients should tell the user what to resolve, rather than retry.
+- A check that throws, returns an invalid result, or takes longer than the migrator's `timeoutMs` refuses, and is reported. A refusal itself is not reported.
+- `checkBeforeLink` must not change anything, as the migration may never start.
 
 ### Phases
 
