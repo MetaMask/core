@@ -2923,8 +2923,7 @@ describe('server-quotes', () => {
     };
 
     const SOLANA_STEP_MOCK = {
-      addressLookupTableAddresses: [],
-      instructions: [],
+      transaction: 'base64',
       type: 'solanaTransaction' as const,
     };
 

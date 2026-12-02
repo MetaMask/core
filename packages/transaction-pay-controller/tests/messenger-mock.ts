@@ -5,7 +5,6 @@ import type {
 import type { AccountsControllerGetStateAction } from '@metamask/accounts-controller';
 import { getDefaultAssetsControllerState } from '@metamask/assets-controller';
 import type { AssetsControllerGetStateAction } from '@metamask/assets-controller';
-import type { ConfigRegistryControllerGetNetworkConfigByCaip2ChainIdAction } from '@metamask/config-registry-controller';
 import type { KeyringControllerGetStateAction } from '@metamask/keyring-controller';
 import type {
   MessengerActions,
@@ -37,7 +36,6 @@ import type {
   TransactionPayControllerGetClientIdAction,
   TransactionPayControllerGetDelegationTransactionAction,
   TransactionPayControllerGetFiatOptionsAction,
-  TransactionPayControllerGetInfuraProjectIdAction,
   TransactionPayControllerGetPaymentOverrideDataAction,
   TransactionPayControllerGetStrategyAction,
   TransactionPayControllerPolymarketGetDepositWalletAddressAction,
@@ -142,16 +140,8 @@ export function getMessengerMock({
     TransactionPayControllerGetFiatOptionsAction['handler']
   > = vi.fn();
 
-  const getInfuraProjectIdMock: MockedFunction<
-    TransactionPayControllerGetInfuraProjectIdAction['handler']
-  > = vi.fn();
-
   const snapHandleRequestMock: MockedFunction<
     SnapControllerHandleRequestAction['handler']
-  > = vi.fn();
-
-  const getNetworkConfigByCaip2ChainIdMock: MockedFunction<
-    ConfigRegistryControllerGetNetworkConfigByCaip2ChainIdAction['handler']
   > = vi.fn();
 
   const getPaymentOverrideDataMock: MockedFunction<
@@ -211,18 +201,8 @@ export function getMessengerMock({
     );
 
     messenger.registerActionHandler(
-      'TransactionPayController:getInfuraProjectId',
-      getInfuraProjectIdMock,
-    );
-
-    messenger.registerActionHandler(
       'SnapController:handleRequest',
       snapHandleRequestMock,
-    );
-
-    messenger.registerActionHandler(
-      'ConfigRegistryController:getNetworkConfigByCaip2ChainId',
-      getNetworkConfigByCaip2ChainIdMock,
     );
 
     messenger.registerActionHandler(
@@ -371,9 +351,7 @@ export function getMessengerMock({
     getPaymentOverrideDataMock,
     getGasFeeControllerStateMock,
     getGasFeeTokensMock,
-    getInfuraProjectIdMock,
     getKeyringControllerStateMock,
-    getNetworkConfigByCaip2ChainIdMock,
     getNetworkClientByIdMock,
     getNetworkConfigurationByChainIdMock,
     getRemoteFeatureFlagControllerStateMock,

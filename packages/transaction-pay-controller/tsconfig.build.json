@@ -18,9 +18,6 @@
       "path": "../base-controller/tsconfig.build.json"
     },
     {
-      "path": "../config-registry-controller/tsconfig.build.json"
-    },
-    {
       "path": "../controller-utils/tsconfig.build.json"
     },
     {
@@ -43,6 +40,9 @@
     },
     {
       "path": "../messenger/tsconfig.build.json"
+    },
+    {
+      "path": "../multichain-transactions-controller/tsconfig.build.json"
     },
     {
       "path": "../sentinel-api-service/tsconfig.build.json"

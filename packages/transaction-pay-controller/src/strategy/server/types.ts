@@ -1,7 +1,6 @@
 import type { Base58 } from '@metamask/transaction-controller';
 import type { CaipAssetType, Hex } from '@metamask/utils';
 
-import type { SolanaTransactionInstructions } from '../../utils/solana.js';
 import type { TradeType } from '../../utils/trade-type.js';
 
 /** Token amount with its CAIP-19 asset ID. */
@@ -39,12 +38,15 @@ export type ServerSignatureStep = {
   };
 };
 
-/**
- * Solana transaction for the sender to compile with a recent blockhash, sign
- * and broadcast.
- */
-export type ServerSolanaTransactionStep = SolanaTransactionInstructions & {
+/** Solana transaction for the sender to sign and broadcast. */
+export type ServerSolanaTransactionStep = {
   type: 'solanaTransaction';
+
+  /**
+   * Base64 wire encoding of the unsigned v0 transaction, built by the server
+   * with the sender as fee payer and a recent blockhash.
+   */
+  transaction: string;
 };
 
 export type ServerStep =
