@@ -6,15 +6,17 @@ import {
   enums,
   integer,
   is,
+  min,
+  nonempty,
   nullable,
   optional,
   pattern,
-  refine,
   string,
   type,
   validate,
 } from '@metamask/superstruct';
 import type { Infer } from '@metamask/superstruct';
+import { isStrictHexString } from '@metamask/utils';
 
 /** Maximum number of distinct chain IDs per request (SAA limit). */
 export const APPROVAL_DASHBOARD_MAX_CHAIN_IDS = 20;
@@ -31,24 +33,13 @@ const RISK_VERDICTS = [
 ] as const;
 const CHAIN_STATUSES = ['success', 'unsupported', 'failed', 'timeout'] as const;
 
-const HEX_CHAIN_ID_REGEX = /^0x[0-9a-fA-F]+$/u;
 const SCHEMA_VERSION_REGEX = /^(\d+)\.\d+\.\d+/u;
 
-const NonNegativeIntegerStruct = refine(
-  integer(),
-  'NonNegativeInteger',
-  (value) => value >= 0 || 'Expected a nonnegative integer',
-);
-const ChainIdStruct = refine(
-  integer(),
-  'ChainId',
-  (value) => value > 0 || 'Expected a positive integer',
-);
-const NonEmptyStringStruct = refine(
-  string(),
-  'NonEmptyString',
-  (value) => value.length > 0 || 'Expected a non-empty string',
-);
+const NonNegativeIntegerStruct = min(integer(), 0);
+const ChainIdStruct = min(integer(), 1);
+const NonEmptyStringStruct = nonempty(string());
+const RiskVerdictStruct = enums(RISK_VERDICTS);
+const ChainStatusStruct = enums(CHAIN_STATUSES);
 
 // `type()` structs accept and pass through unknown fields, per the contract's
 // compatibility rule. The only coercions are the two fallbacks the contract
@@ -95,8 +86,8 @@ const RecordStruct = type({
   exposureUnavailableReason: optional(string()),
   risk: type({
     /** `unknown` must not be treated as benign. */
-    verdict: coerce(enums(RISK_VERDICTS), string(), (verdict) =>
-      is(verdict, enums(RISK_VERDICTS)) ? verdict : 'unknown',
+    verdict: coerce(RiskVerdictStruct, string(), (verdict) =>
+      is(verdict, RiskVerdictStruct) ? verdict : 'unknown',
     ),
     features: array(type({ type: string(), description: optional(string()) })),
     source: nullable(string()),
@@ -113,7 +104,7 @@ const RecordStruct = type({
 const ChainResultStruct = coerce(
   type({
     chainId: ChainIdStruct,
-    status: enums(CHAIN_STATUSES),
+    status: ChainStatusStruct,
     /** `unverified` must not be rendered as "no approvals". */
     completeness: enums(['verified', 'unverified']),
     recordCount: NonNegativeIntegerStruct,
@@ -124,7 +115,7 @@ const ChainResultStruct = coerce(
   }),
   type({ status: string() }),
   (result) =>
-    is(result.status, enums(CHAIN_STATUSES))
+    is(result.status, ChainStatusStruct)
       ? result
       : { ...result, status: 'failed', completeness: 'unverified' },
 );
@@ -148,6 +139,15 @@ const ResponseStruct = type({
 export type ApprovalDashboardRecord = Infer<typeof RecordStruct>;
 export type ApprovalDashboardChainResult = Infer<typeof ChainResultStruct>;
 export type ApprovalDashboardResponse = Infer<typeof ResponseStruct>;
+
+/** The body sent to SAA `POST /approvals/dashboard`. */
+export type ApprovalDashboardRequestBody = {
+  /** Lowercased account address. */
+  address: string;
+  /** Distinct decimal chain IDs. */
+  chainIds: number[];
+  forceFresh: boolean;
+};
 
 export type ApprovalDashboardRequest = {
   /** EVM account address (`0x` + 40 hex characters, any case). */
@@ -230,11 +230,7 @@ export class ApprovalDashboardError extends Error {
  */
 export function buildApprovalDashboardRequestBody(
   request: ApprovalDashboardRequest,
-): {
-  address: string;
-  chainIds: number[];
-  forceFresh: boolean;
-} {
+): ApprovalDashboardRequestBody {
   if (!isValidHexAddress(request.address, { allowNonPrefixed: false })) {
     throw new ApprovalDashboardError(
       'invalid_request',
@@ -244,10 +240,7 @@ export function buildApprovalDashboardRequestBody(
 
   const chainIds = new Set<number>();
   for (const chainId of request.chainIds) {
-    if (
-      !HEX_CHAIN_ID_REGEX.test(chainId) ||
-      !isSafeChainId(chainId as `0x${string}`)
-    ) {
+    if (!isStrictHexString(chainId) || !isSafeChainId(chainId)) {
       throw new ApprovalDashboardError(
         'invalid_request',
         `Invalid hex chain ID: ${chainId}`,
@@ -305,7 +298,7 @@ export function invalidApprovalDashboardResponse(
  */
 export function parseApprovalDashboardResponse(
   body: unknown,
-  request: { address: string; chainIds: number[] },
+  request: Pick<ApprovalDashboardRequestBody, 'address' | 'chainIds'>,
 ): ApprovalDashboardResponse {
   // Check the schema major first so a breaking change is reported as such
   // rather than as a field-level validation failure.
@@ -329,24 +322,29 @@ export function parseApprovalDashboardResponse(
     throw invalidApprovalDashboardResponse(error.message, error);
   }
 
-  const answered = response.chainResults.map(({ chainId }) => chainId);
+  const answered = new Set(response.chainResults.map(({ chainId }) => chainId));
   if (
-    answered.length !== request.chainIds.length ||
-    !request.chainIds.every((chainId) => answered.includes(chainId))
+    response.chainResults.length !== request.chainIds.length ||
+    !request.chainIds.every((chainId) => answered.has(chainId))
   ) {
     throw invalidApprovalDashboardResponse(
       'chainResults do not match the requested chains',
     );
   }
-  for (const record of [response, ...response.records]) {
+  if (response.account.toLowerCase() !== request.address) {
+    throw invalidApprovalDashboardResponse(
+      'account does not match the requested address',
+    );
+  }
+  for (const record of response.records) {
     if (record.account.toLowerCase() !== request.address) {
       throw invalidApprovalDashboardResponse(
-        'account does not match the requested address',
+        'record account does not match the requested address',
       );
     }
-  }
-  if (response.records.some(({ chainId }) => !answered.includes(chainId))) {
-    throw invalidApprovalDashboardResponse('record for an unrequested chain');
+    if (!answered.has(record.chainId)) {
+      throw invalidApprovalDashboardResponse('record for an unrequested chain');
+    }
   }
 
   return response;
@@ -355,7 +353,10 @@ export function parseApprovalDashboardResponse(
 /**
  * How a record's risk should be presented. `error` collapses into `unknown`.
  */
-export type ApprovalRiskLevel = 'malicious' | 'warning' | 'benign' | 'unknown';
+export type ApprovalRiskLevel = Exclude<
+  (typeof RISK_VERDICTS)[number],
+  'error'
+>;
 
 /**
  * Get a record's presentable risk level. Only an explicit `benign` verdict is

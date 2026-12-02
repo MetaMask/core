@@ -7,6 +7,7 @@ import type {
 } from '@metamask/messenger';
 import nock from 'nock';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 
 import type { ApprovalDashboardRequest } from './approval-dashboard.js';
 import {
@@ -116,7 +117,7 @@ function buildRecord(
  * @returns The chain result.
  */
 function buildChainResult(
-  chainId = 1,
+  chainId: number,
   overrides: Record<string, unknown> = {},
 ): Record<string, unknown> {
   return {
@@ -141,7 +142,7 @@ function buildResponse(
   return {
     account: ACCOUNT,
     records: [buildRecord()],
-    chainResults: [buildChainResult()],
+    chainResults: [buildChainResult(1)],
     generatedAt: GENERATED_AT,
     freshness: { forced: false, maxStalenessMs: 98000 },
     schemaVersion: '0.1.0',
@@ -466,10 +467,18 @@ describe('SecurityAlertsApiService', () => {
       expect(response).toStrictEqual(body);
     });
 
-    it('uses the injected fetch', async () => {
-      const fetchMock = vi.fn<typeof fetch>(
+    /**
+     * Build a `fetch` mock that answers with a valid response.
+     *
+     * @returns The mock.
+     */
+    const okFetch = (): Mock<typeof fetch> =>
+      vi.fn<typeof fetch>(
         async () => new Response(JSON.stringify(buildResponse())),
       );
+
+    it('uses the injected fetch', async () => {
+      const fetchMock = okFetch();
       const { service } = createService({ fetch: fetchMock });
 
       await service.getApprovalDashboard(REQUEST);
@@ -481,9 +490,7 @@ describe('SecurityAlertsApiService', () => {
     });
 
     it('calls the default fetch bound to globalThis', async () => {
-      const fetchMock = vi.fn<typeof fetch>(
-        async () => new Response(JSON.stringify(buildResponse())),
-      );
+      const fetchMock = okFetch();
       vi.stubGlobal('fetch', fetchMock);
       try {
         const { service } = createService();
@@ -545,6 +552,23 @@ describe('SecurityAlertsApiService', () => {
         { code: 'http_error' },
       );
       expect(second.isDone()).toBe(false);
+    });
+
+    it('does not count invalid responses toward opening the circuit', async () => {
+      mockEndpoint()
+        .times(2)
+        .reply(200, buildResponse({ schemaVersion: '1.0.0' }));
+      const { service } = createService({
+        policyOptions: { maxConsecutiveFailures: 1 },
+      });
+
+      await expect(service.getApprovalDashboard(REQUEST)).rejects.toMatchObject(
+        { code: 'incompatible_schema' },
+      );
+      // With the circuit open this would be `service_unavailable`.
+      await expect(service.getApprovalDashboard(REQUEST)).rejects.toMatchObject(
+        { code: 'incompatible_schema' },
+      );
     });
 
     it('rejects with service_unavailable while the circuit is open', async () => {

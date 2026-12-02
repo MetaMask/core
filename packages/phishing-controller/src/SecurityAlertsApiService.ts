@@ -20,6 +20,7 @@ import {
 } from './approval-dashboard.js';
 import type {
   ApprovalDashboardRequest,
+  ApprovalDashboardRequestBody,
   ApprovalDashboardResponse,
 } from './approval-dashboard.js';
 import { SECURITY_ALERTS_BASE_URL } from './PhishingController.js';
@@ -142,17 +143,14 @@ export class SecurityAlertsApiService extends BaseDataService<
   ): Promise<ApprovalDashboardResponse> {
     const body = buildApprovalDashboardRequestBody(request);
 
-    const response = await this.fetchQuery({
+    const json = await this.fetchQuery({
       queryKey: [`${this.name}:getApprovalDashboard`, body],
       // Share in-flight requests, but never serve or retain a settled
       // inventory: it reveals the account's approvals.
       staleTime: 0,
       gcTime: 0,
       queryFn: async (): Promise<Json> =>
-        parseApprovalDashboardResponse(
-          await this.#postApprovalDashboard(body),
-          body,
-        ),
+        await this.#postApprovalDashboard(body),
     }).catch((error: unknown) => {
       if (error instanceof BrokenCircuitError) {
         throw new ApprovalDashboardError(
@@ -164,7 +162,9 @@ export class SecurityAlertsApiService extends BaseDataService<
       throw error;
     });
 
-    return response as ApprovalDashboardResponse;
+    // Validate outside `fetchQuery` so invalid or incompatible responses reach
+    // the caller as such, rather than counting toward opening the circuit.
+    return parseApprovalDashboardResponse(json, body);
   }
 
   /**
@@ -173,7 +173,9 @@ export class SecurityAlertsApiService extends BaseDataService<
    * @param body - The SAA request body.
    * @returns The parsed JSON body.
    */
-  async #postApprovalDashboard(body: object): Promise<unknown> {
+  async #postApprovalDashboard(
+    body: ApprovalDashboardRequestBody,
+  ): Promise<Json> {
     // A timer rather than `AbortSignal.timeout`, which React Native lacks.
     const controller = new AbortController();
     const timer = setTimeout(
@@ -194,23 +196,20 @@ export class SecurityAlertsApiService extends BaseDataService<
           );
 
     try {
-      let response: Response;
-      try {
-        response = await this.#fetch(
-          `${this.#baseUrl}${APPROVAL_DASHBOARD_ENDPOINT}`,
-          {
-            method: 'POST',
-            headers: {
-              Accept: 'application/json',
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(body),
-            signal: controller.signal,
+      const response = await this.#fetch(
+        `${this.#baseUrl}${APPROVAL_DASHBOARD_ENDPOINT}`,
+        {
+          method: 'POST',
+          headers: {
+            Accept: 'application/json',
+            'Content-Type': 'application/json',
           },
-        );
-      } catch (error) {
+          body: JSON.stringify(body),
+          signal: controller.signal,
+        },
+      ).catch((error: unknown) => {
         throw transportError(error);
-      }
+      });
 
       if (!response.ok) {
         throw new ApprovalDashboardError(
@@ -223,13 +222,14 @@ export class SecurityAlertsApiService extends BaseDataService<
         );
       }
 
-      try {
-        return await response.json();
-      } catch (error) {
-        throw controller.signal.aborted
-          ? transportError(error)
-          : invalidApprovalDashboardResponse('body is not valid JSON', error);
-      }
+      // `json()` returns `any`; a successfully parsed body is `Json` by definition.
+      return await (response.json() as Promise<Json>).catch(
+        (error: unknown) => {
+          throw controller.signal.aborted
+            ? transportError(error)
+            : invalidApprovalDashboardResponse('body is not valid JSON', error);
+        },
+      );
     } finally {
       clearTimeout(timer);
     }
