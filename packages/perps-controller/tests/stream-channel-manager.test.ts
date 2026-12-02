@@ -319,6 +319,48 @@ describe('StreamChannelManager', () => {
       expect(onError).toHaveBeenCalledTimes(6);
     });
 
+    it('skips retries when shouldRetry returns false and replays the error to late readers until a value arrives', async () => {
+      vi.useFakeTimers();
+      const { manager } = setup();
+      const error = new Error('permanent');
+      const source = createSource({
+        shouldRetry: (reported) => reported !== error,
+      });
+      const first = vi.fn();
+      manager.subscribe({ stream: 'book' }, source, {
+        callback: vi.fn(),
+        onError: first,
+      });
+
+      source.fail(error);
+      await vi.advanceTimersByTimeAsync(3_600_000);
+      expect(source.opens).toBe(1);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(first).toHaveBeenCalledExactlyOnceWith(error);
+
+      const late = vi.fn();
+      manager.subscribe({ stream: 'book' }, source, {
+        callback: vi.fn(),
+        onError: late,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(source.opens).toBe(1);
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(late).toHaveBeenCalledExactlyOnceWith(error);
+
+      // Once a value arrives, later readers get the value rather than the old error.
+      source.emit(1);
+      const recovered = vi.fn();
+      const recoveredError = vi.fn();
+      manager.subscribe({ stream: 'book' }, source, {
+        callback: recovered,
+        onError: recoveredError,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(recovered).toHaveBeenCalledExactlyOnceWith(1);
+      expect(recoveredError).not.toHaveBeenCalled();
+    });
+
     it('reopens on reconnect, on reopenAll and for a new reader once its attempts are spent', () => {
       vi.useFakeTimers();
       const { manager, setState } = setup();

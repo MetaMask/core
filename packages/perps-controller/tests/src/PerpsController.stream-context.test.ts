@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked } from 'vitest';
 
+import { STREAM_RETRY_CONFIG } from '../../src/constants/perpsConfig.js';
 import {
   PerpsController,
   getDefaultPerpsControllerState,
@@ -15,8 +16,10 @@ import { PERPS_ERROR_CODES } from '../../src/perpsErrorCodes.js';
 import { HyperLiquidProvider } from '../../src/providers/HyperLiquidProvider.js';
 import { WebSocketConnectionState } from '../../src/types/index.js';
 import type {
+  PerpsAvailableToTrade,
   Position,
   PriceUpdate,
+  SubscribeAvailableToTradeParams,
   SubscribePositionsParams,
   SubscribePricesParams,
 } from '../../src/types/index.js';
@@ -413,5 +416,175 @@ describe('PerpsController stream context', () => {
     ).toStrictEqual([[price('BTC', '100')]]);
     provider.prices[1].callback([price('BTC', '101')]);
     expect(callback).toHaveBeenLastCalledWith([price('BTC', '101')]);
+  });
+  describe('available to trade', () => {
+    const venueValue = (long: string): PerpsAvailableToTrade => ({
+      providerId: 'hyperliquid',
+      symbol: 'BTC',
+      long,
+      short: long,
+    });
+
+    /**
+     * Give a provider a venue value stream that records each open.
+     *
+     * @param provider - The provider mock.
+     * @returns The streams it opened.
+     */
+    const serveAvailableToTrade = (
+      provider: StreamProvider,
+    ): SubscribeAvailableToTradeParams[] => {
+      const opened: SubscribeAvailableToTradeParams[] = [];
+      // The method is optional on providers, so there may be nothing to spy on.
+      Object.assign(provider, {
+        subscribeToAvailableToTrade: vi.fn(
+          (params: SubscribeAvailableToTradeParams) => {
+            opened.push(params);
+            return vi.fn();
+          },
+        ),
+      });
+      return opened;
+    };
+
+    beforeEach(() => {
+      // An unavailable value reports through the channel's bounded retry.
+      vi.useFakeTimers();
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('delivers the venue value to a subscription made before init', async () => {
+      const opened = serveAvailableToTrade(providers[0]);
+      const callback = vi.fn();
+      const onError = vi.fn();
+
+      const stop = controller.subscribeToAvailableToTrade({
+        symbol: 'BTC',
+        callback,
+        onError,
+      });
+      expect(opened).toHaveLength(0);
+      await controller.init();
+      opened[0].callback(venueValue('136.82'));
+      stop();
+
+      expect(callback).toHaveBeenCalledExactlyOnceWith(venueValue('136.82'));
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('delivers the venue value to a subscription made while reinitializing', async () => {
+      await controller.init();
+      const next = createStreamProvider();
+      providers.push(next);
+      const opened = serveAvailableToTrade(next);
+      const callback = vi.fn();
+
+      const toggling = controller.toggleTestnet();
+      expect(controller.isCurrentlyReinitializing()).toBe(true);
+      const stop = controller.subscribeToAvailableToTrade({
+        symbol: 'BTC',
+        callback,
+      });
+      expect(opened).toHaveLength(0);
+      await toggling;
+      opened[0].callback(venueValue('42'));
+      stop();
+
+      expect(callback).toHaveBeenCalledExactlyOnceWith(venueValue('42'));
+    });
+
+    it('drops the retained value when the venue invalidates it', async () => {
+      const opened = serveAvailableToTrade(providers[0]);
+      await controller.init();
+      const accountId =
+        'eip155:1:0x1111111111111111111111111111111111111111' as const;
+      const throttled = vi.fn();
+      const onError = vi.fn();
+      const stop = controller.subscribeToAvailableToTrade({
+        symbol: 'BTC',
+        accountId,
+        callback: throttled,
+        onError,
+        throttleMs: 1_000,
+      });
+      opened[0].callback(venueValue('10'));
+      // Held for the throttled reader when the reset arrives.
+      opened[0].callback(venueValue('11'));
+
+      // A wallet reset with the next frame held back.
+      opened[0].onError?.(new Error('wallet changed'));
+      await vi.advanceTimersByTimeAsync(1_000);
+      const late = vi.fn();
+      const stopLate = controller.subscribeToAvailableToTrade({
+        symbol: 'BTC',
+        accountId,
+        callback: late,
+      });
+      // A replay to a late reader is queued; let it run before asserting.
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(throttled).toHaveBeenCalledExactlyOnceWith(venueValue('10'));
+      expect(onError).toHaveBeenCalledWith(expect.any(Error));
+      expect(late).not.toHaveBeenCalled();
+      expect(
+        controller.getStreamSnapshot('availableToTrade', {
+          symbol: 'BTC',
+          accountId,
+        }),
+      ).toBeUndefined();
+      stopLate();
+      stop();
+    });
+
+    it('follows a replacement provider that supports available to trade', async () => {
+      serveAvailableToTrade(providers[0]);
+      await controller.init();
+      const callback = vi.fn();
+      const onError = vi.fn();
+      const stop = controller.subscribeToAvailableToTrade({
+        symbol: 'BTC',
+        callback,
+        onError,
+      });
+
+      const next = createStreamProvider();
+      const opened = serveAvailableToTrade(next);
+      providers.push(next);
+      await controller.disconnect();
+      await controller.init();
+      opened[0].callback(venueValue('7'));
+      stop();
+
+      expect(onError).not.toHaveBeenCalled();
+      expect(callback).toHaveBeenLastCalledWith(venueValue('7'));
+    });
+
+    it('reports an unsupported replacement provider once without retrying', async () => {
+      serveAvailableToTrade(providers[0]);
+      await controller.init();
+      const callback = vi.fn();
+      const onError = vi.fn();
+      const stop = controller.subscribeToAvailableToTrade({
+        symbol: 'BTC',
+        callback,
+        onError,
+      });
+
+      await reinitialize();
+      await vi.advanceTimersByTimeAsync(
+        STREAM_RETRY_CONFIG.MaxDelayMs * STREAM_RETRY_CONFIG.MaxAttempts,
+      );
+      stop();
+
+      expect(onError).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          message: 'Available to trade is unavailable from this provider',
+        }),
+      );
+      expect(callback).not.toHaveBeenCalled();
+    });
   });
 });

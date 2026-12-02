@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/profile-sync-controller` from `^36.1.3` to `^36.2.0` ([#11851](https://github.com/MetaMask/core/pull/11851))
+- Bump `@levischuck/tiny-cbor` from `^0.3.6` to `^0.4.2` ([#11843](https://github.com/MetaMask/core/pull/11843))
+
 ## [0.2.0]
 
 ### Added

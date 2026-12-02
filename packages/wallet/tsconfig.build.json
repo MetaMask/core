@@ -90,6 +90,9 @@
       "path": "../assets-controllers/tsconfig.build.json"
     },
     {
+      "path": "../json-rpc-engine/tsconfig.build.json"
+    },
+    {
       "path": "../signature-controller/tsconfig.build.json"
     },
     {

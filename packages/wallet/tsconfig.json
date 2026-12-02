@@ -86,6 +86,9 @@
       "path": "../assets-controllers"
     },
     {
+      "path": "../json-rpc-engine"
+    },
+    {
       "path": "../signature-controller"
     },
     {

@@ -90,6 +90,9 @@
       "path": "../assets-controllers/tsconfig.lint.json"
     },
     {
+      "path": "../json-rpc-engine/tsconfig.lint.json"
+    },
+    {
       "path": "../signature-controller/tsconfig.lint.json"
     },
     {

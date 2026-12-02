@@ -7,8 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [27.0.0]
+
 ### Added
 
+- Add optional `stopReason` and `cancellationFailure` (`rejected`, `unconfirmed`, `not_sent`) to `ChaseOrder`: why a Chase whose child is cancelled on stop ended, and why its cleanup is still pending ([#11828](https://github.com/MetaMask/core/pull/11828))
+- Add optional `Position.allocatedMargin`: the collateral the venue allocated to an isolated position, unrealized PnL excluded. Lighter sets it from `allocated_margin` when the venue sends a valid value ([#11827](https://github.com/MetaMask/core/pull/11827))
 - Export `PERPS_EVENT_VALUE.INTERACTION_TYPE.TRADE_ON_SHEET_OPENED` and `TRADE_ON_VENUE_CHANGED` for the Lite market page's per-order venue selector ([#11778](https://github.com/MetaMask/core/pull/11778))
 - Report Lighter wallet registration in `AccountState.exchangeAccountStatus` on account reads and subscriptions. Export `LIGHTER_ACCOUNT_DISCOVERY_CONFIG` (from `constants/lighterConfig`) for the discovery interval and deadline. ([#11746](https://github.com/MetaMask/core/pull/11746))
 - Add `PerpsController:getExchangeAccountStatus` for read-only registration checks on an explicit venue. Export `GetExchangeAccountStatusParams`, `ExchangeAccountStatus`, `PerpsControllerGetExchangeAccountStatusAction`, and an optional provider hook. Lighter returns the master account index when registered; venues without a registration step return `{ registered: true }`. ([#11746](https://github.com/MetaMask/core/pull/11746))
@@ -37,6 +41,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** `subscribeToAccount`, `subscribeToTwapOrders`, `subscribeToAvailableToTrade` and `subscribeToMarginAdjustmentLimits` no longer deliver `null`, `[]`, an `onError` or `unavailable` when an aggregated provider is replaced or the default provider changes ([#11742](https://github.com/MetaMask/core/pull/11742))
+  - Pass `onReset` and clear the value you show there; the next delivery is the new provider's. A client that relied on the old delivery keeps showing the previous provider's value until then
+- **BREAKING:** `createLiveTwapOrderList` and `createLiveChaseOrderList` no longer read on a timer, and no longer take `refreshIntervalMs`; `TWAP_ORDER_CONFIG.RefreshIntervalMs` and `CHASE_ORDER_CONFIG.RefreshIntervalMs` are removed ([#11742](https://github.com/MetaMask/core/pull/11742))
+  - Pass a source whose `subscribeToTwapOrders` carries slice fills, and a `subscribeToChaseOrderChanges`. `PerpsController.subscribeToLiveTwapOrders` and `subscribeToChaseOrderLists` need no change
 - Add the partner's permissioned `ignp` HIP-3 dex to `TESTNET_HIP3_CONFIG.EnabledDexs`, so testnet loads and trades `ignp:*` markets alongside `xyz` ([#11701](https://github.com/MetaMask/core/pull/11701))
 - Every `subscribeTo*` method except `subscribeToConnectionState` and `subscribeToProviderHealth` now goes through one shared `StreamChannelManager`: one ref-counted venue subscription per parameter set, the last value replayed to later subscribers, a throttle per subscriber, and REST read only while the transport is down. Callers keep the same API ([#11742](https://github.com/MetaMask/core/pull/11742))
   - Every `Subscribe*Params` type routed through it takes an optional `throttleMs`: the minimum time between deliveries to that subscriber, without affecting other subscribers of the same channel
@@ -50,10 +58,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - When a provider comes up, streams for the selected wallet open before streams for a named wallet so a subscription queued before init cannot take the selected wallet's HyperLiquid binding
   - `subscribeToPrices` subscribers that pass the same symbols in a different order share one channel
   - Stream pauses during writes (`cancelOrders`) now pause Core's own channels: what arrives is held and delivered when the operation ends
-- **BREAKING:** `subscribeToAccount`, `subscribeToTwapOrders`, `subscribeToAvailableToTrade` and `subscribeToMarginAdjustmentLimits` no longer deliver `null`, `[]`, an `onError` or `unavailable` when an aggregated provider is replaced or the default provider changes ([#11742](https://github.com/MetaMask/core/pull/11742))
-  - Pass `onReset` and clear the value you show there; the next delivery is the new provider's. A client that relied on the old delivery keeps showing the previous provider's value until then
-- **BREAKING:** `createLiveTwapOrderList` and `createLiveChaseOrderList` no longer read on a timer, and no longer take `refreshIntervalMs`; `TWAP_ORDER_CONFIG.RefreshIntervalMs` and `CHASE_ORDER_CONFIG.RefreshIntervalMs` are removed ([#11742](https://github.com/MetaMask/core/pull/11742))
-  - Pass a source whose `subscribeToTwapOrders` carries slice fills, and a `subscribeToChaseOrderChanges`. `PerpsController.subscribeToLiveTwapOrders` and `subscribeToChaseOrderLists` need no change
 - Hyperliquid `subscribeToTwapOrders` carries slice fills, from `userTwapSliceFills`, and raises execution totals from them ([#11742](https://github.com/MetaMask/core/pull/11742))
 - Hyperliquid `subscribeToOrderBook` keeps books of one coin with different `nSigFigs`, `mantissa` or `fast` on different sockets, drops a frame older than the last one, and reports a subscription that fails after it opened ([#11742](https://github.com/MetaMask/core/pull/11742))
 - Hyperliquid user streams (`subscribeToPositions`, `subscribeToOrders`, `subscribeToOICaps`) refuse another wallet with `PROVIDER_NOT_AVAILABLE` while one wallet's streams are open, as `subscribeToAccount` does, instead of delivering that wallet's data ([#11742](https://github.com/MetaMask/core/pull/11742))
@@ -69,9 +73,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Lighter Chase reports why it stopped in `ChaseOrder.stopReason` (`duration_reached`, `repricing_limit_reached`, `max_distance_reached`, `backgrounded` or `canceled`). Its status stays `canceled` because Lighter cancels the child, and a quote that crosses the maximum distance while placing a replacement now stops with `max_distance_reached` instead of `failed` ([#11828](https://github.com/MetaMask/core/pull/11828))
+- Lighter `getMarkets({ symbols })` returns only the requested markets instead of every market ([#11828](https://github.com/MetaMask/core/pull/11828))
+- `estimateCloseReceive` returns `marginReturned` and `receive` for a Lighter isolated close that carries `allocatedMargin`, where both were `undefined` and clients could not close the position. Without `allocatedMargin`, as for a position cached by an earlier version, both stay `undefined`. `marginUsed` and `returnOnEquity` are unchanged ([#11827](https://github.com/MetaMask/core/pull/11827))
+- `subscribeToAvailableToTrade` reports `onError` when the active provider, or the requested route, cannot report available to trade, instead of a silent no-op that left the value unknown, so clients can fall back to the order venue's own `spendableBalance`. `AggregatedPerpsProvider` does the same for a route without support ([#11827](https://github.com/MetaMask/core/pull/11827))
+  - Any `onError` on the stream also drops its last value, so `getStreamSnapshot` and a late subscriber no longer see a value the venue invalidated
+  - `LighterProvider` now implements `subscribeToAvailableToTrade` from its account stream: both sides carry the account's `spendableBalance` (Lighter `available_balance`). It reports `onError` when it has no WebSocket transport, after a wallet switch or deselection, and when the first account frame is malformed or has no stats
+  - Consumer note: clients that fall back on `onError` to an aggregate account balance rather than the order venue's own `spendableBalance` (such as MetaMask Mobile 26.2.0+) will now enter that fallback for unsupported providers or routes instead of staying unknown (`"--"`), until they scope the fallback to the order venue or distinguish unsupported-route errors from transient failures (tracked as a follow-up in MetaMask Mobile)
+- Deliver the latest HyperLiquid `activeAssetData` frame at once to a `subscribeToActiveAssetData` stream opened while another stream for the same wallet and market is live, instead of after the venue's next push (several seconds). The venue sends no snapshot to a subscriber that joins a shared subscription. A frame from a failed stream or an earlier connection is not replayed ([#11809](https://github.com/MetaMask/core/pull/11809))
 - Resume existing Lighter account, position, fill and order subscriptions by automatically checking for the account created by a first deposit, without reconnecting, prompting for a trading key, or replacing a ready trading signer. ([#11746](https://github.com/MetaMask/core/pull/11746))
 - After a Lighter signer reset, report the interrupted orders stream through `onError` and stop replaying its cached orders in both direct and multi-venue subscriptions until a fresh authenticated snapshot arrives. ([#11746](https://github.com/MetaMask/core/pull/11746))
 - Keep Lighter order updates flowing after a malformed frame on an initialized stream. Request a fresh authenticated orders snapshot without reconnecting unrelated channels or reporting an unconfirmed empty list. If the repair token refresh fails, keep known open orders visible in both direct and multi-venue subscriptions and retry on the next orders update. Report `onError` when no orders can be replayed, including when the repaired snapshot is malformed too. ([#11746](https://github.com/MetaMask/core/pull/11746))
+- Reduce the JS-thread block when validating the Terminal global snapshot: market `trend` data is now checked with a single struct instead of per-point tuples ([TAT-4706](https://consensyssoftware.atlassian.net/browse/TAT-4706)) ([#11757](https://github.com/MetaMask/core/pull/11757))
 
 ## [26.2.0]
 
@@ -1993,7 +2006,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/controller-utils` from `^11.18.0` to `^11.19.0` ([#7995](https://github.com/MetaMask/core/pull/7995))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@26.2.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@27.0.0...HEAD
+[27.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@26.2.0...@metamask/perps-controller@27.0.0
 [26.2.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@26.1.0...@metamask/perps-controller@26.2.0
 [26.1.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@26.0.0...@metamask/perps-controller@26.1.0
 [26.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@25.0.0...@metamask/perps-controller@26.0.0
