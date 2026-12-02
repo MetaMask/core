@@ -9,12 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add atomic keyring builder support: a `KeyringBuilder` can now declare `atomic: true` to receive a `KeyringBuilderContext`, whose `update` callback commits state mutations on the built keyring's behalf — the controller lock is held only for that short commit window, while long-running keyring operations run entirely outside it ([#TODO](https://github.com/MetaMask/core/pull/TODO))
-  - The declaration is enforced at the construction choke point: a builder declaring `atomic: true` whose result is not an `AtomicKeyring` (from `@metamask/keyring-sdk`) throws an explicit error.
-  - Updates from keyrings no longer registered with the controller are rejected with an explicit error.
-- Dispatch operations on atomic keyrings without holding the controller lock: `withKeyring` and `withKeyringV2` route atomic keyrings to an unlocked dispatch, so long-running keyring operations do not block other controller operations ([#TODO](https://github.com/MetaMask/core/pull/TODO))
-  - There is no snapshot and no rollback for atomic keyrings: an operation error leaves every state mutation the keyring committed through `update` in place.
-  - A keyring created by `withKeyring` with `createIfMissing: true` is registered when the transaction commits, and its operation is dispatched unlocked once the transaction completes.
+- Add support for atomic keyring builders ([#11241](https://github.com/MetaMask/core/pull/11241))
+  - Builders declaring `atomic: true` receive a `KeyringBuilderContext` and must return an `AtomicKeyring` that uses its `update` callback.
+  - The callback holds the controller lock while applying mutations and persisting session changes. Updates from keyrings no longer registered with the controller are rejected.
+- Run atomic keyring operations without holding the controller lock ([#11241](https://github.com/MetaMask/core/pull/11241))
+  - `withKeyring` and `withKeyringV2` take no snapshots of atomic keyrings and do not roll back their committed updates if an operation fails.
+  - With `createIfMissing: true`, `withKeyring` persists the new keyring's registration before running its operation outside the lock.
 - Add `@metamask/keyring-sdk@^4.3.0` ([#11241](https://github.com/MetaMask/core/pull/11241))
 
 ### Changed
