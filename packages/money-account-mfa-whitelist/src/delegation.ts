@@ -320,7 +320,9 @@ function getSubscriptionDelegationRequirement(
   } else if (periodDuration === YEARLY_PERIOD_DURATION) {
     limit = subscription.maxYearlyAmount;
   } else {
-    return requireMfa('Subscription delegation period is not a month or a year');
+    return requireMfa(
+      'Subscription delegation period is not a month or a year',
+    );
   }
   const maxAmount = parseUint256(limit);
   if (maxAmount === undefined) {

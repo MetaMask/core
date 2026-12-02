@@ -1993,10 +1993,11 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
     it('throws without creating anything when the wallet locks while checking', async () => {
       await withController(async ({ controller, gates, mocks }) => {
         const migrator = buildBindingMigrator({ id: 'vba' });
-        migrator.checkBeforeLink = async (): Promise<BindingMigrationCheckResult> => {
-          gates.isUnlocked = false;
-          return { status: 'allowed' };
-        };
+        migrator.checkBeforeLink =
+          async (): Promise<BindingMigrationCheckResult> => {
+            gates.isUnlocked = false;
+            return { status: 'allowed' };
+          };
         controller.registerBindingMigrator(migrator);
 
         await expect(controller.startMigration()).rejects.toThrow(

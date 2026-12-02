@@ -1430,15 +1430,20 @@ describe('getMfaRequirement', () => {
       it.each([
         ['a week', 7 * 24 * 60 * 60],
         ['a 30-day month', 30 * 24 * 60 * 60],
-      ])('requires MFA for a period of %s', async (_description, periodDuration) => {
-        expect(
-          await evaluateDelegation(
-            buildSubscriptionDelegation({ periodDuration, periodAmount: 1n }),
-          ),
-        ).toStrictEqual(
-          mfaRequired('Subscription delegation period is not a month or a year'),
-        );
-      });
+      ])(
+        'requires MFA for a period of %s',
+        async (_description, periodDuration) => {
+          expect(
+            await evaluateDelegation(
+              buildSubscriptionDelegation({ periodDuration, periodAmount: 1n }),
+            ),
+          ).toStrictEqual(
+            mfaRequired(
+              'Subscription delegation period is not a month or a year',
+            ),
+          );
+        },
+      );
 
       it.each([
         [
@@ -1456,15 +1461,18 @@ describe('getMfaRequirement', () => {
           YEARLY_PERIOD,
           BigInt(SUBSCRIPTION.maxYearlyAmount) + 1n,
         ],
-      ])('requires MFA for %s', async (_description, periodDuration, periodAmount) => {
-        expect(
-          await evaluateDelegation(
-            buildSubscriptionDelegation({ periodDuration, periodAmount }),
-          ),
-        ).toStrictEqual(
-          mfaRequired('Subscription delegation amount is above its limit'),
-        );
-      });
+      ])(
+        'requires MFA for %s',
+        async (_description, periodDuration, periodAmount) => {
+          expect(
+            await evaluateDelegation(
+              buildSubscriptionDelegation({ periodDuration, periodAmount }),
+            ),
+          ).toStrictEqual(
+            mfaRequired('Subscription delegation amount is above its limit'),
+          );
+        },
+      );
 
       it('requires MFA for a payment to another recipient', async () => {
         expect(

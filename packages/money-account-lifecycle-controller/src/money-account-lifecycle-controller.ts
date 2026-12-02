@@ -984,7 +984,9 @@ export class MoneyAccountLifecycleController extends BaseController<
   async #checkBindingMigratorsBeforeLink(
     moneyAccountAddress: Hex,
   ): Promise<void> {
-    const context = { previousAddress: moneyAccountAddress.toLowerCase() as Hex };
+    const context = {
+      previousAddress: moneyAccountAddress.toLowerCase() as Hex,
+    };
     const refusals: BindingMigrationRefusal[] = [];
     for (const migrator of this.#bindingMigrators.values()) {
       if (!migrator.checkBeforeLink) {
@@ -1105,7 +1107,10 @@ export class MoneyAccountLifecycleController extends BaseController<
       .catch((error: unknown): BindingMigratorOutcome => {
         this.#reportError(error);
         const message = getSafeErrorMessage(error);
-        return { result: { status: 'pending', reason: message }, error: message };
+        return {
+          result: { status: 'pending', reason: message },
+          error: message,
+        };
       });
 
     let timeoutId: ReturnType<typeof setTimeout> | undefined;
@@ -1145,7 +1150,9 @@ export class MoneyAccountLifecycleController extends BaseController<
     if (!result) {
       const reason = 'Invalid result';
       this.#reportError(
-        new Error(`Binding migrator '${migrator.id}' returned an invalid result`),
+        new Error(
+          `Binding migrator '${migrator.id}' returned an invalid result`,
+        ),
       );
       return { result: { status: 'pending', reason }, error: reason };
     }
