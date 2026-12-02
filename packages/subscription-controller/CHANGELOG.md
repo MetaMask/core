@@ -17,6 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BREAKING:** `SubscriptionControllerMessenger` requires the `SubscriptionService:replacePaymentMethod` action ([#11866](https://github.com/MetaMask/core/pull/11866))
 - **BREAKING:** `ISubscriptionService` now requires `replacePaymentMethod` ([#11866](https://github.com/MetaMask/core/pull/11866))
+
 ## [16.0.1]
 
 ### Changed
