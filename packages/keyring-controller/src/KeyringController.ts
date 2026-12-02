@@ -1820,9 +1820,7 @@ export class KeyringController<
     encryptionSalt?: string,
   ): Promise<void> {
     const { hasChanged } = await this.#withTransaction(
-      // The unlock transaction is a rollback safety net: whether to
-      // upgrade the vault is the next transaction's decision, on the
-      // restoration's own change flag.
+      // Unlock without persisting; upgrade below only if restoration changed state.
       { type: 'wallet', persist: () => false },
       async (transaction) => {
         const result = await this.#unlockKeyrings(transaction, {
@@ -1835,14 +1833,13 @@ export class KeyringController<
     );
 
     try {
-      // if new metadata has been generated during login, we
-      // can attempt to upgrade the vault.
-      await this.#withTransaction(
-        // The criterion is the restoration's change flag from the unlock
-        // above — not this transaction's own session diff.
-        { type: 'wallet', persist: () => hasChanged },
-        async () => undefined,
-      );
+      // Persist changes made during restoration, such as new metadata.
+      if (hasChanged) {
+        await this.#withTransaction(
+          { type: 'wallet', persist: () => true },
+          async () => undefined,
+        );
+      }
     } catch (error) {
       // We don't want to throw an error if the upgrade fails
       // since the controller is already unlocked.
