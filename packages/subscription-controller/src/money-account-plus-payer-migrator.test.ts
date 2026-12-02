@@ -21,9 +21,9 @@ import { getDefaultSubscriptionControllerState } from './SubscriptionController.
 import type { SubscriptionControllerState } from './SubscriptionController.js';
 import type {
   PricingResponse,
+  ReplacePaymentMethodRequest,
+  ReplacePaymentMethodResponse,
   Subscription,
-  UpdatePaymentMethodCardResponse,
-  UpdatePaymentMethodOpts,
 } from './types.js';
 
 const MONEY_ACCOUNT_ADDRESS: Hex = '0x00000000000000000000000000000000000000AA';
@@ -192,11 +192,11 @@ function setup(): {
     getSubscriptions: ReturnType<typeof vi.fn<() => Promise<Subscription[]>>>;
     getPricing: ReturnType<typeof vi.fn<() => Promise<PricingResponse>>>;
     getState: ReturnType<typeof vi.fn<() => SubscriptionControllerState>>;
-    updatePaymentMethod: ReturnType<
+    replacePaymentMethod: ReturnType<
       typeof vi.fn<
         (
-          opts: UpdatePaymentMethodOpts,
-        ) => Promise<UpdatePaymentMethodCardResponse | Subscription[]>
+          request: ReplacePaymentMethodRequest,
+        ) => Promise<ReplacePaymentMethodResponse>
       >
     >;
     prepareDelegation: ReturnType<
@@ -221,13 +221,13 @@ function setup(): {
     getState: vi
       .fn<() => SubscriptionControllerState>()
       .mockReturnValue(getDefaultSubscriptionControllerState()),
-    updatePaymentMethod: vi
+    replacePaymentMethod: vi
       .fn<
         (
-          opts: UpdatePaymentMethodOpts,
-        ) => Promise<UpdatePaymentMethodCardResponse | Subscription[]>
+          request: ReplacePaymentMethodRequest,
+        ) => Promise<ReplacePaymentMethodResponse>
       >()
-      .mockResolvedValue([]),
+      .mockResolvedValue(buildCryptoSubscription(MPC_ADDRESS)),
     prepareDelegation: vi
       .fn<
         (
@@ -260,8 +260,8 @@ function setup(): {
     mocks.getState,
   );
   rootMessenger.registerActionHandler(
-    'SubscriptionController:updatePaymentMethod',
-    mocks.updatePaymentMethod,
+    'SubscriptionController:replacePaymentMethod',
+    mocks.replacePaymentMethod,
   );
   rootMessenger.registerActionHandler(
     'SubscriptionDelegationService:prepareDelegation',
@@ -282,7 +282,7 @@ function setup(): {
       'SubscriptionController:getSubscriptions',
       'SubscriptionController:getPricing',
       'SubscriptionController:getState',
-      'SubscriptionController:updatePaymentMethod',
+      'SubscriptionController:replacePaymentMethod',
       'SubscriptionDelegationService:prepareDelegation',
       'ChompApiService:getDerivedIdentityByAddress',
     ],
@@ -323,24 +323,25 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
         payerAddress: CONTEXT.currentAddress,
         isTrialRequested: false,
       });
-      expect(mocks.updatePaymentMethod).toHaveBeenCalledWith({
-        paymentType: 'crypto',
+      expect(mocks.replacePaymentMethod).toHaveBeenCalledWith({
         subscriptionId: MONEY_ACCOUNT_PLUS_SUBSCRIPTION.id,
-        chainId: '0x8f',
-        payerAddress: CONTEXT.currentAddress,
-        tokenSymbol: 'mUSD',
-        recurringInterval: 'month',
-        billingCycles: 12,
-        cryptoAuthMethod: 'delegation',
-        delegationHash: DELEGATION_HASH,
+        type: 'crypto',
+        crypto: {
+          authMethod: 'delegation',
+          chainId: '0x8f',
+          payerAddress: CONTEXT.currentAddress,
+          tokenSymbol: 'mUSD',
+          recurringInterval: 'month',
+          delegationHash: DELEGATION_HASH,
+        },
       });
       expect(mocks.prepareDelegation.mock.invocationCallOrder[0]).toBeLessThan(
-        mocks.updatePaymentMethod.mock.invocationCallOrder[0],
+        mocks.replacePaymentMethod.mock.invocationCallOrder[0],
       );
       expect(mocks.getDerivedIdentityByAddress).not.toHaveBeenCalled();
     });
 
-    it('uses the billing cycles of the subscription interval', async () => {
+    it('passes the recurring interval of the subscription', async () => {
       const { migrator, mocks } = setup();
       mocks.getSubscriptions.mockResolvedValue([
         { ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION, interval: 'year' },
@@ -351,10 +352,11 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       expect(mocks.prepareDelegation).toHaveBeenCalledWith(
         expect.objectContaining({ recurringInterval: 'year' }),
       );
-      expect(mocks.updatePaymentMethod).toHaveBeenCalledWith(
+      expect(mocks.replacePaymentMethod).toHaveBeenCalledWith(
         expect.objectContaining({
-          recurringInterval: 'year',
-          billingCycles: 1,
+          crypto: expect.objectContaining({
+            recurringInterval: 'year',
+          }),
         }),
       );
     });
@@ -377,7 +379,7 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
 
         await migrator.reconcile(CONTEXT);
 
-        expect(mocks.updatePaymentMethod).toHaveBeenCalledTimes(1);
+        expect(mocks.replacePaymentMethod).toHaveBeenCalledTimes(1);
       },
     );
 
@@ -395,7 +397,7 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
 
       await migrator.reconcile(CONTEXT);
 
-      expect(mocks.updatePaymentMethod).toHaveBeenCalledWith(
+      expect(mocks.replacePaymentMethod).toHaveBeenCalledWith(
         expect.objectContaining({
           subscriptionId: MONEY_ACCOUNT_PLUS_SUBSCRIPTION.id,
         }),
@@ -452,7 +454,7 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
         reason: "Money Account Plus has no 'month' price",
       });
       expect(mocks.prepareDelegation).not.toHaveBeenCalled();
-      expect(mocks.updatePaymentMethod).not.toHaveBeenCalled();
+      expect(mocks.replacePaymentMethod).not.toHaveBeenCalled();
     });
 
     it('throws when moving the subscription fails, so the run is pending', async () => {
@@ -460,14 +462,14 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       mocks.getSubscriptions.mockResolvedValue([
         MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
       ]);
-      const error = new Error('Failed to update the payment method');
-      mocks.updatePaymentMethod.mockRejectedValue(error);
+      const error = new Error('Failed to replace the payment method');
+      mocks.replacePaymentMethod.mockRejectedValue(error);
 
       await expect(migrator.reconcile(CONTEXT)).rejects.toThrow(error);
     });
 
     describe('when the MPC Money Account already pays', () => {
-      it('prepares its subscription delegation again, without updating the payment method, while CHOMP reports its subscription intent missing', async () => {
+      it('prepares its subscription delegation again, without replacing the payment method, while CHOMP reports its subscription intent missing', async () => {
         const { migrator, mocks } = setup();
         mocks.getSubscriptions.mockResolvedValue([
           buildCryptoSubscription(MPC_ADDRESS),
@@ -488,7 +490,7 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
           payerAddress: CONTEXT.currentAddress,
           isTrialRequested: false,
         });
-        expect(mocks.updatePaymentMethod).not.toHaveBeenCalled();
+        expect(mocks.replacePaymentMethod).not.toHaveBeenCalled();
       });
 
       it('does nothing once CHOMP reports its subscription intent complete', async () => {
@@ -501,7 +503,7 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
           status: 'completed',
         });
         expect(mocks.prepareDelegation).not.toHaveBeenCalled();
-        expect(mocks.updatePaymentMethod).not.toHaveBeenCalled();
+        expect(mocks.replacePaymentMethod).not.toHaveBeenCalled();
       });
     });
 
@@ -582,7 +584,7 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
               'The premium migration needs a Money Account Plus subscription that has not ended, paid in crypto by the Money Account or the MPC Money Account',
           });
           expect(mocks.prepareDelegation).not.toHaveBeenCalled();
-          expect(mocks.updatePaymentMethod).not.toHaveBeenCalled();
+          expect(mocks.replacePaymentMethod).not.toHaveBeenCalled();
         },
       );
 
