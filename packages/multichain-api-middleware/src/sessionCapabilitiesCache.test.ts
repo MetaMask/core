@@ -1,5 +1,7 @@
+import { createDeferredPromise } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
+import { flushPromises } from '../../../tests/vitest/helpers.js';
 import {
   createSessionCapabilitiesCache,
   SESSION_CAPABILITIES_FRESH_MS,
@@ -9,29 +11,6 @@ import type { SessionCapabilitiesCache } from './sessionCapabilitiesCache.js';
 
 const ADDRESS = '0xAbC0000000000000000000000000000000000001';
 const CAPABILITIES = { '0x1': { atomic: { status: 'supported' } } };
-
-/**
- * Builds a promise that can be settled from the outside.
- *
- * @returns The promise with its settle functions.
- */
-function deferred<Value>(): {
-  promise: Promise<Value>;
-  resolve: (value: Value) => void;
-} {
-  let resolvePromise!: (value: Value) => void;
-  const promise = new Promise<Value>((resolve) => {
-    resolvePromise = resolve;
-  });
-  return { promise, resolve: resolvePromise };
-}
-
-/**
- * Lets pending promise callbacks run.
- */
-async function flushPromises(): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, 0));
-}
 
 /**
  * Creates a cache with a controllable clock.
@@ -77,7 +56,7 @@ describe('createSessionCapabilitiesCache', () => {
   });
 
   it('does not wait for a slow computation on a cold cache', async () => {
-    const { promise } = deferred<typeof CAPABILITIES>();
+    const { promise } = createDeferredPromise<typeof CAPABILITIES>();
     const { cache } = setup(vi.fn().mockReturnValue(promise));
 
     await expect(
@@ -98,7 +77,7 @@ describe('createSessionCapabilitiesCache', () => {
   });
 
   it('deduplicates in flight computations for the same key', async () => {
-    const { promise } = deferred<typeof CAPABILITIES>();
+    const { promise } = createDeferredPromise<typeof CAPABILITIES>();
     const { cache, computeCapabilities } = setup(
       vi.fn().mockReturnValue(promise),
     );
@@ -173,7 +152,7 @@ describe('createSessionCapabilitiesCache', () => {
   });
 
   it('deduplicates background refreshes of a stale value', async () => {
-    const refresh = deferred<typeof CAPABILITIES>();
+    const refresh = createDeferredPromise<typeof CAPABILITIES>();
     const computeCapabilities = vi
       .fn()
       .mockResolvedValueOnce(CAPABILITIES)
@@ -245,7 +224,7 @@ describe('createSessionCapabilitiesCache', () => {
     });
 
     it('discards computations that were in flight when it was called', async () => {
-      const first = deferred<typeof CAPABILITIES>();
+      const first = createDeferredPromise<typeof CAPABILITIES>();
       const computeCapabilities = vi
         .fn()
         .mockReturnValueOnce(first.promise)
