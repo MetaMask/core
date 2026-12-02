@@ -824,7 +824,8 @@ export type PerpsControllerGetFundingAction = {
 };
 
 /**
- * Read account state using the controller request options.
+ * Standalone reads without a route skip initialization so callers can discover funds by address.
+ * With `providerId`, read only that registered venue without updating the home account snapshot.
  *
  * @param params - The operation parameters.
  * @returns A promise that resolves to the result.

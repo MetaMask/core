@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Fix `getExchangeAccountStatus` rejecting a registered venue that is not active: the named venue is now resolved from the provider registry instead of the active provider, so a caller can read Lighter registration and account index while Hyperliquid is selected. Unknown venues and known but unregistered venues still reject with `PROVIDER_NOT_FOUND`, and provider errors still propagate instead of reporting the wallet as unregistered. ([#11862](https://github.com/MetaMask/core/pull/11862))
+- Fix `getExchangeAccountStatus` rejecting a registered venue that is not active: the named venue is now resolved from the provider registry instead of the active provider, so a caller can read Lighter registration and account index while Hyperliquid is selected. A cold status read still rejects with `CLIENT_NOT_INITIALIZED` but leaves `lastError` and `lastUpdateTimestamp` unchanged. Unknown venues and known but unregistered venues still reject with `PROVIDER_NOT_FOUND`, and provider errors still propagate instead of reporting the wallet as unregistered. ([#11862](https://github.com/MetaMask/core/pull/11862))
 
 ## [27.0.0]
 
