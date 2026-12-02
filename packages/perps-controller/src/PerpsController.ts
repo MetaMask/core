@@ -2354,6 +2354,9 @@ export class PerpsController extends BaseController<
         this.#options.clientConfig?.providerCredentials?.hyperliquid
           ?.subscriptionBuilderAddressMainnet,
       onChaseOrderMaxDistanceReached: this.#publishChaseOrderMaxDistanceReached,
+      onChaseOrderFirstRest: (event): void => {
+        this.#tradingService.handleChaseFirstRest(event);
+      },
     });
     this.#standaloneProviderIsTestnet = currentIsTestnet;
     this.#standaloneProviderHip3Version = currentHip3Version;
@@ -3159,6 +3162,9 @@ export class PerpsController extends BaseController<
         this.#options.clientConfig?.providerCredentials?.hyperliquid
           ?.subscriptionBuilderAddressMainnet,
       onChaseOrderMaxDistanceReached: this.#publishChaseOrderMaxDistanceReached,
+      onChaseOrderFirstRest: (event): void => {
+        this.#tradingService.handleChaseFirstRest(event);
+      },
       getAgentSigner: this.#agentBindings.resolve,
       hasAgentSource: this.#agentBindings.hasSource,
       onAgentRejected: (account, agentAddress): void => {

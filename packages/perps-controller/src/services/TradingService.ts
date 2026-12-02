@@ -47,8 +47,8 @@ import type {
   PerpsPlatformDependencies,
   PerpsFeeResolution,
   PerpsTraceStatus,
+  ChaseOrderFirstRest,
 } from '../types/index.js';
-import { isChaseOrderRunning } from '../utils/advancedOrders.js';
 import {
   getUnroutedCancelOrdersRefusal,
   resolveCancelSelection,
@@ -92,10 +92,30 @@ import type { ServiceContext } from './ServiceContext.js';
 const isWaitingChaseResult = (
   result: OrderResult | null | undefined,
   params: Pick<OrderParams, 'orderType'>,
-): boolean =>
+): result is OrderResult & { orderId: string; placement: 'waiting' } =>
   result?.success === true &&
   params.orderType === 'chase' &&
   result.placement === 'waiting';
+
+/**
+ * A waiting Chase registered for its first venue acceptance, pushed by the
+ * provider through `handleChaseFirstRest`.
+ */
+type WaitingChaseWatch = {
+  params: OrderParams;
+  result: OrderResult;
+  /** Submit start, for the completion duration of the executed event. */
+  startedAt: number;
+  providerId?: PerpsProviderType;
+  context: ServiceContext;
+  reportOrderToDataLake: (params: {
+    action: 'open' | 'close';
+    symbol: string;
+    providerId?: PerpsProviderType;
+    slPrice?: number;
+    tpPrice?: number;
+  }) => Promise<{ success: boolean; error?: string }>;
+};
 
 /**
  * Controller-level dependencies for TradingService.
@@ -184,6 +204,11 @@ export class TradingService {
 
   /** Serializes provider fee context so concurrent orders cannot share it. */
   #feeContextTail: Promise<void> = Promise.resolve();
+
+  /** Waiting Chases registered for their first venue acceptance, keyed by
+   * handle. The provider pushes the outcome once — first rest, or end
+   * without resting — which settles and drops the entry. */
+  readonly #waitingChases = new Map<string, WaitingChaseWatch>();
 
   /**
    * Create a new TradingService instance
@@ -522,7 +547,7 @@ export class TradingService {
    * Track order result analytics event (success or failure). A waiting Chase
    * emits nothing: its only submission event is the `submitted` one emitted
    * before the provider call, and its executed boundary, if it ever rests,
-   * is reported by `#watchWaitingChaseFirstRest`.
+   * is reported by `handleChaseFirstRest`.
    *
    * @param options - The configuration options.
    * @param options.result - The transaction result to check.
@@ -616,113 +641,45 @@ export class TradingService {
   }
 
   /**
-   * Report the first venue acceptance of a waiting Chase.
+   * Settle a waiting Chase's first venue acceptance, pushed by the provider.
    *
-   * `placeOrder` for a waiting Chase emitted only `submitted`: the strategy
-   * was accepted but no child rests, so the venue has accepted nothing. The
-   * executed boundary therefore waits on the session itself, read off the
-   * provider's chase stream — the same push clients use, so it adds no
-   * polling. When the session's first child rests, the `executed` event is
-   * emitted exactly once with the full result property set and the
-   * completion duration measured from submit start. A Chase that never
-   * rests gets no result event: the chase snapshot's status is its outcome.
+   * `placeOrder` for a waiting Chase emitted only `submitted` and registered
+   * the order here: the strategy was accepted but no child rests, so the
+   * venue has accepted nothing. The provider pushes the session's outcome —
+   * its first rest, or its end without resting — once, with no reads.
    *
-   * @param options - Watch inputs.
-   * @param options.provider - Provider the waiting Chase was placed on.
-   * @param options.handle - The waiting session's Chase handle.
-   * @param options.params - The original order parameters.
-   * @param options.result - The waiting result `placeOrder` returned.
-   * @param options.startedAt - Submit start, for the completion duration.
+   * A rest emits the `executed` boundary exactly once, with the full result
+   * property set and the completion duration measured from submit start, and
+   * defers the data-lake "open" report to the same point. An end without
+   * resting drops the entry: no result event, by design — the chase
+   * snapshot's status is that Chase's outcome.
+   *
+   * @param event - The first-rest push from the provider.
    */
-  #watchWaitingChaseFirstRest(options: {
-    provider: PerpsProvider;
-    handle: string;
-    params: OrderParams;
-    result: OrderResult;
-    startedAt: number;
-  }): void {
-    const { provider, handle, params, result, startedAt } = options;
-    const subscribe = provider.subscribeToChaseOrderChanges?.bind(provider);
-    const readOrders = provider.getChaseOrders?.bind(provider);
-    if (!subscribe || !readOrders) {
-      // No stream to read the boundary from. The session still runs; only
-      // the executed event is unavailable.
-      this.#deps.debugLogger.log(
-        'TradingService: waiting Chase has no chase stream to watch',
-        { handle },
-      );
+  handleChaseFirstRest(event: ChaseOrderFirstRest): void {
+    const watch = this.#waitingChases.get(event.handle);
+    if (!watch) {
+      return;
+    }
+    this.#waitingChases.delete(event.handle);
+    if (event.restingOrderId === null) {
       return;
     }
 
-    let settled = false;
-    let failedReads = 0;
-    let stop: () => void = () => undefined;
-    const settle = (): void => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      stop();
-    };
-
-    const check = (): void => {
-      if (settled) {
-        return;
-      }
-      readOrders()
-        .then((orders) => {
-          if (settled) {
-            return;
-          }
-          const snapshot = orders.find((order) => order.handle === handle);
-          if (!snapshot) {
-            // The session is gone from this provider's view — removed, or
-            // the selected account or network moved. Nothing left to report.
-            settle();
-            return;
-          }
-          if (snapshot.restingOrderId !== null) {
-            // First venue acceptance: the executed boundary, exactly once.
-            settle();
-            this.#deps.metrics.trackPerpsEvent(
-              PerpsAnalyticsEvent.TradeTransaction,
-              this.#buildTradeResultProperties({
-                result: { ...result, childOrderIds: [snapshot.restingOrderId] },
-                params,
-                duration: this.#deps.performance.now() - startedAt,
-              }),
-            );
-          } else if (!isChaseOrderRunning(snapshot)) {
-            // Stopped without ever resting. No result event, by design; the
-            // snapshot carries what actually happened.
-            settle();
-          }
-        })
-        .catch((error: unknown) => {
-          // A failed read may settle on the next push; give up eventually so
-          // a permanently broken read cannot hold the subscription open.
-          failedReads += 1;
-          if (failedReads > 5) {
-            settle();
-          }
-          this.#deps.debugLogger.log(
-            'TradingService: waiting Chase read failed',
-            {
-              handle,
-              error: error instanceof Error ? error.message : String(error),
-            },
-          );
-        });
-    };
-
-    // Subscribe first, then run one immediate check: the session may already
-    // rest by the time the watch starts, with no change left to push.
-    const unsubscribe = subscribe({ callback: check });
-    stop = unsubscribe;
-    check();
-    if (settled) {
-      unsubscribe();
-    }
+    this.#deps.metrics.trackPerpsEvent(
+      PerpsAnalyticsEvent.TradeTransaction,
+      this.#buildTradeResultProperties({
+        result: { ...watch.result, childOrderIds: [event.restingOrderId] },
+        params: watch.params,
+        duration: this.#deps.performance.now() - watch.startedAt,
+      }),
+    );
+    this.#reportOpenOrderToDataLake({
+      params: watch.params,
+      providerId: watch.providerId,
+      context: watch.context,
+      reportOrderToDataLake: watch.reportOrderToDataLake,
+    });
   }
 
   /**
@@ -730,8 +687,11 @@ export class TradingService {
    *
    * @param options - The configuration options.
    * @param options.params - The operation parameters.
+   * @param options.providerId - The venue the placement was routed to.
    * @param options.context - The service context for dependencies.
    * @param options.reportOrderToDataLake - The report order to data lake value.
+   * @param options.deferDataLakeReport - True for a waiting Chase, whose
+   * "open" report moves to its first rest.
    */
   async #handleOrderSuccess(options: {
     params: OrderParams;
@@ -744,6 +704,7 @@ export class TradingService {
       slPrice?: number;
       tpPrice?: number;
     }) => Promise<{ success: boolean; error?: string }>;
+    deferDataLakeReport?: boolean;
   }): Promise<void> {
     const { params, providerId, context, reportOrderToDataLake } = options;
 
@@ -764,7 +725,42 @@ export class TradingService {
       );
     }
 
-    // Report to data lake (fire-and-forget with retry)
+    // Report to data lake (fire-and-forget with retry), unless the report is
+    // deferred: a waiting Chase reports "open" at its first rest, the same
+    // point its executed event fires.
+    if (!options.deferDataLakeReport) {
+      this.#reportOpenOrderToDataLake({
+        params,
+        providerId,
+        context,
+        reportOrderToDataLake,
+      });
+    }
+  }
+
+  /**
+   * Report an opened order to the data lake (fire-and-forget with retry).
+   *
+   * @param options - The report inputs.
+   * @param options.params - The order parameters.
+   * @param options.providerId - The venue the order was routed to.
+   * @param options.context - The service context for dependencies.
+   * @param options.reportOrderToDataLake - The report order to data lake value.
+   */
+  #reportOpenOrderToDataLake(options: {
+    params: OrderParams;
+    providerId?: PerpsProviderType;
+    context: ServiceContext;
+    reportOrderToDataLake: (params: {
+      action: 'open' | 'close';
+      symbol: string;
+      providerId?: PerpsProviderType;
+      slPrice?: number;
+      tpPrice?: number;
+    }) => Promise<{ success: boolean; error?: string }>;
+  }): void {
+    const { params, providerId, context, reportOrderToDataLake } = options;
+
     reportOrderToDataLake({
       action: 'open',
       symbol: params.symbol,
@@ -1081,14 +1077,33 @@ export class TradingService {
         // Handle success: state updates, data lake reporting
         const executedVenue =
           result.providerId ?? params.providerId ?? provider.protocolId;
+        const routedProviderId = isPerpsProviderType(executedVenue)
+          ? executedVenue
+          : undefined;
+        const waiting = isWaitingChaseResult(result, params);
         await this.#handleOrderSuccess({
           params,
-          providerId: isPerpsProviderType(executedVenue)
-            ? executedVenue
-            : undefined,
+          providerId: routedProviderId,
           context,
           reportOrderToDataLake,
+          // A waiting Chase reports "open" at its first rest, with its
+          // executed event.
+          deferDataLakeReport: waiting,
         });
+        if (waiting) {
+          // One submitted event went out before the call. The executed
+          // boundary and the data-lake report wait for the session's first
+          // rest, pushed once by the provider through the callback wired by
+          // the controller; an end without resting drops the entry.
+          this.#waitingChases.set(result.orderId, {
+            params,
+            result,
+            startedAt: startTime,
+            providerId: routedProviderId,
+            context,
+            reportOrderToDataLake,
+          });
+        }
         traceData = {
           success: true,
           orderId: result.orderId ?? '',
@@ -1109,17 +1124,9 @@ export class TradingService {
       }
 
       // Track analytics (success or failure). A waiting Chase emits no
-      // result event: watch its session for the first venue acceptance and
-      // report the executed boundary from there.
-      if (isWaitingChaseResult(result, params)) {
-        this.#watchWaitingChaseFirstRest({
-          provider,
-          handle: result.orderId as string,
-          params,
-          result,
-          startedAt: startTime,
-        });
-      } else {
+      // result event: its outcome arrives as the provider's first-rest push
+      // (see `handleChaseFirstRest`).
+      if (!isWaitingChaseResult(result, params)) {
         this.#trackOrderResult({
           result,
           params,

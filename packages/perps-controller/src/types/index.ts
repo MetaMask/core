@@ -577,15 +577,15 @@ export type OrderResult = {
   // cancellation. They exclude the old protection cancelled by replacement.
   childOrderIds?: string[];
   /**
-   * Whether the placement's strategy accepted with a child already resting on
-   * the book, or is still waiting for a venue slot its retries keep refusing
-   * (a confirmed post-only would-cross refusal, for example). Only a waiting
-   * strategy sets this: `resting` is the default every other successful
-   * result means, including a strategy whose child rested inside the call.
-   * Consumers must not treat `success: true` as a venue acceptance without
-   * checking it — a waiting handle is neither a fill nor a resting order.
+   * Set only when the placement's strategy was accepted while no child rests:
+   * its first attempts were refused (a confirmed post-only would-cross
+   * refusal, for example) and the session waits for its next eligible cycle.
+   * Omitted everywhere else — every other successful result rested a child
+   * inside the call. Consumers must not treat `success: true` as a venue
+   * acceptance without checking it — a waiting handle is neither a fill nor a
+   * resting order.
    */
-  placement?: 'resting' | 'waiting';
+  placement?: 'waiting';
   providerId?: PerpsProviderType; // Multi-provider: which provider executed this order (injected by aggregator)
   /**
    * Structured record of venue state that was ALREADY committed before the
@@ -768,15 +768,17 @@ export type ChaseOrder = {
   remainingSize: string;
   arrivalPrice: string;
   /**
-   * Price the resting child sits at. Absent while no child rests: a Chase
-   * waiting to retry a refused attempt owns no child, so it has no resting
-   * price to show — the next attempt is priced from the book it reads then.
+   * Price the chase's most recently rested child sat at. Absent while the
+   * chase has never rested: a Chase waiting to retry a refused attempt owns
+   * no child and has no resting price to show. A child that rested and has
+   * since been cancelled or filled keeps its last chased price here.
    */
   restingPrice?: string;
   restingOrderId: string | null;
   /**
-   * Adverse distance of the resting child from arrival, rounded to whole bps.
-   * Absent while no child rests, together with `restingPrice`.
+   * Adverse distance of the chase's most recently rested child from arrival,
+   * rounded to whole bps. Absent together with `restingPrice` while the
+   * chase has never rested.
    */
   distanceChasedBps?: number;
   /**
@@ -969,6 +971,20 @@ export type ChaseOrderMaxDistanceReached = {
   restingOrderId: string | null;
   restingPrice: string;
   maxDistanceBps: number;
+  timestamp: number;
+  providerId: PerpsProviderType;
+};
+
+export type ChaseOrderFirstRest = {
+  handle: string;
+  /**
+   * The child that first rested, or null when the waiting session stopped
+   * without ever resting — the watch's terminal outcome, reported so it can
+   * be dropped. No venue acceptance happened in that case.
+   */
+  restingOrderId: string | null;
+  /** Price the first child rests at. Absent when it never rested. */
+  restingPrice?: string;
   timestamp: number;
   providerId: PerpsProviderType;
 };

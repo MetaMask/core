@@ -44,34 +44,6 @@ import {
 
 vi.mock('uuid', () => ({ v4: () => 'mock-trace-id' }));
 
-/**
- * A Chase snapshot for a waiting session: active, owning no child.
- *
- * @returns The snapshot.
- */
-const waitingChaseSnapshot = (): Record<string, unknown> => ({
-  handle: 'chase-handle',
-  symbol: 'BTC',
-  side: 'buy',
-  originalSize: '0.1',
-  remainingSize: '0.1',
-  arrivalPrice: '50000',
-  restingOrderId: null,
-  repricings: 0,
-  startedAt: 1_700_000_000_000,
-  status: 'active',
-});
-
-/**
- * Flush the watcher's async read chain.
- * Awaits a macrotask so every microtask in the chain has settled.
- */
-const flushChaseWatch = async (): Promise<void> => {
-  await new Promise<void>((resolve) => {
-    setTimeout(resolve, 0);
-  });
-};
-
 describe('TradingService', () => {
   let mockProvider: Mocked<PerpsProvider>;
   let mockContext: ServiceContext;
@@ -1037,20 +1009,6 @@ describe('TradingService', () => {
         undefined,
       );
 
-      const callbacks: (() => void)[] = [];
-      const unsubscribe = vi.fn();
-      (
-        mockProvider.subscribeToChaseOrderChanges as Mock<
-          (params: { callback: () => void }) => () => void
-        >
-      ).mockImplementation(({ callback }: { callback: () => void }) => {
-        callbacks.push(callback);
-        return unsubscribe;
-      });
-      (mockProvider.getChaseOrders as Mock).mockResolvedValue([
-        waitingChaseSnapshot(),
-      ]);
-
       await tradingService.placeOrder({
         provider: mockProvider,
         params: orderParams,
@@ -1059,24 +1017,27 @@ describe('TradingService', () => {
       });
 
       // Only the pre-call submission event: no duplicate submitted, and no
-      // executed for a handle the venue has not accepted anything for.
+      // executed for a handle the venue has not accepted anything for. The
+      // data-lake "open" report waits for the first rest too.
       expect(tradeTransactionStatuses()).toStrictEqual([
         PERPS_EVENT_VALUE.STATUS.SUBMITTED,
       ]);
-      expect(mockProvider.subscribeToChaseOrderChanges).toHaveBeenCalled();
+      expect(mockReportOrderToDataLake).not.toHaveBeenCalled();
 
       // The session's first child rests: the boundary fires exactly once,
-      // with the full result property set and a completion duration.
-      (mockProvider.getChaseOrders as Mock).mockResolvedValue([
-        { ...waitingChaseSnapshot(), restingOrderId: '55' },
-      ]);
-      callbacks[0]();
-      await flushChaseWatch();
+      // with the full result property set, a completion duration, and the
+      // deferred "open" report.
+      tradingService.handleChaseFirstRest({
+        handle: 'chase-handle',
+        restingOrderId: '55',
+        restingPrice: '50000',
+        timestamp: Date.now(),
+        providerId: 'hyperliquid',
+      });
       expect(tradeTransactionStatuses()).toStrictEqual([
         PERPS_EVENT_VALUE.STATUS.SUBMITTED,
         PERPS_EVENT_VALUE.STATUS.EXECUTED,
       ]);
-      expect(unsubscribe).toHaveBeenCalled();
       expect(mockDeps.metrics.trackPerpsEvent).toHaveBeenCalledWith(
         PerpsAnalyticsEvent.TradeTransaction,
         expect.objectContaining({
@@ -1091,17 +1052,25 @@ describe('TradingService', () => {
           [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: expect.any(Number),
         }),
       );
+      expect(mockReportOrderToDataLake).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'open', symbol: 'BTC' }),
+      );
 
-      // A second change of the same session emits nothing more.
-      callbacks[0]();
-      await flushChaseWatch();
+      // The entry is dropped: a second push emits nothing more.
+      tradingService.handleChaseFirstRest({
+        handle: 'chase-handle',
+        restingOrderId: '55',
+        restingPrice: '50000',
+        timestamp: Date.now(),
+        providerId: 'hyperliquid',
+      });
       expect(tradeTransactionStatuses()).toStrictEqual([
         PERPS_EVENT_VALUE.STATUS.SUBMITTED,
         PERPS_EVENT_VALUE.STATUS.EXECUTED,
       ]);
     });
 
-    it('stops watching a waiting Chase that ends without resting', async () => {
+    it('drops a waiting Chase that the venue never accepts, with no result event', async () => {
       const orderParams: OrderParams = {
         symbol: 'BTC',
         isBuy: true,
@@ -1120,26 +1089,6 @@ describe('TradingService', () => {
         undefined,
       );
 
-      const callbacks: (() => void)[] = [];
-      const unsubscribe = vi.fn();
-      (
-        mockProvider.subscribeToChaseOrderChanges as Mock<
-          (params: { callback: () => void }) => () => void
-        >
-      ).mockImplementation(({ callback }: { callback: () => void }) => {
-        callbacks.push(callback);
-        return unsubscribe;
-      });
-      // The session stops before any child rests: its snapshot is terminal
-      // with no resting order.
-      (mockProvider.getChaseOrders as Mock).mockResolvedValue([
-        {
-          ...waitingChaseSnapshot(),
-          status: 'canceled',
-          stopReason: 'duration_reached',
-        },
-      ]);
-
       await tradingService.placeOrder({
         provider: mockProvider,
         params: orderParams,
@@ -1147,14 +1096,30 @@ describe('TradingService', () => {
         reportOrderToDataLake: mockReportOrderToDataLake,
       });
 
-      callbacks[0]();
-      await flushChaseWatch();
-
-      // No executed, no failed: the snapshot carries the outcome.
+      // The session stops without ever resting: no executed, no failed —
+      // the chase snapshot's status is the outcome.
+      tradingService.handleChaseFirstRest({
+        handle: 'chase-handle',
+        restingOrderId: null,
+        timestamp: Date.now(),
+        providerId: 'hyperliquid',
+      });
       expect(tradeTransactionStatuses()).toStrictEqual([
         PERPS_EVENT_VALUE.STATUS.SUBMITTED,
       ]);
-      expect(unsubscribe).toHaveBeenCalled();
+      expect(mockReportOrderToDataLake).not.toHaveBeenCalled();
+
+      // The entry is dropped, so a later rest cannot revive it.
+      tradingService.handleChaseFirstRest({
+        handle: 'chase-handle',
+        restingOrderId: '55',
+        restingPrice: '50000',
+        timestamp: Date.now(),
+        providerId: 'hyperliquid',
+      });
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+      ]);
     });
 
     it('tracks a filled Chase without remaining children as executed', async () => {
@@ -1188,7 +1153,6 @@ describe('TradingService', () => {
         PERPS_EVENT_VALUE.STATUS.SUBMITTED,
         PERPS_EVENT_VALUE.STATUS.EXECUTED,
       ]);
-      expect(mockProvider.subscribeToChaseOrderChanges).not.toHaveBeenCalled();
     });
 
     it('tracks accepted Scale size and weighted limit price separately from execution price', async () => {

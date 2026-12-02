@@ -258,6 +258,7 @@ export type {
   PerpsChaseOrderChild,
   PerpsChaseOrderOwnership,
   ChaseOrderMaxDistanceReached,
+  ChaseOrderFirstRest,
   ChaseOrderStatus,
   TwapOrder,
   TwapOrderFill,
