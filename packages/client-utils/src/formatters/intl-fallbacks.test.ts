@@ -99,12 +99,15 @@ const NUMBER_OPTIONS: Intl.NumberFormatOptions[] = [
  * @param gaps.compactNumber - Plain compact numbers print in full.
  * @param gaps.signDisplay - `signDisplay` is ignored.
  * @param gaps.halfEvenRounding - Ties round to even.
+ * @param gaps.oldDigitRange - Follows the older spec, which throws when a
+ * currency's default minimum decimals exceed the given maximum.
  * @returns A constructor to install as `Intl.NumberFormat`.
  */
 function createRuntimeNumberFormat(gaps: {
   compactNumber: boolean;
   signDisplay: boolean;
   halfEvenRounding: boolean;
+  oldDigitRange?: boolean;
 }): NumberFormatClass {
   return class RuntimeNumberFormat extends NativeNumberFormat {
     constructor(
@@ -126,6 +129,19 @@ function createRuntimeNumberFormat(gaps: {
       }
       if (gaps.halfEvenRounding) {
         runtimeOptions.roundingMode = 'halfEven';
+      }
+      if (
+        gaps.oldDigitRange &&
+        runtimeOptions.style === 'currency' &&
+        runtimeOptions.minimumFractionDigits === undefined &&
+        runtimeOptions.maximumFractionDigits !== undefined &&
+        runtimeOptions.maximumFractionDigits <
+          (new NativeNumberFormat('en', {
+            style: 'currency',
+            currency: runtimeOptions.currency,
+          }).resolvedOptions().minimumFractionDigits ?? 0)
+      ) {
+        throw new RangeError('maximumFractionDigits value is out of range');
       }
       super(locales, runtimeOptions);
     }
@@ -509,6 +525,25 @@ describe('formatNumberWithHermesFallbacks', () => {
       expect(formatToken(2_500, 'USDC', { compact: true })).toBe('2.5K USDC');
       expect(formatCurrency(-0.004, 'CAD', { minThreshold: true })).toBe(
         '-<$0.01',
+      );
+    });
+
+    it('keeps the symbol of a 3-decimal currency on the older Intl spec', async () => {
+      const { createFormatters } = await loadWithRuntime(
+        createRuntimeNumberFormat({
+          compactNumber: true,
+          signDisplay: true,
+          halfEvenRounding: true,
+          oldDigitRange: true,
+        }),
+      );
+      const { formatCurrency } = createFormatters({ locale: 'en' });
+
+      expect(formatCurrency(1_500_000, 'KWD', { compact: true })).toBe(
+        'KWD\u00a01.5M',
+      );
+      expect(formatCurrency(1.5, 'BHD', { compact: true })).toBe(
+        'BHD\u00a01.5',
       );
     });
   });

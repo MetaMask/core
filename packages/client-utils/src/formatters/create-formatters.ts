@@ -150,7 +150,11 @@ function toIntlOptions(
   );
   return {
     notation: 'compact',
-    ...(hasDigitOptions ? {} : { maximumFractionDigits: 2 }),
+    // An explicit minimum stops engines on the older Intl spec from throwing
+    // when a currency's own decimals (3 for KWD) exceed the maximum.
+    ...(hasDigitOptions
+      ? {}
+      : { minimumFractionDigits: 0, maximumFractionDigits: 2 }),
     ...intlOptions,
   };
 }
