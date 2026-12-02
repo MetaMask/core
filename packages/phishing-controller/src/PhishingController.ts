@@ -1297,7 +1297,7 @@ export class PhishingController extends BaseController<
       recommendedAction: scanResult.recommendedAction,
     };
 
-    this.#urlScanCache.set(scanUrlParam, result);
+    this.#setUrlScanCacheEntry(scanUrlParam, result);
     this.#mirrorPathScanResultToHostname(scanUrlParam, hostname, result);
 
     return result;
@@ -1329,23 +1329,40 @@ export class PhishingController extends BaseController<
       return;
     }
 
-    const severity = getRecommendedActionSeverity(result.recommendedAction);
-    if (severity === 0) {
+    if (getRecommendedActionSeverity(result.recommendedAction) === 0) {
       return;
     }
 
-    const existing = this.#urlScanCache.get(hostname);
-    if (
-      existing &&
-      getRecommendedActionSeverity(existing.recommendedAction) > severity
-    ) {
-      return;
-    }
-
-    this.#urlScanCache.set(hostname, {
+    this.#setUrlScanCacheEntry(hostname, {
       hostname,
       recommendedAction: result.recommendedAction,
     });
+  }
+
+  /**
+   * Store a scan result in `urlScanCache` unless the key already holds a more severe result.
+   *
+   * A fresh scan only finds an entry here if another scan wrote it while this one was in
+   * flight (otherwise it would have been served from the cache), e.g. a path scan whose
+   * `WARN` / `BLOCK` was mirrored to the hostname key. Keeping the more severe of the two
+   * means such a race can never lower a risky verdict.
+   *
+   * @param key - The cache key.
+   * @param result - The scan result.
+   */
+  #setUrlScanCacheEntry(
+    key: string,
+    result: PhishingDetectionScanResult,
+  ): void {
+    const existing = this.#urlScanCache.get(key);
+    if (
+      existing &&
+      getRecommendedActionSeverity(existing.recommendedAction) >
+        getRecommendedActionSeverity(result.recommendedAction)
+    ) {
+      return;
+    }
+    this.#urlScanCache.set(key, result);
   }
 
   /**
@@ -1438,7 +1455,7 @@ export class PhishingController extends BaseController<
         Object.entries(batchResponse.results).forEach(([url, result]) => {
           const hostname = urlsToHostnames[url];
           if (hostname) {
-            this.#urlScanCache.set(hostname, result);
+            this.#setUrlScanCacheEntry(hostname, result);
           }
           combinedResponse.results[url] = result;
         });

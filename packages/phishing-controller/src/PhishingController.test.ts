@@ -3123,6 +3123,89 @@ describe('PhishingController', () => {
         });
       });
 
+      /**
+       * Mock a hostname-level scan whose response is held until the returned
+       * `release` function is called.
+       *
+       * @param request - Adds the request matcher to the nock scope.
+       * @param body - The response body.
+       * @returns A function that lets the response through.
+       */
+      const mockHeldScan = (
+        request: (scope: nock.Scope) => nock.Interceptor,
+        body: object,
+      ): (() => void) => {
+        let release!: () => void;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        request(nock(PHISHING_DETECTION_BASE_URL)).reply(async () => {
+          await held;
+          return [200, body];
+        });
+        return release;
+      };
+
+      it('does not let an in-flight hostname scan clear a BLOCK mirrored while it was pending', async () => {
+        const { controller, rootMessenger: messenger } =
+          getPhishingController();
+        const release = mockHeldScan(
+          (scope) =>
+            scope
+              .get(`/${PHISHING_DETECTION_SCAN_ENDPOINT}`)
+              .query({ url: hostname }),
+          { recommendedAction: RecommendedAction.None },
+        );
+        mockScan(maliciousParam, RecommendedAction.Block);
+
+        const hostnameScan = messenger.call(
+          'PhishingController:scanUrl',
+          'https://sites.google.com/',
+        );
+        await messenger.call('PhishingController:scanUrl', maliciousUrl);
+        release();
+        const hostnameResult = await hostnameScan;
+
+        expect(hostnameResult.recommendedAction).toBe(RecommendedAction.None);
+        expect(controller.state.urlScanCache[hostname]?.data).toStrictEqual({
+          hostname,
+          recommendedAction: RecommendedAction.Block,
+        });
+      });
+
+      it('does not let an in-flight bulk scan clear a BLOCK mirrored while it was pending', async () => {
+        const { controller, rootMessenger: messenger } =
+          getPhishingController();
+        const release = mockHeldScan(
+          (scope) => scope.post(`/${PHISHING_DETECTION_BULK_SCAN_ENDPOINT}`),
+          {
+            results: {
+              [benignUrl]: {
+                hostname,
+                recommendedAction: RecommendedAction.None,
+              },
+            },
+            errors: {},
+          },
+        );
+        mockScan(maliciousParam, RecommendedAction.Block);
+
+        const bulkScan = messenger.call('PhishingController:bulkScanUrls', [
+          benignUrl,
+        ]);
+        await messenger.call('PhishingController:scanUrl', maliciousUrl);
+        release();
+        const bulkResult = await bulkScan;
+
+        expect(bulkResult.results[benignUrl]?.recommendedAction).toBe(
+          RecommendedAction.None,
+        );
+        expect(controller.state.urlScanCache[hostname]?.data).toStrictEqual({
+          hostname,
+          recommendedAction: RecommendedAction.Block,
+        });
+      });
+
       it('refreshes the hostname key when the path result is served from cache', async () => {
         const { controller, rootMessenger: messenger } =
           getPhishingController();
