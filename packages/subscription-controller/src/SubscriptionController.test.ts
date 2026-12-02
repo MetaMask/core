@@ -588,6 +588,7 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
     mockStartSubscriptionWithCrypto,
     mockUpdatePaymentMethodCard,
     mockUpdatePaymentMethodCrypto,
+    mockReplacePaymentMethod,
     mockSubmitSponsorshipIntents,
     mockAssignUserToCohort,
   };
