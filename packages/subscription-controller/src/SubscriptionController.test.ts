@@ -5093,10 +5093,23 @@ describe('SubscriptionController', () => {
       },
     } as const;
 
-    it('should delegate, refresh subscriptions and token', async () => {
+    it('should keep the response when the subscription refresh returns stale data', async () => {
+      const updatedSubscription = {
+        ...MOCK_SUBSCRIPTION,
+        status: SUBSCRIPTION_STATUSES.pastDue,
+      };
+
       await withController(
+        {
+          state: {
+            customerId: MOCK_GET_SUBSCRIPTIONS_RESPONSE.customerId,
+            subscriptions: [MOCK_SUBSCRIPTION],
+          },
+        },
         async ({ controller, rootMessenger, mockService }) => {
-          mockService.replacePaymentMethod.mockResolvedValue(MOCK_SUBSCRIPTION);
+          mockService.replacePaymentMethod.mockResolvedValue(
+            updatedSubscription,
+          );
           mockService.getSubscriptions.mockResolvedValue(
             MOCK_GET_SUBSCRIPTIONS_RESPONSE,
           );
@@ -5110,11 +5123,46 @@ describe('SubscriptionController', () => {
           expect(mockService.replacePaymentMethod).toHaveBeenCalledWith(
             request,
           );
-          expect(result).toStrictEqual(MOCK_SUBSCRIPTION);
+          expect(result).toStrictEqual(updatedSubscription);
           expect(controller.state.subscriptions).toStrictEqual([
-            MOCK_SUBSCRIPTION,
+            updatedSubscription,
           ]);
-          expect(refreshSpy).toHaveBeenCalled();
+          expect(refreshSpy).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('should keep the response when the subscription refresh fails', async () => {
+      const updatedSubscription = {
+        ...MOCK_SUBSCRIPTION,
+        status: SUBSCRIPTION_STATUSES.pastDue,
+      };
+
+      await withController(
+        {
+          state: {
+            subscriptions: [MOCK_SUBSCRIPTION],
+          },
+        },
+        async ({ controller, rootMessenger, mockService }) => {
+          mockService.replacePaymentMethod.mockResolvedValue(
+            updatedSubscription,
+          );
+          mockService.getSubscriptions.mockRejectedValue(
+            new Error('refresh failed'),
+          );
+          const refreshSpy = vi.spyOn(controller, 'triggerAccessTokenRefresh');
+
+          const result = await rootMessenger.call(
+            'SubscriptionController:replacePaymentMethod',
+            request,
+          );
+
+          expect(result).toStrictEqual(updatedSubscription);
+          expect(controller.state.subscriptions).toStrictEqual([
+            updatedSubscription,
+          ]);
+          expect(refreshSpy).toHaveBeenCalledTimes(1);
         },
       );
     });

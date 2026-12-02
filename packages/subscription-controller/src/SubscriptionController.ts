@@ -125,8 +125,7 @@ export type SubscriptionControllerGetStateAction = ControllerGetStateAction<
   SubscriptionControllerState
 >;
 export type SubscriptionControllerActions =
-  | SubscriptionControllerGetStateAction
-  | SubscriptionControllerMethodActions;
+  SubscriptionControllerGetStateAction | SubscriptionControllerMethodActions;
 
 type AllowedActions =
   | SubscriptionServiceGetPricingAction
@@ -934,7 +933,23 @@ export class SubscriptionController extends StaticIntervalPollingController()<
       'SubscriptionService:replacePaymentMethod',
       request,
     );
-    await this.getSubscriptions();
+    try {
+      await this.getSubscriptions();
+    } catch (error) {
+      log(
+        'Failed to refresh subscriptions after replacing payment method',
+        error,
+      );
+    }
+    // Applied after the refresh: the GET can return cached payment-method data.
+    this.update((state) => {
+      state.subscriptions = state.subscriptions.map((subscription) =>
+        subscription.id === request.subscriptionId ? response : subscription,
+      );
+      if (state.lastSubscription?.id === request.subscriptionId) {
+        state.lastSubscription = response;
+      }
+    });
     this.triggerAccessTokenRefresh();
     return response;
   }
