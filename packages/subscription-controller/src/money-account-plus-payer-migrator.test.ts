@@ -350,8 +350,16 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       );
     });
 
-    it.each(['trialing', 'provisional'] as const)(
-      'moves a subscription that is %s',
+    it.each([
+      'trialing',
+      'provisional',
+      'past_due',
+      'paused',
+      'awaiting_funds',
+      'unpaid',
+      'incomplete',
+    ] as const)(
+      'moves a subscription that is %s, as the payer can be changed whatever its status',
       async (status) => {
         const { migrator, mocks } = setup();
         mocks.getSubscriptions.mockResolvedValue([
@@ -364,7 +372,7 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       },
     );
 
-    it('moves the active Money Account Plus subscription when there are several subscriptions', async () => {
+    it('moves the Money Account Plus subscription that has not ended when there are several subscriptions', async () => {
       const { migrator, mocks } = setup();
       mocks.getSubscriptions.mockResolvedValue([
         {
@@ -449,13 +457,22 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       });
     });
 
-    describe('when neither account pays for an active Money Account Plus subscription in crypto', () => {
+    describe('when neither account pays in crypto for a Money Account Plus subscription that has not ended', () => {
       it.each<{ description: string; subscriptions: Subscription[] }>([
         { description: 'there is no subscription', subscriptions: [] },
         {
-          description: 'the subscription is past due',
+          description: 'the subscription was canceled',
           subscriptions: [
-            { ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION, status: 'past_due' },
+            { ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION, status: 'canceled' },
+          ],
+        },
+        {
+          description: 'the subscription expired before its first payment',
+          subscriptions: [
+            {
+              ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+              status: 'incomplete_expired',
+            },
           ],
         },
         {
@@ -502,7 +519,7 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
           expect(await migrator.reconcile(CONTEXT)).toStrictEqual({
             status: 'pending',
             reason:
-              'The premium migration needs an active Money Account Plus subscription paid in crypto by the Money Account or the MPC Money Account',
+              'The premium migration needs a Money Account Plus subscription that has not ended, paid in crypto by the Money Account or the MPC Money Account',
           });
           expect(mocks.prepareDelegation).not.toHaveBeenCalled();
           expect(mocks.updatePaymentMethod).not.toHaveBeenCalled();
@@ -540,6 +557,17 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
           'the money account still pays, even when the cached pricing has no price for the subscription interval, as only reconcile reads the pricing fresh',
         subscriptions: [buildCryptoSubscription(MONEY_ACCOUNT_ADDRESS)],
         pricing: NO_PRICING,
+        context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
+        status: 'pending',
+      },
+      {
+        description: 'the money account still pays for a past due subscription',
+        subscriptions: [
+          {
+            ...buildCryptoSubscription(MONEY_ACCOUNT_ADDRESS),
+            status: 'past_due',
+          },
+        ],
         context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
         status: 'pending',
       },

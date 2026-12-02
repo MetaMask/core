@@ -39,14 +39,13 @@ export const MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_ID = 'money-account-plus-payer';
 // this leaves the user time to approve it.
 const MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_TIMEOUT_MS = 5 * 60_000;
 
-const ACTIVE_SUBSCRIPTION_STATUSES: string[] = [
-  SUBSCRIPTION_STATUSES.active,
-  SUBSCRIPTION_STATUSES.trialing,
-  SUBSCRIPTION_STATUSES.provisional,
+const ENDED_SUBSCRIPTION_STATUSES: string[] = [
+  SUBSCRIPTION_STATUSES.canceled,
+  SUBSCRIPTION_STATUSES.incompleteExpired,
 ];
 
 const NO_ELIGIBLE_SUBSCRIPTION_REASON =
-  'The premium migration needs an active Money Account Plus subscription paid in crypto by the Money Account or the MPC Money Account';
+  'The premium migration needs a Money Account Plus subscription that has not ended, paid in crypto by the Money Account or the MPC Money Account';
 
 type AllowedActions =
   | ChompApiServiceGetDerivedIdentityByAddressAction
@@ -72,9 +71,9 @@ type MoneyAccountPlusCryptoPayment = {
 };
 
 /**
- * Creates the binding migrator that moves an active Money Account Plus
- * subscription paid by the Money Account to the MPC Money Account, in the
- * `afterLink` phase, before the migration intents are registered, because
+ * Creates the binding migrator that moves a Money Account Plus subscription
+ * that has not ended, paid by the Money Account, to the MPC Money Account, in
+ * the `afterLink` phase, before the migration intents are registered, because
  * CHOMP only accepts the intents of a premium migration once the successor
  * holds the premium eligibility. The MPC Money Account signs a new
  * subscription delegation, which also registers its subscription intent, and
@@ -224,7 +223,7 @@ function getStatus(
 function findMoneyAccountPlusCryptoPayment(
   subscriptions: Subscription[],
 ): MoneyAccountPlusCryptoPayment | undefined {
-  const subscription = subscriptions.find(isActiveMoneyAccountPlusSubscription);
+  const subscription = subscriptions.find(isMoneyAccountPlusSubscription);
   if (subscription?.paymentMethod.type !== PAYMENT_TYPES.byCrypto) {
     return undefined;
   }
@@ -236,11 +235,9 @@ function findMoneyAccountPlusCryptoPayment(
   };
 }
 
-function isActiveMoneyAccountPlusSubscription(
-  subscription: Subscription,
-): boolean {
+function isMoneyAccountPlusSubscription(subscription: Subscription): boolean {
   return (
-    ACTIVE_SUBSCRIPTION_STATUSES.includes(subscription.status) &&
+    !ENDED_SUBSCRIPTION_STATUSES.includes(subscription.status) &&
     subscription.products.some(
       (product) => product.name === PRODUCT_TYPES.MONEY_ACCOUNT_PLUS,
     )
