@@ -1273,6 +1273,7 @@ describe('PerpsController', () => {
             subscriptionBuilderAddressTestnet: undefined,
             subscriptionBuilderAddressMainnet: undefined,
             onChaseOrderMaxDistanceReached: expect.any(Function),
+            onChaseOrderFirstRest: expect.any(Function),
             getCurrentIsTestnet: expect.any(Function),
             getAgentSigner: expect.any(Function),
             hasAgentSource: expect.any(Function),

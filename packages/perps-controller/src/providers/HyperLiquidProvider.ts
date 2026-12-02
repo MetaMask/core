@@ -101,6 +101,7 @@ import type {
   CancelOrderResult,
   CancelOrdersResult,
   ChaseOrder,
+  ChaseOrderFirstRest,
   ChaseOrderMaxDistanceReached,
   ChaseOrderStatus,
   CandleData,
@@ -1098,6 +1099,8 @@ type ChaseOrderMaxDistanceReachedHandler = (
   event: ChaseOrderMaxDistanceReached,
 ) => void;
 
+type ChaseOrderFirstRestHandler = (event: ChaseOrderFirstRest) => void;
+
 type HyperLiquidProviderOptions = {
   isTestnet?: boolean;
   // The controller can replace this provider without mutating its client mode.
@@ -1115,6 +1118,11 @@ type HyperLiquidProviderOptions = {
   subscriptionBuilderAddressTestnet?: string;
   subscriptionBuilderAddressMainnet?: string;
   onChaseOrderMaxDistanceReached?: ChaseOrderMaxDistanceReachedHandler;
+  /**
+   * Told when a waiting Chase first rests, or stops without ever resting.
+   * One push per settled waiting session; no reads are made to deliver it.
+   */
+  onChaseOrderFirstRest?: ChaseOrderFirstRestHandler;
   getAgentSigner?: HyperLiquidCredentials['getAgentSigner'];
   // Whether an account can sign with an agent at all; without it, any
   // `getAgentSigner` counts as one.
@@ -1304,19 +1312,21 @@ const getChaseScope = (
 ): string => `${context.network}:${context.userAddress.toLowerCase()}`;
 
 /**
- * Adverse distance of a chase's resting child from its arrival price, in
- * whole basis points, clamped at zero.
+ * Adverse distance of a chase's most recently rested child from its arrival
+ * price, in whole basis points, clamped at zero.
  *
- * @param params - Measurement inputs.
+ * @param params - The measurement inputs, all from the session.
  * @param params.isBuy - Side the chase rests on.
- * @param params.restingPrice - Price the child rests at.
- * @param arrival - The chase's arrival price, as a number.
+ * @param params.restingPrice - Price the child rested at.
+ * @param params.arrivalPrice - The chase's arrival price.
  * @returns The rounded bps figure.
  */
-const measuredDistanceBps = (
-  params: { isBuy: boolean; restingPrice: string },
-  arrival: number,
-): number => {
+const measuredDistanceBps = (params: {
+  isBuy: boolean;
+  restingPrice: string;
+  arrivalPrice: string;
+}): number => {
+  const arrival = Number.parseFloat(params.arrivalPrice);
   const resting = Number.parseFloat(params.restingPrice);
   const adverseDistance = params.isBuy ? resting - arrival : arrival - resting;
   return Number.isFinite(arrival) &&
@@ -2151,6 +2161,8 @@ export class HyperLiquidProvider implements PerpsProvider {
 
   readonly #onChaseOrderMaxDistanceReached?: ChaseOrderMaxDistanceReachedHandler;
 
+  readonly #onChaseOrderFirstRest?: ChaseOrderFirstRestHandler;
+
   constructor(options: HyperLiquidProviderOptions) {
     this.#deps = options.platformDependencies;
     this.#messenger = options.messenger;
@@ -2174,6 +2186,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     this.#getCurrentIsTestnet = options.getCurrentIsTestnet;
     this.#onChaseOrderMaxDistanceReached =
       options.onChaseOrderMaxDistanceReached;
+    this.#onChaseOrderFirstRest = options.onChaseOrderFirstRest;
     this.#priceDeviationLimit =
       options.priceDeviationLimit ??
       HYPERLIQUID_CONFIG.OraclePriceDeviationLimit;
@@ -10291,6 +10304,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       if (session.orderId === null) {
         session.status = CHASE_ORDER_STATUS.Canceled;
         session.stopReason = CHASE_ORDER_STATUS.DurationReached;
+        this.#reportWaitingSessionEnded(sessionId, session);
       } else {
         session.status = CHASE_ORDER_STATUS.DurationReached;
       }
@@ -10392,7 +10406,12 @@ export class HyperLiquidProvider implements PerpsProvider {
       // nothing to cancel. A reached distance bound must not start another
       // retry cycle: stop here, before resting another child.
       if (reachedMaxDistance && session.maxDistanceBps !== undefined) {
-        this.#stopChaseAtMaxDistance(sessionId, session, null, quotePrice);
+        this.#stopChaseAtMaxDistance({
+          sessionId,
+          session,
+          maxDistanceBps: session.maxDistanceBps,
+          restingPrice: quotePrice,
+        });
         await this.#rebalanceChaseSession(session);
         return;
       }
@@ -10541,12 +10560,12 @@ export class HyperLiquidProvider implements PerpsProvider {
     }
 
     if (reachedMaxDistance && session.maxDistanceBps !== undefined) {
-      this.#stopChaseAtMaxDistance(
+      this.#stopChaseAtMaxDistance({
         sessionId,
         session,
-        session.orderId,
-        session.restingPrice,
-      );
+        maxDistanceBps: session.maxDistanceBps,
+        restingPrice: session.restingPrice,
+      });
       await this.#rebalanceChaseSession(session);
       return;
     }
@@ -10686,10 +10705,16 @@ export class HyperLiquidProvider implements PerpsProvider {
       // The session's first child just rested. This was a placement, not a
       // repricing, so the repricing count stays at zero and the waiting
       // marker is cleared. First venue acceptance is the placement-success
-      // boundary: it is visible as the restingOrderId null-to-ID change on
-      // the chase-orders stream, which is where the executed analytics
-      // boundary is read from.
+      // boundary: pushed once as data, so the analytics owner needs no read
+      // and no subscription to see it.
       session.pendingInitialPlacement = false;
+      this.#onChaseOrderFirstRest?.({
+        handle: sessionId,
+        restingOrderId: session.orderId,
+        restingPrice: price,
+        timestamp: Date.now(),
+        providerId: PROVIDER_CONFIG.DefaultProvider,
+      });
     } else {
       session.repricings += 1;
     }
@@ -11027,11 +11052,33 @@ export class HyperLiquidProvider implements PerpsProvider {
     if (wasActive) {
       session.status = CHASE_ORDER_STATUS.TerminationPending;
     }
+    this.#reportWaitingSessionEnded(sessionId, session);
     if (session.timer) {
       clearTimeout(session.timer);
       session.timer = null;
     }
     this.#notifyChaseChange();
+  }
+
+  /**
+   * Report a waiting session that stopped without ever resting, so the
+   * first-rest callback settles it too: one push, no reads. The flip of
+   * `pendingInitialPlacement` makes this fire at most once per session.
+   *
+   * @param sessionId - Session that stopped.
+   * @param session - The session itself.
+   */
+  #reportWaitingSessionEnded(sessionId: string, session: ChaseSession): void {
+    if (!session.pendingInitialPlacement || session.orderId !== null) {
+      return;
+    }
+    session.pendingInitialPlacement = false;
+    this.#onChaseOrderFirstRest?.({
+      handle: sessionId,
+      restingOrderId: null,
+      timestamp: Date.now(),
+      providerId: PROVIDER_CONFIG.DefaultProvider,
+    });
   }
 
   /**
@@ -11043,26 +11090,27 @@ export class HyperLiquidProvider implements PerpsProvider {
    * nothing resting takes `canceled` with the reason in `stopReason`, so the
    * status never reads as a resting child that is not there.
    *
-   * @param sessionId - Session being stopped.
-   * @param session - The session itself.
-   * @param restingOrderId - The child that rests after the stop, or null.
-   * @param restingPrice - The price that child rests at, or the price the
-   * next attempt would have used when nothing rests.
+   * @param options - Stop inputs.
+   * @param options.sessionId - Session being stopped.
+   * @param options.session - The session itself.
+   * @param options.maxDistanceBps - The configured boundary, already narrowed
+   * by the caller.
+   * @param options.restingPrice - The price that child rests at, or the price
+   * the next attempt would have used when nothing rests.
    */
-  #stopChaseAtMaxDistance(
-    sessionId: string,
-    session: ChaseSession,
-    restingOrderId: string | null,
-    restingPrice: string,
-  ): void {
-    const { maxDistanceBps } = session;
-    if (maxDistanceBps === undefined) {
-      return;
-    }
+  #stopChaseAtMaxDistance(options: {
+    sessionId: string;
+    session: ChaseSession;
+    maxDistanceBps: number;
+    restingPrice: string;
+  }): void {
+    const { sessionId, session, maxDistanceBps, restingPrice } = options;
+    const restingOrderId = session.orderId;
     session.active = false;
     if (restingOrderId === null) {
       session.status = CHASE_ORDER_STATUS.Canceled;
       session.stopReason = CHASE_ORDER_STATUS.MaxDistanceReached;
+      this.#reportWaitingSessionEnded(sessionId, session);
     } else {
       session.status = CHASE_ORDER_STATUS.MaxDistanceReached;
     }
@@ -11630,16 +11678,15 @@ export class HyperLiquidProvider implements PerpsProvider {
     session: ChaseSession,
     remainingSize: string = session.size,
   ): ChaseOrder {
-    const arrival = Number.parseFloat(session.arrivalPrice);
-    // No child rests, so there is no resting price to show — not even the one
-    // a refused attempt used or the next attempt may use.
-    const restingFields =
-      session.orderId === null
-        ? {}
-        : {
-            restingPrice: session.restingPrice,
-            distanceChasedBps: measuredDistanceBps(session, arrival),
-          };
+    // A chase that has never rested owns no price at all — not the one a
+    // refused attempt used, nor the next attempt may use. One that rested
+    // and has since been cancelled or filled keeps its last chased price.
+    const restingFields = session.pendingInitialPlacement
+      ? {}
+      : {
+          restingPrice: session.restingPrice,
+          distanceChasedBps: measuredDistanceBps(session),
+        };
     return {
       handle,
       symbol: session.symbol,

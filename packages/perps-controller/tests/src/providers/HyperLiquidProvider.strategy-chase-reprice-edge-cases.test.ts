@@ -5,6 +5,7 @@ import { CHASE_ORDER_STATUS } from '../../../src/constants/perpsConfig.js';
 import type { HyperLiquidProvider } from '../../../src/providers/HyperLiquidProvider.js';
 import {
   baseOrder,
+  createTestProvider,
   setUpStrategyProvider,
   useStrategyClients,
 } from '../../helpers/hyperLiquidStrategyOrders.js';
@@ -216,7 +217,8 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
     });
 
     // First tick: the child is cancelled, then the venue refuses its
-    // replacement. Nothing rests, but the chase is still running.
+    // replacement. Nothing rests, but the chase is still running — and it
+    // has rested before, so its last chased price stays published.
     await vi.advanceTimersByTimeAsync(1000);
     expect(exchangeClient.cancel).toHaveBeenCalledTimes(1);
     expect(order).toHaveBeenCalledTimes(2);
@@ -224,6 +226,7 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
       expect.objectContaining({
         handle: placed.orderId,
         restingOrderId: null,
+        restingPrice: '2999.1',
         status: CHASE_ORDER_STATUS.Active,
       }),
     ]);
@@ -772,5 +775,105 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
         status: CHASE_ORDER_STATUS.Active,
       }),
     ]);
+  });
+
+  it('keeps the last chased price in the snapshot after the child fills', async () => {
+    const order = vi.fn().mockResolvedValue(restedAs(55));
+    const l2Book = vi
+      .fn()
+      .mockResolvedValueOnce(ethBook([{ px: '2999', sz: '10' }]))
+      // The level holds no more than the chase could, so the tick reads the
+      // child's live remainder and finds it filled.
+      .mockResolvedValue(ethBook([{ px: '2999', sz: '1' }]));
+    const { exchangeClient, infoClient } = useStrategyClients({
+      exchange: { order },
+      info: { l2Book },
+    });
+    infoClient.orderStatus.mockResolvedValue(childStatus('filled', '0'));
+
+    await provider.placeOrder({
+      ...baseOrder,
+      orderType: 'chase',
+      chaseIntervalMs: 1000,
+    });
+
+    await vi.advanceTimersByTimeAsync(1000);
+
+    // The fill is observed without a cancel; the child rested at 2999.1, and
+    // the filled Chase keeps that price in its history.
+    expect(exchangeClient.cancel).not.toHaveBeenCalled();
+    expect(await provider.getChaseOrders()).toStrictEqual([
+      expect.objectContaining({
+        restingOrderId: null,
+        restingPrice: '2999.1',
+        status: CHASE_ORDER_STATUS.Filled,
+      }),
+    ]);
+  });
+
+  it('pushes the first rest to the onChaseOrderFirstRest callback', async () => {
+    const onChaseOrderFirstRest = vi.fn();
+    provider = createTestProvider({ onChaseOrderFirstRest });
+    const order = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Error('Post only order would have immediately matched'),
+      )
+      .mockRejectedValueOnce(
+        new Error('Post only order would have immediately matched'),
+      )
+      .mockRejectedValueOnce(
+        new Error('Post only order would have immediately matched'),
+      )
+      .mockResolvedValue(restedAs(55));
+    useStrategyClients({ exchange: { order } });
+
+    vi.useFakeTimers();
+    await provider.placeOrder({ ...baseOrder, orderType: 'chase' });
+    expect(onChaseOrderFirstRest).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(15_000);
+
+    expect(onChaseOrderFirstRest).toHaveBeenCalledTimes(1);
+    expect(onChaseOrderFirstRest).toHaveBeenCalledWith({
+      handle: expect.stringMatching(/^chase-/u),
+      restingOrderId: '55',
+      restingPrice: '2999.1',
+      timestamp: expect.any(Number),
+      providerId: 'hyperliquid',
+    });
+    vi.useRealTimers();
+  });
+
+  it('pushes a settled waiting session to the callback when it stops without resting', async () => {
+    const onChaseOrderFirstRest = vi.fn();
+    provider = createTestProvider({ onChaseOrderFirstRest });
+    const order = vi
+      .fn()
+      .mockRejectedValue(
+        new Error('Post only order would have immediately matched'),
+      );
+    useStrategyClients({ exchange: { order } });
+
+    const placed = await provider.placeOrder({
+      ...baseOrder,
+      orderType: 'chase',
+    });
+    expect(onChaseOrderFirstRest).not.toHaveBeenCalled();
+
+    await provider.cancelOrder({
+      orderId: placed.orderId as string,
+      symbol: 'ETH',
+    });
+
+    // The terminal outcome of a session that never rested: one push, with no
+    // resting order, so the watch is dropped without an executed event.
+    expect(onChaseOrderFirstRest).toHaveBeenCalledTimes(1);
+    expect(onChaseOrderFirstRest).toHaveBeenCalledWith({
+      handle: placed.orderId,
+      restingOrderId: null,
+      timestamp: expect.any(Number),
+      providerId: 'hyperliquid',
+    });
   });
 });
