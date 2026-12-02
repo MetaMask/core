@@ -432,8 +432,8 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
 
           await migrator.reconcile(CONTEXT);
 
-          expect(mocks.updatePaymentMethod).toHaveBeenCalledTimes(1);
-          expect(mocks.updatePaymentMethod).toHaveBeenCalledWith(
+          expect(mocks.replacePaymentMethod).toHaveBeenCalledTimes(1);
+          expect(mocks.replacePaymentMethod).toHaveBeenCalledWith(
             expect.objectContaining({
               subscriptionId: MONEY_ACCOUNT_PLUS_SUBSCRIPTION.id,
             }),
