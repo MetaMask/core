@@ -1,4 +1,3 @@
-import { Minipass } from 'minipass';
 import { ok } from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
@@ -7,7 +6,9 @@ import { Agent as HttpAgent } from 'node:http';
 import { Agent as HttpsAgent } from 'node:https';
 import { join, basename, extname, relative } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { extract as extractTar } from 'tar';
+import { TransformStream as WebTransformStream } from 'node:stream/web';
+import { createGunzip } from 'node:zlib';
+import { codecStream, extract as extractTar, zlibCodecs } from 'tar';
 import { Open } from 'unzipper';
 import type { Source, Entry } from 'unzipper';
 
@@ -15,6 +16,51 @@ import { startDownload } from './download.js';
 import { Extension } from './types.js';
 import type { Binary } from './types.js';
 import { say } from './utils.js';
+
+const TAR_INITIAL_BATCH_SIZE = 256 * 1024;
+const TAR_INPUT_BATCH_SIZE = 2 * 1024 * 1024;
+const TAR_DOWNLOAD_HIGH_WATER_MARK = 1024 * 1024;
+const GZIP_OUTPUT_CHUNK_SIZE = 1024 * 1024;
+const foundryTarCodecs = zlibCodecs()
+  .filter(({ name }) => name === 'gzip')
+  .map((codec) => ({
+    ...codec,
+    decompress: (): ReturnType<typeof codecStream> =>
+      codecStream(createGunzip({ chunkSize: GZIP_OUTPUT_CHUNK_SIZE })),
+  }));
+
+/**
+ * Batch small download chunks to reduce the number of gzip worker jobs.
+ *
+ * @param input - The downloaded archive chunks.
+ * @yields The batched archive chunks.
+ */
+async function* batchTarInput(
+  input: AsyncIterable<Uint8Array>,
+): AsyncGenerator<Uint8Array> {
+  let pending: Buffer | undefined;
+  let used = 0;
+  let batchSize = TAR_INITIAL_BATCH_SIZE;
+  for await (const chunk of input) {
+    if (pending && used + chunk.length > batchSize) {
+      yield pending.subarray(0, used);
+      pending = undefined;
+      used = 0;
+      batchSize = TAR_INPUT_BATCH_SIZE;
+    }
+    if (chunk.length >= batchSize) {
+      yield chunk;
+      batchSize = TAR_INPUT_BATCH_SIZE;
+    } else {
+      pending ??= Buffer.allocUnsafe(batchSize);
+      pending.set(chunk, used);
+      used += chunk.length;
+    }
+  }
+  if (pending) {
+    yield pending.subarray(0, used);
+  }
+}
 
 /**
  * Extracts the binaries from the given URL and writes them to the destination.
@@ -138,45 +184,47 @@ async function extractFromTar(
     binary: Binary;
     checksum?: string;
   }[] = [];
-  await pipeline(
-    startDownload(url),
-    extractTar(
-      {
-        cwd: dir,
-        // @ts-expect-error: Types here broke in `tar@7.5.12`, but it appears to
-        // work fine as-is.
-        // See: https://github.com/isaacs/node-tar/issues/459
-        transform: (entry) => {
-          const absolutePath = entry.absolute;
-          if (!absolutePath) {
-            throw new Error('Missing absolute path for entry');
-          }
+  await extractTar(
+    {
+      codecs: foundryTarCodecs,
+      cwd: dir,
+      input: batchTarInput(
+        startDownload(url, {
+          streamHighWaterMark: TAR_DOWNLOAD_HIGH_WATER_MARK,
+        }),
+      ),
+      transform: (entry) => {
+        const { absolute: path } = entry;
+        const binary = entry.path as Binary;
+        if (!path) {
+          throw new Error('Missing absolute path for entry');
+        }
 
-          if (checksumAlgorithm) {
-            const hash = createHash(checksumAlgorithm);
-            const passThrough = new Minipass({ async: true });
-            passThrough.pipe(hash);
-            passThrough.on('end', () => {
-              downloads.push({
-                path: absolutePath,
-                binary: entry.path as Binary,
-                checksum: hash.digest('hex'),
-              });
-            });
-            return passThrough;
-          }
-
-          // When no checksum is needed, record the entry and return undefined
-          // to use the original stream without transformation
-          downloads.push({
-            path: absolutePath,
-            binary: entry.path as Binary,
-          });
-          return;
-        },
+        let transform: WebTransformStream<Uint8Array, Uint8Array> | undefined;
+        if (checksumAlgorithm) {
+          const hash = createHash(checksumAlgorithm);
+          transform = new WebTransformStream(
+            {
+              transform(chunk, controller): void {
+                hash.update(chunk);
+                controller.enqueue(chunk);
+              },
+              flush(): void {
+                downloads.push({ path, binary, checksum: hash.digest('hex') });
+              },
+            },
+            undefined,
+            { highWaterMark: 1 },
+          );
+        } else {
+          downloads.push({ path, binary });
+        }
+        return transform as unknown as ReturnType<
+          NonNullable<Parameters<typeof extractTar>[0]['transform']>
+        >;
       },
-      binaries,
-    ),
+    },
+    binaries,
   );
   return downloads;
 }
