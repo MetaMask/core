@@ -26,10 +26,9 @@ import type {
 import type {
   PreparedSubscriptionDelegation,
   PrepareSubscriptionDelegationRequest,
-  PricingResponse,
+  ReplacePaymentMethodRequest,
+  ReplacePaymentMethodResponse,
   Subscription,
-  UpdatePaymentMethodCardResponse,
-  UpdatePaymentMethodOpts,
 } from '@metamask/subscription-controller';
 import type { Hex } from '@metamask/utils';
 import { vi } from 'vitest';
@@ -141,49 +140,6 @@ export const MONEY_ACCOUNT_PLUS_SUBSCRIPTION: Subscription = {
   isEligibleForSupport: true,
 };
 
-const MONEY_ACCOUNT_PLUS_PRICING: PricingResponse = {
-  products: [
-    {
-      name: 'shield',
-      prices: [
-        {
-          interval: 'month',
-          unitAmount: 999,
-          unitDecimals: 2,
-          currency: 'usd',
-          trialPeriodDays: 0,
-          minBillingCycles: 1,
-          minBillingCyclesForBalance: 1,
-        },
-      ],
-    },
-    {
-      name: 'money_account_plus',
-      prices: [
-        {
-          interval: 'year',
-          unitAmount: 9999,
-          unitDecimals: 2,
-          currency: 'usd',
-          trialPeriodDays: 0,
-          minBillingCycles: 1,
-          minBillingCyclesForBalance: 1,
-        },
-        {
-          interval: 'month',
-          unitAmount: 999,
-          unitDecimals: 2,
-          currency: 'usd',
-          trialPeriodDays: 0,
-          minBillingCycles: 12,
-          minBillingCyclesForBalance: 3,
-        },
-      ],
-    },
-  ],
-  paymentMethods: [],
-};
-
 type RootMessenger = Messenger<
   MockAnyNamespace,
   MessengerActions<MoneyAccountLifecycleControllerMessenger>,
@@ -223,16 +179,15 @@ type Mocks = {
     (predecessorAddress: Hex, successorAddress: Hex) => Promise<void>
   >;
   getSubscriptions: Mock<() => Promise<Subscription[]>>;
-  getPricing: Mock<() => Promise<PricingResponse>>;
   prepareDelegation: Mock<
     (
       request: PrepareSubscriptionDelegationRequest,
     ) => Promise<PreparedSubscriptionDelegation>
   >;
-  updatePaymentMethod: Mock<
+  replacePaymentMethod: Mock<
     (
-      opts: UpdatePaymentMethodOpts,
-    ) => Promise<UpdatePaymentMethodCardResponse | Subscription[]>
+      request: ReplacePaymentMethodRequest,
+    ) => Promise<ReplacePaymentMethodResponse>
   >;
   setDefaultMoneyAccount: Mock<(id: string) => void>;
   isEnabled: Mock<(remoteFeatureFlags: FeatureFlags) => boolean>;
@@ -317,9 +272,8 @@ function getMessenger(
       'MoneyAccountUpgradeController:upgradeSuccessorAccount',
       'MoneyAccountUpgradeController:registerMigrationIntents',
       'RemoteFeatureFlagController:getState',
-      'SubscriptionController:getPricing',
       'SubscriptionController:getSubscriptions',
-      'SubscriptionController:updatePaymentMethod',
+      'SubscriptionController:replacePaymentMethod',
       'SubscriptionDelegationService:prepareDelegation',
     ],
     events: [
@@ -419,9 +373,6 @@ export async function withController<ReturnValue>(
     getSubscriptions: vi
       .fn<() => Promise<Subscription[]>>()
       .mockResolvedValue([]),
-    getPricing: vi
-      .fn<() => Promise<PricingResponse>>()
-      .mockResolvedValue(MONEY_ACCOUNT_PLUS_PRICING),
     prepareDelegation: vi
       .fn<
         (
@@ -432,13 +383,13 @@ export async function withController<ReturnValue>(
         delegationHash: SUBSCRIPTION_DELEGATION_HASH,
         disposition: 'created',
       }),
-    updatePaymentMethod: vi
+    replacePaymentMethod: vi
       .fn<
         (
-          opts: UpdatePaymentMethodOpts,
-        ) => Promise<UpdatePaymentMethodCardResponse | Subscription[]>
+          request: ReplacePaymentMethodRequest,
+        ) => Promise<ReplacePaymentMethodResponse>
       >()
-      .mockResolvedValue([]),
+      .mockResolvedValue(MONEY_ACCOUNT_PLUS_SUBSCRIPTION),
     setDefaultMoneyAccount: vi
       .fn<(id: string) => void>()
       .mockImplementation(() => {
@@ -499,16 +450,12 @@ export async function withController<ReturnValue>(
     mocks.getSubscriptions,
   );
   rootMessenger.registerActionHandler(
-    'SubscriptionController:getPricing',
-    mocks.getPricing,
-  );
-  rootMessenger.registerActionHandler(
     'SubscriptionDelegationService:prepareDelegation',
     mocks.prepareDelegation,
   );
   rootMessenger.registerActionHandler(
-    'SubscriptionController:updatePaymentMethod',
-    mocks.updatePaymentMethod,
+    'SubscriptionController:replacePaymentMethod',
+    mocks.replacePaymentMethod,
   );
   rootMessenger.registerActionHandler(
     'RemoteFeatureFlagController:getState',

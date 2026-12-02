@@ -47,9 +47,8 @@ import {
 import type {
   RecurringInterval,
   Subscription,
-  SubscriptionControllerGetPricingAction,
   SubscriptionControllerGetSubscriptionsAction,
-  SubscriptionControllerUpdatePaymentMethodAction,
+  SubscriptionControllerReplacePaymentMethodAction,
   SubscriptionDelegationServicePrepareDelegationAction,
 } from '@metamask/subscription-controller';
 import type { Hex } from '@metamask/utils';
@@ -149,9 +148,8 @@ type AllowedActions =
   | MoneyAccountUpgradeControllerUpgradeAccountAction
   | MoneyAccountUpgradeControllerUpgradeSuccessorAccountAction
   | RemoteFeatureFlagControllerGetStateAction
-  | SubscriptionControllerGetPricingAction
   | SubscriptionControllerGetSubscriptionsAction
-  | SubscriptionControllerUpdatePaymentMethodAction
+  | SubscriptionControllerReplacePaymentMethodAction
   | SubscriptionDelegationServicePrepareDelegationAction;
 
 export type MoneyAccountLifecycleControllerStateChangedEvent =
@@ -641,22 +639,21 @@ export class MoneyAccountLifecycleController extends BaseController<
       payerAddress === moneyAccountAddress.toLowerCase()
     ) {
       const recurringInterval = subscription.interval;
-      const billingCycles =
-        await this.#getMoneyAccountPlusBillingCycles(recurringInterval);
       const delegationHash = await this.#prepareSubscriptionDelegation(
         successorAddress,
         recurringInterval,
       );
-      await this.messenger.call('SubscriptionController:updatePaymentMethod', {
-        paymentType: PAYMENT_TYPES.byCrypto,
+      await this.messenger.call('SubscriptionController:replacePaymentMethod', {
         subscriptionId: subscription.id,
-        chainId: cryptoPayment.chainId,
-        payerAddress: successorAddress,
-        tokenSymbol: cryptoPayment.tokenSymbol,
-        recurringInterval,
-        billingCycles,
-        cryptoAuthMethod: CRYPTO_AUTH_METHODS.DELEGATION,
-        delegationHash,
+        type: PAYMENT_TYPES.byCrypto,
+        crypto: {
+          authMethod: CRYPTO_AUTH_METHODS.DELEGATION,
+          chainId: cryptoPayment.chainId,
+          payerAddress: successorAddress,
+          tokenSymbol: cryptoPayment.tokenSymbol,
+          recurringInterval,
+          delegationHash,
+        },
       });
       return;
     }
@@ -707,21 +704,6 @@ export class MoneyAccountLifecycleController extends BaseController<
           step === 'SUCCESSOR_SUBSCRIPTION_INTENT' && !completed,
       ) ?? false
     );
-  }
-
-  async #getMoneyAccountPlusBillingCycles(
-    recurringInterval: RecurringInterval,
-  ): Promise<number> {
-    const pricing = await this.messenger.call(
-      'SubscriptionController:getPricing',
-    );
-    const price = pricing.products
-      .find((product) => product.name === PRODUCT_TYPES.MONEY_ACCOUNT_PLUS)
-      ?.prices.find((entry) => entry.interval === recurringInterval);
-    if (!price) {
-      throw new Error(`Money Account Plus has no '${recurringInterval}' price`);
-    }
-    return price.minBillingCycles;
   }
 
   async #fetchMigratableIdentities(moneyAccountAddress: Hex): Promise<{

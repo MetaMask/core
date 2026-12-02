@@ -554,24 +554,25 @@ describe('MoneyAccountLifecycleController', () => {
             payerAddress: MFA_ACCOUNT_ADDRESS,
             isTrialRequested: false,
           });
-          expect(mocks.updatePaymentMethod).toHaveBeenCalledTimes(1);
-          expect(mocks.updatePaymentMethod).toHaveBeenCalledWith({
-            paymentType: 'crypto',
+          expect(mocks.replacePaymentMethod).toHaveBeenCalledTimes(1);
+          expect(mocks.replacePaymentMethod).toHaveBeenCalledWith({
             subscriptionId: MONEY_ACCOUNT_PLUS_SUBSCRIPTION.id,
-            chainId: '0x8f',
-            payerAddress: MFA_ACCOUNT_ADDRESS,
-            tokenSymbol: 'mUSD',
-            recurringInterval: 'month',
-            billingCycles: 12,
-            cryptoAuthMethod: 'delegation',
-            delegationHash: SUBSCRIPTION_DELEGATION_HASH,
+            type: 'crypto',
+            crypto: {
+              authMethod: 'delegation',
+              chainId: '0x8f',
+              payerAddress: MFA_ACCOUNT_ADDRESS,
+              tokenSymbol: 'mUSD',
+              recurringInterval: 'month',
+              delegationHash: SUBSCRIPTION_DELEGATION_HASH,
+            },
           });
           const [linkOrder] =
             mocks.upgradeSuccessorAccount.mock.invocationCallOrder;
           const [prepareOrder] =
             mocks.prepareDelegation.mock.invocationCallOrder;
           const [updateOrder] =
-            mocks.updatePaymentMethod.mock.invocationCallOrder;
+            mocks.replacePaymentMethod.mock.invocationCallOrder;
           const [registerOrder] =
             mocks.registerMigrationIntents.mock.invocationCallOrder;
           expect(prepareOrder).toBeGreaterThan(linkOrder);
@@ -590,7 +591,7 @@ describe('MoneyAccountLifecycleController', () => {
 
             await controller.startMigration();
 
-            expect(mocks.updatePaymentMethod).toHaveBeenCalledTimes(1);
+            expect(mocks.replacePaymentMethod).toHaveBeenCalledTimes(1);
           });
         },
       );
@@ -603,11 +604,11 @@ describe('MoneyAccountLifecycleController', () => {
 
           await controller.startMigration();
 
-          expect(mocks.updatePaymentMethod).toHaveBeenCalledTimes(1);
+          expect(mocks.replacePaymentMethod).toHaveBeenCalledTimes(1);
         });
       });
 
-      it('uses the billing cycles of the subscription interval', async () => {
+      it('uses the subscription interval', async () => {
         await withController(async ({ controller, mocks }) => {
           mocks.getSubscriptions.mockResolvedValue([
             { ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION, interval: 'year' },
@@ -618,10 +619,11 @@ describe('MoneyAccountLifecycleController', () => {
           expect(mocks.prepareDelegation).toHaveBeenCalledWith(
             expect.objectContaining({ recurringInterval: 'year' }),
           );
-          expect(mocks.updatePaymentMethod).toHaveBeenCalledWith(
+          expect(mocks.replacePaymentMethod).toHaveBeenCalledWith(
             expect.objectContaining({
-              recurringInterval: 'year',
-              billingCycles: 1,
+              crypto: expect.objectContaining({
+                recurringInterval: 'year',
+              }),
             }),
           );
         });
@@ -685,7 +687,7 @@ describe('MoneyAccountLifecycleController', () => {
 
             expect(mocks.getSubscriptions).toHaveBeenCalledTimes(1);
             expect(mocks.prepareDelegation).not.toHaveBeenCalled();
-            expect(mocks.updatePaymentMethod).not.toHaveBeenCalled();
+            expect(mocks.replacePaymentMethod).not.toHaveBeenCalled();
             expect(mocks.registerMigrationIntents).toHaveBeenCalledTimes(1);
           });
         },
@@ -709,7 +711,7 @@ describe('MoneyAccountLifecycleController', () => {
             await controller.startMigration();
 
             expect(mocks.getDerivedIdentityByAddress).not.toHaveBeenCalled();
-            expect(mocks.updatePaymentMethod).toHaveBeenCalledTimes(1);
+            expect(mocks.replacePaymentMethod).toHaveBeenCalledTimes(1);
           });
         });
 
@@ -734,7 +736,7 @@ describe('MoneyAccountLifecycleController', () => {
               payerAddress: MFA_ACCOUNT_ADDRESS,
               isTrialRequested: false,
             });
-            expect(mocks.updatePaymentMethod).not.toHaveBeenCalled();
+            expect(mocks.replacePaymentMethod).not.toHaveBeenCalled();
             expect(
               mocks.registerMigrationIntents.mock.invocationCallOrder[0],
             ).toBeGreaterThan(
@@ -846,30 +848,11 @@ describe('MoneyAccountLifecycleController', () => {
 
           await controller.startMigration();
 
-          expect(mocks.updatePaymentMethod).toHaveBeenCalledWith(
+          expect(mocks.replacePaymentMethod).toHaveBeenCalledWith(
             expect.objectContaining({
               subscriptionId: MONEY_ACCOUNT_PLUS_SUBSCRIPTION.id,
             }),
           );
-        });
-      });
-
-      it('throws without moving the subscription when Money Account Plus has no price for the subscription interval', async () => {
-        await withController(async ({ controller, mocks }) => {
-          mocks.getSubscriptions.mockResolvedValue([
-            MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
-          ]);
-          mocks.getPricing.mockResolvedValue({
-            products: [],
-            paymentMethods: [],
-          });
-
-          await expect(controller.startMigration()).rejects.toThrow(
-            "Money Account Plus has no 'month' price",
-          );
-          expect(mocks.prepareDelegation).not.toHaveBeenCalled();
-          expect(mocks.updatePaymentMethod).not.toHaveBeenCalled();
-          expect(mocks.registerMigrationIntents).not.toHaveBeenCalled();
         });
       });
 
@@ -882,8 +865,8 @@ describe('MoneyAccountLifecycleController', () => {
           mocks.getSubscriptions.mockResolvedValue([
             MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
           ]);
-          const error = new Error('Failed to update the payment method');
-          mocks.updatePaymentMethod.mockRejectedValueOnce(error);
+          const error = new Error('Failed to replace the payment method');
+          mocks.replacePaymentMethod.mockRejectedValueOnce(error);
 
           await expect(controller.startMigration()).rejects.toThrow(error);
           expect(mocks.registerMigrationIntents).not.toHaveBeenCalled();
@@ -900,9 +883,9 @@ describe('MoneyAccountLifecycleController', () => {
           mocks.getSubscriptions.mockResolvedValue([
             MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
           ]);
-          mocks.updatePaymentMethod.mockImplementationOnce(async () => {
+          mocks.replacePaymentMethod.mockImplementationOnce(async () => {
             gates.isUnlocked = false;
-            return [];
+            return MONEY_ACCOUNT_PLUS_SUBSCRIPTION;
           });
 
           await expect(controller.startMigration()).rejects.toThrow(
