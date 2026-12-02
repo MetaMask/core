@@ -634,9 +634,6 @@ describe('VaultTransaction', () => {
       await createdTransaction.begin();
       await selectedTransaction.begin();
 
-      // The atomic keyring serializes its own operations and persists its
-      // own state through its `update` commits: the transaction has
-      // nothing to snapshot.
       expect(serializeCreated).not.toHaveBeenCalled();
       expect(serializeSelected).not.toHaveBeenCalled();
     });
@@ -1229,9 +1226,6 @@ describe('VaultTransaction', () => {
 
       await transaction.rollback();
 
-      // The atomic keyring serializes its own operations and persists its
-      // own state through its `update` commits: the transaction restores
-      // nothing, destroys nothing, and persists nothing.
       expect(session.getKeyrings()).toStrictEqual([entry]);
       expect(destroy).not.toHaveBeenCalled();
       expect(updateVault).not.toHaveBeenCalled();

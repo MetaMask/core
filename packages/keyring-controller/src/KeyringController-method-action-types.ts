@@ -210,12 +210,9 @@ export type KeyringControllerRemoveAccountAction = {
 /**
  * Deallocates all secrets and locks the wallet.
  *
- * Locking does not wait for in-flight atomic keyring operations (which
- * can be long-running network protocols): the lock takes effect
- * immediately. A state mutation such an operation tries to commit
- * through its `update` callback after being detached by the lock is
- * rejected with an explicit error; the affected keyrings recover on
- * their next operation after unlocking.
+ * Does not wait for in-flight atomic operations. Once their keyrings
+ * are detached, further `update` calls are rejected. After unlocking,
+ * keyrings resume from their persisted state.
  *
  * @returns Promise resolving when the operation completes.
  */
@@ -383,11 +380,8 @@ export type KeyringControllerSubmitPasswordAction = {
  * Only the selected keyring is snapshotted, persisted, and rolled back:
  * the operation must not mutate other keyrings.
  *
- * If the selected keyring is an atomic keyring, the operation is
- * dispatched without holding the controller lock, and there is no
- * snapshot and no rollback: an operation error leaves every state
- * mutation the keyring committed through its `update` callback in
- * place.
+ * Atomic keyring operations run without the controller lock or snapshots.
+ * Updates committed through `update` are not rolled back if the operation fails.
  *
  * @param selector - Keyring selector object.
  * @param operation - Function to execute with the selected keyring.
@@ -459,11 +453,8 @@ export type KeyringControllerWithKeyringUnsafeAction = {
  * function execution, or rolls back the changes if an error
  * is thrown.
  *
- * If the selected keyring is an atomic keyring, the operation is
- * dispatched without holding the controller lock, and there is no
- * snapshot and no rollback: an operation error leaves every state
- * mutation the keyring committed through its `update` callback in
- * place.
+ * Atomic keyring operations run without the controller lock or snapshots.
+ * Updates committed through `update` are not rolled back if the operation fails.
  *
  * Only the selected keyring is snapshotted, persisted, and rolled back:
  * the operation must not mutate other keyrings.

@@ -594,10 +594,8 @@ export type KeyringSelectorV2<SelectedKeyring extends KeyringV2 = KeyringV2> =
  */
 export type KeyringBuilderContext = {
   /**
-   * Commit a state mutation on behalf of an atomic keyring: acquires the
-   * controller lock, verifies the keyring is still registered, runs the
-   * action, writes the vault if and only if the serialized state changed,
-   * then releases — the lock is held only for that short commit window.
+   * Run a registered atomic keyring's mutation under the controller lock.
+   * Write the vault only if the session state changed.
    */
   update: AtomicUpdater;
 };
@@ -605,10 +603,8 @@ export type KeyringBuilderContext = {
 /**
  * Keyring builder.
  *
- * The `atomic: true` variant receives a {@link KeyringBuilderContext} and
- * must produce an `AtomicKeyring` that uses the context's `update` as its
- * updater. Legacy builders are called with zero arguments, exactly as
- * before.
+ * Atomic builders must return an `AtomicKeyring` that uses the context's
+ * `update` callback. Legacy builders receive no arguments.
  */
 export type KeyringBuilder =
   | {
@@ -838,12 +834,8 @@ const persistWhenSessionChanged: VaultPersistPolicy = (hasChanged) =>
   hasChanged();
 
 /**
- * The outcome of a `#withKeyringOrRollback` transaction: either the
- * operation's result — the operation ran inside the locked transaction —
- * or, when the operated keyring is atomic, the unlocked dispatch of the
- * operation, bound to the operated entry, for the wrapper to invoke once
- * the transaction completes. The entry never escapes the dispatch: the
- * wrapper's only move is to invoke it.
+ * Either a result computed under the controller lock, or an atomic
+ * operation bound to its keyring entry to run after the lock is released.
  */
 type TransactionOutcome<Result> =
   | { type: 'result'; result: Result }
@@ -1553,12 +1545,9 @@ export class KeyringController<
   /**
    * Deallocates all secrets and locks the wallet.
    *
-   * Locking does not wait for in-flight atomic keyring operations (which
-   * can be long-running network protocols): the lock takes effect
-   * immediately. A state mutation such an operation tries to commit
-   * through its `update` callback after being detached by the lock is
-   * rejected with an explicit error; the affected keyrings recover on
-   * their next operation after unlocking.
+   * Does not wait for in-flight atomic operations. Once their keyrings
+   * are detached, further `update` calls are rejected. After unlocking,
+   * keyrings resume from their persisted state.
    *
    * @returns Promise resolving when the operation completes.
    */
@@ -2011,11 +2000,8 @@ export class KeyringController<
    * Only the selected keyring is snapshotted, persisted, and rolled back:
    * the operation must not mutate other keyrings.
    *
-   * If the selected keyring is an atomic keyring, the operation is
-   * dispatched without holding the controller lock, and there is no
-   * snapshot and no rollback: an operation error leaves every state
-   * mutation the keyring committed through its `update` callback in
-   * place.
+   * Atomic keyring operations run without the controller lock or snapshots.
+   * Updates committed through `update` are not rolled back if the operation fails.
    *
    * @param selector - Keyring selector object.
    * @param operation - Function to execute with the selected keyring.
@@ -2193,11 +2179,8 @@ export class KeyringController<
    * function execution, or rolls back the changes if an error
    * is thrown.
    *
-   * If the selected keyring is an atomic keyring, the operation is
-   * dispatched without holding the controller lock, and there is no
-   * snapshot and no rollback: an operation error leaves every state
-   * mutation the keyring committed through its `update` callback in
-   * place.
+   * Atomic keyring operations run without the controller lock or snapshots.
+   * Updates committed through `update` are not rolled back if the operation fails.
    *
    * Only the selected keyring is snapshotted, persisted, and rolled back:
    * the operation must not mutate other keyrings.
@@ -3036,19 +3019,10 @@ export class KeyringController<
   }
 
   /**
-   * Commit a state mutation on behalf of an atomic keyring. This is the
-   * `update` callback injected into declared-atomic keyring builders, via
-   * the builder context.
-   *
-   * Stateless: the calling keyring is the first parameter, so a single
-   * function serves every keyring. Acquires the controller lock, verifies
-   * the keyring is still registered, runs the action, writes the vault if
-   * and only if the session state changed, then releases — the lock is
-   * held only for that short commit window. Long-running work runs inside
-   * the keyring's own write lock, entirely outside the controller mutex.
-   * An action failure is not rolled back: the atomic keyring owns its
-   * state and serializes its own operations — the error propagates to
-   * the keyring, and the mutation, if any, stays un-persisted.
+   * Run an atomic mutation under the controller lock and persist session changes.
+   * Atomic keyrings serialize their own operations outside this lock.
+   * If the action fails, its mutations remain in memory but are not persisted
+   * by this call. No rollback is attempted.
    *
    * @param keyring - The atomic keyring committing the state mutation.
    * @param action - The state mutation to commit.
@@ -3060,11 +3034,8 @@ export class KeyringController<
     action: () => void | Promise<void>,
   ): Promise<void> {
     await this.#withControllerLock(async () => {
-      // Load-bearing, not defensive: detached keyrings cannot write the
-      // vault. Proceeding would silently write a vault without them, and
-      // update actions queued behind the controller lock during a lock or
-      // a restore would commit past it, to a fresh instance they never
-      // belonged to.
+      // Reject stale updates queued before locking or restoring the wallet.
+      // Only the currently registered instance may update the vault.
       const keyringRef: object = keyring;
       if (!this.#keyrings.some((entry) => entry.keyring === keyringRef)) {
         throw new KeyringControllerError(
@@ -3072,10 +3043,6 @@ export class KeyringController<
         );
       }
 
-      // The commit window: a wallet-scope transaction whose persist
-      // policy writes the vault if and only if the session state
-      // changed. Only the commit runs — a failure of the action leaves
-      // the transaction abandoned, restoring nothing.
       const transaction = await this.#beginWalletTransaction(
         persistWhenSessionChanged,
       );
@@ -3085,9 +3052,7 @@ export class KeyringController<
   }
 
   /**
-   * Call a keyring builder: declared-atomic builders receive the
-   * controller's `update` callback via the builder context; legacy builders
-   * are called with zero arguments, exactly as before.
+   * Build a keyring, passing the updater only to atomic builders.
    *
    * @param builder - The keyring builder to call.
    * @returns The built keyring.
@@ -3132,14 +3097,8 @@ export class KeyringController<
       );
     }
 
-    // Declared-atomic builders receive the controller's `update` callback
-    // via the builder context; legacy builders are called exactly as
-    // before.
     const keyring = this.#buildKeyring(keyringBuilder);
 
-    // The declaration is enforced against the instance brand, at the
-    // construction choke point: a builder declaring `atomic: true` must
-    // produce an atomic keyring.
     if (keyringBuilder.atomic === true && !isAtomicKeyring(keyring)) {
       throw new KeyringControllerError(
         `${KeyringControllerErrorMessage.AtomicKeyringBuilderMismatch}. Keyring type: ${type}`,
@@ -3303,14 +3262,10 @@ export class KeyringController<
    * keep their instances even if the transaction fails. This relies on the
    * `withKeyring` family only mutating the keyring it is given.
    *
-   * If the entry to operate on is an atomic keyring, the operation never
-   * runs inside this locked transaction — its `update` commits need the
-   * same, non-reentrant controller lock. Instead, the transaction commits
-   * the registration of a keyring it created, and the operation is
-   * dispatched unlocked, by this wrapper, once the transaction completes.
-   * An operation error leaves every state mutation the keyring committed
-   * through its `update` callback in place — there is no rollback for the
-   * atomic keyring.
+   * Atomic operations run after the transaction releases the controller lock,
+   * because their `update` calls acquire that same non-reentrant lock.
+   * The transaction persists newly created registrations only. It does not
+   * snapshot or roll back atomic keyrings.
    *
    * If the operation drains the operated keyring of all its accounts, the
    * keyring is removed and destroyed (mirroring `removeAccount`), unless it
@@ -3337,13 +3292,7 @@ export class KeyringController<
       { type: 'keyring', v2, select, create },
       async (transaction, entry) => {
         if (transaction.scope.type === 'atomic') {
-          // An atomic keyring serializes its own operations and persists
-          // through `update` commits, which need the same, non-reentrant
-          // controller lock: nothing runs inside the locked transaction.
-          // The commit persists the registration of a keyring the
-          // transaction created; the operation is returned as an
-          // unlocked dispatch, bound to the entry, for the wrapper to
-          // invoke once the transaction completes.
+          // Defer execution until after commit releases the controller lock.
           return { type: 'atomic', run: (): Promise<Result> => run(entry) };
         }
 
@@ -3388,13 +3337,9 @@ export class KeyringController<
   }
 
   /**
-   * Begin a transaction scoped to a single keyring entry: select, or
-   * create, the entry to operate on, validate it, and snapshot the
-   * operated keyring. An atomic keyring entry gets an atomic scope
-   * instead: no snapshot, and a commit that persists only the
-   * registration of an entry the transaction created — the keyring
-   * itself serializes its own operations and persists its own state
-   * through its `update` commits.
+   * Select or create a keyring, validate it, and begin its transaction.
+   * Atomic scopes track new registrations only. Other scopes snapshot
+   * the selected keyring for rollback.
    *
    * Everything here runs before the transaction starts, so a failure
    * leaves the controller untouched and never triggers a rollback: the
@@ -3434,10 +3379,6 @@ export class KeyringController<
       );
     }
 
-    // An atomic keyring never runs its operation inside the locked
-    // transaction (see `#withKeyringOrRollback`), so its scope owns the
-    // registration only: no snapshot, no rollback, and a commit that
-    // persists only what the transaction created.
     const transaction = new VaultTransaction(
       isAtomicKeyring(entry.keyring)
         ? { type: 'atomic', entry, created: !selected }

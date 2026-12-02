@@ -301,16 +301,14 @@ const FAKE_ATOMIC_ACCOUNT_ADDRESS: Hex =
   '0x5AC6D462f054690a373FABF8CC28e161003aEB19';
 
 /**
- * The states of the fake atomic keyring's state machine: an uninitialized
- * keyring, a staged (mid-operation) keyring, and a ready keyring.
+ * Persisted state of the fake atomic keyring.
  */
 type FakeAtomicKeyringState = {
   status: 'uninitialized' | 'staged' | 'ready';
 };
 
 /**
- * The remote service the fake atomic keyring talks to, standing in for the
- * long-running network work of a real atomic keyring.
+ * Simulate a remote service with long-running operations.
  */
 type FakeRemoteService = {
   performCeremony: Mock;
@@ -318,7 +316,7 @@ type FakeRemoteService = {
 };
 
 /**
- * Whether the value is a state of the fake atomic keyring's state machine.
+ * Check whether a value is a valid keyring status.
  *
  * @param value - The value to check.
  * @returns Whether the value is a valid state.
@@ -342,10 +340,8 @@ function createFakeRemoteService(): FakeRemoteService {
 }
 
 /**
- * A minimal atomic keyring used to exercise the controller's atomic keyring
- * support: a checkpointed creation flow (`uninitialized` → `staged` →
- * `ready`) around a remote activation, plus recovery and direct commit
- * paths.
+ * Test atomic updates and recovery around a remote activation.
+ * Creation persists `staged` before activation, then `ready` after success.
  */
 class FakeAtomicKeyring extends AtomicKeyring implements Keyring {
   readonly type = ATOMIC_TEST_KEYRING_TYPE;
@@ -362,8 +358,7 @@ class FakeAtomicKeyring extends AtomicKeyring implements Keyring {
   }
 
   /**
-   * The current state. Deliberately lock-free, like every snapshot read
-   * the controller performs itself.
+   * Read state without a lock, as the controller does when taking snapshots.
    *
    * @returns The current state.
    */
@@ -395,10 +390,8 @@ class FakeAtomicKeyring extends AtomicKeyring implements Keyring {
   }
 
   /**
-   * Checkpointed creation: a long-running ceremony, a staged commit, a
-   * remote activation, then promotion to ready. A failure after the staged
-   * commit leaves it in place, so the next write operation can recover
-   * instead of re-running the ceremony.
+   * Persist a checkpoint before activation so failures can be recovered
+   * without repeating the ceremony.
    */
   async createAccount(): Promise<void> {
     await this.withWriteLock(async () => {
@@ -417,8 +410,7 @@ class FakeAtomicKeyring extends AtomicKeyring implements Keyring {
   }
 
   /**
-   * Recovery: advance a staged state machine to ready, without re-running
-   * the ceremony.
+   * Activate a staged keyring without repeating the ceremony.
    */
   async recover(): Promise<void> {
     await this.withWriteLock(async () => {
@@ -461,11 +453,10 @@ class FakeAtomicKeyring extends AtomicKeyring implements Keyring {
 }
 
 /**
- * Build a declared-atomic keyring builder producing fake atomic keyrings
- * that talk to the given remote service.
+ * Create an atomic builder that uses the given remote service.
  *
- * @param remote - The remote service the built keyrings talk to.
- * @returns The declared-atomic keyring builder.
+ * @param remote - The remote service to use.
+ * @returns The atomic keyring builder.
  */
 function buildFakeAtomicKeyringBuilder(
   remote: FakeRemoteService,
@@ -8184,8 +8175,7 @@ describe('KeyringController atomic keyring support', () => {
           controller.getKeyringsByType(ATOMIC_TEST_KEYRING_TYPE),
         ).toHaveLength(1);
 
-        // The "ceremony" pauses on the gate, inside the atomic keyring's
-        // own write lock.
+        // Pause the ceremony while the keyring holds its own write lock.
         remote.performCeremony.mockImplementation(async () => {
           await ceremonyGate.promise;
         });
@@ -8197,9 +8187,7 @@ describe('KeyringController atomic keyring support', () => {
           },
         );
 
-        // While the ceremony is in flight, another controller operation
-        // runs to completion: the atomic operation does not hold the
-        // controller lock.
+        // Other controller operations can finish while the ceremony waits.
         await controller.withController(async () => {
           expect(fake.state.status).toBe('uninitialized');
         });
@@ -8223,8 +8211,6 @@ describe('KeyringController atomic keyring support', () => {
           ATOMIC_TEST_KEYRING_TYPE,
         )[0] as FakeAtomicKeyring;
 
-        // `init` is invoked on construction, uniformly with normal
-        // keyrings.
         expect(fake.init).toHaveBeenCalledTimes(1);
 
         remote.activate.mockRejectedValueOnce(new Error('activation failed'));
@@ -8238,13 +8224,10 @@ describe('KeyringController atomic keyring support', () => {
           ),
         ).rejects.toThrow('activation failed');
 
-        // The staged update survived the operation error: there is no
-        // rollback for atomic keyrings.
+        // The failed operation does not roll back the committed checkpoint.
         expect(fake.state.status).toBe('staged');
 
-        // The staged update also survived in the vault: locking and
-        // unlocking restores it, and the restored keyring receives a
-        // working updater via the builder context on the restore path.
+        // Restore the checkpoint and verify that the new instance can update.
         await controller.setLocked();
         await controller.submitPassword(password);
 
@@ -8254,12 +8237,9 @@ describe('KeyringController atomic keyring support', () => {
 
         expect(restoredFake).not.toBe(fake);
         expect(restoredFake.state.status).toBe('staged');
-        // `init` is invoked on vault restore too, uniformly with normal
-        // keyrings.
         expect(restoredFake.init).toHaveBeenCalledTimes(1);
 
-        // The next write operation advances the state machine from the
-        // staged update, without re-running the ceremony.
+        // Recovery resumes from the checkpoint without repeating the ceremony.
         await controller.withKeyring(
           { type: ATOMIC_TEST_KEYRING_TYPE },
           async ({ keyring }) => {
@@ -8293,9 +8273,7 @@ describe('KeyringController atomic keyring support', () => {
           ATOMIC_TEST_KEYRING_TYPE,
         )[0] as FakeAtomicKeyring;
 
-        // The registration was persisted with the transaction, and the
-        // operation — which calls `update` twice — ran unlocked: it would
-        // deadlock had it run inside the locked transaction.
+        // Both updates completed; they would deadlock under the controller lock.
         expect(fake.state.status).toBe('ready');
         expect(
           controller.getKeyringsByType(ATOMIC_TEST_KEYRING_TYPE),
@@ -8362,16 +8340,13 @@ describe('KeyringController atomic keyring support', () => {
         await controller.setLocked();
         expect(fake.state.status).toBe('uninitialized');
 
-        // Once the ceremony resumes, its next update is rejected: detached
-        // keyrings cannot write the vault.
+        // The detached keyring cannot commit when its ceremony resumes.
         ceremonyGate.resolve();
         await expect(operation).rejects.toThrow(
           KeyringControllerErrorMessage.AtomicUpdateKeyringDetached,
         );
 
-        // After unlocking, the keyring recovers on its next operation: the
-        // vault holds the registration only — no update was committed —
-        // so the ceremony starts over.
+        // No checkpoint was committed, so the restored keyring starts over.
         await controller.submitPassword(password);
 
         await controller.withKeyring(
@@ -8413,8 +8388,7 @@ describe('KeyringController atomic keyring support', () => {
         });
         await flushMicrotasks();
 
-        // The update queues behind the locked operation — it does not
-        // fail, and it does not run.
+        // The update waits for the controller lock without failing.
         expect(updateResolved).toBe(false);
         expect(fake.state.status).toBe('uninitialized');
 
@@ -8450,17 +8424,14 @@ describe('KeyringController atomic keyring support', () => {
           },
         );
 
-        // A normal keyring's operation fails while the atomic operation
-        // is in flight: the atomic keyring is not the operated keyring,
-        // and the scoped rollback never touches it.
+        // Fail another keyring's operation while the ceremony is in flight.
         await expect(
           controller.withKeyring({ type: KeyringTypes.hd }, async () => {
             throw new Error('boom');
           }),
         ).rejects.toThrow('boom');
 
-        // The atomic keyring keeps its instance, and its operation
-        // completes once the ceremony finishes.
+        // Scoped rollback preserves the atomic instance and its operation.
         expect(controller.getKeyringsByType(ATOMIC_TEST_KEYRING_TYPE)[0]).toBe(
           fake,
         );
@@ -8496,10 +8467,7 @@ describe('KeyringController atomic keyring support', () => {
   it('dispatches operations on atomic keyrings without holding the controller lock, via withKeyringV2', async () => {
     const remote = createFakeRemoteService();
 
-    // A minimal fake `KeyringV2` adapter wrapping the built keyring's
-    // serialization methods. The adapter's own `type` is arbitrary: the
-    // keyring is selected by id, since its type is not a `KeyringType`
-    // member.
+    // The adapter uses an arbitrary V2 type; select the keyring by id.
     const fakeV2Builder: KeyringV2Builder = Object.assign(
       (keyring: Keyring) => ({
         type: KeyringType.Money,
@@ -8533,8 +8501,7 @@ describe('KeyringController atomic keyring support', () => {
         )[0] as FakeAtomicKeyring;
 
         await controller.withKeyringV2({ id }, async () => {
-          // Runs unlocked: an `update` from inside the operation would
-          // deadlock had it run inside the locked transaction.
+          // This would deadlock if the operation held the controller lock.
           await fake.stage();
         });
 
@@ -8557,8 +8524,6 @@ describe('KeyringController atomic keyring support', () => {
         await fake.stage();
         const { vault } = controller.state;
 
-        // The action changes nothing: the serialized state is identical,
-        // so no vault write happens.
         await fake.commit(async () => undefined);
         expect(controller.state.vault).toBe(vault);
 
