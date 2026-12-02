@@ -10,9 +10,7 @@ import type {
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../../types.js';
-import { getServerPollingInterval } from '../../utils/feature-flags.js';
 import {
-  compileSolanaTransaction,
   computeSolanaFeeRaw,
   getSolanaNativeAssetId,
   getSolanaRentReserveRaw,
@@ -48,8 +46,8 @@ export type ServerSolanaNetworkCost = {
 };
 
 /**
- * Get the network fee and rent reserve of a Solana-source quote by compiling
- * its transaction step and asking the account Snap for the fee.
+ * Get the network fee and rent reserve of a Solana-source quote by asking the
+ * account Snap for the fee of the unsigned transaction built by the server.
  *
  * @param request - Cost request.
  * @param request.messenger - Controller messenger.
@@ -67,12 +65,7 @@ export async function getServerSolanaNetworkCost({
   steps: ServerQuote['steps'];
 }): Promise<ServerSolanaNetworkCost> {
   const source = getSolanaSource(messenger, quoteRequest);
-
-  const { transaction } = await compileSolanaTransaction({
-    messenger,
-    source,
-    transaction: getSolanaTransactionStep(steps),
-  });
+  const { transaction } = getSolanaTransactionStep(steps);
 
   const [feeRaw, rentReserveRaw] = await Promise.all([
     computeSolanaFeeRaw(messenger, source, transaction),
@@ -153,11 +146,11 @@ export function validateServerSolanaBalance(
 }
 
 /**
- * Sign and broadcast the Solana transaction step of a server quote, then wait
- * until it is confirmed.
+ * Sign and broadcast the unsigned transaction of the Solana step of a server
+ * quote, then wait until the account Snap reports it as confirmed.
  *
- * The transaction is recompiled with a fresh blockhash right before the single
- * Snap request, so it never expires while the user is confirming.
+ * The server builds the transaction with a recent blockhash when quoting, and
+ * quotes refresh before it expires, so it is signed with one Snap request.
  *
  * @param quote - Solana-source server quote.
  * @param messenger - Controller messenger.
@@ -170,17 +163,10 @@ export async function submitServerSolanaTransaction(
 ): Promise<void> {
   const source = getSolanaSource(messenger, quote.request);
 
-  const { lastValidBlockHeight, transaction: unsignedTransaction } =
-    await compileSolanaTransaction({
-      messenger,
-      source,
-      transaction: getSolanaTransactionStep(quote.original.steps),
-    });
-
   const signature = await signAndSendSolanaTransaction(
     messenger,
     source,
-    unsignedTransaction,
+    getSolanaTransactionStep(quote.original.steps).transaction,
   );
 
   log('Submitted Solana source transaction', { signature });
@@ -197,15 +183,13 @@ export async function submitServerSolanaTransaction(
     },
   );
 
-  await waitForSolanaTransactionConfirmed({
-    lastValidBlockHeight,
+  const isConfirmed = await waitForSolanaTransactionConfirmed({
     messenger,
-    pollingInterval: getServerPollingInterval(messenger),
-    scope: source.scope,
     signature,
+    source,
   });
 
-  log('Solana source transaction confirmed', { signature });
+  log('Solana source transaction settled', { isConfirmed, signature });
 }
 
 /**
