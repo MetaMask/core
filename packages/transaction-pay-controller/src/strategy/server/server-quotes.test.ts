@@ -2700,7 +2700,7 @@ describe('server-quotes', () => {
         isEIP7702ChainMock.mockReturnValue(true);
       });
 
-      it('embeds calls as an exact output quote if atomic max is supported', async () => {
+      it('embeds calls as an exact output quote supporting deferred calls if atomic max is supported', async () => {
         isAtomicMaxSupportedMock.mockReturnValue(true);
 
         await getServerQuotes({
@@ -2716,7 +2716,7 @@ describe('server-quotes', () => {
         expect(body.calls).toHaveLength(2);
         expect(body.amount).toBe(QUOTE_REQUEST_MOCK.targetAmountMinimum);
         expect(body.tradeType).toBe(TradeType.ExactOutput);
-        expect(body.supportsDeferredCalls).toBeUndefined();
+        expect(body.supportsDeferredCalls).toBe(true);
         expect(isAtomicMaxSupportedMock).toHaveBeenCalledWith({
           messenger,
           request: expect.objectContaining({ isMaxAmount: true }),
