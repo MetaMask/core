@@ -124,9 +124,37 @@ describe('moneyAccountLifecycleControllerSelectors', () => {
       (status) => {
         expect(
           selectHasUnfinishedBindingMigrations(
-            buildState(MIGRATING, [['afterDone', status]]),
+            buildState(MIGRATED, [['afterDone', status]]),
           ),
         ).toBe(false);
+      },
+    );
+
+    it.each<
+      [string, [BindingMigrationPhase, BindingMigratorStatus['status']][]]
+    >([
+      [
+        'every migrator has finished',
+        [
+          ['afterLink', 'completed'],
+          ['beforeFundsTransfer', 'not_required'],
+        ],
+      ],
+      [
+        'only an afterDone migrator is blocked',
+        [
+          ['afterLink', 'completed'],
+          ['afterDone', 'blocked'],
+        ],
+      ],
+    ])(
+      'is true before the funds transfer starts when %s, as startMigration still has to start it',
+      (_description, migrators) => {
+        expect(
+          selectHasUnfinishedBindingMigrations(
+            buildState(MIGRATING, migrators),
+          ),
+        ).toBe(true);
       },
     );
 
