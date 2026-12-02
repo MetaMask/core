@@ -168,7 +168,7 @@ type WalletSnapshot = {
  * exactly what the scope owns on failure, `hasChanged()` answers whether
  * the scope changed, and `commit()` persists what it owns when its scope
  * says so — the wallet scope's persist policy decides, the keyring scope
- * persists iff the operated keyring changed.
+ * persists if and only if the operated keyring changed.
  *
  * ## Contract
  *
@@ -288,7 +288,7 @@ export class VaultTransaction {
   }
 
   /**
-   * Persist what the scope owns, iff it changed: the keyring scope
+   * Persist what the scope owns according to its policy: the keyring scope
    * persists the vault when the operated keyring changed, and the wallet
    * scope when its persist policy says so.
    *
