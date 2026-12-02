@@ -9,6 +9,9 @@
       "path": "../messenger/tsconfig.lint.json"
     },
     {
+      "path": "../multichain-transactions-controller/tsconfig.lint.json"
+    },
+    {
       "path": "../accounts-controller/tsconfig.lint.json"
     },
     {
@@ -16,9 +19,6 @@
     },
     {
       "path": "../base-controller/tsconfig.lint.json"
-    },
-    {
-      "path": "../config-registry-controller/tsconfig.lint.json"
     },
     {
       "path": "../controller-utils/tsconfig.lint.json"

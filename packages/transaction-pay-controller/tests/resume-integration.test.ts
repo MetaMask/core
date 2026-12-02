@@ -155,8 +155,8 @@ function setupControllers({ flags }: { flags: Record<string, unknown> }): {
     (): Record<string, never> => ({}),
   );
   unrestrictedMessenger.registerActionHandler(
-    'ConfigRegistryController:getState',
-    (): Record<string, never> => ({}),
+    'MultichainTransactionsController:getState',
+    () => ({ nonEvmTransactions: {} }),
   );
   unrestrictedMessenger.registerActionHandler(
     'SnapController:getState',
@@ -213,9 +213,9 @@ function setupControllers({ flags }: { flags: Record<string, unknown> }): {
       'AccountTreeController:getState',
       'AccountsController:getState',
       'AssetsController:getState',
-      'ConfigRegistryController:getState',
       'GasFeeController:getState',
       'KeyringController:getState',
+      'MultichainTransactionsController:getState',
       'NetworkController:findNetworkClientIdByChainId',
       'NetworkController:getNetworkClientById',
       'NetworkController:getNetworkConfigurationByChainId',

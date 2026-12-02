@@ -10,10 +10,6 @@ import type {
 } from '@metamask/assets-controller';
 import type { ControllerStateChangeEvent } from '@metamask/base-controller';
 import type { ControllerGetStateAction } from '@metamask/base-controller';
-import type {
-  ConfigRegistryControllerGetNetworkConfigByCaip2ChainIdAction,
-  ConfigRegistryControllerGetStateAction,
-} from '@metamask/config-registry-controller';
 import type { GetGasFeeState } from '@metamask/gas-fee-controller';
 import type {
   KeyringControllerGetStateAction,
@@ -21,6 +17,10 @@ import type {
   KeyringControllerUnlockEvent,
 } from '@metamask/keyring-controller';
 import type { Messenger } from '@metamask/messenger';
+import type {
+  MultichainTransactionsControllerGetStateAction,
+  MultichainTransactionsControllerStateChange,
+} from '@metamask/multichain-transactions-controller';
 import type {
   NetworkControllerFindNetworkClientIdByChainIdAction,
   NetworkControllerGetStateAction,
@@ -82,11 +82,10 @@ export type AllowedActions =
   | AccountTreeControllerGetStateAction
   | AccountsControllerGetStateAction
   | AssetsControllerGetStateAction
-  | ConfigRegistryControllerGetNetworkConfigByCaip2ChainIdAction
-  | ConfigRegistryControllerGetStateAction
   | GetGasFeeState
   | KeyringControllerGetStateAction
   | KeyringControllerSignTypedMessageAction
+  | MultichainTransactionsControllerGetStateAction
   | NetworkControllerFindNetworkClientIdByChainIdAction
   | NetworkControllerGetNetworkClientByIdAction
   | NetworkControllerGetNetworkConfigurationByChainIdAction
@@ -112,6 +111,7 @@ export type AllowedActions =
 export type AllowedEvents =
   | AssetsControllerStateChangeEvent
   | KeyringControllerUnlockEvent
+  | MultichainTransactionsControllerStateChange
   | TransactionControllerStateChangeEvent
   | TransactionControllerUnapprovedTransactionAddedEvent;
 
@@ -337,12 +337,6 @@ export type TransactionPayControllerOptions = {
 
   /** Optional fiat execution configuration. */
   fiatOptions?: TransactionPayFiatOptions;
-
-  /**
-   * Infura project ID substituted for the `{infuraProjectId}` placeholder in
-   * RPC URLs from `ConfigRegistryController`, such as the Solana RPC URL.
-   */
-  infuraProjectId?: string;
 
   /**
    * Optional callback invoked during quote execution when `paymentOverride` is defined.

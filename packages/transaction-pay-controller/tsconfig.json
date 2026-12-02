@@ -14,9 +14,6 @@
       "path": "../base-controller"
     },
     {
-      "path": "../config-registry-controller"
-    },
-    {
       "path": "../controller-utils"
     },
     {
@@ -42,6 +39,9 @@
     },
     {
       "path": "../messenger"
+    },
+    {
+      "path": "../multichain-transactions-controller"
     },
     {
       "path": "../sentinel-api-service"

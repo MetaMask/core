@@ -536,11 +536,11 @@ describe('submitServerQuotes', () => {
 
     it('does not poll the server when the Solana transaction fails', async () => {
       vi.mocked(submitServerSolanaTransaction).mockRejectedValue(
-        new Error('Solana transaction expired'),
+        new Error('Solana transaction failed'),
       );
 
       await expect(submitServerQuotes(request)).rejects.toThrow(
-        'Solana transaction expired',
+        'Solana transaction failed',
       );
       expect(getServerStatusMock).not.toHaveBeenCalled();
     });

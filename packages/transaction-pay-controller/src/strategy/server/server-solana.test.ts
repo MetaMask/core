@@ -8,9 +8,7 @@ import type {
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../../types.js';
-import { getServerPollingInterval } from '../../utils/feature-flags.js';
 import {
-  compileSolanaTransaction,
   computeSolanaFeeRaw,
   getSolanaRentReserveRaw,
   getSolanaSource,
@@ -33,7 +31,6 @@ import {
 } from './server-solana.js';
 import type { ServerQuote, ServerSolanaTransactionStep } from './types.js';
 
-vi.mock(import('../../utils/feature-flags.js'));
 vi.mock(import('../../utils/solana.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
     'getSolanaNativeAssetId',
@@ -58,14 +55,7 @@ const SOURCE: SolanaSource = {
 };
 
 const SOLANA_STEP: ServerSolanaTransactionStep = {
-  addressLookupTableAddresses: [],
-  instructions: [
-    {
-      data: '00',
-      keys: [{ isSigner: true, isWritable: true, pubkey: SOURCE_ADDRESS }],
-      programId: '11111111111111111111111111111111',
-    },
-  ],
+  transaction: 'base64',
   type: 'solanaTransaction',
 };
 
@@ -112,12 +102,10 @@ function getQuote({
 describe('server-solana', () => {
   const messenger = {} as TransactionPayControllerMessenger;
 
-  const compileSolanaTransactionMock = vi.mocked(compileSolanaTransaction);
   const computeSolanaFeeRawMock = vi.mocked(computeSolanaFeeRaw);
   const getAssetBalanceMock = vi.mocked(getAssetBalance);
   const getAssetFiatRateMock = vi.mocked(getAssetFiatRate);
   const getAssetInfoMock = vi.mocked(getAssetInfo);
-  const getServerPollingIntervalMock = vi.mocked(getServerPollingInterval);
   const getSolanaRentReserveRawMock = vi.mocked(getSolanaRentReserveRaw);
   const getSolanaSourceMock = vi.mocked(getSolanaSource);
   const signAndSendSolanaTransactionMock = vi.mocked(
@@ -132,14 +120,9 @@ describe('server-solana', () => {
     vi.resetAllMocks();
 
     getSolanaSourceMock.mockReturnValue(SOURCE);
-    compileSolanaTransactionMock.mockResolvedValue({
-      lastValidBlockHeight: 1234,
-      transaction: 'base64',
-    });
     computeSolanaFeeRawMock.mockResolvedValue('5000');
     getSolanaRentReserveRawMock.mockResolvedValue('890880');
     getAssetFiatRateMock.mockReturnValue({ fiatRate: '180', usdRate: '200' });
-    getServerPollingIntervalMock.mockReturnValue(2000);
   });
 
   describe('getServerSolanaSender', () => {
@@ -155,7 +138,7 @@ describe('server-solana', () => {
   });
 
   describe('getServerSolanaNetworkCost', () => {
-    it('prices the Snap fee of the compiled step in fiat', async () => {
+    it('prices the Snap fee of the server-built transaction in fiat', async () => {
       expect(
         await getServerSolanaNetworkCost({
           messenger,
@@ -170,11 +153,6 @@ describe('server-solana', () => {
           usd: '0.001',
         },
         solana: { feeRaw: '5000', rentReserveRaw: '890880' },
-      });
-      expect(compileSolanaTransactionMock).toHaveBeenCalledWith({
-        messenger,
-        source: SOURCE,
-        transaction: SOLANA_STEP,
       });
       expect(computeSolanaFeeRawMock).toHaveBeenCalledWith(
         messenger,
@@ -377,16 +355,12 @@ describe('server-solana', () => {
   describe('submitServerSolanaTransaction', () => {
     const TRANSACTION = { id: 'tx-1' } as TransactionMeta;
 
-    it('recompiles, signs once, records the source hash and waits for confirmation', async () => {
+    it('signs the server-built transaction once, records the source hash and waits for confirmation', async () => {
       signAndSendSolanaTransactionMock.mockResolvedValue('signature');
+      waitForSolanaTransactionConfirmedMock.mockResolvedValue(true);
 
       await submitServerSolanaTransaction(getQuote(), messenger, TRANSACTION);
 
-      expect(compileSolanaTransactionMock).toHaveBeenCalledWith({
-        messenger,
-        source: SOURCE,
-        transaction: SOLANA_STEP,
-      });
       expect(signAndSendSolanaTransactionMock).toHaveBeenCalledTimes(1);
       expect(signAndSendSolanaTransactionMock).toHaveBeenCalledWith(
         messenger,
@@ -394,17 +368,35 @@ describe('server-solana', () => {
         'base64',
       );
       expect(waitForSolanaTransactionConfirmedMock).toHaveBeenCalledWith({
-        lastValidBlockHeight: 1234,
         messenger,
-        pollingInterval: 2000,
-        scope: SCOPE,
         signature: 'signature',
+        source: SOURCE,
       });
 
       const transactionMeta = {} as TransactionMeta;
       updateTransactionMock.mock.calls[0][1](transactionMeta);
 
       expect(transactionMeta.metamaskPay?.sourceHash).toBe('signature');
+    });
+
+    it('defers to the server status if the transaction is not reported in time', async () => {
+      signAndSendSolanaTransactionMock.mockResolvedValue('signature');
+      waitForSolanaTransactionConfirmedMock.mockResolvedValue(false);
+
+      expect(
+        await submitServerSolanaTransaction(getQuote(), messenger, TRANSACTION),
+      ).toBeUndefined();
+    });
+
+    it('throws if the transaction failed', async () => {
+      signAndSendSolanaTransactionMock.mockResolvedValue('signature');
+      waitForSolanaTransactionConfirmedMock.mockRejectedValue(
+        new Error('Solana transaction failed'),
+      );
+
+      await expect(
+        submitServerSolanaTransaction(getQuote(), messenger, TRANSACTION),
+      ).rejects.toThrow('Solana transaction failed');
     });
   });
 });
