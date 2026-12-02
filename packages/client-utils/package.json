@@ -40,6 +40,7 @@
     "build:only-clean": "rimraf './dist' './tsconfig.build.tsbuildinfo'",
     "changelog:update": "../../scripts/update-changelog.sh @metamask/client-utils",
     "changelog:validate": "../../scripts/validate-changelog.sh",
+    "generate:narrow-currency-symbols": "node --import ../../scripts/resolver/register.ts scripts/generate-narrow-currency-symbols.ts && yarn run -T oxfmt src/formatters/narrow-currency-symbols.ts",
     "lint:tsconfigs": "node --import ../../scripts/resolver/register.ts ../../scripts/lint-tsconfigs/lint-tsconfigs.ts",
     "lint:tsconfigs:fix": "node --import ../../scripts/resolver/register.ts ../../scripts/lint-tsconfigs/lint-tsconfigs.ts --fix",
     "messenger-action-types:check": "node --import ../../scripts/resolver/register.ts ../../packages/messenger-cli/src/cli.ts --formatter oxfmt --esm --check",

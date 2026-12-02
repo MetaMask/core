@@ -1,3 +1,5 @@
+import { formatNumberWithHermesFallbacks } from './intl-fallbacks.js';
+
 const FALLBACK_LOCALE = 'en';
 
 const twoDecimals = {
@@ -71,10 +73,12 @@ function formatNumber(
     return '';
   }
 
-  const numberFormat = getCachedNumberFormat(config.locale, options);
-
-  // @ts-expect-error Remove this comment once TypeScript is updated to 5.5+
-  return numberFormat.format(value);
+  return formatNumberWithHermesFallbacks(
+    getCachedNumberFormat,
+    config.locale,
+    options,
+    value,
+  );
 }
 
 function formatCurrency(
@@ -87,17 +91,19 @@ function formatCurrency(
     return '';
   }
 
-  const numberFormat = getCachedNumberFormat(config.locale, {
-    style: 'currency',
-    currency,
-    ...(config.currencyDisplay
-      ? { currencyDisplay: config.currencyDisplay }
-      : {}),
-    ...options,
-  });
-
-  // @ts-expect-error Remove this comment once TypeScript is updated to 5.5+
-  return numberFormat.format(value);
+  return formatNumberWithHermesFallbacks(
+    getCachedNumberFormat,
+    config.locale,
+    {
+      style: 'currency',
+      currency,
+      ...(config.currencyDisplay
+        ? { currencyDisplay: config.currencyDisplay }
+        : {}),
+      ...options,
+    },
+    value,
+  );
 }
 
 function formatCurrencyCompact(
@@ -178,13 +184,12 @@ function formatToken(
     return '';
   }
 
-  const numberFormat = getCachedNumberFormat(config.locale, {
-    style: 'decimal',
-    ...options,
-  });
-
-  // @ts-expect-error Remove this comment once TypeScript is updated to 5.5+
-  const formattedNumber = numberFormat.format(value);
+  const formattedNumber = formatNumberWithHermesFallbacks(
+    getCachedNumberFormat,
+    config.locale,
+    { style: 'decimal', ...options },
+    value,
+  );
 
   return `${formattedNumber} ${symbol}`;
 }
