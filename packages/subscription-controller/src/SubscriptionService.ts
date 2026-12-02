@@ -35,6 +35,7 @@ import {
   SubscriptionEligibilityArrayStruct,
   SubscriptionStruct,
   UpdatePaymentMethodCardResponseStruct,
+  CreatePaymentMethodResponseStruct,
 } from './SubscriptionService-structs.js';
 import { CRYPTO_AUTH_METHODS } from './types.js';
 import type {
@@ -55,6 +56,8 @@ import type {
   SubscriptionApiGeneralResponse,
   SubscriptionBenefitsResponse,
   SubscriptionEligibility,
+  CreatePaymentMethodRequest,
+  CreatePaymentMethodResponse,
   UpdatePaymentMethodCardRequest,
   UpdatePaymentMethodCardResponse,
   UpdatePaymentMethodCryptoRequest,
@@ -72,6 +75,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'unCancelSubscription',
   'startSubscriptionWithCard',
   'startSubscriptionWithCrypto',
+  'createPaymentMethod',
   'updatePaymentMethodCard',
   'updatePaymentMethodCrypto',
   'payLastInvoice',
@@ -89,8 +93,7 @@ export type SubscriptionServiceInvalidateQueriesAction =
   DataServiceInvalidateQueriesAction<typeof serviceName>;
 
 export type SubscriptionServiceActions =
-  | SubscriptionServiceMethodActions
-  | SubscriptionServiceInvalidateQueriesAction;
+  SubscriptionServiceMethodActions | SubscriptionServiceInvalidateQueriesAction;
 
 type AllowedActions =
   | AuthenticationController.AuthenticationControllerGetBearerTokenAction
@@ -353,6 +356,35 @@ export class SubscriptionService extends BaseDataService<
     });
 
     return create(jsonResponse, SubscriptionStruct);
+  }
+
+  /**
+   * Creates or changes a subscription's payment method.
+   *
+   * @param request - The create payment method request.
+   * @returns A checkout redirect URL (card) or the updated subscription (crypto).
+   */
+  async createPaymentMethod(
+    request: CreatePaymentMethodRequest,
+  ): Promise<CreatePaymentMethodResponse> {
+    if (request.paymentType === 'crypto') {
+      this.#assertValidCryptoAuthCombo(request);
+    }
+
+    const { profileKey, bearerToken } = await this.#getAuthenticatedContext();
+    const { subscriptionId, ...body } = request;
+    const jsonResponse = await this.#fetchJson({
+      profileKey,
+      bearerToken,
+      methodName: 'createPaymentMethod',
+      requestParams: request,
+      path: `subscriptions/${subscriptionId}/payment-method`,
+      method: 'POST',
+      body,
+      errorMessage: SubscriptionServiceErrorMessage.FailedToCreatePaymentMethod,
+    });
+
+    return create(jsonResponse, CreatePaymentMethodResponseStruct);
   }
 
   /**
@@ -715,7 +747,12 @@ export class SubscriptionService extends BaseDataService<
    * @param request - The start crypto subscription request.
    * @throws If both, neither, or a mismatched combo of auth fields is provided.
    */
-  #assertValidCryptoAuthCombo(request: StartCryptoSubscriptionRequest): void {
+  #assertValidCryptoAuthCombo(
+    request: Pick<
+      StartCryptoSubscriptionRequest,
+      'cryptoAuthMethod' | 'rawTransaction' | 'delegationHash'
+    >,
+  ): void {
     const method =
       request.cryptoAuthMethod ?? CRYPTO_AUTH_METHODS.ERC20_APPROVAL;
     const hasRawTransaction = Boolean(request.rawTransaction);

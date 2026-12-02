@@ -175,6 +175,21 @@ export type SubscriptionControllerUpdatePaymentMethodAction = {
 };
 
 /**
+ * Creates or changes a subscription's payment method.
+ *
+ * Card returns a checkout redirect URL, so state is not refreshed yet.
+ * Crypto updates the subscription immediately, so state and the access
+ * token are refreshed.
+ *
+ * @param request - The create payment method request.
+ * @returns The service response.
+ */
+export type SubscriptionControllerChangePaymentMethodAction = {
+  type: `SubscriptionController:changePaymentMethod`;
+  handler: SubscriptionController['changePaymentMethod'];
+};
+
+/**
  * Retries a failed crypto charge with the stored payment method: verifies
  * the payment method of a paused subscription, otherwise pays the last
  * invoice. The charged subscription from the response replaces the one in
@@ -364,6 +379,7 @@ export type SubscriptionControllerMethodActions =
   | SubscriptionControllerSubmitSubscriptionCryptoApprovalAction
   | SubscriptionControllerGetCryptoApproveTransactionParamsAction
   | SubscriptionControllerUpdatePaymentMethodAction
+  | SubscriptionControllerChangePaymentMethodAction
   | SubscriptionControllerRetryCryptoChargeAction
   | SubscriptionControllerGetBillingPortalUrlAction
   | SubscriptionControllerCacheLastSelectedPaymentMethodAction

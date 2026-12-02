@@ -31,6 +31,7 @@ import type {
   Subscription,
   SubscriptionBenefitsResponse,
   PricingResponse,
+  CreatePaymentMethodRequest,
   UpdatePaymentMethodCardRequest,
   UpdatePaymentMethodCryptoRequest,
   SubscriptionEligibility,
@@ -1890,6 +1891,124 @@ describe('SubscriptionService', () => {
       );
 
       await expect(service.getPricing()).rejects.toThrow(/union/u);
+    });
+  });
+
+  describe('createPaymentMethod', () => {
+    const cryptoBase = {
+      paymentType: 'crypto',
+      subscriptionId: 'sub_123456789',
+      chainId: '0x1',
+      payerAddress: '0x0000000000000000000000000000000000000001',
+      tokenSymbol: 'USDC',
+      recurringInterval: RECURRING_INTERVALS.month,
+      billingCycles: 3,
+    } as const;
+
+    it('should POST card request and return redirect URL', async () => {
+      await withMockSubscriptionService(async ({ service, fetchMock, env }) => {
+        fetchMock.mockResolvedValue(
+          createMockResponse({
+            jsonData: { redirectUrl: 'https://example.com' },
+          }),
+        );
+
+        const result = await service.createPaymentMethod({
+          paymentType: 'card',
+          subscriptionId: 'sub_123456789',
+          recurringInterval: RECURRING_INTERVALS.month,
+        });
+
+        expect(result).toStrictEqual({ redirectUrl: 'https://example.com' });
+        expect(fetchMock).toHaveBeenCalledWith(
+          SUBSCRIPTION_URL(env, 'subscriptions/sub_123456789/payment-method'),
+          {
+            method: 'POST',
+            headers: MOCK_HEADERS,
+            body: JSON.stringify({
+              paymentType: 'card',
+              recurringInterval: RECURRING_INTERVALS.month,
+            }),
+          },
+        );
+      });
+    });
+
+    it('should POST crypto request and return the subscription', async () => {
+      await withMockSubscriptionService(async ({ service, fetchMock, env }) => {
+        fetchMock.mockResolvedValue(
+          createMockResponse({ jsonData: MOCK_SUBSCRIPTION }),
+        );
+
+        const result = await service.createPaymentMethod({
+          ...cryptoBase,
+          rawTransaction: '0xdeadbeef',
+        });
+
+        expect(result).toStrictEqual(MOCK_SUBSCRIPTION);
+        expect(fetchMock).toHaveBeenCalledWith(
+          SUBSCRIPTION_URL(env, 'subscriptions/sub_123456789/payment-method'),
+          {
+            method: 'POST',
+            headers: MOCK_HEADERS,
+            body: JSON.stringify({
+              paymentType: 'crypto',
+              chainId: '0x1',
+              payerAddress: '0x0000000000000000000000000000000000000001',
+              tokenSymbol: 'USDC',
+              recurringInterval: RECURRING_INTERVALS.month,
+              billingCycles: 3,
+              rawTransaction: '0xdeadbeef',
+            }),
+          },
+        );
+      });
+    });
+
+    it('should accept a delegation crypto request', async () => {
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
+        fetchMock.mockResolvedValue(
+          createMockResponse({ jsonData: MOCK_SUBSCRIPTION }),
+        );
+
+        const result = await service.createPaymentMethod({
+          ...cryptoBase,
+          cryptoAuthMethod: CRYPTO_AUTH_METHODS.DELEGATION,
+          delegationHash: '0xabcdef',
+        });
+
+        expect(result).toStrictEqual(MOCK_SUBSCRIPTION);
+      });
+    });
+
+    it('should reject an invalid crypto auth combo', async () => {
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
+        await expect(
+          service.createPaymentMethod({
+            ...cryptoBase,
+          } as unknown as CreatePaymentMethodRequest),
+        ).rejects.toThrow(
+          SubscriptionServiceErrorMessage.InvalidCryptoAuthCombo,
+        );
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+    });
+
+    it('should throw SubscriptionServiceError on network error', async () => {
+      await withMockSubscriptionService(
+        async ({ service, fetchMock, captureExceptionMock }) => {
+          fetchMock.mockRejectedValue(new Error('Network error'));
+
+          await expect(
+            service.createPaymentMethod({
+              paymentType: 'card',
+              subscriptionId: 'sub_123456789',
+              recurringInterval: RECURRING_INTERVALS.month,
+            }),
+          ).rejects.toThrow(SubscriptionServiceError);
+          expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+        },
+      );
     });
   });
 
