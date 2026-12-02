@@ -820,7 +820,7 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
         expect(mocks.getSubscriptions).toHaveBeenCalledTimes(1);
         expect(mocks.getPricing).toHaveBeenCalledTimes(1);
         expect(mocks.prepareDelegation).not.toHaveBeenCalled();
-        expect(mocks.updatePaymentMethod).not.toHaveBeenCalled();
+        expect(mocks.replacePaymentMethod).not.toHaveBeenCalled();
       },
     );
 
