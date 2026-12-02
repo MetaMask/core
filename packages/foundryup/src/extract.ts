@@ -73,16 +73,6 @@ async function* batchTarInput(
  * @param checksums - The checksums to verify the binaries against
  * @returns The list of binaries extracted
  */
-
-/**
- * Extracts the binaries from the given URL and writes them to the destination.
- *
- * @param url - The URL of the archive to extract the binaries from
- * @param binaries - The list of binaries to extract
- * @param dir - The destination directory
- * @param checksums - The checksums to verify the binaries against
- * @returns The list of binaries extracted
- */
 export async function extractFrom(
   url: URL,
   binaries: Binary[],
@@ -156,15 +146,6 @@ export async function extractFrom(
     throw error;
   }
 }
-/**
- * Extracts the binaries from a tar archive.
- *
- * @param url - The URL of the archive to extract the binaries from
- * @param binaries - The list of binaries to extract
- * @param dir - The destination directory
- * @param checksumAlgorithm - The checksum algorithm to use
- * @returns The list of binaries extracted
- */
 
 /**
  * Extracts the binaries from a tar archive.
@@ -202,27 +183,26 @@ async function extractFromTar(
           throw new Error('Missing absolute path for entry');
         }
 
-        let transform: WebTransformStream<Uint8Array, Uint8Array> | undefined;
-        if (checksumAlgorithm) {
-          const hash = createHash(checksumAlgorithm);
-          transform = new WebTransformStream(
-            {
-              transform(chunk, controller): void {
-                hash.update(chunk);
-                controller.enqueue(chunk);
-              },
-              flush(): void {
-                downloads.push({ path, binary, checksum: hash.digest('hex') });
-              },
-            },
-            undefined,
-            { highWaterMark: 1 },
-          );
-        } else {
+        if (!checksumAlgorithm) {
           downloads.push({ path, binary });
+          return;
         }
-        return transform as unknown as ReturnType<
-          NonNullable<Parameters<typeof extractTar>[0]['transform']>
+
+        const hash = createHash(checksumAlgorithm);
+        return new WebTransformStream<Uint8Array, Uint8Array>(
+          {
+            transform(chunk, controller): void {
+              hash.update(chunk);
+              controller.enqueue(chunk);
+            },
+            flush(): void {
+              downloads.push({ path, binary, checksum: hash.digest('hex') });
+            },
+          },
+          undefined,
+          { highWaterMark: 1 },
+        ) as unknown as NonNullable<
+          ReturnType<NonNullable<Parameters<typeof extractTar>[0]['transform']>>
         >;
       },
     },
