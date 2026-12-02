@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `fetchAllSecretData` now sets the `envelope` state when the controller has none and a control record matches the auth key of the unlocked vault, so a device that missed the envelope migration picks it up
+
 ## [13.0.0]
 
 ### Added

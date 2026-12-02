@@ -29,6 +29,7 @@ import {
 } from '@metamask/toprf-secure-backup';
 import type {
   FetchAuthPubKeyResult,
+  FetchedSecretDataItem,
   SEC1EncodedPublicKey,
   ChangeEncryptionKeyResult,
   KeyPair,
@@ -36,6 +37,7 @@ import type {
 } from '@metamask/toprf-secure-backup';
 import {
   base64ToBytes,
+  bigIntToHex,
   bytesToBase64,
   bytesToString,
   stringToBytes,
@@ -97,6 +99,7 @@ import {
   SeedlessOnboardingCheckpoint,
   PasswordSyncInstruction,
 } from './constants.js';
+import { serializeControlRecord } from './envelope/envelope-keys.js';
 import { EnvelopeStore } from './envelope/EnvelopeStore.js';
 import { SecretMetadata } from './SecretMetadata.js';
 import {
@@ -3029,6 +3032,186 @@ describe('SeedlessOnboardingController', () => {
           expect(encryptWithKeySpy).not.toHaveBeenCalled();
         },
       );
+    });
+
+    describe('envelope reconciliation', () => {
+      const CONTROL_RECORD_SEQ = 1;
+
+      const MOCK_SECRET_ITEM = {
+        data: new SecretMetadata(MOCK_SEED_PHRASE, {
+          dataType: EncAccountDataType.PrimarySrp,
+          timestamp: 10,
+        }).toBytes(),
+        dataType: EncAccountDataType.PrimarySrp,
+        version: 'v2' as const,
+        createdAt: '00000001-0000-1000-8000-000000000001',
+        itemId: 'primary-srp-id',
+      };
+
+      /**
+       * Builds an envelope control record item keyed to an auth secret key.
+       *
+       * @param authSk - The auth secret key the record names.
+       * @returns The control record item as the metadata store returns it.
+       */
+      function createControlRecordItem(authSk: bigint): FetchedSecretDataItem {
+        return {
+          data: serializeControlRecord({
+            v: 1,
+            seq: CONTROL_RECORD_SEQ,
+            passwordNamespace: {
+              verifier: 'verifier',
+              verifierId: 'user',
+              authSk: bigIntToHex(authSk),
+              keyIndex: CONTROL_RECORD_SEQ,
+            },
+            migratedAt: 1,
+          }),
+          dataType: EncAccountDataType.EnvelopeControl,
+          version: 'v2' as const,
+          createdAt: '00000002-0000-1000-8000-000000000002',
+          itemId: 'control-record-id',
+        };
+      }
+
+      /**
+       * Builds an authenticated controller state with a vault unlocked by
+       * `MOCK_PASSWORD`, plus the given extra state.
+       *
+       * @param extra - Extra controller state to merge in.
+       * @returns The controller state and the password auth key pair.
+       */
+      async function createUnlockedVaultState(
+        extra: Partial<SeedlessOnboardingControllerState> = {},
+      ): Promise<{
+        authKeyPair: KeyPair;
+        state: Partial<SeedlessOnboardingControllerState>;
+      }> {
+        const mockToprfEncryptor = createMockToprfEncryptor();
+        const authKeyPair = mockToprfEncryptor.deriveAuthKeyPair(MOCK_PASSWORD);
+        const mockResult = await createMockVault(
+          mockToprfEncryptor.deriveEncKey(MOCK_PASSWORD),
+          mockToprfEncryptor.derivePwEncKey(MOCK_PASSWORD),
+          authKeyPair,
+          MOCK_PASSWORD,
+        );
+        return {
+          authKeyPair,
+          state: {
+            ...getMockInitialControllerState({
+              withMockAuthenticatedUser: true,
+              vault: mockResult.encryptedMockVault,
+              vaultEncryptionKey: mockResult.vaultEncryptionKey,
+              vaultEncryptionSalt: mockResult.vaultEncryptionSalt,
+            }),
+            ...extra,
+          },
+        };
+      }
+
+      it('sets the envelope state when a control record matches the unlocked vault', async () => {
+        const { authKeyPair, state } = await createUnlockedVaultState();
+
+        await withController(
+          { state },
+          async ({ controller, baseMessenger, toprfClient }) => {
+            await baseMessenger.call(
+              'SeedlessOnboardingController:submitPassword',
+              MOCK_PASSWORD,
+            );
+            vi.spyOn(toprfClient, 'fetchAllSecretDataItems').mockResolvedValue([
+              MOCK_SECRET_ITEM,
+              createControlRecordItem(authKeyPair.sk),
+            ]);
+
+            await controller.fetchAllSecretData();
+
+            expect(controller.state.envelope).toStrictEqual({
+              v: 1,
+              vaultAuthPubKey: bytesToBase64(authKeyPair.pk),
+              passwordAuthPubKey: bytesToBase64(authKeyPair.pk),
+            });
+          },
+        );
+      });
+
+      it('does not set the envelope state when no control record matches', async () => {
+        const { authKeyPair, state } = await createUnlockedVaultState();
+
+        await withController(
+          { state },
+          async ({ controller, baseMessenger, toprfClient }) => {
+            await baseMessenger.call(
+              'SeedlessOnboardingController:submitPassword',
+              MOCK_PASSWORD,
+            );
+            vi.spyOn(toprfClient, 'fetchAllSecretDataItems').mockResolvedValue([
+              MOCK_SECRET_ITEM,
+              createControlRecordItem(authKeyPair.sk + 1n),
+            ]);
+
+            await controller.fetchAllSecretData();
+
+            expect(controller.state.envelope).toBeUndefined();
+          },
+        );
+      });
+
+      it('does not overwrite an existing envelope state', async () => {
+        const existingEnvelope = {
+          v: 1 as const,
+          vaultAuthPubKey: 'existing-vault-key',
+          passwordAuthPubKey: 'existing-password-key',
+        };
+        const { authKeyPair, state } = await createUnlockedVaultState({
+          envelope: existingEnvelope,
+        });
+
+        await withController(
+          { state },
+          async ({ controller, baseMessenger, toprfClient }) => {
+            await baseMessenger.call(
+              'SeedlessOnboardingController:submitPassword',
+              MOCK_PASSWORD,
+            );
+            vi.spyOn(toprfClient, 'fetchAllSecretDataItems').mockResolvedValue([
+              MOCK_SECRET_ITEM,
+              createControlRecordItem(authKeyPair.sk),
+            ]);
+
+            await controller.fetchAllSecretData();
+
+            expect(controller.state.envelope).toStrictEqual(existingEnvelope);
+          },
+        );
+      });
+
+      it('does not set the envelope state during a seedless operation', async () => {
+        const { authKeyPair, state } = await createUnlockedVaultState({
+          seedlessOperationLifecycle: {
+            operation: SeedlessOnboardingOperation.PasswordSync,
+            checkpoint: SeedlessOnboardingCheckpoint.LocalStatePending,
+          },
+        });
+
+        await withController(
+          { state },
+          async ({ controller, baseMessenger, toprfClient }) => {
+            await baseMessenger.call(
+              'SeedlessOnboardingController:submitPassword',
+              MOCK_PASSWORD,
+            );
+            vi.spyOn(toprfClient, 'fetchAllSecretDataItems').mockResolvedValue([
+              MOCK_SECRET_ITEM,
+              createControlRecordItem(authKeyPair.sk),
+            ]);
+
+            await controller.fetchAllSecretData();
+
+            expect(controller.state.envelope).toBeUndefined();
+          },
+        );
+      });
     });
 
     it('should throw an error if the controller is locked', async () => {
