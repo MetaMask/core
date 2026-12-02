@@ -109,6 +109,9 @@
     },
     {
       "path": "../json-rpc-engine/tsconfig.lint.json"
+    },
+    {
+      "path": "../multichain-api-middleware/tsconfig.lint.json"
     }
   ]
 }

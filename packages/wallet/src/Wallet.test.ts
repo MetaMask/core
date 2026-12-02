@@ -294,7 +294,7 @@ describe('Wallet', () => {
       return [streamA, streamB];
     }
 
-    it('responds to JSON-RPC requests sent over the provider stream', async () => {
+    it('responds to JSON-RPC requests sent over the EIP-1193 API', async () => {
       const wallet = await setupWallet();
       await wallet.init();
 
@@ -319,6 +319,47 @@ describe('Wallet', () => {
         id: 1,
         method: 'eth_chainId',
         params: [],
+      });
+
+      expect(await response).toStrictEqual({
+        jsonrpc: '2.0',
+        id: 1,
+        result: expect.stringMatching(/^0x[0-9a-f]+$/u),
+      });
+    });
+
+    it('responds to JSON-RPC requests sent over the CAIP API', async () => {
+      const wallet = await setupWallet();
+      await wallet.init();
+
+      const [clientStream, walletStream] = createStreamPair();
+
+      wallet.connectProviderRpc({
+        origin: 'https://example.com',
+        stream: walletStream,
+        subjectType: SubjectType.Website,
+      });
+
+      const clientMux = new ObjectMultiplex();
+      pipeline(clientStream, clientMux, clientStream, () => undefined);
+      const providerChannel = clientMux.createStream(
+        'metamask-multichain-provider',
+      );
+
+      const response = new Promise((resolve) => {
+        providerChannel.once('data', resolve);
+      });
+
+      providerChannel.write({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'wallet_invokeMethod',
+        params: {
+          scope: 'eip155:1',
+          request: {
+            method: 'eth_chainId',
+          },
+        },
       });
 
       expect(await response).toStrictEqual({
