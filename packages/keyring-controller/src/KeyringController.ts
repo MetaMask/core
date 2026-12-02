@@ -3383,7 +3383,7 @@ export class KeyringController<
         transaction = await this.#beginWalletTransaction(
           options.persist ?? persistWhenSessionChanged,
         );
-        // The wallet overload guarantees that no keyring entry is required.
+        // TypeScript cannot correlate options with run; the wallet overload guarantees this signature.
         const runWallet = run as (
           transaction: VaultTransaction,
         ) => Promise<Result>;
