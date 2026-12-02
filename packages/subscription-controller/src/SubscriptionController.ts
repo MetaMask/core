@@ -41,6 +41,7 @@ import type {
   SubscriptionServiceSubmitSponsorshipIntentsAction,
   SubscriptionServiceSubmitUserEventAction,
   SubscriptionServiceUnCancelSubscriptionAction,
+  SubscriptionServiceCreatePaymentMethodAction,
   SubscriptionServiceUpdatePaymentMethodCardAction,
   SubscriptionServiceUpdatePaymentMethodCryptoAction,
   SubscriptionServicePayLastInvoiceAction,
@@ -67,6 +68,8 @@ import type {
   SubmitUserEventRequest,
   TokenPaymentInfo,
   UpdatePaymentMethodCardResponse,
+  CreatePaymentMethodRequest,
+  CreatePaymentMethodResponse,
   UpdatePaymentMethodOpts,
   CachedLastSelectedPaymentMethod,
   CacheLastSelectedPaymentMethodRequest,
@@ -122,8 +125,7 @@ export type SubscriptionControllerGetStateAction = ControllerGetStateAction<
   SubscriptionControllerState
 >;
 export type SubscriptionControllerActions =
-  | SubscriptionControllerGetStateAction
-  | SubscriptionControllerMethodActions;
+  SubscriptionControllerGetStateAction | SubscriptionControllerMethodActions;
 
 type AllowedActions =
   | SubscriptionServiceGetPricingAction
@@ -134,6 +136,7 @@ type AllowedActions =
   | SubscriptionServiceUnCancelSubscriptionAction
   | SubscriptionServiceStartSubscriptionWithCardAction
   | SubscriptionServiceStartSubscriptionWithCryptoAction
+  | SubscriptionServiceCreatePaymentMethodAction
   | SubscriptionServiceUpdatePaymentMethodCardAction
   | SubscriptionServiceUpdatePaymentMethodCryptoAction
   | SubscriptionServicePayLastInvoiceAction
@@ -283,6 +286,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'submitSubscriptionCryptoApproval',
   'getCryptoApproveTransactionParams',
   'updatePaymentMethod',
+  'changePaymentMethod',
   'retryCryptoCharge',
   'getBillingPortalUrl',
   'cacheLastSelectedPaymentMethod',
@@ -913,6 +917,30 @@ export class SubscriptionController extends StaticIntervalPollingController()<
       return await this.getSubscriptions();
     }
     throw new Error('Invalid payment type');
+  }
+
+  /**
+   * Creates or changes a subscription's payment method.
+   *
+   * Card returns a checkout redirect URL, so state is not refreshed yet.
+   * Crypto updates the subscription immediately, so state and the access
+   * token are refreshed.
+   *
+   * @param request - The create payment method request.
+   * @returns The service response.
+   */
+  async changePaymentMethod(
+    request: CreatePaymentMethodRequest,
+  ): Promise<CreatePaymentMethodResponse> {
+    const response = await this.messenger.call(
+      'SubscriptionService:createPaymentMethod',
+      request,
+    );
+    if (!('redirectUrl' in response)) {
+      await this.getSubscriptions();
+      this.triggerAccessTokenRefresh();
+    }
+    return response;
   }
 
   /**

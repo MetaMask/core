@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add `createMoneyAccountPlusPayerMigrator`, a `@metamask/money-account-lifecycle-controller` binding migrator that moves the Money Account Plus subscription to the MPC Money Account when the Money Account migrates, with `MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_ID` and `MoneyAccountPlusPayerMigratorMessenger` ([#11814](https://github.com/MetaMask/core/pull/11814))
   - Clients that migrate Money Accounts should register it with `MoneyAccountLifecycleController:registerBindingMigrator` before calling `startMigration`.
+- Add `SubscriptionController.changePaymentMethod` and `SubscriptionService.createPaymentMethod` (with messenger actions) for `POST /subscriptions/:id/payment-method` ([#0000](https://github.com/MetaMask/core/pull/0000))
 
 ## [16.0.1]
 
