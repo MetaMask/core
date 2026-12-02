@@ -4,6 +4,8 @@ import type {
 } from '@metamask/chomp-api-service';
 import type { Messenger } from '@metamask/messenger';
 import type {
+  BindingMigrationCheckContext,
+  BindingMigrationCheckResult,
   BindingMigrationContext,
   BindingMigrationResult,
   BindingMigrator,
@@ -35,14 +37,10 @@ import type {
 export const MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_ID = 'money-account-plus-payer';
 
 // Signing the subscription delegation with the MPC Money Account needs a 2FA
-// prompt, as `@metamask/money-account-mfa-whitelist` does not cover it, so
-// this leaves the user time to approve it.
+// prompt until the MPC Backend pins the `subscription` config of
+// `@metamask/money-account-mfa-whitelist`, so this leaves the user time to
+// approve it.
 const MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_TIMEOUT_MS = 5 * 60_000;
-
-const ENDED_SUBSCRIPTION_STATUSES: string[] = [
-  SUBSCRIPTION_STATUSES.canceled,
-  SUBSCRIPTION_STATUSES.incompleteExpired,
-];
 
 const NO_ELIGIBLE_SUBSCRIPTION_REASON =
   'The premium migration needs a Money Account Plus subscription that has not ended, paid in crypto by the Money Account or the MPC Money Account';
@@ -83,6 +81,10 @@ type MoneyAccountPlusCryptoPayment = {
  * instead of one, `reconcile` reads the payer fresh first and only moves a
  * subscription the Money Account still pays.
  *
+ * Before the Money Account is linked, `checkBeforeLink` refuses a premium
+ * migration the migrator could not complete, so the Money Account is not
+ * frozen.
+ *
  * Register it with `MoneyAccountLifecycleController:registerBindingMigrator`
  * before calling `startMigration`. Until then it does nothing.
  *
@@ -101,7 +103,63 @@ export function createMoneyAccountPlusPayerMigrator({
     timeoutMs: MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_TIMEOUT_MS,
     reconcile: async (context) => await reconcile(messenger, context),
     getStatus: (context) => getStatus(messenger, context),
+    checkBeforeLink: async (context) =>
+      await checkBeforeLink(messenger, context),
   };
+}
+
+/**
+ * CHOMP makes a migration premium when the Money Account has premium
+ * eligibility, which any Money Account Plus subscription that has not ended
+ * gives, whoever pays for it, except one awaiting funds. A premium migration
+ * can only complete once the MPC Money Account pays for the subscription,
+ * so it is refused unless the Money Account pays for it in crypto and Money
+ * Account Plus has a price for its interval.
+ *
+ * @param messenger - The messenger of the migrator.
+ * @param context - The check context.
+ * @returns Whether the migration is allowed.
+ */
+async function checkBeforeLink(
+  messenger: MoneyAccountPlusPayerMigratorMessenger,
+  context: BindingMigrationCheckContext,
+): Promise<BindingMigrationCheckResult> {
+  const subscriptions = await messenger.call(
+    'SubscriptionController:getSubscriptions',
+  );
+  const isPremium = subscriptions.some(
+    (subscription) =>
+      isMoneyAccountPlusSubscription(subscription) &&
+      subscription.status !== SUBSCRIPTION_STATUSES.awaitingFunds,
+  );
+  if (!isPremium) {
+    return { status: 'allowed' };
+  }
+
+  const subscription = subscriptions.find(isMoneyAccountPlusSubscription);
+  const payment = findMoneyAccountPlusCryptoPayment(subscriptions);
+  if (payment?.payerAddress !== context.previousAddress) {
+    const payer =
+      subscription?.paymentMethod.type === PAYMENT_TYPES.byCrypto
+        ? 'another account'
+        : 'card';
+    return {
+      status: 'refused',
+      reason: `Money Account Plus is paid by ${payer}, and the migration can only move a payment in crypto from the Money Account`,
+    };
+  }
+
+  const recurringInterval = payment.subscription.interval;
+  const price = findMoneyAccountPlusPrice(
+    await messenger.call('SubscriptionController:getPricing'),
+    recurringInterval,
+  );
+  return price
+    ? { status: 'allowed' }
+    : {
+        status: 'refused',
+        reason: `Money Account Plus has no '${recurringInterval}' price`,
+      };
 }
 
 /**
@@ -235,10 +293,23 @@ function findMoneyAccountPlusCryptoPayment(
   };
 }
 
+/**
+ * A Money Account Plus subscription that has not ended: any but one that
+ * expired before its first payment, or was canceled and its paid period is
+ * over.
+ *
+ * @param subscription - The subscription.
+ * @returns Whether it is a Money Account Plus subscription that has not ended.
+ */
 function isMoneyAccountPlusSubscription(subscription: Subscription): boolean {
+  const { status, currentPeriodEnd, products } = subscription;
+  const hasEnded =
+    status === SUBSCRIPTION_STATUSES.incompleteExpired ||
+    (status === SUBSCRIPTION_STATUSES.canceled &&
+      Date.parse(currentPeriodEnd) <= Date.now());
   return (
-    !ENDED_SUBSCRIPTION_STATUSES.includes(subscription.status) &&
-    subscription.products.some(
+    !hasEnded &&
+    products.some(
       (product) => product.name === PRODUCT_TYPES.MONEY_ACCOUNT_PLUS,
     )
   );
