@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Uncategorized
+
+- chore: unpin nock and use a caret range again ([#11861](https://github.com/MetaMask/core/pull/11861))
+- chore(deps): bump the external-non-major group across 1 directory with 4 updates ([#11843](https://github.com/MetaMask/core/pull/11843))
+- chore(deps): bump the external-non-major group across 1 directory with 17 updates ([#11815](https://github.com/MetaMask/core/pull/11815))
+
 ### Changed
 
 - **BREAKING:** `BridgeStatusControllerMessenger` requires the `MultichainTransactionsController:transactionConfirmed` and `MultichainTransactionsController:transactionFailed` events ([#11853](https://github.com/MetaMask/core/pull/11853))
