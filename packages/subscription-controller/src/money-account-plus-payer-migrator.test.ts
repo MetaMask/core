@@ -106,6 +106,15 @@ const MONEY_ACCOUNT_PLUS_PRICING: PricingResponse = {
 
 const NO_PRICING: PricingResponse = { products: [], paymentMethods: [] };
 
+const PERIOD_RUNNING = { currentPeriodEnd: '2099-01-01T00:00:00Z' };
+
+const PERIOD_OVER = { currentPeriodEnd: '2000-01-01T00:00:00Z' };
+
+const CARD_PAYMENT: Subscription['paymentMethod'] = {
+  type: 'card',
+  card: { brand: 'visa', last4: '4242', displayBrand: 'Visa' },
+};
+
 const PREMIUM_MIGRATION: DerivedIdentityMigration = {
   from: MONEY_ACCOUNT_ADDRESS.toLowerCase() as Hex,
   to: MPC_ADDRESS.toLowerCase() as Hex,
@@ -372,11 +381,28 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       },
     );
 
+    it('moves a canceled subscription while its paid period runs, as it still holds the premium eligibility', async () => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue([
+        {
+          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+          ...PERIOD_RUNNING,
+          status: 'canceled',
+        },
+      ]);
+
+      expect(await migrator.reconcile(CONTEXT)).toStrictEqual({
+        status: 'completed',
+      });
+      expect(mocks.updatePaymentMethod).toHaveBeenCalledTimes(1);
+    });
+
     it('moves the Money Account Plus subscription that has not ended when there are several subscriptions', async () => {
       const { migrator, mocks } = setup();
       mocks.getSubscriptions.mockResolvedValue([
         {
           ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+          ...PERIOD_OVER,
           id: 'canceled-subscription-id',
           status: 'canceled',
         },
@@ -461,9 +487,13 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       it.each<{ description: string; subscriptions: Subscription[] }>([
         { description: 'there is no subscription', subscriptions: [] },
         {
-          description: 'the subscription was canceled',
+          description: 'the paid period of the canceled subscription is over',
           subscriptions: [
-            { ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION, status: 'canceled' },
+            {
+              ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+              ...PERIOD_OVER,
+              status: 'canceled',
+            },
           ],
         },
         {
@@ -496,10 +526,7 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
           subscriptions: [
             {
               ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
-              paymentMethod: {
-                type: 'card',
-                card: { brand: 'visa', last4: '4242', displayBrand: 'Visa' },
-              },
+              paymentMethod: CARD_PAYMENT,
             },
           ],
         },
@@ -655,5 +682,167 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
         expect(migrator.getStatus(context)).toStrictEqual({ status });
       },
     );
+  });
+
+  describe('checkBeforeLink', () => {
+    const CHECK_CONTEXT = {
+      previousAddress: MONEY_ACCOUNT_ADDRESS.toLowerCase() as Hex,
+    };
+
+    it.each<{ description: string; subscriptions: Subscription[] }>([
+      { description: 'there is no subscription', subscriptions: [] },
+      {
+        description: 'the subscription is awaiting funds',
+        subscriptions: [
+          {
+            ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+            paymentMethod: CARD_PAYMENT,
+            status: 'awaiting_funds',
+          },
+        ],
+      },
+      {
+        description: 'the paid period of the canceled subscription is over',
+        subscriptions: [
+          {
+            ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+            ...PERIOD_OVER,
+            paymentMethod: CARD_PAYMENT,
+            status: 'canceled',
+          },
+        ],
+      },
+      {
+        description: 'the subscription expired before its first payment',
+        subscriptions: [
+          {
+            ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+            paymentMethod: CARD_PAYMENT,
+            status: 'incomplete_expired',
+          },
+        ],
+      },
+      {
+        description: 'the subscription is for another product',
+        subscriptions: [
+          {
+            ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+            paymentMethod: CARD_PAYMENT,
+            products: [
+              {
+                name: 'shield',
+                currency: 'usd',
+                unitAmount: 999,
+                unitDecimals: 2,
+              },
+            ],
+          },
+        ],
+      },
+    ])(
+      'allows a migration that is not premium, as $description',
+      async ({ subscriptions }) => {
+        const { migrator, mocks } = setup();
+        mocks.getSubscriptions.mockResolvedValue(subscriptions);
+
+        expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
+          status: 'allowed',
+        });
+      },
+    );
+
+    it.each<{ description: string; subscription: Subscription }>([
+      {
+        description: 'an active subscription',
+        subscription: MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+      },
+      {
+        description: 'a past due subscription',
+        subscription: {
+          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+          status: 'past_due',
+        },
+      },
+      {
+        description: 'a canceled subscription whose paid period runs',
+        subscription: {
+          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+          ...PERIOD_RUNNING,
+          status: 'canceled',
+        },
+      },
+    ])(
+      'allows a premium migration when the Money Account pays in crypto for $description',
+      async ({ subscription }) => {
+        const { migrator, mocks } = setup();
+        mocks.getSubscriptions.mockResolvedValue([subscription]);
+
+        expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
+          status: 'allowed',
+        });
+        expect(mocks.getSubscriptions).toHaveBeenCalledTimes(1);
+        expect(mocks.getPricing).toHaveBeenCalledTimes(1);
+        expect(mocks.prepareDelegation).not.toHaveBeenCalled();
+        expect(mocks.updatePaymentMethod).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each<{
+      description: string;
+      subscription: Subscription;
+      reason: string;
+    }>([
+      {
+        description: 'the subscription is paid by card',
+        subscription: {
+          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+          paymentMethod: CARD_PAYMENT,
+        },
+        reason:
+          'Money Account Plus is paid by card, and the migration can only move a payment in crypto from the Money Account',
+      },
+      {
+        description:
+          'a canceled subscription whose paid period runs is paid by card',
+        subscription: {
+          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+          ...PERIOD_RUNNING,
+          paymentMethod: CARD_PAYMENT,
+          status: 'canceled',
+        },
+        reason:
+          'Money Account Plus is paid by card, and the migration can only move a payment in crypto from the Money Account',
+      },
+      {
+        description: 'another address pays for the subscription',
+        subscription: buildCryptoSubscription(OTHER_ADDRESS),
+        reason:
+          'Money Account Plus is paid by another account, and the migration can only move a payment in crypto from the Money Account',
+      },
+    ])(
+      'refuses a premium migration when $description',
+      async ({ subscription, reason }) => {
+        const { migrator, mocks } = setup();
+        mocks.getSubscriptions.mockResolvedValue([subscription]);
+
+        expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
+          status: 'refused',
+          reason,
+        });
+      },
+    );
+
+    it('refuses a premium migration when Money Account Plus has no price for the subscription interval', async () => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue([
+        MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+      ]);
+      mocks.getPricing.mockResolvedValue(NO_PRICING);
+
+      expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
+        status: 'refused',
+        reason: "Money Account Plus has no 'month' price",
+      });
+    });
   });
 });
