@@ -116,6 +116,16 @@ function getRequiredAssetToken(
   asset: RequiredAsset,
   messenger: TransactionPayControllerMessenger,
 ): TransactionPayRequiredToken | undefined {
+  if (!asset.assetId) {
+    return buildRequiredToken(
+      transaction,
+      transaction.chainId,
+      asset.address,
+      asset.amount,
+      messenger,
+    );
+  }
+
   const evmAsset = getEvmAsset(asset.assetId);
 
   if (!evmAsset) {

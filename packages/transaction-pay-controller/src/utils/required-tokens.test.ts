@@ -37,7 +37,6 @@ describe('Required Tokens Utils', () => {
     describe('with requiredAssets', () => {
       it('returns tokens from requiredAssets instead of parsing transaction', () => {
         const tokenAddress = '0xabc123' as Hex;
-        const assetId = `eip155:1/erc20:${tokenAddress}` as const;
 
         getTokenInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
         getTokenBalanceMock.mockReturnValue('5000000');
@@ -50,8 +49,8 @@ describe('Required Tokens Utils', () => {
           ...TRANSACTION_META_MOCK,
           requiredAssets: [
             {
+              address: tokenAddress,
               amount: '0x2DC6C0',
-              assetId,
               standard: 'erc20',
             },
           ],
@@ -66,7 +65,7 @@ describe('Required Tokens Utils', () => {
             amountHuman: '3',
             amountRaw: '3000000',
             amountUsd: '3',
-            assetId,
+            assetId: `eip155:1/erc20:${tokenAddress}`,
             balanceFiat: '5',
             balanceHuman: '5',
             balanceRaw: '5000000',
@@ -93,11 +92,13 @@ describe('Required Tokens Utils', () => {
           ...TRANSACTION_META_MOCK,
           requiredAssets: [
             {
+              address: tokenAddress1,
               amount: '0x2DC6C0',
               assetId: `eip155:1/erc20:${tokenAddress1}`,
               standard: 'erc20',
             },
             {
+              address: tokenAddress2,
               amount: '0x1E8480',
               assetId: `eip155:1/erc20:${tokenAddress2}`,
               standard: 'erc20',
@@ -112,7 +113,7 @@ describe('Required Tokens Utils', () => {
         expect(result[1].assetId).toBe(`eip155:1/erc20:${tokenAddress2}`);
       });
 
-      it('uses the chain of the required asset rather than the transaction', () => {
+      it('uses the asset ID of the required asset over the address and transaction chain', () => {
         const tokenAddress = '0xabc123' as Hex;
         const chainId = '0x89' as Hex;
 
@@ -127,6 +128,7 @@ describe('Required Tokens Utils', () => {
           ...TRANSACTION_META_MOCK,
           requiredAssets: [
             {
+              address: '0xdef456',
               amount: '0x2DC6C0',
               assetId: `eip155:137/erc20:${tokenAddress}`,
               standard: 'erc20',
@@ -168,6 +170,7 @@ describe('Required Tokens Utils', () => {
           ...TRANSACTION_META_MOCK,
           requiredAssets: [
             {
+              address: NATIVE_TOKEN_ADDRESS,
               amount: '0x1',
               assetId: 'eip155:1/slip44:60',
               standard: 'native',
@@ -198,6 +201,7 @@ describe('Required Tokens Utils', () => {
           ...TRANSACTION_META_MOCK,
           requiredAssets: [
             {
+              address: '0x0',
               amount: '0x2DC6C0',
               assetId:
                 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
@@ -220,8 +224,8 @@ describe('Required Tokens Utils', () => {
           ...TRANSACTION_META_MOCK,
           requiredAssets: [
             {
+              address: tokenAddress,
               amount: '0x2DC6C0',
-              assetId: `eip155:1/erc20:${tokenAddress}`,
               standard: 'erc20',
             },
           ],

@@ -1,8 +1,5 @@
 import { Web3Provider } from '@ethersproject/providers';
-import {
-  formatAddressToAssetId,
-  formatChainIdToDec,
-} from '@metamask/bridge-controller';
+import { formatChainIdToDec } from '@metamask/bridge-controller';
 import type { QuoteResponseV1, Trade } from '@metamask/bridge-controller';
 import { buildMoneyAccountDepositBatch } from '@metamask/money-account-utils';
 import type { MoneyAccountVaultConfig } from '@metamask/money-account-utils';
@@ -142,14 +139,6 @@ export async function* submitDepositHandler(
     provider,
   );
 
-  const underlyingAssetId = formatAddressToAssetId(
-    vaultConfig.underlyingToken,
-    vaultConfig.chainId,
-  );
-  if (!underlyingAssetId) {
-    throw new Error('Failed to get money account deposit asset ID');
-  }
-
   // Generate deposit txs for received amount
   const tradeData = await generateDepositTxs(
     quoteResponse,
@@ -174,8 +163,8 @@ export async function* submitDepositHandler(
     isGasFeeSponsored: CHAIN_IDS.MONAD === vaultConfig.chainId,
     requiredAssets: [
       {
+        address: vaultConfig.underlyingToken,
         amount: `0x${receivedAmount.toString(16)}`,
-        assetId: underlyingAssetId,
         standard: 'erc20',
       },
     ],
