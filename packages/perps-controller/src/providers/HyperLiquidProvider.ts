@@ -1099,7 +1099,7 @@ type ChaseOrderMaxDistanceReachedHandler = (
   event: ChaseOrderMaxDistanceReached,
 ) => void;
 
-type ChaseOrderFirstRestHandler = (event: WaitingChaseSettled) => void;
+type WaitingChaseSettledHandler = (event: WaitingChaseSettled) => void;
 
 type HyperLiquidProviderOptions = {
   isTestnet?: boolean;
@@ -1123,7 +1123,7 @@ type HyperLiquidProviderOptions = {
    * without ever resting. One push per settled waiting session; no reads are
    * made to deliver it.
    */
-  onWaitingChaseSettled?: ChaseOrderFirstRestHandler;
+  onWaitingChaseSettled?: WaitingChaseSettledHandler;
   getAgentSigner?: HyperLiquidCredentials['getAgentSigner'];
   // Whether an account can sign with an agent at all; without it, any
   // `getAgentSigner` counts as one.
@@ -1457,7 +1457,7 @@ type ChaseSession = {
    */
   pendingInitialPlacement: boolean;
   /** True once the session's settle push has been sent, whatever it said. */
-  firstRestReported: boolean;
+  settledReported: boolean;
   /** Why this session stopped without a resting child, when the status alone
    * would read as one that kept a child on the book. */
   stopReason?: ChaseOrderStatus;
@@ -2164,7 +2164,7 @@ export class HyperLiquidProvider implements PerpsProvider {
 
   readonly #onChaseOrderMaxDistanceReached?: ChaseOrderMaxDistanceReachedHandler;
 
-  readonly #onWaitingChaseSettled?: ChaseOrderFirstRestHandler;
+  readonly #onWaitingChaseSettled?: WaitingChaseSettledHandler;
 
   constructor(options: HyperLiquidProviderOptions) {
     this.#deps = options.platformDependencies;
@@ -9920,7 +9920,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       retryingOrderId: null,
       pendingReplacement: null,
       pendingInitialPlacement: !orderId,
-      firstRestReported: false,
+      settledReported: false,
       restingPrice: quotePrice,
       arrivalPrice: quotePrice,
       startedAt: Date.now(),
@@ -10718,7 +10718,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       // boundary: pushed once as data, so the analytics owner needs no read
       // and no subscription to see it.
       session.pendingInitialPlacement = false;
-      session.firstRestReported = true;
+      session.settledReported = true;
       this.#onWaitingChaseSettled?.({
         handle: sessionId,
         outcome: 'rested',
@@ -11073,14 +11073,6 @@ export class HyperLiquidProvider implements PerpsProvider {
   }
 
   /**
-   * Report a waiting session that stopped without ever resting, so the
-   * first-rest callback settles it too: one push, no reads. The flip of
-   * `pendingInitialPlacement` makes this fire at most once per session.
-   *
-   * @param sessionId - Session that stopped.
-   * @param session - The session itself.
-   */
-  /**
    * Settle the first-rest watch of a session that stopped without ever
    * resting, pushing that outcome once. Every path that stops a session
    * calls this; it reports only one that was waiting and owns no child, so
@@ -11091,13 +11083,13 @@ export class HyperLiquidProvider implements PerpsProvider {
    */
   #reportWaitingSessionEnded(sessionId: string, session: ChaseSession): void {
     if (
-      session.firstRestReported ||
+      session.settledReported ||
       !session.pendingInitialPlacement ||
       session.orderId !== null
     ) {
       return;
     }
-    session.firstRestReported = true;
+    session.settledReported = true;
     this.#onWaitingChaseSettled?.({
       handle: sessionId,
       outcome: 'ended',
