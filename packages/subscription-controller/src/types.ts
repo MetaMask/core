@@ -774,6 +774,9 @@ export type ISubscriptionService = {
   updatePaymentMethodCrypto(
     request: UpdatePaymentMethodCryptoRequest,
   ): Promise<void>;
+  replacePaymentMethod(
+    request: ReplacePaymentMethodRequest,
+  ): Promise<ReplacePaymentMethodResponse>;
   payLastInvoice(request: { subscriptionId: string }): Promise<Subscription>;
   verifyPaymentMethod(request: {
     subscriptionId: string;
@@ -882,6 +885,44 @@ export type UpdateDelegationPaymentMethodCryptoRequest =
 export type UpdatePaymentMethodCryptoRequest =
   | UpdateErc20PaymentMethodCryptoRequest
   | UpdateDelegationPaymentMethodCryptoRequest;
+
+type ReplaceCryptoPaymentMethodBase = {
+  chainId: Hex;
+  payerAddress: Hex;
+  tokenSymbol: string;
+  recurringInterval?: RecurringInterval;
+};
+
+/**
+ * ERC-20 approval payload of `POST /subscriptions/:id/payment-method`.
+ */
+export type ReplaceErc20PaymentMethod = ReplaceCryptoPaymentMethodBase & {
+  authMethod: typeof CRYPTO_AUTH_METHODS.ERC20_APPROVAL;
+  rawTransaction: Hex;
+  billingCycles: number;
+  delegationHash?: never;
+};
+
+/**
+ * Delegation payload of `POST /subscriptions/:id/payment-method`.
+ */
+export type ReplaceDelegationPaymentMethod = ReplaceCryptoPaymentMethodBase & {
+  authMethod: typeof CRYPTO_AUTH_METHODS.DELEGATION;
+  delegationHash: Hex;
+  rawTransaction?: never;
+};
+
+/**
+ * Request of `POST /subscriptions/:id/payment-method`. Crypto only. Use
+ * `updatePaymentMethod` for card.
+ */
+export type ReplacePaymentMethodRequest = {
+  subscriptionId: string;
+  type: Extract<PaymentType, 'crypto'>;
+  crypto: ReplaceErc20PaymentMethod | ReplaceDelegationPaymentMethod;
+};
+
+export type ReplacePaymentMethodResponse = Subscription;
 
 export type BillingPortalResponse = {
   url: string;

@@ -41,6 +41,7 @@ import type {
   SubscriptionServiceSubmitSponsorshipIntentsAction,
   SubscriptionServiceSubmitUserEventAction,
   SubscriptionServiceUnCancelSubscriptionAction,
+  SubscriptionServiceReplacePaymentMethodAction,
   SubscriptionServiceUpdatePaymentMethodCardAction,
   SubscriptionServiceUpdatePaymentMethodCryptoAction,
   SubscriptionServicePayLastInvoiceAction,
@@ -67,6 +68,8 @@ import type {
   SubmitUserEventRequest,
   TokenPaymentInfo,
   UpdatePaymentMethodCardResponse,
+  ReplacePaymentMethodRequest,
+  ReplacePaymentMethodResponse,
   UpdatePaymentMethodOpts,
   CachedLastSelectedPaymentMethod,
   CacheLastSelectedPaymentMethodRequest,
@@ -134,6 +137,7 @@ type AllowedActions =
   | SubscriptionServiceUnCancelSubscriptionAction
   | SubscriptionServiceStartSubscriptionWithCardAction
   | SubscriptionServiceStartSubscriptionWithCryptoAction
+  | SubscriptionServiceReplacePaymentMethodAction
   | SubscriptionServiceUpdatePaymentMethodCardAction
   | SubscriptionServiceUpdatePaymentMethodCryptoAction
   | SubscriptionServicePayLastInvoiceAction
@@ -283,6 +287,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'submitSubscriptionCryptoApproval',
   'getCryptoApproveTransactionParams',
   'updatePaymentMethod',
+  'replacePaymentMethod',
   'retryCryptoCharge',
   'getBillingPortalUrl',
   'cacheLastSelectedPaymentMethod',
@@ -913,6 +918,25 @@ export class SubscriptionController extends StaticIntervalPollingController()<
       return await this.getSubscriptions();
     }
     throw new Error('Invalid payment type');
+  }
+
+  /**
+   * Replaces a subscription's crypto payment method, then refreshes the
+   * subscriptions and the access token.
+   *
+   * @param request - The replace payment method request.
+   * @returns The updated subscription.
+   */
+  async replacePaymentMethod(
+    request: ReplacePaymentMethodRequest,
+  ): Promise<ReplacePaymentMethodResponse> {
+    const response = await this.messenger.call(
+      'SubscriptionService:replacePaymentMethod',
+      request,
+    );
+    await this.getSubscriptions();
+    this.triggerAccessTokenRefresh();
+    return response;
   }
 
   /**

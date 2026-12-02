@@ -17,7 +17,7 @@ import type { SubscriptionDelegationServicePrepareDelegationAction } from './sub
 import type {
   SubscriptionControllerGetPricingAction,
   SubscriptionControllerGetSubscriptionsAction,
-  SubscriptionControllerUpdatePaymentMethodAction,
+  SubscriptionControllerReplacePaymentMethodAction,
 } from './SubscriptionController-method-action-types.js';
 import type { SubscriptionControllerGetStateAction } from './SubscriptionController.js';
 import {
@@ -50,7 +50,7 @@ type AllowedActions =
   | SubscriptionControllerGetPricingAction
   | SubscriptionControllerGetStateAction
   | SubscriptionControllerGetSubscriptionsAction
-  | SubscriptionControllerUpdatePaymentMethodAction
+  | SubscriptionControllerReplacePaymentMethodAction
   | SubscriptionDelegationServicePrepareDelegationAction;
 
 /**
@@ -76,7 +76,7 @@ type MoneyAccountPlusCryptoPayment = {
  * subscription delegation, which also registers its subscription intent, and
  * becomes the payer of the subscription.
  *
- * `SubscriptionController:updatePaymentMethod` takes no idempotency key, so
+ * `SubscriptionController:replacePaymentMethod` takes no idempotency key, so
  * instead of one, `reconcile` reads the payer fresh first and only moves a
  * subscription the Money Account still pays.
  *
@@ -206,16 +206,17 @@ async function reconcile(
       currentAddress,
       recurringInterval,
     );
-    await messenger.call('SubscriptionController:updatePaymentMethod', {
-      paymentType: PAYMENT_TYPES.byCrypto,
+    await messenger.call('SubscriptionController:replacePaymentMethod', {
       subscriptionId: subscription.id,
-      chainId: cryptoPayment.chainId,
-      payerAddress: currentAddress,
-      tokenSymbol: cryptoPayment.tokenSymbol,
-      recurringInterval,
-      billingCycles: price.minBillingCycles,
-      cryptoAuthMethod: CRYPTO_AUTH_METHODS.DELEGATION,
-      delegationHash,
+      type: PAYMENT_TYPES.byCrypto,
+      crypto: {
+        authMethod: CRYPTO_AUTH_METHODS.DELEGATION,
+        chainId: cryptoPayment.chainId,
+        payerAddress: currentAddress,
+        tokenSymbol: cryptoPayment.tokenSymbol,
+        recurringInterval,
+        delegationHash,
+      },
     });
     return { status: 'completed' };
   }
