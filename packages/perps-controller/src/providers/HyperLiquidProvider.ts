@@ -1343,9 +1343,8 @@ type ChaseSession = {
    * Settles when an in-flight replacement has finished resting (or failed).
    * Null while no placement is in flight.
    *
-   * `orderId` is null for the whole of that round trip, which is
-   * indistinguishable from "nothing rests" unless a canceller can tell the two
-   * apart — so a cancel joins this before deciding what to cancel.
+   * `orderId` is null throughout placement. A first-rest watch must wait
+   * for the venue response before reporting that a stopped session never rested.
    */
   pendingReplacement: Promise<void> | null;
   /** Price the resting order sits at. */
@@ -9768,59 +9767,11 @@ export class HyperLiquidProvider implements PerpsProvider {
     } else if (quotePrice !== session.restingPrice) {
       const outcome = await this.#cancelChaseChild(session);
 
-      // The cancel is a second round trip, and this is the window where a
-      // caller's `cancelOrder` does the most damage: it would cancel the order
-      // this tick has already cancelled, report the cancel incomplete, and then
-      // this tick would rest a replacement the caller has no idea exists.
-      // Stopping here leaves nothing on the book.
-      if (!session.active) {
-        // A refused cancel leaves the child resting. Preserve its ID so the
-        // caller that stopped this session can report an incomplete cancel and
-        // retry it instead of orphaning the order.
-        if (outcome !== CancelChildOutcome.Refused) {
-          // The child is off the book either way, but its ending is not known
-          // until its status is read: a fill that landed during the cancel
-          // round trip must not be recorded as a cancellation. Read it here,
-          // so the caller's termination records the truth.
-          const stoppedOrderId = session.orderId;
-          session.orderId = null;
-          if (stoppedOrderId !== null) {
-            try {
-              const remainder = await this.#readOrderRemainder(
-                stoppedOrderId,
-                CHASE_ORDER_STATUS_RETRY_COUNT,
-              );
-              if (remainder.terminalStatus === null) {
-                // Still shown open: our cancel was confirmed, so the ending
-                // is the cancellation, with the remainder it confirmed.
-                session.status = CHASE_ORDER_STATUS.Canceled;
-                if (remainder.remainingSize !== null) {
-                  session.size = remainder.remainingSize;
-                }
-              } else {
-                session.status = remainder.terminalStatus;
-                session.size = remainder.remainingSize ?? '0';
-              }
-            } catch (error) {
-              // The ending could not be read: keep the child ID for a later
-              // read, and leave the status alone for the caller's termination
-              // to leave unrecorded.
-              session.unresolvedOrderId = stoppedOrderId;
-              this.#deps.debugLogger.log('Chase order status unavailable', {
-                sessionId,
-                orderId: stoppedOrderId,
-                error: ensureError(
-                  error,
-                  'HyperLiquidProvider.chaseStoppedTickStatus',
-                ).message,
-              });
-            }
-          }
-        }
-        return;
-      }
-
       if (outcome === CancelChildOutcome.Refused) {
+        if (!session.active) {
+          // The caller that stopped the session still needs its resting ID.
+          return;
+        }
         // The exchange kept the order, so it is still resting at the old price.
         // Placing the replacement anyway would double the position. Leave it
         // alone and try again on the next tick, which is why this falls through
@@ -9830,111 +9781,68 @@ export class HyperLiquidProvider implements PerpsProvider {
           orderId: session.orderId,
         });
         reachedMaxDistance = false;
-      } else if (outcome === CancelChildOutcome.Gone) {
-        // The order left the book between ticks: it filled, or something else
-        // cancelled it. There is nothing left to chase.
-        const goneOrderId = session.orderId;
-        session.orderId = null;
-        session.active = false;
-        let remainder: ChaseOrderRemainder;
-        try {
-          remainder = await this.#readOrderRemainder(
-            goneOrderId,
-            CHASE_ORDER_STATUS_RETRY_COUNT,
-          );
-        } catch (error) {
-          session.status = CHASE_ORDER_STATUS.Failed;
-          this.#deps.debugLogger.log('Chase order status unavailable', {
-            sessionId,
-            orderId: goneOrderId,
-            error: ensureError(
-              error,
-              'HyperLiquidProvider.chaseGoneOrderStatus',
-            ).message,
-          });
-          await this.#rebalanceChaseSession(session);
+      } else {
+        const childOrderId = session.orderId;
+        if (childOrderId === null) {
+          // A snapshot already observed the child's terminal status.
           return;
         }
-        session.status = remainder.terminalStatus ?? CHASE_ORDER_STATUS.Failed;
-        if (remainder.remainingSize !== null) {
-          session.size = remainder.remainingSize;
-        }
-        this.#reportWaitingSessionEnded(sessionId, session);
-        this.#deps.debugLogger.log('Chase order no longer resting', {
-          sessionId,
-          status: session.status,
-          remainingSize: session.size,
-        });
-        await this.#rebalanceChaseSession(session);
-        return;
-      } else {
-        // The cancel is confirmed, so the session owns nothing from here on.
-        // Recorded before the read rather than after it: a read that rejects
-        // would otherwise leave the session naming an order that is already off
-        // the book, and recovery would reschedule a chase with nothing resting.
-        const cancelledOrderId = session.orderId;
-        session.replacingOrderId = cancelledOrderId;
+        session.replacingOrderId = childOrderId;
         session.orderId = null;
 
-        // No further fills can reach a cancelled order, so what it did not fill
-        // is now fixed. Sampling before the cancel would have left a window in
-        // which a fill lands and is then re-placed.
+        // Sample after the cancel, so fills that landed during the round trip
+        // count both toward a replacement and toward a concurrent user stop.
         let remainder: ChaseOrderRemainder;
         try {
           remainder = await this.#readOrderRemainder(
-            cancelledOrderId,
+            childOrderId,
             CHASE_ORDER_STATUS_RETRY_COUNT,
           );
         } catch (error) {
           session.replacingOrderId = null;
-          throw error;
+          if (session.active && outcome === CancelChildOutcome.Cancelled) {
+            throw error;
+          }
+          this.#deps.debugLogger.log('Chase order status unavailable', {
+            sessionId,
+            orderId: childOrderId,
+            error: ensureError(error, 'HyperLiquidProvider.chaseRepriceStatus')
+              .message,
+          });
+          if (session.active) {
+            // The active chase lost its child and could not determine why.
+            session.active = false;
+            session.status = CHASE_ORDER_STATUS.Failed;
+            await this.#rebalanceChaseSession(session);
+          } else {
+            // The user stopped this tick; don't publish a guessed ending.
+            session.unresolvedOrderId = childOrderId;
+          }
+          return;
         }
 
-        // Another round trip, another window for a cancel to land. By now the
-        // old order is already off the book, so a cancel that arrived during it
-        // found nothing to cancel and reported success — resting a replacement
-        // after that would put an order on the book the caller believes is gone
-        // and has no handle for.
-        if (!session.active || !this.#chaseSessions.has(sessionId)) {
-          // The caller's cancellation (or a stop) landed during the remainder
-          // read. The child is off the book, but its ending is not known until
-          // its status is read: a fill that landed during the cancel must not
-          // be recorded as a cancellation. Reconcile it now, so the caller's
-          // termination snapshot records the truth.
+        if (
+          !session.active ||
+          !this.#chaseSessions.has(sessionId) ||
+          outcome === CancelChildOutcome.Gone
+        ) {
           session.replacingOrderId = null;
-          try {
-            const stoppedRemainder = await this.#readOrderRemainder(
-              cancelledOrderId,
-              CHASE_ORDER_STATUS_RETRY_COUNT,
-            );
-            if (stoppedRemainder.terminalStatus === null) {
-              // Still shown open: our cancel was confirmed, so the ending
-              // is the cancellation, with the remainder it confirmed.
-              session.status = CHASE_ORDER_STATUS.Canceled;
-              if (stoppedRemainder.remainingSize !== null) {
-                session.size = stoppedRemainder.remainingSize;
-              }
-            } else {
-              session.status = stoppedRemainder.terminalStatus;
-              session.size = stoppedRemainder.remainingSize ?? '0';
-            }
-          } catch (error) {
-            // The ending could not be read: keep the child ID for a later
-            // read, and leave the status for the caller's termination to
-            // leave unrecorded.
-            session.unresolvedOrderId = cancelledOrderId;
-            this.#deps.debugLogger.log('Chase order status unavailable', {
-              sessionId,
-              orderId: cancelledOrderId,
-              error: ensureError(
-                error,
-                'HyperLiquidProvider.chaseMidRepriceStatus',
-              ).message,
-            });
+          if (remainder.terminalStatus !== null) {
+            session.status = remainder.terminalStatus;
+            session.size = remainder.remainingSize ?? '0';
+          } else if (outcome === CancelChildOutcome.Cancelled) {
+            session.status = CHASE_ORDER_STATUS.Canceled;
+            session.size = remainder.remainingSize ?? session.size;
+          } else {
+            // Gone rules out a replacement, not a fill. An open status cannot
+            // distinguish a fill from a cancellation while the index catches up.
+            session.status = CHASE_ORDER_STATUS.TerminationPending;
+            session.unresolvedOrderId = childOrderId;
           }
-          this.#deps.debugLogger.log('Chase cancelled mid-reprice', {
-            sessionId,
-          });
+          if (session.active) {
+            session.active = false;
+            await this.#rebalanceChaseSession(session);
+          }
           return;
         }
 
@@ -11496,32 +11404,18 @@ export class HyperLiquidProvider implements PerpsProvider {
     // otherwise re-place the very order being cancelled.
     this.#stopChaseSession(params.orderId);
 
-    // A replacement already in flight cannot be called off, so the cancel waits
-    // for it and then cancels whatever it rested. Deciding without waiting would
-    // read the session's null `orderId` as "nothing rests" and report a clean
-    // cancellation over an order that was about to appear on the book.
-    if (session.pendingReplacement) {
-      await session.pendingReplacement;
-    }
+    // A tick can own the child cancel, its remainder read, or a replacement
+    // placement. Join it before interpreting a null orderId as a known ending.
+    await this.#chaseTickQueue;
 
-    // Nothing rests: the order filled, something else cancelled it, or a
-    // replacement failed to go up. Either way the session ends cleanly.
     if (session.orderId === null) {
-      // A session whose outcome is known takes its ending now: one that was
-      // still running is cancelled by its caller — a waiting Chase cancelled
-      // before its first child, or one whose refused replacement left
-      // nothing to chase — and one that already holds a terminal status
-      // keeps it. A session whose child's ending could not be read keeps its
-      // registration and its child ID, so a later read can still publish the
-      // truth; it gets no snapshot rather than a guessed cancellation.
-      const stillRunning = isChaseOrderRunning(session);
-      const outcomeKnown =
-        !stillRunning || session.unresolvedOrderId === undefined;
-      if (stillRunning && outcomeKnown) {
-        session.status = CHASE_ORDER_STATUS.Canceled;
-      }
-      if (!outcomeKnown) {
+      if (session.unresolvedOrderId !== undefined) {
+        // Leave the session registered for a later terminal status read.
         return { success: true, orderId: params.orderId };
+      }
+      if (isChaseOrderRunning(session)) {
+        // Stopped between placements with no outstanding child to reconcile.
+        session.status = CHASE_ORDER_STATUS.Canceled;
       }
       const chaseOrder = this.#chaseSnapshot(params.orderId, session);
       session.removeAfterRebalance = true;
@@ -12531,8 +12425,6 @@ export class HyperLiquidProvider implements PerpsProvider {
     let accountContext: AccountSupportContext | undefined;
     try {
       if (owningChase) {
-        this.#stopChaseSession(owningChase[0]);
-        await this.#chaseTickQueue;
         const result = await this.#cancelChaseOrder({
           ...params,
           orderId: owningChase[0],
@@ -12686,9 +12578,6 @@ export class HyperLiquidProvider implements PerpsProvider {
       );
       for (const handle of new Set(chaseRoutes.map((route) => route.handle))) {
         this.#stopChaseSession(handle);
-      }
-      if (chaseRoutes.length > 0) {
-        await this.#chaseTickQueue;
       }
       for (const { handle, index, order } of chaseRoutes) {
         const result = await this.#cancelStrategyOrder({

@@ -3,12 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HYPERLIQUID_ACCOUNT_SUPPORT_RECHECK_MS } from '../../../src/constants/hyperLiquidConfig.js';
 import { CHASE_ORDER_STATUS } from '../../../src/constants/perpsConfig.js';
 import type { HyperLiquidProvider } from '../../../src/providers/HyperLiquidProvider.js';
+import type { CancelOrderResult } from '../../../src/types/index.js';
 import {
   baseOrder,
   createTestProvider,
   setUpStrategyProvider,
   useStrategyClients,
 } from '../../helpers/hyperLiquidStrategyOrders.js';
+import type { Deferred } from '../../helpers/serviceMocks.js';
+import { createDeferred } from '../../helpers/serviceMocks.js';
 
 vi.mock('../../../src/services/HyperLiquidClientService');
 vi.mock('../../../src/services/HyperLiquidWalletService');
@@ -969,61 +972,155 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
     },
   );
 
-  it('records a fill when a user cancellation lands during a reprice cancel whose child is already gone', async () => {
-    const wouldCross = new Error(
-      'Post only order would have immediately matched',
-    );
-    let releaseCancel!: (response: Record<string, unknown>) => void;
-    const heldCancel = new Promise<Record<string, unknown>>((resolve) => {
-      releaseCancel = resolve;
+  describe('user cancellation during a reprice', () => {
+    let handle: string;
+    let venueCancel: Deferred<Record<string, unknown>>;
+    let remainder: Deferred<Record<string, unknown>>;
+    const cancel = vi.fn();
+    const order = vi.fn();
+    const orderStatus = vi.fn();
+
+    /** Advance to the repricing cancel without resolving either venue response. */
+    async function startReprice(): Promise<void> {
+      venueCancel = createDeferred();
+      remainder = createDeferred();
+      cancel.mockReturnValueOnce(venueCancel.promise);
+      order.mockResolvedValueOnce(restedAs(55));
+      orderStatus
+        .mockResolvedValueOnce(childStatus('open', '1'))
+        .mockReturnValueOnce(remainder.promise);
+      const l2Book = vi
+        .fn()
+        .mockResolvedValueOnce(ethBook([{ px: '2999', sz: '10' }]))
+        .mockResolvedValue(
+          ethBook([
+            { px: '2999.1', sz: '1' }, // Only our child is left at this level.
+            { px: '2998', sz: '10' },
+          ]),
+        );
+      useStrategyClients({
+        exchange: { order, cancel },
+        info: { l2Book, orderStatus },
+      });
+      ({ orderId: handle = '' } = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'chase',
+        chaseIntervalMs: 1000,
+      }));
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(cancel).toHaveBeenCalledExactlyOnceWith({
+        cancels: [{ a: 1, o: 55 }],
+      });
+      expect(orderStatus).toHaveBeenCalledTimes(1);
+    }
+
+    describe('when the repricing cancel reports the child gone', () => {
+      let cancellation: Promise<CancelOrderResult>;
+
+      /** Cancel while the venue cancel is pending, then hold the gone child’s status read. */
+      async function cancelDuringReprice(): Promise<void> {
+        await startReprice();
+        cancellation = provider.cancelOrder({
+          orderId: handle,
+          symbol: 'ETH',
+        });
+        venueCancel.resolve({
+          status: 'ok',
+          response: {
+            data: {
+              statuses: [
+                {
+                  error: 'Order was never placed, already canceled, or filled.',
+                },
+              ],
+            },
+          },
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(orderStatus).toHaveBeenCalledTimes(2);
+        expect(
+          await Promise.race([cancellation, Promise.resolve('pending')]),
+        ).toBe('pending');
+      }
+
+      it('records a confirmed fill in the cancellation snapshot', async () => {
+        await cancelDuringReprice();
+        remainder.resolve(childStatus('filled', '0'));
+        expect(await cancellation).toMatchObject({
+          success: true,
+          chaseOrder: {
+            handle,
+            restingOrderId: null,
+            remainingSize: '0',
+            status: CHASE_ORDER_STATUS.Filled,
+          },
+        });
+        expect(order).toHaveBeenCalledTimes(1);
+        expect(cancel).toHaveBeenCalledTimes(1);
+        expect(await provider.getChaseOrders()).toStrictEqual([]);
+      });
+
+      it('keeps a gone child unresolved while status is open and records its later fill', async () => {
+        await cancelDuringReprice();
+        remainder.resolve(childStatus('open', '1'));
+        expect(await cancellation).toStrictEqual({
+          success: true,
+          orderId: handle,
+        });
+        orderStatus.mockResolvedValueOnce(childStatus('open', '1'));
+        expect(await provider.getChaseOrders()).toStrictEqual([
+          expect.objectContaining({
+            handle,
+            restingOrderId: null,
+            status: CHASE_ORDER_STATUS.TerminationPending,
+          }),
+        ]);
+        orderStatus.mockResolvedValueOnce(childStatus('filled', '0'));
+        expect(await provider.getChaseOrders()).toStrictEqual([
+          expect.objectContaining({
+            handle,
+            restingOrderId: null,
+            remainingSize: '0',
+            status: CHASE_ORDER_STATUS.Filled,
+          }),
+        ]);
+      });
     });
-    const order = vi
-      .fn()
-      .mockResolvedValueOnce(restedAs(55))
-      .mockRejectedValue(wouldCross);
-    // The reprice's cancel response reports the child already gone: it filled
-    // while the response was in flight.
-    const cancel = vi.fn().mockImplementationOnce(() => heldCancel);
-    const { infoClient } = useStrategyClients({
-      exchange: { order, cancel },
-      info: {
-        l2Book: vi.fn().mockResolvedValue(ethBook([{ px: '2998', sz: '10' }])),
+
+    it.each(['canceled', 'open'])(
+      'waits for the partial-fill remainder on explicit strategy cancellation (venue status: %s)',
+      async (status) => {
+        await startReprice();
+        venueCancel.resolve({
+          status: 'ok',
+          response: { data: { statuses: ['success'] } },
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(orderStatus).toHaveBeenCalledTimes(2);
+        const cancellation = provider.cancelOrder({
+          orderId: handle,
+          symbol: 'ETH',
+          orderType: 'chase',
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        expect(
+          await Promise.race([cancellation, Promise.resolve('pending')]),
+        ).toBe('pending');
+        remainder.resolve(childStatus(status, '0.4'));
+        expect(await cancellation).toMatchObject({
+          success: true,
+          chaseOrder: {
+            handle,
+            restingOrderId: null,
+            remainingSize: '0.4',
+            status: CHASE_ORDER_STATUS.Canceled,
+          },
+        });
+        expect(order).toHaveBeenCalledTimes(1);
+        expect(cancel).toHaveBeenCalledTimes(1);
+        expect(await provider.getChaseOrders()).toStrictEqual([]);
       },
-    });
-    infoClient.orderStatus.mockResolvedValue(childStatus('filled', '0'));
-
-    vi.useFakeTimers();
-    const placed = await provider.placeOrder({
-      ...baseOrder,
-      orderType: 'chase',
-      chaseIntervalMs: 1000,
-    });
-
-    // The reprice cancel is in flight when the user cancels by handle.
-    await vi.advanceTimersByTimeAsync(1000);
-    const cancelPromise = provider.cancelOrder({
-      orderId: placed.orderId as string,
-      symbol: 'ETH',
-    });
-    await vi.advanceTimersByTimeAsync(0);
-
-    releaseCancel({
-      status: 'ok',
-      response: { data: { statuses: [{ error: 'order not found' }] } },
-    });
-
-    // The child's true ending is a fill, recorded in the cancellation
-    // snapshot instead of a guessed canceled status.
-    const cancelResult = await cancelPromise;
-    expect(cancelResult.success).toBe(true);
-    expect(cancelResult.chaseOrder).toMatchObject({
-      handle: placed.orderId,
-      restingOrderId: null,
-      remainingSize: '0',
-      status: CHASE_ORDER_STATUS.Filled,
-    });
-    expect(await provider.getChaseOrders()).toStrictEqual([]);
-    vi.useRealTimers();
+    );
   });
 
   it('reports a first rest, never an end, when a cancel lands during the waiting submission', async () => {
