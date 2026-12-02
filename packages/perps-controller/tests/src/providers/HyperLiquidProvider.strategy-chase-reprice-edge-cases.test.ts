@@ -969,6 +969,63 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
     },
   );
 
+  it('records a fill when a user cancellation lands during a reprice cancel whose child is already gone', async () => {
+    const wouldCross = new Error(
+      'Post only order would have immediately matched',
+    );
+    let releaseCancel!: (response: Record<string, unknown>) => void;
+    const heldCancel = new Promise<Record<string, unknown>>((resolve) => {
+      releaseCancel = resolve;
+    });
+    const order = vi
+      .fn()
+      .mockResolvedValueOnce(restedAs(55))
+      .mockRejectedValue(wouldCross);
+    // The reprice's cancel response reports the child already gone: it filled
+    // while the response was in flight.
+    const cancel = vi.fn().mockImplementationOnce(() => heldCancel);
+    const { infoClient } = useStrategyClients({
+      exchange: { order, cancel },
+      info: {
+        l2Book: vi.fn().mockResolvedValue(ethBook([{ px: '2998', sz: '10' }])),
+      },
+    });
+    infoClient.orderStatus.mockResolvedValue(childStatus('filled', '0'));
+
+    vi.useFakeTimers();
+    const placed = await provider.placeOrder({
+      ...baseOrder,
+      orderType: 'chase',
+      chaseIntervalMs: 1000,
+    });
+
+    // The reprice cancel is in flight when the user cancels by handle.
+    await vi.advanceTimersByTimeAsync(1000);
+    const cancelPromise = provider.cancelOrder({
+      orderId: placed.orderId as string,
+      symbol: 'ETH',
+    });
+    await vi.advanceTimersByTimeAsync(0);
+
+    releaseCancel({
+      status: 'ok',
+      response: { data: { statuses: [{ error: 'order not found' }] } },
+    });
+
+    // The child's true ending is a fill, recorded in the cancellation
+    // snapshot instead of a guessed canceled status.
+    const cancelResult = await cancelPromise;
+    expect(cancelResult.success).toBe(true);
+    expect(cancelResult.chaseOrder).toMatchObject({
+      handle: placed.orderId,
+      restingOrderId: null,
+      remainingSize: '0',
+      status: CHASE_ORDER_STATUS.Filled,
+    });
+    expect(await provider.getChaseOrders()).toStrictEqual([]);
+    vi.useRealTimers();
+  });
+
   it('reports a first rest, never an end, when a cancel lands during the waiting submission', async () => {
     const onWaitingChaseSettled = vi.fn();
     provider = createTestProvider({ onWaitingChaseSettled });

@@ -9778,7 +9778,44 @@ export class HyperLiquidProvider implements PerpsProvider {
         // caller that stopped this session can report an incomplete cancel and
         // retry it instead of orphaning the order.
         if (outcome !== CancelChildOutcome.Refused) {
+          // The child is off the book either way, but its ending is not known
+          // until its status is read: a fill that landed during the cancel
+          // round trip must not be recorded as a cancellation. Read it here,
+          // so the caller's termination records the truth.
+          const stoppedOrderId = session.orderId;
           session.orderId = null;
+          if (stoppedOrderId !== null) {
+            try {
+              const remainder = await this.#readOrderRemainder(
+                stoppedOrderId,
+                CHASE_ORDER_STATUS_RETRY_COUNT,
+              );
+              if (remainder.terminalStatus === null) {
+                // Still shown open: our cancel was confirmed, so the ending
+                // is the cancellation, with the remainder it confirmed.
+                session.status = CHASE_ORDER_STATUS.Canceled;
+                if (remainder.remainingSize !== null) {
+                  session.size = remainder.remainingSize;
+                }
+              } else {
+                session.status = remainder.terminalStatus;
+                session.size = remainder.remainingSize ?? '0';
+              }
+            } catch (error) {
+              // The ending could not be read: keep the child ID for a later
+              // read, and leave the status alone for the caller's termination
+              // to leave unrecorded.
+              session.unresolvedOrderId = stoppedOrderId;
+              this.#deps.debugLogger.log('Chase order status unavailable', {
+                sessionId,
+                orderId: stoppedOrderId,
+                error: ensureError(
+                  error,
+                  'HyperLiquidProvider.chaseStoppedTickStatus',
+                ).message,
+              });
+            }
+          }
         }
         return;
       }
@@ -9859,7 +9896,42 @@ export class HyperLiquidProvider implements PerpsProvider {
         // after that would put an order on the book the caller believes is gone
         // and has no handle for.
         if (!session.active || !this.#chaseSessions.has(sessionId)) {
+          // The caller's cancellation (or a stop) landed during the remainder
+          // read. The child is off the book, but its ending is not known until
+          // its status is read: a fill that landed during the cancel must not
+          // be recorded as a cancellation. Reconcile it now, so the caller's
+          // termination snapshot records the truth.
           session.replacingOrderId = null;
+          try {
+            const stoppedRemainder = await this.#readOrderRemainder(
+              cancelledOrderId,
+              CHASE_ORDER_STATUS_RETRY_COUNT,
+            );
+            if (stoppedRemainder.terminalStatus === null) {
+              // Still shown open: our cancel was confirmed, so the ending
+              // is the cancellation, with the remainder it confirmed.
+              session.status = CHASE_ORDER_STATUS.Canceled;
+              if (stoppedRemainder.remainingSize !== null) {
+                session.size = stoppedRemainder.remainingSize;
+              }
+            } else {
+              session.status = stoppedRemainder.terminalStatus;
+              session.size = stoppedRemainder.remainingSize ?? '0';
+            }
+          } catch (error) {
+            // The ending could not be read: keep the child ID for a later
+            // read, and leave the status for the caller's termination to
+            // leave unrecorded.
+            session.unresolvedOrderId = cancelledOrderId;
+            this.#deps.debugLogger.log('Chase order status unavailable', {
+              sessionId,
+              orderId: cancelledOrderId,
+              error: ensureError(
+                error,
+                'HyperLiquidProvider.chaseMidRepriceStatus',
+              ).message,
+            });
+          }
           this.#deps.debugLogger.log('Chase cancelled mid-reprice', {
             sessionId,
           });
@@ -11435,13 +11507,21 @@ export class HyperLiquidProvider implements PerpsProvider {
     // Nothing rests: the order filled, something else cancelled it, or a
     // replacement failed to go up. Either way the session ends cleanly.
     if (session.orderId === null) {
-      // A session that was still running is being cancelled by its caller:
-      // give it a terminal status and a snapshot, so the caller's merger
-      // records the cancellation instead of dropping the row. A session that
-      // never rested — a waiting Chase cancelled before its first child —
-      // publishes no price, per the snapshot's never-rested semantics.
-      if (isChaseOrderRunning(session)) {
+      // A session whose outcome is known takes its ending now: one that was
+      // still running is cancelled by its caller — a waiting Chase cancelled
+      // before its first child, or one whose refused replacement left
+      // nothing to chase — and one that already holds a terminal status
+      // keeps it. A session whose child's ending could not be read keeps its
+      // registration and its child ID, so a later read can still publish the
+      // truth; it gets no snapshot rather than a guessed cancellation.
+      const stillRunning = isChaseOrderRunning(session);
+      const outcomeKnown =
+        !stillRunning || session.unresolvedOrderId === undefined;
+      if (stillRunning && outcomeKnown) {
         session.status = CHASE_ORDER_STATUS.Canceled;
+      }
+      if (!outcomeKnown) {
+        return { success: true, orderId: params.orderId };
       }
       const chaseOrder = this.#chaseSnapshot(params.orderId, session);
       session.removeAfterRebalance = true;
