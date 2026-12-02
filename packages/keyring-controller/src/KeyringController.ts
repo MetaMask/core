@@ -3076,7 +3076,7 @@ export class KeyringController<
       // policy writes the vault if and only if the session state
       // changed. Only the commit runs — a failure of the action leaves
       // the transaction abandoned, restoring nothing.
-      const { transaction } = await this.#beginWalletTransaction(
+      const transaction = await this.#beginWalletTransaction(
         persistWhenSessionChanged,
       );
       await action();
