@@ -2,20 +2,19 @@ import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { CaipAssetType } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { mockModuleExcept } from '../../../tests/mock-module-except.js';
 import type {
   QuoteRequest,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../../types.js';
 import {
-  computeSolanaFeeRaw,
-  getSolanaRentReserveRaw,
-  getSolanaSource,
-  signAndSendSolanaTransaction,
-  waitForSolanaTransactionConfirmed,
-} from '../../utils/solana.js';
-import type { SolanaSource } from '../../utils/solana.js';
+  computeSnapFee,
+  getSnapReserveRaw,
+  getSnapSource,
+  signAndSendSnapTransaction,
+  waitForSnapTransactionConfirmed,
+} from '../../utils/snap-transaction.js';
+import type { SnapSource } from '../../utils/snap-transaction.js';
 import {
   getAssetBalance,
   getAssetFiatRate,
@@ -23,21 +22,15 @@ import {
 } from '../../utils/token.js';
 import { updateTransaction } from '../../utils/transaction.js';
 import {
-  getServerSolanaNetworkCost,
-  getServerSolanaSender,
-  requoteServerSolanaMax,
-  submitServerSolanaTransaction,
-  validateServerSolanaBalance,
-} from './server-solana.js';
-import type { ServerQuote, ServerSolanaTransactionStep } from './types.js';
+  getServerSnapNetworkCost,
+  getServerSnapSender,
+  requoteServerSnapMax,
+  submitServerSnapTransaction,
+  validateServerSnapBalance,
+} from './server-snap.js';
+import type { ServerQuote, ServerSnapTransactionStep } from './types.js';
 
-vi.mock(import('../../utils/solana.js'), async (importOriginal) =>
-  mockModuleExcept(await importOriginal(), [
-    'getSolanaNativeAssetId',
-    'isSolanaNativeRequest',
-    'SOLANA_DECIMALS',
-  ]),
-);
+vi.mock(import('../../utils/snap-transaction.js'));
 vi.mock(import('../../utils/token.js'));
 vi.mock(import('../../utils/transaction.js'));
 
@@ -47,16 +40,17 @@ const NATIVE_ASSET = `${SCOPE}/slip44:501` as CaipAssetType;
 const USDC_ASSET =
   `${SCOPE}/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v` as CaipAssetType;
 
-const SOURCE: SolanaSource = {
+const SOURCE: SnapSource = {
   accountId: 'wallet-account-uuid',
   address: SOURCE_ADDRESS,
   scope: SCOPE,
-  snapId: 'npm:@metamask/solana-wallet-snap' as SolanaSource['snapId'],
+  snapId: 'npm:@metamask/solana-wallet-snap' as SnapSource['snapId'],
 };
 
-const SOLANA_STEP: ServerSolanaTransactionStep = {
+const SNAP_STEP: ServerSnapTransactionStep = {
+  chainId: SCOPE,
   transaction: 'base64',
-  type: 'solanaTransaction',
+  type: 'snapTransaction',
 };
 
 const QUOTE_REQUEST: QuoteRequest = {
@@ -70,11 +64,16 @@ const QUOTE_REQUEST: QuoteRequest = {
   targetTokenAddress: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
 };
 
+const ASSET_INFO: Record<string, { decimals: number; symbol: string }> = {
+  [NATIVE_ASSET]: { decimals: 9, symbol: 'SOL' },
+  [USDC_ASSET]: { decimals: 6, symbol: 'USDC' },
+};
+
 /**
- * Build a Solana-source server quote.
+ * Build a non-EVM source server quote.
  *
  * @param options - Quote overrides.
- * @param options.feeRaw - Network fee in lamports.
+ * @param options.feeRaw - Network fee in atomic units of the native asset.
  * @param options.request - Quote request overrides.
  * @param options.sourceAmountRaw - Source amount in atomic units.
  * @returns The quote.
@@ -91,59 +90,60 @@ function getQuote({
   return {
     original: {
       provider: 'relay',
-      solana: { feeRaw, rentReserveRaw: '890880' },
-      steps: [SOLANA_STEP],
+      snap: { feeRaw, nativeAssetId: NATIVE_ASSET, reserveRaw: '890880' },
+      steps: [SNAP_STEP],
     },
     request: { ...QUOTE_REQUEST, ...request },
     sourceAmount: { raw: sourceAmountRaw },
   } as TransactionPayQuote<ServerQuote>;
 }
 
-describe('server-solana', () => {
+describe('server-snap', () => {
   const messenger = {} as TransactionPayControllerMessenger;
 
-  const computeSolanaFeeRawMock = vi.mocked(computeSolanaFeeRaw);
+  const computeSnapFeeMock = vi.mocked(computeSnapFee);
   const getAssetBalanceMock = vi.mocked(getAssetBalance);
   const getAssetFiatRateMock = vi.mocked(getAssetFiatRate);
   const getAssetInfoMock = vi.mocked(getAssetInfo);
-  const getSolanaRentReserveRawMock = vi.mocked(getSolanaRentReserveRaw);
-  const getSolanaSourceMock = vi.mocked(getSolanaSource);
-  const signAndSendSolanaTransactionMock = vi.mocked(
-    signAndSendSolanaTransaction,
-  );
+  const getSnapReserveRawMock = vi.mocked(getSnapReserveRaw);
+  const getSnapSourceMock = vi.mocked(getSnapSource);
+  const signAndSendSnapTransactionMock = vi.mocked(signAndSendSnapTransaction);
   const updateTransactionMock = vi.mocked(updateTransaction);
-  const waitForSolanaTransactionConfirmedMock = vi.mocked(
-    waitForSolanaTransactionConfirmed,
+  const waitForSnapTransactionConfirmedMock = vi.mocked(
+    waitForSnapTransactionConfirmed,
   );
 
   beforeEach(() => {
     vi.resetAllMocks();
 
-    getSolanaSourceMock.mockReturnValue(SOURCE);
-    computeSolanaFeeRawMock.mockResolvedValue('5000');
-    getSolanaRentReserveRawMock.mockResolvedValue('890880');
+    getSnapSourceMock.mockReturnValue(SOURCE);
+    computeSnapFeeMock.mockResolvedValue({
+      assetId: NATIVE_ASSET,
+      raw: '5000',
+    });
+    getSnapReserveRawMock.mockResolvedValue('890880');
     getAssetFiatRateMock.mockReturnValue({ fiatRate: '180', usdRate: '200' });
+    getAssetInfoMock.mockImplementation(
+      (_messenger, assetId) => ASSET_INFO[assetId],
+    );
   });
 
-  describe('getServerSolanaSender', () => {
-    it('returns the address of the Solana source account', () => {
-      expect(getServerSolanaSender(messenger, QUOTE_REQUEST)).toBe(
+  describe('getServerSnapSender', () => {
+    it('returns the address of the source account', () => {
+      expect(getServerSnapSender(messenger, QUOTE_REQUEST)).toBe(
         SOURCE_ADDRESS,
       );
-      expect(getSolanaSourceMock).toHaveBeenCalledWith(
-        messenger,
-        QUOTE_REQUEST,
-      );
+      expect(getSnapSourceMock).toHaveBeenCalledWith(messenger, QUOTE_REQUEST);
     });
   });
 
-  describe('getServerSolanaNetworkCost', () => {
+  describe('getServerSnapNetworkCost', () => {
     it('prices the Snap fee of the server-built transaction in fiat', async () => {
       expect(
-        await getServerSolanaNetworkCost({
+        await getServerSnapNetworkCost({
           messenger,
           quoteRequest: QUOTE_REQUEST,
-          steps: [SOLANA_STEP],
+          steps: [SNAP_STEP],
         }),
       ).toStrictEqual({
         fee: {
@@ -152,13 +152,18 @@ describe('server-solana', () => {
           raw: '5000',
           usd: '0.001',
         },
-        solana: { feeRaw: '5000', rentReserveRaw: '890880' },
+        snap: {
+          feeRaw: '5000',
+          nativeAssetId: NATIVE_ASSET,
+          reserveRaw: '890880',
+        },
       });
-      expect(computeSolanaFeeRawMock).toHaveBeenCalledWith(
+      expect(computeSnapFeeMock).toHaveBeenCalledWith(
         messenger,
         SOURCE,
         'base64',
       );
+      expect(getSnapReserveRawMock).toHaveBeenCalledWith(messenger, SOURCE);
       expect(getAssetFiatRateMock).toHaveBeenCalledWith(
         messenger,
         NATIVE_ASSET,
@@ -169,42 +174,62 @@ describe('server-solana', () => {
       getAssetFiatRateMock.mockReturnValue(undefined);
 
       await expect(
-        getServerSolanaNetworkCost({
+        getServerSnapNetworkCost({
           messenger,
           quoteRequest: QUOTE_REQUEST,
-          steps: [SOLANA_STEP],
+          steps: [SNAP_STEP],
         }),
-      ).rejects.toThrow('Solana native fiat rate not found');
+      ).rejects.toThrow('Native fiat rate not found');
+    });
+
+    it('throws if the native asset info is missing', async () => {
+      getAssetInfoMock.mockReturnValue(undefined);
+
+      await expect(
+        getServerSnapNetworkCost({
+          messenger,
+          quoteRequest: QUOTE_REQUEST,
+          steps: [SNAP_STEP],
+        }),
+      ).rejects.toThrow('Native fiat rate not found');
     });
 
     it.each([
-      ['no Solana step', []],
-      ['multiple Solana steps', [SOLANA_STEP, SOLANA_STEP]],
+      ['no Snap step', []],
+      ['multiple Snap steps', [SNAP_STEP, SNAP_STEP]],
       [
-        'an EVM step alongside the Solana step',
-        [SOLANA_STEP, { type: 'transaction' }],
+        'an EVM step alongside the Snap step',
+        [SNAP_STEP, { type: 'transaction' }],
       ],
     ])('throws for a quote with %s', async (_label, steps) => {
       await expect(
-        getServerSolanaNetworkCost({
+        getServerSnapNetworkCost({
           messenger,
           quoteRequest: QUOTE_REQUEST,
           steps: steps as ServerQuote['steps'],
         }),
       ).rejects.toThrow(
-        'Server quote must have a single Solana transaction step',
+        'Server quote must have a single Snap transaction step',
       );
     });
   });
 
-  describe('requoteServerSolanaMax', () => {
-    it('re-quotes with the fee and rent reserve withheld', async () => {
+  describe('requoteServerSnapMax', () => {
+    it('re-quotes a native max with the fee and reserve withheld', async () => {
       const maxQuote = getQuote();
       const requote = vi.fn().mockResolvedValue(maxQuote);
 
-      expect(await requoteServerSolanaMax(getQuote(), requote)).toBe(maxQuote);
+      expect(await requoteServerSnapMax(getQuote(), requote)).toBe(maxQuote);
       expect(requote).toHaveBeenCalledTimes(1);
       expect(requote).toHaveBeenCalledWith('999104120');
+    });
+
+    it('does not re-quote a token max', async () => {
+      const quote = getQuote({ request: { sourceAssetId: USDC_ASSET } });
+      const requote = vi.fn();
+
+      expect(await requoteServerSnapMax(quote, requote)).toBe(quote);
+      expect(requote).not.toHaveBeenCalled();
     });
 
     it('re-quotes once more with a higher fee', async () => {
@@ -214,9 +239,7 @@ describe('server-solana', () => {
         .mockResolvedValueOnce(getQuote({ feeRaw: '10000' }))
         .mockResolvedValueOnce(finalQuote);
 
-      expect(await requoteServerSolanaMax(getQuote(), requote)).toBe(
-        finalQuote,
-      );
+      expect(await requoteServerSnapMax(getQuote(), requote)).toBe(finalQuote);
       expect(requote).toHaveBeenNthCalledWith(2, '999099120');
     });
 
@@ -224,7 +247,7 @@ describe('server-solana', () => {
       const quote = getQuote({ request: { sourceBalanceRaw: '895880' } });
       const requote = vi.fn();
 
-      expect(await requoteServerSolanaMax(quote, requote)).toBe(quote);
+      expect(await requoteServerSnapMax(quote, requote)).toBe(quote);
       expect(requote).not.toHaveBeenCalled();
     });
 
@@ -235,30 +258,30 @@ describe('server-solana', () => {
       });
       const requote = vi.fn().mockResolvedValue(maxQuote);
 
-      expect(await requoteServerSolanaMax(getQuote(), requote)).toBe(maxQuote);
+      expect(await requoteServerSnapMax(getQuote(), requote)).toBe(maxQuote);
       expect(requote).toHaveBeenCalledTimes(1);
     });
   });
 
-  describe('validateServerSolanaBalance', () => {
+  describe('validateServerSnapBalance', () => {
     it('does not throw when the balance covers the amount, fee and reserve', () => {
       expect(() =>
-        validateServerSolanaBalance(messenger, [getQuote()]),
+        validateServerSnapBalance(messenger, [getQuote()]),
       ).not.toThrow();
     });
 
     it('throws a native source shortfall with every quote', () => {
       const quotes = [getQuote({ sourceAmountRaw: '999500000' })];
 
-      expect(() => validateServerSolanaBalance(messenger, quotes)).toThrow(
+      expect(() => validateServerSnapBalance(messenger, quotes)).toThrow(
         expect.objectContaining({
           info: {
             detail: [
               'Network fee: 0.000005 SOL',
-              'Rent reserve: 0.00089088 SOL',
-              'Missing source: 395880',
+              'Reserve: 0.00089088 SOL',
+              'Missing source: 0.00039588 SOL',
             ],
-            message: 'Insufficient Solana balance for quote',
+            message: 'Insufficient source balance for quote',
             reason: 'insufficient-source-balance',
           },
           quotes,
@@ -266,12 +289,11 @@ describe('server-solana', () => {
       );
     });
 
-    it('throws SPL token and native SOL shortfalls', () => {
+    it('throws token and native shortfalls', () => {
       getAssetBalanceMock.mockReturnValue('5000');
-      getAssetInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
 
       expect(() =>
-        validateServerSolanaBalance(messenger, [
+        validateServerSnapBalance(messenger, [
           getQuote({
             request: { sourceAssetId: USDC_ASSET, sourceBalanceRaw: '1000000' },
             sourceAmountRaw: '1500000',
@@ -282,7 +304,7 @@ describe('server-solana', () => {
           info: expect.objectContaining({
             detail: [
               'Network fee: 0.000005 SOL',
-              'Rent reserve: 0.00089088 SOL',
+              'Reserve: 0.00089088 SOL',
               'Missing native: 0.00089088 SOL',
               'Missing source: 0.5 USDC',
             ],
@@ -296,11 +318,12 @@ describe('server-solana', () => {
       );
     });
 
-    it('reports the raw source shortfall when the source asset is unknown', () => {
-      getAssetBalanceMock.mockReturnValue('895880');
+    it('reports raw amounts when the assets are unknown', () => {
+      getAssetBalanceMock.mockReturnValue('890880');
+      getAssetInfoMock.mockReturnValue(undefined);
 
       expect(() =>
-        validateServerSolanaBalance(messenger, [
+        validateServerSnapBalance(messenger, [
           getQuote({
             request: { sourceAssetId: USDC_ASSET, sourceBalanceRaw: '1000000' },
             sourceAmountRaw: '1500000',
@@ -309,40 +332,22 @@ describe('server-solana', () => {
       ).toThrow(
         expect.objectContaining({
           info: expect.objectContaining({
-            detail: expect.arrayContaining(['Missing source: 500000']),
-          }),
-        }),
-      );
-    });
-
-    it('throws a native SOL shortfall alone for an SPL token quote', () => {
-      getAssetBalanceMock.mockReturnValue('0');
-
-      expect(() =>
-        validateServerSolanaBalance(messenger, [
-          getQuote({
-            request: { sourceAssetId: USDC_ASSET, sourceBalanceRaw: '1000000' },
-            sourceAmountRaw: '1000000',
-          }),
-        ]),
-      ).toThrow(
-        expect.objectContaining({
-          info: expect.objectContaining({
             detail: [
-              'Network fee: 0.000005 SOL',
-              'Rent reserve: 0.00089088 SOL',
-              'Missing native: 0.00089588 SOL',
+              'Network fee: 5000',
+              'Reserve: 890880',
+              'Missing native: 5000',
+              'Missing source: 500000',
             ],
           }),
         }),
       );
     });
 
-    it('does not throw for an affordable SPL token quote', () => {
+    it('does not throw for an affordable token quote', () => {
       getAssetBalanceMock.mockReturnValue('895880');
 
       expect(() =>
-        validateServerSolanaBalance(messenger, [
+        validateServerSnapBalance(messenger, [
           getQuote({
             request: { sourceAssetId: USDC_ASSET, sourceBalanceRaw: '1000000' },
             sourceAmountRaw: '1000000',
@@ -352,25 +357,25 @@ describe('server-solana', () => {
     });
   });
 
-  describe('submitServerSolanaTransaction', () => {
+  describe('submitServerSnapTransaction', () => {
     const TRANSACTION = { id: 'tx-1' } as TransactionMeta;
 
     it('signs the server-built transaction once, records the source hash and waits for confirmation', async () => {
-      signAndSendSolanaTransactionMock.mockResolvedValue('signature');
-      waitForSolanaTransactionConfirmedMock.mockResolvedValue(true);
+      signAndSendSnapTransactionMock.mockResolvedValue('signature');
+      waitForSnapTransactionConfirmedMock.mockResolvedValue(true);
 
-      await submitServerSolanaTransaction(getQuote(), messenger, TRANSACTION);
+      await submitServerSnapTransaction(getQuote(), messenger, TRANSACTION);
 
-      expect(signAndSendSolanaTransactionMock).toHaveBeenCalledTimes(1);
-      expect(signAndSendSolanaTransactionMock).toHaveBeenCalledWith(
+      expect(signAndSendSnapTransactionMock).toHaveBeenCalledTimes(1);
+      expect(signAndSendSnapTransactionMock).toHaveBeenCalledWith(
         messenger,
         SOURCE,
         'base64',
       );
-      expect(waitForSolanaTransactionConfirmedMock).toHaveBeenCalledWith({
+      expect(waitForSnapTransactionConfirmedMock).toHaveBeenCalledWith({
         messenger,
-        signature: 'signature',
         source: SOURCE,
+        transactionId: 'signature',
       });
 
       const transactionMeta = {} as TransactionMeta;
@@ -380,23 +385,23 @@ describe('server-solana', () => {
     });
 
     it('defers to the server status if the transaction is not reported in time', async () => {
-      signAndSendSolanaTransactionMock.mockResolvedValue('signature');
-      waitForSolanaTransactionConfirmedMock.mockResolvedValue(false);
+      signAndSendSnapTransactionMock.mockResolvedValue('signature');
+      waitForSnapTransactionConfirmedMock.mockResolvedValue(false);
 
       expect(
-        await submitServerSolanaTransaction(getQuote(), messenger, TRANSACTION),
+        await submitServerSnapTransaction(getQuote(), messenger, TRANSACTION),
       ).toBeUndefined();
     });
 
     it('throws if the transaction failed', async () => {
-      signAndSendSolanaTransactionMock.mockResolvedValue('signature');
-      waitForSolanaTransactionConfirmedMock.mockRejectedValue(
-        new Error('Solana transaction failed'),
+      signAndSendSnapTransactionMock.mockResolvedValue('signature');
+      waitForSnapTransactionConfirmedMock.mockRejectedValue(
+        new Error('Snap transaction failed'),
       );
 
       await expect(
-        submitServerSolanaTransaction(getQuote(), messenger, TRANSACTION),
-      ).rejects.toThrow('Solana transaction failed');
+        submitServerSnapTransaction(getQuote(), messenger, TRANSACTION),
+      ).rejects.toThrow('Snap transaction failed');
     });
   });
 });

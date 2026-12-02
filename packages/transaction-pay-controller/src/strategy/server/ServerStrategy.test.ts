@@ -175,6 +175,8 @@ describe('ServerStrategy', () => {
     });
 
     it('returns false for a source on another non-EVM chain', () => {
+      vi.mocked(isServerSolanaEnabled).mockReturnValue(true);
+
       expect(
         new ServerStrategy().supports({
           ...SUPPORTS_REQUEST_MOCK,

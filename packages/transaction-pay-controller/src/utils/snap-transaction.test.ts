@@ -18,25 +18,31 @@ import type { MockedFunction } from 'vitest';
 import type { TransactionPayControllerMessenger } from '../types.js';
 import type { AssetAccount } from './account.js';
 import {
-  computeSolanaFeeRaw,
-  getSolanaNativeAssetId,
-  getSolanaRentReserveRaw,
-  getSolanaSource,
-  isSolanaNativeRequest,
-  isSolanaQuoteRequest,
-  signAndSendSolanaTransaction,
-  SOLANA_CONFIRMATION_TIMEOUT_MS,
-  waitForSolanaTransactionConfirmed,
-} from './solana.js';
-import type { SolanaSource } from './solana.js';
+  computeSnapFee,
+  getSnapReserveRaw,
+  getSnapSource,
+  isSnapQuoteRequest,
+  signAndSendSnapTransaction,
+  SNAP_CONFIRMATION_TIMEOUT_MS,
+  waitForSnapTransactionConfirmed,
+} from './snap-transaction.js';
+import type { SnapSource } from './snap-transaction.js';
+import { getAssetInfo } from './token.js';
+
+vi.mock(import('./token.js'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  getAssetInfo: vi.fn(),
+}));
 
 const SCOPE = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp' as CaipChainId;
 const PAYER = '7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z';
 const RECEIVER = 'HZaWndaNWHFDd9Dhk5PQcJmR4aLQv3Y5nVf2gQmMEz2x';
 const SNAP_ID = 'npm:@metamask/solana-wallet-snap' as SnapId;
 const SIGNATURE = 'signature';
+const NATIVE_ASSET = `${SCOPE}/slip44:501` as const;
+const BITCOIN_SCOPE = 'bip122:000000000019d6689c085ae165831e93' as CaipChainId;
 
-const SOURCE: SolanaSource = {
+const SOURCE: SnapSource = {
   accountId: 'wallet-account-uuid',
   address: PAYER,
   scope: SCOPE,
@@ -126,7 +132,7 @@ function buildMultichainState(
   };
 }
 
-describe('Solana Utils', () => {
+describe('Snap transaction utils', () => {
   const getAccountsControllerStateMock: MockedFunction<
     AccountsControllerGetStateAction['handler']
   > = vi.fn();
@@ -177,41 +183,31 @@ describe('Solana Utils', () => {
   beforeEach(() => {
     vi.resetAllMocks();
     getMultichainStateMock.mockReturnValue({ nonEvmTransactions: {} });
+    vi.mocked(getAssetInfo).mockReturnValue({ decimals: 9, symbol: 'SOL' });
   });
 
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  describe('isSolanaQuoteRequest', () => {
-    it('returns true for a Solana source asset', () => {
+  describe('isSnapQuoteRequest', () => {
+    it.each([
+      ['a Solana', NATIVE_ASSET],
+      ['a Bitcoin', `${BITCOIN_SCOPE}/slip44:0`],
+    ])('returns true for %s source asset', (_label, sourceAssetId) => {
       expect(
-        isSolanaQuoteRequest({ sourceAssetId: getSolanaNativeAssetId(SCOPE) }),
+        isSnapQuoteRequest({ sourceAssetId: sourceAssetId as never }),
       ).toBe(true);
     });
 
     it('returns false for an EVM source asset', () => {
-      expect(
-        isSolanaQuoteRequest({ sourceAssetId: 'eip155:1/slip44:60' }),
-      ).toBe(false);
+      expect(isSnapQuoteRequest({ sourceAssetId: 'eip155:1/slip44:60' })).toBe(
+        false,
+      );
     });
   });
 
-  describe('isSolanaNativeRequest', () => {
-    it('returns true for native SOL', () => {
-      expect(
-        isSolanaNativeRequest({ sourceAssetId: `${SCOPE}/slip44:501` }),
-      ).toBe(true);
-    });
-
-    it('returns false for an SPL token', () => {
-      expect(
-        isSolanaNativeRequest({ sourceAssetId: `${SCOPE}/token:${RECEIVER}` }),
-      ).toBe(false);
-    });
-  });
-
-  describe('getSolanaSource', () => {
+  describe('getSnapSource', () => {
     it('returns the account matching the CAIP-10 source account and its Snap', () => {
       mockAccounts(getAccountsControllerStateMock, [
         buildAccount({ address: RECEIVER, id: 'other-account-uuid' }),
@@ -224,9 +220,8 @@ describe('Solana Utils', () => {
       ]);
 
       expect(
-        getSolanaSource(messenger, {
+        getSnapSource(messenger, {
           sourceAccountId: `${SCOPE}:${PAYER}` as CaipAccountId,
-          sourceAssetId: getSolanaNativeAssetId(SCOPE),
         }),
       ).toStrictEqual(SOURCE);
     });
@@ -247,24 +242,28 @@ describe('Solana Utils', () => {
       mockAccounts(getAccountsControllerStateMock, accounts);
 
       expect(() =>
-        getSolanaSource(messenger, {
+        getSnapSource(messenger, {
           sourceAccountId: `${SCOPE}:${PAYER}` as CaipAccountId,
-          sourceAssetId: getSolanaNativeAssetId(SCOPE),
         }),
-      ).toThrow('Solana source account not found');
+      ).toThrow('Snap source account not found');
     });
   });
 
-  describe('computeSolanaFeeRaw', () => {
-    it('sums the Snap base and priority fees in lamports', async () => {
+  describe('computeSnapFee', () => {
+    it('sums the Snap base and priority fees in atomic units of the native asset', async () => {
       snapHandleRequestMock.mockResolvedValue([
-        { asset: { amount: '0.000005' }, type: 'base' },
-        { asset: { amount: '0.0000001' }, type: 'priority' },
+        { asset: { amount: '0.000005', type: NATIVE_ASSET }, type: 'base' },
+        {
+          asset: { amount: '0.0000001', type: NATIVE_ASSET },
+          type: 'priority',
+        },
       ]);
 
-      expect(await computeSolanaFeeRaw(messenger, SOURCE, 'base64')).toBe(
-        '5100',
-      );
+      expect(await computeSnapFee(messenger, SOURCE, 'base64')).toStrictEqual({
+        assetId: NATIVE_ASSET,
+        raw: '5100',
+      });
+      expect(getAssetInfo).toHaveBeenCalledWith(messenger, NATIVE_ASSET);
       expect(snapHandleRequestMock).toHaveBeenCalledWith({
         handler: 'onClientRequest',
         origin: 'metamask',
@@ -281,13 +280,32 @@ describe('Solana Utils', () => {
         snapId: SNAP_ID,
       });
     });
+
+    it('throws if the Snap returns no fee', async () => {
+      snapHandleRequestMock.mockResolvedValue([]);
+
+      await expect(computeSnapFee(messenger, SOURCE, 'base64')).rejects.toThrow(
+        'Snap fee asset not found',
+      );
+    });
+
+    it('throws if the fee asset is unknown', async () => {
+      snapHandleRequestMock.mockResolvedValue([
+        { asset: { amount: '0.000005', type: NATIVE_ASSET }, type: 'base' },
+      ]);
+      vi.mocked(getAssetInfo).mockReturnValue(undefined);
+
+      await expect(computeSnapFee(messenger, SOURCE, 'base64')).rejects.toThrow(
+        'Snap fee asset not found',
+      );
+    });
   });
 
-  describe('getSolanaRentReserveRaw', () => {
-    it('reads the rent-exempt minimum through the Snap protocol handler', async () => {
+  describe('getSnapReserveRaw', () => {
+    it('reads the Solana rent-exempt minimum through the Snap protocol handler', async () => {
       snapHandleRequestMock.mockResolvedValue(890880);
 
-      expect(await getSolanaRentReserveRaw(messenger, SOURCE)).toBe('890880');
+      expect(await getSnapReserveRaw(messenger, SOURCE)).toBe('890880');
       expect(snapHandleRequestMock).toHaveBeenCalledWith(
         expect.objectContaining({
           handler: 'onProtocolRequest',
@@ -303,14 +321,21 @@ describe('Solana Utils', () => {
         }),
       );
     });
+
+    it('returns no reserve for another chain', async () => {
+      expect(
+        await getSnapReserveRaw(messenger, { ...SOURCE, scope: BITCOIN_SCOPE }),
+      ).toBe('0');
+      expect(snapHandleRequestMock).not.toHaveBeenCalled();
+    });
   });
 
-  describe('signAndSendSolanaTransaction', () => {
-    it('sends one signAndSendTransaction request and returns the signature', async () => {
+  describe('signAndSendSnapTransaction', () => {
+    it('sends one signAndSendTransaction request and returns the transaction ID', async () => {
       snapHandleRequestMock.mockResolvedValue({ transactionId: SIGNATURE });
 
       expect(
-        await signAndSendSolanaTransaction(messenger, SOURCE, 'base64'),
+        await signAndSendSnapTransaction(messenger, SOURCE, 'base64'),
       ).toBe(SIGNATURE);
       expect(snapHandleRequestMock).toHaveBeenCalledTimes(1);
       expect(snapHandleRequestMock).toHaveBeenCalledWith({
@@ -331,18 +356,18 @@ describe('Solana Utils', () => {
     });
 
     it.each([[undefined], [{}], [{ transactionId: '' }]])(
-      'throws if the response %o has no signature',
+      'throws if the response %o has no transaction ID',
       async (response) => {
         snapHandleRequestMock.mockResolvedValue(response);
 
         await expect(
-          signAndSendSolanaTransaction(messenger, SOURCE, 'base64'),
-        ).rejects.toThrow('Solana transaction signature missing');
+          signAndSendSnapTransaction(messenger, SOURCE, 'base64'),
+        ).rejects.toThrow('Snap transaction ID missing');
       },
     );
   });
 
-  describe('waitForSolanaTransactionConfirmed', () => {
+  describe('waitForSnapTransactionConfirmed', () => {
     it.each([
       ['submitted', buildMultichainState('submitted')],
       ['unconfirmed', buildMultichainState('unconfirmed')],
@@ -352,10 +377,10 @@ describe('Solana Utils', () => {
       async (_label, initialState) => {
         getMultichainStateMock.mockReturnValue(initialState);
 
-        const promise = waitForSolanaTransactionConfirmed({
+        const promise = waitForSnapTransactionConfirmed({
           messenger,
-          signature: SIGNATURE,
           source: SOURCE,
+          transactionId: SIGNATURE,
         });
 
         publishMultichainState(buildMultichainState('confirmed'));
@@ -365,10 +390,10 @@ describe('Solana Utils', () => {
     );
 
     it('keeps waiting while the transaction is only submitted', async () => {
-      const promise = waitForSolanaTransactionConfirmed({
+      const promise = waitForSnapTransactionConfirmed({
         messenger,
-        signature: SIGNATURE,
         source: SOURCE,
+        transactionId: SIGNATURE,
       });
 
       publishMultichainState(buildMultichainState('submitted'));
@@ -381,10 +406,10 @@ describe('Solana Utils', () => {
       getMultichainStateMock.mockReturnValue(buildMultichainState('confirmed'));
 
       expect(
-        await waitForSolanaTransactionConfirmed({
+        await waitForSnapTransactionConfirmed({
           messenger,
-          signature: SIGNATURE,
           source: SOURCE,
+          transactionId: SIGNATURE,
         }),
       ).toBe(true);
     });
@@ -392,53 +417,53 @@ describe('Solana Utils', () => {
     it('ignores other transactions of the source account', async () => {
       vi.useFakeTimers();
 
-      const promise = waitForSolanaTransactionConfirmed({
+      const promise = waitForSnapTransactionConfirmed({
         messenger,
-        signature: SIGNATURE,
         source: SOURCE,
+        transactionId: SIGNATURE,
       });
 
       publishMultichainState(buildMultichainState('confirmed', 'other'));
       publishMultichainState(buildMultichainState('failed', 'other'));
-      vi.advanceTimersByTime(SOLANA_CONFIRMATION_TIMEOUT_MS);
+      vi.advanceTimersByTime(SNAP_CONFIRMATION_TIMEOUT_MS);
 
       expect(await promise).toBe(false);
     });
 
     it('throws if the transaction is reported as failed', async () => {
-      const promise = waitForSolanaTransactionConfirmed({
+      const promise = waitForSnapTransactionConfirmed({
         messenger,
-        signature: SIGNATURE,
         source: SOURCE,
+        transactionId: SIGNATURE,
       });
 
       publishMultichainState(buildMultichainState('failed'));
 
-      await expect(promise).rejects.toThrow('Solana transaction failed');
+      await expect(promise).rejects.toThrow('Snap transaction failed');
     });
 
     it('throws if the transaction already failed', async () => {
       getMultichainStateMock.mockReturnValue(buildMultichainState('failed'));
 
       await expect(
-        waitForSolanaTransactionConfirmed({
+        waitForSnapTransactionConfirmed({
           messenger,
-          signature: SIGNATURE,
           source: SOURCE,
+          transactionId: SIGNATURE,
         }),
-      ).rejects.toThrow('Solana transaction failed');
+      ).rejects.toThrow('Snap transaction failed');
     });
 
     it('resolves false if the transaction is not reported in time', async () => {
       vi.useFakeTimers();
 
-      const promise = waitForSolanaTransactionConfirmed({
+      const promise = waitForSnapTransactionConfirmed({
         messenger,
-        signature: SIGNATURE,
         source: SOURCE,
+        transactionId: SIGNATURE,
       });
 
-      vi.advanceTimersByTime(SOLANA_CONFIRMATION_TIMEOUT_MS);
+      vi.advanceTimersByTime(SNAP_CONFIRMATION_TIMEOUT_MS);
 
       expect(await promise).toBe(false);
     });
@@ -446,10 +471,10 @@ describe('Solana Utils', () => {
     it('stops listening once the transaction settles', async () => {
       vi.useFakeTimers();
 
-      const promise = waitForSolanaTransactionConfirmed({
+      const promise = waitForSnapTransactionConfirmed({
         messenger,
-        signature: SIGNATURE,
         source: SOURCE,
+        transactionId: SIGNATURE,
       });
 
       publishMultichainState(buildMultichainState('confirmed'));

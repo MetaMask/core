@@ -1,13 +1,11 @@
 import type { MultichainTransactionsControllerState } from '@metamask/multichain-transactions-controller';
 import type { SnapId } from '@metamask/snaps-sdk';
 import { HandlerType } from '@metamask/snaps-utils';
-import type { Base58 } from '@metamask/transaction-controller';
 import {
   createModuleLogger,
   isObject,
   KnownCaipNamespace,
   parseCaipAccountId,
-  parseCaipAssetType,
 } from '@metamask/utils';
 import type { CaipAssetType, CaipChainId } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
@@ -19,29 +17,25 @@ import type {
   TransactionPayControllerMessenger,
 } from '../types.js';
 import type { AssetAccount } from './account.js';
-
-/** Decimals of native SOL. */
-export const SOLANA_DECIMALS = 9;
-
-const SOLANA_NATIVE_ASSET_REFERENCE = 'slip44:501';
+import { getAssetInfo, getEvmAsset } from './token.js';
 
 /**
  * How long to wait for the account Snap to report a broadcast transaction
- * before deferring to the server status. The blockhash of the transaction
- * expires after about 60 to 90 seconds, so a transaction that is not reported
- * by then has expired or was reported late.
+ * before deferring to the server status. A Solana blockhash expires after
+ * about 60 to 90 seconds, so a transaction that is not reported by then has
+ * expired or was reported late.
  */
-export const SOLANA_CONFIRMATION_TIMEOUT_MS = 2 * 60 * 1000;
+export const SNAP_CONFIRMATION_TIMEOUT_MS = 2 * 60 * 1000;
 
-const log = createModuleLogger(projectLogger, 'solana');
+const log = createModuleLogger(projectLogger, 'snap-transaction');
 
-/** Solana account and Snap that hold the source asset of a quote request. */
-export type SolanaSource = {
+/** Non-EVM account and Snap that hold the source asset of a quote request. */
+export type SnapSource = {
   /** ID of the source `InternalAccount`, as used by Snap requests. */
   accountId: string;
 
-  /** Base58 address of the source account, which pays the network fee. */
-  address: Base58;
+  /** Address of the source account, which pays the network fee. */
+  address: string;
 
   /** CAIP-2 chain of the source asset. */
   scope: CaipChainId;
@@ -50,64 +44,47 @@ export type SolanaSource = {
   snapId: SnapId;
 };
 
-type SnapFee = {
-  asset: { amount: string };
+/** Network fee of an unsigned transaction, in the native asset. */
+export type SnapFee = {
+  /** CAIP-19 native asset that pays the fee. */
+  assetId: CaipAssetType;
+
+  /** Total fee in atomic units of the native asset. */
+  raw: string;
 };
 
+type SnapFeeResponse = {
+  asset: { amount: string; type: CaipAssetType };
+}[];
+
 /**
- * Check if the source asset of a quote request is on Solana.
+ * Check if the source asset of a quote request is on a non-EVM chain, so it is
+ * signed and broadcast by the account Snap rather than `TransactionController`.
  *
  * @param request - Quote request to check.
- * @returns True if the source asset is on Solana.
+ * @returns True if the source asset is not on an EVM chain.
  */
-export function isSolanaQuoteRequest(
+export function isSnapQuoteRequest(
   request: Pick<QuoteRequest, 'sourceAssetId'>,
 ): boolean {
-  return (
-    parseCaipAssetType(request.sourceAssetId).chain.namespace ===
-    KnownCaipNamespace.Solana
-  );
+  return !getEvmAsset(request.sourceAssetId);
 }
 
 /**
- * Get the CAIP-19 asset type of native SOL on a Solana chain.
- *
- * @param chainId - CAIP-2 Solana chain ID.
- * @returns CAIP-19 asset type of native SOL.
- */
-export function getSolanaNativeAssetId(chainId: CaipChainId): CaipAssetType {
-  return `${chainId}/${SOLANA_NATIVE_ASSET_REFERENCE}`;
-}
-
-/**
- * Check if the source asset of a Solana quote request is native SOL.
- *
- * @param request - Solana quote request.
- * @returns True if the source asset is native SOL.
- */
-export function isSolanaNativeRequest(
-  request: Pick<QuoteRequest, 'sourceAssetId'>,
-): boolean {
-  const { chainId } = parseCaipAssetType(request.sourceAssetId);
-
-  return request.sourceAssetId === getSolanaNativeAssetId(chainId);
-}
-
-/**
- * Get the account and Snap that hold the source asset of a Solana quote
+ * Get the account and Snap that hold the source asset of a non-EVM quote
  * request.
  *
  * The account is the one whose address and scopes match the CAIP-10 source
  * account of the request, so it is the one the quote was built for.
  *
  * @param messenger - Controller messenger.
- * @param request - Solana quote request.
+ * @param request - Non-EVM quote request.
  * @returns The source account, its Snap, and the source chain.
  */
-export function getSolanaSource(
+export function getSnapSource(
   messenger: TransactionPayControllerMessenger,
-  request: Pick<QuoteRequest, 'sourceAccountId' | 'sourceAssetId'>,
-): SolanaSource {
+  request: Pick<QuoteRequest, 'sourceAccountId'>,
+): SnapSource {
   const { address: sourceAddress, chainId: scope } = parseCaipAccountId(
     request.sourceAccountId,
   );
@@ -122,7 +99,7 @@ export function getSolanaSource(
   const snapId = account?.metadata.snap?.id;
 
   if (!account || !snapId) {
-    throw new Error('Solana source account not found');
+    throw new Error('Snap source account not found');
   }
 
   return {
@@ -135,18 +112,18 @@ export function getSolanaSource(
 
 /**
  * Compute the network fee of an unsigned transaction through the account
- * Snap, as bridge-controller does.
+ * Snap `computeFee` client request, as bridge-controller does.
  *
  * @param messenger - Controller messenger.
  * @param source - Source account and Snap.
- * @param transaction - Base64 unsigned transaction.
- * @returns Total base and priority fee in lamports.
+ * @param transaction - Unsigned transaction, as encoded for the Snap.
+ * @returns The native asset and the total fee in its atomic units.
  */
-export async function computeSolanaFeeRaw(
+export async function computeSnapFee(
   messenger: TransactionPayControllerMessenger,
-  source: SolanaSource,
+  source: SnapSource,
   transaction: string,
-): Promise<string> {
+): Promise<SnapFee> {
   const fees = (await messenger.call('SnapController:handleRequest', {
     handler: HandlerType.OnClientRequest,
     origin: 'metamask',
@@ -157,26 +134,40 @@ export async function computeSolanaFeeRaw(
       params: { accountId: source.accountId, scope: source.scope, transaction },
     },
     snapId: source.snapId,
-  })) as SnapFee[];
+  })) as SnapFeeResponse;
 
-  return fees
+  const assetId = fees[0]?.asset.type;
+  const decimals = assetId ? getAssetInfo(messenger, assetId)?.decimals : 0;
+
+  if (!assetId || decimals === undefined) {
+    throw new Error('Snap fee asset not found');
+  }
+
+  const raw = fees
     .reduce((total, fee) => total.plus(fee.asset.amount), new BigNumber(0))
-    .shiftedBy(SOLANA_DECIMALS)
+    .shiftedBy(decimals)
     .toFixed(0, BigNumber.ROUND_UP);
+
+  return { assetId, raw };
 }
 
 /**
- * Read the rent-exempt minimum of a zero-data account through the account
- * Snap, as bridge-controller does.
+ * Get the native balance the source account must keep after paying, such as
+ * the Solana rent-exempt minimum of a zero-data account, read through the
+ * account Snap as bridge-controller does.
  *
  * @param messenger - Controller messenger.
  * @param source - Source account and Snap.
- * @returns Rent-exempt minimum in lamports.
+ * @returns The reserve in atomic units of the native asset.
  */
-export async function getSolanaRentReserveRaw(
+export async function getSnapReserveRaw(
   messenger: TransactionPayControllerMessenger,
-  source: SolanaSource,
+  source: SnapSource,
 ): Promise<string> {
+  if (!source.scope.startsWith(`${KnownCaipNamespace.Solana}:`)) {
+    return '0';
+  }
+
   const rent = await messenger.call('SnapController:handleRequest', {
     handler: HandlerType.OnProtocolRequest,
     origin: 'metamask',
@@ -200,21 +191,22 @@ export async function getSolanaRentReserveRaw(
 }
 
 /**
- * Sign and broadcast an unsigned transaction through the account Snap.
+ * Sign and broadcast an unsigned transaction through the account Snap
+ * `signAndSendTransaction` client request.
  *
  * The Snap shows no confirmation of its own, so this must only be called from
  * the publish hook after the user approved the Pay confirmation.
  *
  * @param messenger - Controller messenger.
  * @param source - Source account and Snap.
- * @param transaction - Base64 unsigned transaction.
- * @returns The base58 signature of the broadcast transaction.
+ * @param transaction - Unsigned transaction, as encoded for the Snap.
+ * @returns The ID of the broadcast transaction, such as a Solana signature.
  */
-export async function signAndSendSolanaTransaction(
+export async function signAndSendSnapTransaction(
   messenger: TransactionPayControllerMessenger,
-  source: SolanaSource,
+  source: SnapSource,
   transaction: string,
-): Promise<Base58> {
+): Promise<string> {
   const response = await messenger.call('SnapController:handleRequest', {
     handler: HandlerType.OnClientRequest,
     origin: 'metamask',
@@ -227,45 +219,46 @@ export async function signAndSendSolanaTransaction(
     snapId: source.snapId,
   });
 
-  const signature = isObject(response) ? response.transactionId : undefined;
+  const transactionId = isObject(response) ? response.transactionId : undefined;
 
-  if (typeof signature !== 'string' || !signature) {
-    throw new Error('Solana transaction signature missing');
+  if (typeof transactionId !== 'string' || !transactionId) {
+    throw new Error('Snap transaction ID missing');
   }
 
-  return signature;
+  return transactionId;
 }
 
 /**
- * Wait until the account Snap reports a broadcast Solana transaction as
- * confirmed or failed, through the `MultichainTransactionsController` state.
+ * Wait until the account Snap reports a broadcast transaction as confirmed or
+ * failed, through the `MultichainTransactionsController` state.
  *
  * Resolves `false` if the transaction is not reported within
- * {@link SOLANA_CONFIRMATION_TIMEOUT_MS}, so the caller can defer to the
- * server status rather than fail a transaction that may have landed.
+ * {@link SNAP_CONFIRMATION_TIMEOUT_MS}, so the caller can defer to the server
+ * status rather than fail a transaction that may have landed.
  *
  * @param request - Wait request.
  * @param request.messenger - Controller messenger.
- * @param request.signature - Base58 signature of the transaction.
  * @param request.source - Source account that sent the transaction.
+ * @param request.transactionId - ID of the broadcast transaction.
  * @returns True if the transaction is confirmed, false if it was not reported
  * in time.
  */
-export async function waitForSolanaTransactionConfirmed({
+export async function waitForSnapTransactionConfirmed({
   messenger,
-  signature,
   source,
+  transactionId,
 }: {
   messenger: TransactionPayControllerMessenger;
-  signature: Base58;
-  source: SolanaSource;
+  source: SnapSource;
+  transactionId: string;
 }): Promise<boolean> {
   const getStatus = (
     state: MultichainTransactionsControllerState,
   ): string | undefined =>
     state.nonEvmTransactions[source.accountId]?.[
       source.scope
-    ]?.transactions.find((transaction) => transaction.id === signature)?.status;
+    ]?.transactions.find((transaction) => transaction.id === transactionId)
+      ?.status;
 
   return await new Promise<boolean>((resolve, reject) => {
     const unsubscribe = (): void =>
@@ -276,9 +269,9 @@ export async function waitForSolanaTransactionConfirmed({
 
     const timeout = setTimeout(() => {
       unsubscribe();
-      log('Solana transaction not reported in time', { signature });
+      log('Snap transaction not reported in time', { transactionId });
       resolve(false);
-    }, SOLANA_CONFIRMATION_TIMEOUT_MS);
+    }, SNAP_CONFIRMATION_TIMEOUT_MS);
 
     function settle(status: string | undefined): void {
       if (status !== 'confirmed' && status !== 'failed') {
@@ -289,7 +282,7 @@ export async function waitForSolanaTransactionConfirmed({
       unsubscribe();
 
       if (status === 'failed') {
-        reject(new Error('Solana transaction failed'));
+        reject(new Error('Snap transaction failed'));
         return;
       }
 
