@@ -581,10 +581,9 @@ export type OrderResult = {
    * its first attempts were refused (a confirmed post-only would-cross
    * refusal, for example) and the session waits for its next eligible cycle.
    * It describes the state at the moment `placeOrder` returned — the session
-   * may go on to rest or stop waiting after that. Omitted everywhere else —
-   * every other successful result rested a child inside the call. Consumers
-   * must not treat `success: true` as a venue acceptance without checking it
-   * — a waiting handle is neither a fill nor a resting order.
+   * may go on to rest or stop waiting after that. A waiting handle is neither
+   * a fill nor a resting order. Absence of this field makes no claim about
+   * whether a child rests.
    */
   placement?: 'waiting';
   providerId?: PerpsProviderType; // Multi-provider: which provider executed this order (injected by aggregator)
@@ -3977,6 +3976,12 @@ export type PerpsProvider = {
    */
   subscribeToTwapOrders?(params: SubscribeTwapOrdersParams): () => void;
   getChaseOrders?(): Promise<ChaseOrder[]>;
+  /** Account-scoped local handles routable by batch cancel, including sessions between children. */
+  getChaseOrdersForBatchCancel?(
+    venues?: ReadonlySet<PerpsProviderType>,
+  ): Promise<
+    Pick<ChaseOrder, 'handle' | 'symbol' | 'restingOrderId' | 'providerId'>[]
+  >;
   /**
    * Call back when a chase of the selected account was placed, re-priced,
    * filled or ended, so `getChaseOrders` is read on changes instead of on a

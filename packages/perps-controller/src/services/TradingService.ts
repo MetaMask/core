@@ -2399,11 +2399,15 @@ export class TradingService {
         if (!context.getOpenOrders) {
           throw new Error('getOpenOrders callback not provided in context');
         }
-        let orders: Order[];
+        type CancelCandidate = Pick<
+          Order,
+          'symbol' | 'orderId' | 'providerId' | 'detailedOrderType'
+        > & { restingOrderId?: string | null };
+        let orders: CancelCandidate[];
+        let failures: OrderDiscoveryError['failures'] = [];
         try {
           orders = await context.getOpenOrders({ throwOnUnavailable: true });
         } catch (error) {
-          let failures: OrderDiscoveryError['failures'];
           if (error instanceof OrderDiscoveryError) {
             orders = error.orders;
             failures = error.failures;
@@ -2427,43 +2431,61 @@ export class TradingService {
               results: [],
             };
           }
-          for (const failure of failures) {
-            let requestedOrderIds: string[] | undefined;
-            if (selection.kind === 'orders') {
-              requestedOrderIds = selection.orders
-                .filter((target) => target.providerId === failure.providerId)
-                .map((target) => target.orderId);
-            } else if (selection.kind === 'orderIds') {
-              requestedOrderIds = selection.orderIds;
-            }
-            // Discovery can fail within a venue while still returning the
-            // requested order from another DEX on that same venue.
-            const orderIds = requestedOrderIds?.filter(
-              (orderId) =>
-                !orders.some(
-                  (order) =>
-                    order.orderId === orderId &&
-                    (order.providerId ?? provider.protocolId) ===
-                      failure.providerId,
-                ),
-            );
-            // A scoped request on another venue is unaffected by this failure.
-            if (orderIds?.length === 0) {
-              continue;
-            }
-            discoveryFailures.push({
-              ...failure,
-              ...(orderIds !== undefined && {
-                orderIds: [...new Set(orderIds)],
-              }),
-            });
-          }
         } finally {
           options.assertCurrent?.();
         }
 
+        // A local strategy is a cancel target even when no venue order exists.
+        // Discover handles after the book read: if the first child just rested,
+        // the handle still reaches it. Don't count a selected child twice.
+        const chases = await provider.getChaseOrdersForBatchCancel?.(
+          selection.kind === 'orders'
+            ? new Set(selection.orders.map((target) => target.providerId))
+            : undefined,
+        );
+        options.assertCurrent?.();
+        const handles = (chases ?? []).map(
+          ({ handle, symbol, restingOrderId, providerId }) => ({
+            orderId: handle,
+            symbol,
+            restingOrderId,
+            ...(providerId !== undefined && { providerId }),
+          }),
+        );
+        orders = [...orders, ...handles];
+        for (const failure of failures) {
+          let requestedOrderIds: string[] | undefined;
+          if (selection.kind === 'orders') {
+            requestedOrderIds = selection.orders
+              .filter((target) => target.providerId === failure.providerId)
+              .map((target) => target.orderId);
+          } else if (selection.kind === 'orderIds') {
+            requestedOrderIds = selection.orderIds;
+          }
+          // Discovery can fail within a venue while still returning the
+          // requested order from another DEX on that same venue.
+          const orderIds = requestedOrderIds?.filter(
+            (orderId) =>
+              !orders.some(
+                (order) =>
+                  order.orderId === orderId &&
+                  (order.providerId ?? provider.protocolId) ===
+                    failure.providerId,
+              ),
+          );
+          // A scoped request on another venue is unaffected by this failure.
+          if (orderIds?.length === 0) {
+            continue;
+          }
+          discoveryFailures.push({
+            ...failure,
+            ...(orderIds !== undefined && {
+              orderIds: [...new Set(orderIds)],
+            }),
+          });
+        }
         // Execute the same normalized selector used by both route guards.
-        let ordersToCancel: Order[];
+        let ordersToCancel: CancelCandidate[];
         switch (selection.kind) {
           case 'all':
             ordersToCancel = orders.filter(
@@ -2493,6 +2515,22 @@ export class TradingService {
           default:
             assertExhaustive(selection);
         }
+
+        // If a selector matched both a Chase handle and its venue child, the
+        // existing child route stops the loop. Report just that selected order.
+        const selectedIds = new Set(
+          ordersToCancel.map(
+            (order) =>
+              `${order.providerId ?? provider.protocolId}:${order.orderId}`,
+          ),
+        );
+        ordersToCancel = ordersToCancel.filter(
+          (order) =>
+            !order.restingOrderId ||
+            !selectedIds.has(
+              `${order.providerId ?? provider.protocolId}:${order.restingOrderId}`,
+            ),
+        );
 
         if (ordersToCancel.length === 0) {
           return {

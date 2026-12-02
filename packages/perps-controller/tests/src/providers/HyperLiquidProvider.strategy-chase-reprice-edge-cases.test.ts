@@ -1,15 +1,28 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  assert,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 
 import { HYPERLIQUID_ACCOUNT_SUPPORT_RECHECK_MS } from '../../../src/constants/hyperLiquidConfig.js';
 import { CHASE_ORDER_STATUS } from '../../../src/constants/perpsConfig.js';
 import type { HyperLiquidProvider } from '../../../src/providers/HyperLiquidProvider.js';
-import type { CancelOrderResult } from '../../../src/types/index.js';
+import type {
+  CancelOrderResult,
+  ChaseOrder,
+} from '../../../src/types/index.js';
 import {
   baseOrder,
   createTestProvider,
   setUpStrategyProvider,
   useStrategyClients,
 } from '../../helpers/hyperLiquidStrategyOrders.js';
+import { ownershipController } from '../../helpers/lighterProvider.js';
+import { createMockOrder } from '../../helpers/providerMocks.js';
 import type { Deferred } from '../../helpers/serviceMocks.js';
 import { createDeferred } from '../../helpers/serviceMocks.js';
 
@@ -107,9 +120,12 @@ const childStatus = (status: string, sz: string): Record<string, unknown> => ({
 
 describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
   let provider: HyperLiquidProvider;
+  let mockClientService: ReturnType<
+    typeof setUpStrategyProvider
+  >['mockClientService'];
 
   beforeEach(() => {
-    ({ provider } = setUpStrategyProvider());
+    ({ provider, mockClientService } = setUpStrategyProvider());
     vi.useFakeTimers();
   });
 
@@ -886,7 +902,7 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
     {
       stop: 'suspension',
       orderParams: {},
-      run: async (target: HyperLiquidProvider): Promise<unknown> =>
+      run: async (target: HyperLiquidProvider): Promise<ChaseOrder[]> =>
         await target.suspendChaseOrders(),
       expected: {
         status: CHASE_ORDER_STATUS.Canceled,
@@ -896,7 +912,7 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
     {
       stop: 'deadline',
       orderParams: { chaseMaxDurationMs: 15_000 },
-      run: async (target: HyperLiquidProvider): Promise<unknown> => {
+      run: async (target: HyperLiquidProvider): Promise<ChaseOrder[]> => {
         await vi.advanceTimersByTimeAsync(15_000);
         return await target.getChaseOrders();
       },
@@ -908,7 +924,7 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
     {
       stop: 'distance bound',
       orderParams: {},
-      run: async (target: HyperLiquidProvider): Promise<unknown> => {
+      run: async (target: HyperLiquidProvider): Promise<ChaseOrder[]> => {
         await vi.advanceTimersByTimeAsync(15_000);
         return await target.getChaseOrders();
       },
@@ -950,8 +966,7 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
         ...meta.orderParams,
       });
 
-      const snapshots = (await run(provider)) as { handle?: string }[];
-      const snapshot = snapshots[0];
+      const [snapshot] = await run(provider);
       expect(snapshot).toMatchObject({
         handle: placed.orderId,
         restingOrderId: null,
@@ -1172,6 +1187,146 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
       providerId: 'hyperliquid',
     });
     vi.useRealTimers();
+  });
+
+  it('cancel all stops a waiting Chase before its first rest and cancels the ordinary order', async () => {
+    const order = vi
+      .fn()
+      .mockRejectedValue(
+        new Error('Post only order would have immediately matched'),
+      );
+    const { exchangeClient } = useStrategyClients({ exchange: { order } });
+    const { orderId: handle, placement } = await provider.placeOrder({
+      ...baseOrder,
+      orderType: 'chase',
+      chaseIntervalMs: 1000,
+    });
+    expect(placement).toBe('waiting');
+    order.mockResolvedValue(restedAs(88));
+    vi.spyOn(provider, 'getOpenOrders').mockResolvedValue([
+      createMockOrder({ orderId: '55', symbol: 'ETH' }),
+    ]);
+    const { controller } = ownershipController(provider, 'hyperliquid');
+    const result = await controller.cancelOrders({ cancelAll: true });
+    expect(result).toMatchObject({
+      status: 'all',
+      successCount: 2,
+      results: [
+        { orderId: '55', success: true },
+        { orderId: handle, success: true },
+      ],
+    });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(order).toHaveBeenCalledTimes(3);
+    expect(exchangeClient.cancel).toHaveBeenCalledExactlyOnceWith({
+      cancels: [{ a: 1, o: 55 }],
+    });
+    expect(await provider.getChaseOrders()).toStrictEqual([]);
+  });
+
+  it('keeps a timed-out waiting submission unresolved until its exact child is found', async () => {
+    const onWaitingChaseSettled = vi.fn();
+    provider = createTestProvider({ onWaitingChaseSettled });
+    const held = createDeferred<Record<string, unknown>>();
+    const order = vi
+      .fn<
+        (params: {
+          orders: { c: string }[];
+        }) => Promise<Record<string, unknown>>
+      >()
+      .mockRejectedValue(
+        new Error('Post only order would have immediately matched'),
+      );
+    const orderStatus = vi.fn().mockResolvedValue({ status: 'unknownOid' });
+    const { exchangeClient } = useStrategyClients({
+      exchange: { order },
+      info: { orderStatus },
+    });
+    const { orderId: handle = '' } = await provider.placeOrder({
+      ...baseOrder,
+      orderType: 'chase',
+      chaseIntervalMs: 1000,
+    });
+    order.mockImplementationOnce(async () => {
+      // The timeout is after the SDK's final dispatch fence, not a refused signature.
+      const beforeDispatch =
+        mockClientService.getExchangeClient.mock.lastCall?.[0];
+      assert(beforeDispatch);
+      await beforeDispatch();
+      return await held.promise;
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(order).toHaveBeenCalledTimes(4);
+    const cancellation = provider.cancelOrder({
+      orderId: handle,
+      symbol: 'ETH',
+      orderType: 'chase',
+    });
+    held.reject(new Error('Transport timeout'));
+    const result = await cancellation;
+    expect(result.success).toBe(false);
+    expect(result).not.toHaveProperty('chaseOrder');
+    expect(onWaitingChaseSettled).not.toHaveBeenCalled();
+    expect(await provider.getChaseOrders()).toMatchObject([
+      { handle, status: CHASE_ORDER_STATUS.TerminationPending },
+    ]);
+    const cloid = order.mock.calls[3][0].orders[0].c;
+    expect(cloid).toMatch(/^0x[0-9a-f]{32}$/u);
+    expect(orderStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ oid: cloid }),
+    );
+    orderStatus.mockResolvedValueOnce({
+      status: 'order',
+      order: {
+        status: 'open',
+        order: { coin: 'ETH', oid: 55, cloid: null, sz: '1' },
+      },
+    });
+    expect(await provider.getChaseOrders()).toMatchObject([
+      {
+        handle,
+        restingOrderId: null,
+        status: CHASE_ORDER_STATUS.TerminationPending,
+      },
+    ]);
+    expect(onWaitingChaseSettled).not.toHaveBeenCalled();
+    orderStatus.mockResolvedValue({
+      status: 'order',
+      order: {
+        status: 'open',
+        order: { coin: 'ETH', oid: 66, cloid, sz: '0.7' },
+      },
+    });
+    expect(await provider.getChaseOrders()).toMatchObject([
+      {
+        handle,
+        restingOrderId: '66',
+        remainingSize: '0.7',
+        status: CHASE_ORDER_STATUS.TerminationPending,
+      },
+    ]);
+    expect(onWaitingChaseSettled).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        handle,
+        outcome: 'rested',
+        restingOrderId: '66',
+      }),
+    );
+    orderStatus.mockResolvedValue(childStatus('canceled', '0.7'));
+    expect(
+      await provider.cancelOrder({
+        orderId: handle,
+        symbol: 'ETH',
+        orderType: 'chase',
+      }),
+    ).toMatchObject({
+      success: true,
+      chaseOrder: { status: CHASE_ORDER_STATUS.Canceled, remainingSize: '0.7' },
+    });
+    expect(exchangeClient.cancel).toHaveBeenCalledExactlyOnceWith({
+      cancels: [{ a: 1, o: 66 }],
+    });
+    expect(order).toHaveBeenCalledTimes(4);
   });
 
   it('reports an end when a cancel lands during a first submission the venue refuses', async () => {
