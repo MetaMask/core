@@ -402,6 +402,44 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       );
     });
 
+    it.each<{ description: string; other: Subscription }>([
+      {
+        description: 'a subscription awaiting funds',
+        other: {
+          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+          id: 'other-subscription-id',
+          status: 'awaiting_funds',
+        },
+      },
+      {
+        description: 'a subscription another account pays for',
+        other: {
+          ...buildCryptoSubscription(OTHER_ADDRESS),
+          id: 'other-subscription-id',
+        },
+      },
+    ])(
+      'moves the Money Account subscription that gives premium eligibility, whatever the order, alongside $description',
+      async ({ other }) => {
+        for (const subscriptions of [
+          [other, MONEY_ACCOUNT_PLUS_SUBSCRIPTION],
+          [MONEY_ACCOUNT_PLUS_SUBSCRIPTION, other],
+        ]) {
+          const { migrator, mocks } = setup();
+          mocks.getSubscriptions.mockResolvedValue(subscriptions);
+
+          await migrator.reconcile(CONTEXT);
+
+          expect(mocks.updatePaymentMethod).toHaveBeenCalledTimes(1);
+          expect(mocks.updatePaymentMethod).toHaveBeenCalledWith(
+            expect.objectContaining({
+              subscriptionId: MONEY_ACCOUNT_PLUS_SUBSCRIPTION.id,
+            }),
+          );
+        }
+      },
+    );
+
     it('is blocked without moving the subscription when Money Account Plus has no price for the subscription interval', async () => {
       const { migrator, mocks } = setup();
       mocks.getSubscriptions.mockResolvedValue([
@@ -644,6 +682,16 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       },
       {
         description:
+          'the money account pays for a subscription listed after one another address pays for',
+        subscriptions: [
+          buildCryptoSubscription(OTHER_ADDRESS),
+          buildCryptoSubscription(MONEY_ACCOUNT_ADDRESS),
+        ],
+        context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
+        status: 'pending',
+      },
+      {
+        description:
           'the money account has migrated and the MPC Money Account pays',
         subscriptions: [buildCryptoSubscription(MPC_ADDRESS)],
         context: { ...CONTEXT, identityStatus: 'DONE' },
@@ -833,6 +881,71 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
 
       expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
         status: 'allowed',
+      });
+    });
+
+    it('refuses a premium migration when the Money Account only pays for a replacement awaiting funds, as only the canceled subscription gives premium eligibility', async () => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue([
+        {
+          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+          ...PERIOD_RUNNING,
+          id: 'canceled-subscription-id',
+          status: 'canceled',
+        },
+        { ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION, status: 'awaiting_funds' },
+      ]);
+
+      expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
+        status: 'refused',
+        reason:
+          'Money Account Plus was canceled, and the payer of a canceled subscription cannot be changed until its paid period is over',
+      });
+    });
+
+    it('allows a premium migration when the Money Account pays in crypto for a subscription listed after one awaiting funds paid by card', async () => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue([
+        {
+          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+          id: 'awaiting-funds-subscription-id',
+          paymentMethod: CARD_PAYMENT,
+          status: 'awaiting_funds',
+        },
+        MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+      ]);
+
+      expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
+        status: 'allowed',
+      });
+    });
+
+    it('allows a migration that is not premium when the Money Account pays in crypto for a subscription awaiting funds that has a price', async () => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue([
+        { ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION, status: 'awaiting_funds' },
+      ]);
+
+      expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
+        status: 'allowed',
+      });
+      expect(mocks.getPricing).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a migration that is not premium when the Money Account pays in crypto for a subscription awaiting funds without a price, as reconcile would be blocked', async () => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue([
+        {
+          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+          interval: 'year',
+          status: 'awaiting_funds',
+        },
+      ]);
+      mocks.getPricing.mockResolvedValue(NO_PRICING);
+
+      expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
+        status: 'refused',
+        reason: "Money Account Plus has no 'year' price",
       });
     });
 
