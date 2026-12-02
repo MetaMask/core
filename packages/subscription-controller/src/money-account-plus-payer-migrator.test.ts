@@ -381,22 +381,6 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       },
     );
 
-    it('moves a canceled subscription while its paid period runs, as it still holds the premium eligibility', async () => {
-      const { migrator, mocks } = setup();
-      mocks.getSubscriptions.mockResolvedValue([
-        {
-          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
-          ...PERIOD_RUNNING,
-          status: 'canceled',
-        },
-      ]);
-
-      expect(await migrator.reconcile(CONTEXT)).toStrictEqual({
-        status: 'completed',
-      });
-      expect(mocks.updatePaymentMethod).toHaveBeenCalledTimes(1);
-    });
-
     it('moves the Money Account Plus subscription that has not ended when there are several subscriptions', async () => {
       const { migrator, mocks } = setup();
       mocks.getSubscriptions.mockResolvedValue([
@@ -492,6 +476,17 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
             {
               ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
               ...PERIOD_OVER,
+              status: 'canceled',
+            },
+          ],
+        },
+        {
+          description:
+            'the subscription was canceled, so its payer cannot be changed',
+          subscriptions: [
+            {
+              ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+              ...PERIOD_RUNNING,
               status: 'canceled',
             },
           ],
@@ -763,14 +758,6 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
           status: 'past_due',
         },
       },
-      {
-        description: 'a canceled subscription whose paid period runs',
-        subscription: {
-          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
-          ...PERIOD_RUNNING,
-          status: 'canceled',
-        },
-      },
     ])(
       'allows a premium migration when the Money Account pays in crypto for $description',
       async ({ subscription }) => {
@@ -803,15 +790,14 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       },
       {
         description:
-          'a canceled subscription whose paid period runs is paid by card',
+          'the subscription was canceled and its paid period runs, as its payer cannot be changed',
         subscription: {
           ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
           ...PERIOD_RUNNING,
-          paymentMethod: CARD_PAYMENT,
           status: 'canceled',
         },
         reason:
-          'Money Account Plus is paid by card, and the migration can only move a payment in crypto from the Money Account',
+          'Money Account Plus was canceled, and the payer of a canceled subscription cannot be changed until its paid period is over',
       },
       {
         description: 'another address pays for the subscription',
@@ -831,6 +817,24 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
         });
       },
     );
+
+    it('allows a premium migration when the Money Account pays in crypto for a new subscription that replaced a canceled one', async () => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue([
+        {
+          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+          ...PERIOD_RUNNING,
+          id: 'canceled-subscription-id',
+          paymentMethod: CARD_PAYMENT,
+          status: 'canceled',
+        },
+        MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+      ]);
+
+      expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
+        status: 'allowed',
+      });
+    });
 
     it('refuses a premium migration when Money Account Plus has no price for the subscription interval', async () => {
       const { migrator, mocks } = setup();

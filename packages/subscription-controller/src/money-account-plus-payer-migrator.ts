@@ -70,10 +70,10 @@ type MoneyAccountPlusCryptoPayment = {
 
 /**
  * Creates the binding migrator that moves a Money Account Plus subscription
- * that has not ended, paid by the Money Account, to the MPC Money Account, in
- * the `afterLink` phase, before the migration intents are registered, because
- * CHOMP only accepts the intents of a premium migration once the successor
- * holds the premium eligibility. The MPC Money Account signs a new
+ * that has not ended and was not canceled, paid by the Money Account, to the
+ * MPC Money Account, in the `afterLink` phase, before the migration intents
+ * are registered, because CHOMP only accepts the intents of a premium
+ * migration once the successor holds the premium eligibility. The MPC Money Account signs a new
  * subscription delegation, which also registers its subscription intent, and
  * becomes the payer of the subscription.
  *
@@ -114,7 +114,9 @@ export function createMoneyAccountPlusPayerMigrator({
  * gives, whoever pays for it, except one awaiting funds. A premium migration
  * can only complete once the MPC Money Account pays for the subscription,
  * so it is refused unless the Money Account pays for it in crypto and Money
- * Account Plus has a price for its interval.
+ * Account Plus has a price for its interval. The payer of a canceled
+ * subscription cannot be changed, so a premium migration is refused while
+ * only a canceled subscription gives the eligibility.
  *
  * @param messenger - The messenger of the migrator.
  * @param context - The check context.
@@ -136,11 +138,20 @@ async function checkBeforeLink(
     return { status: 'allowed' };
   }
 
-  const subscription = subscriptions.find(isMoneyAccountPlusSubscription);
+  const subscription = subscriptions.find(
+    isMovableMoneyAccountPlusSubscription,
+  );
+  if (!subscription) {
+    return {
+      status: 'refused',
+      reason:
+        'Money Account Plus was canceled, and the payer of a canceled subscription cannot be changed until its paid period is over',
+    };
+  }
   const payment = findMoneyAccountPlusCryptoPayment(subscriptions);
   if (payment?.payerAddress !== context.previousAddress) {
     const payer =
-      subscription?.paymentMethod.type === PAYMENT_TYPES.byCrypto
+      subscription.paymentMethod.type === PAYMENT_TYPES.byCrypto
         ? 'another account'
         : 'card';
     return {
@@ -281,7 +292,9 @@ function getStatus(
 function findMoneyAccountPlusCryptoPayment(
   subscriptions: Subscription[],
 ): MoneyAccountPlusCryptoPayment | undefined {
-  const subscription = subscriptions.find(isMoneyAccountPlusSubscription);
+  const subscription = subscriptions.find(
+    isMovableMoneyAccountPlusSubscription,
+  );
   if (subscription?.paymentMethod.type !== PAYMENT_TYPES.byCrypto) {
     return undefined;
   }
@@ -312,6 +325,22 @@ function isMoneyAccountPlusSubscription(subscription: Subscription): boolean {
     products.some(
       (product) => product.name === PRODUCT_TYPES.MONEY_ACCOUNT_PLUS,
     )
+  );
+}
+
+/**
+ * A Money Account Plus subscription that has not ended and whose payer can
+ * be changed, which is any but a canceled one.
+ *
+ * @param subscription - The subscription.
+ * @returns Whether the migrator can move the subscription.
+ */
+function isMovableMoneyAccountPlusSubscription(
+  subscription: Subscription,
+): boolean {
+  return (
+    isMoneyAccountPlusSubscription(subscription) &&
+    subscription.status !== SUBSCRIPTION_STATUSES.canceled
   );
 }
 
