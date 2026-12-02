@@ -58,7 +58,10 @@ import type {
   KycVendorDisclaimersAccepted,
   KycVendorSigning,
 } from './types.js';
-import { UKYC_SESSION_OPERATIONS } from './ukyc/constants.js';
+import {
+  UKYC_CAPABILITY_TOKEN_TTL_MS,
+  UKYC_SESSION_OPERATIONS,
+} from './ukyc/constants.js';
 import { deriveClientMaterial } from './ukyc/deriveClientMaterial.js';
 import type { UkycClientMaterial } from './ukyc/deriveClientMaterial.js';
 import { assertValidIdosRelayInserterId } from './ukyc/idosActionToken.js';
@@ -114,10 +117,6 @@ export type KycTraceCallback = (
   request: KycTraceRequest,
   fn?: () => void,
 ) => void | Promise<unknown>;
-
-// Session authorization tokens must cover the full KYC session, including the
-// provider journey.
-const UKYC_CAPABILITY_TOKEN_TTL_MS = 72 * 60 * 60 * 1000;
 
 // Deletion tokens are minted and presented in the same request flow.
 const UKYC_DELETE_CAPABILITY_TOKEN_TTL_MS = 4 * 60 * 60 * 1000;
