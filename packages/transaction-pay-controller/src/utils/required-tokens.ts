@@ -1,7 +1,10 @@
 import { Interface } from '@ethersproject/abi';
 import { toHex } from '@metamask/controller-utils';
 import { abiERC20 } from '@metamask/metamask-eth-abis';
-import type { TransactionMeta } from '@metamask/transaction-controller';
+import type {
+  RequiredAsset,
+  TransactionMeta,
+} from '@metamask/transaction-controller';
 import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 
@@ -11,7 +14,9 @@ import type {
   TransactionPayRequiredToken,
 } from '../types.js';
 import {
+  buildCaipAssetType,
   computeTokenAmounts,
+  getEvmAsset,
   getTokenBalance,
   getTokenFiatRate,
   getTokenInfo,
@@ -39,9 +44,7 @@ export function parseRequiredTokens(
 
   if (requiredAssets?.length) {
     const assetTokens = requiredAssets
-      .map((asset) =>
-        buildRequiredToken(transaction, asset.address, asset.amount, messenger),
-      )
+      .map((asset) => getRequiredAssetToken(transaction, asset, messenger))
       .filter(Boolean) as TransactionPayRequiredToken[];
 
     return assetTokens;
@@ -90,13 +93,53 @@ function getTokenTransferToken(
     return undefined;
   }
 
-  return buildRequiredToken(transaction, to, transferAmount, messenger);
+  return buildRequiredToken(
+    transaction,
+    transaction.chainId,
+    to,
+    transferAmount,
+    messenger,
+  );
+}
+
+/**
+ * Get the full token properties for a required asset.
+ *
+ * @param transaction - Transaction metadata.
+ * @param asset - Required asset.
+ * @param messenger - Controller messenger.
+ * @returns The full token properties or undefined if the asset is not supported
+ * or the token data could not be retrieved.
+ */
+function getRequiredAssetToken(
+  transaction: TransactionMeta,
+  asset: RequiredAsset,
+  messenger: TransactionPayControllerMessenger,
+): TransactionPayRequiredToken | undefined {
+  const evmAsset = getEvmAsset(asset.assetId);
+
+  if (!evmAsset) {
+    log('Unsupported non-EVM required asset', {
+      transactionId: transaction.id,
+      assetId: asset.assetId,
+    });
+    return undefined;
+  }
+
+  return buildRequiredToken(
+    transaction,
+    evmAsset.chainId,
+    evmAsset.address,
+    asset.amount,
+    messenger,
+  );
 }
 
 /**
  * Get the full token properties for a specific token and amount.
  *
  * @param transaction - Transaction metadata.
+ * @param chainId - Chain ID of the token.
  * @param tokenAddress - Token address.
  * @param amountRawHex - Raw token amount in hexadecimal format.
  * @param messenger - Controller messenger.
@@ -104,12 +147,12 @@ function getTokenTransferToken(
  */
 function buildRequiredToken(
   transaction: TransactionMeta,
+  chainId: Hex,
   tokenAddress: Hex,
   amountRawHex: Hex,
   messenger: TransactionPayControllerMessenger,
 ): TransactionPayRequiredToken | undefined {
-  const { chainId, txParams } = transaction;
-  const from = txParams.from as Hex;
+  const from = transaction.txParams.from as Hex;
 
   const { decimals: tokenDecimals, symbol } =
     getTokenInfo(messenger, tokenAddress, chainId) ?? {};
@@ -146,17 +189,16 @@ function buildRequiredToken(
   } = computeTokenAmounts(amountRawHex, tokenDecimals, fiatRates);
 
   return {
-    address: tokenAddress,
     allowUnderMinimum: false,
     amountFiat,
     amountHuman,
     amountRaw,
     amountUsd,
+    assetId: buildCaipAssetType(chainId, tokenAddress),
     balanceFiat,
     balanceHuman,
     balanceRaw,
     balanceUsd,
-    chainId,
     decimals: tokenDecimals,
     skipIfBalance: false,
     symbol,

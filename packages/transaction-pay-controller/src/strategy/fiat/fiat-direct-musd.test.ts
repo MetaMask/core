@@ -22,7 +22,10 @@ import {
 } from './fiat-direct-musd.js';
 
 vi.mock(import('../../utils/token.js'), async (importOriginal) =>
-  mockModuleExcept(await importOriginal(), ['getEvmQuoteSource']),
+  mockModuleExcept(await importOriginal(), [
+    'getEvmQuoteSource',
+    'getEvmRequiredToken',
+  ]),
 );
 vi.mock(import('../../utils/transaction.js'));
 
@@ -31,6 +34,8 @@ const MONEY_ACCOUNT_ADDRESS_MOCK =
   '0x1111111111111111111111111111111111111111' as Hex;
 const MUSD_CAIP_ASSET_ID_MOCK =
   'eip155:143/erc20:0xaca92e438df0b2401ff60da7e4337b687a2435da';
+const REQUIRED_TOKEN_ADDRESS_MOCK =
+  '0x2222222222222222222222222222222222222222' as Hex;
 
 const RAMPS_QUOTE_MOCK: RampsQuote = {
   provider: '/providers/transak-native-staging',
@@ -44,17 +49,16 @@ const RAMPS_QUOTE_MOCK: RampsQuote = {
 };
 
 const REQUIRED_TOKEN_MOCK: TransactionPayRequiredToken = {
-  address: '0x2222222222222222222222222222222222222222',
   allowUnderMinimum: false,
   amountFiat: '10',
   amountHuman: '10',
   amountRaw: '10000000',
   amountUsd: '10',
+  assetId: `eip155:143/erc20:${REQUIRED_TOKEN_ADDRESS_MOCK}`,
   balanceFiat: '0',
   balanceHuman: '0',
   balanceRaw: '0',
   balanceUsd: '0',
-  chainId: MUSD_MONAD_FIAT_ASSET.chainId,
   decimals: 6,
   skipIfBalance: false,
   symbol: 'MUSD',
@@ -205,6 +209,8 @@ describe('fiat-direct-musd', () => {
             sourceBalanceRaw: '5000000',
             sourceTokenAmount: '5000000',
             targetAmountMinimum: '5000000',
+            targetChainId: MUSD_MONAD_FIAT_ASSET.chainId,
+            targetTokenAddress: REQUIRED_TOKEN_ADDRESS_MOCK,
           }),
           sourceAmount: { fiat: '10', human: '5', raw: '5000000', usd: '10' },
           strategy: TransactionPayStrategy.Fiat,

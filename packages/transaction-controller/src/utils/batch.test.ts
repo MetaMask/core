@@ -636,8 +636,9 @@ describe('Batch Utils', () => {
 
       const requiredAssets: RequiredAsset[] = [
         {
-          address: '0x1234567890123456789012345678901234567890',
           amount: '0x1',
+          assetId:
+            'eip155:1/erc20:0x1234567890123456789012345678901234567890',
           standard: 'erc20',
         },
       ];

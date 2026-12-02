@@ -88,6 +88,7 @@ import type {
   GasFeeEstimates,
   SimulationData,
   GetSimulationConfig,
+  RequiredAsset,
 } from './types.js';
 import {
   GasFeeEstimateLevel,
@@ -2043,10 +2044,10 @@ describe('TransactionController', () => {
     it('persists requiredAssets on transaction meta', async () => {
       const { controller } = setupController();
 
-      const requiredAssets = [
+      const requiredAssets: RequiredAsset[] = [
         {
-          address: '0x1234567890123456789012345678901234567890' as Hex,
-          amount: '0x1' as Hex,
+          amount: '0x1',
+          assetId: 'eip155:1/erc20:0x1234567890123456789012345678901234567890',
           standard: 'erc20',
         },
       ];
@@ -5798,8 +5799,8 @@ describe('TransactionController', () => {
         callback: (transactionMeta) => {
           transactionMeta.requiredAssets = [
             {
-              address: ACCOUNT_2_MOCK,
               amount: '0x1',
+              assetId: `eip155:1/erc20:${ACCOUNT_2_MOCK}`,
               standard: 'erc20',
             },
           ];
@@ -5810,8 +5811,8 @@ describe('TransactionController', () => {
       expect(result).toStrictEqual(controller.state.transactions[0]);
       expect(result.requiredAssets).toStrictEqual([
         {
-          address: ACCOUNT_2_MOCK,
           amount: '0x1',
+          assetId: `eip155:1/erc20:${ACCOUNT_2_MOCK}`,
           standard: 'erc20',
         },
       ]);

@@ -471,9 +471,6 @@ export type TransactionFiatPayment = {
 
 /** A token required by a transaction. */
 export type TransactionPayRequiredToken = {
-  /** Address of the required token. */
-  address: Hex;
-
   /** Whether to allow quotes that return less than the minimum amount requested. */
   allowUnderMinimum: boolean;
 
@@ -489,6 +486,9 @@ export type TransactionPayRequiredToken = {
   /** Amount required in USD. */
   amountUsd: string;
 
+  /** CAIP-19 asset type of the required token. */
+  assetId: CaipAssetType;
+
   /** Balance of the required token in the selected currency. */
   balanceFiat: string;
 
@@ -500,9 +500,6 @@ export type TransactionPayRequiredToken = {
 
   /** Balance of the required token in USD. */
   balanceUsd: string;
-
-  /** Chain ID of the required token. */
-  chainId: Hex;
 
   /** Decimals of the required token. */
   decimals: number;
@@ -531,8 +528,8 @@ export type TransactionPaySourceAmount = {
   /** Address of the source token (for post-quote flows). */
   sourceTokenAddress?: Hex;
 
-  /** Address of the target token. */
-  targetTokenAddress: Hex;
+  /** CAIP-19 asset type of the target token. */
+  targetAssetId: CaipAssetType;
 };
 
 /**

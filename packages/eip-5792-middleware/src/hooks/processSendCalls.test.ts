@@ -701,11 +701,11 @@ describe('EIP-5792', () => {
       expect(addTransactionBatchMock).toHaveBeenCalledWith(
         expect.objectContaining({
           requiredAssets: [
-            expect.objectContaining({
+            {
               amount: '0x5',
-              address: '0x123',
+              assetId: 'eip155:291/erc20:0x123',
               standard: 'erc20',
-            }),
+            },
           ],
         }),
       );
@@ -737,7 +737,13 @@ describe('EIP-5792', () => {
 
       expect(addTransactionBatchMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          requiredAssets,
+          requiredAssets: [
+            {
+              amount: '0x1',
+              assetId: 'eip155:291/erc20:0x123',
+              standard: 'erc20',
+            },
+          ],
         }),
       );
     });
@@ -770,7 +776,13 @@ describe('EIP-5792', () => {
       expect(addTransactionMock).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({
-          requiredAssets,
+          requiredAssets: [
+            {
+              amount: '0x2',
+              assetId: 'eip155:291/erc20:0x456',
+              standard: 'erc20',
+            },
+          ],
         }),
       );
     });
@@ -835,11 +847,11 @@ describe('EIP-5792', () => {
       expect(addTransactionBatchMock).toHaveBeenCalledWith(
         expect.objectContaining({
           requiredAssets: [
-            expect.objectContaining({
-              address: '0xAAA',
+            {
               amount: '0x3',
+              assetId: 'eip155:291/erc20:0xAAA',
               standard: 'erc20',
-            }),
+            },
           ],
         }),
       );
@@ -888,11 +900,11 @@ describe('EIP-5792', () => {
       expect(addTransactionBatchMock).toHaveBeenCalledWith(
         expect.objectContaining({
           requiredAssets: [
-            expect.objectContaining({
-              address: '0xBBB',
+            {
               amount: '0x8',
+              assetId: 'eip155:291/erc20:0xBBB',
               standard: 'erc20',
-            }),
+            },
           ],
         }),
       );

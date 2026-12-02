@@ -67,6 +67,7 @@ vi.mock(import('./token.js'), async (importOriginal) =>
     'computeTokenAmounts',
     'getEvmAsset',
     'getEvmPaymentToken',
+    'getEvmRequiredToken',
     'getNativeToken',
     'isNonEvmPaymentToken',
   ]),
@@ -88,6 +89,10 @@ const PAYMENT_TOKEN_MOCK: TransactionPaymentToken = {
   decimals: 6,
   symbol: 'ETH',
 };
+
+const TOKEN_ADDRESS_MOCK = '0x456' as Hex;
+const TOKEN_CHAIN_ID_MOCK = '0x1' as Hex;
+const TOKEN_ASSET_ID_MOCK: CaipAssetType = `eip155:1/erc20:${TOKEN_ADDRESS_MOCK}`;
 
 const SOLANA_CHAIN_ID_MOCK = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
 const SOLANA_ADDRESS_MOCK = '7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z';
@@ -113,9 +118,10 @@ const TRANSACTION_DATA_MOCK: TransactionData = {
   sourceAmounts: [
     {
       sourceAmountRaw: '1000000000000000000',
+      targetAssetId: TOKEN_ASSET_ID_MOCK,
     } as TransactionPaySourceAmount,
   ],
-  tokens: [{} as TransactionPayRequiredToken],
+  tokens: [{ assetId: TOKEN_ASSET_ID_MOCK } as TransactionPayRequiredToken],
 };
 
 const TRANSACTION_META_MOCK = {
@@ -385,17 +391,16 @@ describe('Quotes Utils', () => {
 
     it('does not store no-op quote for pending max post-quote with zero amount', async () => {
       const zeroAmountToken: TransactionPayRequiredToken = {
-        address: '0x789',
         allowUnderMinimum: false,
         amountFiat: '0',
         amountHuman: '0',
         amountRaw: '0',
         amountUsd: '0',
+        assetId: 'eip155:1/erc20:0x789',
         balanceFiat: '0',
         balanceHuman: '0',
         balanceRaw: '0',
         balanceUsd: '0',
-        chainId: '0x1',
         decimals: 18,
         skipIfBalance: false,
         symbol: 'TEST',
@@ -468,21 +473,20 @@ describe('Quotes Utils', () => {
         sourceBalanceRaw: '2000000',
         sourceChainId: '0x1',
         sourceTokenAddress: '0x789',
-        targetTokenAddress: '0x123',
+        targetAssetId: PAYMENT_TOKEN_MOCK.assetId,
       };
 
       const encodedToken: TransactionPayRequiredToken = {
-        address: '0x789',
         allowUnderMinimum: false,
         amountFiat: '1.0',
         amountHuman: '1.0',
         amountRaw: '1000000',
         amountUsd: '1.0',
+        assetId: 'eip155:1/erc20:0x789',
         balanceFiat: '2.0',
         balanceHuman: '2.0',
         balanceRaw: '2000000',
         balanceUsd: '2.0',
-        chainId: '0x1',
         decimals: 6,
         skipIfBalance: false,
         symbol: 'TEST',
@@ -1214,8 +1218,8 @@ describe('Quotes Utils', () => {
             sourceTokenAmount:
               TRANSACTION_DATA_MOCK.sourceAmounts?.[0].sourceAmountRaw,
             targetAmountMinimum: TRANSACTION_DATA_MOCK.tokens?.[0].amountRaw,
-            targetChainId: TRANSACTION_DATA_MOCK.tokens?.[0].chainId,
-            targetTokenAddress: TRANSACTION_DATA_MOCK.tokens?.[0].address,
+            targetChainId: TOKEN_CHAIN_ID_MOCK,
+            targetTokenAddress: TOKEN_ADDRESS_MOCK,
           },
         ],
         signal: expect.any(AbortSignal),
@@ -1542,7 +1546,10 @@ describe('Quotes Utils', () => {
           [TRANSACTION_ID_MOCK]: {
             ...TRANSACTION_DATA_MOCK,
             sourceAmounts: [
-              { sourceAmountRaw: '5855729' } as TransactionPaySourceAmount,
+              {
+                sourceAmountRaw: '5855729',
+                targetAssetId: TOKEN_ASSET_ID_MOCK,
+              } as TransactionPaySourceAmount,
             ],
           },
         },
@@ -2025,10 +2032,12 @@ describe('Quotes Utils', () => {
   });
 
   describe('non-EVM payment token', () => {
+    const TARGET_TOKEN_ADDRESS_MOCK = '0x456' as Hex;
+    const TARGET_TOKEN_CHAIN_ID_MOCK = '0x2105' as Hex;
+
     const TARGET_TOKEN_MOCK = {
-      address: '0x456' as Hex,
       amountRaw: '1000000',
-      chainId: '0x2105' as Hex,
+      assetId: `eip155:8453/erc20:${TARGET_TOKEN_ADDRESS_MOCK}`,
     } as TransactionPayRequiredToken;
 
     const NON_EVM_TRANSACTION_DATA: TransactionData = {
@@ -2038,7 +2047,7 @@ describe('Quotes Utils', () => {
         {
           sourceAmountHuman: '0.5',
           sourceAmountRaw: '500000000',
-          targetTokenAddress: TARGET_TOKEN_MOCK.address,
+          targetAssetId: TARGET_TOKEN_MOCK.assetId,
         },
       ],
       tokens: [TARGET_TOKEN_MOCK],
@@ -2073,8 +2082,8 @@ describe('Quotes Utils', () => {
             sourceBalanceRaw: '3000000000',
             sourceTokenAmount: '500000000',
             targetAmountMinimum: TARGET_TOKEN_MOCK.amountRaw,
-            targetChainId: TARGET_TOKEN_MOCK.chainId,
-            targetTokenAddress: TARGET_TOKEN_MOCK.address,
+            targetChainId: TARGET_TOKEN_CHAIN_ID_MOCK,
+            targetTokenAddress: TARGET_TOKEN_ADDRESS_MOCK,
           },
         ],
         signal: expect.any(AbortSignal),
@@ -2532,7 +2541,7 @@ describe('Quotes Utils', () => {
               sourceBalanceRaw: '2000',
               sourceChainId: '0x1',
               sourceTokenAddress: '0x456',
-              targetTokenAddress: '0xdef',
+              targetAssetId: 'eip155:291/erc20:0xdef',
             },
           ],
         },
@@ -2621,12 +2630,14 @@ describe('Quotes Utils', () => {
       symbol: 'BNB',
     };
 
+    const SOURCE_TOKEN_ADDRESS_MOCK = '0x456' as Hex;
+    const SOURCE_TOKEN_CHAIN_ID_MOCK = '0x89' as Hex;
+
     const SOURCE_TOKEN_MOCK: TransactionPayRequiredToken = {
-      address: '0x456' as Hex,
       amountHuman: '10',
       amountRaw: '10000000',
+      assetId: `eip155:137/erc20:${SOURCE_TOKEN_ADDRESS_MOCK}`,
       balanceRaw: '50000000',
-      chainId: '0x89' as Hex,
       decimals: 6,
       symbol: 'USDC.e',
       skipIfBalance: false,
@@ -2641,9 +2652,9 @@ describe('Quotes Utils', () => {
           sourceAmountHuman: '10',
           sourceAmountRaw: '10000000',
           sourceBalanceRaw: SOURCE_TOKEN_MOCK.balanceRaw,
-          sourceChainId: SOURCE_TOKEN_MOCK.chainId,
-          sourceTokenAddress: SOURCE_TOKEN_MOCK.address,
-          targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
+          sourceChainId: SOURCE_TOKEN_CHAIN_ID_MOCK,
+          sourceTokenAddress: SOURCE_TOKEN_ADDRESS_MOCK,
+          targetAssetId: DESTINATION_TOKEN_MOCK.assetId,
         },
       ],
       tokens: [SOURCE_TOKEN_MOCK],
@@ -2858,7 +2869,7 @@ describe('Quotes Utils', () => {
             sourceAmountHuman: '10',
             sourceAmountRaw: '10000000',
             // Missing sourceTokenAddress, sourceChainId, sourceBalanceRaw
-            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
+            targetAssetId: DESTINATION_TOKEN_MOCK.assetId,
           },
         ],
       };
@@ -2890,7 +2901,7 @@ describe('Quotes Utils', () => {
         sourceAmounts: [
           {
             sourceAmountRaw: '99999',
-            targetTokenAddress: '0xdifferent' as Hex,
+            targetAssetId: 'eip155:56/erc20:0xdifferent' as CaipAssetType,
           } as TransactionPaySourceAmount,
         ],
       };
@@ -2906,17 +2917,16 @@ describe('Quotes Utils', () => {
 
   describe('QuoteRoutingHelper.shouldSkipNoOpQuote', () => {
     const mockToken: TransactionPayRequiredToken = {
-      address: '0x123',
       allowUnderMinimum: false,
       amountFiat: '0',
       amountHuman: '0',
       amountRaw: '0',
       amountUsd: '0',
+      assetId: 'eip155:1/erc20:0x123',
       balanceFiat: '0',
       balanceHuman: '0',
       balanceRaw: '0',
       balanceUsd: '0',
-      chainId: '0x1',
       decimals: 18,
       skipIfBalance: false,
       symbol: 'TEST',

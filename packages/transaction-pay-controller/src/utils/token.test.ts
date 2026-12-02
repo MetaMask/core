@@ -24,6 +24,7 @@ import {
   getEvmAsset,
   getEvmPaymentToken,
   getEvmQuoteSource,
+  getEvmRequiredToken,
   getTokenBalance,
   getTokenInfo,
   getTokenFiatRate,
@@ -1699,6 +1700,31 @@ describe('Token Utils', () => {
       expect(() =>
         getEvmQuoteSource({ sourceAssetId: SOLANA_ASSET_ID_MOCK }),
       ).toThrow(`Unsupported non-EVM source asset: ${SOLANA_ASSET_ID_MOCK}`);
+    });
+  });
+
+  describe('getEvmRequiredToken', () => {
+    it('derives the chain ID and address of an ERC-20 required token', () => {
+      expect(
+        getEvmRequiredToken({
+          assetId: `eip155:59144/erc20:${TOKEN_ADDRESS_MOCK}`,
+        }),
+      ).toStrictEqual({ address: TOKEN_ADDRESS_MOCK, chainId: '0xe708' });
+    });
+
+    it('derives the native token address of a slip44 required token', () => {
+      expect(
+        getEvmRequiredToken({ assetId: 'eip155:1/slip44:60' }),
+      ).toStrictEqual({
+        address: NATIVE_TOKEN_ADDRESS,
+        chainId: CHAIN_ID_MOCK,
+      });
+    });
+
+    it('throws for a non-EVM required token', () => {
+      expect(() =>
+        getEvmRequiredToken({ assetId: SOLANA_ASSET_ID_MOCK }),
+      ).toThrow(`Unsupported non-EVM required asset: ${SOLANA_ASSET_ID_MOCK}`);
     });
   });
 

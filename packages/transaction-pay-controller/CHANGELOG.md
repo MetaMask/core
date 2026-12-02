@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** Identify required tokens by CAIP-19 asset ID ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+  - `TransactionPayRequiredToken` replaces `address` and `chainId` with `assetId`.
+  - `TransactionPaySourceAmount` replaces `targetTokenAddress` with `targetAssetId`.
+  - Required tokens are read from `RequiredAsset.assetId`, including the chain, and non-EVM required assets are ignored.
+  - Requires `@metamask/transaction-controller` with `RequiredAsset.assetId`.
 - Bump `immer` from `^11.2.10` to `^11.2.13` ([#11815](https://github.com/MetaMask/core/pull/11815))
 - Bump `@metamask/ramps-controller` from `^31.0.0` to `^31.0.1` ([#11850](https://github.com/MetaMask/core/pull/11850))
 - Bump `@metamask/sentinel-api-service` from `^2.3.0` to `^2.4.0` ([#11869](https://github.com/MetaMask/core/pull/11869))

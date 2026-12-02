@@ -7,7 +7,7 @@ import {
 } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { TransactionControllerState } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
+import type { CaipAssetType, Hex } from '@metamask/utils';
 import { noop } from 'lodash-es';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -45,9 +45,9 @@ const TRANSACTION_META_MOCK = {
 } as TransactionMeta;
 
 const TRANSCTION_TOKEN_REQUIRED_MOCK = {
-  address: '0x456' as Hex,
   amountFiat: '2',
   amountUsd: '3',
+  assetId: 'eip155:1/erc20:0x456' as CaipAssetType,
   balanceFiat: '4',
   balanceUsd: '5',
 } as TransactionPayRequiredToken;
@@ -198,7 +198,7 @@ describe('Transaction Utils', () => {
           transactions: [
             {
               ...TRANSACTION_META_MOCK,
-              requiredAssets: [{ address: '0xtoken', chainId: '0x1' as Hex }],
+              requiredAssets: [{ assetId: 'eip155:1/erc20:0xtoken' }],
             },
           ],
         },

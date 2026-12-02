@@ -23,7 +23,8 @@ vi.mock(import('./token.js'), async (importOriginal) => ({
 vi.mock(import('./transaction.js'));
 
 const PAYMENT_TOKEN_ADDRESS_MOCK = '0x123';
-const PAYMENT_TOKEN_CHAIN_ID_MOCK = '0x1';
+const TRANSACTION_TOKEN_ADDRESS_MOCK = '0x456';
+const TRANSACTION_TOKEN_CHAIN_ID_MOCK = '0x1';
 
 const PAYMENT_TOKEN_MOCK: TransactionPaymentToken = {
   assetId: `eip155:1/erc20:${PAYMENT_TOKEN_ADDRESS_MOCK}`,
@@ -36,17 +37,16 @@ const PAYMENT_TOKEN_MOCK: TransactionPaymentToken = {
 };
 
 const TRANSACTION_TOKEN_MOCK: TransactionPayRequiredToken = {
-  address: '0x456',
   allowUnderMinimum: false,
   amountFiat: '1.23',
   amountHuman: '0.5',
   amountRaw: '500000',
   amountUsd: '6.0',
+  assetId: `eip155:1/erc20:${TRANSACTION_TOKEN_ADDRESS_MOCK}`,
   balanceFiat: '2.46',
   balanceHuman: '1.23',
   balanceRaw: '1230000',
   balanceUsd: '3.69',
-  chainId: '0x1',
   decimals: 6,
   skipIfBalance: false,
   symbol: 'TST2',
@@ -99,7 +99,7 @@ describe('Source Amounts Utils', () => {
         {
           sourceAmountHuman: '2',
           sourceAmountRaw: '2000000',
-          targetTokenAddress: TRANSACTION_TOKEN_MOCK.address,
+          targetAssetId: TRANSACTION_TOKEN_MOCK.assetId,
         },
       ]);
     });
@@ -111,8 +111,7 @@ describe('Source Amounts Utils', () => {
         tokens: [
           {
             ...TRANSACTION_TOKEN_MOCK,
-            address: PAYMENT_TOKEN_ADDRESS_MOCK,
-            chainId: PAYMENT_TOKEN_CHAIN_ID_MOCK,
+            assetId: PAYMENT_TOKEN_MOCK.assetId,
           },
         ],
       };
@@ -132,8 +131,8 @@ describe('Source Amounts Utils', () => {
         tokens: [
           {
             ...TRANSACTION_TOKEN_MOCK,
-            address: '0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed',
-            chainId: PAYMENT_TOKEN_CHAIN_ID_MOCK,
+            assetId:
+              'eip155:1/erc20:0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed',
           },
         ],
       };
@@ -150,8 +149,7 @@ describe('Source Amounts Utils', () => {
         tokens: [
           {
             ...TRANSACTION_TOKEN_MOCK,
-            address: '0x0000000000000000000000000000000000000000',
-            chainId: PAYMENT_TOKEN_CHAIN_ID_MOCK,
+            assetId: 'eip155:1/slip44:60',
           },
         ],
       };
@@ -173,8 +171,7 @@ describe('Source Amounts Utils', () => {
         tokens: [
           {
             ...TRANSACTION_TOKEN_MOCK,
-            address: ARBITRUM_USDC_ADDRESS,
-            chainId: CHAIN_ID_ARBITRUM,
+            assetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
           },
         ],
       };
@@ -203,8 +200,7 @@ describe('Source Amounts Utils', () => {
         tokens: [
           {
             ...TRANSACTION_TOKEN_MOCK,
-            address: ARBITRUM_USDC_ADDRESS,
-            chainId: CHAIN_ID_ARBITRUM,
+            assetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
           },
         ],
       };
@@ -233,8 +229,7 @@ describe('Source Amounts Utils', () => {
         tokens: [
           {
             ...TRANSACTION_TOKEN_MOCK,
-            address: ARBITRUM_USDC_ADDRESS,
-            chainId: CHAIN_ID_ARBITRUM,
+            assetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
           },
         ],
       };
@@ -252,8 +247,7 @@ describe('Source Amounts Utils', () => {
         tokens: [
           {
             ...TRANSACTION_TOKEN_MOCK,
-            address: PAYMENT_TOKEN_ADDRESS_MOCK,
-            chainId: PAYMENT_TOKEN_CHAIN_ID_MOCK,
+            assetId: PAYMENT_TOKEN_MOCK.assetId,
           },
         ],
       };
@@ -326,7 +320,7 @@ describe('Source Amounts Utils', () => {
         {
           sourceAmountHuman: PAYMENT_TOKEN_MOCK.balanceHuman,
           sourceAmountRaw: PAYMENT_TOKEN_MOCK.balanceRaw,
-          targetTokenAddress: TRANSACTION_TOKEN_MOCK.address,
+          targetAssetId: TRANSACTION_TOKEN_MOCK.assetId,
         },
       ]);
     });
@@ -354,7 +348,7 @@ describe('Source Amounts Utils', () => {
         {
           sourceAmountHuman: PAYMENT_TOKEN_MOCK.balanceHuman,
           sourceAmountRaw: '9900000',
-          targetTokenAddress: TRANSACTION_TOKEN_MOCK.address,
+          targetAssetId: TRANSACTION_TOKEN_MOCK.assetId,
         },
       ]);
     });
@@ -380,7 +374,7 @@ describe('Source Amounts Utils', () => {
         {
           sourceAmountHuman: PAYMENT_TOKEN_MOCK.balanceHuman,
           sourceAmountRaw: PAYMENT_TOKEN_MOCK.balanceRaw,
-          targetTokenAddress: TRANSACTION_TOKEN_MOCK.address,
+          targetAssetId: TRANSACTION_TOKEN_MOCK.assetId,
         },
       ]);
     });
@@ -408,7 +402,7 @@ describe('Source Amounts Utils', () => {
         {
           sourceAmountHuman: '2',
           sourceAmountRaw: '2000000',
-          targetTokenAddress: TRANSACTION_TOKEN_MOCK.address,
+          targetAssetId: TRANSACTION_TOKEN_MOCK.assetId,
         },
       ]);
     });
@@ -441,7 +435,7 @@ describe('Source Amounts Utils', () => {
         {
           sourceAmountHuman: PAYMENT_TOKEN_MOCK.balanceHuman,
           sourceAmountRaw: PAYMENT_TOKEN_MOCK.balanceRaw,
-          targetTokenAddress: TRANSACTION_TOKEN_MOCK.address,
+          targetAssetId: TRANSACTION_TOKEN_MOCK.assetId,
         },
       ]);
     });
@@ -483,7 +477,7 @@ describe('Source Amounts Utils', () => {
         {
           sourceAmountHuman: '0.62',
           sourceAmountRaw: '9900000',
-          targetTokenAddress: TRANSACTION_TOKEN_MOCK.address,
+          targetAssetId: TRANSACTION_TOKEN_MOCK.assetId,
         },
       ]);
     });
@@ -516,7 +510,7 @@ describe('Source Amounts Utils', () => {
         {
           sourceAmountHuman: '0.62',
           sourceAmountRaw: '620000',
-          targetTokenAddress: TRANSACTION_TOKEN_MOCK.address,
+          targetAssetId: TRANSACTION_TOKEN_MOCK.assetId,
         },
       ]);
     });
@@ -562,9 +556,9 @@ describe('Source Amounts Utils', () => {
           sourceAmountHuman: TRANSACTION_TOKEN_MOCK.balanceHuman,
           sourceAmountRaw: '5500000',
           sourceBalanceRaw: '5500000',
-          sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
-          sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
-          targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
+          sourceChainId: TRANSACTION_TOKEN_CHAIN_ID_MOCK,
+          sourceTokenAddress: TRANSACTION_TOKEN_ADDRESS_MOCK,
+          targetAssetId: DESTINATION_TOKEN.assetId,
         },
       ]);
     });
@@ -605,7 +599,7 @@ describe('Source Amounts Utils', () => {
         {
           sourceAmountHuman: '0.62',
           sourceAmountRaw: '620000',
-          targetTokenAddress: TRANSACTION_TOKEN_MOCK.address,
+          targetAssetId: TRANSACTION_TOKEN_MOCK.assetId,
         },
       ]);
     });
@@ -663,7 +657,7 @@ describe('Source Amounts Utils', () => {
           {
             sourceAmountHuman: '0.06',
             sourceAmountRaw: '60000000',
-            targetTokenAddress: TRANSACTION_TOKEN_MOCK.address,
+            targetAssetId: TRANSACTION_TOKEN_MOCK.assetId,
           },
         ]);
       });
@@ -682,7 +676,7 @@ describe('Source Amounts Utils', () => {
           {
             sourceAmountHuman: NON_EVM_PAYMENT_TOKEN_MOCK.balanceHuman,
             sourceAmountRaw: NON_EVM_PAYMENT_TOKEN_MOCK.balanceRaw,
-            targetTokenAddress: TRANSACTION_TOKEN_MOCK.address,
+            targetAssetId: TRANSACTION_TOKEN_MOCK.assetId,
           },
         ]);
       });
@@ -746,9 +740,9 @@ describe('Source Amounts Utils', () => {
             sourceAmountHuman: TRANSACTION_TOKEN_MOCK.amountHuman,
             sourceAmountRaw: TRANSACTION_TOKEN_MOCK.amountRaw,
             sourceBalanceRaw: TRANSACTION_TOKEN_MOCK.balanceRaw,
-            sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
-            sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
-            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
+            sourceChainId: TRANSACTION_TOKEN_CHAIN_ID_MOCK,
+            sourceTokenAddress: TRANSACTION_TOKEN_ADDRESS_MOCK,
+            targetAssetId: DESTINATION_TOKEN_MOCK.assetId,
           },
         ]);
       });
@@ -810,8 +804,7 @@ describe('Source Amounts Utils', () => {
           tokens: [
             {
               ...TRANSACTION_TOKEN_MOCK,
-              address: DESTINATION_TOKEN_ADDRESS_MOCK,
-              chainId: '0x38',
+              assetId: DESTINATION_TOKEN_MOCK.assetId,
               skipIfBalance: false,
             },
           ],
@@ -836,8 +829,7 @@ describe('Source Amounts Utils', () => {
           tokens: [
             {
               ...TRANSACTION_TOKEN_MOCK,
-              address: ARBITRUM_USDC_ADDRESS,
-              chainId: CHAIN_ID_ARBITRUM,
+              assetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
               skipIfBalance: false,
             },
           ],
@@ -852,7 +844,7 @@ describe('Source Amounts Utils', () => {
             sourceBalanceRaw: TRANSACTION_TOKEN_MOCK.balanceRaw,
             sourceChainId: CHAIN_ID_ARBITRUM,
             sourceTokenAddress: ARBITRUM_USDC_ADDRESS,
-            targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+            targetAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
           },
         ]);
       });
@@ -866,8 +858,7 @@ describe('Source Amounts Utils', () => {
           tokens: [
             {
               ...TRANSACTION_TOKEN_MOCK,
-              address: DESTINATION_TOKEN_ADDRESS_MOCK,
-              chainId: '0x38',
+              assetId: DESTINATION_TOKEN_MOCK.assetId,
               skipIfBalance: false,
             },
           ],
@@ -900,9 +891,9 @@ describe('Source Amounts Utils', () => {
             sourceAmountHuman: TRANSACTION_TOKEN_MOCK.balanceHuman,
             sourceAmountRaw: TRANSACTION_TOKEN_MOCK.balanceRaw,
             sourceBalanceRaw: TRANSACTION_TOKEN_MOCK.balanceRaw,
-            sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
-            sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
-            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
+            sourceChainId: TRANSACTION_TOKEN_CHAIN_ID_MOCK,
+            sourceTokenAddress: TRANSACTION_TOKEN_ADDRESS_MOCK,
+            targetAssetId: DESTINATION_TOKEN_MOCK.assetId,
           },
         ]);
       });
@@ -939,9 +930,9 @@ describe('Source Amounts Utils', () => {
             sourceAmountHuman: '21.040001',
             sourceAmountRaw: '21040001',
             sourceBalanceRaw: '21046127',
-            sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
-            sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
-            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
+            sourceChainId: TRANSACTION_TOKEN_CHAIN_ID_MOCK,
+            sourceTokenAddress: TRANSACTION_TOKEN_ADDRESS_MOCK,
+            targetAssetId: DESTINATION_TOKEN_MOCK.assetId,
           },
         ]);
       });
@@ -978,9 +969,9 @@ describe('Source Amounts Utils', () => {
             sourceAmountHuman: TRANSACTION_TOKEN_MOCK.balanceHuman,
             sourceAmountRaw: '21040001',
             sourceBalanceRaw: '21040001',
-            sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
-            sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
-            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
+            sourceChainId: TRANSACTION_TOKEN_CHAIN_ID_MOCK,
+            sourceTokenAddress: TRANSACTION_TOKEN_ADDRESS_MOCK,
+            targetAssetId: DESTINATION_TOKEN_MOCK.assetId,
           },
         ]);
       });
@@ -1058,9 +1049,9 @@ describe('Source Amounts Utils', () => {
               sourceAmountHuman: TRANSACTION_TOKEN_MOCK.balanceHuman,
               sourceAmountRaw: '21046127',
               sourceBalanceRaw: '21046127',
-              sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
-              sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
-              targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
+              sourceChainId: TRANSACTION_TOKEN_CHAIN_ID_MOCK,
+              sourceTokenAddress: TRANSACTION_TOKEN_ADDRESS_MOCK,
+              targetAssetId: DESTINATION_TOKEN_MOCK.assetId,
             },
           ]);
         },
@@ -1098,9 +1089,9 @@ describe('Source Amounts Utils', () => {
             sourceAmountHuman: TRANSACTION_TOKEN_MOCK.balanceHuman,
             sourceAmountRaw: '21046127',
             sourceBalanceRaw: '21046127',
-            sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
-            sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
-            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
+            sourceChainId: TRANSACTION_TOKEN_CHAIN_ID_MOCK,
+            sourceTokenAddress: TRANSACTION_TOKEN_ADDRESS_MOCK,
+            targetAssetId: DESTINATION_TOKEN_MOCK.assetId,
           },
         ]);
       });
@@ -1137,9 +1128,9 @@ describe('Source Amounts Utils', () => {
             sourceAmountHuman: TRANSACTION_TOKEN_MOCK.balanceHuman,
             sourceAmountRaw: '21046127',
             sourceBalanceRaw: '21046127',
-            sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
-            sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
-            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
+            sourceChainId: TRANSACTION_TOKEN_CHAIN_ID_MOCK,
+            sourceTokenAddress: TRANSACTION_TOKEN_ADDRESS_MOCK,
+            targetAssetId: DESTINATION_TOKEN_MOCK.assetId,
           },
         ]);
       });

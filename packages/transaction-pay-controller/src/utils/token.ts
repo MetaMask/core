@@ -110,6 +110,26 @@ export function getEvmQuoteSource(
 }
 
 /**
+ * Get the Hex chain ID and token address of a required token, as used by the
+ * EVM quote and execution paths.
+ *
+ * @param token - Required token.
+ * @param token.assetId - CAIP-19 asset type of the required token.
+ * @returns The Hex chain ID and token address derived from `assetId`.
+ */
+export function getEvmRequiredToken(token: {
+  assetId: CaipAssetType;
+}): { address: Hex; chainId: Hex } {
+  const evmAsset = getEvmAsset(token.assetId);
+
+  if (!evmAsset) {
+    throw new Error(`Unsupported non-EVM required asset: ${token.assetId}`);
+  }
+
+  return evmAsset;
+}
+
+/**
  * Derive the Hex chain ID and token address of an EVM CAIP-19 asset type.
  *
  * A `slip44` native asset maps to the chain's native token address, so the

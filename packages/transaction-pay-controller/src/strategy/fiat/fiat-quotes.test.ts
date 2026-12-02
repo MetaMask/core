@@ -38,7 +38,10 @@ import {
 
 vi.mock(import('../server/server-quotes.js'));
 vi.mock(import('../../utils/token.js'), async (importOriginal) =>
-  mockModuleExcept(await importOriginal(), ['getEvmQuoteSource']),
+  mockModuleExcept(await importOriginal(), [
+    'getEvmQuoteSource',
+    'getEvmRequiredToken',
+  ]),
 );
 vi.mock(import('./utils.js'), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -49,6 +52,9 @@ vi.mock(import('./utils.js'), async (importOriginal) => ({
 
 const TRANSACTION_ID = 'tx-id';
 const WALLET_ADDRESS = '0x1111111111111111111111111111111111111111' as Hex;
+const REQUIRED_TOKEN_ADDRESS_MOCK =
+  '0x2222222222222222222222222222222222222222' as Hex;
+const REQUIRED_TOKEN_CHAIN_ID_MOCK = '0x89' as Hex;
 
 const TRANSACTION_MOCK = {
   id: TRANSACTION_ID,
@@ -57,17 +63,16 @@ const TRANSACTION_MOCK = {
 } as TransactionMeta;
 
 const REQUIRED_TOKEN_MOCK: TransactionPayRequiredToken = {
-  address: '0x2222222222222222222222222222222222222222',
   allowUnderMinimum: false,
   amountFiat: '12',
   amountHuman: '12',
   amountRaw: '12000000',
   amountUsd: '12',
+  assetId: `eip155:137/erc20:${REQUIRED_TOKEN_ADDRESS_MOCK}`,
   balanceFiat: '0',
   balanceHuman: '0',
   balanceRaw: '0',
   balanceUsd: '0',
-  chainId: '0x89',
   decimals: 6,
   skipIfBalance: false,
   symbol: 'USDC',
@@ -271,8 +276,8 @@ describe('getFiatQuotes', () => {
           sourceAssetId: FIAT_ASSET_CAIP_ID_MOCK,
           sourceTokenAmount: '5000000000000000000',
           targetAmountMinimum: REQUIRED_TOKEN_MOCK.amountRaw,
-          targetChainId: REQUIRED_TOKEN_MOCK.chainId,
-          targetTokenAddress: REQUIRED_TOKEN_MOCK.address,
+          targetChainId: REQUIRED_TOKEN_CHAIN_ID_MOCK,
+          targetTokenAddress: REQUIRED_TOKEN_ADDRESS_MOCK,
         }),
       ]);
 
@@ -692,9 +697,9 @@ describe('getFiatQuotes', () => {
     });
 
     it('returns empty array if multiple required tokens exist', async () => {
-      const secondToken = {
+      const secondToken: TransactionPayRequiredToken = {
         ...REQUIRED_TOKEN_MOCK,
-        address: '0x3333333333333333333333333333333333333333' as Hex,
+        assetId: 'eip155:137/erc20:0x3333333333333333333333333333333333333333',
       };
       const { request } = getRequest({
         tokens: [REQUIRED_TOKEN_MOCK, secondToken],
@@ -753,17 +758,16 @@ describe('getFiatQuotes', () => {
       'eip155:143/erc20:0xaca92e438df0b2401ff60da7e4337b687a2435da';
 
     const MUSD_TOKEN_MOCK: TransactionPayRequiredToken = {
-      address: '0x3333333333333333333333333333333333333333',
       allowUnderMinimum: false,
       amountFiat: '10',
       amountHuman: '10',
       amountRaw: '10000000',
       amountUsd: '10',
+      assetId: 'eip155:143/erc20:0x3333333333333333333333333333333333333333',
       balanceFiat: '0',
       balanceHuman: '0',
       balanceRaw: '0',
       balanceUsd: '0',
-      chainId: '0x8f',
       decimals: 6,
       skipIfBalance: false,
       symbol: 'MUSD',
@@ -1034,7 +1038,8 @@ describe('getFiatQuotes', () => {
             MUSD_TOKEN_MOCK,
             {
               ...MUSD_TOKEN_MOCK,
-              address: '0x4444444444444444444444444444444444444444',
+              assetId:
+                'eip155:143/erc20:0x4444444444444444444444444444444444444444',
             },
           ],
         }).request,

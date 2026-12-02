@@ -43,6 +43,7 @@ import {
   getAssetBalance,
   getAssetFiatRate,
   getEvmPaymentToken,
+  getEvmRequiredToken,
   getLiveTokenBalance,
   getTokenFiatRate,
   isNonEvmPaymentToken,
@@ -667,8 +668,11 @@ function buildQuoteRequests({
   // Standard flow: source = paymentToken, target = required tokens
   const requests = (sourceAmounts ?? []).map((sourceAmount) => {
     const token = tokens.find(
-      (singleToken) => singleToken.address === sourceAmount.targetTokenAddress,
+      (singleToken) => singleToken.assetId === sourceAmount.targetAssetId,
     ) as TransactionPayRequiredToken;
+
+    const { address: targetTokenAddress, chainId: targetChainId } =
+      getEvmRequiredToken(token);
 
     return {
       atomic,
@@ -682,8 +686,8 @@ function buildQuoteRequests({
       sourceBalanceRaw: paymentToken.balanceRaw,
       sourceTokenAmount: sourceAmount.sourceAmountRaw,
       targetAmountMinimum: token.allowUnderMinimum ? '0' : token.amountRaw,
-      targetChainId: token.chainId,
-      targetTokenAddress: token.address,
+      targetChainId,
+      targetTokenAddress,
     };
   });
 
@@ -738,11 +742,11 @@ function buildPostQuoteRequests({
   sourceAmounts: TransactionPaySourceAmount[] | undefined;
   transactionId: string;
 }): QuoteRequest[] {
-  // Find the source amount where targetTokenAddress matches the destination token
+  // Find the source amount where targetAssetId matches the destination token
   const sourceAmount = sourceAmounts?.find(
     (amount) =>
-      amount.targetTokenAddress.toLowerCase() ===
-      destinationToken.address.toLowerCase(),
+      amount.targetAssetId.toLowerCase() ===
+      destinationToken.assetId.toLowerCase(),
   );
 
   // Same-token-same-chain cases are already filtered in source-amounts.ts

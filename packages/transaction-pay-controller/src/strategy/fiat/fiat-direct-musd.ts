@@ -20,7 +20,11 @@ import { getCaipAccountId } from '../../utils/account.js';
 import { prefixError } from '../../utils/error-prefix.js';
 import { getFiatVaultDisabled } from '../../utils/feature-flags.js';
 import { submitSecondLeg } from '../../utils/second-leg.js';
-import { buildCaipAssetType, getTokenInfo } from '../../utils/token.js';
+import {
+  buildCaipAssetType,
+  getEvmRequiredToken,
+  getTokenInfo,
+} from '../../utils/token.js';
 import { MUSD_MONAD_FIAT_ASSET } from './constants.js';
 import type { FiatQuote } from './types.js';
 import {
@@ -215,6 +219,8 @@ function combineDirectMusdFiatQuote({
     MUSD_MONAD_FIAT_ASSET.chainId,
     MUSD_MONAD_FIAT_ASSET.address,
   );
+  const { address: targetTokenAddress, chainId: targetChainId } =
+    getEvmRequiredToken(requiredToken);
 
   return {
     // Direct mUSD is fee-on-top: the fee is added to the entered amount, so the
@@ -256,8 +262,8 @@ function combineDirectMusdFiatQuote({
       sourceBalanceRaw: sourceAmountRaw,
       sourceTokenAmount: sourceAmountRaw,
       targetAmountMinimum: sourceAmountRaw,
-      targetChainId: requiredToken.chainId,
-      targetTokenAddress: requiredToken.address,
+      targetChainId,
+      targetTokenAddress,
     },
     sourceAmount: {
       fiat: amountFiat,

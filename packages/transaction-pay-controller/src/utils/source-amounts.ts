@@ -24,6 +24,7 @@ import {
   getAssetFiatRate,
   getEvmAsset,
   getEvmPaymentToken,
+  getEvmRequiredToken,
   isSameToken,
 } from './token.js';
 import { getTransaction } from './transaction.js';
@@ -151,7 +152,7 @@ function calculatePostQuoteSourceAmounts(
         token.amountRaw === '0' &&
         (!isMaxAmount || isFundedByPrependedTransfer)
       ) {
-        log('Skipping token as zero amount', { tokenAddress: token.address });
+        log('Skipping token as zero amount', { assetId: token.assetId });
         return false;
       }
 
@@ -159,7 +160,7 @@ function calculatePostQuoteSourceAmounts(
       // upstream (HyperLiquid HyperCore or Polymarket deposit wallet) that
       // the strategy renormalizes to a different effective source.
       if (
-        isSameToken(token, paymentToken) &&
+        isSameToken(getEvmRequiredToken(token), paymentToken) &&
         !isHyperliquidSource &&
         !isPolymarketDepositWallet
       ) {
@@ -170,6 +171,8 @@ function calculatePostQuoteSourceAmounts(
       return true;
     })
     .map((token) => {
+      const { address: sourceTokenAddress, chainId: sourceChainId } =
+        getEvmRequiredToken(token);
       const sourceBalanceRaw = balanceOverride?.balanceRaw ?? token.balanceRaw;
 
       // On max, the batch funds the source account with the amount encoded in
@@ -199,9 +202,9 @@ function calculatePostQuoteSourceAmounts(
         sourceAmountHuman,
         sourceAmountRaw,
         sourceBalanceRaw,
-        sourceChainId: token.chainId,
-        sourceTokenAddress: token.address,
-        targetTokenAddress: paymentToken.address,
+        sourceChainId,
+        sourceTokenAddress,
+        targetAssetId: paymentToken.assetId,
       };
     });
 }
@@ -239,9 +242,7 @@ function calculateSourceAmount(
   const hasBalance = new BigNumber(token.balanceRaw).gte(token.amountRaw);
 
   if (token.skipIfBalance && hasBalance) {
-    log('Skipping token as sufficient balance', {
-      tokenAddress: token.address,
-    });
+    log('Skipping token as sufficient balance', { assetId: token.assetId });
     return undefined;
   }
 
@@ -262,7 +263,7 @@ function calculateSourceAmount(
   }
 
   if (token.amountRaw === '0') {
-    log('Skipping token as zero amount', { tokenAddress: token.address });
+    log('Skipping token as zero amount', { assetId: token.assetId });
     return undefined;
   }
 
@@ -285,14 +286,14 @@ function calculateSourceAmount(
     return {
       sourceAmountHuman: paymentToken.balanceHuman,
       sourceAmountRaw: balanceOverride?.balanceRaw ?? paymentToken.balanceRaw,
-      targetTokenAddress: token.address,
+      targetAssetId: token.assetId,
     };
   }
 
   return {
     sourceAmountHuman,
     sourceAmountRaw,
-    targetTokenAddress: token.address,
+    targetAssetId: token.assetId,
   };
 }
 
@@ -315,9 +316,11 @@ function isQuoteAlwaysRequired(
     return true;
   }
 
+  const { address, chainId } = getEvmRequiredToken(token);
+
   const isHyperliquidDeposit =
-    token.chainId === CHAIN_ID_ARBITRUM &&
-    token.address.toLowerCase() === ARBITRUM_USDC_ADDRESS.toLowerCase();
+    chainId === CHAIN_ID_ARBITRUM &&
+    address.toLowerCase() === ARBITRUM_USDC_ADDRESS.toLowerCase();
 
   return (
     isHyperliquidDeposit &&
@@ -367,7 +370,7 @@ function isSameAsset(
 
   return (
     evmAsset !== undefined &&
-    buildCaipAssetType(token.chainId, token.address).toLowerCase() ===
+    token.assetId.toLowerCase() ===
       buildCaipAssetType(evmAsset.chainId, evmAsset.address).toLowerCase()
   );
 }

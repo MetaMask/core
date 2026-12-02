@@ -10,7 +10,12 @@ import type {
 } from '@metamask/transaction-controller';
 import { TransactionEnvelopeType } from '@metamask/transaction-controller';
 import type { Hex, JsonRpcRequest } from '@metamask/utils';
-import { add0x, bytesToHex } from '@metamask/utils';
+import {
+  add0x,
+  bytesToHex,
+  hexToNumber,
+  toCaipAssetType,
+} from '@metamask/utils';
 import { groupBy } from 'lodash-es';
 import { parse, v4 as uuid } from 'uuid';
 
@@ -218,7 +223,7 @@ async function processSingleTransaction({
   };
   validateSecurity(securityRequest, chainId);
 
-  const requiredAssets = dedupeAuxiliaryFundsRequiredAssets(sendCalls);
+  const requiredAssets = dedupeAuxiliaryFundsRequiredAssets(sendCalls, chainId);
 
   const batchId = generateBatchId();
 
@@ -308,7 +313,7 @@ async function processMultipleTransaction({
     isAuxiliaryFundsSupported,
   );
 
-  const requiredAssets = dedupeAuxiliaryFundsRequiredAssets(sendCalls);
+  const requiredAssets = dedupeAuxiliaryFundsRequiredAssets(sendCalls, chainId);
 
   const result = await addTransactionBatch({
     from,
@@ -606,10 +611,12 @@ function validateUpgrade(
  * both top-level capabilities and individual call capabilities.
  *
  * @param sendCalls - The original sendCalls request.
+ * @param chainId - The chain ID of the request.
  * @returns The deduplicated required assets array, or undefined if none exist.
  */
 function dedupeAuxiliaryFundsRequiredAssets(
   sendCalls: SendCallsPayload,
+  chainId: Hex,
 ): RequiredAsset[] | undefined {
   const rootRequiredAssets =
     sendCalls.capabilities?.auxiliaryFunds?.requiredAssets ?? [];
@@ -629,20 +636,19 @@ function dedupeAuxiliaryFundsRequiredAssets(
     (asset) => `${asset.address.toLowerCase()}-${asset.standard}`,
   );
 
-  const deduplicatedAssets = Object.values(grouped).map((group) => {
-    if (group.length === 1) {
-      return group[0];
-    }
+  const chainReference = String(hexToNumber(chainId));
+
+  return Object.values(grouped).map((group) => {
+    const { address, standard } = group[0];
 
     const totalAmount = group.reduce((sum, asset) => {
       return sum + BigInt(asset.amount);
     }, 0n);
 
     return {
-      ...group[0],
       amount: add0x(totalAmount.toString(16)),
+      assetId: toCaipAssetType('eip155', chainReference, standard, address),
+      standard,
     };
   });
-
-  return deduplicatedAssets;
 }
