@@ -1226,6 +1226,10 @@ export class PermissionController<
     caveatType: CaveatType,
     caveatValue: ExtractCaveatValue<ControllerCaveatSpecification, CaveatType>,
   ): void {
+    if (!this.getPermission(origin, target)) {
+      throw new PermissionDoesNotExistError(origin, target);
+    }
+
     if (this.hasCaveat(origin, target, caveatType)) {
       throw new CaveatAlreadyExistsError(origin, target, caveatType);
     }
@@ -1268,6 +1272,10 @@ export class PermissionController<
     caveatType: CaveatType,
     caveatValue: CaveatValue,
   ): void {
+    if (!this.getPermission(origin, target)) {
+      throw new PermissionDoesNotExistError(origin, target);
+    }
+
     if (!this.hasCaveat(origin, target, caveatType)) {
       throw new CaveatDoesNotExistError(origin, target, caveatType);
     }
@@ -1309,8 +1317,8 @@ export class PermissionController<
     this.update((draftState) => {
       const subject = draftState.subjects[origin];
 
-      // Unreachable because `hasCaveat` is always called before this, and it
-      // throws if permissions are missing. TypeScript needs this, however.
+      // Unreachable because callers check that the permission exists before
+      // this is called. TypeScript needs this, however.
       /* istanbul ignore if */
       if (!subject) {
         throw new UnrecognizedSubjectError(origin);
