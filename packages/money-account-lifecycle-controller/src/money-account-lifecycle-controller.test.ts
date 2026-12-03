@@ -29,6 +29,7 @@ describe('MoneyAccountLifecycleController', () => {
           moneyAccounts: {},
           addressRegistrations: {},
           addressRetirements: {},
+          bindingMigrations: null,
         });
       });
     });
@@ -47,6 +48,7 @@ describe('MoneyAccountLifecycleController', () => {
         addressRetirements: {
           [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
         },
+        bindingMigrations: null,
       };
 
       await withController({ options: { state } }, ({ controller }) => {
@@ -542,6 +544,7 @@ describe('MoneyAccountLifecycleController', () => {
           moneyAccounts: {},
           addressRegistrations: {},
           addressRetirements: {},
+          bindingMigrations: null,
         });
       });
     });
@@ -750,6 +753,7 @@ describe('MoneyAccountLifecycleController', () => {
           {
             "addressRegistrations": {},
             "addressRetirements": {},
+            "bindingMigrations": null,
             "moneyAccounts": {},
           }
         `);
@@ -785,6 +789,7 @@ describe('MoneyAccountLifecycleController', () => {
         ).toMatchInlineSnapshot(`
           {
             "addressRetirements": {},
+            "bindingMigrations": null,
             "moneyAccounts": {},
           }
         `);

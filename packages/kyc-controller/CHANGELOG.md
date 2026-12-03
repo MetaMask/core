@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0]
+
+### Changed
+
+- `VendorOnboardingController.startSession` sends `kycLevel: 0` when it creates a Kalshi session. Sessions for other vendors omit `kycLevel` ([#11894](https://github.com/MetaMask/core/pull/11894))
+- `KycService.createUkycSession` accepts an optional `kycLevel` and sends it on `POST /sessions`. The field is omitted from the body when it is not provided, and `0` is sent when it is ([#11894](https://github.com/MetaMask/core/pull/11894))
+
 ## [1.1.0]
 
 ### Added
@@ -327,7 +334,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial Release ([#10145](https://github.com/MetaMask/core/pull/10145))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.2.0...HEAD
+[1.2.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.1.0...@metamask/kyc-controller@1.2.0
 [1.1.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.0.0...@metamask/kyc-controller@1.1.0
 [1.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.16.0...@metamask/kyc-controller@1.0.0
 [0.16.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.15.0...@metamask/kyc-controller@0.16.0

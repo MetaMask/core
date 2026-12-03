@@ -7,11 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add resume support to `ServerStrategy` so Relay, Across and M0 intents continue polling after a restart, gated by `confirmations_pay_extended.resume.server` ([#11739](https://github.com/MetaMask/core/pull/11739))
+  - Persist `metamaskPay.provider` and `metamaskPay.requestId` before submitting a single quote, replacing the `requestId` with the ID returned by the server submit when present. Polymarket deposit wallet withdraws are not resumable.
+  - Wait for the source transactions published before the restart and persist their `sourceHash`, failing the transaction if any were never published.
+  - Measure the `elapsedMs` sent with status requests from the parent transaction's `submittedTime`, so the server timeout carries over a restart.
+- Submit the second leg when resuming `ServerStrategy` quotes that require one, including post-quote flows ([#11852](https://github.com/MetaMask/core/pull/11852))
+  - Persist `metamaskPay.paymentOverride` and `metamaskPay.requiresSecondLeg`, and record the submitted second leg in `metamaskPay.secondLegTransactionId`.
+  - Rebuild the second leg on resume from the transaction's required token or, for post-quote flows, the persisted destination token and payment override, and submit it once the intent settles.
+  - Wait for a second leg published before the restart rather than submitting it again.
+
 ### Changed
 
+- **BREAKING:** Fail closed in `TransactionPayPublishHook` (throwing `MetaMask Pay: Missing quote` instead of returning `{ transactionHash: undefined }`) when a MetaMask Pay transaction has no executable quote or matching `TransactionPayStrategy.None` no-op quote, skip generating no-op quotes in `QuoteRoutingHelper.shouldSkipNoOpQuote` for post-quote empty token or batch payloads, and skip writing quote updates in `updateQuotes` after a transaction is no longer unapproved ([#11874](https://github.com/MetaMask/core/pull/11874))
+  - Clients must ensure an executable quote (or a matching `TransactionPayStrategy.None` direct-route quote) is present before publishing any MetaMask Pay transaction.
 - Bump `immer` from `^11.2.10` to `^11.2.13` ([#11815](https://github.com/MetaMask/core/pull/11815))
 - Bump `@metamask/ramps-controller` from `^31.0.0` to `^31.0.1` ([#11850](https://github.com/MetaMask/core/pull/11850))
 - Bump `@metamask/sentinel-api-service` from `^2.3.0` to `^2.4.0` ([#11869](https://github.com/MetaMask/core/pull/11869))
+- Let providers that defer calls, such as M0, quote max server requests ([#11836](https://github.com/MetaMask/core/pull/11836))
+  - Atomic max server requests now set `supportsDeferredCalls` when the calls can run as a second leg.
+  - A max quote with deferred calls is kept and runs the calls as a second leg, and is only re-quoted non-atomically if the gas station must reserve source-token gas.
+- Bump `@metamask/assets-controller` from `^22.0.1` to `^22.0.2` ([#11912](https://github.com/MetaMask/core/pull/11912))
 
 ## [33.5.0]
 

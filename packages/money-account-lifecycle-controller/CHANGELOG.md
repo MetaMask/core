@@ -9,12 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **BREAKING:** Add `bindingMigrations` to `MoneyAccountLifecycleControllerState`, recording the migration this wallet can drive and the status of each registered binding migrator, or `null` when there is none ([#11782](https://github.com/MetaMask/core/pull/11782))
+- Add `registerBindingMigrator` method, also exposed through the messenger, so integrations bound to the Money Account address can be moved to the MPC Money Account during `startMigration` ([#11782](https://github.com/MetaMask/core/pull/11782))
+- Add `moneyAccountLifecycleControllerSelectors`, with `selectHasUnfinishedBindingMigrations`, which tells clients to call `startMigration` again, `selectBlockedBindingMigrations` and `selectSkippedBindingMigrations` ([#11782](https://github.com/MetaMask/core/pull/11782))
+- Export `BindingMigrationIncompleteError`, `getBindingMigrationId` and the binding migrator types ([#11782](https://github.com/MetaMask/core/pull/11782))
+- Add optional `checkBeforeLink` to binding migrators, so `startMigration` throws `BindingMigrationRefusedError` before freezing the Money Account when a migrator could not complete the migration ([#11782](https://github.com/MetaMask/core/pull/11782))
+- Add `@metamask/money-account-utils`, `@noble/hashes` and `reselect` dependencies ([#11782](https://github.com/MetaMask/core/pull/11782))
 - Record the monitoring retirement of each previous address of the Money Account identity ([#11879](https://github.com/MetaMask/core/pull/11879))
   - Each time the identity is fetched, the controller records the retirement of every previous address in the new `addressRetirements` state, keyed by lowercased address.
   - The retirement of an address that is no longer a previous address of the identity is removed, so the state never keeps an entry it no longer refreshes.
 
 ### Changed
 
+- **BREAKING:** `startMigration` runs the registered binding migrators of each phase and throws `BindingMigrationIncompleteError` when any of them is pending or blocked ([#11782](https://github.com/MetaMask/core/pull/11782))
+  - Clients should handle `BindingMigrationIncompleteError` and call `startMigration` again while `selectHasUnfinishedBindingMigrations` is true.
+- `startMigration` no longer throws for a Money Account that has already migrated; it runs the `afterDone` binding migrators instead ([#11782](https://github.com/MetaMask/core/pull/11782))
+- `startMigration` waits up to a minute for the funds to move when `afterDone` binding migrators are registered, and resolves whatever happens once it has started the funds transfer ([#11782](https://github.com/MetaMask/core/pull/11782))
+- `startMigration` joins a migration in flight and shares its outcome, instead of throwing ([#11782](https://github.com/MetaMask/core/pull/11782))
 - **BREAKING:** Add required `addressRetirements` property to `MoneyAccountLifecycleControllerState` ([#11879](https://github.com/MetaMask/core/pull/11879))
   - Code that builds the state, such as test fixtures, must now set it; its default is `{}`. Persisted state without it is still accepted, because the constructor merges the given state over the defaults.
 - **BREAKING:** Add required `retirements` property to `MoneyAccountIdentity`, returned by `getMoneyAccountIdentity` ([#11879](https://github.com/MetaMask/core/pull/11879))

@@ -279,6 +279,7 @@ describe('MoneyAccountLifecycleController', () => {
             moneyAccounts: {},
             addressRegistrations: {},
             addressRetirements: {},
+            bindingMigrations: null,
           });
 
           gates.moneyAccountAddress = MONEY_ACCOUNT_ADDRESS;
@@ -293,6 +294,7 @@ describe('MoneyAccountLifecycleController', () => {
               [MONEY_ACCOUNT_KEY]: { isRegistered: true },
             },
             addressRetirements: {},
+            bindingMigrations: null,
           });
         },
       );
