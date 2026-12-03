@@ -164,6 +164,7 @@ export type {
   KycCatalogDocument,
   KycConsentDocument,
   KycConsentRecord,
+  KycConsumerDocument,
   KycCurrentStep,
   KycDataShare,
   KycDisclaimer,
