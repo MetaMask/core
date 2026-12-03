@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `fetchInterestHistory`, which reads `GET /v1/positions/:address/interest-history` with a required chain ID and is exposed as the `MoneyAccountApiDataService:fetchInterestHistory` action. Export the interest-history response, supporting types, options, and action type ([PR pending](https://github.com/MetaMask/core/pulls))
+
 ### Changed
 
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))

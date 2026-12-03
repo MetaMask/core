@@ -34,6 +34,7 @@ import { projectLogger, createModuleLogger } from './logger.js';
 import type { MoneyAccountApiDataServiceMethodActions } from './money-account-api-data-service-method-action-types.js';
 import type {
   HistoryResponse,
+  InterestHistoryResponse,
   InterestResponse,
   PositionResponse,
   RateHistoryResponse,
@@ -50,6 +51,7 @@ import {
 } from './siwe-message.js';
 import {
   HistoryResponseStruct,
+  InterestHistoryResponseStruct,
   InterestResponseStruct,
   PositionResponseStruct,
   RateHistoryResponseStruct,
@@ -62,6 +64,7 @@ import {
 } from './structs.js';
 import type {
   HistoryOptions,
+  InterestHistoryOptions,
   InterestOptions,
   RateHistoryOptions,
   FetchPositionsOptions,
@@ -92,6 +95,7 @@ export const TRACES = {
   POSITIONS_API: 'Money Account API Fetch Positions',
   INTEREST_API: 'Money Account API Fetch Interest',
   HISTORY_API: 'Money Account API Fetch History',
+  INTEREST_HISTORY_API: 'Money Account API Fetch Interest History',
   RATE_HISTORY_API: 'Money Account API Fetch Rate History',
   VAULT_RATE_API: 'Money Account API Fetch Vault Rate',
   VAULTS_API: 'Money Account API Fetch Vaults',
@@ -119,6 +123,7 @@ export type MoneyAccountApiDataServiceTraceCallback = <ReturnType>(
 const MESSENGER_EXPOSED_METHODS = [
   'fetchPositions',
   'fetchInterest',
+  'fetchInterestHistory',
   'fetchHistory',
   'fetchRateHistory',
   'fetchVaultRate',
@@ -464,6 +469,48 @@ export class MoneyAccountApiDataService extends BaseDataService<
             this.#fetchValidated(url, InterestResponseStruct, 'interest'),
         );
       },
+    });
+  }
+
+  /**
+   * Fetches bucketed interest history for a given address across all supported
+   * time ranges.
+   *
+   * @param address - The user's Ethereum address.
+   * @param options - Options containing the required chain ID.
+   * @returns The interest-history response.
+   */
+  async fetchInterestHistory(
+    address: string,
+    options: InterestHistoryOptions,
+  ): Promise<InterestHistoryResponse> {
+    const normalizedAddress = address.toLowerCase();
+    const url = new URL(
+      `/v1/positions/${normalizedAddress}/interest-history`,
+      this.#baseUrl,
+    );
+    url.searchParams.append('chain_id', String(options.chainId));
+
+    return this.fetchQuery({
+      queryKey: [
+        `${this.name}:fetchInterestHistory`,
+        normalizedAddress,
+        options.chainId,
+      ],
+      staleTime: DEFAULT_STALE_TIME_MS,
+      queryFn: async () =>
+        this.#traceNetworkRequest(
+          {
+            name: TRACES.INTEREST_HISTORY_API,
+            data: { operation: 'fetchInterestHistory' },
+          },
+          async () =>
+            this.#fetchValidated(
+              url,
+              InterestHistoryResponseStruct,
+              'interest history',
+            ),
+        ),
     });
   }
 

@@ -93,6 +93,99 @@ export const InterestResponseStruct = type({
   indexer_lag_seconds: number(),
 });
 
+export const InterestHistoryRangeKeyStruct = enums([
+  '7d',
+  '30d',
+  '90d',
+  '180d',
+  '365d',
+]);
+
+export const InterestHistoryGranularityStruct = enums(['day', 'week', 'month']);
+
+export const InterestHistoryPeriodStatusStruct = enums([
+  'complete',
+  'partial',
+  'not_applicable',
+]);
+
+export const InterestHistoryAvailabilityStruct = enums([
+  'available',
+  'unavailable',
+  'not_applicable',
+]);
+
+// Plain string so new reasons added by the API do not require a client
+// release. Known values are documented on the TypeScript response type.
+export const InterestHistoryUnavailableReasonStruct = string();
+
+export const InterestHistoryAvailabilityBlockStruct = type({
+  earnings: InterestHistoryAvailabilityStruct,
+  usd_pricing: InterestHistoryAvailabilityStruct,
+});
+
+export const InterestHistoryPerVaultStruct = type({
+  vault_key: string(),
+  vault_address: string(),
+  period_status: InterestHistoryPeriodStatusStruct,
+  availability: InterestHistoryAvailabilityBlockStruct,
+  unavailable_reasons: array(InterestHistoryUnavailableReasonStruct),
+  interest_earned_musd_assets: nullable(string()),
+  interest_earned_usd: nullable(string()),
+});
+
+export const InterestHistoryBucketStruct = type({
+  start: string(),
+  end: string(),
+  period_status: InterestHistoryPeriodStatusStruct,
+  availability: InterestHistoryAvailabilityBlockStruct,
+  unavailable_reasons: array(InterestHistoryUnavailableReasonStruct),
+  interest_earned_musd_assets: nullable(string()),
+  interest_earned_usd: nullable(string()),
+  musd_price_usd: nullable(string()),
+  price_as_of: nullable(string()),
+  price_source: nullable(enums(['metamask_price_api'])),
+  by_vault: array(InterestHistoryPerVaultStruct),
+});
+
+export const InterestHistoryRangeTotalsStruct = type({
+  interest_earned_musd_assets: nullable(string()),
+  interest_earned_usd: nullable(string()),
+});
+
+export const InterestHistoryRangeStruct = type({
+  range: InterestHistoryRangeKeyStruct,
+  granularity: InterestHistoryGranularityStruct,
+  range_start: string(),
+  range_end: string(),
+  period_status: InterestHistoryPeriodStatusStruct,
+  availability: InterestHistoryAvailabilityBlockStruct,
+  unavailable_reasons: array(InterestHistoryUnavailableReasonStruct),
+  totals: InterestHistoryRangeTotalsStruct,
+  buckets: array(InterestHistoryBucketStruct),
+});
+
+export const InterestHistorySourceWatermarkStruct = type({
+  vault_accounting: type({
+    block_number: string(),
+    block_timestamp: string(),
+  }),
+});
+
+export const InterestHistoryResponseStruct = type({
+  address: string(),
+  chain_id: number(),
+  bucket_timezone: enums(['UTC']),
+  updated_through: string(),
+  source_watermark: InterestHistorySourceWatermarkStruct,
+  method: enums(['nav_difference']),
+  denomination: type({
+    asset: enums(['mUSD']),
+    decimals: number(),
+  }),
+  ranges: array(InterestHistoryRangeStruct),
+});
+
 const CashFlowEntryStruct = type({
   type: enums(['deposit', 'withdraw', 'transfer_in', 'transfer_out']),
   chain_id: number(),
