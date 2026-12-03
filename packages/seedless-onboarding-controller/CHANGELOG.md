@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `fetchAllSecretData` now sets the `envelope` state when the controller has none and a control record matches the auth key of the unlocked vault, so a device that missed the envelope migration picks it up
+- `fetchAllSecretData` now sets the `envelope` state when the controller has none and a control record matches the auth key of the unlocked vault, so a device that missed the envelope migration picks it up ([#11868](https://github.com/MetaMask/core/pull/11868))
+  - The `envelope` state is not set while a seedless operation is in progress, and an existing `envelope` state is never overwritten
 
 ## [13.0.0]
 
