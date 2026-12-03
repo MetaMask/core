@@ -76,7 +76,7 @@ export type OnboardingVendorState = {
    * `status` is `retry`. Failure reasons are not stored. Missing on an
    * entry saved before this field existed, until the next write fills `[]`.
    */
-  retryReasons?: string[];
+  reasons?: string[];
   /**
    * Whether the user finished MetaMask's MFA on this device. It comes before
    * any session exists, so kyc-api cannot see it yet. Sent with every step
@@ -117,7 +117,7 @@ function getDefaultVendorState(): OnboardingVendorState {
   return {
     step: null,
     status: null,
-    retryReasons: [],
+    reasons: [],
     mfaCompleted: false,
     acceptedDisclaimerIds: [],
     pendingConsents: null,
@@ -1134,8 +1134,7 @@ export class VendorOnboardingController extends BaseController<
           this.#write(vendor, {
             step: info.step,
             status: info.status,
-            retryReasons:
-              info.status === 'retry' ? (info.retryReasons ?? []) : [],
+            reasons: info.status === 'retry' ? (info.reasons ?? []) : [],
           });
         }
         return info;

@@ -111,7 +111,7 @@ const KALSHI_SESSION_STEP: KycStepInfo = {
 };
 
 const VENDOR_DEFAULTS = {
-  retryReasons: [],
+  reasons: [],
   mfaCompleted: false,
   acceptedDisclaimerIds: [],
   pendingConsents: null,
@@ -223,12 +223,12 @@ describe('VendorOnboardingController', () => {
           step: 'sumsub',
           status: 'retry',
           sessionId: 'sid-1',
-          retryReasons: ['invalid_address'],
+          reasons: ['invalid_address'],
         });
 
         await controller.refreshStep({ vendor: 'kalshi' });
 
-        expect(controller.state.vendors.kalshi?.retryReasons).toStrictEqual([
+        expect(controller.state.vendors.kalshi?.reasons).toStrictEqual([
           'invalid_address',
         ]);
 
@@ -236,12 +236,12 @@ describe('VendorOnboardingController', () => {
           step: 'decision',
           status: 'pending',
           sessionId: 'sid-1',
-          retryReasons: ['invalid_address'],
+          reasons: ['invalid_address'],
         });
 
         await controller.refreshStep({ vendor: 'kalshi' });
 
-        expect(controller.state.vendors.kalshi?.retryReasons).toStrictEqual([]);
+        expect(controller.state.vendors.kalshi?.reasons).toStrictEqual([]);
       });
     });
 
@@ -255,7 +255,7 @@ describe('VendorOnboardingController', () => {
 
         await controller.refreshStep({ vendor: 'kalshi' });
 
-        expect(controller.state.vendors.kalshi?.retryReasons).toStrictEqual([]);
+        expect(controller.state.vendors.kalshi?.reasons).toStrictEqual([]);
       });
     });
 

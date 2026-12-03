@@ -195,7 +195,7 @@ const StepResponseStruct = type({
   step: string(),
   status: string(),
   sessionId: optional(nullable(string())),
-  retryReasons: optional(array(string())),
+  reasons: optional(array(string())),
 });
 
 const CreateSessionResponseStruct = type({ sessionToken: string() });
@@ -1183,7 +1183,7 @@ export class KycService extends BaseDataService<
       url.searchParams.set('mfaCompleted', 'true');
     }
     const data = await this.#requestJson(url, { method: 'GET' });
-    const { step, status, sessionId, retryReasons } = this.#validateResponse(
+    const { step, status, sessionId, reasons } = this.#validateResponse(
       data,
       StepResponseStruct,
       'vendor step',
@@ -1192,7 +1192,7 @@ export class KycService extends BaseDataService<
       step: toKycStep(step),
       status: toKycStepStatus(status),
       sessionId: sessionId ?? null,
-      retryReasons: retryReasons ?? [],
+      reasons: reasons ?? [],
     };
   }
 

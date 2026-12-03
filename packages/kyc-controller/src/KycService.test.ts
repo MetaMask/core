@@ -1137,7 +1137,7 @@ describe('KycService', () => {
         step: 'mfa',
         status: 'none',
         sessionId: null,
-        retryReasons: [],
+        reasons: [],
       });
     });
 
@@ -1162,7 +1162,7 @@ describe('KycService', () => {
         step: 'mfa',
         status: 'none',
         sessionId: null,
-        retryReasons: [],
+        reasons: [],
       });
     });
 
@@ -1179,7 +1179,7 @@ describe('KycService', () => {
         step: 'sumsub',
         status: 'none',
         sessionId: 'relay-session-1',
-        retryReasons: [],
+        reasons: [],
       });
     });
 
@@ -1191,7 +1191,7 @@ describe('KycService', () => {
           step: 'sumsub',
           status: 'retry',
           sessionId: 'relay-session-1',
-          retryReasons: ['invalid_address', 'poa_required'],
+          reasons: ['invalid_address', 'poa_required'],
         });
       const { service } = getService();
 
@@ -1199,7 +1199,7 @@ describe('KycService', () => {
         step: 'sumsub',
         status: 'retry',
         sessionId: 'relay-session-1',
-        retryReasons: ['invalid_address', 'poa_required'],
+        reasons: ['invalid_address', 'poa_required'],
       });
     });
 
@@ -1237,7 +1237,7 @@ describe('KycService', () => {
         step: 'terms',
         status: 'none',
         sessionId: null,
-        retryReasons: [],
+        reasons: [],
       });
       expect(
         await service.getStep('iron', { vendorTermsAcceptedLocally: true }),
@@ -1245,7 +1245,7 @@ describe('KycService', () => {
         step: 'mfa',
         status: 'none',
         sessionId: null,
-        retryReasons: [],
+        reasons: [],
       });
     });
 
@@ -1262,7 +1262,7 @@ describe('KycService', () => {
         step: 'kalshi_email_link',
         status: 'pending',
         sessionId: null,
-        retryReasons: [],
+        reasons: [],
       });
     });
 
