@@ -1,6 +1,0 @@
-{
-  "pr_number": 11746,
-  "recommendation": "COMMENT",
-  "summary": "The direct and aggregate signer-reset replay paths are fixed. Update the stale PR description and its client compatibility evidence.",
-  "comments": []
-}
