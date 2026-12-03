@@ -1184,13 +1184,15 @@ describe('KycService', () => {
     });
 
     it('returns the retry reasons kyc-api sends', async () => {
-      nock(MOCK_API_URL).get('/vendors/kalshi/step').reply(200, {
-        vendor: 'kalshi',
-        step: 'sumsub',
-        status: 'retry',
-        sessionId: 'relay-session-1',
-        retryReasons: ['invalid_address', 'poa_required'],
-      });
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: 'sumsub',
+          status: 'retry',
+          sessionId: 'relay-session-1',
+          retryReasons: ['invalid_address', 'poa_required'],
+        });
       const { service } = getService();
 
       expect(await service.getStep('kalshi')).toStrictEqual({

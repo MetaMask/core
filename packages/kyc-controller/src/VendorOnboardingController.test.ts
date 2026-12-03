@@ -241,9 +241,7 @@ describe('VendorOnboardingController', () => {
 
         await controller.refreshStep({ vendor: 'kalshi' });
 
-        expect(controller.state.vendors.kalshi?.retryReasons).toStrictEqual(
-          [],
-        );
+        expect(controller.state.vendors.kalshi?.retryReasons).toStrictEqual([]);
       });
     });
 
