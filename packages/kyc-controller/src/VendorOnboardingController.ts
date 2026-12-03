@@ -464,7 +464,6 @@ export class VendorOnboardingController extends BaseController<
   async startSession(params: {
     vendor: OnboardingVendor;
     aal2Token?: string;
-    email?: string;
     intentOpen?: boolean;
   }): Promise<KycStep> {
     const { vendor } = params;
@@ -487,9 +486,6 @@ export class VendorOnboardingController extends BaseController<
         throw new Error(
           'VendorOnboardingController.startSession: aal2Token is required to create a KYC session.',
         );
-      }
-      if (vendor === 'kalshi') {
-        this.#requireKalshiEmail(params.email?.trim());
       }
       const residenceCountry = await this.messenger.call(
         'KycService:getGeoCountry',
@@ -538,13 +534,14 @@ export class VendorOnboardingController extends BaseController<
     // session's email code is sent by kyc-api when the link is forwarded.
     if (
       existingSessionId &&
-      vendor === 'kalshi' &&
-      params.email !== undefined
+      vendor === 'kalshi'
     ) {
-      await this.messenger.call('KycService:sendEmailOtp', {
-        sessionId,
-        signedRequest: await this.#signKalshiLink(vendor, params.email),
-      });
+      // well what email should be sent here then?
+      // await this.messenger.call('KycService:sendEmailOtp', {
+      //   sessionId,
+      //   signedRequest: await this.#signKalshiLink(params.email),
+      // });
+      throw new Error('what email should be sent here then?')
     }
     const { step } = await this.#readStepInfo(vendor, { supersede: true });
     return step;
@@ -591,17 +588,14 @@ export class VendorOnboardingController extends BaseController<
    * @returns The signed call.
    */
   async #signKalshiLink(
-    vendor: OnboardingVendor,
     email: string | undefined,
   ): Promise<KycSignedRequest> {
-    this.#requireKalshiEmail(email?.trim());
-    const verified = this.#getVerifiedEmail(
-      await this.#mintPartnerIdentityToken(vendor),
-    );
+    const trimmedEmail = email?.trim();
+    this.#requireKalshiEmail(trimmedEmail);
     // A signature lasts 60 seconds, so this is the last thing before the
     // call that carries it.
     const [signedRequest] = await this.#signKalshiRequests([
-      { operation: 'users/link', email: verified },
+      { operation: 'users/link', email: trimmedEmail },
     ]);
     return signedRequest;
   }
@@ -891,7 +885,7 @@ export class VendorOnboardingController extends BaseController<
    */
   async sendEmailOtp(params: {
     vendor: OnboardingVendor;
-    email?: string;
+    email: string;
   }): Promise<KycStep> {
     const sessionId = await this.#getSessionId(params.vendor);
     if (params.vendor !== 'kalshi') {
@@ -903,7 +897,7 @@ export class VendorOnboardingController extends BaseController<
     }
     await this.messenger.call('KycService:sendEmailOtp', {
       sessionId,
-      signedRequest: await this.#signKalshiLink(params.vendor, params.email),
+      signedRequest: await this.#signKalshiLink(params.email),
     });
     const { step } = await this.#readStepInfo(params.vendor, {
       supersede: true,
