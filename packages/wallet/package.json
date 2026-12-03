@@ -84,7 +84,7 @@
     "@metamask/signature-controller": "^40.1.1",
     "@metamask/storage-service": "^2.0.0",
     "@metamask/subscription-controller": "^16.0.1",
-    "@metamask/transaction-controller": "^74.6.0",
+    "@metamask/transaction-controller": "^74.7.0",
     "@metamask/utils": "^12.1.0",
     "readable-stream": "^4.8.0"
   },
