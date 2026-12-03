@@ -20,7 +20,10 @@ import {
   tuple,
   type,
 } from '@metamask/superstruct';
-import type { TransactionControllerGetStateAction } from '@metamask/transaction-controller';
+import type {
+  TransactionControllerGetStateAction,
+  TransactionControllerIsAtomicBatchSupportedAction,
+} from '@metamask/transaction-controller';
 import type { Hex, Json, JsonRpcRequest } from '@metamask/utils';
 import { HexChecksumAddressStruct, StrictHexStruct } from '@metamask/utils';
 
@@ -29,6 +32,7 @@ type Actions =
   | AccountsControllerGetSelectedAccountAction
   | NetworkControllerGetNetworkClientByIdAction
   | TransactionControllerGetStateAction
+  | TransactionControllerIsAtomicBatchSupportedAction
   | PreferencesControllerGetStateAction
   | NetworkControllerGetStateAction;
 
