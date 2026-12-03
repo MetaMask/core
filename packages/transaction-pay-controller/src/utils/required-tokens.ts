@@ -10,11 +10,14 @@ import { createModuleLogger } from '@metamask/utils';
 
 import { projectLogger } from '../logger.js';
 import type {
+  FiatRates,
   TransactionPayControllerMessenger,
   TransactionPayRequiredToken,
 } from '../types.js';
 import {
   computeTokenAmounts,
+  getAssetFiatRate,
+  getAssetInfo,
   getEvmAsset,
   getTokenBalance,
   getTokenFiatRate,
@@ -104,8 +107,9 @@ function getTokenTransferToken(
  * Get the full token properties for a required asset.
  *
  * If the asset has an EVM `assetId`, it takes precedence over `address` and
- * the transaction chain. If it has a non-EVM `assetId`, `address` on the
- * transaction chain is used as an EVM stand-in.
+ * the transaction chain. If it has a non-EVM `assetId`, the token data is
+ * looked up by `assetId`, and `address` on the transaction chain is only used
+ * as an EVM stand-in for `address` and `chainId`.
  *
  * @param transaction - Transaction metadata.
  * @param asset - Required asset.
@@ -157,17 +161,19 @@ function buildRequiredToken(
     tokenAddress: Hex;
   },
 ): TransactionPayRequiredToken | undefined {
-  const from = transaction.txParams.from as Hex;
+  const { fiatRates, info, tokenBalance } = getRequiredTokenData(transaction, {
+    assetId,
+    chainId,
+    messenger,
+    tokenAddress,
+  });
 
-  const { decimals: tokenDecimals, symbol } =
-    getTokenInfo(messenger, tokenAddress, chainId) ?? {};
-
-  const fiatRates = getTokenFiatRate(messenger, tokenAddress, chainId);
-  const tokenBalance = getTokenBalance(messenger, from, chainId, tokenAddress);
+  const { decimals: tokenDecimals, symbol } = info ?? {};
 
   if (tokenDecimals === undefined || !symbol || fiatRates === undefined) {
     log('Missing token data', {
       transactionId: transaction.id,
+      assetId,
       chainId,
       tokenAddress,
       missing: {
@@ -209,6 +215,55 @@ function buildRequiredToken(
     decimals: tokenDecimals,
     skipIfBalance: false,
     symbol,
+  };
+}
+
+/**
+ * Get the info, fiat rates and balance of a required token.
+ *
+ * A non-EVM asset is looked up by its asset ID, with no balance, since its
+ * `chainId` and `tokenAddress` are only an EVM stand-in.
+ *
+ * @param transaction - Transaction metadata.
+ * @param options - Options.
+ * @param options.assetId - Optional CAIP-19 asset type of the token.
+ * @param options.chainId - Chain ID of the token.
+ * @param options.messenger - Controller messenger.
+ * @param options.tokenAddress - Token address.
+ * @returns The token info, fiat rates and raw balance.
+ */
+function getRequiredTokenData(
+  transaction: TransactionMeta,
+  {
+    assetId,
+    chainId,
+    messenger,
+    tokenAddress,
+  }: {
+    assetId?: CaipAssetType;
+    chainId: Hex;
+    messenger: TransactionPayControllerMessenger;
+    tokenAddress: Hex;
+  },
+): {
+  fiatRates: FiatRates | undefined;
+  info: { decimals: number; symbol: string } | undefined;
+  tokenBalance: string;
+} {
+  if (assetId && !getEvmAsset(assetId)) {
+    return {
+      fiatRates: getAssetFiatRate(messenger, assetId),
+      info: getAssetInfo(messenger, assetId),
+      tokenBalance: '0',
+    };
+  }
+
+  const from = transaction.txParams.from as Hex;
+
+  return {
+    fiatRates: getTokenFiatRate(messenger, tokenAddress, chainId),
+    info: getTokenInfo(messenger, tokenAddress, chainId),
+    tokenBalance: getTokenBalance(messenger, from, chainId, tokenAddress),
   };
 }
 
