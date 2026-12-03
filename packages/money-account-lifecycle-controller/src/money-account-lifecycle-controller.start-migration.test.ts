@@ -608,6 +608,24 @@ describe('MoneyAccountLifecycleController', () => {
         });
       });
 
+      it('prepares a trial-aware delegation when the subscription has a trial', async () => {
+        await withController(async ({ controller, mocks }) => {
+          mocks.getSubscriptions.mockResolvedValue([
+            { ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION, trialPeriodDays: 14 },
+          ]);
+
+          await controller.startMigration();
+
+          expect(mocks.prepareDelegation).toHaveBeenCalledWith({
+            product: 'money_account_plus',
+            recurringInterval: 'month',
+            payerAddress: MFA_ACCOUNT_ADDRESS,
+            isTrialRequested: true,
+          });
+          expect(mocks.replacePaymentMethod).toHaveBeenCalledTimes(1);
+        });
+      });
+
       it('uses the subscription interval', async () => {
         await withController(async ({ controller, mocks }) => {
           mocks.getSubscriptions.mockResolvedValue([

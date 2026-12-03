@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Prepare the successor's subscription delegation with `isTrialRequested` set from the subscription's trial, so a trialing subscription no longer gets a delegation that starts now and is rejected by the Subscription API (`E214`) ([#11891](https://github.com/MetaMask/core/pull/11891))
+
 ### Changed
 
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))

@@ -642,6 +642,7 @@ export class MoneyAccountLifecycleController extends BaseController<
       const delegationHash = await this.#prepareSubscriptionDelegation(
         successorAddress,
         recurringInterval,
+        isTrialingSubscription(subscription),
       );
       await this.messenger.call('SubscriptionController:replacePaymentMethod', {
         subscriptionId: subscription.id,
@@ -666,6 +667,7 @@ export class MoneyAccountLifecycleController extends BaseController<
       await this.#prepareSubscriptionDelegation(
         successorAddress,
         subscription.interval,
+        isTrialingSubscription(subscription),
       );
       return;
     }
@@ -678,6 +680,7 @@ export class MoneyAccountLifecycleController extends BaseController<
   async #prepareSubscriptionDelegation(
     payerAddress: Hex,
     recurringInterval: RecurringInterval,
+    isTrialRequested: boolean,
   ): Promise<Hex> {
     const { delegationHash } = await this.messenger.call(
       'SubscriptionDelegationService:prepareDelegation',
@@ -685,7 +688,7 @@ export class MoneyAccountLifecycleController extends BaseController<
         product: PRODUCT_TYPES.MONEY_ACCOUNT_PLUS,
         recurringInterval,
         payerAddress,
-        isTrialRequested: false,
+        isTrialRequested,
       },
     );
     return delegationHash;
@@ -976,4 +979,15 @@ function isActiveMoneyAccountPlusSubscription(
       (product) => product.name === PRODUCT_TYPES.MONEY_ACCOUNT_PLUS,
     )
   );
+}
+
+/**
+ * Whether the subscription has a free trial. The Subscription API expects the
+ * replacement delegation to start after the trial when this is true.
+ *
+ * @param subscription - The subscription to check.
+ * @returns Whether the subscription has a trial period.
+ */
+function isTrialingSubscription(subscription: Subscription): boolean {
+  return (subscription.trialPeriodDays ?? 0) > 0;
 }
