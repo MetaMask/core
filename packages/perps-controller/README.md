@@ -103,7 +103,8 @@ providerId: 'lighter' })` closes Lighter positions only. `cancelOrders({ cancelA
 true, providerId: 'hyperliquid' })` cancels only HyperLiquid orders. Neither
 operation defaults to both exchanges: omitting the venue returns
 `PROVIDER_ROUTE_REQUIRED`, including for a legacy symbols-only or order-ID filter.
-A single registered venue needs no explicit route.
+An explicit venue that contradicts an item route also returns `PROVIDER_ROUTE_REQUIRED`.
+An unregistered `providerId` throws `PROVIDER_NOT_FOUND`. A single registered venue needs no explicit route.
 
 For individual targets, `cancelOrders({ orders: [{ orderId, providerId }] })`
 matches both fields, and `closePositions({ targets: [{ symbol, providerId }] })`

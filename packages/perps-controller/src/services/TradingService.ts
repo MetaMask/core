@@ -100,10 +100,7 @@ type AttributionTrackingData = Pick<
 >;
 
 /** A close selection that reaches at least one venue or position. */
-type NonEmptyCloseSelection = Exclude<
-  CloseSelection,
-  { kind: 'none' | 'refused' }
->;
+type NonEmptyCloseSelection = Exclude<CloseSelection, { kind: 'none' }>;
 
 /**
  * Whether a write failed because the signer could not sign it (a locked
@@ -2117,7 +2114,7 @@ export class TradingService {
    * @param options - The configuration options.
    * @param options.provider - The perps provider instance.
    * @param options.params - The operation parameters.
-   * @param options.batchRoute - Route already checked by the controller, if applicable.
+   * @param options.batchRoute - Route checked by the controller. Direct service callers omit it to resolve against their provider.
    * @param options.context - The service context for dependencies.
    * @param options.assertCurrent - Verifies the issuing account and provider before writes.
    * @param options.withStreamPause - The with stream pause value.
@@ -2138,8 +2135,8 @@ export class TradingService {
     const selection = resolveCancelSelection(options.params);
     const batchRoute =
       options.batchRoute ??
-      resolveBatchRoute(provider, options.params.providerId, selection);
-    if (batchRoute.kind === 'refused' || selection.kind === 'refused') {
+      resolveBatchRoute(provider, options.params, selection);
+    if (batchRoute.kind === 'refused') {
       return batchRouteRefusal();
     }
     const providerId =
@@ -2684,7 +2681,7 @@ export class TradingService {
    * @param options - The configuration options.
    * @param options.provider - The perps provider instance.
    * @param options.params - The operation parameters.
-   * @param options.batchRoute - Route already checked by the controller, if applicable.
+   * @param options.batchRoute - Route checked by the controller. Direct service callers omit it to resolve against their provider.
    * @param options.context - The service context for dependencies.
    * @returns The result of the operation.
    */
@@ -2698,8 +2695,8 @@ export class TradingService {
     const selection = resolveCloseSelection(options.params);
     const batchRoute =
       options.batchRoute ??
-      resolveBatchRoute(provider, options.params.providerId, selection);
-    if (batchRoute.kind === 'refused' || selection.kind === 'refused') {
+      resolveBatchRoute(provider, options.params, selection);
+    if (batchRoute.kind === 'refused') {
       return batchRouteRefusal();
     }
     const route =

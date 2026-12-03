@@ -106,7 +106,7 @@ describe('Lighter batch writes', () => {
       'HTTP 400 after dispatch',
       0,
       async (): Promise<string[]> => {
-        throw new LighterApiError('invalid transaction', 21100, 400);
+        throw new LighterApiError('invalid transaction', 21100);
       },
     ],
     [
@@ -120,7 +120,7 @@ describe('Lighter batch writes', () => {
       'ambiguous HTTP 500 with application code 400',
       0,
       async (): Promise<string[]> => {
-        throw new LighterApiError('uncertain', 400, 500);
+        throw new LighterApiError('uncertain', 400);
       },
     ],
     ['short response', 1, async (): Promise<string[]> => ['hash']],
@@ -171,7 +171,7 @@ describe('Lighter batch writes', () => {
         nonce: 42,
         status: 2,
       });
-      throw new LighterApiError('invalid suffix', 21100, 400);
+      throw new LighterApiError('invalid suffix', 21100);
     });
     const result = await provider.cancelOrders(orders(16));
     expect(result.results[0].error).toBe(
@@ -202,13 +202,23 @@ describe('Lighter batch writes', () => {
     ]);
   });
 
+  it('preserves a signer error code on every affected row', async () => {
+    const { provider, bridge } = build();
+    onSecondCancelSignature(bridge, async () => {
+      throw new Error(PERPS_ERROR_CODES.KEYRING_LOCKED);
+    });
+    expect(
+      (await provider.cancelOrders(orders(2))).results.map((row) => row.error),
+    ).toStrictEqual(Array(2).fill(PERPS_ERROR_CODES.KEYRING_LOCKED));
+  });
+
   it('does not reserve any nonce when signing fails partway through a chunk', async () => {
     const { provider, clientInstance, bridge } = build();
     onSecondCancelSignature(bridge, async () => {
       throw new Error('signing failed');
     });
-    expect((await provider.cancelOrders(orders(2))).error).toContain(
-      'signing failed',
+    expect((await provider.cancelOrders(orders(2))).error).toBe(
+      PERPS_ERROR_CODES.BATCH_CANCEL_FAILED,
     );
     expect(clientInstance.sendTxBatch).not.toHaveBeenCalled();
     expect(await provider.getRecoveredDispatches()).toStrictEqual([]);
@@ -244,8 +254,8 @@ describe('Lighter batch writes', () => {
         }),
       );
     });
-    expect((await provider.cancelOrders(orders(2))).error).toContain(
-      'Unresolved Lighter dispatch',
+    expect((await provider.cancelOrders(orders(2))).error).toBe(
+      PERPS_ERROR_CODES.BATCH_CANCEL_FAILED,
     );
     expect(clientInstance.sendTxBatch).not.toHaveBeenCalled();
     expect(await provider.getRecoveredDispatches()).toMatchObject([
@@ -350,7 +360,7 @@ describe('Lighter batch writes', () => {
         {
           symbol: 'BTC',
           success: false,
-          error: expect.stringMatching(/switch|session/iu),
+          error: PERPS_ERROR_CODES.BATCH_CLOSE_FAILED,
         },
       ],
     });
@@ -378,12 +388,12 @@ describe('Lighter batch writes', () => {
       false,
       false,
     ]);
-    expect(result.results.slice(1, 4).map((row) => row.error)).toStrictEqual([
-      (await provider.cancelOrder(targets[1])).error,
-      (await provider.cancelOrder(targets[2])).error,
-      (await provider.cancelOrder({ ...targets[3], orderType: 'chase' })).error,
+    expect(result.results.slice(1).map((row) => row.error)).toStrictEqual([
+      PERPS_ERROR_CODES.BATCH_CANCEL_FAILED,
+      PERPS_ERROR_CODES.BATCH_CANCEL_FAILED,
+      PERPS_ERROR_CODES.BATCH_CANCEL_FAILED,
+      PERPS_ERROR_CODES.STRATEGY_CANCEL_UNSUPPORTED,
     ]);
-    expect(result.results[4].error).toMatch(/TWAP lifecycle is unavailable/u);
     expect(clientInstance.sendTxBatch.mock.calls[0][0]).toStrictEqual([
       LIGHTER_TX_TYPE_CANCEL_ORDER,
     ]);
@@ -409,7 +419,7 @@ describe('Lighter batch writes', () => {
           symbol: 'SKIP',
           success: false,
           providerId: 'lighter',
-          error: expect.any(String),
+          error: PERPS_ERROR_CODES.BATCH_CLOSE_FAILED,
         },
         { symbol: 'BTC', success: true, providerId: 'lighter' },
       ]);

@@ -602,14 +602,10 @@ export function convertKeysToCamelCase(
 export class LighterApiError extends Error {
   readonly code: number | undefined;
 
-  /** HTTP status of a validated venue ResultCode, independent of its application code. */
-  readonly httpStatus?: number;
-
-  constructor(message: string, code?: number, httpStatus?: number) {
+  constructor(message: string, code?: number) {
     super(message);
     this.name = 'LighterApiError';
     this.code = code;
-    this.httpStatus = httpStatus;
   }
 }
 
@@ -1431,7 +1427,6 @@ export class LighterClientService {
         throw new LighterApiError(
           payload.message ?? `Lighter API error (HTTP ${response.status})`,
           payload.code ?? response.status,
-          response.status,
         );
       }
       try {

@@ -136,7 +136,10 @@ import {
   buildAggregatedAccountState,
   getAccountAggregateMetadata,
 } from '../utils/accountAggregation.js';
-import { batchRouteRefusal } from '../utils/batchRoute.js';
+import {
+  batchRouteRefusal,
+  hasConflictingBatchRoute,
+} from '../utils/batchRoute.js';
 import { resolveCloseSelection } from '../utils/closePositions.js';
 import { carryProviderErrorCause } from '../utils/errorContext.js';
 import { ensureError } from '../utils/errorUtils.js';
@@ -1584,7 +1587,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     // that only reads `symbols` and `closeAll` would treat a missing symbol
     // list as close-every-position.
     const selection = resolveCloseSelection(params);
-    if (selection.kind === 'refused') {
+    if (hasConflictingBatchRoute(params)) {
       return batchRouteRefusal();
     }
     // An explicit empty target list closes nothing; it never falls through

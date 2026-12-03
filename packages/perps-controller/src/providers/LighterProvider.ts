@@ -65,6 +65,7 @@ import {
   LIGHTER_ORDER_TYPE_LIMIT,
   LIGHTER_ORDER_TYPE_MARKET,
   LIGHTER_REST_BATCH_SIZE,
+  LIGHTER_NONCE_LEDGER_LIMIT,
   LIGHTER_TIME_IN_FORCE_GOOD_TILL_TIME,
   LIGHTER_TIME_IN_FORCE_POST_ONLY,
   getLighterWsEndpoint,
@@ -107,7 +108,7 @@ import {
 } from '../errors.js';
 import { createAvailableToTradeUnavailableError } from '../internal/availableToTrade.js';
 import type { PerpsControllerMessenger } from '../PerpsController.js';
-import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
+import { isPerpsErrorCode, PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import { hasErrorInCauseChain } from '../services/causeChain.js';
 import {
   LighterChaseService,
@@ -281,7 +282,10 @@ import type {
   LighterWsMarketStatsMessage,
 } from '../types/lighter-types.js';
 import { getCaipAccountAddress } from '../utils/accountUtils.js';
-import { batchRouteRefusal } from '../utils/batchRoute.js';
+import {
+  batchRouteRefusal,
+  hasConflictingBatchRoute,
+} from '../utils/batchRoute.js';
 import { resolveCloseSelection } from '../utils/closePositions.js';
 import {
   PERPS_ERROR_ACTION,
@@ -318,6 +322,7 @@ import {
 } from '../utils/lighterAttachedOrders.js';
 import type { LighterAttachedGroup } from '../utils/lighterAttachedOrders.js';
 import {
+  LIGHTER_CHASE_PREFIX,
   identifyLighterChaseChild,
   readLighterChaseQuote,
   reconcileLighterChaseChild,
@@ -373,8 +378,6 @@ type LighterBatchIntent = {
   result: BatchOutcome;
   sign: (accountIndex: number, nonce: number) => Promise<LighterTxResult>;
 };
-
-const LIGHTER_CHASE_PREFIX = 'lighter-chase:';
 
 /**
  * @param results - Target outcomes in caller order.
@@ -1029,8 +1032,6 @@ type TpslManualRecovery = {
 
 /** Maximum durable recovered-dispatch outcomes retained per nonce ledger. */
 const LIGHTER_RECOVERED_DISPATCH_LIMIT = 32;
-/** Keep older ledgers readable even when reducing the configured batch size. */
-const LIGHTER_NONCE_LEDGER_LIMIT = 16;
 /** Bounded native testnet probes retain a one-percent slippage default. */
 const LIGHTER_NATIVE_PROBE_DEFAULT_SLIPPAGE = 0.01;
 /** Maximum durable TP/SL manual-recovery obligations retained per network. */
@@ -14457,6 +14458,23 @@ export class LighterProvider implements PerpsProvider {
     );
   }
 
+  #batchErrorCode(
+    error: unknown,
+    fallback:
+      | typeof PERPS_ERROR_CODES.BATCH_CANCEL_FAILED
+      | typeof PERPS_ERROR_CODES.BATCH_CLOSE_FAILED,
+  ): string {
+    const { message } = ensureError(error);
+    if (isPerpsErrorCode(message)) {
+      return message;
+    }
+    this.#deps.debugLogger.log('[LighterProvider] Batch target failed', {
+      code: fallback,
+      message,
+    });
+    return fallback;
+  }
+
   async cancelOrders(
     input: BatchCancelOrdersParams,
   ): Promise<CancelOrdersResult> {
@@ -14519,7 +14537,8 @@ export class LighterProvider implements PerpsProvider {
           this.#assertSession(generation);
           if (order.orderType === 'twap') {
             // Batch operations never opt in to the native testnet probe.
-            results[index].error = LIGHTER_TWAP_CANCEL_UNSUPPORTED;
+            results[index].error =
+              PERPS_ERROR_CODES.STRATEGY_CANCEL_UNSUPPORTED;
           } else if (
             order.orderId.startsWith(LIGHTER_ATTACHED_HANDLE_PREFIX) ||
             order.orderId.startsWith(LIGHTER_SCALE_PREFIX) ||
@@ -14528,8 +14547,10 @@ export class LighterProvider implements PerpsProvider {
             const result = await this.#cancelOrder(order, generation);
             results[index].success = result.success;
             if (!result.success) {
-              results[index].error =
-                result.error ?? PERPS_ERROR_CODES.BATCH_CANCEL_FAILED;
+              results[index].error = this.#batchErrorCode(
+                result.error,
+                PERPS_ERROR_CODES.BATCH_CANCEL_FAILED,
+              );
             }
           } else {
             ordinary.push(index);
@@ -14570,7 +14591,7 @@ export class LighterProvider implements PerpsProvider {
       } catch (error) {
         return summarizeBatch(
           results,
-          ensureError(error).message || PERPS_ERROR_CODES.BATCH_CANCEL_FAILED,
+          this.#batchErrorCode(error, PERPS_ERROR_CODES.BATCH_CANCEL_FAILED),
         );
       }
       return summarizeBatch(results);
@@ -15390,7 +15411,7 @@ export class LighterProvider implements PerpsProvider {
       throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
     }
     const selection = resolveCloseSelection(params);
-    if (selection.kind === 'refused') {
+    if (hasConflictingBatchRoute(params)) {
       return batchRouteRefusal();
     }
     const symbols = new Set(
@@ -15475,9 +15496,10 @@ export class LighterProvider implements PerpsProvider {
                 }),
             });
           } catch (error) {
-            result.error =
-              ensureError(error).message ||
-              PERPS_ERROR_CODES.BATCH_CLOSE_FAILED;
+            result.error = this.#batchErrorCode(
+              error,
+              PERPS_ERROR_CODES.BATCH_CLOSE_FAILED,
+            );
           }
         }
         await this.#runBatch(
@@ -15488,7 +15510,7 @@ export class LighterProvider implements PerpsProvider {
       } catch (error) {
         return summarizeBatch(
           results,
-          ensureError(error).message || PERPS_ERROR_CODES.BATCH_CLOSE_FAILED,
+          this.#batchErrorCode(error, PERPS_ERROR_CODES.BATCH_CLOSE_FAILED),
         );
       }
       return summarizeBatch(results);

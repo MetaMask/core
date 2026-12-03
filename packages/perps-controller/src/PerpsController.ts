@@ -5069,11 +5069,7 @@ export class PerpsController extends BaseController<
     } finally {
       assertCurrent();
     }
-    const batchRoute = resolveBatchRoute(
-      provider,
-      request.providerId,
-      selection,
-    );
+    const batchRoute = resolveBatchRoute(provider, request, selection);
     if (batchRoute.kind === 'refused') {
       return withBatchOperationStatus(batchRouteRefusal());
     }
@@ -5166,11 +5162,7 @@ export class PerpsController extends BaseController<
     };
     const selection = resolveCloseSelection(request);
     const provider = await this.#getActiveProviderWhenReady();
-    const batchRoute = resolveBatchRoute(
-      provider,
-      request.providerId,
-      selection,
-    );
+    const batchRoute = resolveBatchRoute(provider, request, selection);
     if (batchRoute.kind === 'refused') {
       return withBatchOperationStatus(batchRouteRefusal());
     }

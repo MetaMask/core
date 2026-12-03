@@ -1323,14 +1323,13 @@ describe('LighterClientService', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it('preserves the HTTP rejection separately from the application code', async () => {
+    it('preserves the application code on a batch HTTP rejection', async () => {
       fetchMock.mockResolvedValue(
         mockJsonResponse({ code: 21100, message: 'Bad nonce' }, false, 400),
       );
       await expect(
         buildService().sendTxBatch([14], ['{}']),
       ).rejects.toMatchObject({
-        httpStatus: 400,
         code: 21100,
         message: 'Bad nonce',
       });

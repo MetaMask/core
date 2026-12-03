@@ -5,7 +5,6 @@ import type { ClosePositionsParams } from '../types/index.js';
  * empty one selects nothing; a legacy omitted or empty `symbols` list is close-all.
  */
 export type CloseSelection =
-  | { kind: 'refused' }
   | { kind: 'all' }
   | { kind: 'none' }
   | {
@@ -23,12 +22,6 @@ export type CloseSelection =
 export function resolveCloseSelection(
   params: ClosePositionsParams,
 ): CloseSelection {
-  if (
-    params.providerId !== undefined &&
-    params.targets?.some((target) => target.providerId !== params.providerId)
-  ) {
-    return { kind: 'refused' };
-  }
   if (params.targets !== undefined) {
     return params.targets.length === 0
       ? { kind: 'none' }
