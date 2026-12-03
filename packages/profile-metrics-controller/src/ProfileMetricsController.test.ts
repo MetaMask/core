@@ -134,6 +134,25 @@ describe('ProfileMetricsController', () => {
       }
     });
 
+    it('allows reconciliation again after clearing state', async () => {
+      await withController(
+        { options: { state: { initialDelayEndTimestamp: 0 } } },
+        async ({ controller, registerAccounts, mockFetchVerifiedAccounts }) => {
+          registerAccounts([createMockAccount(address)]);
+
+          await controller._executePoll();
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(1);
+
+          await controller.clearState();
+          controller.skipInitialDelay();
+          await controller._executePoll();
+          await controller._executePoll();
+
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(2);
+        },
+      );
+    });
+
     it('recognizes lowercase verified EVM addresses and skips non-mnemonic accounts', async () => {
       await withController(
         { options: { state: { initialDelayEndTimestamp: 0 } } },

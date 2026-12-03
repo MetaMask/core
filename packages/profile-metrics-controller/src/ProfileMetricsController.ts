@@ -337,6 +337,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
    * Reset the controller to its default state. Clients call this on wallet
    * reset so the next wallet does not inherit the previous wallet's sync queue
    * and reported accounts.
+   * Allow proof reconciliation to run again for the new wallet.
    *
    * Waits for an in-flight poll to finish first, so that it cannot write back
    * to the cleared state.
@@ -344,6 +345,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
   async clearState(): Promise<void> {
     await this.#mutex.runExclusive(() => {
       this.update(() => getDefaultProfileMetricsControllerState());
+      this.#proofReconciliationAttempted = false;
     });
   }
 
@@ -429,7 +431,8 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
   }
 
   /**
-   * Try to recover missing mnemonic proofs once during the controller's lifecycle.
+   * Try to recover missing mnemonic proofs once during the controller's lifecycle,
+   * or after clearState resets the wallet.
    * Recovery does not use the queue, so later polls do not retry failures.
    */
   async #reconcileProofs(): Promise<void> {
