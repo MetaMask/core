@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **BREAKING:** Fail closed in `TransactionPayPublishHook` (throwing `MetaMask Pay: Missing quote` instead of returning `{ transactionHash: undefined }`) when a MetaMask Pay transaction has no executable quote or matching `TransactionPayStrategy.None` no-op quote, skip generating no-op quotes in `QuoteRoutingHelper.shouldSkipNoOpQuote` for empty token or batch payloads, and skip writing quote updates in `updateQuotes` after a transaction is no longer unapproved ([#11874](https://github.com/MetaMask/core/pull/11874))
+- **BREAKING:** Fail closed in `TransactionPayPublishHook` (throwing `MetaMask Pay: Missing quote` instead of returning `{ transactionHash: undefined }`) when a MetaMask Pay transaction has no executable quote or matching `TransactionPayStrategy.None` no-op quote, skip generating no-op quotes in `QuoteRoutingHelper.shouldSkipNoOpQuote` for post-quote empty token or batch payloads, and skip writing quote updates in `updateQuotes` after a transaction is no longer unapproved ([#11874](https://github.com/MetaMask/core/pull/11874))
   - Clients must ensure an executable quote (or a matching `TransactionPayStrategy.None` direct-route quote) is present before publishing any MetaMask Pay transaction.
 - Bump `immer` from `^11.2.10` to `^11.2.13` ([#11815](https://github.com/MetaMask/core/pull/11815))
 - Bump `@metamask/ramps-controller` from `^31.0.0` to `^31.0.1` ([#11850](https://github.com/MetaMask/core/pull/11850))

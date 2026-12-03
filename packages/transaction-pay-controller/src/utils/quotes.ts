@@ -64,12 +64,12 @@ export class QuoteRoutingHelper {
   /**
    * Determine whether to skip building a no-op quote.
    *
-   * A no-op quote marks a genuine direct route. Skip it when:
+   * A no-op quote marks a genuine direct route. Skip it for post-quote flows
+   * when:
    * - There are no required tokens or the batch has no nested transactions
    *   (e.g. an empty or unencoded placeholder batch whose direct route has not
    *   been validated yet).
-   * - A post-quote max flow has only zero-amount tokens (pending transfer
-   *   encoding).
+   * - A max flow has only zero-amount tokens (pending transfer encoding).
    *
    * @param context - Context for the decision.
    * @param context.isMaxAmount - Whether this is a max amount transaction.
@@ -96,11 +96,15 @@ export class QuoteRoutingHelper {
       return false;
     }
 
+    if (!isPostQuote) {
+      return false;
+    }
+
     if (!tokens?.length || nestedTransactions?.length === 0) {
       return true;
     }
 
-    if (!isPostQuote || !isMaxAmount) {
+    if (!isMaxAmount) {
       return false;
     }
 

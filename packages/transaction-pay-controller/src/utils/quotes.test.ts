@@ -356,6 +356,38 @@ describe('Quotes Utils', () => {
       );
     });
 
+    it('stores no-op quote for non-post-quote non-batch transaction when tokens is empty', async () => {
+      await run({
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          isPostQuote: false,
+          sourceAmounts: undefined,
+          tokens: [],
+        },
+      });
+
+      const transactionDataMock = {
+        quotes: [QUOTE_MOCK],
+      };
+
+      (
+        updateTransactionDataMock.mock.calls as [
+          string,
+          (data: unknown) => void,
+        ][]
+      ).forEach((call) => {
+        call[1](transactionDataMock);
+      });
+
+      expect(transactionDataMock).toMatchObject({
+        quotes: [
+          expect.objectContaining({
+            strategy: TransactionPayStrategy.None,
+          }),
+        ],
+      });
+    });
+
     it('does not store no-op quote when transaction has no required tokens', async () => {
       await run({
         transactionData: {
@@ -3085,7 +3117,7 @@ describe('Quotes Utils', () => {
       ).toBe(true);
     });
 
-    it('returns true when no tokens present for non-post-quote flows', () => {
+    it('returns false when no tokens present for non-post-quote flows', () => {
       expect(
         QuoteRoutingHelper.shouldSkipNoOpQuote({
           isPostQuote: false,
@@ -3093,7 +3125,24 @@ describe('Quotes Utils', () => {
           requests: [],
           tokens: [],
         }),
-      ).toBe(true);
+      ).toBe(false);
+    });
+
+    it('returns false when nestedTransactions is an empty batch for non-post-quote flows', () => {
+      expect(
+        QuoteRoutingHelper.shouldSkipNoOpQuote({
+          isPostQuote: false,
+          isMaxAmount: false,
+          nestedTransactions: [],
+          requests: [],
+          tokens: [
+            {
+              ...mockToken,
+              amountRaw: '1000000',
+            },
+          ],
+        }),
+      ).toBe(false);
     });
 
     it('returns true when nestedTransactions is an empty batch', () => {
