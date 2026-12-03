@@ -9,12 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **BREAKING:** `RecoveryLockProvider.acquire` returns a `RecoveryLease` instead of `void` and accepts an optional duration in seconds for lease reuse ([#00000](https://github.com/MetaMask/core/pull/00000))
-- **BREAKING:** `RecoveryApproval` now requires `expiresIn` in seconds ([#00000](https://github.com/MetaMask/core/pull/00000))
+- **BREAKING:** `RecoveryLockProvider.acquire` returns a `RecoveryLease` instead of `void` and accepts an optional duration in seconds for lease reuse ([#11913](https://github.com/MetaMask/core/pull/11913))
+- **BREAKING:** `RecoveryApproval` now requires `expiresIn` in seconds ([#11913](https://github.com/MetaMask/core/pull/11913))
 - Bump `@metamask/profile-sync-controller` from `^36.1.3` to `^36.2.0` ([#11851](https://github.com/MetaMask/core/pull/11851))
 - Bump `@levischuck/tiny-cbor` from `^0.3.6` to `^0.4.2` ([#11843](https://github.com/MetaMask/core/pull/11843))
-- Read escrow identifiers without separate pings and propagate read failures directly ([#00000](https://github.com/MetaMask/core/pull/00000))
-- Cache confirmed recovery leases and let clients invalidate them on backgrounding with `getRecoverySignal` ([#00000](https://github.com/MetaMask/core/pull/00000))
+- Read escrow identifiers without separate pings and propagate read failures directly ([#11913](https://github.com/MetaMask/core/pull/11913))
+- Cache confirmed recovery leases and let clients invalidate them on backgrounding with `getRecoverySignal` ([#11913](https://github.com/MetaMask/core/pull/11913))
 
 ## [0.2.0]
 
