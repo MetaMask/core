@@ -134,6 +134,39 @@ describe('ProfileMetricsController', () => {
       }
     });
 
+    it('waits for local accounts before consuming the recovery attempt', async () => {
+      await withController(
+        {
+          options: {
+            state: { initialDelayEndTimestamp: 0, reportedAccounts: [address] },
+          },
+        },
+        async ({
+          controller,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockFetchNonces,
+          mockSignProof,
+          mockSubmitMetrics,
+        }) => {
+          await controller._executePoll();
+          expect(mockFetchVerifiedAccounts).not.toHaveBeenCalled();
+          expect(mockSubmitMetrics).not.toHaveBeenCalled();
+
+          registerAccounts([createMockAccount(address)]);
+          mockFetchVerifiedAccounts.mockResolvedValue([]);
+          mockFetchNonces.mockResolvedValue({ [address]: 'nonce' });
+          mockSignProof.mockResolvedValue(proof);
+
+          await controller._executePoll();
+          await controller._executePoll();
+
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(1);
+          expect(mockSubmitMetrics).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
     it.each([{ scopes: ['stellar:pubnet' as const] }, { scopes: [] }])(
       'ignores unusable verified account scopes ($scopes) and recovers missing proofs',
       async ({ scopes }) => {
@@ -1323,7 +1356,13 @@ describe('ProfileMetricsController', () => {
                 state: { initialDelayEndTimestamp: 0 },
               },
             },
-            async ({ controller, messenger, mockSubmitMetrics }) => {
+            async ({
+              controller,
+              messenger,
+              mockSubmitMetrics,
+              registerAccounts,
+            }) => {
+              registerAccounts([createMockAccount('hardware-account', false)]);
               const callSpy = vi.spyOn(messenger, 'call');
 
               await controller._executePoll();

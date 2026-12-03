@@ -440,6 +440,14 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
       return;
     }
 
+    const { accounts: localAccounts } = this.messenger.call(
+      'AccountsController:getState',
+    ).internalAccounts;
+    // An empty account list may mean the persisted accounts are not loaded yet.
+    if (Object.keys(localAccounts).length === 0) {
+      return;
+    }
+
     this.#proofReconciliationAttempted = true;
 
     const candidates = this.#getProofCandidatesByAddress();
