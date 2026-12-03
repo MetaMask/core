@@ -149,6 +149,99 @@ const MOCK_RATE_HISTORY_RESPONSE = {
   indexer_lag_seconds: 5,
 };
 
+const MOCK_INTEREST_HISTORY_RESPONSE = {
+  address: MOCK_ADDRESS,
+  chain_id: 143,
+  bucket_timezone: 'UTC' as const,
+  updated_through: '2026-12-03T16:11:20.000Z',
+  source_watermark: {
+    vault_accounting: {
+      block_number: '127622411',
+      block_timestamp: '2026-12-03T16:11:20.000Z',
+    },
+  },
+  method: 'nav_difference' as const,
+  denomination: { asset: 'mUSD' as const, decimals: 6 },
+  ranges: [
+    {
+      range: '7d' as const,
+      granularity: 'day' as const,
+      range_start: '2026-11-26T00:00:00.000Z',
+      range_end: '2026-12-03T00:00:00.000Z',
+      period_status: 'complete' as const,
+      availability: {
+        earnings: 'available' as const,
+        usd_pricing: 'available' as const,
+      },
+      unavailable_reasons: [],
+      totals: {
+        interest_earned_musd_assets: '69644',
+        interest_earned_usd: '0.069636',
+      },
+      buckets: [
+        {
+          start: '2026-11-26T00:00:00.000Z',
+          end: '2026-11-27T00:00:00.000Z',
+          period_status: 'complete' as const,
+          availability: {
+            earnings: 'available' as const,
+            usd_pricing: 'available' as const,
+          },
+          unavailable_reasons: [],
+          interest_earned_musd_assets: '69644',
+          interest_earned_usd: '0.069636',
+          musd_price_usd: '0.999892854244000000',
+          price_as_of: '2026-11-26T00:00:00.000Z',
+          price_source: 'metamask_price_api' as const,
+          by_vault: [
+            {
+              vault_key: 'standard',
+              vault_address: MOCK_VAULT_ADDRESS,
+              period_status: 'complete' as const,
+              availability: {
+                earnings: 'available' as const,
+                usd_pricing: 'available' as const,
+              },
+              unavailable_reasons: [],
+              interest_earned_musd_assets: '69644',
+              interest_earned_usd: '0.069636',
+            },
+          ],
+        },
+        {
+          start: '2026-11-27T00:00:00.000Z',
+          end: '2026-11-28T00:00:00.000Z',
+          period_status: 'not_applicable' as const,
+          availability: {
+            earnings: 'not_applicable' as const,
+            usd_pricing: 'not_applicable' as const,
+          },
+          unavailable_reasons: ['before_user_earnings_inception'],
+          interest_earned_musd_assets: null,
+          interest_earned_usd: null,
+          musd_price_usd: null,
+          price_as_of: null,
+          price_source: null,
+          by_vault: [
+            {
+              vault_key: 'standard',
+              vault_address: MOCK_VAULT_ADDRESS,
+              period_status: 'not_applicable' as const,
+              availability: {
+                earnings: 'not_applicable' as const,
+                usd_pricing: 'not_applicable' as const,
+              },
+              unavailable_reasons: ['before_user_earnings_inception'],
+              interest_earned_musd_assets: null,
+              interest_earned_usd: null,
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
 const MOCK_VAULT_RATE_RESPONSE = {
   vault_address: MOCK_VAULT_ADDRESS,
   chain_id: 143,
@@ -942,6 +1035,167 @@ describe('MoneyAccountApiDataService', () => {
     });
   });
 
+  describe('fetchInterestHistory', () => {
+    const mixedCaseAddress = '0xAbCd111111111111111111111111111111111111';
+
+    it('returns the interest history, lowercases the address, and sends chain_id', async () => {
+      const { service } = createService(Env.DEV);
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/positions/${mixedCaseAddress.toLowerCase()}/interest-history`)
+        .query({ chain_id: '143' })
+        .reply(200, {
+          ...MOCK_INTEREST_HISTORY_RESPONSE,
+          address: mixedCaseAddress.toLowerCase(),
+        });
+
+      const result = await service.fetchInterestHistory(mixedCaseAddress, {
+        chainId: 143,
+      });
+      expect(result).toStrictEqual({
+        ...MOCK_INTEREST_HISTORY_RESPONSE,
+        address: mixedCaseAddress.toLowerCase(),
+      });
+      service.destroy();
+    });
+
+    it('attaches the profile bearer token', async () => {
+      const getBearerToken = vi.fn().mockResolvedValue('jwt-token');
+      const { service } = createService(Env.DEV, { getBearerToken });
+      const scope = nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV], {
+        reqheaders: { authorization: 'Bearer jwt-token' },
+      })
+        .get(`/v1/positions/${MOCK_ADDRESS}/interest-history`)
+        .query({ chain_id: '143' })
+        .reply(200, MOCK_INTEREST_HISTORY_RESPONSE);
+
+      const result = await service.fetchInterestHistory(MOCK_ADDRESS, {
+        chainId: 143,
+      });
+
+      expect(result).toStrictEqual(MOCK_INTEREST_HISTORY_RESPONSE);
+      expect(getBearerToken).toHaveBeenCalledTimes(1);
+      scope.done();
+      service.destroy();
+    });
+
+    it('caches and deduplicates requests within the stale time, keyed by chain id', async () => {
+      const { service } = createService(Env.DEV);
+      const otherChainResponse = {
+        ...MOCK_INTEREST_HISTORY_RESPONSE,
+        chain_id: 1,
+      };
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/positions/${MOCK_ADDRESS}/interest-history`)
+        .query({ chain_id: '143' })
+        .once()
+        .reply(200, MOCK_INTEREST_HISTORY_RESPONSE);
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/positions/${MOCK_ADDRESS}/interest-history`)
+        .query({ chain_id: '1' })
+        .once()
+        .reply(200, otherChainResponse);
+
+      const [first, second] = await Promise.all([
+        service.fetchInterestHistory(MOCK_ADDRESS, { chainId: 143 }),
+        service.fetchInterestHistory(MOCK_ADDRESS, { chainId: 143 }),
+      ]);
+      const cached = await service.fetchInterestHistory(MOCK_ADDRESS, {
+        chainId: 143,
+      });
+      const otherChain = await service.fetchInterestHistory(MOCK_ADDRESS, {
+        chainId: 1,
+      });
+      const cachedOtherChain = await service.fetchInterestHistory(
+        MOCK_ADDRESS,
+        { chainId: 1 },
+      );
+
+      expect(first).toStrictEqual(MOCK_INTEREST_HISTORY_RESPONSE);
+      expect(second).toStrictEqual(MOCK_INTEREST_HISTORY_RESPONSE);
+      expect(cached).toStrictEqual(MOCK_INTEREST_HISTORY_RESPONSE);
+      expect(otherChain).toStrictEqual(otherChainResponse);
+      expect(cachedOtherChain).toStrictEqual(otherChainResponse);
+      expect(nock.isDone()).toBe(true);
+      service.destroy();
+    });
+
+    it('throws HttpError on a 400 response', async () => {
+      const { service } = createService(Env.DEV);
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/positions/${MOCK_ADDRESS}/interest-history`)
+        .query({ chain_id: '143' })
+        .times(DEFAULT_MAX_RETRIES + 1)
+        .reply(400);
+
+      const error: unknown = await service
+        .fetchInterestHistory(MOCK_ADDRESS, { chainId: 143 })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toBeInstanceOf(HttpError);
+      expect(error).toMatchObject({ httpStatus: 400 });
+      service.destroy();
+    });
+
+    it('throws MoneyAccountApiResponseValidationError on a malformed response without retrying', async () => {
+      const { service } = createService(Env.DEV);
+      const scope = nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/positions/${MOCK_ADDRESS}/interest-history`)
+        .query({ chain_id: '143' })
+        .once()
+        .reply(200, { not: 'valid' });
+
+      await expect(
+        service.fetchInterestHistory(MOCK_ADDRESS, { chainId: 143 }),
+      ).rejects.toThrow(MoneyAccountApiResponseValidationError);
+      scope.done();
+      service.destroy();
+    });
+
+    it('accepts unknown unavailable_reasons values so new API reasons do not require a client release', async () => {
+      const { service } = createService(Env.DEV);
+      const futureReasonResponse = {
+        ...MOCK_INTEREST_HISTORY_RESPONSE,
+        ranges: [
+          {
+            ...MOCK_INTEREST_HISTORY_RESPONSE.ranges[0],
+            unavailable_reasons: ['future_reason_from_server'],
+          },
+        ],
+      };
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/positions/${MOCK_ADDRESS}/interest-history`)
+        .query({ chain_id: '143' })
+        .reply(200, futureReasonResponse);
+
+      const result = await service.fetchInterestHistory(MOCK_ADDRESS, {
+        chainId: 143,
+      });
+      expect(result).toStrictEqual(futureReasonResponse);
+      service.destroy();
+    });
+
+    it('is callable via messenger action', async () => {
+      const { rootMessenger, service } = createService(Env.DEV);
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/positions/${MOCK_ADDRESS}/interest-history`)
+        .query({ chain_id: '143' })
+        .reply(200, MOCK_INTEREST_HISTORY_RESPONSE);
+
+      const result = await rootMessenger.call(
+        'MoneyAccountApiDataService:fetchInterestHistory',
+        MOCK_ADDRESS,
+        { chainId: 143 },
+      );
+      expect(result).toStrictEqual(MOCK_INTEREST_HISTORY_RESPONSE);
+      service.destroy();
+    });
+  });
+
   describe('fetchHistory', () => {
     it('returns history data with no options', async () => {
       const { service } = createService(Env.DEV);
@@ -1706,6 +1960,31 @@ describe('MoneyAccountApiDataService', () => {
       service.destroy();
     });
 
+    it('emits a trace for fetchInterestHistory on cache miss', async () => {
+      const { service } = createService(Env.DEV, { trace: mockTrace });
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/positions/${MOCK_ADDRESS}/interest-history`)
+        .query({ chain_id: '143' })
+        .reply(200, MOCK_INTEREST_HISTORY_RESPONSE);
+
+      await service.fetchInterestHistory(MOCK_ADDRESS, { chainId: 143 });
+
+      expect(mockTrace).toHaveBeenCalledTimes(1);
+      const [request] = mockTrace.mock.calls[0] as [
+        MoneyAccountApiDataServiceTraceRequest,
+        unknown,
+      ];
+      expect(request.name).toBe(TRACES.INTEREST_HISTORY_API);
+      expect(request.data).toStrictEqual(
+        expect.objectContaining({
+          operation: 'fetchInterestHistory',
+          success: true,
+        }),
+      );
+      service.destroy();
+    });
+
     it('emits a trace for fetchHistory on cache miss', async () => {
       const { service } = createService(Env.DEV, { trace: mockTrace });
 
@@ -1989,6 +2268,46 @@ describe('MoneyAccountApiDataService', () => {
       const result = await service.fetchInterest(MOCK_ADDRESS, {
         vaultAddress: MOCK_VAULT_ADDRESS,
         window: '7d',
+      });
+      expect(result).toStrictEqual(responseWithExtras);
+      service.destroy();
+    });
+
+    it('accepts unknown fields on interest-history responses without stripping them', async () => {
+      const { service } = createService(Env.DEV);
+      const baseRange = MOCK_INTEREST_HISTORY_RESPONSE.ranges[0];
+      const baseBucket = baseRange.buckets[0];
+      const basePerVault = baseBucket.by_vault[0];
+      const responseWithExtras = {
+        ...MOCK_INTEREST_HISTORY_RESPONSE,
+        future_top_level_field: 'ok',
+        ranges: [
+          {
+            ...baseRange,
+            future_range_field: 'ok',
+            buckets: [
+              {
+                ...baseBucket,
+                future_bucket_field: 42,
+                by_vault: [
+                  {
+                    ...basePerVault,
+                    future_by_vault_field: true,
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      };
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/positions/${MOCK_ADDRESS}/interest-history`)
+        .query({ chain_id: '143' })
+        .reply(200, responseWithExtras);
+
+      const result = await service.fetchInterestHistory(MOCK_ADDRESS, {
+        chainId: 143,
       });
       expect(result).toStrictEqual(responseWithExtras);
       service.destroy();
