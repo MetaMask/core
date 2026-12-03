@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createFormatters } from './create-formatters.js';
+import { createFormatters, NumberFormatPresets } from './create-formatters.js';
 
 const locale = 'en-US';
 
@@ -459,46 +459,43 @@ describe('formatDateTime', () => {
   });
 });
 
-describe('preset options', () => {
+describe('NumberFormatPresets and minThreshold', () => {
   const { formatCurrency, formatToken, formatCurrencyWithMinThreshold } =
     createFormatters({ locale: 'en' });
+  const { compact } = NumberFormatPresets;
 
-  describe('compact', () => {
+  describe('compact preset', () => {
     it('shortens currency with up to 2 decimals and no trailing zeros', () => {
-      expect(formatCurrency(1_500_000, 'USD', { compact: true })).toBe('$1.5M');
-      expect(formatCurrency(1_234_567, 'USD', { compact: true })).toBe(
-        '$1.23M',
-      );
-      expect(formatCurrency(15_000_000, 'USD', { compact: true })).toBe('$15M');
-      expect(formatCurrency(999.5, 'USD', { compact: true })).toBe('$999.5');
+      expect(formatCurrency(1_500_000, 'USD', compact)).toBe('$1.5M');
+      expect(formatCurrency(1_234_567, 'USD', compact)).toBe('$1.23M');
+      expect(formatCurrency(15_000_000, 'USD', compact)).toBe('$15M');
+      expect(formatCurrency(999.5, 'USD', compact)).toBe('$999.5');
     });
 
     it('shortens token amounts the same way', () => {
-      expect(formatToken(2_500, 'USDC', { compact: true })).toBe('2.5K USDC');
-      expect(formatToken(1_250_000, 'mUSD', { compact: true })).toBe(
-        '1.25M mUSD',
-      );
+      expect(formatToken(2_500, 'USDC', compact)).toBe('2.5K USDC');
+      expect(formatToken(1_250_000, 'mUSD', compact)).toBe('1.25M mUSD');
     });
 
-    it("lets the call's own digit options win", () => {
+    it('takes overrides spread on top', () => {
       expect(
         formatCurrency(1_500_000, 'USD', {
-          compact: true,
+          ...compact,
           minimumFractionDigits: 2,
         }),
       ).toBe('$1.50M');
       expect(
+        formatCurrency(1_234_567, 'USD', {
+          ...compact,
+          minimumFractionDigits: 2,
+        }),
+      ).toBe('$1.23M');
+      expect(
         formatToken(1_234_567, 'ETH', {
-          compact: true,
+          ...compact,
           maximumSignificantDigits: 2,
         }),
       ).toBe('1.2M ETH');
-    });
-
-    it('formats in full when compact is false', () => {
-      expect(formatCurrency(1_500_000, 'USD', { compact: false })).toBe(
-        '$1,500,000.00',
-      );
     });
   });
 
@@ -537,10 +534,10 @@ describe('preset options', () => {
 
     it('writes the threshold in full when combined with compact', () => {
       expect(
-        formatCurrency(0.004, 'USD', { compact: true, minThreshold: true }),
+        formatCurrency(0.004, 'USD', { ...compact, minThreshold: true }),
       ).toBe('<$0.01');
       expect(
-        formatCurrency(2_500_000, 'USD', { compact: true, minThreshold: true }),
+        formatCurrency(2_500_000, 'USD', { ...compact, minThreshold: true }),
       ).toBe('$2.5M');
     });
 
@@ -594,16 +591,15 @@ describe('preset options', () => {
     });
   });
 
-  it('never passes the presets to Intl.NumberFormat', () => {
+  it('never passes minThreshold to Intl.NumberFormat', () => {
     const numberFormatSpy = vi.spyOn(Intl, 'NumberFormat');
     const { formatCurrency: format } = createFormatters({ locale: 'en-GB' });
 
-    format(0.004, 'GBP', { compact: true, minThreshold: true });
-    format(123_456, 'GBP', { compact: true, minThreshold: true });
+    format(0.004, 'GBP', { ...compact, minThreshold: true });
+    format(123_456, 'GBP', { ...compact, minThreshold: true });
 
     const passedOptions = JSON.stringify(numberFormatSpy.mock.calls);
     expect(passedOptions).toContain('"notation":"compact"');
-    expect(passedOptions).not.toContain('"compact":');
     expect(passedOptions).not.toContain('"minThreshold":');
   });
 });

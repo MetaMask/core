@@ -5,6 +5,7 @@ import type * as IntlFallbacksModule from './intl-fallbacks.js';
 
 type Modules = {
   createFormatters: (typeof CreateFormattersModule)['createFormatters'];
+  NumberFormatPresets: (typeof CreateFormattersModule)['NumberFormatPresets'];
   formatNumberWithHermesFallbacks: (typeof IntlFallbacksModule)['formatNumberWithHermesFallbacks'];
   getNarrowCurrencySymbol: (typeof IntlFallbacksModule)['getNarrowCurrencySymbol'];
 };
@@ -178,11 +179,13 @@ async function loadWithRuntime(
     writable: true,
   });
   vi.resetModules();
-  const { createFormatters } = await import('./create-formatters.js');
+  const { createFormatters, NumberFormatPresets } =
+    await import('./create-formatters.js');
   const { formatNumberWithHermesFallbacks, getNarrowCurrencySymbol } =
     await import('./intl-fallbacks.js');
   return {
     createFormatters,
+    NumberFormatPresets,
     formatNumberWithHermesFallbacks,
     getNarrowCurrencySymbol,
   };
@@ -495,12 +498,14 @@ describe('formatNumberWithHermesFallbacks', () => {
     });
   });
 
-  describe('with the compact and minThreshold presets', () => {
+  describe('with NumberFormatPresets.compact and minThreshold', () => {
     it.each([
       ['iOS', IosHermesNumberFormat],
       ['Android', AndroidHermesNumberFormat],
     ])('matches V8 on %s Hermes', async (_platform, runtime) => {
-      const { createFormatters } = await loadWithRuntime(runtime);
+      const { createFormatters, NumberFormatPresets } =
+        await loadWithRuntime(runtime);
+      const { compact } = NumberFormatPresets;
       const { formatCurrency, formatToken } = createFormatters({
         locale: 'en',
         currencyDisplay: 'narrowSymbol',
@@ -515,21 +520,21 @@ describe('formatNumberWithHermesFallbacks', () => {
 
       expect(
         [1_500_000, 1_234_567, -15_000_000, 999.5].map((value) =>
-          formatCurrency(value, 'CAD', { compact: true }),
+          formatCurrency(value, 'CAD', compact),
         ),
       ).toStrictEqual(
         [1_500_000, 1_234_567, -15_000_000, 999.5].map((value) =>
           formatNatively('en', compactCurrency, value),
         ),
       );
-      expect(formatToken(2_500, 'USDC', { compact: true })).toBe('2.5K USDC');
+      expect(formatToken(2_500, 'USDC', compact)).toBe('2.5K USDC');
       expect(formatCurrency(-0.004, 'CAD', { minThreshold: true })).toBe(
         '-<$0.01',
       );
     });
 
     it('keeps the symbol of a 3-decimal currency on the older Intl spec', async () => {
-      const { createFormatters } = await loadWithRuntime(
+      const { createFormatters, NumberFormatPresets } = await loadWithRuntime(
         createRuntimeNumberFormat({
           compactNumber: true,
           signDisplay: true,
@@ -537,14 +542,11 @@ describe('formatNumberWithHermesFallbacks', () => {
           oldDigitRange: true,
         }),
       );
+      const { compact } = NumberFormatPresets;
       const { formatCurrency } = createFormatters({ locale: 'en' });
 
-      expect(formatCurrency(1_500_000, 'KWD', { compact: true })).toBe(
-        'KWD\u00a01.5M',
-      );
-      expect(formatCurrency(1.5, 'BHD', { compact: true })).toBe(
-        'BHD\u00a01.5',
-      );
+      expect(formatCurrency(1_500_000, 'KWD', compact)).toBe('KWD\u00a01.5M');
+      expect(formatCurrency(1.5, 'BHD', compact)).toBe('BHD\u00a01.5');
     });
   });
 

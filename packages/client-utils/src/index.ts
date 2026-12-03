@@ -1,8 +1,10 @@
-export { createFormatters } from './formatters/create-formatters.js';
+export {
+  createFormatters,
+  NumberFormatPresets,
+} from './formatters/create-formatters.js';
 export type {
-  CurrencyFormatOptions,
+  FormatOptions,
   Formatters,
-  TokenFormatOptions,
 } from './formatters/create-formatters.js';
 
 export {

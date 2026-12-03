@@ -28,35 +28,36 @@ type FormattersConfig = {
 };
 
 /**
- * Presets `formatCurrency` and `formatToken` accept on top of the
- * `Intl.NumberFormat` options. They are removed before calling `Intl`.
+ * `Intl.NumberFormat` options plus `minThreshold`, which is removed before
+ * calling `Intl`.
  */
-type FormatPresets = {
+export type FormatOptions<Threshold = number> = Intl.NumberFormatOptions & {
   /**
-   * Compact notation, such as `$1.5M` or `2.5K USDC`: up to 2 decimals and no
-   * trailing zeros, unless the call sets its own digit options.
+   * Show non-zero amounts below this as `<$0.01` or `<0.01 USDC`, with the
+   * sign in front when negative (`-<$0.01`). `formatCurrency` also accepts
+   * `true` for the currency's smallest unit, such as 0.01 for USD or 1 for JPY.
    */
-  compact?: boolean;
+  minThreshold?: Threshold;
 };
 
-export type CurrencyFormatOptions = Intl.NumberFormatOptions &
-  FormatPresets & {
-    /**
-     * Show non-zero amounts below this as `<$0.01` (`-<$0.01` when negative).
-     * `true` uses the currency's smallest unit, such as 0.01 for USD or 1 for
-     * JPY.
-     */
-    minThreshold?: number | true;
-  };
-
-export type TokenFormatOptions = Intl.NumberFormatOptions &
-  FormatPresets & {
-    /**
-     * Show non-zero amounts below this as `<0.01 USDC` (`-<0.01 USDC` when
-     * negative). Tokens have no smallest unit, so pass the threshold itself.
-     */
-    minThreshold?: number;
-  };
+/**
+ * Ready-made `Intl.NumberFormat` options for `formatCurrency`, `formatToken`
+ * and `formatNumber`. Spread one to override a field, such as
+ * `{ ...NumberFormatPresets.compact, minimumFractionDigits: 2 }`.
+ */
+export const NumberFormatPresets = {
+  /**
+   * Compact notation with up to 2 decimals and no trailing zeros, such as
+   * `$1.5M` or `2.5K USDC`.
+   */
+  compact: {
+    notation: 'compact',
+    // An explicit minimum stops engines on the older Intl spec from throwing
+    // when a currency's own decimals (3 for KWD) exceed the maximum.
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  },
+} as const satisfies Record<string, Intl.NumberFormatOptions>;
 
 const DIGIT_OPTION_KEYS = [
   'minimumFractionDigits',
@@ -130,33 +131,6 @@ function countFractionDigits(value: number): number {
   const [mantissa, exponent = '0'] = String(value).split('e');
   const fraction = mantissa.split('.')[1] ?? '';
   return Math.max(0, fraction.length - Number(exponent));
-}
-
-/**
- * Turn the presets into `Intl.NumberFormat` options.
- *
- * @param options - Intl options plus `compact`.
- * @returns Options safe to pass to `Intl.NumberFormat`.
- */
-function toIntlOptions(
-  options: Intl.NumberFormatOptions & FormatPresets,
-): Intl.NumberFormatOptions {
-  const { compact, ...intlOptions } = options;
-  if (!compact) {
-    return intlOptions;
-  }
-  const hasDigitOptions = DIGIT_OPTION_KEYS.some(
-    (key) => intlOptions[key] !== undefined,
-  );
-  return {
-    notation: 'compact',
-    // An explicit minimum stops engines on the older Intl spec from throwing
-    // when a currency's own decimals (3 for KWD) exceed the maximum.
-    ...(hasDigitOptions
-      ? {}
-      : { minimumFractionDigits: 0, maximumFractionDigits: 2 }),
-    ...intlOptions,
-  };
 }
 
 /**
@@ -244,20 +218,20 @@ function formatCurrency(
   config: FormattersConfig,
   value: Value,
   currency: Intl.NumberFormatOptions['currency'],
-  options: CurrencyFormatOptions = {},
+  options: FormatOptions<number | true> = {},
 ): string {
   if (!Number.isFinite(Number(value))) {
     return '';
   }
 
-  const { minThreshold, ...presetOptions } = options;
+  const { minThreshold, ...callOptions } = options;
   const intlOptions: Intl.NumberFormatOptions = {
     style: 'currency',
     currency,
     ...(config.currencyDisplay
       ? { currencyDisplay: config.currencyDisplay }
       : {}),
-    ...toIntlOptions(presetOptions),
+    ...callOptions,
   };
   const format = (
     number: Value,
@@ -344,16 +318,16 @@ function formatToken(
   config: FormattersConfig,
   value: Value,
   symbol: string,
-  options: TokenFormatOptions = {},
+  options: FormatOptions = {},
 ): string {
   if (!Number.isFinite(Number(value))) {
     return '';
   }
 
-  const { minThreshold, ...presetOptions } = options;
+  const { minThreshold, ...callOptions } = options;
   const intlOptions: Intl.NumberFormatOptions = {
     style: 'decimal',
-    ...toIntlOptions(presetOptions),
+    ...callOptions,
   };
   const format = (
     number: Value,
@@ -531,7 +505,7 @@ export type Formatters = {
   formatCurrency: (
     value: Value,
     currency: Intl.NumberFormatOptions['currency'],
-    options?: CurrencyFormatOptions,
+    options?: FormatOptions<number | true>,
   ) => string;
   formatCurrencyCompact: (
     value: Value,
@@ -548,7 +522,7 @@ export type Formatters = {
   formatToken: (
     value: Value,
     symbol: string,
-    options?: TokenFormatOptions,
+    options?: FormatOptions,
   ) => string;
   formatTokenQuantity: (value: Value, symbol: string) => string;
   formatTokenAmount: (value: Value, symbol: string) => string;
