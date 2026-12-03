@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createFormatters } from './create-formatters.js';
-import type { TrailingZeroDisplay } from './create-formatters.js';
+import type {
+  FormatCurrencyOptions,
+  TrailingZeroDisplay,
+} from './create-formatters.js';
 
 const locale = 'en-US';
 
@@ -225,28 +228,39 @@ describe('trailingZeroDisplay shared config', () => {
     const actualResults: string[] = [];
     const expectedResults: string[] = [];
 
-    for (const language of ['en', 'fr', 'ru', 'ar-EG']) {
+    const compactOptions: Intl.NumberFormatOptions = {
+      notation: 'compact',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    };
+    for (const language of ['en', 'fr', 'ru', 'pl', 'cs', 'uk', 'ar-EG']) {
       const { formatCurrency } = createFormatters({
         locale: language,
         currencyDisplay: 'name',
         trailingZeroDisplay: 'stripIfInteger',
       });
-      for (const value of [1, 2, 21, 1.5]) {
-        // ES2022 types lack `trailingZeroDisplay`, but Node supports it.
-        const nativeOptions: Intl.NumberFormatOptions & {
-          trailingZeroDisplay: TrailingZeroDisplay;
-        } = {
-          style: 'currency',
-          currency: 'USD',
-          currencyDisplay: 'name',
-          trailingZeroDisplay: 'stripIfInteger',
-        };
-        const expected = new Intl.NumberFormat(language, nativeOptions).format(
-          value,
-        );
-        const label = `${language} ${value}`;
-        actualResults.push(`${label}: ${formatCurrency(value, 'USD')}`);
-        expectedResults.push(`${label}: ${expected}`);
+      for (const value of [1, 2, 21, 1.5, 0.999, 1001, 1000.5, 1000.001]) {
+        for (const options of [{}, compactOptions]) {
+          // ES2022 types lack `trailingZeroDisplay`, but Node supports it.
+          const nativeOptions: Intl.NumberFormatOptions & {
+            trailingZeroDisplay: TrailingZeroDisplay;
+          } = {
+            style: 'currency',
+            currency: 'USD',
+            currencyDisplay: 'name',
+            trailingZeroDisplay: 'stripIfInteger',
+            ...options,
+          };
+          const expected = new Intl.NumberFormat(
+            language,
+            nativeOptions,
+          ).format(value);
+          const label = `${language} ${value} ${JSON.stringify(options)}`;
+          actualResults.push(
+            `${label}: ${formatCurrency(value, 'USD', options)}`,
+          );
+          expectedResults.push(`${label}: ${expected}`);
+        }
       }
     }
 
@@ -264,6 +278,46 @@ describe('trailingZeroDisplay shared config', () => {
     expect(formatCurrency(28.5, 'USD')).toBe('$28.50');
     expect(formatCurrency(28.05, 'USD')).toBe('$28.05');
     expect(formatCurrency(1000, 'JPY')).toBe('¥1,000');
+  });
+
+  it('keeps whole amounts whole with a rounding step', () => {
+    const { formatCurrency } = createFormatters({
+      locale,
+      trailingZeroDisplay: 'stripIfInteger',
+    });
+    // ES2022 types lack `roundingIncrement`, but Node supports it.
+    const options: FormatCurrencyOptions & { roundingIncrement: number } = {
+      roundingIncrement: 5,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    };
+
+    expect(formatCurrency(28, 'USD', options)).toBe('$28');
+    expect(formatCurrency(28.05, 'USD', options)).toBe('$28.05');
+  });
+
+  it('strips zeros in a numbering system set per call', () => {
+    const { formatCurrency } = createFormatters({
+      locale,
+      trailingZeroDisplay: 'stripIfInteger',
+    });
+
+    expect(formatCurrency(28, 'USD', { numberingSystem: 'arab' })).toBe(
+      createFormatters({
+        locale: 'en-u-nu-arab',
+        trailingZeroDisplay: 'stripIfInteger',
+      }).formatCurrency(28, 'USD'),
+    );
+  });
+
+  it('strips zeros when an invalid currency code falls back', () => {
+    const { formatCurrency } = createFormatters({
+      locale,
+      trailingZeroDisplay: 'stripIfInteger',
+    });
+
+    expect(formatCurrency(28, 'USDC')).toBe('28');
+    expect(formatCurrency(28.5, 'USDC')).toBe('28.50');
   });
 
   it('applies to every currency helper', () => {

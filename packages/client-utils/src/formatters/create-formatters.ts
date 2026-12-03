@@ -115,14 +115,20 @@ function withLessThan(signed: string, unsigned: string): string {
  * in `$28.00`, `,00` in `28,00 €` or `٫٠٠` in `٢٨٫٠٠ US$`.
  *
  * @param locale - The locale.
+ * @param numberingSystem - The digits the call asks for, such as `arab`.
  * @returns The pattern, or `null` when the locale's currency output shows no
  * decimal separator or digits to build it from.
  */
-function getZeroFractionPattern(locale: string): RegExp | null {
-  if (zeroFractionPatternCache[locale] === undefined) {
+function getZeroFractionPattern(
+  locale: string,
+  numberingSystem?: string,
+): RegExp | null {
+  const key = `${locale}|${numberingSystem ?? ''}`;
+  if (zeroFractionPatternCache[key] === undefined) {
     const format = getCachedNumberFormat(locale, {
       style: 'currency',
       currency: 'USD',
+      ...(numberingSystem ? { numberingSystem } : {}),
     });
     const separator = format
       .format(1.5)
@@ -130,12 +136,12 @@ function getZeroFractionPattern(locale: string): RegExp | null {
       .replace(/\p{Nd}+[^\p{Nd}]*$/u, '');
     const zero = /\p{Nd}/u.exec(format.format(0))?.[0];
     const escapedSeparator = separator.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-    zeroFractionPatternCache[locale] =
+    zeroFractionPatternCache[key] =
       separator && zero
         ? new RegExp(`${escapedSeparator}${zero}+(?!\\p{Nd})`, 'u')
         : null;
   }
-  return zeroFractionPatternCache[locale];
+  return zeroFractionPatternCache[key];
 }
 
 function formatNumber(
@@ -184,25 +190,46 @@ function formatCurrency(
     value,
   );
 
+  const zeroFraction = getZeroFractionPattern(
+    config.locale,
+    formatOptions.numberingSystem,
+  );
   if (
     trailingZeroDisplay !== 'stripIfInteger' ||
-    !getZeroFractionPattern(config.locale)?.test(formatted)
+    !zeroFraction?.test(formatted)
   ) {
     return formatted;
   }
 
-  // Format again so plural currency names agree with the whole number.
+  // Native compact output picks the plural from the value rounded to the shown
+  // decimals, so 1000.5 keeps `1 тыс. дирхама` while 1001 gets `дирхам`.
+  const shownDecimals = Math.max(
+    formatOptions.minimumFractionDigits ?? 0,
+    formatOptions.maximumFractionDigits ?? 0,
+  );
+  if (
+    formatOptions.notation === 'compact' &&
+    !Number.isInteger(Number(Number(value).toFixed(shownDecimals)))
+  ) {
+    return formatted.replace(zeroFraction, '');
+  }
+
+  // Format again so plural currency names agree with the whole number. A
+  // rounding step would now apply to whole units ($28 to $30), so it goes too.
   const {
     minimumSignificantDigits,
     maximumSignificantDigits,
+    roundingIncrement,
     ...wholeOptions
-  } = formatOptions;
-  return formatNumberWithHermesFallbacks(
+  }: Intl.NumberFormatOptions & { roundingIncrement?: number } = formatOptions;
+  const whole = formatNumberWithHermesFallbacks(
     getCachedNumberFormat,
     config.locale,
     { ...wholeOptions, minimumFractionDigits: 0, maximumFractionDigits: 0 },
     value,
   );
+  // An invalid currency code falls back to 2 decimals on both passes.
+  return whole.replace(zeroFraction, '');
 }
 
 function formatCurrencyCompact(
