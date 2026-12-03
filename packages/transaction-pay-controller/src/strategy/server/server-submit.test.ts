@@ -10,11 +10,14 @@ import type {
 import type { Hex } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockedFunction } from 'vitest';
 
 import { getMessengerMock } from '../../../tests/messenger-mock.js';
 import { PaymentOverride } from '../../constants.js';
+import type { TransactionPayControllerGetPaymentOverrideDataAction } from '../../TransactionPayController-method-action-types.js';
 import type {
   PayStrategyExecuteRequest,
+  TransactionPayControllerGetStateAction,
   TransactionPayQuote,
 } from '../../types.js';
 import {
@@ -539,13 +542,20 @@ describe('submitServerQuotes', () => {
       expect(result).toStrictEqual({ transactionHash: SECOND_LEG_HASH_MOCK });
     });
 
-    it('persists the server request', async () => {
+    it('persists that a second leg is required before submitting', async () => {
+      submitServerIntentMock.mockImplementation(async () => {
+        expect(currentTransaction.metamaskPay?.requiresSecondLeg).toBe(true);
+        return { id: 'submitted-id-mock', success: true };
+      });
+
       await submitServerQuotes(request);
 
+      expect(submitServerIntentMock).toHaveBeenCalled();
       expect(currentTransaction.metamaskPay).toStrictEqual(
         expect.objectContaining({
           provider: ORIGINAL_QUOTE_MOCK.provider,
-          requestId: ORIGINAL_QUOTE_MOCK.id,
+          requestId: 'submitted-id-mock',
+          requiresSecondLeg: true,
         }),
       );
     });
@@ -2266,6 +2276,40 @@ describe('submitServerQuotes', () => {
 
       expect(currentTransaction.metamaskPay?.provider).toBeUndefined();
       expect(currentTransaction.metamaskPay?.requestId).toBeUndefined();
+    });
+
+    it('does not persist a second leg when the quote embedded the calls', async () => {
+      await submitServerQuotes(request);
+
+      expect(currentTransaction.metamaskPay?.requiresSecondLeg).toBeUndefined();
+    });
+
+    it('persists the payment override', async () => {
+      const controllerStateMock: MockedFunction<
+        TransactionPayControllerGetStateAction['handler']
+      > = getControllerStateMock;
+      const paymentOverrideDataMock: MockedFunction<
+        TransactionPayControllerGetPaymentOverrideDataAction['handler']
+      > = getPaymentOverrideDataMock;
+
+      controllerStateMock.mockReturnValue({ transactionData: {} });
+      paymentOverrideDataMock.mockResolvedValue({ calls: [] });
+
+      request.quotes[0].request.paymentOverride = PaymentOverride.MoneyAccount;
+
+      await submitServerQuotes(request);
+
+      expect(currentTransaction.metamaskPay?.paymentOverride).toBe(
+        PaymentOverride.MoneyAccount,
+      );
+    });
+
+    it('does not persist a payment override when there is none', async () => {
+      await submitServerQuotes(request);
+
+      expect(currentTransaction.metamaskPay).not.toHaveProperty(
+        'paymentOverride',
+      );
     });
 
     it('measures elapsed time from the parent submitted time', async () => {
