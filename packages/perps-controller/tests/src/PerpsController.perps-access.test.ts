@@ -114,8 +114,8 @@ const jsonResponse = (body: unknown): Response =>
 
 describe('PerpsController perps access', () => {
   let flags: Record<string, unknown>;
-  let geolocation: string;
-  let selectedAddress: string;
+  let geolocation: string | Promise<string>;
+  let selectedAddress: string | undefined;
   let infrastructure: PerpsPlatformDependencies;
   let hyperLiquid: ReturnType<typeof createMockHyperLiquidProvider> & {
     getEnrollment: Mock;
@@ -153,6 +153,9 @@ describe('PerpsController perps access', () => {
             action ===
             'AccountTreeController:getAccountsFromSelectedAccountGroup'
           ) {
+            if (!selectedAddress) {
+              return [];
+            }
             return [
               {
                 id: selectedAddress,
@@ -259,6 +262,31 @@ describe('PerpsController perps access', () => {
       await vi.waitFor(() =>
         expect(controller.getProviders().has('lighter')).toBe(true),
       );
+    });
+
+    it('clears isEligible immediately when the flag turns off before geolocation resolves', async () => {
+      respondWith(US);
+      controller = createController(true);
+      await controller.init();
+      expect(controller.state.isEligible).toBe(true);
+
+      let resolveGeo: (value: string) => void = () => null;
+      geolocation = new Promise<string>((resolve) => {
+        resolveGeo = resolve;
+      });
+
+      flags = {};
+      emit('RemoteFeatureFlagController:stateChange', {
+        remoteFeatureFlags: flags,
+      });
+
+      expect(controller.state.perpsAccess).toBeNull();
+      expect(controller.state.isEligible).toBe(false);
+
+      resolveGeo('FR');
+      await settle();
+
+      expect(controller.state.isEligible).toBe(true);
     });
   });
 
@@ -638,6 +666,57 @@ describe('PerpsController perps access', () => {
     await vi.waitFor(() =>
       expect(controller.state.perpsAccess?.venues).toStrictEqual(US.venues),
     );
+  });
+
+  it('drops prior access and eligibility immediately when switching to a group with no EVM account', async () => {
+    controller = createController(true);
+    await controller.init();
+    expect(controller.state.perpsAccess?.address).toBe(ACCOUNT_A);
+    expect(controller.state.isEligible).toBe(true);
+    expect(controller.getProviders().has('lighter')).toBe(true);
+
+    selectedAddress = undefined;
+    emit('AccountTreeController:selectedAccountGroupChange', 'solana-group');
+
+    expect(controller.state.perpsAccess).toBeNull();
+    expect(controller.state.isEligible).toBe(false);
+
+    await settle();
+
+    expect(controller.state.perpsAccess).toBeNull();
+    expect(controller.state.isEligible).toBe(false);
+    await vi.waitFor(() =>
+      expect(controller.getProviders().has('lighter')).toBe(false),
+    );
+    hyperLiquid.getMarkets.mockResolvedValue([{ name: 'BTC' }] as MarketInfo[]);
+    expect(await controller.getMarkets()).toStrictEqual([]);
+
+    selectedAddress = ACCOUNT_B;
+    emit('AccountTreeController:selectedAccountGroupChange', 'evm-group');
+    await settle();
+
+    expect(controller.state.perpsAccess).toStrictEqual({
+      address: ACCOUNT_B,
+      venues: ALLOWED.venues,
+    });
+    expect(controller.state.isEligible).toBe(true);
+  });
+
+  it('drops prior access immediately on empty group deselection', async () => {
+    controller = createController(true);
+    await controller.init();
+    expect(controller.state.perpsAccess?.address).toBe(ACCOUNT_A);
+    expect(controller.state.isEligible).toBe(true);
+
+    emit('AccountTreeController:selectedAccountGroupChange', '');
+
+    expect(controller.state.perpsAccess).toBeNull();
+    expect(controller.state.isEligible).toBe(false);
+
+    await settle();
+
+    expect(controller.state.perpsAccess).toBeNull();
+    expect(controller.state.isEligible).toBe(false);
   });
 
   it('initializes providers without waiting longer than the limit for access', async () => {

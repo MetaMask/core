@@ -703,7 +703,7 @@ export type PerpsControllerState = {
   isEligible: boolean;
 
   // Venue access for the selected wallet, from the backend access policy.
-  // Null only while the `perpsAccessEnabled` remote flag is off.
+  // Null while the `perpsAccessEnabled` remote flag is off or no EVM wallet is selected.
   perpsAccess: PerpsAccess | null;
 
   // Tutorial/First time user tracking (per network)
@@ -1559,6 +1559,9 @@ export class PerpsController extends BaseController<
   }
 
   #getSelectedAccessAddress(): Hex | undefined {
+    if (this.#selectedTradingAddress === null) {
+      return undefined;
+    }
     const address = getSelectedEvmAccountFromMessenger(this.messenger)?.address;
     return address?.startsWith('0x') ? (address as Hex) : undefined;
   }
@@ -1615,6 +1618,7 @@ export class PerpsController extends BaseController<
   #applyInitialPerpsAccess(): void {
     const address = this.#getSelectedAccessAddress();
     if (!address) {
+      this.#applyPerpsAccess(null);
       return;
     }
     const record = this.#perpsAccessService.readCached(
@@ -1746,12 +1750,19 @@ export class PerpsController extends BaseController<
     if (!this.#eligibilityCheckDeferred) {
       await this.#perpsAccessService.refresh(network, { force: forceFetch });
     }
+    if (!isCurrent()) {
+      return;
+    }
+    if (!address) {
+      this.#applyPerpsAccess(null);
+      return;
+    }
     const record = await this.#perpsAccessService.loadCached(network);
     const venues =
       record && this.#perpsAccessService.isFresh(record)
         ? record.policy.venues
         : await this.#getFallbackAccessVenues();
-    if (!address || !isCurrent()) {
+    if (!isCurrent()) {
       return;
     }
 
@@ -1911,11 +1922,8 @@ export class PerpsController extends BaseController<
           address: next.address,
           venues: next.venues.map((venue) => ({ ...venue })),
         };
-        if (next) {
-          state.isEligible = next.venues.some(
-            (venue) => venue.access === 'trade',
-          );
-        }
+        state.isEligible =
+          next?.venues.some((venue) => venue.access === 'trade') ?? false;
       });
     }
     this.#syncProvidersWithAccess();
@@ -1935,11 +1943,11 @@ export class PerpsController extends BaseController<
     providerId: PerpsProviderType,
     hasFence: boolean,
   ): boolean {
-    const access = this.state.perpsAccess;
-    if (!access || providerId === 'hyperliquid') {
+    if (!this.#perpsAccessFlagEnabled || providerId === 'hyperliquid') {
       return true;
     }
-    if (getProviderVenues(access, providerId).length === 0) {
+    const access = this.state.perpsAccess;
+    if (!access || getProviderVenues(access, providerId).length === 0) {
       return false;
     }
     return hasFence || isProviderFullyOpen(access, providerId);
@@ -7155,9 +7163,12 @@ export class PerpsController extends BaseController<
       marketSource?: string | null;
     },
   >(markets: Market[], getSymbol: (market: Market) => string): Market[] {
+    if (!this.#perpsAccessFlagEnabled) {
+      return markets;
+    }
     const access = this.state.perpsAccess;
     if (!access) {
-      return markets;
+      return [];
     }
     const { activeProvider } = this.state;
     const defaultProviderId: PerpsProviderType =
@@ -7258,11 +7269,12 @@ export class PerpsController extends BaseController<
       const { perpsAccess } = this.state;
       return (
         isActive('lighter') &&
-        (!perpsAccess ||
-          (this.#isProviderPermittedByAccess(
-            'lighter',
-            typeof this.providers.get('lighter')?.setAccess === 'function',
-          ) &&
+        (!this.#perpsAccessFlagEnabled ||
+          (perpsAccess !== null &&
+            this.#isProviderPermittedByAccess(
+              'lighter',
+              typeof this.providers.get('lighter')?.setAccess === 'function',
+            ) &&
             findVenueAccess(perpsAccess.venues, 'lighter', 'main')?.listed ===
               true))
       );
@@ -7325,9 +7337,12 @@ export class PerpsController extends BaseController<
    * @returns Sorted DEX ids, or undefined when no static snapshot applies.
    */
   #getStaticSnapshotDexes(): string[] | undefined {
+    if (!this.#perpsAccessFlagEnabled) {
+      return this.#getConfiguredHyperLiquidDexes();
+    }
     const access = this.state.perpsAccess;
     if (!access) {
-      return this.#getConfiguredHyperLiquidDexes();
+      return undefined;
     }
     const listed = getListedMarketSources(access, 'hyperliquid');
     return listed.length > 0 ? Array.from(new Set(listed)).sort() : undefined;
@@ -10933,7 +10948,7 @@ export class PerpsController extends BaseController<
       // results from remote-based checks.
       if (
         this.#blockedRegionListVersion !== versionAtStart ||
-        this.state.perpsAccess
+        this.#perpsAccessFlagEnabled
       ) {
         return;
       }
@@ -10950,7 +10965,7 @@ export class PerpsController extends BaseController<
       // Only update on error if version is still current
       if (
         this.#blockedRegionListVersion === versionAtStart &&
-        !this.state.perpsAccess
+        !this.#perpsAccessFlagEnabled
       ) {
         // Default to eligible on error
         this.update((state) => {
