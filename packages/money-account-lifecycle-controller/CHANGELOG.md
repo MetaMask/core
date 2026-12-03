@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Record the monitoring retirement of each previous address of the Money Account identity ([#11879](https://github.com/MetaMask/core/pull/11879))
   - Each time the identity is fetched, the controller records the retirement of every previous address in the new `addressRetirements` state, keyed by lowercased address.
+  - The retirement of an address that is no longer a previous address of the identity is removed, so the state never keeps an entry it no longer refreshes.
 
 ### Changed
 

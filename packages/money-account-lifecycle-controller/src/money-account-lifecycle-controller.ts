@@ -974,7 +974,9 @@ export class MoneyAccountLifecycleController extends BaseController<
   /**
    * Looks up each address with CHOMP once, recording whether the address is
    * registered and, for a previous address of the identity, its monitoring
-   * retirement. CHOMP reports both in the same response.
+   * retirement. CHOMP reports both in the same response. The retirement of an
+   * address that is no longer a previous address is removed, and a lookup in
+   * flight for an address that is no longer looked up is discarded.
    *
    * @param args - The addresses to look up.
    * @param args.registrationAddresses - Addresses whose registration status
@@ -1013,11 +1015,46 @@ export class MoneyAccountLifecycleController extends BaseController<
       addLookup(address, 'recordRetirement'),
     );
 
+    this.#discardRetirementsExcept(
+      new Set(
+        [...lookups]
+          .filter(([, { recordRetirement }]) => recordRetirement)
+          .map(([addressKey]) => addressKey),
+      ),
+    );
+    for (const addressKey of this.#addressDetailsRequests.keys()) {
+      if (!lookups.has(addressKey)) {
+        this.#addressDetailsRequests.delete(addressKey);
+      }
+    }
+
     for (const { address, ...record } of lookups.values()) {
       this.#fetchAddressDetail(address, record).catch((error: unknown) =>
         this.#reportError(error),
       );
     }
+  }
+
+  /**
+   * Removes the recorded retirement of every address that is no longer a
+   * previous address of the Money Account identity, since it is not looked up
+   * again.
+   *
+   * @param retirementKeys - The lowercased previous addresses.
+   */
+  #discardRetirementsExcept(retirementKeys: Set<string>): void {
+    const staleKeys = Object.keys(this.state.addressRetirements).filter(
+      (addressKey) => !retirementKeys.has(addressKey),
+    );
+    if (staleKeys.length === 0) {
+      return;
+    }
+
+    this.update((state) => {
+      for (const addressKey of staleKeys) {
+        delete state.addressRetirements[addressKey];
+      }
+    });
   }
 
   /**

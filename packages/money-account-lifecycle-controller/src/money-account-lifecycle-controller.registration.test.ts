@@ -219,6 +219,73 @@ describe('MoneyAccountLifecycleController', () => {
       });
     });
 
+    it.each([
+      { lifecycle: 'an MFA', identities: [MFA_IDENTITY] },
+      { lifecycle: 'an SFA', identities: [SFA_IDENTITY] },
+      { lifecycle: 'not in an identity', identities: [] },
+    ])(
+      'removes the recorded retirement of an address that is no longer a previous address when the money account is $lifecycle',
+      async ({ identities }) => {
+        const olderKey = '0x00000000000000000000000000000000000000ee';
+        await withController(
+          {
+            options: {
+              state: {
+                addressRetirements: { [olderKey]: SCHEDULED_RETIREMENT },
+              },
+            },
+          },
+          async ({ controller, mocks, init }) => {
+            mocks.getDerivedIdentities.mockResolvedValue({ identities });
+            mocks.getDerivedIdentityByAddress.mockResolvedValue(null);
+
+            await init();
+            await flushPromises();
+
+            expect(controller.state.addressRetirements).toStrictEqual({});
+          },
+        );
+      },
+    );
+
+    it('discards a lookup in flight for an address that is no longer a previous address', async () => {
+      const olderAddress = '0x00000000000000000000000000000000000000Ee';
+      await withController(async ({ controller, mocks, init }) => {
+        const { promise, resolve } =
+          createDeferredPromise<AddressIdentityResponse>();
+        mocks.getDerivedIdentities
+          .mockResolvedValueOnce({
+            identities: [
+              {
+                ...MFA_IDENTITY,
+                previousAddresses: [
+                  ...MFA_IDENTITY.previousAddresses,
+                  olderAddress,
+                ],
+              },
+            ],
+          })
+          .mockResolvedValue({ identities: [MFA_IDENTITY] });
+        mocks.getDerivedIdentityByAddress
+          .mockResolvedValueOnce(buildPreviousAddressResponse(null))
+          .mockResolvedValueOnce(buildLinkedIdentityResponse())
+          .mockReturnValueOnce(promise)
+          .mockResolvedValue(buildPreviousAddressResponse(null));
+        await init();
+
+        await controller.refresh();
+        await flushPromises();
+        resolve(buildPreviousAddressResponse(SCHEDULED_RETIREMENT));
+        await flushPromises();
+
+        expect(mocks.getDerivedIdentityByAddress).toHaveBeenNthCalledWith(
+          3,
+          olderAddress,
+        );
+        expect(controller.state.addressRetirements).toStrictEqual({});
+      });
+    });
+
     it('records no retirement for an SFA, which has no previous addresses', async () => {
       await withController(async ({ controller, mocks, init }) => {
         mocks.getDerivedIdentityByAddress.mockResolvedValue(
