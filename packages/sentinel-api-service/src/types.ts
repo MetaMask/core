@@ -510,12 +510,6 @@ export type SentinelNetwork = {
   sponsorship?: {
     /** Whether gas sponsorship is enabled for this chain. */
     enabled: boolean;
-
-    /** Sponsorship rules configured for this chain. */
-    rules?: {
-      /** Name of the sponsorship rule. */
-      name: string;
-    }[];
   };
 };
 

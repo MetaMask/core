@@ -16,13 +16,8 @@ export const SentinelVaultWhitelistSignResponseStruct = type({
   signature: StrictHexStruct,
 });
 
-const SentinelNetworkSponsorshipRuleStruct = type({
-  name: string(),
-});
-
 const SentinelNetworkSponsorshipStruct = type({
   enabled: boolean(),
-  rules: optional(array(SentinelNetworkSponsorshipRuleStruct)),
 });
 
 /**

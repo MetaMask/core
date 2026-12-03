@@ -819,7 +819,6 @@ describe('EIP-5792', () => {
           },
         },
       });
-      expect(getSentinelNetworksMock).not.toHaveBeenCalled();
     });
 
     it('calls SentinelApiService:getNetworks once across multiple chains', async () => {

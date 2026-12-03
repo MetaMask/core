@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add optional `sponsorship` field (`enabled` and optional `rules`) to `SentinelNetwork` and `SentinelNetworkStruct` ([#11903](https://github.com/MetaMask/core/pull/11903))
+- Add optional `sponsorship` field (`enabled`) to `SentinelNetwork` and `SentinelNetworkStruct` ([#11903](https://github.com/MetaMask/core/pull/11903))
 
 ## [2.4.0]
 

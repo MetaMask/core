@@ -90,7 +90,6 @@ const MOCK_NETWORKS = {
     sendBundle: true,
     sponsorship: {
       enabled: true,
-      rules: [{ name: 'UniswapSponsorshipRule' }],
     },
     chainID: 1,
   },
@@ -603,7 +602,6 @@ describe('SentinelApiService', () => {
         ...MOCK_NETWORK,
         sponsorship: {
           enabled: true,
-          rules: [{ name: 'UniswapSponsorshipRule' }],
         },
       };
       nock(OPTIMISM_URL).get('/network').reply(200, networkWithSponsorship);
