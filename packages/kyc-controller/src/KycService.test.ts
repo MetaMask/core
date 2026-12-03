@@ -1203,6 +1203,45 @@ describe('KycService', () => {
       });
     });
 
+    it.each(['none', 'pending', 'approved', 'rejected', 'unrecognised'])(
+      'returns no reasons for the %s status even when kyc-api sends some',
+      async (status) => {
+        nock(MOCK_API_URL)
+          .get('/vendors/kalshi/step')
+          .reply(200, {
+            vendor: 'kalshi',
+            step: 'sumsub',
+            status,
+            sessionId: 'relay-session-1',
+            reasons: ['invalid_address'],
+          });
+        const { service } = getService();
+
+        expect((await service.getStep('kalshi')).reasons).toMatchInlineSnapshot(
+          `[]`,
+        );
+      },
+    );
+
+    it('returns no reasons for a retry answer that omits them', async () => {
+      nock(MOCK_API_URL).get('/vendors/kalshi/step').reply(200, {
+        vendor: 'kalshi',
+        step: 'sumsub',
+        status: 'retry',
+        sessionId: 'relay-session-1',
+      });
+      const { service } = getService();
+
+      expect(await service.getStep('kalshi')).toMatchInlineSnapshot(`
+        {
+          "reasons": [],
+          "sessionId": "relay-session-1",
+          "status": "retry",
+          "step": "sumsub",
+        }
+      `);
+    });
+
     it('returns a null session id when kyc-api omits it', async () => {
       nock(MOCK_API_URL)
         .get('/vendors/kalshi/step')

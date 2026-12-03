@@ -1188,11 +1188,12 @@ export class KycService extends BaseDataService<
       StepResponseStruct,
       'vendor step',
     );
+    const knownStatus = toKycStepStatus(status);
     return {
       step: toKycStep(step),
-      status: toKycStepStatus(status),
+      status: knownStatus,
       sessionId: sessionId ?? null,
-      reasons: reasons ?? [],
+      reasons: knownStatus === 'retry' ? (reasons ?? []) : [],
     };
   }
 

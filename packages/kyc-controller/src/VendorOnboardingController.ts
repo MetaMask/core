@@ -73,10 +73,9 @@ export type OnboardingVendorState = {
   status: KycStepStatus | null;
   /**
    * Why a retry is required, from the last step answer. Empty unless
-   * `status` is `retry`. Failure reasons are not stored. Missing on an
-   * entry saved before this field existed, until the next write fills `[]`.
+   * `status` is `retry`. Failure reasons are not stored.
    */
-  reasons?: string[];
+  reasons: string[];
   /**
    * Whether the user finished MetaMask's MFA on this device. It comes before
    * any session exists, so kyc-api cannot see it yet. Sent with every step
@@ -1124,7 +1123,7 @@ export class VendorOnboardingController extends BaseController<
     let read!: Promise<KycStepInfo>;
     read = (async (): Promise<KycStepInfo> => {
       try {
-        const info = await this.messenger.call(
+        const answer = await this.messenger.call(
           'KycService:getStep',
           vendor,
           this.#clientContext(vendor),
@@ -1132,12 +1131,12 @@ export class VendorOnboardingController extends BaseController<
         // A later read, or a reset, has taken this slot.
         if (this.#readStepPromises[vendor] === read) {
           this.#write(vendor, {
-            step: info.step,
-            status: info.status,
-            reasons: info.status === 'retry' ? (info.reasons ?? []) : [],
+            step: answer.step,
+            status: answer.status,
+            reasons: answer.reasons,
           });
         }
-        return info;
+        return answer;
       } finally {
         if (this.#readStepPromises[vendor] === read) {
           delete this.#readStepPromises[vendor];

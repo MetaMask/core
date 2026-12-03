@@ -184,9 +184,9 @@ export type KycStepInfo = {
   sessionId: string | null;
   /**
    * Why a retry is required. Empty unless `status` is `retry`. Failure
-   * reasons are not included. Absent on answers from an older kyc-api.
+   * reasons are not included.
    */
-  reasons?: string[];
+  reasons: string[];
 };
 
 /**
