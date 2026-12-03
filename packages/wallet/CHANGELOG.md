@@ -7,8 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `isNonEvmScopeSupported` and `getNonEvmAccountAddresses` options to the `PermissionController` instance options ([#11901](https://github.com/MetaMask/core/pull/11901))
+  - These are passed to the default CAIP-25 caveat specification. By default, non-EVM scopes are unsupported.
+- Register the `endowment:caip25` permission and caveat specifications in `PermissionController` by default ([#11901](https://github.com/MetaMask/core/pull/11901))
+  - Specifications passed through the `caveatSpecifications` and `permissionSpecifications` options are can override these defaults if needed.
+
 ### Changed
 
+- Add `@metamask/chain-agnostic-permission` as a dependency ([#11901](https://github.com/MetaMask/core/pull/11901))
 - Bump `@metamask/seedless-onboarding-controller` from `^12.1.0` to `^13.0.0` ([#11800](https://github.com/MetaMask/core/pull/11800))
 - Bump `@metamask/subscription-controller` from `^16.0.0` to `^16.0.1` ([#11800](https://github.com/MetaMask/core/pull/11800))
 - Bump `@metamask/transaction-controller` from `^74.5.1` to `^74.6.0` ([#11840](https://github.com/MetaMask/core/pull/11840))
