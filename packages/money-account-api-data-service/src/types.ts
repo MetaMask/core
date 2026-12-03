@@ -60,6 +60,12 @@ export type VaultRateOptions = {
   chainId?: number;
 };
 
+/** Options for the `fetchVaultComposition` method. */
+export type VaultCompositionOptions = {
+  /** Omit to use the API default (Monad, 143). */
+  chainId?: number;
+};
+
 /** Options for the `fetchApyHistory` method. */
 export type ApyHistoryOptions = {
   /** Omit to use the API default (Monad, 143). */

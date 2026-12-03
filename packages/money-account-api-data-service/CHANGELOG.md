@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add `fetchInterestHistory`, which reads `GET /v1/positions/:address/interest-history` with a required chain ID and is exposed as the `MoneyAccountApiDataService:fetchInterestHistory` action. Export the interest-history response, supporting types, options, and action type ([#11916](https://github.com/MetaMask/core/pull/11916))
 - Add `fetchApyHistory`, which reads `GET /v1/vaults/apy-history` with optional chain ID and vault address filters and is exposed as the `MoneyAccountApiDataService:fetchApyHistory` action. Export `ApyHistoryResponse`, its supporting types, `ApyHistoryOptions`, and `MoneyAccountApiDataServiceFetchApyHistoryAction` ([#11919](https://github.com/MetaMask/core/pull/11919))
+- Add `fetchVaultComposition`, which reads `GET /v1/vaults/:address/composition` with an optional chain ID and is exposed as the `MoneyAccountApiDataService:fetchVaultComposition` action. Export `VaultCompositionResponse`, `VaultCompositionOptions`, `VAULT_COMPOSITION_STALE_TIME_MS`, and `MoneyAccountApiDataServiceFetchVaultCompositionAction` ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 
 ### Changed
 

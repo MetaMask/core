@@ -17,6 +17,7 @@ import type {
   InterestResponseStruct,
   PositionResponseStruct,
   RateHistoryResponseStruct,
+  VaultCompositionResponseStruct,
   VaultRateResponseStruct,
   VaultShareValuationsResponseStruct,
   VaultSummaryStruct,
@@ -104,6 +105,15 @@ export type PositionBalance = {
  * Derived from {@link PositionResponseStruct} to ensure type/struct parity.
  */
 export type PositionResponse = Infer<typeof PositionResponseStruct>;
+
+/**
+ * Response from `GET /v1/vaults/:address/composition`.
+ * Derived from {@link VaultCompositionResponseStruct} to ensure type/struct
+ * parity.
+ */
+export type VaultCompositionResponse = Infer<
+  typeof VaultCompositionResponseStruct
+>;
 
 /**
  * Response from `GET /v1/positions/:address/interest`.
