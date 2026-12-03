@@ -3641,13 +3641,14 @@ export class PerpsController extends BaseController<
   /**
    * Structured refusal for an aggregated-mode batch write.
    *
-   * Batch cancel and close cannot name a venue, so while multiple venues are
-   * registered they are refused instead of being sent to the default venue.
-   *
+   * @param providerId - Explicit destination, if supplied.
    * @param provider - Resolved provider, when initialization has settled.
    * @returns The batch refusal result, or undefined when the batch may proceed.
    */
-  #getUnroutedAggregatedBatchRefusal(provider?: PerpsProvider):
+  #getBatchRouteRefusal(
+    providerId: PerpsProviderType | undefined,
+    provider?: PerpsProvider,
+  ):
     | {
         success: false;
         successCount: 0;
@@ -3656,8 +3657,17 @@ export class PerpsController extends BaseController<
         error: string;
       }
     | undefined {
+    if (
+      providerId !== undefined &&
+      provider &&
+      (this.#hasConflictingProviderRoute(providerId, provider) ||
+        (provider instanceof AggregatedPerpsProvider &&
+          !provider.hasProvider(providerId)))
+    ) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
     const refusal = this.#getUnroutedAggregatedWriteRefusal(
-      undefined,
+      providerId,
       provider,
     );
     return (
@@ -4008,29 +4018,36 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * Cancel multiple orders in parallel
-   * Batch version of cancelOrder() that cancels multiple orders simultaneously
+   * Cancel selected orders on one venue.
    *
    * @param params - The operation parameters.
    * @returns The batch cancellation results for each order.
    */
   async cancelOrders(params: CancelOrdersParams): Promise<CancelOrdersResult> {
-    const unroutedRefusal = this.#getUnroutedAggregatedBatchRefusal();
+    const unroutedRefusal = this.#getBatchRouteRefusal(params.providerId);
     if (unroutedRefusal) {
       return unroutedRefusal;
     }
 
     const provider = await this.#getActiveProviderWhenReady();
-    const resolvedRefusal = this.#getUnroutedAggregatedBatchRefusal(provider);
+    const resolvedRefusal = this.#getBatchRouteRefusal(
+      params.providerId,
+      provider,
+    );
     if (resolvedRefusal) {
       return resolvedRefusal;
     }
 
+    const route = params.providerId ?? provider.getWriteProviderId?.();
     return this.#tradingService.cancelOrders({
       provider,
-      params,
+      params: route === undefined ? params : { ...params, providerId: route },
       context: this.#createServiceContext('cancelOrders', {
-        getOpenOrders: () => this.getOpenOrders(),
+        getOpenOrders: () =>
+          this.#marketDataService.getOpenOrders({
+            provider,
+            context: this.#createServiceContext('getOpenOrders'),
+          }),
       }),
       withStreamPause: <TResult>(
         operation: () => Promise<TResult>,
@@ -4079,8 +4096,7 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * Close multiple positions in parallel
-   * Batch version of closePosition() that closes multiple positions simultaneously
+   * Close selected positions on one venue.
    *
    * @param params - The operation parameters.
    * @returns The batch close results for each position.
@@ -4088,23 +4104,31 @@ export class PerpsController extends BaseController<
   async closePositions(
     params: ClosePositionsParams,
   ): Promise<ClosePositionsResult> {
-    const unroutedRefusal = this.#getUnroutedAggregatedBatchRefusal();
+    const unroutedRefusal = this.#getBatchRouteRefusal(params.providerId);
     if (unroutedRefusal) {
       return unroutedRefusal;
     }
 
     const provider = await this.#getActiveProviderWhenReady();
-    const resolvedRefusal = this.#getUnroutedAggregatedBatchRefusal(provider);
+    const resolvedRefusal = this.#getBatchRouteRefusal(
+      params.providerId,
+      provider,
+    );
     if (resolvedRefusal) {
       return resolvedRefusal;
     }
     this.#ensureTradingServiceDeps();
 
+    const route = params.providerId ?? provider.getWriteProviderId?.();
     return this.#tradingService.closePositions({
       provider,
-      params,
+      params: route === undefined ? params : { ...params, providerId: route },
       context: this.#createServiceContext('closePositions', {
-        getPositions: () => this.getPositions(),
+        getPositions: () =>
+          this.#marketDataService.getPositions({
+            provider,
+            context: this.#createServiceContext('getPositions'),
+          }),
       }),
     });
   }

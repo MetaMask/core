@@ -2201,6 +2201,36 @@ describe('TradingService', () => {
       ]);
     });
 
+    it('submits only orders from the requested aggregate route, retaining strategy handles', async () => {
+      mockGetOpenOrders.mockResolvedValue([
+        { ...mockOrders[0], providerId: 'hyperliquid' },
+        { ...mockOrders[0], providerId: 'lighter', orderType: 'chase' },
+      ]);
+      (mockProvider.cancelOrders as Mock).mockResolvedValue({
+        success: true,
+        successCount: 1,
+        failureCount: 0,
+        results: [],
+      });
+      await tradingService.cancelOrders({
+        provider: {
+          ...mockProvider,
+          getWriteProviderId: (route) => route ?? 'hyperliquid',
+        },
+        params: { cancelAll: true, providerId: 'lighter' },
+        context: { ...mockContext, getOpenOrders: mockGetOpenOrders },
+        withStreamPause: mockWithStreamPause,
+      });
+      expect(mockProvider.cancelOrders).toHaveBeenCalledWith([
+        {
+          symbol: 'BTC',
+          orderId: 'order-1',
+          orderType: 'chase',
+          providerId: 'lighter',
+        },
+      ]);
+    });
+
     it('allows canceling TP/SL orders when specified by orderId', async () => {
       const params: CancelOrdersParams = {
         orderIds: ['order-2', 'order-3'],
@@ -2954,7 +2984,10 @@ describe('TradingService', () => {
       // and shrinks the waiver for positions this call never touches.
       const batchProvider = {
         ...mockProvider,
-        getWriteProviderId: vi.fn(() => 'hyperliquid'),
+        getWriteProviderId: vi.fn(
+          (route?: ClosePositionsParams['providerId']) =>
+            route ?? 'hyperliquid',
+        ),
         getPositions: vi.fn().mockResolvedValue([
           {
             symbol: 'BTC',
@@ -2987,6 +3020,15 @@ describe('TradingService', () => {
       expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
         25000,
         hyperliquidMainnetScope,
+      );
+      await tradingService.closePositions({
+        provider: batchProvider,
+        params: { closeAll: true, providerId: 'lighter' },
+        context: mockContext,
+      });
+      expect(mockRewardsIntegrationService.resolveFee).toHaveBeenLastCalledWith(
+        99000,
+        { ...hyperliquidMainnetScope, providerId: 'lighter' },
       );
     });
 

@@ -1034,8 +1034,11 @@ export class AggregatedPerpsProvider implements PerpsProvider {
   async cancelOrders(
     params: BatchCancelOrdersParams,
   ): Promise<CancelOrdersResult> {
-    // Batch cancel delegates to default provider
-    const provider = this.#getDefaultProvider();
+    const route = params[0]?.providerId;
+    if (params.some((order) => order.providerId !== route)) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED);
+    }
+    const [, provider] = this.#getProviderOrDefault(route);
     if (!provider.cancelOrders) {
       return {
         success: false,
@@ -1063,8 +1066,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
   async closePositions(
     params: ClosePositionsParams,
   ): Promise<ClosePositionsResult> {
-    // Batch close delegates to default provider
-    const provider = this.#getDefaultProvider();
+    const [, provider] = this.#getProviderOrDefault(params.providerId);
     if (!provider.closePositions) {
       return {
         success: false,

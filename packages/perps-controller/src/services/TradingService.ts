@@ -54,6 +54,7 @@ import { ensureError } from '../utils/errorUtils.js';
 import { captureScaleOrderParams } from '../utils/lighterScaleOrders.js';
 import {
   isLimitExecutionOrderType,
+  isStrategyOrderType,
   SCALE_ORDER_COUNT,
 } from '../utils/orderTypes.js';
 import { toPositionTpslLegPrices } from '../utils/positionProtection.js';
@@ -1362,6 +1363,7 @@ export class TradingService {
       const positions = this.#positionsForWriteRoute({
         positions: await provider.getPositions(),
         provider,
+        providerId: params.providerId,
       });
       // `closeAll`, or an omitted/empty symbol list, means every position.
       // `closeAll` is checked first because the provider gives it precedence
@@ -2037,7 +2039,13 @@ export class TradingService {
         if (!context.getOpenOrders) {
           throw new Error('getOpenOrders callback not provided in context');
         }
-        const orders = await context.getOpenOrders();
+        const route = provider.getWriteProviderId?.(params.providerId);
+        const snapshot = await context.getOpenOrders();
+        // Aggregate snapshots can contain the same order ID on different venues.
+        const orders =
+          route === undefined
+            ? snapshot
+            : snapshot.filter((order) => order.providerId === route);
 
         // Filter orders based on params
         let ordersToCancel = orders;
@@ -2070,22 +2078,25 @@ export class TradingService {
           };
         }
 
-        // Use batch cancel if provider supports it
+        const providerId = route ?? params.providerId;
+        const targets = ordersToCancel.map((order) => ({
+          symbol: order.symbol,
+          orderId: order.orderId,
+          ...(providerId && { providerId }),
+          ...(isStrategyOrderType(order.orderType) && {
+            orderType: order.orderType,
+          }),
+        }));
         if (provider.cancelOrders) {
-          return await provider.cancelOrders(
-            ordersToCancel.map((order) => ({
-              symbol: order.symbol,
-              orderId: order.orderId,
-            })),
-          );
+          return await provider.cancelOrders(targets);
         }
 
         // Fallback: Cancel orders in parallel (for providers without batch support)
         const results = await Promise.allSettled(
-          ordersToCancel.map((order) =>
+          targets.map((target) =>
             this.cancelOrder({
               provider,
-              params: { symbol: order.symbol, orderId: order.orderId },
+              params: target,
               context,
               bulkActionId,
             }),
@@ -2464,6 +2475,7 @@ export class TradingService {
               batchCloseNotionalUsd,
               provider,
               context,
+              params.providerId,
             ),
           operation: async () => {
             if (!provider.closePositions) {

@@ -1111,6 +1111,21 @@ describe('PerpsController default provider', () => {
       },
     );
 
+    it.each(['cancelOrders', 'closePositions'] as const)(
+      'allows a registered route for %s but refuses a missing route before selection',
+      async (method) => {
+        const params = { providerId: 'lighter' as const };
+        await controller[method](params);
+        expect(mockTradingServiceInstance[method]).toHaveBeenCalledWith(
+          expect.objectContaining({ params }),
+        );
+        aggregatedProvider.removeProvider('lighter');
+        await expect(controller[method](params)).rejects.toThrow(
+          PERPS_ERROR_CODES.PROVIDER_NOT_FOUND,
+        );
+      },
+    );
+
     const batchRouteRefusal = {
       success: false,
       successCount: 0,
@@ -1144,7 +1159,7 @@ describe('PerpsController default provider', () => {
         const service = getService();
 
         await expect(invoke()).resolves.toStrictEqual(expectedRefusal);
-        // A batch cannot name a venue, so it must not reach the default venue.
+        // An ambiguous write must not reach the default venue.
         expect(service).not.toHaveBeenCalled();
 
         aggregatedProvider.removeProvider('lighter');

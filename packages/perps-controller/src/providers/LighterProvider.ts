@@ -61,6 +61,7 @@ import {
   LIGHTER_ORDER_EXPIRY_NONE,
   LIGHTER_ORDER_TYPE_LIMIT,
   LIGHTER_ORDER_TYPE_MARKET,
+  LIGHTER_REST_BATCH_SIZE,
   LIGHTER_TIME_IN_FORCE_GOOD_TILL_TIME,
   LIGHTER_TIME_IN_FORCE_POST_ONLY,
   getLighterWsEndpoint,
@@ -149,6 +150,10 @@ import type {
   CandleStick,
   CancelOrderParams,
   CancelOrderResult,
+  BatchCancelOrdersParams,
+  CancelOrdersResult,
+  ClosePositionsParams,
+  ClosePositionsResult,
   ClosePositionParams,
   DepositParams,
   DisconnectResult,
@@ -235,6 +240,7 @@ import type {
   LighterCreateOrderWireParams,
   LighterGroupedOrderWireParams,
   LighterOrderBookMeta,
+  LighterOrderBookDetail,
   LighterSendTxResponse,
   LighterSignerBridge,
   LighterSignerOperation,
@@ -322,10 +328,47 @@ import { prepareLighterTwapOrder } from '../utils/lighterTwap.js';
 import { identifyLighterTwapParent } from '../utils/lighterTwapReconciliation.js';
 import {
   isLimitExecutionOrderType,
+  isStrategyOrderType,
   isTriggerOrderType,
   TRIGGER_ORDER_TYPES,
 } from '../utils/orderTypes.js';
 import { assertExpectedPosition } from '../utils/positionProtection.js';
+
+type BatchOutcome = { success: boolean; error?: string };
+type LighterBatchIntent = {
+  kind: number;
+  intent: string;
+  result: BatchOutcome;
+  sign: (accountIndex: number, nonce: number) => Promise<LighterTxResult>;
+};
+
+type BatchReceipt = { accepted: number } | { rejected: string };
+
+/**
+ * @param results - Target outcomes in caller order.
+ * @param error - Preparation error affecting the remaining targets.
+ * @returns Existing bulk result shape (success means at least one acceptance).
+ */
+function summarizeBatch<Target extends BatchOutcome>(
+  results: Target[],
+  error?: string,
+): Omit<ClosePositionsResult, 'results'> & { results: Target[] } {
+  if (error !== undefined) {
+    for (const result of results) {
+      if (!result.success) {
+        result.error ??= error;
+      }
+    }
+  }
+  const successCount = results.filter((row) => row.success).length;
+  return {
+    success: successCount > 0,
+    successCount,
+    failureCount: results.length - successCount,
+    results,
+    ...(error === undefined ? {} : { error }),
+  };
+}
 
 type LighterFillQuery = GetOrderFillsParams & {
   symbol?: string;
@@ -938,6 +981,8 @@ type TpslManualRecovery = {
 
 /** Maximum durable recovered-dispatch outcomes retained per nonce ledger. */
 const LIGHTER_RECOVERED_DISPATCH_LIMIT = 32;
+/** Keep older ledgers readable even when reducing the configured batch size. */
+const LIGHTER_NONCE_LEDGER_LIMIT = Math.max(16, LIGHTER_REST_BATCH_SIZE);
 /** Bounded native testnet probes retain a one-percent slippage default. */
 const LIGHTER_NATIVE_PROBE_DEFAULT_SLIPPAGE = 0.01;
 /** Maximum durable TP/SL manual-recovery obligations retained per network. */
@@ -1391,6 +1436,64 @@ const deriveLighterExecutionPrice = (
   isBuy
     ? referencePrice * (1 + slippageFraction)
     : referencePrice * (1 - slippageFraction);
+
+/**
+ * Convert an authoritative full position size and a fresh venue price to an
+ * opposite-side, reduce-only market IOC. Maker minimums do not apply.
+ * @param position - Position captured by the current wallet session.
+ * @param market - Venue precision and reference price for its symbol.
+ * @param clientId - Unique client order index.
+ * @returns Unsigned create-order arguments.
+ */
+function buildBatchCloseOrder(
+  position: Position,
+  market: LighterOrderBookDetail | undefined,
+  clientId: number,
+): LighterCreateOrderWireParams {
+  const size = parseStrictDecimal(position.size);
+  if (size === null || !Number.isFinite(size) || size === 0) {
+    throw new Error('Invalid Lighter position size');
+  }
+  if (
+    !market ||
+    !Number.isFinite(market.lastTradePrice) ||
+    market.lastTradePrice <= 0
+  ) {
+    throw new Error(`No live venue price available for ${position.symbol}`);
+  }
+  const sizeInt = toSignerWireInteger(
+    Math.abs(size),
+    market.supportedSizeDecimals,
+  );
+  if (
+    fromLighterInteger(sizeInt, market.supportedSizeDecimals) !== Math.abs(size)
+  ) {
+    throw new Error('Position size does not align with the Lighter size grid');
+  }
+  const priceInt = toSignerWirePriceInteger(
+    deriveLighterExecutionPrice(
+      market.lastTradePrice,
+      size < 0,
+      LIGHTER_DEFAULT_SLIPPAGE_BPS / 10_000,
+    ),
+    market.supportedPriceDecimals,
+  );
+  return [
+    market.marketId,
+    clientId,
+    String(sizeInt),
+    String(priceInt),
+    size < 0 ? 0 : 1,
+    LIGHTER_ORDER_TYPE_MARKET,
+    LIGHTER_TIME_IN_FORCE_IMMEDIATE_OR_CANCEL,
+    1,
+    String(LIGHTER_NO_TRIGGER_PRICE),
+    0,
+  ];
+}
+
+const LIGHTER_TWAP_CANCEL_UNSUPPORTED =
+  'Lighter native TWAP lifecycle is unavailable: authoritative schedule termination is not established';
 
 const LIGHTER_NOT_SUPPORTED_ERROR = 'Lighter operation not yet supported';
 const LIGHTER_SIGNER_UNAVAILABLE_ERROR = 'Lighter signer bridge not configured';
@@ -3004,7 +3107,7 @@ export class LighterProvider implements PerpsProvider {
         Number.isSafeInteger(consumedFloor) &&
         consumedFloor >= 0 &&
         Array.isArray(parsed.entries) &&
-        parsed.entries.length <= 16 &&
+        parsed.entries.length <= LIGHTER_NONCE_LEDGER_LIMIT &&
         parsed.entries.every((entry) => {
           if (typeof entry !== 'object' || entry === null) {
             return false;
@@ -3193,13 +3296,13 @@ export class LighterProvider implements PerpsProvider {
    *
    * @param apiKeyIndex - Key slot captured for this operation.
    * @param accountIndex - Venue account index of the ORIGINAL session.
-   * @param entry - The dispatched (accepted) ledger entry.
+   * @param entries - The dispatched (accepted) ledger entries.
    * @param fenceFailed - Whether the post-send session fence rejected.
    * @returns Resolves when the transition is durably committed.
    */
-  readonly #resolveEntryPostDispatch = async (
+  readonly #resolveAcceptedDispatches = async (
     accountIndex: number,
-    entry: LighterNonceLedgerDoc['entries'][number],
+    entries: LighterNonceLedgerDoc['entries'],
     fenceFailed: boolean,
     apiKeyIndex = this.#apiKeyIndex,
   ): Promise<void> =>
@@ -3207,25 +3310,27 @@ export class LighterProvider implements PerpsProvider {
       accountIndex,
       async () => {
         const doc = await this.#readNonceLedger(accountIndex, apiKeyIndex);
-        const at = doc.entries.findIndex(
-          (candidate) =>
-            candidate.nonce === entry.nonce &&
-            candidate.txHash === entry.txHash,
-        );
-        if (at >= 0) {
-          doc.entries.splice(at, 1);
-        }
-        doc.consumedFloor = Math.max(doc.consumedFloor, entry.nonce + 1);
-        if (fenceFailed && entry.owner === null) {
-          const recoveryId = `${String(entry.nonce)}:${entry.txHash ?? 'nohash'}`;
-          this.#appendRecoveredDispatch(doc, {
-            recoveryId,
-            kind: entry.kind,
-            intent: entry.intent,
-            txHash: entry.txHash,
-            outcome: 'succeeded',
-            evidence: 'post-dispatch-session-cancelled',
-          });
+        for (const entry of entries) {
+          const at = doc.entries.findIndex(
+            (candidate) =>
+              candidate.nonce === entry.nonce &&
+              candidate.txHash === entry.txHash,
+          );
+          if (at >= 0) {
+            doc.entries.splice(at, 1);
+          }
+          doc.consumedFloor = Math.max(doc.consumedFloor, entry.nonce + 1);
+          if (fenceFailed && entry.owner === null) {
+            const recoveryId = `${String(entry.nonce)}:${entry.txHash ?? 'nohash'}`;
+            this.#appendRecoveredDispatch(doc, {
+              recoveryId,
+              kind: entry.kind,
+              intent: entry.intent,
+              txHash: entry.txHash,
+              outcome: 'succeeded',
+              evidence: 'post-dispatch-session-cancelled',
+            });
+          }
         }
         await this.#writeNonceLedger(accountIndex, doc, apiKeyIndex);
       },
@@ -3273,19 +3378,23 @@ export class LighterProvider implements PerpsProvider {
     const doc = await this.#readNonceLedger(accountIndex, apiKeyIndex);
     this.#assertSession(generation);
     const reservationKey = `${accountIndex}:${apiKeyIndex}`;
-    const releasedNonces: number[] = [];
+    // A batch can prove its nonces absent in different reconciliation passes.
+    // Recompute the floor from all surviving obligations rather than popping
+    // just the last reservation (which could strand a hole below it).
+    let releasedNonce = false;
+    const remaining: typeof doc.entries = [];
     const commitReservations = (): void => {
       this.#assertSession(generation);
       const floor = this.#nonceReservations.get(reservationKey) ?? 0;
       this.#nonceReservations.set(
         reservationKey,
-        Math.max(floor, doc.consumedFloor),
+        releasedNonce
+          ? Math.max(
+              doc.consumedFloor,
+              ...remaining.map((entry) => entry.nonce + 1),
+            )
+          : Math.max(floor, doc.consumedFloor),
       );
-      for (const nonce of releasedNonces) {
-        if (nonce >= doc.consumedFloor) {
-          this.#releaseNonceReservation(accountIndex, nonce, apiKeyIndex);
-        }
-      }
     };
     // QUARANTINE CHECK FIRST: unacknowledged recovered outcomes block
     // EVERY retry, including retries arriving when no unresolved
@@ -3450,7 +3559,6 @@ export class LighterProvider implements PerpsProvider {
         'Lighter nonce reconciliation received an invalid venue nonce',
       );
     }
-    const remaining: typeof doc.entries = [];
     for (const entry of doc.entries) {
       if (reconciliation && entry.owner !== null) {
         remaining.push(entry);
@@ -3570,7 +3678,7 @@ export class LighterProvider implements PerpsProvider {
             remaining.push(entry);
             continue;
           }
-          releasedNonces.push(entry.nonce);
+          releasedNonce = true;
           continue;
         }
       }
@@ -7973,6 +8081,7 @@ export class LighterProvider implements PerpsProvider {
           afterAccepted?: () => Promise<void>;
         },
       ) => Promise<LighterSendTxResponse>,
+      submitBatch: (chunk: LighterBatchIntent[]) => Promise<BatchReceipt>,
     ) => Promise<Result>,
     generationAtIntent = this.#sessionGeneration,
     apiKeyIndex = this.#apiKeyIndex,
@@ -8112,7 +8221,7 @@ export class LighterProvider implements PerpsProvider {
                 accountIndex,
                 apiKeyIndex,
               );
-              if (doc.entries.length >= 16) {
+              if (doc.entries.length >= LIGHTER_NONCE_LEDGER_LIMIT) {
                 throw new Error(
                   'Too many unresolved Lighter dispatches; refusing further writes until they resolve',
                 );
@@ -8272,9 +8381,9 @@ export class LighterProvider implements PerpsProvider {
           fenceError = error;
         }
         if (ledgerEntry !== null) {
-          await this.#resolveEntryPostDispatch(
+          await this.#resolveAcceptedDispatches(
             accountIndex,
-            ledgerEntry,
+            [ledgerEntry],
             fenceError !== null,
             apiKeyIndex,
           ).catch(() => undefined);
@@ -8284,7 +8393,15 @@ export class LighterProvider implements PerpsProvider {
         }
         return response;
       };
-      return await section(nextNonce, submit);
+      return await section(nextNonce, submit, async (chunk) =>
+        this.#submitBatchChunk(
+          accountIndex,
+          apiKeyIndex,
+          generationAtIntent,
+          await nextNonce(),
+          chunk,
+        ),
+      );
     };
     // The ENTIRE nonce resolve→fetch→sign/append→dispatch sequence is
     // serialized PROCESS-WIDE per network+account across key slots: the
@@ -8310,6 +8427,192 @@ export class LighterProvider implements PerpsProvider {
     );
     return await run;
   };
+
+  /**
+   * Sign and persist the entire chunk before its single dispatch. Called only
+   * inside the account write lock and singleton signer lease.
+   * @param accountIndex - Bound venue account.
+   * @param apiKeyIndex - Locked signer slot.
+   * @param generation - Issuing wallet session.
+   * @param firstNonce - Venue nonce including the durable reservation floor.
+   * @param chunk - Ordered transactions in this request.
+   * @returns The matched prefix, or the venue's proven rejection.
+   */
+  async #submitBatchChunk(
+    accountIndex: number,
+    apiKeyIndex: number,
+    generation: number,
+    firstNonce: number,
+    chunk: LighterBatchIntent[],
+  ): Promise<BatchReceipt> {
+    const entries: LighterNonceLedgerDoc['entries'] = [];
+    const infos: string[] = [];
+    const nextFloor = firstNonce + chunk.length;
+    if (!Number.isSafeInteger(nextFloor)) {
+      throw new Error('Invalid nonce range for Lighter batch');
+    }
+    for (const [index, target] of chunk.entries()) {
+      this.#assertSession(generation);
+      const nonce = firstNonce + index;
+      const signed = await target.sign(accountIndex, nonce);
+      if (signed.error) {
+        throw new Error(signed.error);
+      }
+      entries.push({
+        nonce,
+        kind: target.kind,
+        intent: target.intent,
+        owner: null,
+        ...requireSignedTxIdentity(signed),
+      });
+      infos.push(signed.txInfo);
+    }
+    await this.#withLedgerLock(
+      accountIndex,
+      async () => {
+        const doc = await this.#readNonceLedger(accountIndex, apiKeyIndex);
+        this.#assertSession(generation);
+        // The enclosing write lock reconciled prior entries before signing.
+        if (doc.entries.length !== 0) {
+          throw new Error(
+            'Unresolved Lighter dispatch blocks batch submission',
+          );
+        }
+        await this.#writeNonceLedger(
+          accountIndex,
+          { ...doc, entries },
+          apiKeyIndex,
+        );
+      },
+      apiKeyIndex,
+    );
+
+    this.#assertSession(generation);
+    const key = `${accountIndex}:${apiKeyIndex}`;
+    this.#nonceReservations.set(key, nextFloor);
+    let hashes: string[];
+    try {
+      hashes = await this.#clientService.sendTxBatch(
+        entries.map((entry) => entry.kind),
+        infos,
+      );
+    } catch (error) {
+      if (
+        !(
+          error instanceof LighterApiError &&
+          error.httpStatus === 400 &&
+          error.code !== 200
+        )
+      ) {
+        return { accepted: 0 }; // Ambiguous dispatch: keep every entry for reconciliation.
+      }
+      // A validated HTTP 400 rejected the whole request before queueing.
+      await this.#withLedgerLock(
+        accountIndex,
+        async () => {
+          const doc = await this.#readNonceLedger(accountIndex, apiKeyIndex);
+          this.#assertSession(generation);
+          await this.#writeNonceLedger(
+            accountIndex,
+            {
+              ...doc,
+              entries: doc.entries.filter(
+                (entry) =>
+                  !entries.some(
+                    (sent) =>
+                      sent.nonce === entry.nonce &&
+                      sent.txHash === entry.txHash,
+                  ),
+              ),
+            },
+            apiKeyIndex,
+          );
+          this.#assertSession(generation);
+          this.#nonceReservations.set(key, firstNonce);
+        },
+        apiKeyIndex,
+      );
+      return { rejected: error.message };
+    }
+    // A short array confirms only its prefix. An overlong response has no
+    // unambiguous alignment; retain the whole chunk rather than guessing.
+    if (hashes.length > chunk.length) {
+      return { accepted: 0 };
+    }
+    const missing = hashes.indexOf('');
+    const accepted = missing < 0 ? hashes.length : missing;
+    if (accepted > 0) {
+      let fenceError: unknown;
+      try {
+        this.#assertSession(generation);
+      } catch (error) {
+        fenceError = error;
+      }
+      await this.#resolveAcceptedDispatches(
+        accountIndex,
+        entries.slice(0, accepted),
+        fenceError !== undefined,
+        apiKeyIndex,
+      ).catch(() => undefined);
+      if (fenceError !== undefined) {
+        throw ensureError(fenceError);
+      }
+    }
+    return { accepted };
+  }
+
+  /**
+   * Submit consecutive chunks, each under its own venue lock. Do not issue a
+   * second chunk after response loss, even if the first later reconciles.
+   * @param targets - Signable intents with references to their result slots.
+   * @param generation - Session captured before target selection.
+   * @param failure - Default per-target failure code.
+   */
+  async #runBatch(
+    targets: LighterBatchIntent[],
+    generation: number,
+    failure: string,
+  ): Promise<void> {
+    if (!targets.length) {
+      return;
+    }
+    this.#assertSession(generation);
+    await this.#ensureSignerReady();
+    this.#assertSession(generation);
+    const accountIndex = await this.#ensureAccountIndex();
+    for (
+      let offset = 0;
+      offset < targets.length;
+      offset += LIGHTER_REST_BATCH_SIZE
+    ) {
+      const chunk = targets.slice(offset, offset + LIGHTER_REST_BATCH_SIZE);
+      const receipt = await this.#withVenueWriteLock(
+        accountIndex,
+        async (_nextNonce, _submit, submitBatch) => submitBatch(chunk),
+        generation,
+      );
+      if ('rejected' in receipt) {
+        for (const target of chunk) {
+          target.result.error = receipt.rejected || failure;
+        }
+        continue;
+      }
+      for (const [index, target] of chunk.entries()) {
+        if (index < receipt.accepted) {
+          target.result.success = true;
+        } else {
+          target.result.error = PERPS_ERROR_CODES.BATCH_SUBMISSION_UNCONFIRMED;
+        }
+      }
+      if (receipt.accepted !== chunk.length) {
+        for (const target of targets.slice(offset + chunk.length)) {
+          target.result.error =
+            'Not sent: previous Lighter batch outcome is unconfirmed';
+        }
+        break;
+      }
+    }
+  }
 
   readonly #withVenueNonce = async <Result>(
     accountIndex: number,
@@ -13254,16 +13557,20 @@ export class LighterProvider implements PerpsProvider {
     return result;
   }
 
-  async #cancelChase(params: CancelOrderParams): Promise<CancelOrderResult> {
-    if (params.providerId !== undefined && params.providerId !== 'lighter') {
-      throw new Error('Lighter Chase provider route mismatch');
-    }
+  #interruptChaseHandle(params: CancelOrderParams): void {
     this.#chaseService.interruptHandle(params.orderId, params.symbol);
     const timer = this.#chaseTimers.get(params.orderId);
     if (timer) {
       clearTimeout(timer);
       this.#chaseTimers.delete(params.orderId);
     }
+  }
+
+  async #cancelChase(params: CancelOrderParams): Promise<CancelOrderResult> {
+    if (params.providerId !== undefined && params.providerId !== 'lighter') {
+      throw new Error('Lighter Chase provider route mismatch');
+    }
+    this.#interruptChaseHandle(params);
     const { records, canReconcile } = await this.#chaseInventory();
     const record = records.find(
       (entry) =>
@@ -13753,6 +14060,124 @@ export class LighterProvider implements PerpsProvider {
     );
   }
 
+  async cancelOrders(
+    input: BatchCancelOrdersParams,
+  ): Promise<CancelOrdersResult> {
+    const params = input.map((order) => ({ ...order }));
+    const results: CancelOrdersResult['results'] = params.map(
+      ({ orderId, symbol }) => ({ orderId, symbol, success: false }),
+    );
+    return this.#runTradingFlow(async () => {
+      try {
+        if (!params.length) {
+          return summarizeBatch(results);
+        }
+        this.#ensureSessionBinding();
+        const generation = this.#sessionGeneration;
+        // A cancel-all snapshot names resting child IDs. Resolve them back to
+        // their stable Chase handle even if a tick has just replaced the child.
+        const records = params.some(
+          (order) => !order.orderType || !isStrategyOrderType(order.orderType),
+        )
+          ? await this.getNativeChaseRecords()
+          : [];
+        this.#assertSession(generation);
+        const routed = params.map((order) => {
+          if (order.orderType && isStrategyOrderType(order.orderType)) {
+            return order;
+          }
+          const chase = records.find(
+            (record) =>
+              record.intent.symbol === order.symbol &&
+              (record.status === 'active' ||
+                record.status === 'termination_pending') &&
+              record.children.some(
+                (child) => child.observation?.orderId === order.orderId,
+              ),
+          );
+          return chase || order.orderId.startsWith('lighter-chase:')
+            ? {
+                ...order,
+                orderId: chase?.intent.handle ?? order.orderId,
+                orderType: 'chase' as const,
+              }
+            : order;
+        });
+        for (const [index, order] of routed.entries()) {
+          if (order.orderType === 'chase') {
+            try {
+              this.#interruptChaseHandle(order);
+            } catch (error) {
+              results[index].error = ensureError(error).message;
+            }
+          }
+        }
+        const ordinary: number[] = [];
+        for (const [index, order] of routed.entries()) {
+          this.#assertSession(generation);
+          if (results[index].error !== undefined) {
+            continue;
+          }
+          if (order.orderType === 'twap') {
+            // Batch operations never opt in to the native testnet probe.
+            results[index].error = LIGHTER_TWAP_CANCEL_UNSUPPORTED;
+          } else if (
+            order.orderId.startsWith(LIGHTER_ATTACHED_HANDLE_PREFIX) ||
+            order.orderId.startsWith(LIGHTER_SCALE_PREFIX) ||
+            (order.orderType && isStrategyOrderType(order.orderType))
+          ) {
+            const result = await this.#cancelOrder(order, generation);
+            results[index].success = result.success;
+            if (!result.success) {
+              results[index].error =
+                result.error ?? PERPS_ERROR_CODES.BATCH_CANCEL_FAILED;
+            }
+          } else {
+            ordinary.push(index);
+          }
+        }
+        if (ordinary.length) {
+          const markets = await this.#ensureMarkets();
+          const targets: LighterBatchIntent[] = [];
+          for (const index of ordinary) {
+            const result = results[index];
+            const market = markets.get(result.symbol);
+            if (!market) {
+              result.error = `Unknown Lighter market: ${result.symbol}`;
+              continue;
+            }
+            targets.push({
+              kind: LIGHTER_TX_TYPE_CANCEL_ORDER,
+              intent: `cancelOrder:${result.symbol}:${result.orderId}`,
+              result,
+              sign: (accountIndex, nonce) =>
+                this.#getSignerBridge().execute({
+                  function: '_signCancelOrder',
+                  params: [
+                    accountIndex,
+                    market.marketId,
+                    result.orderId,
+                    nonce,
+                  ],
+                }),
+            });
+          }
+          await this.#runBatch(
+            targets,
+            generation,
+            PERPS_ERROR_CODES.BATCH_CANCEL_FAILED,
+          );
+        }
+      } catch (error) {
+        return summarizeBatch(
+          results,
+          ensureError(error).message || PERPS_ERROR_CODES.BATCH_CANCEL_FAILED,
+        );
+      }
+      return summarizeBatch(results);
+    });
+  }
+
   async cancelOrder(
     params: CancelOrderParams,
     inheritedGeneration?: number,
@@ -13793,8 +14218,7 @@ export class LighterProvider implements PerpsProvider {
     if (params.orderType === 'twap') {
       return {
         success: false,
-        error:
-          'Lighter native TWAP lifecycle is unavailable: authoritative schedule termination is not established',
+        error: LIGHTER_TWAP_CANCEL_UNSUPPORTED,
       };
     }
     try {
@@ -14500,6 +14924,72 @@ export class LighterProvider implements PerpsProvider {
     // bump would silently over-close.
     return held > 0 && requestedSize >= held * (1 - 1e-9);
   };
+
+  async closePositions(
+    params: ClosePositionsParams,
+  ): Promise<ClosePositionsResult> {
+    const symbols = new Set(params.closeAll ? [] : params.symbols);
+    return this.#runTradingFlow(async () => {
+      const results: ClosePositionsResult['results'] = [];
+      try {
+        this.#ensureSessionBinding();
+        const generation = this.#sessionGeneration;
+        const positions = (await this.getPositions()).filter(
+          (position) => symbols.size === 0 || symbols.has(position.symbol),
+        );
+        this.#assertSession(generation);
+        for (const { symbol } of positions) {
+          results.push({ symbol, success: false });
+        }
+        if (!positions.length) {
+          return summarizeBatch(results);
+        }
+        // One fresh venue snapshot supplies both price and precision for all
+        // closes. Market IOC is exempt from maker minimums, including dust.
+        const { orderBookDetails } =
+          await this.#clientService.getOrderBookDetails();
+        this.#assertSession(generation);
+        const targets: LighterBatchIntent[] = [];
+        for (const [index, position] of positions.entries()) {
+          const result = results[index];
+          try {
+            const market = orderBookDetails.find(
+              (detail) =>
+                detail.symbol === position.symbol &&
+                detail.marketType === 'perp',
+            );
+            const [clientId] = this.#allocateClientOrderIndexes(1);
+            const wire = buildBatchCloseOrder(position, market, clientId);
+            targets.push({
+              kind: LIGHTER_TX_TYPE_CREATE_ORDER,
+              intent: `closePosition:${position.symbol}:${clientId}`,
+              result,
+              sign: (accountIndex, nonce) =>
+                this.#getSignerBridge().execute({
+                  function: '_signCreateOrder',
+                  params: [accountIndex, ...wire, nonce],
+                }),
+            });
+          } catch (error) {
+            result.error =
+              ensureError(error).message ||
+              PERPS_ERROR_CODES.BATCH_CLOSE_FAILED;
+          }
+        }
+        await this.#runBatch(
+          targets,
+          generation,
+          PERPS_ERROR_CODES.BATCH_CLOSE_FAILED,
+        );
+      } catch (error) {
+        return summarizeBatch(
+          results,
+          ensureError(error).message || PERPS_ERROR_CODES.BATCH_CLOSE_FAILED,
+        );
+      }
+      return summarizeBatch(results);
+    });
+  }
 
   async closePosition(rawParams: ClosePositionParams): Promise<OrderResult> {
     return await this.#runTradingFlow(

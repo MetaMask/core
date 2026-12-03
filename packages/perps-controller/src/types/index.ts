@@ -1063,6 +1063,7 @@ export type ClosePositionParams = {
 };
 
 export type ClosePositionsParams = {
+  providerId?: PerpsProviderType;
   symbols?: string[]; // Optional: specific symbols to close (omit or empty array to close all)
   closeAll?: boolean; // Explicitly close all positions
 };
@@ -1395,12 +1396,13 @@ export type CancelOrderResult = {
   providerId?: PerpsProviderType; // Multi-provider: source provider identifier
 };
 
-export type BatchCancelOrdersParams = {
-  orderId: string;
-  symbol: string;
-}[];
+export type BatchCancelOrdersParams = Pick<
+  CancelOrderParams,
+  'orderId' | 'symbol' | 'providerId' | 'orderType'
+>[];
 
 export type CancelOrdersParams = {
+  providerId?: PerpsProviderType;
   symbols?: string[]; // Optional: specific symbols (omit to cancel all orders)
   orderIds?: string[]; // Optional: specific order IDs (omit to cancel all orders for specified coins)
   cancelAll?: boolean; // Explicitly cancel all orders

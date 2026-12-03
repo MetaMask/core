@@ -1087,6 +1087,32 @@ describe('AggregatedPerpsProvider', () => {
     );
   });
 
+  it('routes batch writes to the named venue, never the default on an unknown route', async () => {
+    const cancel = [
+      { symbol: 'BTC', orderId: '1', providerId: 'lighter' as const },
+    ];
+    const close = { closeAll: true, providerId: 'lighter' as const };
+    await expect(
+      aggregatedProvider.cancelOrders([
+        ...cancel,
+        { symbol: 'BTC', orderId: '1', providerId: 'hyperliquid' },
+      ]),
+    ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED);
+    await aggregatedProvider.cancelOrders(cancel);
+    await aggregatedProvider.closePositions(close);
+    expect(mockLighterProvider.cancelOrders).toHaveBeenCalledWith(cancel);
+    expect(mockLighterProvider.closePositions).toHaveBeenCalledWith(close);
+    aggregatedProvider.removeProvider('lighter');
+    await expect(aggregatedProvider.cancelOrders(cancel)).rejects.toThrow(
+      PERPS_ERROR_CODES.PROVIDER_NOT_FOUND,
+    );
+    await expect(aggregatedProvider.closePositions(close)).rejects.toThrow(
+      PERPS_ERROR_CODES.PROVIDER_NOT_FOUND,
+    );
+    expect(mockHLProvider.cancelOrders).not.toHaveBeenCalled();
+    expect(mockHLProvider.closePositions).not.toHaveBeenCalled();
+  });
+
   describe('Write Operations - cancelOrder', () => {
     it('accepts an ordinary cancel held as the routed parameter type', async () => {
       const params: CancelOrderParams = {

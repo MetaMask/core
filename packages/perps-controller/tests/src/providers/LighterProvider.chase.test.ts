@@ -1223,6 +1223,35 @@ describe('Lighter bounded Chase provider probe', () => {
     beforeEach(() => vi.useFakeTimers());
     afterEach(() => vi.useRealTimers());
 
+    it('stops a selected Chase child before submitting the ordinary cancel batch', async () => {
+      const built = setup();
+      try {
+        expect((await built.provider.placeOrder(intent)).success).toBe(true);
+        let stateAtDispatch;
+        built.clientInstance.sendTxBatch.mockImplementationOnce(async () => {
+          stateAtDispatch = await built.provider.getChaseOrders();
+          return ['accepted'];
+        });
+        const targets = [
+          { symbol: 'BTC', orderId: '8800' },
+          { symbol: 'BTC', orderId: '9001' },
+        ];
+        const result = await built.provider.cancelOrders(targets);
+        expect(stateAtDispatch).toMatchObject([
+          { status: 'canceled', restingOrderId: null },
+        ]);
+        expect(result.results).toStrictEqual(
+          targets.map((target) => ({ ...target, success: true })),
+        );
+        expect(built.clientInstance.sendTxBatch.mock.calls[0][0]).toStrictEqual(
+          [LIGHTER_TX_TYPE_CANCEL_ORDER],
+        );
+        expect(built.clientInstance.sendTx).toHaveBeenCalledTimes(2); // Chase placement and cleanup
+      } finally {
+        await built.provider.disconnect();
+      }
+    });
+
     it.each(['live', 'missing'] as const)(
       'reports success after delayed exact %s cancellation visibility',
       async (visibility) => {
