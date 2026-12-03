@@ -470,7 +470,8 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
           verified.flatMap(({ account, scopes }) => {
             const [scope] = scopes;
             if (!scope) {
-              throw new Error('No scope received for a verified account');
+              // Accounts without scopes cannot be matched by namespace.
+              return [];
             }
 
             try {

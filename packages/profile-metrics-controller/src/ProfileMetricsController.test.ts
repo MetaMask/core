@@ -134,45 +134,48 @@ describe('ProfileMetricsController', () => {
       }
     });
 
-    it('ignores unsupported namespaces in verified accounts and recovers missing proofs', async () => {
-      await withController(
-        { options: { state: { initialDelayEndTimestamp: 0 } } },
-        async ({
-          controller,
-          registerAccounts,
-          mockFetchVerifiedAccounts,
-          mockFetchNonces,
-          mockSignProof,
-          mockSubmitMetrics,
-        }) => {
-          const consoleErrorSpy = vi
-            .spyOn(console, 'error')
-            .mockImplementation(() => undefined);
-          registerAccounts([createMockAccount(address)]);
-          mockFetchVerifiedAccounts.mockResolvedValue([
-            { account: 'stellar-account', scopes: ['stellar:pubnet'] },
-          ]);
-          mockFetchNonces.mockResolvedValue({ [address]: 'nonce' });
-          mockSignProof.mockResolvedValue(proof);
+    it.each([{ scopes: ['stellar:pubnet' as const] }, { scopes: [] }])(
+      'ignores unusable verified account scopes ($scopes) and recovers missing proofs',
+      async ({ scopes }) => {
+        await withController(
+          { options: { state: { initialDelayEndTimestamp: 0 } } },
+          async ({
+            controller,
+            registerAccounts,
+            mockFetchVerifiedAccounts,
+            mockFetchNonces,
+            mockSignProof,
+            mockSubmitMetrics,
+          }) => {
+            const consoleErrorSpy = vi
+              .spyOn(console, 'error')
+              .mockImplementation(() => undefined);
+            registerAccounts([createMockAccount(address)]);
+            mockFetchVerifiedAccounts.mockResolvedValue([
+              { account: 'unusable-account', scopes },
+            ]);
+            mockFetchNonces.mockResolvedValue({ [address]: 'nonce' });
+            mockSignProof.mockResolvedValue(proof);
 
-          await controller._executePoll();
+            await controller._executePoll();
 
-          expect(mockSubmitMetrics).toHaveBeenCalledExactlyOnceWith({
-            metametricsId: 'test-metrics-id',
-            entropySourceId: `entropy-${address}`,
-            accounts: [
-              {
-                address,
-                scopes: ['eip155:1'],
-                accountSource: 'mnemonic',
-                proof,
-              },
-            ],
-          });
-          expect(consoleErrorSpy).not.toHaveBeenCalled();
-        },
-      );
-    });
+            expect(mockSubmitMetrics).toHaveBeenCalledExactlyOnceWith({
+              metametricsId: 'test-metrics-id',
+              entropySourceId: `entropy-${address}`,
+              accounts: [
+                {
+                  address,
+                  scopes: ['eip155:1'],
+                  accountSource: 'mnemonic',
+                  proof,
+                },
+              ],
+            });
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+          },
+        );
+      },
+    );
 
     it('allows reconciliation again after clearing state', async () => {
       await withController(
@@ -292,7 +295,7 @@ describe('ProfileMetricsController', () => {
       },
     );
 
-    it.each([{ scopes: [] }, { scopes: ['invalid' as `${string}:${string}`] }])(
+    it.each([{ scopes: ['invalid' as `${string}:${string}`] }])(
       'does not submit when a verified account has invalid scopes: $scopes',
       async ({ scopes }) => {
         await withController(
