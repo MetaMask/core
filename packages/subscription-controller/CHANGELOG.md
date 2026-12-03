@@ -9,10 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `ACCOUNT_MIGRATING` to `CRYPTO_PAYMENT_METHOD_ERRORS` and `CRYPTO_PAYMENT_ERRORS` ([#11866](https://github.com/MetaMask/core/pull/11866))
 - Add `SubscriptionController.replacePaymentMethod` and `SubscriptionService.replacePaymentMethod` (with messenger actions) for `POST /subscriptions/:id/payment-method`, crypto only ([#11866](https://github.com/MetaMask/core/pull/11866))
 
 ### Changed
 
+- **BREAKING:** Widen `CryptoPaymentMethodError` and `CryptoPaymentError` to accept any `string` and accept unknown error strings in response validation ([#11866](https://github.com/MetaMask/core/pull/11866))
 - **BREAKING:** `SubscriptionControllerMessenger` requires the `SubscriptionService:replacePaymentMethod` action ([#11866](https://github.com/MetaMask/core/pull/11866))
 - **BREAKING:** `ISubscriptionService` now requires `replacePaymentMethod` ([#11866](https://github.com/MetaMask/core/pull/11866))
 - Bump `@metamask/transaction-controller` from `^74.5.1` to `^74.6.0` ([#11840](https://github.com/MetaMask/core/pull/11840))

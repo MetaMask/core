@@ -820,7 +820,7 @@ describe('SubscriptionService', () => {
       });
     });
 
-    it('rejects unsupported payment execution error codes', async () => {
+    it('accepts unknown payment execution and payment method error codes', async () => {
       await withMockSubscriptionService(async ({ service, fetchMock }) => {
         fetchMock.mockResolvedValue(
           createMockResponse({
@@ -865,8 +865,15 @@ describe('SubscriptionService', () => {
           }),
         );
 
-        await expect(service.getSubscriptions()).rejects.toThrow(
-          'paymentMethod',
+        const result = await service.getSubscriptions();
+        expect(result.subscriptions[0].paymentMethod).toMatchObject({
+          type: PAYMENT_TYPES.byCrypto,
+          crypto: {
+            error: 'unknown_payment_error',
+          },
+        });
+        expect(result.subscriptions[0].lastInvoice?.errorCode).toBe(
+          'unknown_payment_error',
         );
       });
     });

@@ -152,10 +152,12 @@ export const CRYPTO_PAYMENT_METHOD_ERRORS = {
     'approval_transaction_max_verification_attempts_reached',
   INSUFFICIENT_BALANCE: 'insufficient_balance',
   INSUFFICIENT_ALLOWANCE: 'insufficient_allowance',
+  ACCOUNT_MIGRATING: 'account_migrating',
 } as const;
 
 export type CryptoPaymentMethodError =
-  (typeof CRYPTO_PAYMENT_METHOD_ERRORS)[keyof typeof CRYPTO_PAYMENT_METHOD_ERRORS];
+  | (typeof CRYPTO_PAYMENT_METHOD_ERRORS)[keyof typeof CRYPTO_PAYMENT_METHOD_ERRORS]
+  | (string & {});
 
 /**
  * Errors returned by the Subscription API after crypto payment execution.
@@ -171,10 +173,12 @@ export const CRYPTO_PAYMENT_ERRORS = {
   DELEGATION_REVOKED: 'delegation_revoked',
   RECIPIENT_NOT_ALLOWLISTED: 'recipient_not_allowlisted',
   INTERNAL_SERVER_ERROR: 'internal_server_error',
+  ACCOUNT_MIGRATING: 'account_migrating',
 } as const;
 
 export type CryptoPaymentError =
-  (typeof CRYPTO_PAYMENT_ERRORS)[keyof typeof CRYPTO_PAYMENT_ERRORS];
+  | (typeof CRYPTO_PAYMENT_ERRORS)[keyof typeof CRYPTO_PAYMENT_ERRORS]
+  | (string & {});
 
 export const MODAL_TYPE = {
   A: 'A',
