@@ -111,6 +111,7 @@ const KALSHI_SESSION_STEP: KycStepInfo = {
 };
 
 const VENDOR_DEFAULTS = {
+  retryReasons: [],
   mfaCompleted: false,
   acceptedDisclaimerIds: [],
   pendingConsents: null,
@@ -213,6 +214,36 @@ describe('VendorOnboardingController', () => {
           step: 'mfa',
           status: 'none',
         });
+      });
+    });
+
+    it('saves retry reasons and clears them when the status is no longer retry', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep.mockResolvedValueOnce({
+          step: 'sumsub',
+          status: 'retry',
+          sessionId: 'sid-1',
+          retryReasons: ['invalid_address'],
+        });
+
+        await controller.refreshStep({ vendor: 'kalshi' });
+
+        expect(controller.state.vendors.kalshi?.retryReasons).toStrictEqual([
+          'invalid_address',
+        ]);
+
+        handlers.getStep.mockResolvedValueOnce({
+          step: 'decision',
+          status: 'pending',
+          sessionId: 'sid-1',
+          retryReasons: ['invalid_address'],
+        });
+
+        await controller.refreshStep({ vendor: 'kalshi' });
+
+        expect(controller.state.vendors.kalshi?.retryReasons).toStrictEqual(
+          [],
+        );
       });
     });
 

@@ -1137,6 +1137,7 @@ describe('KycService', () => {
         step: 'mfa',
         status: 'none',
         sessionId: null,
+        retryReasons: [],
       });
     });
 
@@ -1157,7 +1158,12 @@ describe('KycService', () => {
         await service.getStep('kalshi', {
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
         }),
-      ).toStrictEqual({ step: 'mfa', status: 'none', sessionId: null });
+      ).toStrictEqual({
+        step: 'mfa',
+        status: 'none',
+        sessionId: null,
+        retryReasons: [],
+      });
     });
 
     it("returns the vendor's relay session id", async () => {
@@ -1173,6 +1179,25 @@ describe('KycService', () => {
         step: 'sumsub',
         status: 'none',
         sessionId: 'relay-session-1',
+        retryReasons: [],
+      });
+    });
+
+    it('returns the retry reasons kyc-api sends', async () => {
+      nock(MOCK_API_URL).get('/vendors/kalshi/step').reply(200, {
+        vendor: 'kalshi',
+        step: 'sumsub',
+        status: 'retry',
+        sessionId: 'relay-session-1',
+        retryReasons: ['invalid_address', 'poa_required'],
+      });
+      const { service } = getService();
+
+      expect(await service.getStep('kalshi')).toStrictEqual({
+        step: 'sumsub',
+        status: 'retry',
+        sessionId: 'relay-session-1',
+        retryReasons: ['invalid_address', 'poa_required'],
       });
     });
 
@@ -1206,10 +1231,20 @@ describe('KycService', () => {
 
       expect(
         await service.getStep('kalshi', { mfaCompleted: true }),
-      ).toStrictEqual({ step: 'terms', status: 'none', sessionId: null });
+      ).toStrictEqual({
+        step: 'terms',
+        status: 'none',
+        sessionId: null,
+        retryReasons: [],
+      });
       expect(
         await service.getStep('iron', { vendorTermsAcceptedLocally: true }),
-      ).toStrictEqual({ step: 'mfa', status: 'none', sessionId: null });
+      ).toStrictEqual({
+        step: 'mfa',
+        status: 'none',
+        sessionId: null,
+        retryReasons: [],
+      });
     });
 
     it('ignores a field kyc-api adds that this version does not know', async () => {
@@ -1225,6 +1260,7 @@ describe('KycService', () => {
         step: 'kalshi_email_link',
         status: 'pending',
         sessionId: null,
+        retryReasons: [],
       });
     });
 

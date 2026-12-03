@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `KycService.getStep` returns `retryReasons`, the retry codes from `GET /vendors/{vendor}/step`. The list is empty unless `status` is `retry`, and an older kyc-api that omits the field reads as `[]` ([#](https://github.com/MetaMask/core/pull/))
+- `OnboardingVendorState.retryReasons` stores those codes while `status` is `retry` and is cleared otherwise. An entry saved before the field existed gets `[]` on the next write ([#](https://github.com/MetaMask/core/pull/))
+
 ## [1.2.0]
 
 ### Changed
