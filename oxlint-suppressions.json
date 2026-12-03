@@ -7365,13 +7365,13 @@
   },
   "packages/transaction-pay-controller/src/utils/feature-flags.test.ts": {
     "typescript/no-unsafe-argument": {
-      "count": 163
+      "count": 165
     },
     "typescript/no-unsafe-call": {
-      "count": 117
+      "count": 118
     },
     "typescript/no-unsafe-member-access": {
-      "count": 117
+      "count": 118
     }
   },
   "packages/transaction-pay-controller/src/utils/gas-payment.test.ts": {
