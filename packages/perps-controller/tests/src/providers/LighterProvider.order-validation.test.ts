@@ -3576,11 +3576,6 @@ describe('LighterProvider', () => {
       });
       expect(fees.protocolFeeRate).toBe(0);
       expect(fees.feeAmount).toBe(0);
-      // No position to project from: nothing is modified, and nothing is
-      // reported as a computed zero.
-      expect(await provider.previewPositionModify({} as never)).toStrictEqual({
-        status: 'none',
-      });
     });
 
     it('returns immediate empty snapshots from subscriptions', async () => {

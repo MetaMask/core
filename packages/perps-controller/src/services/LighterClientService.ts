@@ -176,6 +176,7 @@ const AccountStruct = type({
   totalOrderCount: NonNegativeIntegerStruct,
   pendingOrderCount: NonNegativeIntegerStruct,
   status: SafeIntegerStruct,
+  crossAssetValue: optional(SignedDecimalStringStruct),
   collateral: NonNegativeDecimalStringStruct,
   availableBalance: NonNegativeDecimalStringStruct,
   positions: optional(array(PositionStruct)),

@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import type { LighterProvider } from '../../../src/providers/LighterProvider.js';
+import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
 import type {
   PositionModifyPreviewParams,
-  PositionModifyPreviewResult,
   PositionModifyPreviewSource,
 } from '../../../src/types/index.js';
 import type {
@@ -15,7 +14,10 @@ import {
   BTC_MARKET,
   buildProvider,
   finishPendingTimersAfterEach,
+  fakeStreamCtor,
+  StreamFakeWebSocket,
 } from '../../helpers/lighterProvider.js';
+import { createDeferred } from '../../helpers/serviceMocks.js';
 
 vi.mock(
   import('../../../src/services/LighterClientService'),
@@ -29,15 +31,10 @@ vi.mock('../../../src/services/LighterWalletService');
 
 finishPendingTimersAfterEach();
 
-// Recorded-fixture shapes: rows as the venue's REST payloads read (after the
-// client's snake→camel conversion), with values from a live-shaped BTC/ETH
-// account. Mark prices, fractions and margins are the inputs the settled
-// Lighter margin formulas (docs/lighter-actions.md, "Margin formula") consume.
+// Worked examples for Lighter's “Liquidations & LLP (Insurance Fund)” model.
 const BTC_DETAILS = {
   ...BTC_MARKET,
   lastTradePrice: 99950,
-  // `mark_price` from orderBookDetails: the mark the margin formulas use.
-  markPrice: 100000,
   minInitialMarginFraction: 200, // 50x max leverage
   maintenanceMarginFraction: 120, // 1.2%
 };
@@ -47,7 +44,6 @@ const ETH_DETAILS = {
   symbol: 'ETH',
   marketId: 2,
   lastTradePrice: 2805,
-  markPrice: 2800,
   minInitialMarginFraction: 250, // 40x max leverage
   maintenanceMarginFraction: 150, // 1.5%
 };
@@ -59,7 +55,7 @@ const ETH_DETAILS = {
  * 5000 + 200 + 400 = 5600 and its maintenance margin is
  * 10000 * 1.2% + 5600 * 1.5% = 204.
  */
-const CROSS_ACCOUNT: LighterSubAccount = {
+const CROSS_ACCOUNT = {
   ...ACCOUNT,
   pendingOrderCount: 0,
   collateral: '5000',
@@ -96,13 +92,13 @@ const CROSS_ACCOUNT: LighterSubAccount = {
       marginMode: 0,
     },
   ] satisfies LighterApiPosition[],
-};
+} satisfies LighterSubAccount;
 
 /**
  * A long 0.05 BTC isolated position entered at 98000 (mark 100000) with 500
  * USDC of allocated margin.
  */
-const ISOLATED_ACCOUNT: LighterSubAccount = {
+const ISOLATED_ACCOUNT = {
   ...ACCOUNT,
   pendingOrderCount: 0,
   collateral: '10000',
@@ -125,7 +121,7 @@ const ISOLATED_ACCOUNT: LighterSubAccount = {
       marginMode: 1,
     },
   ] satisfies LighterApiPosition[],
-};
+} satisfies LighterSubAccount;
 
 const crossPosition: PositionModifyPreviewSource = {
   symbol: 'BTC',
@@ -153,8 +149,9 @@ const isolatedPosition: PositionModifyPreviewSource = {
 
 const buildPreviewProvider = (
   account: LighterSubAccount,
+  options?: Parameters<typeof buildProvider>[0],
 ): ReturnType<typeof buildProvider> => {
-  const built = buildProvider();
+  const built = buildProvider(options);
   built.clientInstance.getOrderBookDetails.mockResolvedValue({
     code: 200,
     orderBookDetails: [BTC_DETAILS, ETH_DETAILS],
@@ -166,21 +163,186 @@ const buildPreviewProvider = (
   return built;
 };
 
-const preview = async (
-  provider: LighterProvider,
-  params: Omit<PositionModifyPreviewParams, 'position'> & {
-    position: PositionModifyPreviewSource;
-  },
-): Promise<PositionModifyPreviewResult> =>
-  // eslint-disable-next-line @typescript-eslint/return-await -- oxlint requires the await
-  await provider.previewPositionModify(params);
+const crossAdd: PositionModifyPreviewParams = {
+  position: crossPosition,
+  direction: 'long',
+  size: '0.1',
+  price: '100000',
+  leverage: 10,
+};
 
 describe('LighterProvider.previewPositionModify', () => {
+  it.each([
+    { position: crossPosition, account: CROSS_ACCOUNT },
+    { position: isolatedPosition, account: ISOLATED_ACCOUNT },
+  ])(
+    'withholds margin without risk metadata ($position.leverage.type)',
+    async ({ position, account }) => {
+      const { provider, clientInstance } = buildPreviewProvider(account);
+      clientInstance.getOrderBookDetails.mockRejectedValue(
+        new Error('transport down'),
+      );
+      expect(
+        await provider.previewPositionModify({ ...crossAdd, position }),
+      ).toMatchObject({
+        resulting: {
+          margin: { available: false, reason: 'missing_inputs' },
+          liquidationPrice: { available: false, reason: 'missing_inputs' },
+        },
+      });
+    },
+  );
+
+  it('uses cached risk fractions and surfaces invalid fractions on refresh', async () => {
+    const { provider, clientInstance } = buildPreviewProvider(CROSS_ACCOUNT);
+    clientInstance.getOrderBookDetails.mockResolvedValueOnce({
+      code: 200,
+      orderBookDetails: [{ ...BTC_DETAILS, maintenanceMarginFraction: 0 }],
+    });
+    await expect(provider.previewPositionModify(crossAdd)).rejects.toThrow(
+      'Invalid Lighter venue data',
+    );
+    await provider.previewPositionModify(crossAdd);
+    await provider.previewPositionModify(crossAdd);
+    expect(clientInstance.getOrderBookDetails).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    ['absent', []],
+    ['flat', CROSS_ACCOUNT.positions.map((row) => ({ ...row, position: '0' }))],
+    ['isolated', ISOLATED_ACCOUNT.positions],
+  ])(
+    'withholds Cross liquidation for a %s Cross BTC row',
+    async (_label, positions) => {
+      const { provider } = buildPreviewProvider({
+        ...CROSS_ACCOUNT,
+        positions,
+      });
+      expect(await provider.previewPositionModify(crossAdd)).toMatchObject({
+        resulting: {
+          liquidationPrice: { available: false, reason: 'missing_inputs' },
+        },
+      });
+    },
+  );
+
+  it('does not use a Cross row as isolated collateral', async () => {
+    const { provider } = buildPreviewProvider({
+      ...CROSS_ACCOUNT,
+      positions: CROSS_ACCOUNT.positions.map((row) => ({
+        ...row,
+        allocatedMargin: '1000',
+      })),
+    });
+    expect(
+      await provider.previewPositionModify({
+        ...crossAdd,
+        position: isolatedPosition,
+      }),
+    ).toMatchObject({
+      resulting: { margin: { available: false, reason: 'missing_inputs' } },
+    });
+  });
+
+  it('reclassifies a client full close from the live size and entry', async () => {
+    const { provider } = buildPreviewProvider(CROSS_ACCOUNT);
+    expect(
+      await provider.previewPositionModify({
+        ...crossAdd,
+        direction: 'short',
+        size: '0.04',
+        position: { ...crossPosition, size: '0.04', entryPrice: '1' },
+      }),
+    ).toMatchObject({
+      status: 'open',
+      kind: 'decrease',
+      resulting: { size: expect.closeTo(0.06), entryPrice: 98000 },
+    });
+  });
+
+  it('uses the Cross-only account value for a short alongside an isolated position', async () => {
+    const { provider } = buildPreviewProvider({
+      ...CROSS_ACCOUNT,
+      crossAssetValue: '1200',
+      positions: [
+        ...ISOLATED_ACCOUNT.positions,
+        ...CROSS_ACCOUNT.positions.filter((row) => row.symbol === 'ETH'),
+      ],
+    });
+    // Four short ETH at 2800; equity 1200 and maintenance 168.
+    expect(
+      await provider.previewPositionModify({
+        ...crossAdd,
+        position: { ...crossPosition, symbol: 'ETH', size: '-2' },
+        direction: 'short',
+        size: '2',
+        price: '2800',
+      }),
+    ).toMatchObject({
+      resulting: {
+        direction: 'short',
+        liquidationPrice: {
+          available: true,
+          value: expect.closeTo(3054.18719212, 6),
+        },
+      },
+    });
+  });
+
+  it('withholds mixed-account liquidation without Cross-only equity', async () => {
+    const { provider } = buildPreviewProvider({
+      ...CROSS_ACCOUNT,
+      positions: [
+        ...CROSS_ACCOUNT.positions,
+        ...ISOLATED_ACCOUNT.positions.map((row) => ({
+          ...row,
+          symbol: 'SOL',
+        })),
+      ],
+    });
+    expect(await provider.previewPositionModify(crossAdd)).toMatchObject({
+      resulting: {
+        liquidationPrice: { available: false, reason: 'missing_inputs' },
+      },
+    });
+  });
+
+  it('deducts an explicit fee from isolated collateral', async () => {
+    const { provider } = buildPreviewProvider(ISOLATED_ACCOUNT);
+    expect(
+      await provider.previewPositionModify({
+        ...crossAdd,
+        position: isolatedPosition,
+        size: '0.05',
+        feeAmountUsd: 5,
+      }),
+    ).toMatchObject({ resulting: { margin: { available: true, value: 995 } } });
+  });
+
+  it('rejects a wallet switch while the account read is pending', async () => {
+    const { provider, clientInstance, getUserAddressMock } =
+      buildPreviewProvider(CROSS_ACCOUNT);
+    const started = createDeferred<void>();
+    const release = createDeferred<void>();
+    clientInstance.getAccountByIndex.mockImplementationOnce(async () => {
+      started.resolve();
+      await release.promise;
+      return { code: 200, accounts: [CROSS_ACCOUNT] };
+    });
+    const result = provider.previewPositionModify(crossAdd);
+    await started.promise;
+    getUserAddressMock.mockReturnValue(`0x${'b'.repeat(40)}`);
+    release.resolve();
+    await expect(result).rejects.toThrow(
+      PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
+    );
+  });
+
   describe('isolated positions', () => {
     it('projects an add against the allocated margin', async () => {
       const { provider } = buildPreviewProvider(ISOLATED_ACCOUNT);
 
-      const result = await preview(provider, {
+      const result = await provider.previewPositionModify({
         position: isolatedPosition,
         direction: 'long',
         size: '0.05',
@@ -206,10 +368,7 @@ describe('LighterProvider.previewPositionModify', () => {
           margin: { available: true, value: 1000 },
           liquidationPrice: {
             available: true,
-            value: expect.closeTo(
-              (0.1 * 99000 - 1000) / (0.1 * (1 - 0.012)),
-              6,
-            ),
+            value: expect.closeTo(90080.97165992, 6),
           },
         },
       });
@@ -218,7 +377,7 @@ describe('LighterProvider.previewPositionModify', () => {
     it('withholds the resulting margin of a reduce: the venue’s release rules are unverified', async () => {
       const { provider } = buildPreviewProvider(ISOLATED_ACCOUNT);
 
-      const result = await preview(provider, {
+      const result = await provider.previewPositionModify({
         position: isolatedPosition,
         direction: 'short',
         size: '0.02',
@@ -247,7 +406,7 @@ describe('LighterProvider.previewPositionModify', () => {
     it('withholds the resulting margin of a flip', async () => {
       const { provider } = buildPreviewProvider(ISOLATED_ACCOUNT);
 
-      const result = await preview(provider, {
+      const result = await provider.previewPositionModify({
         position: isolatedPosition,
         direction: 'short',
         size: '0.06',
@@ -270,9 +429,10 @@ describe('LighterProvider.previewPositionModify', () => {
     });
 
     it('reports a full close without a resulting position', async () => {
-      const { provider } = buildPreviewProvider(ISOLATED_ACCOUNT);
+      const { provider, clientInstance } =
+        buildPreviewProvider(ISOLATED_ACCOUNT);
 
-      const result = await preview(provider, {
+      const result = await provider.previewPositionModify({
         position: isolatedPosition,
         direction: 'short',
         size: '0.05',
@@ -280,6 +440,7 @@ describe('LighterProvider.previewPositionModify', () => {
         leverage: 10,
       });
 
+      expect(clientInstance.getOrderBookDetails).not.toHaveBeenCalled();
       expect(result).toStrictEqual({
         status: 'full_close',
         current: {
@@ -313,7 +474,7 @@ describe('LighterProvider.previewPositionModify', () => {
         ],
       });
 
-      const result = await preview(built.provider, {
+      const result = await built.provider.previewPositionModify({
         position: isolatedPosition,
         direction: 'long',
         size: '0.05',
@@ -333,7 +494,7 @@ describe('LighterProvider.previewPositionModify', () => {
     it('returns none for a reduce-only order in the position’s own direction', async () => {
       const { provider } = buildPreviewProvider(ISOLATED_ACCOUNT);
 
-      const result = await preview(provider, {
+      const result = await provider.previewPositionModify({
         position: isolatedPosition,
         direction: 'long',
         size: '0.02',
@@ -350,7 +511,7 @@ describe('LighterProvider.previewPositionModify', () => {
     it('projects an add against the Cross account value and maintenance', async () => {
       const { provider } = buildPreviewProvider(CROSS_ACCOUNT);
 
-      const result = await preview(provider, {
+      const result = await provider.previewPositionModify({
         position: crossPosition,
         direction: 'long',
         size: '0.1',
@@ -377,10 +538,7 @@ describe('LighterProvider.previewPositionModify', () => {
           margin: { available: true, value: 2000 },
           liquidationPrice: {
             available: true,
-            value: expect.closeTo(
-              100000 - (5600 - 324) / (0.2 * (1 - 0.012)),
-              6,
-            ),
+            value: expect.closeTo(73299.5951417, 6),
           },
         },
       });
@@ -389,7 +547,7 @@ describe('LighterProvider.previewPositionModify', () => {
     it('realizes the closed part at the fill price on a reduce', async () => {
       const { provider } = buildPreviewProvider(CROSS_ACCOUNT);
 
-      const result = await preview(provider, {
+      const result = await provider.previewPositionModify({
         position: crossPosition,
         direction: 'short',
         size: '0.04',
@@ -413,10 +571,7 @@ describe('LighterProvider.previewPositionModify', () => {
           margin: { available: true, value: expect.closeTo(570, 6) },
           liquidationPrice: {
             available: true,
-            value: expect.closeTo(
-              95000 - (5100 - 152.4) / (0.06 * (1 - 0.012)),
-              6,
-            ),
+            value: expect.closeTo(11538.46153846, 6),
           },
         },
       });
@@ -429,7 +584,7 @@ describe('LighterProvider.previewPositionModify', () => {
         availableBalance: '998940',
       });
 
-      const result = await preview(built.provider, {
+      const result = await built.provider.previewPositionModify({
         position: crossPosition,
         direction: 'long',
         size: '0.1',
@@ -456,7 +611,7 @@ describe('LighterProvider.previewPositionModify', () => {
       // Core treats an account payload without positions as venue-data
       // corruption, not an empty account; the preview does not soften it.
       await expect(
-        preview(built.provider, {
+        built.provider.previewPositionModify({
           position: crossPosition,
           direction: 'long',
           size: '0.1',
@@ -472,10 +627,8 @@ describe('LighterProvider.previewPositionModify', () => {
         accountType: 1,
       });
 
-      // A non-Standard account is refused at account resolution, before any
-      // preview input is read — the same gate every account-bound read uses.
       await expect(
-        preview(built.provider, {
+        built.provider.previewPositionModify({
           position: crossPosition,
           direction: 'long',
           size: '0.1',
@@ -495,7 +648,7 @@ describe('LighterProvider.previewPositionModify', () => {
         ],
       });
 
-      const result = await preview(built.provider, {
+      const result = await built.provider.previewPositionModify({
         position: crossPosition,
         direction: 'long',
         size: '0.1',
@@ -511,14 +664,14 @@ describe('LighterProvider.previewPositionModify', () => {
       });
     });
 
-    it('prices the projected mark from orderBookDetails when the position value is unusable', async () => {
+    it('uses the account row instead of a stale client mark', async () => {
       const built = buildPreviewProvider({
         ...CROSS_ACCOUNT,
         collateral: '600',
         availableBalance: '0',
       });
 
-      const result = await preview(built.provider, {
+      const result = await built.provider.previewPositionModify({
         position: { ...crossPosition, positionValue: '0' },
         direction: 'short',
         size: '0.04',
@@ -526,8 +679,7 @@ describe('LighterProvider.previewPositionModify', () => {
         leverage: 10,
       });
 
-      // A reduce needs no fill price: the projected mark falls back to the
-      // venue's mark_price (100000), not lastTradePrice (99950).
+      // A reduce needs no fill price: the account row implies a mark of 100000.
       // TAV' = 1200 + 0.1 * (100000 − 100000) = 1200, MMR' =
       // 204 − 120 + 0.06 * 100000 * 0.012 = 156. Liquidation:
       // 100000 − (1200 − 156) / (0.06 * (1 − 0.012)).
@@ -536,27 +688,101 @@ describe('LighterProvider.previewPositionModify', () => {
           margin: { available: true, value: expect.closeTo(600, 6) },
           liquidationPrice: {
             available: true,
-            value: expect.closeTo(
-              100000 - (1200 - 156) / (0.06 * (1 - 0.012)),
-              6,
-            ),
+            value: expect.closeTo(82388.66396761, 6),
+          },
+        },
+      });
+    });
+
+    it('uses the streamed mark for margin but not as a substitute for account maintenance', async () => {
+      const { provider } = buildPreviewProvider(
+        {
+          ...CROSS_ACCOUNT,
+          positions: [{ ...CROSS_ACCOUNT.positions[0], positionValue: '0' }],
+        },
+        { webSocketCtor: fakeStreamCtor },
+      );
+      const unsubscribe = provider.subscribeToPrices({
+        symbols: ['BTC'],
+        callback: vi.fn(),
+      });
+      try {
+        const socket =
+          StreamFakeWebSocket.instances[
+            StreamFakeWebSocket.instances.length - 1
+          ];
+        socket.open();
+        socket.onmessage?.({
+          data: JSON.stringify({
+            type: 'subscribed/market_stats',
+            channel: 'market_stats:all',
+            market_stats: {
+              '1': {
+                symbol: 'BTC',
+                market_id: 1,
+                mark_price: '90000',
+                index_price: '89900',
+                mid_price: '89950',
+                best_ask_price: '90001',
+                best_bid_price: '89999',
+                last_trade_price: '89950',
+                open_interest: '1000',
+                open_interest_limit: '100000',
+                funding_rate: '0.001',
+                daily_quote_token_volume: 5,
+                daily_price_change: 0.5,
+              },
+            },
+          }),
+        });
+        expect(
+          await provider.previewPositionModify({
+            ...crossAdd,
+            direction: 'short',
+            size: '0.04',
+            price: '',
+          }),
+        ).toMatchObject({
+          resulting: {
+            margin: { available: true, value: expect.closeTo(540) },
+            liquidationPrice: { available: false, reason: 'missing_inputs' },
+          },
+        });
+      } finally {
+        unsubscribe();
+        await provider.disconnect();
+      }
+    });
+
+    it('keeps a fee out of the Cross margin requirement but subtracts it from equity', async () => {
+      const { provider } = buildPreviewProvider(CROSS_ACCOUNT);
+      expect(
+        await provider.previewPositionModify({
+          ...crossAdd,
+          feeAmountUsd: 5,
+          leverage: 100,
+        }),
+      ).toMatchObject({
+        resulting: {
+          margin: { available: true, value: 400 },
+          liquidationPrice: {
+            available: true,
+            value: expect.closeTo(73324.89878543, 6),
           },
         },
       });
     });
 
     it('withholds Cross margin when the projected mark is unknown', async () => {
-      const built = buildPreviewProvider(CROSS_ACCOUNT);
-      built.clientInstance.getOrderBookDetails.mockResolvedValue({
-        code: 200,
-        orderBookDetails: [
-          // No mark_price on the wire, and the position value is unusable.
-          { ...BTC_DETAILS, markPrice: undefined },
-          ETH_DETAILS,
+      const built = buildPreviewProvider({
+        ...CROSS_ACCOUNT,
+        positions: [
+          { ...CROSS_ACCOUNT.positions[0], positionValue: '0' },
+          CROSS_ACCOUNT.positions[1],
         ],
       });
 
-      const result = await preview(built.provider, {
+      const result = await built.provider.previewPositionModify({
         position: { ...crossPosition, positionValue: '0' },
         direction: 'short',
         size: '0.04',
@@ -575,9 +801,9 @@ describe('LighterProvider.previewPositionModify', () => {
 
   describe('unusable inputs', () => {
     it('returns none for a flat position', async () => {
-      const { provider } = buildPreviewProvider(CROSS_ACCOUNT);
+      const { provider, clientInstance } = buildPreviewProvider(CROSS_ACCOUNT);
 
-      const result = await preview(provider, {
+      const result = await provider.previewPositionModify({
         position: { ...crossPosition, size: '0' },
         direction: 'long',
         size: '0.1',
@@ -585,13 +811,15 @@ describe('LighterProvider.previewPositionModify', () => {
         leverage: 10,
       });
 
+      expect(clientInstance.getAccountByIndex).not.toHaveBeenCalled();
+      expect(clientInstance.getOrderBookDetails).not.toHaveBeenCalled();
       expect(result).toStrictEqual({ status: 'none' });
     });
 
     it('returns none without a usable price on an increase', async () => {
       const { provider } = buildPreviewProvider(CROSS_ACCOUNT);
 
-      const result = await preview(provider, {
+      const result = await provider.previewPositionModify({
         position: crossPosition,
         direction: 'long',
         size: '0.1',
@@ -608,7 +836,7 @@ describe('LighterProvider.previewPositionModify', () => {
         new Error('transport down'),
       );
 
-      const result = await preview(built.provider, {
+      const result = await built.provider.previewPositionModify({
         position: crossPosition,
         direction: 'long',
         size: '0.1',
@@ -635,7 +863,7 @@ describe('LighterProvider.previewPositionModify', () => {
       );
 
       await expect(
-        preview(built.provider, {
+        built.provider.previewPositionModify({
           position: crossPosition,
           direction: 'long',
           size: '0.1',
