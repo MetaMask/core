@@ -286,6 +286,67 @@ const MOCK_VAULTS_RESPONSE = {
   ],
 };
 
+const MOCK_APY_HISTORY_PERIOD = {
+  status: 'available' as const,
+  start_timestamp: '2026-11-26T00:00:00.000Z',
+  end_timestamp: '2026-12-03T00:00:00.000Z',
+  previous_start_timestamp: '2026-11-19T00:00:00.000Z',
+  previous_end_timestamp: '2026-11-26T00:00:00.000Z',
+  average_apy: '0.049758415824024453',
+  realized_period_apy: '0.049740173622990912',
+  previous_average_apy: '0.057476937757745512',
+  absolute_change: '-0.007718521933721059',
+  relative_change: '-0.134289025039106606',
+  direction: 'decrease' as const,
+  unavailable_reason: null,
+};
+
+const MOCK_APY_HISTORY_RESPONSE = {
+  chain_id: 143,
+  vaults: [
+    {
+      vault_key: 'standard',
+      vault_address: MOCK_VAULT_ADDRESS,
+      daily_apy: [
+        {
+          boundary_at: '2026-05-28T00:00:00.000Z',
+          status: 'unavailable' as const,
+          apy: null,
+          unavailable_reason: 'insufficient trailing window',
+        },
+        {
+          boundary_at: '2026-06-04T00:00:00.000Z',
+          status: 'available' as const,
+          apy: '0',
+          unavailable_reason: null,
+        },
+      ],
+      periods: {
+        '7d': MOCK_APY_HISTORY_PERIOD,
+        '30d': MOCK_APY_HISTORY_PERIOD,
+        '90d': {
+          ...MOCK_APY_HISTORY_PERIOD,
+          status: 'unavailable' as const,
+          average_apy: null,
+          realized_period_apy: null,
+          previous_average_apy: null,
+          absolute_change: null,
+          relative_change: null,
+          direction: null,
+          unavailable_reason: 'current window is incomplete',
+        },
+        '180d': {
+          ...MOCK_APY_HISTORY_PERIOD,
+          previous_average_apy: null,
+          absolute_change: null,
+          relative_change: null,
+          direction: null,
+        },
+      },
+    },
+  ],
+};
+
 const MOCK_TX_HASH =
   '0x8b6975a5d81b44bbe4487b5e5237e25be7ffc71e38d48146e8a501299fddc9f1';
 const MOCK_OTHER_TX_HASH =
@@ -557,6 +618,12 @@ describe('MoneyAccountApiDataService', () => {
       )
         .get('/v1/vaults')
         .reply(200, MOCK_VAULTS_RESPONSE);
+      const apyHistoryScope = nock(
+        MONEY_ACCOUNT_API_URL_MAP[Env.DEV],
+        requestHeaders,
+      )
+        .get('/v1/vaults/apy-history')
+        .reply(200, MOCK_APY_HISTORY_RESPONSE);
       const vaultShareValuationsScope = nock(
         MONEY_ACCOUNT_API_URL_MAP[Env.DEV],
         requestHeaders,
@@ -574,17 +641,19 @@ describe('MoneyAccountApiDataService', () => {
       await service.fetchRateHistory(MOCK_VAULT_ADDRESS);
       await service.fetchVaultRate(MOCK_VAULT_ADDRESS);
       await service.fetchVaults();
+      await service.fetchApyHistory();
       await service.fetchVaultShareValuations(MOCK_ADDRESS, {
         txHashes: [MOCK_TX_HASH],
       });
 
-      expect(getBearerToken).toHaveBeenCalledTimes(7);
+      expect(getBearerToken).toHaveBeenCalledTimes(8);
       positionsScope.done();
       interestScope.done();
       historyScope.done();
       rateHistoryScope.done();
       vaultRateScope.done();
       vaultsScope.done();
+      apyHistoryScope.done();
       vaultShareValuationsScope.done();
       service.destroy();
     });
@@ -1614,6 +1683,296 @@ describe('MoneyAccountApiDataService', () => {
         .catch((caught: unknown) => caught);
 
       expect(error).toBeInstanceOf(MoneyAccountApiHttpError);
+      service.destroy();
+    });
+  });
+
+  describe('fetchApyHistory', () => {
+    const mixedCaseVaultAddress = '0xAbCd222222222222222222222222222222222222';
+    const [vault] = MOCK_APY_HISTORY_RESPONSE.vaults;
+
+    beforeEach(() => {
+      nock.disableNetConnect();
+    });
+
+    afterEach(() => {
+      nock.enableNetConnect();
+    });
+
+    it('returns APY history without query params by default', async () => {
+      const { service } = createService(Env.DEV);
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get('/v1/vaults/apy-history')
+        .query({})
+        .reply(200, MOCK_APY_HISTORY_RESPONSE);
+
+      const result = await service.fetchApyHistory();
+
+      expect(result).toStrictEqual(MOCK_APY_HISTORY_RESPONSE);
+      service.destroy();
+    });
+
+    it('sends chain_id when provided', async () => {
+      const { service } = createService(Env.DEV);
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get('/v1/vaults/apy-history')
+        .query({ chain_id: '143' })
+        .reply(200, MOCK_APY_HISTORY_RESPONSE);
+
+      const result = await service.fetchApyHistory({ chainId: 143 });
+
+      expect(result).toStrictEqual(MOCK_APY_HISTORY_RESPONSE);
+      service.destroy();
+    });
+
+    it('returns an empty vault list unchanged', async () => {
+      const { service } = createService(Env.DEV);
+      const response = { chain_id: 143, vaults: [] };
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get('/v1/vaults/apy-history')
+        .reply(200, response);
+
+      expect(await service.fetchApyHistory()).toStrictEqual(response);
+      service.destroy();
+    });
+
+    it('lowercases and sends vault_address when provided', async () => {
+      const { service } = createService(Env.DEV);
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get('/v1/vaults/apy-history')
+        .query({ vault_address: mixedCaseVaultAddress.toLowerCase() })
+        .reply(200, MOCK_APY_HISTORY_RESPONSE);
+
+      const result = await service.fetchApyHistory({
+        vaultAddress: mixedCaseVaultAddress,
+      });
+
+      expect(result).toStrictEqual(MOCK_APY_HISTORY_RESPONSE);
+      service.destroy();
+    });
+
+    it('sends both optional query params when provided', async () => {
+      const { service } = createService(Env.DEV);
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get('/v1/vaults/apy-history')
+        .query({
+          chain_id: '143',
+          vault_address: mixedCaseVaultAddress.toLowerCase(),
+        })
+        .reply(200, MOCK_APY_HISTORY_RESPONSE);
+
+      const result = await service.fetchApyHistory({
+        chainId: 143,
+        vaultAddress: mixedCaseVaultAddress,
+      });
+
+      expect(result).toStrictEqual(MOCK_APY_HISTORY_RESPONSE);
+      service.destroy();
+    });
+
+    it('attaches the profile bearer token', async () => {
+      const getBearerToken = vi.fn().mockResolvedValue('jwt-token');
+      const { service } = createService(Env.DEV, { getBearerToken });
+      const scope = nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV], {
+        reqheaders: { authorization: 'Bearer jwt-token' },
+      })
+        .get('/v1/vaults/apy-history')
+        .query({})
+        .reply(200, MOCK_APY_HISTORY_RESPONSE);
+
+      const result = await service.fetchApyHistory();
+
+      expect(result).toStrictEqual(MOCK_APY_HISTORY_RESPONSE);
+      expect(getBearerToken).toHaveBeenCalledTimes(1);
+      scope.done();
+      service.destroy();
+    });
+
+    it('caches requests within the stale time, keyed by filters', async () => {
+      const { service } = createService(Env.DEV);
+      const otherChainResponse = {
+        ...MOCK_APY_HISTORY_RESPONSE,
+        chain_id: 1,
+      };
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get('/v1/vaults/apy-history')
+        .query({})
+        .once()
+        .reply(200, MOCK_APY_HISTORY_RESPONSE);
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get('/v1/vaults/apy-history')
+        .query({ chain_id: '1' })
+        .once()
+        .reply(200, otherChainResponse);
+
+      const [first, second] = await Promise.all([
+        service.fetchApyHistory(),
+        service.fetchApyHistory(),
+      ]);
+      const cached = await service.fetchApyHistory();
+      const otherChain = await service.fetchApyHistory({ chainId: 1 });
+      const cachedOtherChain = await service.fetchApyHistory({ chainId: 1 });
+
+      expect(first).toStrictEqual(MOCK_APY_HISTORY_RESPONSE);
+      expect(second).toStrictEqual(MOCK_APY_HISTORY_RESPONSE);
+      expect(cached).toStrictEqual(MOCK_APY_HISTORY_RESPONSE);
+      expect(otherChain).toStrictEqual(otherChainResponse);
+      expect(cachedOtherChain).toStrictEqual(otherChainResponse);
+      expect(nock.isDone()).toBe(true);
+      service.destroy();
+    });
+
+    it('separates vault cache entries and deduplicates address casing', async () => {
+      const { service } = createService(Env.DEV);
+      const normalizedAddress = mixedCaseVaultAddress.toLowerCase();
+      const otherResponse = {
+        chain_id: 143,
+        vaults: [{ ...vault, vault_address: normalizedAddress }],
+      };
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get('/v1/vaults/apy-history')
+        .query({ vault_address: MOCK_VAULT_ADDRESS })
+        .reply(200, MOCK_APY_HISTORY_RESPONSE);
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get('/v1/vaults/apy-history')
+        .query({ vault_address: normalizedAddress })
+        .reply(200, otherResponse);
+
+      expect(
+        await service.fetchApyHistory({ vaultAddress: MOCK_VAULT_ADDRESS }),
+      ).toStrictEqual(MOCK_APY_HISTORY_RESPONSE);
+      expect(
+        await service.fetchApyHistory({ vaultAddress: mixedCaseVaultAddress }),
+      ).toStrictEqual(otherResponse);
+      expect(
+        await service.fetchApyHistory({ vaultAddress: normalizedAddress }),
+      ).toStrictEqual(otherResponse);
+      expect(nock.isDone()).toBe(true);
+      service.destroy();
+    });
+
+    it.each([
+      { status: 400, chainId: 143.5 },
+      { status: 404, chainId: 1 },
+    ])(
+      'throws MoneyAccountApiHttpError after retrying status $status',
+      async ({ status, chainId }) => {
+        const getBearerToken = vi.fn().mockResolvedValue('jwt-token');
+        const { service } = createService(Env.DEV, { getBearerToken });
+        const scope = nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+          .get('/v1/vaults/apy-history')
+          .query({
+            chain_id: String(chainId),
+            vault_address: MOCK_VAULT_ADDRESS,
+          })
+          .times(DEFAULT_MAX_RETRIES + 1)
+          .reply(status, { message: 'request rejected' });
+
+        const request = service.fetchApyHistory({
+          chainId,
+          vaultAddress: MOCK_VAULT_ADDRESS,
+        });
+
+        await expect(request).rejects.toBeInstanceOf(MoneyAccountApiHttpError);
+        await expect(request).rejects.toMatchObject({
+          httpStatus: status,
+          responseBody: '{"message":"request rejected"}',
+        });
+        expect(getBearerToken).toHaveBeenCalledTimes(DEFAULT_MAX_RETRIES + 1);
+        scope.done();
+        service.destroy();
+      },
+    );
+
+    it('retries a transient 503 response', async () => {
+      const { service } = createService(Env.DEV);
+      const scope = nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get('/v1/vaults/apy-history')
+        .reply(503)
+        .get('/v1/vaults/apy-history')
+        .reply(200, MOCK_APY_HISTORY_RESPONSE);
+
+      expect(await service.fetchApyHistory()).toStrictEqual(
+        MOCK_APY_HISTORY_RESPONSE,
+      );
+      scope.done();
+      service.destroy();
+    });
+
+    it.each([
+      {
+        ...vault,
+        daily_apy: [{ ...vault.daily_apy[1], apy: null }],
+      },
+      {
+        ...vault,
+        daily_apy: [{ ...vault.daily_apy[0], apy: '0' }],
+      },
+      {
+        ...vault,
+        periods: {
+          ...vault.periods,
+          '7d': { ...vault.periods['7d'], average_apy: null },
+        },
+      },
+      {
+        ...vault,
+        periods: {
+          ...vault.periods,
+          '90d': { ...vault.periods['90d'], direction: 'unchanged' },
+        },
+      },
+    ])(
+      'rejects inconsistent APY status and value fields (%#)',
+      async (body) => {
+        const { service } = createService(Env.DEV);
+        const scope = nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+          .get('/v1/vaults/apy-history')
+          .reply(200, { chain_id: 143, vaults: [body] });
+
+        await expect(service.fetchApyHistory()).rejects.toThrow(
+          MoneyAccountApiResponseValidationError,
+        );
+        scope.done();
+        service.destroy();
+      },
+    );
+
+    it('throws MoneyAccountApiResponseValidationError on a malformed response', async () => {
+      const { service } = createService(Env.DEV);
+      const scope = nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get('/v1/vaults/apy-history')
+        .query({})
+        .once()
+        .reply(200, { not: 'valid' });
+
+      await expect(service.fetchApyHistory()).rejects.toThrow(
+        MoneyAccountApiResponseValidationError,
+      );
+      scope.done();
+      service.destroy();
+    });
+
+    it('is callable via messenger action', async () => {
+      const { rootMessenger, service } = createService(Env.DEV);
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get('/v1/vaults/apy-history')
+        .query({ chain_id: '143' })
+        .reply(200, MOCK_APY_HISTORY_RESPONSE);
+
+      const result = await rootMessenger.call(
+        'MoneyAccountApiDataService:fetchApyHistory',
+        { chainId: 143 },
+      );
+
+      expect(result).toStrictEqual(MOCK_APY_HISTORY_RESPONSE);
       service.destroy();
     });
   });

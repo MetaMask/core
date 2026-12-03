@@ -1,6 +1,7 @@
 import type { Infer } from '@metamask/superstruct';
 
 import type {
+  ApyHistoryResponseStruct,
   HistoryResponseStruct,
   InterestHistoryAvailabilityBlockStruct,
   InterestHistoryAvailabilityStruct,
@@ -280,6 +281,133 @@ export type RateHistoryResponse = Infer<typeof RateHistoryResponseStruct>;
  * (assets per share). `timestamp` is when that rate was indexed.
  */
 export type VaultRateResponse = Infer<typeof VaultRateResponseStruct>;
+
+/** Direction of change in average APY compared with the previous period. */
+export type ApyDirection = 'increase' | 'decrease' | 'unchanged';
+
+/**
+ * One available daily APY point in the strict trailing-seven-day series.
+ */
+export type ApyHistoryAvailableDailyApy = {
+  /** UTC-midnight boundary for this APY point. */
+  boundary_at: string;
+  status: 'available';
+  /** Decimal fraction, not a percentage. */
+  apy: string;
+  unavailable_reason: null;
+};
+
+/**
+ * One unavailable daily APY point in the strict trailing-seven-day series.
+ */
+export type ApyHistoryUnavailableDailyApy = {
+  /** UTC-midnight boundary retained to preserve the chart's x-axis. */
+  boundary_at: string;
+  status: 'unavailable';
+  /** `null` means the trailing window is incomplete. */
+  apy: null;
+  /**
+   * Known values include `insufficient trailing window`, `failed boundary
+   * rate`, and `missing boundary rate`.
+   */
+  unavailable_reason:
+    | 'insufficient trailing window'
+    | 'failed boundary rate'
+    | 'missing boundary rate'
+    // eslint-disable-next-line @typescript-eslint/ban-types
+    | (string & {});
+};
+
+/** A daily APY point, available or unavailable. */
+export type ApyHistoryDailyApy =
+  | ApyHistoryAvailableDailyApy
+  | ApyHistoryUnavailableDailyApy;
+
+/**
+ * Period analytics when the current window contains every required boundary
+ * rate.
+ */
+export type ApyHistoryAvailablePeriod = {
+  status: 'available';
+  /** Exclusive UTC-midnight start of the current window. */
+  start_timestamp: string;
+  /** Inclusive UTC-midnight end of the current window. */
+  end_timestamp: string;
+  /** Exclusive UTC-midnight start of the preceding equal-length window. */
+  previous_start_timestamp: string;
+  /** Inclusive end of the preceding equal-length window. */
+  previous_end_timestamp: string;
+  /** Arithmetic mean of the current window's daily APYs. */
+  average_apy: string;
+  /** Annualized return across the full current window. */
+  realized_period_apy: string;
+  /** Mean APY for the preceding window, when that window is complete. */
+  previous_average_apy: string | null;
+  /** Difference between current and preceding average APYs. */
+  absolute_change: string | null;
+  /** Relative change, when the preceding average APY is positive. */
+  relative_change: string | null;
+  /** Sign of `absolute_change`, or `null` when comparison is unavailable. */
+  direction: ApyDirection | null;
+  unavailable_reason: null;
+};
+
+/**
+ * Period analytics when the current window is incomplete.
+ */
+export type ApyHistoryUnavailablePeriod = {
+  status: 'unavailable';
+  start_timestamp: string;
+  end_timestamp: string;
+  previous_start_timestamp: string;
+  previous_end_timestamp: string;
+  average_apy: null;
+  realized_period_apy: null;
+  previous_average_apy: null;
+  absolute_change: null;
+  relative_change: null;
+  direction: null;
+  /** Human-readable reason the current period is unavailable. */
+  unavailable_reason: string;
+};
+
+/** Period analytics for one fixed trailing window. */
+export type ApyHistoryPeriod =
+  | ApyHistoryAvailablePeriod
+  | ApyHistoryUnavailablePeriod;
+
+/** Fixed-window APY analytics for 7, 30, 90, and 180 days. */
+export type ApyHistoryPeriods = {
+  '7d': ApyHistoryPeriod;
+  '30d': ApyHistoryPeriod;
+  '90d': ApyHistoryPeriod;
+  '180d': ApyHistoryPeriod;
+};
+
+/** APY history for one configured vault. */
+export type ApyHistoryVault = {
+  /** Stable configured vault identifier. */
+  vault_key: string;
+  /** Lowercased vault contract address. */
+  vault_address: string;
+  /** Full oldest-first daily APY series since vault inception. */
+  daily_apy: ApyHistoryDailyApy[];
+  /** Fixed-window analytics for this vault. */
+  periods: ApyHistoryPeriods;
+};
+
+/**
+ * Response from `GET /v1/vaults/apy-history`.
+ *
+ * APY and change values are decimal fractions represented as strings.
+ */
+export type ApyHistoryResponse = Omit<
+  Infer<typeof ApyHistoryResponseStruct>,
+  'vaults'
+> & {
+  /** Configured vaults matching the optional vault filter. */
+  vaults: ApyHistoryVault[];
+};
 
 /**
  * One vault in the vault catalog, including its current APY.

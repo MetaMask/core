@@ -60,6 +60,14 @@ export type VaultRateOptions = {
   chainId?: number;
 };
 
+/** Options for the `fetchApyHistory` method. */
+export type ApyHistoryOptions = {
+  /** Omit to use the API default (Monad, 143). */
+  chainId?: number;
+  /** When omitted, returns every configured vault on the chain. */
+  vaultAddress?: string;
+};
+
 /**
  * Options for the `fetchVaultShareValuations` method.
  */
