@@ -5104,15 +5104,17 @@ describe('SubscriptionController', () => {
           state: {
             customerId: MOCK_GET_SUBSCRIPTIONS_RESPONSE.customerId,
             subscriptions: [MOCK_SUBSCRIPTION],
+            lastSubscription: MOCK_SUBSCRIPTION,
           },
         },
         async ({ controller, rootMessenger, mockService }) => {
           mockService.replacePaymentMethod.mockResolvedValue(
             updatedSubscription,
           );
-          mockService.getSubscriptions.mockResolvedValue(
-            MOCK_GET_SUBSCRIPTIONS_RESPONSE,
-          );
+          mockService.getSubscriptions.mockResolvedValue({
+            ...MOCK_GET_SUBSCRIPTIONS_RESPONSE,
+            lastSubscription: MOCK_SUBSCRIPTION,
+          });
           const refreshSpy = vi.spyOn(controller, 'triggerAccessTokenRefresh');
 
           const result = await rootMessenger.call(
@@ -5127,6 +5129,9 @@ describe('SubscriptionController', () => {
           expect(controller.state.subscriptions).toStrictEqual([
             updatedSubscription,
           ]);
+          expect(controller.state.lastSubscription).toStrictEqual(
+            updatedSubscription,
+          );
           expect(refreshSpy).toHaveBeenCalledTimes(1);
         },
       );
@@ -5169,6 +5174,7 @@ describe('SubscriptionController', () => {
             ...MOCK_GET_SUBSCRIPTIONS_RESPONSE,
             subscriptions: [getSubscription],
           });
+          const refreshSpy = vi.spyOn(controller, 'triggerAccessTokenRefresh');
 
           const result = await rootMessenger.call(
             'SubscriptionController:replacePaymentMethod',
@@ -5179,6 +5185,7 @@ describe('SubscriptionController', () => {
           expect(controller.state.subscriptions).toStrictEqual([
             getSubscription,
           ]);
+          expect(refreshSpy).toHaveBeenCalledTimes(1);
         },
       );
     });
@@ -5189,10 +5196,15 @@ describe('SubscriptionController', () => {
         status: SUBSCRIPTION_STATUSES.pastDue,
       };
 
+      const otherSubscription = {
+        ...MOCK_SUBSCRIPTION,
+        id: 'sub_other',
+      };
+
       await withController(
         {
           state: {
-            subscriptions: [MOCK_SUBSCRIPTION],
+            subscriptions: [MOCK_SUBSCRIPTION, otherSubscription],
           },
         },
         async ({ controller, rootMessenger, mockService }) => {
@@ -5212,6 +5224,7 @@ describe('SubscriptionController', () => {
           expect(result).toStrictEqual(updatedSubscription);
           expect(controller.state.subscriptions).toStrictEqual([
             updatedSubscription,
+            otherSubscription,
           ]);
           expect(refreshSpy).toHaveBeenCalledTimes(1);
         },

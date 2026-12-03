@@ -358,7 +358,10 @@ export class SubscriptionController extends StaticIntervalPollingController()<
 
   async #getSubscriptions({
     refreshBenefits = true,
-  }: { refreshBenefits?: boolean } = {}): Promise<Subscription[]> {
+    refreshToken = true,
+  }: { refreshBenefits?: boolean; refreshToken?: boolean } = {}): Promise<
+    Subscription[]
+  > {
     const currentSubscriptions = this.state.subscriptions;
     const currentTrialedProducts = this.state.trialedProducts;
     const currentCustomerId = this.state.customerId;
@@ -381,6 +384,7 @@ export class SubscriptionController extends StaticIntervalPollingController()<
     this.#updateSubscriptionStateIfChanged(
       currentSubscriptionState,
       newSubscriptionState,
+      refreshToken,
     );
 
     await this.#refreshBenefitsIfActive(refreshBenefits);
@@ -394,10 +398,12 @@ export class SubscriptionController extends StaticIntervalPollingController()<
    *
    * @param currentState - The subscription state captured before the request.
    * @param newState - The subscription state returned by the service.
+   * @param refreshToken - Whether to refresh the access token on state change.
    */
   #updateSubscriptionStateIfChanged(
     currentState: GetSubscriptionsResponse,
     newState: GetSubscriptionsResponse,
+    refreshToken = true,
   ): void {
     const {
       subscriptions: currentSubscriptions,
@@ -460,7 +466,9 @@ export class SubscriptionController extends StaticIntervalPollingController()<
       });
       // Trigger an access token refresh to ensure the user has the latest
       // access token after a subscription state change.
-      this.triggerAccessTokenRefresh();
+      if (refreshToken) {
+        this.triggerAccessTokenRefresh();
+      }
     }
   }
 
@@ -935,7 +943,10 @@ export class SubscriptionController extends StaticIntervalPollingController()<
       request,
     );
     try {
-      await this.getSubscriptions();
+      await this.#getSubscriptions({
+        refreshBenefits: false,
+        refreshToken: false,
+      });
     } catch (error) {
       log(
         'Failed to refresh subscriptions after replacing payment method',
@@ -946,16 +957,18 @@ export class SubscriptionController extends StaticIntervalPollingController()<
     const refreshedSubscription = this.state.subscriptions.find(
       (subscription) => subscription.id === request.subscriptionId,
     );
-    const hasNewPaymentMethod =
+    let result = response;
+    if (
       refreshedSubscription?.paymentMethod.type === PAYMENT_TYPES.byCrypto &&
       refreshedSubscription.paymentMethod.crypto.payerAddress.toLowerCase() ===
         request.crypto.payerAddress.toLowerCase() &&
       refreshedSubscription.paymentMethod.crypto.chainId ===
         request.crypto.chainId &&
       refreshedSubscription.paymentMethod.crypto.tokenSymbol ===
-        request.crypto.tokenSymbol;
-
-    if (!hasNewPaymentMethod) {
+        request.crypto.tokenSymbol
+    ) {
+      result = refreshedSubscription;
+    } else {
       // Applied after the refresh: the GET can return cached payment-method data.
       this.update((state) => {
         state.subscriptions = state.subscriptions.map((subscription) =>
@@ -967,9 +980,8 @@ export class SubscriptionController extends StaticIntervalPollingController()<
       });
     }
     this.triggerAccessTokenRefresh();
-    return hasNewPaymentMethod && refreshedSubscription
-      ? refreshedSubscription
-      : response;
+    await this.#refreshBenefitsIfActive();
+    return result;
   }
 
   /**
