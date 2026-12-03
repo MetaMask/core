@@ -1,5 +1,11 @@
-export { createFormatters } from './formatters/create-formatters.js';
-export type { Formatters } from './formatters/create-formatters.js';
+export {
+  createFormatters,
+  NumberFormatPresets,
+} from './formatters/create-formatters.js';
+export type {
+  FormatOptions,
+  Formatters,
+} from './formatters/create-formatters.js';
 
 export {
   mapApiTransaction,
