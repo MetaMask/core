@@ -9,6 +9,10 @@ import type {
   PreferencesControllerGetStateAction,
   PreferencesState,
 } from '@metamask/preferences-controller';
+import type {
+  SentinelApiServiceGetNetworksAction,
+  SentinelNetwork,
+} from '@metamask/sentinel-api-service';
 import type { TransactionController } from '@metamask/transaction-controller';
 import type { Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,10 +22,19 @@ import type { EIP5792Messenger } from '../types.js';
 import { getCapabilities } from './getCapabilities.js';
 
 const CHAIN_ID_MOCK = '0x123';
+const CHAIN_ID_DECIMAL_MOCK = '291';
 const FROM_MOCK = '0xabc123';
 const FROM_MOCK_HARDWARE = '0xdef456';
 const FROM_MOCK_SIMPLE = '0x789abc';
 const DELEGATION_ADDRESS_MOCK = '0x1234567890abcdef1234567890abcdef12345678';
+
+const SENTINEL_NETWORK_BASE_MOCK: SentinelNetwork = {
+  chainID: Number(CHAIN_ID_DECIMAL_MOCK),
+  confirmations: true,
+  network: 'test-chain',
+  sendBundle: true,
+  smartTransactions: true,
+};
 
 type AllActions = MessengerActions<EIP5792Messenger>;
 
@@ -53,7 +66,9 @@ describe('EIP-5792', () => {
 
   const isAuxiliaryFundsSupportedMock: Mock = vi.fn();
 
-  const isGasSponsorshipSupportedMock: Mock = vi.fn();
+  const getSentinelNetworksMock: MockedFunction<
+    SentinelApiServiceGetNetworksAction['handler']
+  > = vi.fn();
 
   let rootMessenger: RootMessenger;
 
@@ -67,7 +82,6 @@ describe('EIP-5792', () => {
     isRelaySupported: isRelaySupportedMock,
     getSendBundleSupportedChains: getSendBundleSupportedChainsMock,
     isAuxiliaryFundsSupported: isAuxiliaryFundsSupportedMock,
-    isGasSponsorshipSupported: isGasSponsorshipSupportedMock,
   };
 
   beforeEach(() => {
@@ -87,6 +101,11 @@ describe('EIP-5792', () => {
       getPreferencesStateMock,
     );
 
+    rootMessenger.registerActionHandler(
+      'SentinelApiService:getNetworks',
+      getSentinelNetworksMock,
+    );
+
     messenger = new Messenger({
       namespace: 'EIP5792',
       parent: rootMessenger,
@@ -98,6 +117,7 @@ describe('EIP-5792', () => {
         'AccountsController:getState',
         'PreferencesController:getState',
         'NetworkController:getState',
+        'SentinelApiService:getNetworks',
       ],
     });
 
@@ -152,6 +172,7 @@ describe('EIP-5792', () => {
       getSendBundleSupportedChainsMock.mockResolvedValue({
         [CHAIN_ID_MOCK]: true,
       });
+      getSentinelNetworksMock.mockResolvedValue({});
     });
 
     it('includes atomic capability if already upgraded', async () => {
@@ -579,7 +600,12 @@ describe('EIP-5792', () => {
           isSupported: true,
         },
       ]);
-      isGasSponsorshipSupportedMock.mockResolvedValueOnce(true);
+      getSentinelNetworksMock.mockResolvedValueOnce({
+        [CHAIN_ID_DECIMAL_MOCK]: {
+          ...SENTINEL_NETWORK_BASE_MOCK,
+          sponsorship: { enabled: true },
+        },
+      });
 
       const capabilities = await getCapabilities(
         getCapabilitiesHooks,
@@ -609,7 +635,12 @@ describe('EIP-5792', () => {
       getSendBundleSupportedChainsMock.mockResolvedValue({
         [CHAIN_ID_MOCK]: true,
       });
-      isGasSponsorshipSupportedMock.mockResolvedValueOnce(true);
+      getSentinelNetworksMock.mockResolvedValueOnce({
+        [CHAIN_ID_DECIMAL_MOCK]: {
+          ...SENTINEL_NETWORK_BASE_MOCK,
+          sponsorship: { enabled: true },
+        },
+      });
 
       const capabilities = await getCapabilities(
         getCapabilitiesHooks,
@@ -630,7 +661,7 @@ describe('EIP-5792', () => {
       });
     });
 
-    it('supports synchronous isGasSponsorshipSupported hook return values', async () => {
+    it('omits gasSponsorship capability when disabled for chain', async () => {
       isAtomicBatchSupportedMock.mockResolvedValueOnce([
         {
           chainId: CHAIN_ID_MOCK,
@@ -638,39 +669,12 @@ describe('EIP-5792', () => {
           isSupported: true,
         },
       ]);
-      isGasSponsorshipSupportedMock.mockReturnValueOnce(true);
-
-      const capabilities = await getCapabilities(
-        getCapabilitiesHooks,
-        messenger,
-        FROM_MOCK,
-        [CHAIN_ID_MOCK],
-      );
-
-      expect(capabilities).toStrictEqual({
-        [CHAIN_ID_MOCK]: {
-          alternateGasFees: {
-            supported: true,
-          },
-          atomic: {
-            status: 'supported',
-          },
-          gasSponsorship: {
-            supported: true,
-          },
+      getSentinelNetworksMock.mockResolvedValueOnce({
+        [CHAIN_ID_DECIMAL_MOCK]: {
+          ...SENTINEL_NETWORK_BASE_MOCK,
+          sponsorship: { enabled: false },
         },
       });
-    });
-
-    it('omits gasSponsorship capability when disabled or missing for chain', async () => {
-      isAtomicBatchSupportedMock.mockResolvedValueOnce([
-        {
-          chainId: CHAIN_ID_MOCK,
-          delegationAddress: DELEGATION_ADDRESS_MOCK,
-          isSupported: true,
-        },
-      ]);
-      isGasSponsorshipSupportedMock.mockResolvedValueOnce(false);
 
       const capabilities = await getCapabilities(
         getCapabilitiesHooks,
@@ -691,7 +695,7 @@ describe('EIP-5792', () => {
       });
     });
 
-    it('omits gasSponsorship capability when isGasSponsorshipSupported hook is omitted', async () => {
+    it('omits gasSponsorship capability when sponsorship field is missing for chain', async () => {
       isAtomicBatchSupportedMock.mockResolvedValueOnce([
         {
           chainId: CHAIN_ID_MOCK,
@@ -699,14 +703,12 @@ describe('EIP-5792', () => {
           isSupported: true,
         },
       ]);
-
-      const {
-        isGasSponsorshipSupported: _omitted,
-        ...hooksWithoutSponsorship
-      } = getCapabilitiesHooks;
+      getSentinelNetworksMock.mockResolvedValueOnce({
+        [CHAIN_ID_DECIMAL_MOCK]: SENTINEL_NETWORK_BASE_MOCK,
+      });
 
       const capabilities = await getCapabilities(
-        hooksWithoutSponsorship,
+        getCapabilitiesHooks,
         messenger,
         FROM_MOCK,
         [CHAIN_ID_MOCK],
@@ -733,7 +735,12 @@ describe('EIP-5792', () => {
         },
       ]);
       getIsSmartTransactionMock.mockReturnValue(true);
-      isGasSponsorshipSupportedMock.mockResolvedValue(true);
+      getSentinelNetworksMock.mockResolvedValue({
+        [CHAIN_ID_DECIMAL_MOCK]: {
+          ...SENTINEL_NETWORK_BASE_MOCK,
+          sponsorship: { enabled: true },
+        },
+      });
 
       const capabilities = await getCapabilities(
         getCapabilitiesHooks,
@@ -743,7 +750,7 @@ describe('EIP-5792', () => {
       );
 
       expect(capabilities[CHAIN_ID_MOCK]?.gasSponsorship).toBeUndefined();
-      expect(isGasSponsorshipSupportedMock).not.toHaveBeenCalled();
+      expect(getSentinelNetworksMock).not.toHaveBeenCalled();
     });
 
     it('omits gasSponsorship capability when transaction simulations are disabled', async () => {
@@ -757,7 +764,12 @@ describe('EIP-5792', () => {
           isSupported: true,
         },
       ]);
-      isGasSponsorshipSupportedMock.mockResolvedValue(true);
+      getSentinelNetworksMock.mockResolvedValue({
+        [CHAIN_ID_DECIMAL_MOCK]: {
+          ...SENTINEL_NETWORK_BASE_MOCK,
+          sponsorship: { enabled: true },
+        },
+      });
 
       const capabilities = await getCapabilities(
         getCapabilitiesHooks,
@@ -773,7 +785,7 @@ describe('EIP-5792', () => {
           },
         },
       });
-      expect(isGasSponsorshipSupportedMock).not.toHaveBeenCalled();
+      expect(getSentinelNetworksMock).not.toHaveBeenCalled();
     });
 
     it('omits gasSponsorship capability when neither smart transaction sendBundle nor 7702 relay is supported', async () => {
@@ -786,7 +798,12 @@ describe('EIP-5792', () => {
           isSupported: true,
         },
       ]);
-      isGasSponsorshipSupportedMock.mockResolvedValue(true);
+      getSentinelNetworksMock.mockResolvedValue({
+        [CHAIN_ID_DECIMAL_MOCK]: {
+          ...SENTINEL_NETWORK_BASE_MOCK,
+          sponsorship: { enabled: true },
+        },
+      });
 
       const capabilities = await getCapabilities(
         getCapabilitiesHooks,
@@ -802,10 +819,70 @@ describe('EIP-5792', () => {
           },
         },
       });
-      expect(isGasSponsorshipSupportedMock).not.toHaveBeenCalled();
+      expect(getSentinelNetworksMock).not.toHaveBeenCalled();
     });
 
-    it('propagates errors thrown by isGasSponsorshipSupported', async () => {
+    it('calls SentinelApiService:getNetworks once across multiple chains', async () => {
+      const chainIdOne = '0x1';
+      const chainIdTwo = '0x89';
+
+      isAtomicBatchSupportedMock.mockResolvedValueOnce([
+        {
+          chainId: chainIdOne,
+          delegationAddress: DELEGATION_ADDRESS_MOCK,
+          isSupported: true,
+        },
+        {
+          chainId: chainIdTwo,
+          delegationAddress: DELEGATION_ADDRESS_MOCK,
+          isSupported: true,
+        },
+      ]);
+      getSentinelNetworksMock.mockResolvedValueOnce({
+        '1': {
+          ...SENTINEL_NETWORK_BASE_MOCK,
+          chainID: 1,
+          sponsorship: { enabled: true },
+        },
+        '137': {
+          ...SENTINEL_NETWORK_BASE_MOCK,
+          chainID: 137,
+          sponsorship: { enabled: false },
+        },
+      });
+
+      const capabilities = await getCapabilities(
+        getCapabilitiesHooks,
+        messenger,
+        FROM_MOCK,
+        [chainIdOne, chainIdTwo],
+      );
+
+      expect(getSentinelNetworksMock).toHaveBeenCalledTimes(1);
+      expect(capabilities).toStrictEqual({
+        [chainIdOne]: {
+          alternateGasFees: {
+            supported: true,
+          },
+          atomic: {
+            status: 'supported',
+          },
+          gasSponsorship: {
+            supported: true,
+          },
+        },
+        [chainIdTwo]: {
+          alternateGasFees: {
+            supported: true,
+          },
+          atomic: {
+            status: 'supported',
+          },
+        },
+      });
+    });
+
+    it('propagates errors thrown by SentinelApiService:getNetworks', async () => {
       isAtomicBatchSupportedMock.mockResolvedValueOnce([
         {
           chainId: CHAIN_ID_MOCK,
@@ -813,7 +890,7 @@ describe('EIP-5792', () => {
           isSupported: true,
         },
       ]);
-      isGasSponsorshipSupportedMock.mockRejectedValueOnce(
+      getSentinelNetworksMock.mockRejectedValueOnce(
         new Error('Sentinel lookup failed'),
       );
 
