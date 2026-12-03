@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.1.3]
+
 ### Uncategorized
 
 - chore(deps): bump the external-non-major group across 1 directory with 17 updates ([#11815](https://github.com/MetaMask/core/pull/11815))
@@ -350,7 +352,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.2...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.3...HEAD
+[5.1.3]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.2...@metamask/multichain-api-middleware@5.1.3
 [5.1.2]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.1...@metamask/multichain-api-middleware@5.1.2
 [5.1.1]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.0...@metamask/multichain-api-middleware@5.1.1
 [5.1.0]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.0.0...@metamask/multichain-api-middleware@5.1.0

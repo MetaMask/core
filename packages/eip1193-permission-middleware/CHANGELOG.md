@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.1]
+
 ### Uncategorized
 
 - chore(deps): bump the external-non-major group across 1 directory with 17 updates ([#11815](https://github.com/MetaMask/core/pull/11815))
@@ -103,7 +105,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/eip1193-permission-middleware@3.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/eip1193-permission-middleware@3.1.1...HEAD
+[3.1.1]: https://github.com/MetaMask/core/compare/@metamask/eip1193-permission-middleware@3.1.0...@metamask/eip1193-permission-middleware@3.1.1
 [3.1.0]: https://github.com/MetaMask/core/compare/@metamask/eip1193-permission-middleware@3.0.0...@metamask/eip1193-permission-middleware@3.1.0
 [3.0.0]: https://github.com/MetaMask/core/compare/@metamask/eip1193-permission-middleware@2.0.1...@metamask/eip1193-permission-middleware@3.0.0
 [2.0.1]: https://github.com/MetaMask/core/compare/@metamask/eip1193-permission-middleware@2.0.0...@metamask/eip1193-permission-middleware@2.0.1

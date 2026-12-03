@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [113.3.6]
+
 ### Uncategorized
 
 - chore: unpin nock and use a caret range again ([#11861](https://github.com/MetaMask/core/pull/11861))
@@ -3755,7 +3757,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Use Ethers for AssetsContractController ([#845](https://github.com/MetaMask/core/pull/845))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@113.3.5...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@113.3.6...HEAD
+[113.3.6]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@113.3.5...@metamask/assets-controllers@113.3.6
 [113.3.5]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@113.3.4...@metamask/assets-controllers@113.3.5
 [113.3.4]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@113.3.3...@metamask/assets-controllers@113.3.4
 [113.3.3]: https://github.com/MetaMask/core/compare/@metamask/assets-controllers@113.3.2...@metamask/assets-controllers@113.3.3

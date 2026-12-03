@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [27.1.2]
+
 ### Uncategorized
 
 - chore: unpin nock and use a caret range again ([#11861](https://github.com/MetaMask/core/pull/11861))
@@ -566,7 +568,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial Release ([#1643](https://github.com/MetaMask/core/pull/1643))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/selected-network-controller@27.1.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/selected-network-controller@27.1.2...HEAD
+[27.1.2]: https://github.com/MetaMask/core/compare/@metamask/selected-network-controller@27.1.1...@metamask/selected-network-controller@27.1.2
 [27.1.1]: https://github.com/MetaMask/core/compare/@metamask/selected-network-controller@27.1.0...@metamask/selected-network-controller@27.1.1
 [27.1.0]: https://github.com/MetaMask/core/compare/@metamask/selected-network-controller@27.0.0...@metamask/selected-network-controller@27.1.0
 [27.0.0]: https://github.com/MetaMask/core/compare/@metamask/selected-network-controller@26.1.7...@metamask/selected-network-controller@27.0.0
