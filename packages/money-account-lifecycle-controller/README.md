@@ -102,7 +102,6 @@ Every migrator must follow these rules:
 - If a submission's outcome is unknown, the migrator queries its status before signing or submitting again.
 - Once completed, it stays completed. Later calls return quickly without side effects.
 - A context the migrator doesn't apply to returns `not_required`; it doesn't throw. A thrown error is treated as `pending` and reported.
-- Any signature a migrator needs must not trigger an extra 2FA prompt. For example, it must be covered by `@metamask/money-account-mfa-whitelist`, because calls can happen unattended.
 - The migrator owns its kill switch. While disabled it returns `not_required` from `reconcile` and `getStatus` and keeps any pending work in its own state. The controller reads statuses again when remote feature flags change, so turning the flag back on makes `getStatus` report the pending work, and the next `startMigration` resumes it without creating a duplicate. A disabled migrator does not hold back its phase, so if the phase passes while it is disabled, the work is never run.
 - The migrator owns and persists its own progress. `getStatus` reads that state synchronously, makes no network calls, and must not return secrets (no signatures or signed messages).
 - Results, reasons, thrown error messages and `details` are recorded in state logs and reported to Sentry, so they must not contain secrets or personal data.
