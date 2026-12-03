@@ -653,6 +653,23 @@ describe('VendorOnboardingController', () => {
       });
     });
 
+    it('requires an email to send a Kalshi code, and signs and sends nothing', async () => {
+      const signer: KalshiRequestSigner = vi.fn();
+      await withController(
+        { options: { kalshiRequestSigner: signer } },
+        async ({ controller, handlers }) => {
+          handlers.getStep.mockResolvedValue(KALSHI_SESSION_STEP);
+
+          await expect(
+            controller.sendEmailOtp({ vendor: 'kalshi' }),
+          ).rejects.toThrow('a Kalshi email is required');
+
+          expect(signer).not.toHaveBeenCalled();
+          expect(handlers.sendEmailOtp).not.toHaveBeenCalled();
+        },
+      );
+    });
+
     it('does not open the session when signing fails', async () => {
       const signer: KalshiRequestSigner = vi
         .fn()
