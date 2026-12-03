@@ -1,3 +1,4 @@
+import type { Mock } from 'vitest';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
@@ -6,11 +7,13 @@ import {
 } from '../../../src/constants/lighterConfig.js';
 import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
 import { LighterApiError } from '../../../src/services/LighterClientService.js';
+import type { LighterWasmCall } from '../../../src/types/lighter-types.js';
 import {
   ACCOUNT,
   buildProvider,
   finishPendingTimersAfterEach,
 } from '../../helpers/lighterProvider.js';
+import { createMockInfrastructure } from '../../helpers/serviceMocks.js';
 
 vi.mock(
   import('../../../src/services/LighterClientService'),
@@ -30,6 +33,21 @@ const orders = (count: number): { symbol: string; orderId: string }[] =>
   }));
 const nonces = (infos: string[]): number[] =>
   infos.map((info) => (JSON.parse(info) as { Nonce: number }).Nonce);
+
+function onSecondCancelSignature(
+  bridge: ReturnType<typeof buildProvider>['bridge'],
+  action: () => Promise<void>,
+): void {
+  const execute = (bridge.execute as Mock).getMockImplementation() as (
+    call: LighterWasmCall,
+  ) => Promise<unknown>;
+  (bridge.execute as Mock).mockImplementation(async (call: LighterWasmCall) => {
+    if (call.function === '_signCancelOrder' && call.params[2] === '2') {
+      await action();
+    }
+    return await execute(call);
+  });
+}
 
 function snapshot(
   client: ReturnType<typeof buildProvider>['clientInstance'],
@@ -83,28 +101,14 @@ describe('Lighter batch writes', () => {
     expect(await provider.getRecoveredDispatches()).toStrictEqual([]);
   });
 
-  it('reuses the first rejected nonce for the next chunk only after a clean 400', async () => {
-    const { provider, clientInstance } = build();
-    clientInstance.sendTxBatch.mockRejectedValueOnce(
-      new LighterApiError('Invalid transaction', 21100, 400),
-    );
-    const result = await provider.cancelOrders(orders(16));
-    expect(result).toMatchObject({ successCount: 1, failureCount: 15 });
-    expect(result.results.slice(0, 15)).toStrictEqual(
-      orders(15).map((order) => ({
-        ...order,
-        providerId: 'lighter',
-        success: false,
-        error: 'Invalid transaction',
-      })),
-    );
-    expect(nonces(clientInstance.sendTxBatch.mock.calls[1][1])).toStrictEqual([
-      42,
-    ]);
-    expect(await provider.getRecoveredDispatches()).toStrictEqual([]);
-  });
-
   it.each([
+    [
+      'HTTP 400 after dispatch',
+      0,
+      async (): Promise<string[]> => {
+        throw new LighterApiError('invalid transaction', 21100, 400);
+      },
+    ],
     [
       'timeout',
       0,
@@ -143,7 +147,7 @@ describe('Lighter batch writes', () => {
       );
       expect(result.results[15]).toMatchObject({
         success: false,
-        error: expect.stringMatching(/not sent/iu),
+        error: PERPS_ERROR_CODES.BATCH_CANCEL_FAILED,
       });
       expect(clientInstance.sendTxBatch).toHaveBeenCalledTimes(1);
       expect(
@@ -155,6 +159,99 @@ describe('Lighter batch writes', () => {
       );
     },
   );
+
+  it('recovers an executed prefix after the venue returns HTTP 400', async () => {
+    const { provider, clientInstance } = build();
+    clientInstance.sendTxBatch.mockImplementationOnce(async () => {
+      const [queued] = await provider.getRecoveredDispatches();
+      clientInstance.getTx.mockResolvedValueOnce({
+        hash: queued.txHash,
+        accountIndex: 28,
+        apiKeyIndex: 7,
+        nonce: 42,
+        status: 2,
+      });
+      throw new LighterApiError('invalid suffix', 21100, 400);
+    });
+    const result = await provider.cancelOrders(orders(16));
+    expect(result.results[0].error).toBe(
+      PERPS_ERROR_CODES.BATCH_SUBMISSION_UNCONFIRMED,
+    );
+    expect(result.results[15].error).toBe(
+      PERPS_ERROR_CODES.BATCH_CANCEL_FAILED,
+    );
+    expect(await provider.reconcileRecoveredDispatches()).toContainEqual(
+      expect.objectContaining({
+        intent: 'cancelOrder:BTC:1',
+        outcome: 'succeeded',
+      }),
+    );
+    expect(clientInstance.sendTxBatch).toHaveBeenCalledTimes(1);
+  });
+
+  it('journals accepted transactions against the original session after a wallet switch', async () => {
+    const { provider, clientInstance, getUserAddressMock } = build();
+    clientInstance.sendTxBatch.mockImplementationOnce(async () => {
+      getUserAddressMock.mockReturnValue('0xbbbb');
+      return ['accepted'];
+    });
+    expect((await provider.cancelOrders(orders(1))).success).toBe(false);
+    getUserAddressMock.mockReturnValue(ACCOUNT.l1Address);
+    expect(await provider.getRecoveredDispatches()).toMatchObject([
+      { intent: 'cancelOrder:BTC:1', outcome: 'succeeded' },
+    ]);
+  });
+
+  it('does not reserve any nonce when signing fails partway through a chunk', async () => {
+    const { provider, clientInstance, bridge } = build();
+    onSecondCancelSignature(bridge, async () => {
+      throw new Error('signing failed');
+    });
+    expect((await provider.cancelOrders(orders(2))).error).toContain(
+      'signing failed',
+    );
+    expect(clientInstance.sendTxBatch).not.toHaveBeenCalled();
+    expect(await provider.getRecoveredDispatches()).toStrictEqual([]);
+    expect((await provider.cancelOrders(orders(1))).success).toBe(true);
+    expect(nonces(clientInstance.sendTxBatch.mock.calls[0][1])).toStrictEqual([
+      42,
+    ]);
+  });
+
+  it('does not overwrite a ledger entry observed between signing and dispatch', async () => {
+    const infra = createMockInfrastructure();
+    const { provider, clientInstance, bridge } = buildProvider({
+      platformDependencies: infra,
+      registeredKey: '9c'.repeat(40),
+    });
+    onSecondCancelSignature(bridge, async () => {
+      await infra.diskCache.setItem(
+        'lighterNonceLedger:testnet:28:7',
+        JSON.stringify({
+          version: 4,
+          consumedFloor: 0,
+          recovered: [],
+          entries: [
+            {
+              nonce: 42,
+              txHash: 'beef',
+              expiresAt: Date.now() + 600000,
+              kind: 13,
+              intent: 'existing',
+              owner: null,
+            },
+          ],
+        }),
+      );
+    });
+    expect((await provider.cancelOrders(orders(2))).error).toContain(
+      'Unresolved Lighter dispatch',
+    );
+    expect(clientInstance.sendTxBatch).not.toHaveBeenCalled();
+    expect(await provider.getRecoveredDispatches()).toMatchObject([
+      { intent: 'existing' },
+    ]);
+  });
 
   it('records every intent before dispatch and releases an expired absent batch for reuse', async () => {
     const { provider, clientInstance } = build();
@@ -170,11 +267,17 @@ describe('Lighter batch writes', () => {
     vi.useFakeTimers();
     try {
       vi.setSystemTime(Date.now() + 700_000);
+      clientInstance.getTx
+        .mockResolvedValueOnce(null)
+        .mockRejectedValueOnce(new Error('lookup unavailable'));
+      expect(await provider.reconcileRecoveredDispatches()).toMatchObject([
+        { intent: 'cancelOrder:BTC:2' },
+      ]);
       expect(await provider.reconcileRecoveredDispatches()).toStrictEqual([]);
-      expect((await provider.cancelOrders(orders(1))).success).toBe(true);
-      expect(nonces(clientInstance.sendTxBatch.mock.calls[1][1])).toStrictEqual(
-        [42],
-      );
+      expect((await provider.cancelOrder(orders(1)[0])).success).toBe(true);
+      expect(
+        nonces([clientInstance.sendTx.mock.calls[0][1] as string]),
+      ).toStrictEqual([42]);
     } finally {
       vi.useRealTimers();
     }

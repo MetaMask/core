@@ -281,6 +281,7 @@ import type {
   LighterWsMarketStatsMessage,
 } from '../types/lighter-types.js';
 import { getCaipAccountAddress } from '../utils/accountUtils.js';
+import { batchRouteRefusal } from '../utils/batchRoute.js';
 import { resolveCloseSelection } from '../utils/closePositions.js';
 import {
   PERPS_ERROR_ACTION,
@@ -373,7 +374,7 @@ type LighterBatchIntent = {
   sign: (accountIndex: number, nonce: number) => Promise<LighterTxResult>;
 };
 
-type BatchReceipt = { accepted: number } | { rejected: string };
+const LIGHTER_CHASE_PREFIX = 'lighter-chase:';
 
 /**
  * @param results - Target outcomes in caller order.
@@ -383,7 +384,13 @@ type BatchReceipt = { accepted: number } | { rejected: string };
 function summarizeBatch<Target extends BatchOutcome>(
   results: Target[],
   error?: string,
-): Omit<ClosePositionsResult, 'results'> & { results: Target[] } {
+): {
+  success: boolean;
+  successCount: number;
+  failureCount: number;
+  results: Target[];
+  error?: string;
+} {
   if (error !== undefined) {
     for (const result of results) {
       if (!result.success) {
@@ -1023,7 +1030,7 @@ type TpslManualRecovery = {
 /** Maximum durable recovered-dispatch outcomes retained per nonce ledger. */
 const LIGHTER_RECOVERED_DISPATCH_LIMIT = 32;
 /** Keep older ledgers readable even when reducing the configured batch size. */
-const LIGHTER_NONCE_LEDGER_LIMIT = Math.max(16, LIGHTER_REST_BATCH_SIZE);
+const LIGHTER_NONCE_LEDGER_LIMIT = 16;
 /** Bounded native testnet probes retain a one-percent slippage default. */
 const LIGHTER_NATIVE_PROBE_DEFAULT_SLIPPAGE = 0.01;
 /** Maximum durable TP/SL manual-recovery obligations retained per network. */
@@ -3528,7 +3535,8 @@ export class LighterProvider implements PerpsProvider {
     const reservationKey = `${accountIndex}:${apiKeyIndex}`;
     // A batch can prove its nonces absent in different reconciliation passes.
     // Recompute the floor from all surviving obligations rather than popping
-    // just the last reservation (which could strand a hole below it).
+    // just the last reservation. Writes are serialized: accepted nonces are
+    // covered by consumedFloor and every unresolved send has a durable entry.
     let releasedNonce = false;
     const remaining: typeof doc.entries = [];
     const commitReservations = (): void => {
@@ -8254,7 +8262,7 @@ export class LighterProvider implements PerpsProvider {
           afterAccepted?: () => Promise<void>;
         },
       ) => Promise<LighterSendTxResponse>,
-      submitBatch: (chunk: LighterBatchIntent[]) => Promise<BatchReceipt>,
+      submitBatch: (chunk: LighterBatchIntent[]) => Promise<number>,
     ) => Promise<Result>,
     generationAtIntent = this.#sessionGeneration,
     apiKeyIndex = this.#apiKeyIndex,
@@ -8612,7 +8620,7 @@ export class LighterProvider implements PerpsProvider {
    * @param generation - Issuing wallet session.
    * @param firstNonce - Venue nonce including the durable reservation floor.
    * @param chunk - Ordered transactions in this request.
-   * @returns The matched prefix, or the venue's proven rejection.
+   * @returns Number of confirmed transactions at the start of the chunk.
    */
   async #submitBatchChunk(
     accountIndex: number,
@@ -8620,7 +8628,7 @@ export class LighterProvider implements PerpsProvider {
     generation: number,
     firstNonce: number,
     chunk: LighterBatchIntent[],
-  ): Promise<BatchReceipt> {
+  ): Promise<number> {
     const entries: LighterNonceLedgerDoc['entries'] = [];
     const infos: string[] = [];
     const nextFloor = firstNonce + chunk.length;
@@ -8672,48 +8680,15 @@ export class LighterProvider implements PerpsProvider {
         entries.map((entry) => entry.kind),
         infos,
       );
-    } catch (error) {
-      if (
-        !(
-          error instanceof LighterApiError &&
-          error.httpStatus === 400 &&
-          error.code !== 200
-        )
-      ) {
-        return { accepted: 0 }; // Ambiguous dispatch: keep every entry for reconciliation.
-      }
-      // A validated HTTP 400 rejected the whole request before queueing.
-      await this.#withLedgerLock(
-        accountIndex,
-        async () => {
-          const doc = await this.#readNonceLedger(accountIndex, apiKeyIndex);
-          this.#assertSession(generation);
-          await this.#writeNonceLedger(
-            accountIndex,
-            {
-              ...doc,
-              entries: doc.entries.filter(
-                (entry) =>
-                  !entries.some(
-                    (sent) =>
-                      sent.nonce === entry.nonce &&
-                      sent.txHash === entry.txHash,
-                  ),
-              ),
-            },
-            apiKeyIndex,
-          );
-          this.#assertSession(generation);
-          this.#nonceReservations.set(key, firstNonce);
-        },
-        apiKeyIndex,
-      );
-      return { rejected: error.message };
+    } catch {
+      // Even a coded HTTP 400 can mask a queued prefix. Only reconciliation
+      // may release these nonces; do not submit another chunk.
+      return 0;
     }
     // A short array confirms only its prefix. An overlong response has no
     // unambiguous alignment; retain the whole chunk rather than guessing.
     if (hashes.length > chunk.length) {
-      return { accepted: 0 };
+      return 0;
     }
     const missing = hashes.indexOf('');
     const accepted = missing < 0 ? hashes.length : missing;
@@ -8734,7 +8709,7 @@ export class LighterProvider implements PerpsProvider {
         throw ensureError(fenceError);
       }
     }
-    return { accepted };
+    return accepted;
   }
 
   /**
@@ -8762,28 +8737,21 @@ export class LighterProvider implements PerpsProvider {
       offset += LIGHTER_REST_BATCH_SIZE
     ) {
       const chunk = targets.slice(offset, offset + LIGHTER_REST_BATCH_SIZE);
-      const receipt = await this.#withVenueWriteLock(
+      const accepted = await this.#withVenueWriteLock(
         accountIndex,
         (_nextNonce, _submit, submitBatch) => submitBatch(chunk),
         generation,
       );
-      if ('rejected' in receipt) {
-        for (const target of chunk) {
-          target.result.error = receipt.rejected || failure;
-        }
-        continue;
-      }
       for (const [index, target] of chunk.entries()) {
-        if (index < receipt.accepted) {
+        if (index < accepted) {
           target.result.success = true;
         } else {
           target.result.error = PERPS_ERROR_CODES.BATCH_SUBMISSION_UNCONFIRMED;
         }
       }
-      if (receipt.accepted !== chunk.length) {
+      if (accepted !== chunk.length) {
         for (const target of targets.slice(offset + chunk.length)) {
-          target.result.error =
-            'Not sent: previous Lighter batch outcome is unconfirmed';
+          target.result.error = failure;
         }
         break;
       }
@@ -13656,7 +13624,7 @@ export class LighterProvider implements PerpsProvider {
     assertStartCurrent();
     Object.assign(intent, freshIntent);
     intent.owner = this.#chaseOwner(intent.owner.accountIndex);
-    intent.handle = `lighter-chase:${this.#allocateClientOrderIndexes(1)[0]}`;
+    intent.handle = `${LIGHTER_CHASE_PREFIX}${this.#allocateClientOrderIndexes(1)[0]}`;
     const io = this.#chaseIo(intent, generation);
     try {
       const record = await this.#withNativeProbeStart(
@@ -14538,7 +14506,7 @@ export class LighterProvider implements PerpsProvider {
                 (child) => child.observation?.orderId === order.orderId,
               ),
           );
-          return chase || order.orderId.startsWith('lighter-chase:')
+          return chase || order.orderId.startsWith(LIGHTER_CHASE_PREFIX)
             ? {
                 ...order,
                 orderId: chase?.intent.handle ?? order.orderId,
@@ -14546,21 +14514,9 @@ export class LighterProvider implements PerpsProvider {
               }
             : order;
         });
-        for (const [index, order] of routed.entries()) {
-          if (order.orderType === 'chase') {
-            try {
-              this.#interruptChaseHandle(order);
-            } catch (error) {
-              results[index].error = ensureError(error).message;
-            }
-          }
-        }
         const ordinary: number[] = [];
         for (const [index, order] of routed.entries()) {
           this.#assertSession(generation);
-          if (results[index].error !== undefined) {
-            continue;
-          }
           if (order.orderType === 'twap') {
             // Batch operations never opt in to the native testnet probe.
             results[index].error = LIGHTER_TWAP_CANCEL_UNSUPPORTED;
@@ -14586,7 +14542,7 @@ export class LighterProvider implements PerpsProvider {
             const result = results[index];
             const market = markets.get(result.symbol);
             if (!market) {
-              result.error = `Unknown Lighter market: ${result.symbol}`;
+              result.error = PERPS_ERROR_CODES.BATCH_CANCEL_FAILED;
               continue;
             }
             targets.push({
@@ -15434,6 +15390,9 @@ export class LighterProvider implements PerpsProvider {
       throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
     }
     const selection = resolveCloseSelection(params);
+    if (selection.kind === 'refused') {
+      return batchRouteRefusal();
+    }
     const symbols = new Set(
       selection.kind === 'symbols' ? selection.symbols : [],
     );

@@ -1700,13 +1700,19 @@ describe('PerpsController default provider', () => {
           providerId: 'lighter',
           targets: [{ symbol: 'BTC', providerId: 'hyperliquid' }],
         }),
-      ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED);
+      ).resolves.toMatchObject({
+        status: 'none',
+        error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
+      });
       await expect(
         controller.cancelOrders({
           providerId: 'lighter',
           orders: [{ orderId: '1', providerId: 'hyperliquid' }],
         }),
-      ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED);
+      ).resolves.toMatchObject({
+        status: 'none',
+        error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
+      });
       expect(mockTradingServiceInstance.cancelOrders).not.toHaveBeenCalled();
       expect(mockTradingServiceInstance.closePositions).not.toHaveBeenCalled();
     });

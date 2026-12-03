@@ -48,7 +48,8 @@ import type {
   PerpsFeeResolution,
   PerpsTraceStatus,
 } from '../types/index.js';
-import { resolveBatchRoute } from '../utils/batchRoute.js';
+import { batchRouteRefusal, resolveBatchRoute } from '../utils/batchRoute.js';
+import type { ResolvedBatchRoute } from '../utils/batchRoute.js';
 import { resolveCancelSelection } from '../utils/cancelOrders.js';
 import { resolveCloseSelection } from '../utils/closePositions.js';
 import type { CloseSelection } from '../utils/closePositions.js';
@@ -99,7 +100,10 @@ type AttributionTrackingData = Pick<
 >;
 
 /** A close selection that reaches at least one venue or position. */
-type NonEmptyCloseSelection = Exclude<CloseSelection, { kind: 'none' }>;
+type NonEmptyCloseSelection = Exclude<
+  CloseSelection,
+  { kind: 'none' | 'refused' }
+>;
 
 /**
  * Whether a write failed because the signer could not sign it (a locked
@@ -2113,12 +2117,14 @@ export class TradingService {
    * @param options - The configuration options.
    * @param options.provider - The perps provider instance.
    * @param options.params - The operation parameters.
+   * @param options.batchRoute - Route already checked by the controller, if applicable.
    * @param options.context - The service context for dependencies.
    * @param options.assertCurrent - Verifies the issuing account and provider before writes.
    * @param options.withStreamPause - The with stream pause value.
    * @returns The result of the operation.
    */
   async cancelOrders(options: {
+    batchRoute?: ResolvedBatchRoute;
     provider: PerpsProvider;
     params: CancelOrdersParams;
     context: ServiceContext;
@@ -2130,14 +2136,14 @@ export class TradingService {
   }): Promise<CancelOrdersResult> {
     const { provider, context, withStreamPause } = options;
     const selection = resolveCancelSelection(options.params);
-    const { providerId, refusal } = resolveBatchRoute(
-      provider,
-      options.params.providerId,
-      selection.kind !== 'orders' && selection.kind !== 'none',
-    );
-    if (refusal) {
-      return refusal;
+    const batchRoute =
+      options.batchRoute ??
+      resolveBatchRoute(provider, options.params.providerId, selection);
+    if (batchRoute.kind === 'refused' || selection.kind === 'refused') {
+      return batchRouteRefusal();
     }
+    const providerId =
+      batchRoute.kind === 'routed' ? batchRoute.providerId : undefined;
     const params = { ...options.params, providerId };
 
     const traceId = uuidv4();
@@ -2678,24 +2684,26 @@ export class TradingService {
    * @param options - The configuration options.
    * @param options.provider - The perps provider instance.
    * @param options.params - The operation parameters.
+   * @param options.batchRoute - Route already checked by the controller, if applicable.
    * @param options.context - The service context for dependencies.
    * @returns The result of the operation.
    */
   async closePositions(options: {
+    batchRoute?: ResolvedBatchRoute;
     provider: PerpsProvider;
     params: ClosePositionsParams;
     context: ServiceContext;
   }): Promise<ClosePositionsResult> {
     const { provider, context } = options;
     const selection = resolveCloseSelection(options.params);
-    const { providerId: route, refusal } = resolveBatchRoute(
-      provider,
-      options.params.providerId,
-      selection.kind === 'all' || selection.kind === 'symbols',
-    );
-    if (refusal) {
-      return refusal;
+    const batchRoute =
+      options.batchRoute ??
+      resolveBatchRoute(provider, options.params.providerId, selection);
+    if (batchRoute.kind === 'refused' || selection.kind === 'refused') {
+      return batchRouteRefusal();
     }
+    const route =
+      batchRoute.kind === 'routed' ? batchRoute.providerId : undefined;
     const params =
       route === undefined
         ? options.params

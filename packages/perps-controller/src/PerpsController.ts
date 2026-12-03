@@ -253,7 +253,7 @@ import {
 } from './utils/advancedOrderLists.js';
 import type { CanceledChaseOrder } from './utils/advancedOrderLists.js';
 import { withBatchOperationStatus } from './utils/batchOperationStatus.js';
-import { resolveBatchRoute } from './utils/batchRoute.js';
+import { batchRouteRefusal, resolveBatchRoute } from './utils/batchRoute.js';
 import { resolveCancelSelection } from './utils/cancelOrders.js';
 import { resolveCloseSelection } from './utils/closePositions.js';
 import {
@@ -5069,17 +5069,16 @@ export class PerpsController extends BaseController<
     } finally {
       assertCurrent();
     }
-    const { providerId, refusal } = resolveBatchRoute(
+    const batchRoute = resolveBatchRoute(
       provider,
       request.providerId,
-      selection.kind !== 'orders' && selection.kind !== 'none',
+      selection,
     );
-    if (providerId !== undefined) {
-      request.providerId = providerId;
+    if (batchRoute.kind === 'refused') {
+      return withBatchOperationStatus(batchRouteRefusal());
     }
-    if (refusal) {
-      return withBatchOperationStatus(refusal);
-    }
+    const providerId =
+      batchRoute.kind === 'routed' ? batchRoute.providerId : undefined;
 
     if (
       selection.kind === 'orders' &&
@@ -5092,7 +5091,8 @@ export class PerpsController extends BaseController<
 
     const result = await this.#tradingService.cancelOrders({
       provider,
-      params: request,
+      batchRoute,
+      params: providerId === undefined ? request : { ...request, providerId },
       assertCurrent: () => assertCurrent(provider),
       context: this.#createServiceContext('cancelOrders', {
         getOpenOrders: (readParams) => {
@@ -5166,18 +5166,21 @@ export class PerpsController extends BaseController<
     };
     const selection = resolveCloseSelection(request);
     const provider = await this.#getActiveProviderWhenReady();
-    const { providerId, refusal } = resolveBatchRoute(
+    const batchRoute = resolveBatchRoute(
       provider,
       request.providerId,
-      selection.kind === 'symbols' || selection.kind === 'all',
+      selection,
     );
-    if (refusal) {
-      return withBatchOperationStatus(refusal);
+    if (batchRoute.kind === 'refused') {
+      return withBatchOperationStatus(batchRouteRefusal());
     }
+    const providerId =
+      batchRoute.kind === 'routed' ? batchRoute.providerId : undefined;
     this.#ensureTradingServiceDeps();
 
     const result = await this.#tradingService.closePositions({
       provider,
+      batchRoute,
       params: providerId === undefined ? request : { ...request, providerId },
       context: this.#createServiceContext('closePositions', {
         getPositions: (readParams) => this.getPositions(readParams),

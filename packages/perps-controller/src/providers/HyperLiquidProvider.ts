@@ -216,6 +216,7 @@ import {
   reconcileTwapExecution,
   supersedesTwapOrder,
 } from '../utils/advancedOrders.js';
+import { batchRouteRefusal } from '../utils/batchRoute.js';
 import { isValidCapabilitySymbol } from '../utils/capabilitySymbols.js';
 import { resolveCloseSelection } from '../utils/closePositions.js';
 import {
@@ -12514,6 +12515,9 @@ export class HyperLiquidProvider implements PerpsProvider {
       // target names another venue), closes nothing: a missing symbol list is
       // close-all, and a target list must not be read that way.
       const selection = resolveCloseSelection(params);
+      if (selection.kind === 'refused') {
+        return batchRouteRefusal();
+      }
       let requestedSymbols: string[] | undefined;
       if (selection.kind === 'none') {
         requestedSymbols = [];

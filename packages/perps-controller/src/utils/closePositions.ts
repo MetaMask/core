@@ -1,4 +1,3 @@
-import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type { ClosePositionsParams } from '../types/index.js';
 
 /**
@@ -6,6 +5,7 @@ import type { ClosePositionsParams } from '../types/index.js';
  * empty one selects nothing; a legacy omitted or empty `symbols` list is close-all.
  */
 export type CloseSelection =
+  | { kind: 'refused' }
   | { kind: 'all' }
   | { kind: 'none' }
   | {
@@ -27,7 +27,7 @@ export function resolveCloseSelection(
     params.providerId !== undefined &&
     params.targets?.some((target) => target.providerId !== params.providerId)
   ) {
-    throw new Error(PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED);
+    return { kind: 'refused' };
   }
   if (params.targets !== undefined) {
     return params.targets.length === 0

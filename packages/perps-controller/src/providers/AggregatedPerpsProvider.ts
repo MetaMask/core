@@ -136,6 +136,7 @@ import {
   buildAggregatedAccountState,
   getAccountAggregateMetadata,
 } from '../utils/accountAggregation.js';
+import { batchRouteRefusal } from '../utils/batchRoute.js';
 import { resolveCloseSelection } from '../utils/closePositions.js';
 import { carryProviderErrorCause } from '../utils/errorContext.js';
 import { ensureError } from '../utils/errorUtils.js';
@@ -1524,13 +1525,21 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     const results = settled.map((result, index) => {
       if (result.status === 'fulfilled') {
         return {
-          ...targets[index],
+          orderId: targets[index].orderId,
+          symbol: targets[index].symbol,
+          ...(targets[index].providerId !== undefined && {
+            providerId: targets[index].providerId,
+          }),
           success: result.value.success,
           error: result.value.error,
         };
       }
       return {
-        ...targets[index],
+        orderId: targets[index].orderId,
+        symbol: targets[index].symbol,
+        ...(targets[index].providerId !== undefined && {
+          providerId: targets[index].providerId,
+        }),
         success: false,
         error: ensureError(result.reason).message,
       };
@@ -1575,6 +1584,9 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     // that only reads `symbols` and `closeAll` would treat a missing symbol
     // list as close-every-position.
     const selection = resolveCloseSelection(params);
+    if (selection.kind === 'refused') {
+      return batchRouteRefusal();
+    }
     // An explicit empty target list closes nothing; it never falls through
     // to a bulk close.
     if (selection.kind === 'none') {

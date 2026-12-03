@@ -5,10 +5,11 @@ import type {
   CancelOrdersResult,
   PerpsProvider,
 } from '../types/index.js';
-import { resolveBatchRoute } from './batchRoute.js';
+import { batchRouteRefusal, resolveBatchRoute } from './batchRoute.js';
 
 /** Normalized cancel selector; empty filters never become cancel-all. */
 export type CancelSelection =
+  | { kind: 'refused' }
   | { kind: 'all' }
   | { kind: 'none' }
   | { kind: 'orders'; orders: NonNullable<CancelOrdersParams['orders']> }
@@ -63,7 +64,7 @@ export function resolveCancelSelection(
     params.providerId !== undefined &&
     params.orders?.some((order) => order.providerId !== params.providerId)
   ) {
-    throw new Error(PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED);
+    return { kind: 'refused' };
   }
   if (params.cancelAll === true) {
     return { kind: 'all' };
@@ -97,9 +98,7 @@ export function getUnroutedCancelOrdersRefusal(
   provider: PerpsProvider,
   selection: CancelSelection,
 ): CancelOrdersResult | undefined {
-  return resolveBatchRoute(
-    provider,
-    undefined,
-    selection.kind !== 'orders' && selection.kind !== 'none',
-  ).refusal;
+  return resolveBatchRoute(provider, undefined, selection).kind === 'refused'
+    ? batchRouteRefusal()
+    : undefined;
 }
