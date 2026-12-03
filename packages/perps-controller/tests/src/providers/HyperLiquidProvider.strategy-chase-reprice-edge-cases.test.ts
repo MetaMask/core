@@ -1381,6 +1381,35 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
     vi.useRealTimers();
   });
 
+  it('releases the waiting watch on disconnect without claiming a timed-out child never rested', async () => {
+    const onWaitingChaseSettled = vi.fn();
+    provider = createTestProvider({ onWaitingChaseSettled });
+    const order = vi
+      .fn()
+      .mockRejectedValue(
+        new Error('Post only order would have immediately matched'),
+      );
+    useStrategyClients({ exchange: { order } });
+    const { orderId: handle } = await provider.placeOrder({
+      ...baseOrder,
+      orderType: 'chase',
+      chaseIntervalMs: 1000,
+    });
+    order.mockImplementationOnce(async () => {
+      const beforeDispatch =
+        mockClientService.getExchangeClient.mock.lastCall?.[0];
+      assert(beforeDispatch);
+      await beforeDispatch();
+      throw new Error('Transport timeout');
+    });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onWaitingChaseSettled).not.toHaveBeenCalled();
+    await provider.disconnect();
+    expect(onWaitingChaseSettled).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ handle, outcome: 'unconfirmed' }),
+    );
+  });
+
   it('reports an end when the provider disconnects during a first submission', async () => {
     const onWaitingChaseSettled = vi.fn();
     provider = createTestProvider({ onWaitingChaseSettled });

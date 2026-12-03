@@ -296,6 +296,7 @@ import {
   floorToSizeDecimals,
   formatPartialTpslSize,
   getPriceTick,
+  measuredDistanceBps,
   splitScaleSizes,
   validateOrderPrecision,
 } from '../utils/orderCalculations.js';
@@ -1150,9 +1151,8 @@ type HyperLiquidProviderOptions = {
   subscriptionBuilderAddressMainnet?: string;
   onChaseOrderMaxDistanceReached?: ChaseOrderMaxDistanceReachedHandler;
   /**
-   * Told when a waiting Chase settles: its first child rests, or it stops
-   * without ever resting. One push per settled waiting session; no reads are
-   * made to deliver it.
+   * Called once when a waiting Chase first rests, ends without resting, or
+   * is discarded during teardown before its submission can be confirmed.
    */
   onWaitingChaseSettled?: WaitingChaseSettledHandler;
   getAgentSigner?: HyperLiquidCredentials['getAgentSigner'];
@@ -1304,33 +1304,6 @@ const createScaleOrderIdentity = (count: number): ScaleOrderIdentity => {
 const getChaseScope = (
   context: Pick<AccountSupportContext, 'network' | 'userAddress'>,
 ): string => `${context.network}:${context.userAddress.toLowerCase()}`;
-
-/**
- * Adverse distance of a chase's most recently rested child from its arrival
- * price, in whole basis points, clamped at zero.
- *
- * @param params - The measurement inputs, all from the session.
- * @param params.isBuy - Side the chase rests on.
- * @param params.restingPrice - Price the child rested at.
- * @param params.arrivalPrice - The chase's arrival price.
- * @returns The rounded bps figure.
- */
-const measuredDistanceBps = (params: {
-  isBuy: boolean;
-  restingPrice: string;
-  arrivalPrice: string;
-}): number => {
-  const arrival = Number.parseFloat(params.arrivalPrice);
-  const resting = Number.parseFloat(params.restingPrice);
-  const adverseDistance = params.isBuy ? resting - arrival : arrival - resting;
-  return Number.isFinite(arrival) &&
-    arrival > 0 &&
-    Number.isFinite(adverseDistance)
-    ? Math.round(
-        (Math.max(0, adverseDistance) / arrival) * BASIS_POINTS_DIVISOR,
-      )
-    : 0;
-};
 
 /** An account's fees as the venue answers. */
 type UserFeesResponse = Awaited<ReturnType<InfoClient['userFees']>>;
@@ -11206,12 +11179,9 @@ export class HyperLiquidProvider implements PerpsProvider {
     // A chase that has never rested owns no price at all — not the one a
     // refused attempt used, nor the next attempt may use. One that rested
     // and has since been cancelled or filled keeps its last chased price.
-    const restingFields = session.pendingInitialPlacement
-      ? {}
-      : {
-          restingPrice: session.restingPrice,
-          distanceChasedBps: measuredDistanceBps(session),
-        };
+    const distanceChasedBps = session.pendingInitialPlacement
+      ? undefined
+      : measuredDistanceBps(session);
     return {
       handle,
       symbol: session.symbol,
@@ -11219,7 +11189,10 @@ export class HyperLiquidProvider implements PerpsProvider {
       originalSize: session.originalSize,
       remainingSize,
       arrivalPrice: session.arrivalPrice,
-      ...restingFields,
+      ...(!session.pendingInitialPlacement && {
+        restingPrice: session.restingPrice,
+      }),
+      ...(distanceChasedBps !== undefined && { distanceChasedBps }),
       restingOrderId: session.orderId,
       ...(session.maxDistanceBps === undefined
         ? {}
@@ -20097,6 +20070,23 @@ export class HyperLiquidProvider implements PerpsProvider {
           async (session) => await this.#rebalanceChaseSession(session),
         ),
       );
+      // A dispatched child may still be live. Release its watch without claiming
+      // a refusal: once this registry is gone there can be no reconciliation.
+      for (const [handle, session] of this.#chaseSessions) {
+        if (
+          session.pendingInitialPlacement &&
+          !session.settledReported &&
+          session.unresolvedSubmission
+        ) {
+          session.settledReported = true;
+          this.#onWaitingChaseSettled?.({
+            handle,
+            outcome: 'unconfirmed',
+            timestamp: Date.now(),
+            providerId: this.protocolId,
+          });
+        }
+      }
       this.#chaseSessions.clear();
       this.#chaseTerminations.clear();
       this.#terminatedChaseHandles.clear();

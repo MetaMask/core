@@ -778,7 +778,7 @@ export type ChaseOrder = {
   /**
    * Adverse distance of the chase's most recently rested child from arrival,
    * rounded to whole bps. Absent together with `restingPrice` while the
-   * chase has never rested.
+   * chase has never rested, or independently when the distance cannot be measured.
    */
   distanceChasedBps?: number;
   /**
@@ -983,7 +983,8 @@ export type ChaseOrderMaxDistanceReached = {
 /**
  * The outcome of a Chase that was accepted while no child rested, pushed
  * once by its provider when the session settles: either its first child
- * finally rested, or it stopped without ever resting.
+ * finally rested, it stopped without ever resting, or teardown ended observation
+ * before a submitted child could be confirmed.
  */
 export type WaitingChaseSettled = {
   handle: string;
@@ -999,6 +1000,10 @@ export type WaitingChaseSettled = {
   | {
       /** The session stopped without ever resting: no venue acceptance. */
       outcome: 'ended';
+    }
+  | {
+      /** Teardown ended observation before the venue confirmed the submission. */
+      outcome: 'unconfirmed';
     }
 );
 
@@ -1775,6 +1780,11 @@ export type CancelOrdersParams = {
   orders?: { orderId: string; providerId: PerpsProviderType }[];
   cancelAll?: boolean; // Explicitly cancel all orders
 };
+
+export type BatchCancelChase = Pick<
+  ChaseOrder,
+  'handle' | 'symbol' | 'restingOrderId' | 'providerId'
+>;
 
 export type CancelOrdersResult = {
   /**
@@ -3976,12 +3986,11 @@ export type PerpsProvider = {
    */
   subscribeToTwapOrders?(params: SubscribeTwapOrdersParams): () => void;
   getChaseOrders?(): Promise<ChaseOrder[]>;
-  /** Account-scoped local handles routable by batch cancel, including sessions between children. */
+  /** Account-scoped local handles routable by batch cancel, including sessions between children.
+   * On partial discovery, OrderDiscoveryError.chases retains the known handles. */
   getChaseOrdersForBatchCancel?(
     venues?: ReadonlySet<PerpsProviderType>,
-  ): Promise<
-    Pick<ChaseOrder, 'handle' | 'symbol' | 'restingOrderId' | 'providerId'>[]
-  >;
+  ): Promise<BatchCancelChase[]>;
   /**
    * Call back when a chase of the selected account was placed, re-priced,
    * filled or ended, so `getChaseOrders` is read on changes instead of on a
