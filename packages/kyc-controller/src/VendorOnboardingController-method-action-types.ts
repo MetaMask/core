@@ -37,8 +37,9 @@ export type VendorOnboardingControllerRecordMfaCompletedAction = {
 /**
  * Records the user's acceptance of the vendor's terms, then reads the step.
  *
- * Kalshi keeps the acceptance on the phone and sends it with every step
- * read. The idOS and identity provider consents wait on the phone until
+ * Vendors whose terms come from the idOS catalog (currently Kalshi) keep the
+ * acceptance on the phone and send it with every step read. The idOS,
+ * identity provider and consuming vendor consents wait on the phone until
  * the session exists, because kyc-api only takes consents on a session. If
  * a session already exists they are posted to it straight away.
  *
@@ -46,21 +47,23 @@ export type VendorOnboardingControllerRecordMfaCompletedAction = {
  *
  * @param params - The parameters.
  * @param params.vendor - The vendor.
- * @param params.disclaimerIds - Non-Kalshi vendors only. Accepted terms ids
- * from the vendor catalog.
+ * @param params.disclaimerIds - Vendors whose terms go straight to kyc-api.
+ * Accepted terms ids from the vendor catalog.
  * @param params.country - ISO 3166-1 alpha-3 country the terms were fetched
- * for. Kalshi: the country passed to `fetchSessionDisclaimersByCountry`,
- * sent with every step read. Required there, because kyc-api does not finish
- * the terms step without it.
- * @param params.idOS - Kalshi only. Accepted idOS documents (`key` and
- * `version` from {@link KycService.fetchSessionDisclaimersByCountry}).
- * @param params.kycProvider - Kalshi only. Accepted identity provider
+ * for. For vendors whose terms come from the idOS catalog, the country
+ * passed to `fetchSessionDisclaimersByCountry`, sent with every step read.
+ * Required there, because kyc-api does not finish the terms step without it.
+ * @param params.idOS - Vendors whose terms come from the idOS catalog only.
+ * Accepted idOS documents (`key` and `version` from
+ * {@link KycService.fetchSessionDisclaimersByCountry}).
+ * @param params.kycProvider - Same vendors only. Accepted identity provider
  * documents.
- * @param params.kycConsumer - Kalshi only. Accepted Kalshi documents (`key`
- * and `version` from `kycConsumer` in the country catalog). An empty list
- * is valid. Their keys are sent with every step read as the accepted ids.
- * @param params.credentialReusabilityConsentGiven - Kalshi only. Whether the
- * user lets idOS reuse their existing credentials. The screen asks for it,
+ * @param params.kycConsumer - Same vendors only. Accepted documents of the
+ * consuming vendor (`key` and `version` from `kycConsumer` in the country
+ * catalog). An empty list is valid. Their keys are sent with every step read
+ * as the accepted ids.
+ * @param params.credentialReusabilityConsentGiven - Same vendors only.
+ * Whether the user lets idOS reuse their existing credentials. The screen asks for it,
  * so it is an argument and never a default.
  * @returns The step the user is on once the terms are recorded.
  */
