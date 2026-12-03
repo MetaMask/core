@@ -1,4 +1,10 @@
 import { formatNumberWithHermesFallbacks } from './intl-fallbacks.js';
+import type {
+  NumberFormatOptions,
+  TrailingZeroDisplay,
+} from './intl-fallbacks.js';
+
+export type { TrailingZeroDisplay };
 
 const FALLBACK_LOCALE = 'en';
 
@@ -19,15 +25,8 @@ const threeSignificantDigits = {
 
 const numberFormatCache: Record<string, Intl.NumberFormat> = {};
 const dateTimeFormatCache: Record<string, Intl.DateTimeFormat> = {};
-const zeroFractionPatternCache: Record<string, RegExp | null> = {};
 
 type Value = number | bigint | `${number}`;
-
-/**
- * Whether whole currency amounts keep their zero decimals (`$28.00`, the
- * default) or drop them (`$28`).
- */
-export type TrailingZeroDisplay = 'auto' | 'stripIfInteger';
 
 export type FormatCurrencyOptions = Intl.NumberFormatOptions & {
   trailingZeroDisplay?: TrailingZeroDisplay;
@@ -41,7 +40,7 @@ type FormattersConfig = {
 
 function getCachedNumberFormat(
   locale: string,
-  options: Intl.NumberFormatOptions,
+  options: NumberFormatOptions,
 ): Intl.NumberFormat {
   const key = `${locale}_${JSON.stringify(options)}`;
 
@@ -55,7 +54,11 @@ function getCachedNumberFormat(
     format = new Intl.NumberFormat(locale, options);
   } catch (error) {
     if (error instanceof RangeError) {
-      format = new Intl.NumberFormat(locale, twoDecimals);
+      const fallbackOptions: NumberFormatOptions = {
+        ...twoDecimals,
+        trailingZeroDisplay: options.trailingZeroDisplay,
+      };
+      format = new Intl.NumberFormat(locale, fallbackOptions);
     } else {
       throw error;
     }
@@ -110,61 +113,6 @@ function withLessThan(signed: string, unsigned: string): string {
   return `<${signed}`;
 }
 
-/**
- * Escape text for use inside a regular expression.
- *
- * @param text - The text to escape.
- * @returns The escaped text.
- */
-function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
-}
-
-/**
- * Get a pattern for a decimal separator followed only by zeros, such as `.00`
- * in `$28.00`, `,00` in `28,00 €` or `٫٠٠` in `٢٨٫٠٠ US$`.
- *
- * @param locale - The locale.
- * @param numberingSystem - The digits the call asks for, such as `arab`.
- * @returns The pattern, or `null` when the locale's currency output shows no
- * decimal separator or digits to build it from.
- */
-function getZeroFractionPattern(
-  locale: string,
-  numberingSystem?: string,
-): RegExp | null {
-  const key = `${locale}|${numberingSystem ?? ''}`;
-  if (zeroFractionPatternCache[key] === undefined) {
-    const format = getCachedNumberFormat(locale, {
-      style: 'currency',
-      currency: 'USD',
-      ...(numberingSystem ? { numberingSystem } : {}),
-    });
-    // Read the digits from real output, since some scripts, such as Chinese
-    // `hanidec` (二八.〇〇), are not Unicode decimal digits.
-    const outputs = Array.from({ length: 10 }, (_, digit) =>
-      Array.from(format.format(digit)),
-    );
-    const digitIndex = outputs[0].findIndex(
-      (character, index) => character !== outputs[1][index],
-    );
-    const digits = outputs.map((characters) => characters[digitIndex]);
-    const separator = outputs[0][digitIndex + 1];
-    const zero = digits[0];
-    zeroFractionPatternCache[key] =
-      digitIndex >= 0 &&
-      separator &&
-      !digits.includes(separator) &&
-      digits.includes(outputs[0][digitIndex + 2])
-        ? new RegExp(
-            `${escapeRegExp(separator)}(?:${escapeRegExp(zero)})+(?!${digits.map(escapeRegExp).join('|')})`,
-            'u',
-          )
-        : null;
-  }
-  return zeroFractionPatternCache[key];
-}
-
 function formatNumber(
   config: FormattersConfig,
   value: Value,
@@ -192,88 +140,23 @@ function formatCurrency(
     return '';
   }
 
-  // Hermes ignores `trailingZeroDisplay`, so it is handled here, not by `Intl`.
   const { trailingZeroDisplay = config.trailingZeroDisplay, ...intlOptions } =
     options;
-  const formatOptions: Intl.NumberFormatOptions = {
-    style: 'currency',
-    currency,
-    ...(config.currencyDisplay
-      ? { currencyDisplay: config.currencyDisplay }
-      : {}),
-    ...intlOptions,
-  };
 
-  const formatted = formatNumberWithHermesFallbacks(
+  return formatNumberWithHermesFallbacks(
     getCachedNumberFormat,
     config.locale,
-    formatOptions,
-    value,
-  );
-
-  const zeroFraction = getZeroFractionPattern(
-    config.locale,
-    formatOptions.numberingSystem,
-  );
-  if (
-    trailingZeroDisplay !== 'stripIfInteger' ||
-    !zeroFraction?.test(formatted)
-  ) {
-    return formatted;
-  }
-
-  // Native compact output picks the plural from the value rounded to the shown
-  // decimals, so 1000.5 keeps `1 тыс. дирхама` while 1001 gets `дирхам`.
-  const shownDecimals = Math.max(
-    formatOptions.minimumFractionDigits ?? 0,
-    formatOptions.maximumFractionDigits ?? 0,
-  );
-  const roundedToShown = formatNumberWithHermesFallbacks(
-    getCachedNumberFormat,
-    'en',
     {
-      useGrouping: false,
-      minimumFractionDigits: shownDecimals,
-      maximumFractionDigits: shownDecimals,
+      style: 'currency',
+      currency,
+      ...(config.currencyDisplay
+        ? { currencyDisplay: config.currencyDisplay }
+        : {}),
+      ...intlOptions,
+      ...(trailingZeroDisplay ? { trailingZeroDisplay } : {}),
     },
     value,
   );
-  if (
-    formatOptions.notation === 'compact' &&
-    !Number.isInteger(Number(roundedToShown))
-  ) {
-    return formatted.replace(zeroFraction, '');
-  }
-
-  // Format again so plural currency names agree with the whole number. The
-  // rounding options would now act on whole units, so the value is rounded to
-  // its step here instead ($287.60 in $5 steps is $290).
-  const {
-    minimumSignificantDigits,
-    maximumSignificantDigits,
-    roundingIncrement,
-    roundingPriority,
-    ...wholeOptions
-  }: Intl.NumberFormatOptions & {
-    roundingIncrement?: number;
-    roundingPriority?: string;
-  } = formatOptions;
-  const { maximumFractionDigits = 0 } = getCachedNumberFormat(
-    config.locale,
-    formatOptions,
-  ).resolvedOptions();
-  const step =
-    roundingIncrement === undefined
-      ? undefined
-      : roundingIncrement * 10 ** -maximumFractionDigits;
-  const whole = formatNumberWithHermesFallbacks(
-    getCachedNumberFormat,
-    config.locale,
-    { ...wholeOptions, minimumFractionDigits: 0, maximumFractionDigits: 0 },
-    step ? Math.round(Number(value) / step) * step : value,
-  );
-  // An invalid currency code falls back to 2 decimals on both passes.
-  return whole.replace(zeroFraction, '');
 }
 
 function formatCurrencyCompact(
