@@ -4,6 +4,7 @@ import { noop } from 'lodash-es';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { mockModuleExcept } from '../../tests/mock-module-except.js';
+import { PaymentOverride } from '../constants.js';
 import type {
   TransactionData,
   TransactionPaymentToken,
@@ -32,12 +33,12 @@ vi.mock(import('../utils/transaction.js'));
 const TOKEN_ADDRESS_MOCK = '0x123';
 const ASSET_ID_MOCK: CaipAssetType = `eip155:1/erc20:${TOKEN_ADDRESS_MOCK}`;
 const NATIVE_ETH_ASSET_ID_MOCK: CaipAssetType = 'eip155:1/slip44:60';
+const NATIVE_GNOSIS_ERC20_ASSET_ID_MOCK: CaipAssetType =
+  'eip155:100/erc20:0x0000000000000000000000000000000000000000';
 const NATIVE_POLYGON_ERC20_ASSET_ID_MOCK: CaipAssetType =
   'eip155:137/erc20:0x0000000000000000000000000000000000001010';
 const NATIVE_POLYGON_ZERO_ASSET_ID_MOCK: CaipAssetType =
   'eip155:137/erc20:0x0000000000000000000000000000000000000000';
-const NATIVE_GNOSIS_ERC20_ASSET_ID_MOCK: CaipAssetType =
-  'eip155:100/erc20:0x0000000000000000000000000000000000000000';
 const FROM_MOCK = '0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed';
 const FROM_CHECKSUM_MOCK = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
 const FROM_ACCOUNT_ID_MOCK = 'from-account-id';
@@ -65,6 +66,16 @@ const SOLANA_ACCOUNT_MOCK = {
 } as AssetAccount;
 const SOL_ASSET_ID_MOCK: CaipAssetType = `${SOLANA_CHAIN_ID_MOCK}/slip44:501`;
 const SPL_ASSET_ID_MOCK: CaipAssetType = `${SOLANA_CHAIN_ID_MOCK}/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v`;
+
+function createTransactionDataMock(
+  overrides: Partial<TransactionData> = {},
+): TransactionData {
+  return {
+    isLoading: false,
+    tokens: [],
+    ...overrides,
+  };
+}
 
 function createMessengerMock(
   transactionData: Record<string, unknown> = {},
@@ -393,10 +404,6 @@ describe('Update Payment Token Action', () => {
       (_label, assetId) => {
         const updateTransactionDataMock =
           vi.fn<UpdateTransactionDataCallback>();
-        const paymentOverride = {
-          chainId: '0x1',
-          tokenAddress: '0x1111111111111111111111111111111111111111',
-        };
         const messenger = createMessengerMock({
           [TRANSACTION_ID_MOCK]: { isMaxAmount: true },
         });
@@ -412,17 +419,17 @@ describe('Update Payment Token Action', () => {
           },
         );
 
-        const transactionDataMock = {
-          isMaxAmount: true,
-          paymentOverride,
-          refundTo: FROM_MOCK,
+        const transactionDataMock = createTransactionDataMock({
           atomic: true,
-        } as unknown as TransactionData;
+          isMaxAmount: true,
+          paymentOverride: PaymentOverride.MoneyAccount,
+          refundTo: FROM_MOCK,
+        });
         updateTransactionDataMock.mock.calls[0][1](transactionDataMock);
 
         expect(transactionDataMock.isMaxAmount).toBe(false);
-        expect(transactionDataMock.paymentOverride).toStrictEqual(
-          paymentOverride,
+        expect(transactionDataMock.paymentOverride).toBe(
+          PaymentOverride.MoneyAccount,
         );
         expect(transactionDataMock.refundTo).toBe(FROM_MOCK);
         expect(transactionDataMock.atomic).toBe(true);
@@ -446,9 +453,9 @@ describe('Update Payment Token Action', () => {
         },
       );
 
-      const transactionDataMock = {
+      const transactionDataMock = createTransactionDataMock({
         isMaxAmount: true,
-      } as TransactionData;
+      });
       updateTransactionDataMock.mock.calls[0][1](transactionDataMock);
 
       expect(transactionDataMock.isMaxAmount).toBe(true);
@@ -471,10 +478,10 @@ describe('Update Payment Token Action', () => {
         },
       );
 
-      const transactionDataMock = {
+      const transactionDataMock = createTransactionDataMock({
         isMaxAmount: true,
         isPostQuote: true,
-      } as TransactionData;
+      });
       updateTransactionDataMock.mock.calls[0][1](transactionDataMock);
 
       expect(transactionDataMock.isMaxAmount).toBe(true);
@@ -495,7 +502,7 @@ describe('Update Payment Token Action', () => {
         },
       );
 
-      const transactionDataMock = {} as TransactionData;
+      const transactionDataMock = createTransactionDataMock();
       updateTransactionDataMock.mock.calls[0][1](transactionDataMock);
 
       expect(transactionDataMock.isMaxAmount).toBeUndefined();
@@ -662,9 +669,9 @@ describe('Update Payment Token Action', () => {
         },
       );
 
-      const transactionDataMock = {
+      const transactionDataMock = createTransactionDataMock({
         isMaxAmount: true,
-      } as TransactionData;
+      });
       updateTransactionDataMock.mock.calls[0][1](transactionDataMock);
 
       expect(transactionDataMock.isMaxAmount).toBe(false);
@@ -687,10 +694,10 @@ describe('Update Payment Token Action', () => {
         },
       );
 
-      const transactionDataMock = {
+      const transactionDataMock = createTransactionDataMock({
         isMaxAmount: true,
         isPostQuote: true,
-      } as TransactionData;
+      });
       updateTransactionDataMock.mock.calls[0][1](transactionDataMock);
 
       expect(transactionDataMock.isMaxAmount).toBe(true);
@@ -717,9 +724,9 @@ describe('Update Payment Token Action', () => {
         },
       );
 
-      const transactionDataMock = {
+      const transactionDataMock = createTransactionDataMock({
         isMaxAmount: true,
-      } as TransactionData;
+      });
       updateTransactionDataMock.mock.calls[0][1](transactionDataMock);
 
       expect(transactionDataMock.isMaxAmount).toBe(true);
