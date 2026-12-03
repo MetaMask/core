@@ -505,6 +505,18 @@ export type SentinelNetwork = {
 
   /** Whether smart transactions are supported for this chain. */
   smartTransactions?: boolean;
+
+  /** Gas sponsorship configuration for this chain. */
+  sponsorship?: {
+    /** Whether gas sponsorship is enabled for this chain. */
+    enabled: boolean;
+
+    /** Sponsorship rules configured for this chain. */
+    rules?: {
+      /** Name of the sponsorship rule. */
+      name: string;
+    }[];
+  };
 };
 
 /**

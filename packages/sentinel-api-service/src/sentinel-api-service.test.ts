@@ -88,6 +88,10 @@ const MOCK_NETWORKS = {
     relayTransactions: true,
     smartTransactions: true,
     sendBundle: true,
+    sponsorship: {
+      enabled: true,
+      rules: [{ name: 'UniswapSponsorshipRule' }],
+    },
     chainID: 1,
   },
   '10': {
@@ -544,6 +548,24 @@ describe('SentinelApiService', () => {
       service.destroy();
     });
 
+    it('throws a validation error when sponsorship is malformed', async () => {
+      const { service } = createService();
+      nock(NETWORKS_URL)
+        .get('/networks')
+        .once()
+        .reply(200, {
+          '1': {
+            network: MAINNET_SUBDOMAIN,
+            sponsorship: { enabled: 'yes' },
+          },
+        });
+
+      await expect(service.getNetworks()).rejects.toThrow(
+        SentinelApiResponseValidationError,
+      );
+      service.destroy();
+    });
+
     it('is callable via messenger action', async () => {
       const { service, rootMessenger } = createService();
       mockNetworks();
@@ -577,10 +599,17 @@ describe('SentinelApiService', () => {
     it('returns the network configuration from the network subdomain', async () => {
       const { service } = createService();
       mockNetworks();
-      nock(OPTIMISM_URL).get('/network').reply(200, MOCK_NETWORK);
+      const networkWithSponsorship = {
+        ...MOCK_NETWORK,
+        sponsorship: {
+          enabled: true,
+          rules: [{ name: 'UniswapSponsorshipRule' }],
+        },
+      };
+      nock(OPTIMISM_URL).get('/network').reply(200, networkWithSponsorship);
 
       const result = await service.getNetwork(CHAIN_ID_OPTIMISM);
-      expect(result).toStrictEqual(MOCK_NETWORK);
+      expect(result).toStrictEqual(networkWithSponsorship);
       service.destroy();
     });
 
