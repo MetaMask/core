@@ -11,6 +11,7 @@ export {
   getDefaultProfileMetricsControllerState,
 } from './ProfileMetricsController.js';
 export type {
+  ProfileAccount,
   ProfileMetricsServiceActions,
   ProfileMetricsServiceEvents,
   ProfileMetricsServiceMessenger,

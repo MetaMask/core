@@ -10,6 +10,7 @@ import {
 import type { Messenger } from '@metamask/messenger';
 import { SDK } from '@metamask/profile-sync-controller';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
+import type { Infer } from '@metamask/superstruct';
 import {
   array,
   boolean,
@@ -18,7 +19,6 @@ import {
   type as structType,
 } from '@metamask/superstruct';
 import { CaipChainIdStruct } from '@metamask/utils';
-import type { CaipChainId } from '@metamask/utils';
 import type { IDisposable } from 'cockatiel';
 
 import type { ProfileMetricsServiceMethodActions } from './ProfileMetricsService-method-action-types.js';
@@ -94,6 +94,13 @@ export type AccountWithScopes = {
   accountSource?: AccountSource;
   proof?: AccountOwnershipProof;
 };
+
+/**
+ * A profile account address and its chain scopes returned by the auth API.
+ */
+export type ProfileAccount = Infer<
+  typeof VerifiedAccountsResponseStruct
+>[number];
 
 /**
  * The shape of the request object for submitting metrics.
@@ -481,7 +488,7 @@ export class ProfileMetricsService {
    */
   async fetchVerifiedAccounts(
     entropySourceId?: string | null,
-  ): Promise<{ account: string; scopes: CaipChainId[] }[]> {
+  ): Promise<ProfileAccount[]> {
     return await this.#fetchVerifiedAccountsPolicy.execute(async () => {
       const authToken = await this.#messenger.call(
         'AuthenticationController:getBearerToken',
