@@ -113,6 +113,8 @@ const KALSHI_SESSION_STEP: KycStepInfo = {
 const VENDOR_DEFAULTS = {
   mfaCompleted: false,
   acceptedDisclaimerIds: [],
+  termsAcceptedLocally: false,
+  termsCountry: undefined,
   pendingConsents: null,
 };
 
@@ -347,9 +349,10 @@ describe('VendorOnboardingController', () => {
           const old = controller.refreshStep({ vendor: 'kalshi' });
           const step = await controller.submitTerms({
             vendor: 'kalshi',
-            disclaimerIds: ['a'],
+            country: 'USA',
             idOS: [],
             kycProvider: [],
+            kycConsumer: [],
             credentialReusabilityConsentGiven: false,
           });
           answerOld({ step: 'mfa', status: 'none', sessionId: null });
@@ -372,9 +375,10 @@ describe('VendorOnboardingController', () => {
 
           const action = controller.submitTerms({
             vendor: 'kalshi',
-            disclaimerIds: ['a'],
+            country: 'USA',
             idOS: [],
             kycProvider: [],
+            kycConsumer: [],
             credentialReusabilityConsentGiven: false,
           });
           await flushPromises();
@@ -407,9 +411,10 @@ describe('VendorOnboardingController', () => {
           // An action starts its own read, which answers first.
           await controller.submitTerms({
             vendor: 'kalshi',
-            disclaimerIds: ['a'],
+            country: 'USA',
             idOS: [],
             kycProvider: [],
+            kycConsumer: [],
             credentialReusabilityConsentGiven: false,
           });
           answerOld({ step: 'terms', status: 'none', sessionId: null });
@@ -437,9 +442,10 @@ describe('VendorOnboardingController', () => {
           const old = controller.refreshStep({ vendor: 'kalshi' });
           await controller.submitTerms({
             vendor: 'kalshi',
-            disclaimerIds: ['a'],
+            country: 'USA',
             idOS: [],
             kycProvider: [],
+            kycConsumer: [],
             credentialReusabilityConsentGiven: false,
           });
           const fresh = await controller.refreshStep({ vendor: 'kalshi' });
@@ -507,9 +513,13 @@ describe('VendorOnboardingController', () => {
   describe('submitTerms', () => {
     const KALSHI_TERMS = {
       vendor: 'kalshi' as const,
-      disclaimerIds: ['tos-v1', 'privacy-v1'],
+      country: 'USA',
       idOS: [{ key: 'idos-tos', version: '1' }],
       kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+      kycConsumer: [
+        { key: 'tos-v1', version: 'current' },
+        { key: 'privacy-v1', version: 'current' },
+      ],
       credentialReusabilityConsentGiven: false,
     };
 
@@ -526,6 +536,8 @@ describe('VendorOnboardingController', () => {
         expect(handlers.acceptVendorTerms).not.toHaveBeenCalled();
         expect(handlers.submitSessionDisclaimers).not.toHaveBeenCalled();
         expect(handlers.getStep).toHaveBeenCalledWith('kalshi', {
+          vendorTermsAcceptedLocally: true,
+          country: 'USA',
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
         });
         expect(controller.state.vendors.kalshi).toStrictEqual({
@@ -533,13 +545,102 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
+          termsAcceptedLocally: true,
+          termsCountry: 'USA',
           pendingConsents: {
             idOS: [{ key: 'idos-tos', version: '1' }],
             kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+            kycConsumer: [
+              { key: 'tos-v1', version: 'current' },
+              { key: 'privacy-v1', version: 'current' },
+            ],
             credentialReusabilityConsentGiven: false,
           },
         });
       });
+    });
+
+    it('treats an empty kycConsumer list as accepted and posts it as an empty list', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep.mockResolvedValue({
+          step: 'kalshi_email_link',
+          status: 'none',
+          sessionId: 'sid-1',
+        });
+
+        await controller.submitTerms({ ...KALSHI_TERMS, kycConsumer: [] });
+
+        expect({
+          stepRead: handlers.getStep.mock.calls[0],
+          posted: handlers.submitSessionDisclaimers.mock.calls[0],
+          state: controller.state.vendors.kalshi,
+        }).toMatchInlineSnapshot(`
+          {
+            "posted": [
+              {
+                "credentialReusabilityConsentGiven": false,
+                "idOS": [
+                  {
+                    "key": "idos-tos",
+                    "version": "1",
+                  },
+                ],
+                "kycConsumer": [],
+                "kycProvider": [
+                  {
+                    "key": "sumsub-tos",
+                    "version": "2",
+                  },
+                ],
+                "sessionId": "sid-1",
+              },
+            ],
+            "state": {
+              "acceptedDisclaimerIds": [],
+              "mfaCompleted": false,
+              "pendingConsents": null,
+              "status": "none",
+              "step": "kalshi_email_link",
+              "termsAcceptedLocally": true,
+              "termsCountry": "USA",
+            },
+            "stepRead": [
+              "kalshi",
+              {
+                "country": "USA",
+                "vendorTermsAcceptedLocally": true,
+              },
+            ],
+          }
+        `);
+      });
+    });
+
+    it('does not send the local acceptance for terms saved before it was tracked', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              vendors: {
+                kalshi: {
+                  step: 'terms',
+                  status: 'none',
+                  mfaCompleted: false,
+                  acceptedDisclaimerIds: [],
+                  pendingConsents: null,
+                },
+              },
+            },
+          },
+        },
+        async ({ controller, handlers }) => {
+          handlers.getStep.mockResolvedValue({ step: 'terms', status: 'none' });
+
+          await controller.refreshStep({ vendor: 'kalshi' });
+
+          expect(handlers.getStep).toHaveBeenCalledWith('kalshi', {});
+        },
+      );
     });
 
     it('posts the consents to a session that already exists, then forgets them and keeps the terms', async () => {
@@ -556,6 +657,10 @@ describe('VendorOnboardingController', () => {
           sessionId: 'sid-1',
           idOS: [{ key: 'idos-tos', version: '1' }],
           kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+          kycConsumer: [
+            { key: 'tos-v1', version: 'current' },
+            { key: 'privacy-v1', version: 'current' },
+          ],
           credentialReusabilityConsentGiven: false,
         });
         expect(controller.state.vendors.kalshi).toStrictEqual({
@@ -563,6 +668,8 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
+          termsAcceptedLocally: true,
+          termsCountry: 'USA',
         });
       });
     });
@@ -1470,9 +1577,10 @@ describe('VendorOnboardingController', () => {
   describe('startSession with the terms on the phone', () => {
     const KALSHI_TERMS = {
       vendor: 'kalshi' as const,
-      disclaimerIds: ['tos-v1'],
+      country: 'USA',
       idOS: [{ key: 'idos-tos', version: '1' }],
       kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+      kycConsumer: [{ key: 'tos-v1', version: 'current' }],
       credentialReusabilityConsentGiven: false,
     };
 
@@ -1501,6 +1609,7 @@ describe('VendorOnboardingController', () => {
           sessionId: 'sid-1',
           idOS: [{ key: 'idos-tos', version: '1' }],
           kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+          kycConsumer: [{ key: 'tos-v1', version: 'current' }],
           credentialReusabilityConsentGiven: false,
         });
         expect(
@@ -1513,6 +1622,8 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           acceptedDisclaimerIds: ['tos-v1'],
+          termsAcceptedLocally: true,
+          termsCountry: 'USA',
         });
       });
     });
@@ -1944,6 +2055,7 @@ describe('VendorOnboardingController', () => {
                   pendingConsents: {
                     idOS: [{ key: 'idos-tos', version: '1' }],
                     kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+                    kycConsumer: [],
                     credentialReusabilityConsentGiven: false,
                   },
                 },

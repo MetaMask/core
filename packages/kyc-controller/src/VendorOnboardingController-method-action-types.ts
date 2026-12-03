@@ -46,13 +46,19 @@ export type VendorOnboardingControllerRecordMfaCompletedAction = {
  *
  * @param params - The parameters.
  * @param params.vendor - The vendor.
- * @param params.disclaimerIds - Accepted terms ids from the vendor catalog.
- * @param params.country - Iron only. ISO 3166-1 alpha-3 country the terms
- * were fetched for.
+ * @param params.disclaimerIds - Non-Kalshi vendors only. Accepted terms ids
+ * from the vendor catalog.
+ * @param params.country - ISO 3166-1 alpha-3 country the terms were fetched
+ * for. Kalshi: the country passed to `fetchSessionDisclaimersByCountry`,
+ * sent with every step read. Required there, because kyc-api does not finish
+ * the terms step without it.
  * @param params.idOS - Kalshi only. Accepted idOS documents (`key` and
  * `version` from {@link KycService.fetchSessionDisclaimersByCountry}).
  * @param params.kycProvider - Kalshi only. Accepted identity provider
  * documents.
+ * @param params.kycConsumer - Kalshi only. Accepted Kalshi documents (`key`
+ * and `version` from `kycConsumer` in the country catalog). An empty list
+ * is valid. Their keys are sent with every step read as the accepted ids.
  * @param params.credentialReusabilityConsentGiven - Kalshi only. Whether the
  * user lets idOS reuse their existing credentials. The screen asks for it,
  * so it is an argument and never a default.

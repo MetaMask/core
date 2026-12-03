@@ -294,6 +294,16 @@ const CatalogDocumentFields = {
 
 const CatalogDocumentStruct = type(CatalogDocumentFields);
 
+// The consuming vendor's documents. Only `key` and `version` are required,
+// because kyc-api passes through what the relay sends.
+const ConsumerDocumentStruct = type({
+  key: string(),
+  version: string(),
+  title: optional(string()),
+  url: optional(string()),
+  consented: optional(boolean()),
+});
+
 // Session documents also report whether that version was already consented to.
 const ConsentDocumentStruct = type({
   ...CatalogDocumentFields,
@@ -307,12 +317,14 @@ const ConsentDocumentStruct = type({
 const GlobalDisclaimersResponseStruct = type({
   idOS: array(CatalogDocumentStruct),
   kycProvider: array(CatalogDocumentStruct),
+  kycConsumer: optional(array(ConsumerDocumentStruct)),
 });
 
 /** Session catalog from `GET`/`POST /sessions/{id}/disclaimers`. */
 const SessionDisclaimersResponseStruct = type({
   idOS: array(ConsentDocumentStruct),
   kycProvider: array(ConsentDocumentStruct),
+  kycConsumer: optional(array(ConsumerDocumentStruct)),
   credentialReusabilityConsentGiven: boolean(),
 });
 
@@ -356,6 +368,11 @@ export type SubmitSessionDisclaimersParams = {
    * from the catalog).
    */
   kycProvider: KycConsentRecord[];
+  /**
+   * Consents to the consuming vendor's (Kalshi) legal documents. Sent as `[]`
+   * when empty. Omit for vendors that have none.
+   */
+  kycConsumer?: KycConsentRecord[];
   /** Consent to reuse the user's existing idOS credentials. */
   credentialReusabilityConsentGiven: boolean;
 };
@@ -727,11 +744,12 @@ export class KycService extends BaseDataService<
     const url = new URL('/disclaimers', this.#baseUrl);
     url.searchParams.set('country', country);
     const data = await this.#requestJson(url, { method: 'GET' });
-    return this.#validateResponse(
+    const catalog = this.#validateResponse(
       data,
       GlobalDisclaimersResponseStruct,
       'disclaimers',
     );
+    return { ...catalog, kycConsumer: catalog.kycConsumer ?? [] };
   }
 
   /**
@@ -753,11 +771,7 @@ export class KycService extends BaseDataService<
       this.#baseUrl,
     );
     const data = await this.#requestJson(url, { method: 'GET' });
-    return this.#validateResponse(
-      data,
-      SessionDisclaimersResponseStruct,
-      'session disclaimers',
-    );
+    return this.#parseSessionDisclaimers(data);
   }
 
   /**
@@ -781,15 +795,12 @@ export class KycService extends BaseDataService<
       body: JSON.stringify({
         idOS: params.idOS,
         kycProvider: params.kycProvider,
+        ...(params.kycConsumer && { kycConsumer: params.kycConsumer }),
         credentialReusabilityConsentGiven:
           params.credentialReusabilityConsentGiven,
       }),
     });
-    return this.#validateResponse(
-      data,
-      SessionDisclaimersResponseStruct,
-      'session disclaimers',
-    );
+    return this.#parseSessionDisclaimers(data);
   }
 
   /**
@@ -1178,6 +1189,9 @@ export class KycService extends BaseDataService<
         clientContext.acceptedDisclaimerIds.join(','),
       );
     }
+    if (clientContext.country) {
+      url.searchParams.set('country', clientContext.country);
+    }
     if (clientContext.mfaCompleted) {
       url.searchParams.set('mfaCompleted', 'true');
     }
@@ -1382,6 +1396,22 @@ export class KycService extends BaseDataService<
     return patchKycSessionStatus(
       this.#validateResponse(data, SessionStatusResponseStruct, apiName),
     );
+  }
+
+  /**
+   * Validates a session disclaimer catalog and fills `kycConsumer` with `[]`
+   * when kyc-api omits it.
+   *
+   * @param data - The parsed response body.
+   * @returns The validated catalog.
+   */
+  #parseSessionDisclaimers(data: unknown): KycSessionDisclaimers {
+    const disclaimers = this.#validateResponse(
+      data,
+      SessionDisclaimersResponseStruct,
+      'session disclaimers',
+    );
+    return { ...disclaimers, kycConsumer: disclaimers.kycConsumer ?? [] };
   }
 
   /**

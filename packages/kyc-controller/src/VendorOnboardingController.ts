@@ -81,9 +81,25 @@ export type OnboardingVendorState = {
    * Catalog ids of the vendor terms the user accepted on this device. Sent
    * with every step read, before and after the session exists: kyc-api
    * compares them with the vendor's current catalog, so new terms are asked
-   * for again.
+   * for again. For Kalshi these are the `key`s of the accepted `kycConsumer`
+   * documents.
    */
   acceptedDisclaimerIds: string[];
+  /**
+   * Whether the user agreed on the terms page of this device. Kalshi's
+   * accepted ids can be empty (no `kycConsumer` documents), so the ids alone
+   * cannot say the page was ever agreed to. Sent with every step read as
+   * `vendorTermsAcceptedLocally`. Absent in state saved before this field
+   * existed, which reads as `false`.
+   */
+  termsAcceptedLocally?: boolean;
+  /**
+   * Kalshi only. The ISO 3166-1 alpha-3 country the accepted terms were
+   * loaded for, exactly as it was sent to `GET /disclaimers`. Sent with every
+   * step read as `country`: kyc-api checks the accepted ids against that
+   * country's catalog and does not finish the terms step without it.
+   */
+  termsCountry?: string;
   /**
    * The idOS and identity provider consents the user gave on the terms
    * pages. They wait here until a session exists to receive them.
@@ -99,6 +115,7 @@ export type OnboardingVendorState = {
 export type PendingSessionConsents = {
   idOS: KycConsentRecord[];
   kycProvider: KycConsentRecord[];
+  kycConsumer: KycConsentRecord[];
   credentialReusabilityConsentGiven: boolean;
 };
 
@@ -113,6 +130,8 @@ function getDefaultVendorState(): OnboardingVendorState {
     status: null,
     mfaCompleted: false,
     acceptedDisclaimerIds: [],
+    termsAcceptedLocally: false,
+    termsCountry: undefined,
     pendingConsents: null,
   };
 }
@@ -209,9 +228,14 @@ export type OnboardingProviderOutcome = 'submitted' | 'abandoned' | 'failed';
  */
 export type SubmitKalshiTermsParams = {
   vendor: 'kalshi';
-  disclaimerIds: string[];
+  /**
+   * ISO 3166-1 alpha-3 country the terms page loaded `kycConsumer` for, as it
+   * was sent to `GET /disclaimers`. Not normalized.
+   */
+  country: string;
   idOS: KycConsentRecord[];
   kycProvider: KycConsentRecord[];
+  kycConsumer: KycConsentRecord[];
   credentialReusabilityConsentGiven: boolean;
 };
 
@@ -378,13 +402,19 @@ export class VendorOnboardingController extends BaseController<
    *
    * @param params - The parameters.
    * @param params.vendor - The vendor.
-   * @param params.disclaimerIds - Accepted terms ids from the vendor catalog.
-   * @param params.country - Iron only. ISO 3166-1 alpha-3 country the terms
-   * were fetched for.
+   * @param params.disclaimerIds - Non-Kalshi vendors only. Accepted terms ids
+   * from the vendor catalog.
+   * @param params.country - ISO 3166-1 alpha-3 country the terms were fetched
+   * for. Kalshi: the country passed to `fetchSessionDisclaimersByCountry`,
+   * sent with every step read. Required there, because kyc-api does not finish
+   * the terms step without it.
    * @param params.idOS - Kalshi only. Accepted idOS documents (`key` and
    * `version` from {@link KycService.fetchSessionDisclaimersByCountry}).
    * @param params.kycProvider - Kalshi only. Accepted identity provider
    * documents.
+   * @param params.kycConsumer - Kalshi only. Accepted Kalshi documents (`key`
+   * and `version` from `kycConsumer` in the country catalog). An empty list
+   * is valid. Their keys are sent with every step read as the accepted ids.
    * @param params.credentialReusabilityConsentGiven - Kalshi only. Whether the
    * user lets idOS reuse their existing credentials. The screen asks for it,
    * so it is an argument and never a default.
@@ -395,10 +425,13 @@ export class VendorOnboardingController extends BaseController<
   ): Promise<KycStep> {
     if (params.vendor === 'kalshi') {
       this.#write('kalshi', {
-        acceptedDisclaimerIds: [...params.disclaimerIds],
+        acceptedDisclaimerIds: params.kycConsumer.map(({ key }) => key),
+        termsAcceptedLocally: true,
+        termsCountry: params.country,
         pendingConsents: {
           idOS: params.idOS,
           kycProvider: params.kycProvider,
+          kycConsumer: params.kycConsumer,
           credentialReusabilityConsentGiven:
             params.credentialReusabilityConsentGiven,
         },
@@ -640,6 +673,7 @@ export class VendorOnboardingController extends BaseController<
         sessionId,
         idOS: pending.idOS,
         kycProvider: pending.kycProvider,
+        kycConsumer: pending.kycConsumer,
         credentialReusabilityConsentGiven:
           pending.credentialReusabilityConsentGiven,
       });
@@ -650,6 +684,8 @@ export class VendorOnboardingController extends BaseController<
       ) {
         this.#write(vendor, {
           acceptedDisclaimerIds: [],
+          termsAcceptedLocally: false,
+          termsCountry: undefined,
           pendingConsents: null,
         });
         // The rejection is what the caller needs to see, not a failed read.
@@ -1082,6 +1118,10 @@ export class VendorOnboardingController extends BaseController<
     const entry = this.state.vendors[vendor];
     const acceptedDisclaimerIds = entry?.acceptedDisclaimerIds ?? [];
     return {
+      ...(entry?.termsAcceptedLocally === true && {
+        vendorTermsAcceptedLocally: true,
+      }),
+      ...(entry?.termsCountry && { country: entry.termsCountry }),
       ...(acceptedDisclaimerIds.length > 0 && { acceptedDisclaimerIds }),
       ...(entry?.mfaCompleted === true && { mfaCompleted: true }),
     };

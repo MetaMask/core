@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `kycConsumer` to `KycDisclaimersCatalog` and `KycSessionDisclaimers`, plus the `KycConsumerDocument` type. `KycService.fetchSessionDisclaimersByCountry` and `fetchSessionDisclaimersBySessionId` return the field as `[]` when kyc-api omits it, so responses from an older kyc-api still parse ([#PR](https://github.com/MetaMask/core/pull/PR))
+- `KycService.submitSessionDisclaimers` takes an optional `kycConsumer` list and posts it with the idOS and identity provider consents. An empty list is sent as `[]` ([#PR](https://github.com/MetaMask/core/pull/PR))
+- `VendorOnboardingController` state gains `termsAcceptedLocally` per vendor. Kalshi's step read sends `vendorTermsAcceptedLocally` once the user has agreed on the terms page, even when there are no `kycConsumer` documents ([#PR](https://github.com/MetaMask/core/pull/PR))
+- `KycClientContext` and `KycService.getStep` accept an optional `country`, sent as the `country` query parameter. Kalshi's step read sends the country given to `submitTerms`, which kyc-api needs before it finishes the terms step ([#PR](https://github.com/MetaMask/core/pull/PR))
+
+### Changed
+
+- **BREAKING:** `VendorOnboardingController.submitTerms` for Kalshi takes `kycConsumer` (the accepted documents' `key` and `version`) instead of `disclaimerIds`. The records are kept with the pending idOS and identity provider consents and posted to the session as `kycConsumer`, and their keys are sent as `acceptedDisclaimerIds` on every step read. `country` is required: it is the same ISO 3166-1 alpha-3 string passed to `fetchSessionDisclaimersByCountry`, kept in the new persisted `termsCountry` vendor state and sent with every step read. An empty `kycConsumer` list is valid ([#PR](https://github.com/MetaMask/core/pull/PR))
+
 ## [1.2.0]
 
 ### Changed

@@ -204,9 +204,15 @@ export type KycClientContext = {
   mfaCompleted?: boolean;
   /**
    * The user accepted the vendor's terms on this device, before kyc-api could
-   * record them. Iron needs this until its customer exists.
+   * record them. Iron needs this until its customer exists, and Kalshi sends
+   * it once the user has agreed on the terms page.
    */
   vendorTermsAcceptedLocally?: boolean;
+  /**
+   * ISO 3166-1 alpha-3 country the terms the user accepted were loaded for.
+   * kyc-api checks the accepted ids against that country's catalog.
+   */
+  country?: string;
 };
 
 /** A step returned by kyc-api. See {@link KYC_STEPS}. */

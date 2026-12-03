@@ -312,6 +312,24 @@ export type KycConsentDocument = KycCatalogDocument & {
 };
 
 /**
+ * A legal document in the `kycConsumer` list of a disclaimer catalog. Only
+ * `key` and `version` are always present: the relay sends the rest where it
+ * has it, and `consented` only on a session catalog.
+ */
+export type KycConsumerDocument = {
+  /** Stable identifier of the legal document. */
+  key: string;
+  /** Version of the document currently in force. */
+  version: string;
+  /** Human-readable document title, when the relay sends one. */
+  title?: string;
+  /** URL the document body is hosted at, when the relay sends one. */
+  url?: string;
+  /** Whether the version was already consented to, on a session catalog. */
+  consented?: boolean;
+};
+
+/**
  * A consent record posted for a catalog document. `key` and `version` must
  * match the current session catalog.
  */
@@ -363,6 +381,11 @@ export type KycDisclaimersCatalog = {
   idOS: KycCatalogDocument[];
   /** KYC provider (SumSub) legal documents. */
   kycProvider: KycCatalogDocument[];
+  /**
+   * Legal documents of the consuming vendor (Kalshi). Empty when kyc-api sends
+   * none, including from an older kyc-api that omits the field.
+   */
+  kycConsumer: KycConsumerDocument[];
 };
 
 /**
@@ -375,6 +398,11 @@ export type KycSessionDisclaimers = {
   idOS: KycConsentDocument[];
   /** KYC provider (SumSub) legal documents. */
   kycProvider: KycConsentDocument[];
+  /**
+   * Legal documents of the consuming vendor (Kalshi). Empty when kyc-api sends
+   * none, including from an older kyc-api that omits the field.
+   */
+  kycConsumer: KycConsumerDocument[];
   /** Whether the user consented to reuse existing idOS credentials. */
   credentialReusabilityConsentGiven: boolean;
 };

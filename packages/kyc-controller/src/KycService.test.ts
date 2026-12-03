@@ -1185,6 +1185,34 @@ describe('KycService', () => {
       expect((await service.getStep('kalshi')).sessionId).toBeNull();
     });
 
+    it('sends the country the accepted terms were loaded for', async () => {
+      const queries: unknown[] = [];
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .query((query) => {
+          queries.push(query);
+          return true;
+        })
+        .reply(200, { vendor: 'kalshi', step: 'mfa', status: 'none' });
+      const { service } = getService();
+
+      await service.getStep('kalshi', {
+        vendorTermsAcceptedLocally: true,
+        acceptedDisclaimerIds: ['kalshi_privacy_policy'],
+        country: 'USA',
+      });
+
+      expect(queries).toMatchInlineSnapshot(`
+        [
+          {
+            "acceptedDisclaimerIds": "kalshi_privacy_policy",
+            "country": "USA",
+            "vendorTermsAcceptedLocally": "true",
+          },
+        ]
+      `);
+    });
+
     it('sends the MFA and Iron terms flags as query parameters', async () => {
       nock(MOCK_API_URL)
         .get('/vendors/kalshi/step')
@@ -1717,7 +1745,70 @@ describe('KycService', () => {
 
       expect(
         await service.fetchSessionDisclaimersByCountry({ country: 'USA' }),
-      ).toStrictEqual(documents);
+      ).toStrictEqual({ ...documents, kycConsumer: [] });
+    });
+
+    it('keeps kycConsumer documents and defaults it to an empty list when absent', async () => {
+      nock(MOCK_API_URL)
+        .get('/disclaimers')
+        .query({ country: 'USA' })
+        .reply(200, {
+          ...documents,
+          kycConsumer: [
+            {
+              key: 'kalshi_privacy_policy',
+              version: 'current',
+              url: 'https://kalshi.example/privacy',
+            },
+            {
+              key: 'kalshi_exchange_rulebook',
+              version: 'current',
+              title: 'Exchange Rulebook',
+              url: 'https://kalshi.example/rulebook',
+            },
+          ],
+        });
+      nock(MOCK_API_URL)
+        .get('/disclaimers')
+        .query({ country: 'GBR' })
+        .reply(200, { ...documents, kycConsumer: [] });
+      nock(MOCK_API_URL)
+        .get('/disclaimers')
+        .query({ country: 'FRA' })
+        .reply(200, documents);
+      const { service } = getService();
+
+      const catalogs = {
+        withDocuments: (
+          await service.fetchSessionDisclaimersByCountry({ country: 'USA' })
+        ).kycConsumer,
+        empty: (
+          await service.fetchSessionDisclaimersByCountry({ country: 'GBR' })
+        ).kycConsumer,
+        absent: (
+          await service.fetchSessionDisclaimersByCountry({ country: 'FRA' })
+        ).kycConsumer,
+      };
+
+      expect(catalogs).toMatchInlineSnapshot(`
+        {
+          "absent": [],
+          "empty": [],
+          "withDocuments": [
+            {
+              "key": "kalshi_privacy_policy",
+              "url": "https://kalshi.example/privacy",
+              "version": "current",
+            },
+            {
+              "key": "kalshi_exchange_rulebook",
+              "title": "Exchange Rulebook",
+              "url": "https://kalshi.example/rulebook",
+              "version": "current",
+            },
+          ],
+        }
+      `);
     });
 
     it('throws when country is not a 3-character code', async () => {
@@ -1799,7 +1890,41 @@ describe('KycService', () => {
         await service.fetchSessionDisclaimersBySessionId({
           sessionId: 'sid-1',
         }),
-      ).toStrictEqual(catalog);
+      ).toStrictEqual({ ...catalog, kycConsumer: [] });
+    });
+
+    it('keeps kycConsumer documents with their consent state', async () => {
+      nock(MOCK_API_URL)
+        .get('/sessions/sid-1/disclaimers')
+        .reply(200, {
+          ...catalog,
+          kycConsumer: [
+            {
+              key: 'kalshi_klear_rulebook',
+              version: 'current',
+              title: 'Klear Rulebook',
+              url: 'https://kalshi.example/klear',
+              consented: false,
+            },
+          ],
+        });
+      const { service } = getService();
+
+      const { kycConsumer } = await service.fetchSessionDisclaimersBySessionId({
+        sessionId: 'sid-1',
+      });
+
+      expect(kycConsumer).toMatchInlineSnapshot(`
+        [
+          {
+            "consented": false,
+            "key": "kalshi_klear_rulebook",
+            "title": "Klear Rulebook",
+            "url": "https://kalshi.example/klear",
+            "version": "current",
+          },
+        ]
+      `);
     });
 
     it('throws on a malformed response', async () => {
@@ -1900,7 +2025,96 @@ describe('KycService', () => {
           kycProvider: [{ key: 'sumsub-tos', version: '1' }],
           credentialReusabilityConsentGiven: true,
         }),
-      ).toStrictEqual(recorded);
+      ).toStrictEqual({ ...recorded, kycConsumer: [] });
+    });
+
+    it('posts kycConsumer records, including an empty list', async () => {
+      const bodies: unknown[] = [];
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/disclaimers', (body) => {
+          bodies.push(body);
+          return true;
+        })
+        .times(3)
+        .reply(200, recorded);
+      const { service } = getService();
+      const params = {
+        sessionId: 'sid-1',
+        idOS: [{ key: 'idos-tos', version: '1' }],
+        kycProvider: [{ key: 'sumsub-tos', version: '1' }],
+        credentialReusabilityConsentGiven: true,
+      };
+
+      await service.submitSessionDisclaimers({
+        ...params,
+        kycConsumer: [
+          { key: 'kalshi_exchange_rulebook', version: 'current' },
+          { key: 'kalshi_privacy_policy', version: 'current' },
+        ],
+      });
+      await service.submitSessionDisclaimers({ ...params, kycConsumer: [] });
+      await service.submitSessionDisclaimers(params);
+
+      expect(bodies).toMatchInlineSnapshot(`
+        [
+          {
+            "credentialReusabilityConsentGiven": true,
+            "idOS": [
+              {
+                "key": "idos-tos",
+                "version": "1",
+              },
+            ],
+            "kycConsumer": [
+              {
+                "key": "kalshi_exchange_rulebook",
+                "version": "current",
+              },
+              {
+                "key": "kalshi_privacy_policy",
+                "version": "current",
+              },
+            ],
+            "kycProvider": [
+              {
+                "key": "sumsub-tos",
+                "version": "1",
+              },
+            ],
+          },
+          {
+            "credentialReusabilityConsentGiven": true,
+            "idOS": [
+              {
+                "key": "idos-tos",
+                "version": "1",
+              },
+            ],
+            "kycConsumer": [],
+            "kycProvider": [
+              {
+                "key": "sumsub-tos",
+                "version": "1",
+              },
+            ],
+          },
+          {
+            "credentialReusabilityConsentGiven": true,
+            "idOS": [
+              {
+                "key": "idos-tos",
+                "version": "1",
+              },
+            ],
+            "kycProvider": [
+              {
+                "key": "sumsub-tos",
+                "version": "1",
+              },
+            ],
+          },
+        ]
+      `);
     });
 
     it('throws on a malformed response', async () => {
