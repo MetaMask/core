@@ -317,14 +317,14 @@ const ConsentDocumentStruct = type({
 const GlobalDisclaimersResponseStruct = type({
   idOS: array(CatalogDocumentStruct),
   kycProvider: array(CatalogDocumentStruct),
-  kycConsumer: optional(array(ConsumerDocumentStruct)),
+  kycConsumer: array(ConsumerDocumentStruct),
 });
 
 /** Session catalog from `GET`/`POST /sessions/{id}/disclaimers`. */
 const SessionDisclaimersResponseStruct = type({
   idOS: array(ConsentDocumentStruct),
   kycProvider: array(ConsentDocumentStruct),
-  kycConsumer: optional(array(ConsumerDocumentStruct)),
+  kycConsumer: array(ConsumerDocumentStruct),
   credentialReusabilityConsentGiven: boolean(),
 });
 
@@ -744,12 +744,11 @@ export class KycService extends BaseDataService<
     const url = new URL('/disclaimers', this.#baseUrl);
     url.searchParams.set('country', country);
     const data = await this.#requestJson(url, { method: 'GET' });
-    const catalog = this.#validateResponse(
+    return this.#validateResponse(
       data,
       GlobalDisclaimersResponseStruct,
       'disclaimers',
     );
-    return { ...catalog, kycConsumer: catalog.kycConsumer ?? [] };
   }
 
   /**
@@ -771,7 +770,11 @@ export class KycService extends BaseDataService<
       this.#baseUrl,
     );
     const data = await this.#requestJson(url, { method: 'GET' });
-    return this.#parseSessionDisclaimers(data);
+    return this.#validateResponse(
+      data,
+      SessionDisclaimersResponseStruct,
+      'session disclaimers',
+    );
   }
 
   /**
@@ -800,7 +803,11 @@ export class KycService extends BaseDataService<
           params.credentialReusabilityConsentGiven,
       }),
     });
-    return this.#parseSessionDisclaimers(data);
+    return this.#validateResponse(
+      data,
+      SessionDisclaimersResponseStruct,
+      'session disclaimers',
+    );
   }
 
   /**
@@ -1396,22 +1403,6 @@ export class KycService extends BaseDataService<
     return patchKycSessionStatus(
       this.#validateResponse(data, SessionStatusResponseStruct, apiName),
     );
-  }
-
-  /**
-   * Validates a session disclaimer catalog and fills `kycConsumer` with `[]`
-   * when kyc-api omits it.
-   *
-   * @param data - The parsed response body.
-   * @returns The validated catalog.
-   */
-  #parseSessionDisclaimers(data: unknown): KycSessionDisclaimers {
-    const disclaimers = this.#validateResponse(
-      data,
-      SessionDisclaimersResponseStruct,
-      'session disclaimers',
-    );
-    return { ...disclaimers, kycConsumer: disclaimers.kycConsumer ?? [] };
   }
 
   /**

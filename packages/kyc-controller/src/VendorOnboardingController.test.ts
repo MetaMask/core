@@ -113,7 +113,7 @@ const KALSHI_SESSION_STEP: KycStepInfo = {
 const VENDOR_DEFAULTS = {
   mfaCompleted: false,
   acceptedDisclaimerIds: undefined,
-  termsCountry: undefined,
+  country: undefined,
   pendingConsents: null,
 };
 
@@ -543,7 +543,7 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
-          termsCountry: 'USA',
+          country: 'USA',
           pendingConsents: {
             idOS: [{ key: 'idos-tos', version: '1' }],
             kycProvider: [{ key: 'sumsub-tos', version: '2' }],
@@ -594,11 +594,11 @@ describe('VendorOnboardingController', () => {
             ],
             "state": {
               "acceptedDisclaimerIds": [],
+              "country": "USA",
               "mfaCompleted": false,
               "pendingConsents": null,
               "status": "none",
               "step": "kalshi_email_link",
-              "termsCountry": "USA",
             },
             "stepRead": [
               "kalshi",
@@ -629,7 +629,7 @@ describe('VendorOnboardingController', () => {
                   step: 'terms',
                   status: 'none',
                   acceptedDisclaimerIds: ['tos-v1'],
-                  termsCountry: 'USA',
+                  country: 'USA',
                 },
               },
             },
@@ -651,19 +651,19 @@ describe('VendorOnboardingController', () => {
                   "acceptedDisclaimerIds": [
                     "tos-v1",
                   ],
+                  "country": "USA",
                   "mfaCompleted": false,
                   "pendingConsents": null,
                   "status": "none",
                   "step": "terms",
-                  "termsCountry": "USA",
                 },
                 "kalshi": {
                   "acceptedDisclaimerIds": undefined,
+                  "country": undefined,
                   "mfaCompleted": false,
                   "pendingConsents": null,
                   "status": "none",
                   "step": "terms",
-                  "termsCountry": undefined,
                 },
               },
               "stepReads": [
@@ -712,7 +712,7 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
-          termsCountry: 'USA',
+          country: 'USA',
         });
       });
     });
@@ -1665,7 +1665,7 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           acceptedDisclaimerIds: ['tos-v1'],
-          termsCountry: 'USA',
+          country: 'USA',
         });
       });
     });

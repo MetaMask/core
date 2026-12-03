@@ -1765,6 +1765,7 @@ describe('KycService', () => {
           url: 'https://sumsub.example/tos',
         },
       ],
+      kycConsumer: [],
     };
 
     it('returns the global disclaimer catalog for a country', async () => {
@@ -1776,10 +1777,10 @@ describe('KycService', () => {
 
       expect(
         await service.fetchSessionDisclaimersByCountry({ country: 'USA' }),
-      ).toStrictEqual({ ...documents, kycConsumer: [] });
+      ).toStrictEqual(documents);
     });
 
-    it('keeps kycConsumer documents and defaults it to an empty list when absent', async () => {
+    it('keeps kycConsumer documents, including an empty list', async () => {
       nock(MOCK_API_URL)
         .get('/disclaimers')
         .query({ country: 'USA' })
@@ -1802,10 +1803,6 @@ describe('KycService', () => {
       nock(MOCK_API_URL)
         .get('/disclaimers')
         .query({ country: 'GBR' })
-        .reply(200, { ...documents, kycConsumer: [] });
-      nock(MOCK_API_URL)
-        .get('/disclaimers')
-        .query({ country: 'FRA' })
         .reply(200, documents);
       const { service } = getService();
 
@@ -1816,14 +1813,10 @@ describe('KycService', () => {
         empty: (
           await service.fetchSessionDisclaimersByCountry({ country: 'GBR' })
         ).kycConsumer,
-        absent: (
-          await service.fetchSessionDisclaimersByCountry({ country: 'FRA' })
-        ).kycConsumer,
       };
 
       expect(catalogs).toMatchInlineSnapshot(`
         {
-          "absent": [],
           "empty": [],
           "withDocuments": [
             {
@@ -1840,6 +1833,19 @@ describe('KycService', () => {
           ],
         }
       `);
+    });
+
+    it('throws when the global catalog is missing kycConsumer', async () => {
+      const { kycConsumer: _kycConsumer, ...withoutConsumer } = documents;
+      nock(MOCK_API_URL)
+        .get('/disclaimers')
+        .query({ country: 'USA' })
+        .reply(200, withoutConsumer);
+      const { service } = getService();
+
+      await expect(
+        service.fetchSessionDisclaimersByCountry({ country: 'USA' }),
+      ).rejects.toThrow(/Malformed response received from disclaimers API/u);
     });
 
     it('throws when country is not a 3-character code', async () => {
@@ -1907,6 +1913,7 @@ describe('KycService', () => {
           consented: false,
         },
       ],
+      kycConsumer: [],
     };
     const catalog = {
       ...documents,
@@ -1921,7 +1928,7 @@ describe('KycService', () => {
         await service.fetchSessionDisclaimersBySessionId({
           sessionId: 'sid-1',
         }),
-      ).toStrictEqual({ ...catalog, kycConsumer: [] });
+      ).toStrictEqual(catalog);
     });
 
     it('keeps kycConsumer documents with their consent state', async () => {
@@ -1960,6 +1967,20 @@ describe('KycService', () => {
 
     it('throws on a malformed response', async () => {
       nock(MOCK_API_URL).get('/sessions/sid-1/disclaimers').reply(200, {});
+      const { service } = getService();
+
+      await expect(
+        service.fetchSessionDisclaimersBySessionId({ sessionId: 'sid-1' }),
+      ).rejects.toThrow(
+        /Malformed response received from session disclaimers API/u,
+      );
+    });
+
+    it('throws when the session catalog is missing kycConsumer', async () => {
+      const { kycConsumer: _kycConsumer, ...withoutConsumer } = catalog;
+      nock(MOCK_API_URL)
+        .get('/sessions/sid-1/disclaimers')
+        .reply(200, withoutConsumer);
       const { service } = getService();
 
       await expect(
@@ -2036,6 +2057,7 @@ describe('KycService', () => {
           consented: true,
         },
       ],
+      kycConsumer: [],
       credentialReusabilityConsentGiven: true,
     };
 
@@ -2056,7 +2078,7 @@ describe('KycService', () => {
           kycProvider: [{ key: 'sumsub-tos', version: '1' }],
           credentialReusabilityConsentGiven: true,
         }),
-      ).toStrictEqual({ ...recorded, kycConsumer: [] });
+      ).toStrictEqual(recorded);
     });
 
     it('posts kycConsumer records, including an empty list', async () => {

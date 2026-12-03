@@ -381,10 +381,7 @@ export type KycDisclaimersCatalog = {
   idOS: KycCatalogDocument[];
   /** KYC provider (SumSub) legal documents. */
   kycProvider: KycCatalogDocument[];
-  /**
-   * Legal documents of the consuming vendor. Empty when kyc-api sends none,
-   * including from an older kyc-api that omits the field.
-   */
+  /** Legal documents of the consuming vendor. Empty when it has none. */
   kycConsumer: KycConsumerDocument[];
 };
 
@@ -398,10 +395,7 @@ export type KycSessionDisclaimers = {
   idOS: KycConsentDocument[];
   /** KYC provider (SumSub) legal documents. */
   kycProvider: KycConsentDocument[];
-  /**
-   * Legal documents of the consuming vendor. Empty when kyc-api sends none,
-   * including from an older kyc-api that omits the field.
-   */
+  /** Legal documents of the consuming vendor. Empty when it has none. */
   kycConsumer: KycConsumerDocument[];
   /** Whether the user consented to reuse existing idOS credentials. */
   credentialReusabilityConsentGiven: boolean;

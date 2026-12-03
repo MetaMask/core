@@ -88,13 +88,13 @@ export type OnboardingVendorState = {
    */
   acceptedDisclaimerIds?: string[];
   /**
-   * For vendors whose terms come from the idOS catalog: the ISO 3166-1
-   * alpha-3 country the accepted terms were loaded for, exactly as it was sent
-   * to `GET /disclaimers`. Sent with every step read as `country`: kyc-api
-   * checks the accepted ids against that country's catalog and does not
-   * finish the terms step without it.
+   * For vendors whose terms come from the idOS catalog: the country the terms
+   * page loaded (ISO 3166-1 alpha-3, exactly as it was sent to
+   * `GET /disclaimers`), not the user's residence country. Sent with every
+   * step read as `country`: kyc-api checks the accepted ids against that
+   * country's catalog and does not finish the terms step without it.
    */
-  termsCountry?: string;
+  country?: string;
   /**
    * The idOS and identity provider consents the user gave on the terms
    * pages. They wait here until a session exists to receive them.
@@ -125,14 +125,14 @@ function getDefaultVendorState(): OnboardingVendorState {
     status: null,
     mfaCompleted: false,
     acceptedDisclaimerIds: undefined,
-    termsCountry: undefined,
+    country: undefined,
     pendingConsents: null,
   };
 }
 
 /**
- * Forgets accepted terms saved without a country. State saved before
- * `termsCountry` existed held `[]` for a user who had not agreed, and
+ * Forgets accepted terms saved without the terms page country. State saved
+ * before `country` existed held `[]` for a user who had not agreed, and
  * kyc-api needs the country to finish the terms step, so those users are
  * asked again.
  *
@@ -145,9 +145,7 @@ function withoutUncountedTerms(
   const vendors = Object.fromEntries(
     Object.entries(state.vendors).map(([vendor, entry]) => [
       vendor,
-      entry.termsCountry
-        ? entry
-        : { ...entry, acceptedDisclaimerIds: undefined },
+      entry.country ? entry : { ...entry, acceptedDisclaimerIds: undefined },
     ]),
   );
   return { ...state, vendors };
@@ -450,7 +448,7 @@ export class VendorOnboardingController extends BaseController<
     if (params.vendor === 'kalshi') {
       this.#write('kalshi', {
         acceptedDisclaimerIds: params.kycConsumer.map(({ key }) => key),
-        termsCountry: params.country,
+        country: params.country,
         pendingConsents: {
           idOS: params.idOS,
           kycProvider: params.kycProvider,
@@ -707,7 +705,7 @@ export class VendorOnboardingController extends BaseController<
       ) {
         this.#write(vendor, {
           acceptedDisclaimerIds: undefined,
-          termsCountry: undefined,
+          country: undefined,
           pendingConsents: null,
         });
         // The rejection is what the caller needs to see, not a failed read.
@@ -1142,7 +1140,7 @@ export class VendorOnboardingController extends BaseController<
       ...(entry?.acceptedDisclaimerIds && {
         acceptedDisclaimerIds: entry.acceptedDisclaimerIds,
       }),
-      ...(entry?.termsCountry && { country: entry.termsCountry }),
+      ...(entry?.country && { country: entry.country }),
       ...(entry?.mfaCompleted === true && { mfaCompleted: true }),
     };
   }
