@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add support for atomic keyring builders ([#11241](https://github.com/MetaMask/core/pull/11241))
+  - Builders declaring `atomic: true` receive a `KeyringBuilderContext` and must return an `AtomicKeyring` that uses its `update` callback.
+  - The callback holds the controller lock while applying mutations and persisting session changes. Updates from keyrings no longer registered with the controller are rejected.
+  - Atomic keyring operations run without holding the controller lock, including through `addNewAccountForKeyring` and `removeAccount`.
+  - `withKeyring` and `withKeyringV2` take no snapshots of atomic keyrings and do not roll back their committed updates if an operation fails.
+  - With `createIfMissing: true`, `withKeyring` persists the new keyring's registration before running its operation outside the lock.
+- Add `@metamask/keyring-sdk@^4.3.0` ([#11241](https://github.com/MetaMask/core/pull/11241))
+
 ### Changed
 
 - Changed `withKeyring` and `withKeyringV2` transactions to snapshot and diff only the operated keyring, instead of every keyring ([#10407](https://github.com/MetaMask/core/pull/10407)), ([#11119](https://github.com/MetaMask/core/pull/11119)), ([#11127](https://github.com/MetaMask/core/pull/11127)), ([#11139](https://github.com/MetaMask/core/pull/11139)), ([#11164](https://github.com/MetaMask/core/pull/11164))

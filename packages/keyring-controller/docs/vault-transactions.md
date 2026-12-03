@@ -18,7 +18,7 @@ undo remote side effects.
 | --------- | ------------------------------------------------------------- | ---------------------------------------------------------------- | --------------------------------------------------------------- |
 | `keyring` | The selected normal keyring, unless it is new                 | Write if the selected keyring changed, was added, or was removed | Rebuild the existing keyring, or destroy and remove the new one |
 | `wallet`  | All keyrings, unsupported keyrings, and cached encryption key | Follow the operation's persistence policy                        | Reconcile the wallet against its snapshot                       |
-| `atomic`  | None                                                          | Persist a new keyring's registration only                        | Restore nothing                                                 |
+| `atomic`  | None                                                          | Persist a new keyring's registration only                        | Remove and destroy the new keyring if registration fails        |
 
 **A transaction scoped to one keyring still writes the whole vault.** The scope
 limits which keyrings are compared and restored, not which keyrings are persisted.

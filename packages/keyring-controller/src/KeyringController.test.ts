@@ -14,7 +14,9 @@ import {
 import SimpleKeyring from '@metamask/eth-simple-keyring';
 import { KeyringType } from '@metamask/keyring-api/v2';
 import type { EthKeyring } from '@metamask/keyring-internal-api';
-import type { KeyringClass } from '@metamask/keyring-utils';
+import { AtomicKeyring, isAtomicKeyring } from '@metamask/keyring-sdk';
+import type { AtomicUpdater } from '@metamask/keyring-sdk';
+import type { Keyring, KeyringClass } from '@metamask/keyring-utils';
 import { MOCK_ANY_NAMESPACE, Messenger } from '@metamask/messenger';
 import type {
   MessengerActions,
@@ -22,11 +24,11 @@ import type {
   MockAnyNamespace,
 } from '@metamask/messenger';
 import { wordlist } from '@metamask/scure-bip39/dist/wordlists/english';
-import { bytesToHex, isValidHexAddress } from '@metamask/utils';
+import { bytesToHex, hasProperty, isValidHexAddress } from '@metamask/utils';
 import type { Hex, Json } from '@metamask/utils';
 import { Mutex } from 'async-mutex';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Mocked } from 'vitest';
+import type { Mock, Mocked } from 'vitest';
 
 import MockEncryptor, {
   DECRYPTION_ERROR,
@@ -53,6 +55,9 @@ import type {
   SerializedKeyring,
   KeyringSelector,
   KeyringSelectorV2,
+  KeyringBuilder,
+  KeyringBuilderContext,
+  KeyringV2Builder,
 } from './KeyringController.js';
 import {
   AccountImportStrategy,
@@ -288,6 +293,200 @@ class RuntimeStateKeyring implements EthKeyring {
   async dirtyRuntimeState(): Promise<void> {
     this.#runtimeState = 'dirty';
   }
+}
+
+const ATOMIC_TEST_KEYRING_TYPE = 'Atomic Test Keyring';
+
+const FAKE_ATOMIC_ACCOUNT_ADDRESS: Hex =
+  '0x5AC6D462f054690a373FABF8CC28e161003aEB19';
+
+/**
+ * Persisted state of the fake atomic keyring.
+ */
+type FakeAtomicKeyringState = {
+  status: 'uninitialized' | 'staged' | 'ready';
+};
+
+/**
+ * Simulate a remote service with long-running operations.
+ */
+type FakeRemoteService = {
+  performCeremony: Mock;
+  activate: Mock;
+};
+
+/**
+ * Check whether a value is a valid keyring status.
+ *
+ * @param value - The value to check.
+ * @returns Whether the value is a valid state.
+ */
+function isFakeAtomicKeyringStatus(
+  value: unknown,
+): value is FakeAtomicKeyringState['status'] {
+  return value === 'uninitialized' || value === 'staged' || value === 'ready';
+}
+
+/**
+ * Create a fake remote service whose operations resolve immediately.
+ *
+ * @returns The fake remote service.
+ */
+function createFakeRemoteService(): FakeRemoteService {
+  return {
+    performCeremony: vi.fn().mockResolvedValue(undefined),
+    activate: vi.fn().mockResolvedValue(undefined),
+  };
+}
+
+/**
+ * Test atomic updates and recovery around a remote activation.
+ * Creation persists `staged` before activation, then `ready` after success.
+ */
+class FakeAtomicKeyring extends AtomicKeyring implements Keyring {
+  readonly type = ATOMIC_TEST_KEYRING_TYPE;
+
+  readonly init = vi.fn(async (): Promise<void> => undefined);
+
+  readonly #remote: FakeRemoteService;
+
+  #state: FakeAtomicKeyringState = { status: 'uninitialized' };
+
+  constructor(options: { updater: AtomicUpdater; remote: FakeRemoteService }) {
+    super({ updater: options.updater });
+    this.#remote = options.remote;
+  }
+
+  /**
+   * Read state without a lock, as the controller does when taking snapshots.
+   *
+   * @returns The current state.
+   */
+  get state(): FakeAtomicKeyringState {
+    return this.#state;
+  }
+
+  async serialize(): Promise<Json> {
+    return { status: this.#state.status };
+  }
+
+  async deserialize(state: unknown): Promise<void> {
+    if (
+      typeof state === 'object' &&
+      state !== null &&
+      hasProperty(state, 'status') &&
+      isFakeAtomicKeyringStatus(state.status)
+    ) {
+      this.#state = { status: state.status };
+    }
+  }
+
+  async getAccounts(): Promise<Hex[]> {
+    return this.#state.status === 'ready' ? [FAKE_ATOMIC_ACCOUNT_ADDRESS] : [];
+  }
+
+  async addAccounts(): Promise<Hex[]> {
+    throw new Error('FakeAtomicKeyring - addAccounts is not supported');
+  }
+
+  /**
+   * Persist a checkpoint before activation so failures can be recovered
+   * without repeating the ceremony.
+   */
+  async createAccount(): Promise<void> {
+    await this.withWriteLock(async () => {
+      await this.#remote.performCeremony();
+
+      await this.update(() => {
+        this.#state = { status: 'staged' };
+      });
+
+      await this.#remote.activate();
+
+      await this.update(() => {
+        this.#state = { status: 'ready' };
+      });
+    });
+  }
+
+  /**
+   * Activate a staged keyring without repeating the ceremony.
+   */
+  async recover(): Promise<void> {
+    await this.withWriteLock(async () => {
+      if (this.#state.status !== 'staged') {
+        return;
+      }
+      await this.#remote.activate();
+      await this.update(() => {
+        this.#state = { status: 'ready' };
+      });
+    });
+  }
+
+  /**
+   * Commit the staged state directly, bypassing the ceremony.
+   */
+  async stage(): Promise<void> {
+    await this.update(() => {
+      this.#state = { status: 'staged' };
+    });
+  }
+
+  /**
+   * Commit the ready state directly, bypassing the ceremony.
+   */
+  async promote(): Promise<void> {
+    await this.update(() => {
+      this.#state = { status: 'ready' };
+    });
+  }
+
+  /**
+   * Commit an arbitrary action, for direct tests of `update` dispatch.
+   *
+   * @param action - The state mutation to commit.
+   */
+  async commit(action: () => void | Promise<void>): Promise<void> {
+    await this.update(action);
+  }
+}
+
+/**
+ * Create an atomic builder that uses the given remote service.
+ *
+ * @param remote - The remote service to use.
+ * @returns The atomic keyring builder.
+ */
+function buildFakeAtomicKeyringBuilder(
+  remote: FakeRemoteService,
+): KeyringBuilder {
+  return Object.assign(
+    ({ update }: KeyringBuilderContext) =>
+      new FakeAtomicKeyring({ updater: update, remote }),
+    { type: ATOMIC_TEST_KEYRING_TYPE, atomic: true as const },
+  );
+}
+
+/**
+ * A promise that can be resolved from the outside.
+ */
+type Deferred<Value> = {
+  promise: Promise<Value>;
+  resolve: (value: Value) => void;
+};
+
+/**
+ * Create a deferred promise.
+ *
+ * @returns A deferred promise, with an external `resolve`.
+ */
+function createDeferred<Value>(): Deferred<Value> {
+  const deferred: Partial<Deferred<Value>> = {};
+  deferred.promise = new Promise<Value>((resolve) => {
+    deferred.resolve = resolve;
+  });
+  return deferred as Deferred<Value>;
 }
 
 /**
@@ -7955,6 +8154,487 @@ describe('KeyringController', () => {
         );
       });
     });
+  });
+});
+
+describe('KeyringController atomic keyring support', () => {
+  it('adds an account through an atomic update without deadlocking', async () => {
+    await withController(
+      {
+        keyringBuilders: [
+          buildFakeAtomicKeyringBuilder(createFakeRemoteService()),
+        ],
+      },
+      async ({ controller }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const [keyring] = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        ) as FakeAtomicKeyring[];
+        vi.spyOn(keyring, 'addAccounts').mockImplementation(async () => {
+          await keyring.promote();
+          return [FAKE_ATOMIC_ACCOUNT_ADDRESS];
+        });
+
+        expect(await controller.addNewAccountForKeyring(keyring)).toBe(
+          FAKE_ATOMIC_ACCOUNT_ADDRESS.toLowerCase(),
+        );
+        expect(
+          controller.state.keyrings.flatMap(({ accounts }) => accounts),
+        ).toContain(FAKE_ATOMIC_ACCOUNT_ADDRESS.toLowerCase());
+      },
+    );
+  });
+
+  it('removes an account through an atomic update and destroys its empty keyring', async () => {
+    await withController(
+      {
+        keyringBuilders: [
+          buildFakeAtomicKeyringBuilder(createFakeRemoteService()),
+        ],
+      },
+      async ({ controller, messenger }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const [keyring] = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        ) as FakeAtomicKeyring[];
+        await keyring.promote();
+        const destroy = vi.fn();
+        Object.assign(keyring, {
+          removeAccount: async () => {
+            await keyring.stage();
+          },
+          destroy,
+        });
+        const accountRemoved = vi.fn();
+        messenger.subscribe('KeyringController:accountRemoved', accountRemoved);
+
+        await controller.removeAccount(FAKE_ATOMIC_ACCOUNT_ADDRESS);
+
+        expect(
+          controller.getKeyringsByType(ATOMIC_TEST_KEYRING_TYPE),
+        ).toStrictEqual([]);
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(accountRemoved).toHaveBeenCalledWith(
+          FAKE_ATOMIC_ACCOUNT_ADDRESS,
+        );
+      },
+    );
+  });
+
+  it('dispatches operations on atomic keyrings without holding the controller lock', async () => {
+    const remote = createFakeRemoteService();
+    const ceremonyGate = createDeferred<void>();
+
+    await withController(
+      { keyringBuilders: [buildFakeAtomicKeyringBuilder(remote)] },
+      async ({ controller }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const fake = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+
+        expect(isAtomicKeyring(fake)).toBe(true);
+        expect(
+          controller.getKeyringsByType(ATOMIC_TEST_KEYRING_TYPE),
+        ).toHaveLength(1);
+
+        // Pause the ceremony while the keyring holds its own write lock.
+        remote.performCeremony.mockImplementation(async () => {
+          await ceremonyGate.promise;
+        });
+
+        const operation = controller.withKeyring(
+          { type: ATOMIC_TEST_KEYRING_TYPE },
+          async ({ keyring }) => {
+            await (keyring as FakeAtomicKeyring).createAccount();
+          },
+        );
+
+        // Other controller operations can finish while the ceremony waits.
+        await controller.withController(async () => {
+          expect(fake.state.status).toBe('uninitialized');
+        });
+
+        ceremonyGate.resolve();
+        await operation;
+
+        expect(fake.state.status).toBe('ready');
+      },
+    );
+  });
+
+  it('keeps updates committed by a failed operation, and recovers on the next operation', async () => {
+    const remote = createFakeRemoteService();
+
+    await withController(
+      { keyringBuilders: [buildFakeAtomicKeyringBuilder(remote)] },
+      async ({ controller }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const fake = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+
+        expect(fake.init).toHaveBeenCalledTimes(1);
+
+        remote.activate.mockRejectedValueOnce(new Error('activation failed'));
+
+        await expect(
+          controller.withKeyring(
+            { type: ATOMIC_TEST_KEYRING_TYPE },
+            async ({ keyring }) => {
+              await (keyring as FakeAtomicKeyring).createAccount();
+            },
+          ),
+        ).rejects.toThrow('activation failed');
+
+        // The failed operation does not roll back the committed checkpoint.
+        expect(fake.state.status).toBe('staged');
+
+        // Restore the checkpoint and verify that the new instance can update.
+        await controller.setLocked();
+        await controller.submitPassword(password);
+
+        const restoredFake = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+
+        expect(restoredFake).not.toBe(fake);
+        expect(restoredFake.state.status).toBe('staged');
+        expect(restoredFake.init).toHaveBeenCalledTimes(1);
+
+        // Recovery resumes from the checkpoint without repeating the ceremony.
+        await controller.withKeyring(
+          { type: ATOMIC_TEST_KEYRING_TYPE },
+          async ({ keyring }) => {
+            await (keyring as FakeAtomicKeyring).recover();
+          },
+        );
+
+        expect(restoredFake.state.status).toBe('ready');
+        expect(remote.performCeremony).toHaveBeenCalledTimes(1);
+        expect(remote.activate).toHaveBeenCalledTimes(2);
+      },
+    );
+  });
+
+  it('cleans up an atomic keyring when its registration cannot be persisted', async () => {
+    const remote = createFakeRemoteService();
+    const destroy = vi.fn(async (): Promise<void> => undefined);
+    const builder: KeyringBuilder = Object.assign(
+      ({ update }: KeyringBuilderContext) =>
+        Object.assign(new FakeAtomicKeyring({ updater: update, remote }), {
+          destroy,
+        }),
+      { type: ATOMIC_TEST_KEYRING_TYPE, atomic: true as const },
+    );
+
+    await withController(
+      { keyringBuilders: [builder] },
+      async ({ controller, encryptor }) => {
+        const { vault } = controller.state;
+        const operation = vi.fn();
+        vi.spyOn(encryptor, 'encryptWithKey').mockRejectedValueOnce(
+          new Error('registration failed'),
+        );
+
+        await expect(
+          controller.withKeyring(
+            { type: ATOMIC_TEST_KEYRING_TYPE },
+            operation,
+            { createIfMissing: true },
+          ),
+        ).rejects.toThrow('registration failed');
+
+        expect(operation).not.toHaveBeenCalled();
+        expect(
+          controller.getKeyringsByType(ATOMIC_TEST_KEYRING_TYPE),
+        ).toStrictEqual([]);
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(controller.state.vault).toBe(vault);
+
+        expect(await controller.persistAllKeyrings()).toBe(true);
+      },
+    );
+  });
+
+  it('persists the registration of a transaction-created atomic keyring, then dispatches its operation unlocked', async () => {
+    const remote = createFakeRemoteService();
+
+    await withController(
+      { keyringBuilders: [buildFakeAtomicKeyringBuilder(remote)] },
+      async ({ controller }) => {
+        await controller.withKeyring(
+          { type: ATOMIC_TEST_KEYRING_TYPE },
+          async ({ keyring }) => {
+            expect(isAtomicKeyring(keyring)).toBe(true);
+            await (keyring as FakeAtomicKeyring).createAccount();
+          },
+          { createIfMissing: true },
+        );
+
+        const fake = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+
+        // Both updates completed; they would deadlock under the controller lock.
+        expect(fake.state.status).toBe('ready');
+        expect(
+          controller.getKeyringsByType(ATOMIC_TEST_KEYRING_TYPE),
+        ).toHaveLength(1);
+      },
+    );
+  });
+
+  it('throws when a builder declares atomic but does not produce an atomic keyring', async () => {
+    const lyingBuilder: KeyringBuilder = Object.assign(
+      () => new MockKeyring(),
+      { type: 'Lying Atomic Keyring', atomic: true as const },
+    );
+
+    await withController(
+      { keyringBuilders: [lyingBuilder] },
+      async ({ controller }) => {
+        await expect(
+          controller.addNewKeyring('Lying Atomic Keyring'),
+        ).rejects.toThrow(
+          KeyringControllerErrorMessage.AtomicKeyringBuilderMismatch,
+        );
+      },
+    );
+  });
+
+  it('calls legacy builders with no arguments', async () => {
+    const legacyBuilder = buildKeyringBuilderWithSpy(HdKeyring);
+
+    await withController(
+      { keyringBuilders: [legacyBuilder] },
+      async ({ controller }) => {
+        await controller.addNewKeyring(KeyringTypes.hd);
+
+        expect(legacyBuilder).toHaveBeenCalledWith();
+      },
+    );
+  });
+
+  it('locks immediately without waiting for in-flight atomic operations, and rejects their pending updates', async () => {
+    const remote = createFakeRemoteService();
+    const ceremonyGate = createDeferred<void>();
+
+    await withController(
+      { keyringBuilders: [buildFakeAtomicKeyringBuilder(remote)] },
+      async ({ controller }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const fake = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+
+        remote.performCeremony.mockImplementation(async () => {
+          await ceremonyGate.promise;
+        });
+
+        const operation = controller.withKeyring(
+          { type: ATOMIC_TEST_KEYRING_TYPE },
+          async ({ keyring }) => {
+            await (keyring as FakeAtomicKeyring).createAccount();
+          },
+        );
+
+        // Locking does not wait for the in-flight operation to complete.
+        await controller.setLocked();
+        expect(fake.state.status).toBe('uninitialized');
+
+        // The detached keyring cannot commit when its ceremony resumes.
+        ceremonyGate.resolve();
+        await expect(operation).rejects.toThrow(
+          KeyringControllerErrorMessage.AtomicUpdateKeyringDetached,
+        );
+
+        // No checkpoint was committed, so the restored keyring starts over.
+        await controller.submitPassword(password);
+
+        await controller.withKeyring(
+          { type: ATOMIC_TEST_KEYRING_TYPE },
+          async ({ keyring }) => {
+            await (keyring as FakeAtomicKeyring).createAccount();
+          },
+        );
+
+        const restoredFake = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+
+        expect(restoredFake.state.status).toBe('ready');
+        expect(remote.performCeremony).toHaveBeenCalledTimes(2);
+      },
+    );
+  });
+
+  it('lets an atomic update queued behind a locked operation proceed once it completes', async () => {
+    const remote = createFakeRemoteService();
+    const operationGate = createDeferred<void>();
+
+    await withController(
+      { keyringBuilders: [buildFakeAtomicKeyringBuilder(remote)] },
+      async ({ controller }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const fake = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+
+        const lockedOperation = controller.withController(async () => {
+          await operationGate.promise;
+        });
+
+        let updateResolved = false;
+        const stagedUpdate = fake.stage().then(() => {
+          updateResolved = true;
+        });
+        await flushMicrotasks();
+
+        // The update waits for the controller lock without failing.
+        expect(updateResolved).toBe(false);
+        expect(fake.state.status).toBe('uninitialized');
+
+        operationGate.resolve();
+        await lockedOperation;
+        await stagedUpdate;
+
+        expect(fake.state.status).toBe('staged');
+      },
+    );
+  });
+
+  it('keeps the atomic keyring instance when a normal keyring operation fails', async () => {
+    const remote = createFakeRemoteService();
+    const ceremonyGate = createDeferred<void>();
+
+    await withController(
+      { keyringBuilders: [buildFakeAtomicKeyringBuilder(remote)] },
+      async ({ controller }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const fake = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+
+        remote.performCeremony.mockImplementation(async () => {
+          await ceremonyGate.promise;
+        });
+
+        const operation = controller.withKeyring(
+          { type: ATOMIC_TEST_KEYRING_TYPE },
+          async ({ keyring }) => {
+            await (keyring as FakeAtomicKeyring).createAccount();
+          },
+        );
+
+        // Fail another keyring's operation while the ceremony is in flight.
+        await expect(
+          controller.withKeyring({ type: KeyringTypes.hd }, async () => {
+            throw new Error('boom');
+          }),
+        ).rejects.toThrow('boom');
+
+        // Scoped rollback preserves the atomic instance and its operation.
+        expect(controller.getKeyringsByType(ATOMIC_TEST_KEYRING_TYPE)[0]).toBe(
+          fake,
+        );
+
+        ceremonyGate.resolve();
+        await operation;
+
+        expect(fake.state.status).toBe('ready');
+        expect(controller.getKeyringsByType(ATOMIC_TEST_KEYRING_TYPE)[0]).toBe(
+          fake,
+        );
+      },
+    );
+  });
+
+  it('throws when an atomic keyring without a KeyringV2 adapter is selected by withKeyringV2', async () => {
+    const remote = createFakeRemoteService();
+
+    await withController(
+      { keyringBuilders: [buildFakeAtomicKeyringBuilder(remote)] },
+      async ({ controller }) => {
+        // The keyring is invisible to type-based V2 selection (it has no V2
+        // adapter), so it is selected by id.
+        const { id } = await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+
+        await expect(
+          controller.withKeyringV2({ id }, async () => undefined),
+        ).rejects.toThrow(KeyringControllerErrorMessage.KeyringV2NotSupported);
+      },
+    );
+  });
+
+  it('dispatches operations on atomic keyrings without holding the controller lock, via withKeyringV2', async () => {
+    const remote = createFakeRemoteService();
+
+    // The adapter uses an arbitrary V2 type; select the keyring by id.
+    const fakeV2Builder: KeyringV2Builder = Object.assign(
+      (keyring: Keyring) => ({
+        type: KeyringType.Money,
+        capabilities: { scopes: [] },
+        serialize: async () => await keyring.serialize(),
+        deserialize: async (state: Json) => await keyring.deserialize(state),
+        getAccounts: async () => [],
+        getAccount: async (): Promise<never> => {
+          throw new Error('FakeAtomicKeyringV2 - getAccount is not supported');
+        },
+        createAccounts: async () => [],
+        deleteAccount: async () => undefined,
+        submitRequest: async (): Promise<never> => {
+          throw new Error(
+            'FakeAtomicKeyringV2 - submitRequest is not supported',
+          );
+        },
+      }),
+      { type: ATOMIC_TEST_KEYRING_TYPE },
+    );
+
+    await withController(
+      {
+        keyringBuilders: [buildFakeAtomicKeyringBuilder(remote)],
+        keyringV2Builders: [fakeV2Builder],
+      },
+      async ({ controller }) => {
+        const { id } = await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const fake = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+
+        await controller.withKeyringV2({ id }, async () => {
+          // This would deadlock if the operation held the controller lock.
+          await fake.stage();
+        });
+
+        expect(fake.state.status).toBe('staged');
+      },
+    );
+  });
+
+  it('does not write the vault when an update does not change the serialized state', async () => {
+    const remote = createFakeRemoteService();
+
+    await withController(
+      { keyringBuilders: [buildFakeAtomicKeyringBuilder(remote)] },
+      async ({ controller }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const fake = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+
+        await fake.stage();
+        const { vault } = controller.state;
+
+        await fake.commit(async () => undefined);
+        expect(controller.state.vault).toBe(vault);
+
+        // A state-changing update writes the vault.
+        await fake.promote();
+        expect(controller.state.vault).not.toBe(vault);
+      },
+    );
   });
 });
 
