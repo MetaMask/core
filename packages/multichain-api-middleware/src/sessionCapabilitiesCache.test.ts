@@ -1,3 +1,8 @@
+import { getCapabilities as getEip5792Capabilities } from '@metamask/eip-5792-middleware';
+import type {
+  EIP5792Messenger,
+  GetCapabilitiesHooks,
+} from '@metamask/eip-5792-middleware';
 import { createDeferredPromise } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -8,6 +13,10 @@ import {
   SESSION_CAPABILITIES_NOT_READY_MESSAGE,
 } from './sessionCapabilitiesCache.js';
 import type { SessionCapabilitiesCache } from './sessionCapabilitiesCache.js';
+
+vi.mock('@metamask/eip-5792-middleware', () => ({
+  getCapabilities: vi.fn(),
+}));
 
 const ADDRESS = '0xAbC0000000000000000000000000000000000001';
 const CAPABILITIES = { '0x1': { atomic: { status: 'supported' } } };
@@ -23,9 +32,11 @@ function setup(computeCapabilities = vi.fn().mockResolvedValue(CAPABILITIES)): {
   computeCapabilities: typeof computeCapabilities;
   clock: { time: number };
 } {
+  vi.mocked(getEip5792Capabilities).mockImplementation(computeCapabilities);
   const clock = { time: 1_000 };
   const cache = createSessionCapabilitiesCache({
-    computeCapabilities,
+    getHooks: () => ({}) as GetCapabilitiesHooks,
+    messenger: {} as EIP5792Messenger,
     now: () => clock.time,
   });
   return { cache, computeCapabilities, clock };
@@ -49,10 +60,7 @@ describe('createSessionCapabilitiesCache', () => {
     ).rejects.toThrow(SESSION_CAPABILITIES_NOT_READY_MESSAGE);
 
     expect(computeCapabilities).toHaveBeenCalledTimes(1);
-    expect(computeCapabilities).toHaveBeenCalledWith({
-      address: ADDRESS,
-      chainIds: ['0x1'],
-    });
+    expect(computeCapabilities).toHaveBeenCalledWith({}, {}, ADDRESS, ['0x1']);
   });
 
   it('does not wait for a slow computation on a cold cache', async () => {

@@ -1,3 +1,8 @@
+import { getCapabilities as getEip5792Capabilities } from '@metamask/eip-5792-middleware';
+import type {
+  EIP5792Messenger,
+  GetCapabilitiesHooks,
+} from '@metamask/eip-5792-middleware';
 import type { Hex } from '@metamask/utils';
 
 import type { GetCapabilitiesHook } from './handlers/types.js';
@@ -17,8 +22,10 @@ type CacheEntry = {
 };
 
 export type SessionCapabilitiesCacheOptions = {
-  /** Computes capabilities for an address on the given chains. */
-  computeCapabilities: GetCapabilitiesHook['getCapabilities'];
+  /** Returns the EIP-5792 hooks used to compute capabilities for an address. */
+  getHooks: (address: Hex) => GetCapabilitiesHooks;
+  /** The messenger used to compute capabilities. */
+  messenger: EIP5792Messenger;
   /** How long a cached value is served before a background refresh, in ms. */
   freshMs?: number;
   /** Returns the current time in ms. */
@@ -55,17 +62,31 @@ export const SESSION_CAPABILITIES_NOT_READY_MESSAGE =
  * middleware instances. Failures are never cached.
  *
  * @param options - The options.
- * @param options.computeCapabilities - Computes uncached capabilities.
+ * @param options.getHooks - Returns the EIP-5792 hooks for an address.
+ * @param options.messenger - The messenger used to compute capabilities.
  * @param options.freshMs - How long a cached value is served before a
  * background refresh.
  * @param options.now - Returns the current time in ms.
  * @returns The cached `getCapabilities` hook and a `clear` function.
  */
 export function createSessionCapabilitiesCache({
-  computeCapabilities,
+  getHooks,
+  messenger,
   freshMs = SESSION_CAPABILITIES_FRESH_MS,
   now = Date.now,
 }: SessionCapabilitiesCacheOptions): SessionCapabilitiesCache {
+  const computeCapabilities = (
+    params: GetCapabilitiesParams,
+  ): Promise<SessionCapabilities> => {
+    const address = params.address as Hex;
+    return getEip5792Capabilities(
+      getHooks(address),
+      messenger,
+      address,
+      params.chainIds,
+    );
+  };
+
   const cache = new Map<string, CacheEntry>();
   // Bumped by `clear` so earlier computations are not cached.
   let generation = 0;
