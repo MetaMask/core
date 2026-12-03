@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `LighterProvider.previewPositionModify` now projects isolated and Cross positions instead of returning `unsupported`. Margin and liquidation are independently unavailable when their inputs are missing or Lighter's isolated margin release is unknown ([#11865](https://github.com/MetaMask/core/pull/11865))
+- `LighterProvider.previewPositionModify` now projects isolated and Cross positions instead of returning `unsupported`. Margin and liquidation are independently unavailable when their inputs are missing or Lighter's isolated margin release is unknown. ([#11865](https://github.com/MetaMask/core/pull/11865))
 
 ### Fixed
 
