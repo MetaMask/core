@@ -233,6 +233,9 @@ export const LIGHTER_FILL_REPLAY_LIMIT = 100;
  */
 export const LIGHTER_HTTP_TIMEOUT_MS = 10000;
 
+/** Conservative REST body limit (venue maximum: 50 transactions). */
+export const LIGHTER_REST_BATCH_SIZE = 15;
+
 /**
  * Most trades `GET /api/v1/recentTrades` returns; a larger `limit` is rejected.
  */

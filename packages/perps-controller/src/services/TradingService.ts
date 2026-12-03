@@ -48,10 +48,8 @@ import type {
   PerpsFeeResolution,
   PerpsTraceStatus,
 } from '../types/index.js';
-import {
-  getUnroutedCancelOrdersRefusal,
-  resolveCancelSelection,
-} from '../utils/cancelOrders.js';
+import { resolveBatchRoute } from '../utils/batchRoute.js';
+import { resolveCancelSelection } from '../utils/cancelOrders.js';
 import { resolveCloseSelection } from '../utils/closePositions.js';
 import type { CloseSelection } from '../utils/closePositions.js';
 import {
@@ -70,6 +68,7 @@ import { hasFeeSetter } from '../utils/feeSupport.js';
 import { captureScaleOrderParams } from '../utils/lighterScaleOrders.js';
 import {
   isLimitExecutionOrderType,
+  isStrategyOrderType,
   SCALE_ORDER_COUNT,
 } from '../utils/orderTypes.js';
 import { toPositionTpslLegPrices } from '../utils/positionProtection.js';
@@ -1412,9 +1411,8 @@ export class TradingService {
    * A venue takes one builder context for its whole batch, so its fee is
    * resolved once against everything it closes rather than per position. The
    * selection mirrors execution: `targets` win and name exact
-   * `(symbol, venue)` positions; otherwise `closeAll` or an empty request fans
-   * out to every venue; a legacy `symbols` list is a single write through the
-   * default route. Each venue is priced against only its own positions, since
+   * `(symbol, venue)` positions; otherwise the selected venue owns the whole
+   * batch, including when a symbols filter is present. Each venue is priced against only its own positions, since
    * each applies its own fee to its own batch.
    *
    * Execution destinations are captured before reading positions. An unreadable
@@ -1424,35 +1422,23 @@ export class TradingService {
    * @param options - The configuration options.
    * @param options.selection - Which positions the batch will close.
    * @param options.provider - The provider that will submit the batch.
+   * @param options.providerId - Explicit or pinned single-venue route.
    * @returns One entry per venue the batch reaches. `providerId` is omitted
    * only when the provider is not an aggregator.
    */
   async #resolveBatchCloseFeeRoutes(options: {
     selection: NonEmptyCloseSelection;
+    providerId?: PerpsProviderType;
     provider: PerpsProvider;
   }): Promise<
     { providerId?: PerpsProviderType; notionalUsd: number | undefined }[]
   > {
-    const { selection, provider } = options;
-    const writeRoute = provider.getWriteProviderId?.();
-    let venues: (PerpsProviderType | undefined)[];
-    if (writeRoute === undefined) {
-      venues = [undefined];
-    } else {
-      switch (selection.kind) {
-        case 'targets':
-          venues = selection.targets.map((target) => target.providerId);
-          break;
-        case 'all':
-          venues = provider.getProviderIds?.() ?? [writeRoute];
-          break;
-        case 'symbols':
-          venues = [writeRoute];
-          break;
-        default:
-          assertExhaustive(selection);
-      }
-    }
+    const { selection, provider, providerId } = options;
+    const writeRoute = provider.getWriteProviderId?.(providerId);
+    const venues =
+      writeRoute !== undefined && selection.kind === 'targets'
+        ? selection.targets.map((target) => target.providerId)
+        : [writeRoute];
     const notionalByVenue = new Map<PerpsProviderType | undefined, number>(
       venues.map((venue) => [venue, 0]),
     );
@@ -1492,6 +1478,7 @@ export class TradingService {
           selected = this.#positionsForWriteRoute({
             positions,
             provider,
+            providerId,
           }).filter((position) => selection.symbols.includes(position.symbol));
           break;
         default:
@@ -1499,6 +1486,9 @@ export class TradingService {
       }
 
       for (const position of selected) {
+        if (providerId !== undefined && venueOf(position) !== providerId) {
+          continue;
+        }
         // Only an aggregator can apply a venue-scoped resolution.
         const venue =
           writeRoute === undefined
@@ -1518,8 +1508,8 @@ export class TradingService {
         },
       );
     }
-    return Array.from(notionalByVenue, ([providerId, total]) => ({
-      ...(providerId === undefined ? {} : { providerId }),
+    return Array.from(notionalByVenue, ([venue, total]) => ({
+      ...(venue === undefined ? {} : { providerId: venue }),
       notionalUsd: Number.isFinite(total) && total > 0 ? total : undefined,
     }));
   }
@@ -2138,12 +2128,17 @@ export class TradingService {
       channels: string[],
     ) => Promise<TResult>;
   }): Promise<CancelOrdersResult> {
-    const { provider, params, context, withStreamPause } = options;
-    const selection = resolveCancelSelection(params);
-    const refusal = getUnroutedCancelOrdersRefusal(provider, selection);
+    const { provider, context, withStreamPause } = options;
+    const selection = resolveCancelSelection(options.params);
+    const { providerId, refusal } = resolveBatchRoute(
+      provider,
+      options.params.providerId,
+      selection.kind !== 'orders' && selection.kind !== 'none',
+    );
     if (refusal) {
       return refusal;
     }
+    const params = { ...options.params, providerId };
 
     const traceId = uuidv4();
     // Correlation id linking every per-item event to the batch summary
@@ -2216,6 +2211,12 @@ export class TradingService {
             };
           }
           for (const failure of failures) {
+            if (
+              params.providerId !== undefined &&
+              failure.providerId !== params.providerId
+            ) {
+              continue;
+            }
             let requestedOrderIds: string[] | undefined;
             if (selection.kind === 'orders') {
               requestedOrderIds = selection.orders
@@ -2250,16 +2251,24 @@ export class TradingService {
           options.assertCurrent?.();
         }
 
+        const scopedOrders =
+          params.providerId === undefined
+            ? orders
+            : orders.filter(
+                (order) =>
+                  (order.providerId ?? provider.protocolId) ===
+                  params.providerId,
+              );
         // Execute the same normalized selector used by both route guards.
         let ordersToCancel: Order[];
         switch (selection.kind) {
           case 'all':
-            ordersToCancel = orders.filter(
+            ordersToCancel = scopedOrders.filter(
               (order) => !isTPSLOrder(order.detailedOrderType),
             );
             break;
           case 'orders':
-            ordersToCancel = orders.filter((order) =>
+            ordersToCancel = scopedOrders.filter((order) =>
               selection.orders.some(
                 (target) =>
                   target.orderId === order.orderId &&
@@ -2269,12 +2278,12 @@ export class TradingService {
             );
             break;
           case 'orderIds':
-            ordersToCancel = orders.filter((order) =>
+            ordersToCancel = scopedOrders.filter((order) =>
               selection.orderIds.includes(order.orderId),
             );
             break;
           case 'symbols':
-            ordersToCancel = orders.filter((order) =>
+            ordersToCancel = scopedOrders.filter((order) =>
               selection.symbols.includes(order.symbol),
             );
             break;
@@ -2299,6 +2308,9 @@ export class TradingService {
             ordersToCancel.map((order) => ({
               symbol: order.symbol,
               orderId: order.orderId,
+              ...(isStrategyOrderType(order.orderType) && {
+                orderType: order.orderType,
+              }),
               ...(order.providerId !== undefined && {
                 providerId: order.providerId,
               }),
@@ -2314,6 +2326,9 @@ export class TradingService {
               params: {
                 symbol: order.symbol,
                 orderId: order.orderId,
+                ...(isStrategyOrderType(order.orderType) && {
+                  orderType: order.orderType,
+                }),
                 // Keep each order's venue identity in the fallback path too.
                 ...(order.providerId !== undefined && {
                   providerId: order.providerId,
@@ -2671,7 +2686,20 @@ export class TradingService {
     params: ClosePositionsParams;
     context: ServiceContext;
   }): Promise<ClosePositionsResult> {
-    const { provider, params, context } = options;
+    const { provider, context } = options;
+    const selection = resolveCloseSelection(options.params);
+    const { providerId: route, refusal } = resolveBatchRoute(
+      provider,
+      options.params.providerId,
+      selection.kind === 'all' || selection.kind === 'symbols',
+    );
+    if (refusal) {
+      return refusal;
+    }
+    const params =
+      route === undefined
+        ? options.params
+        : { ...options.params, providerId: route };
     const traceId = uuidv4();
     // Correlation id linking every per-item event to the batch summary
     const bulkActionId = uuidv4();
@@ -2704,7 +2732,6 @@ export class TradingService {
       });
 
       // An explicit empty target list closes nothing, on every path.
-      const selection = resolveCloseSelection(params);
       if (selection.kind === 'none') {
         operationResult = {
           success: false,
@@ -2721,6 +2748,7 @@ export class TradingService {
         // is priced against the sum of the positions it will close — and only
         // those: a fan-out reaches several venues, each with its own fee.
         const feeRoutes = await this.#resolveBatchCloseFeeRoutes({
+          providerId: params.providerId,
           selection,
           provider,
         });
@@ -2781,6 +2809,12 @@ export class TradingService {
         // Tagged targets name the positions to close. A provider without a
         // batch method must not treat a target list as close-all just because
         // `symbols` was omitted.
+        if (route !== undefined) {
+          positions = positions.filter(
+            (position) =>
+              (position.providerId ?? provider.protocolId) === route,
+          );
+        }
         let positionsToClose: typeof positions;
         switch (selection.kind) {
           case 'targets':

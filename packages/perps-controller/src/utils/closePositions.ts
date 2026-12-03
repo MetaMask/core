@@ -1,3 +1,4 @@
+import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type { ClosePositionsParams } from '../types/index.js';
 
 /**
@@ -22,6 +23,12 @@ export type CloseSelection =
 export function resolveCloseSelection(
   params: ClosePositionsParams,
 ): CloseSelection {
+  if (
+    params.providerId !== undefined &&
+    params.targets?.some((target) => target.providerId !== params.providerId)
+  ) {
+    throw new Error(PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED);
+  }
   if (params.targets !== undefined) {
     return params.targets.length === 0
       ? { kind: 'none' }

@@ -97,17 +97,19 @@ withdrawal tracking or signing begins. `getWithdrawalRoutes()` lists routes
 from every active venue, not the signing venue; filter those routes by the
 resolved `providerId` rather than selecting the first matching asset.
 
-`cancelOrders` and `closePositions` are venue-attributed rather than refused.
-`cancelOrders({ orders: [{ orderId, providerId }] })` matches both fields,
-so a colliding ID on another venue is not cancelled. Non-empty legacy `orderIds`
-or `symbols` filters without scoped `orders` return `PROVIDER_ROUTE_REQUIRED`
-when multiple venues are registered; use `orders` to identify the intended venue. Cancel-all batches reach every venue holding an order. An empty
-`orders`, `orderIds` or `symbols` filter selects no orders. `closePositions` takes either `closeAll` (fans out to every enabled
-venue) or explicit `targets` of `{ symbol, providerId }`. A supplied
-`targets` list wins over `closeAll` and `symbols`, so an empty one closes
-nothing. A legacy symbols-only close without venue identity still returns
-`PROVIDER_ROUTE_REQUIRED` while multiple venues are registered, because closing
-a symbol that exists on both venues is ambiguous. Results carry a `providerId`
+With multiple venues registered, cancel-all and close-all require the exchange
+selected by the trader. For example, `closePositions({ closeAll: true,
+providerId: 'lighter' })` closes Lighter positions only. `cancelOrders({ cancelAll:
+true, providerId: 'hyperliquid' })` cancels only HyperLiquid orders. Neither
+operation defaults to both exchanges: omitting the venue returns
+`PROVIDER_ROUTE_REQUIRED`, including for a legacy symbols-only or order-ID filter.
+A single registered venue needs no explicit route.
+
+For individual targets, `cancelOrders({ orders: [{ orderId, providerId }] })`
+matches both fields, and `closePositions({ targets: [{ symbol, providerId }] })`
+closes each named position on its own venue. An empty explicit selection is a
+no-op. A supplied `targets` list takes precedence over `closeAll` and `symbols`.
+Results carry a `providerId`
 per item, so identical symbols or order ids on different venues are never
 conflated: each venue's successes and failures are reported
 separately and one venue's failure never hides another venue's success.

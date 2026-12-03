@@ -1576,9 +1576,29 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     // list as close-every-position.
     const selection = resolveCloseSelection(params);
     // An explicit empty target list closes nothing; it never falls through
-    // to the close-all fan-out below.
+    // to a bulk close.
     if (selection.kind === 'none') {
       return { success: false, successCount: 0, failureCount: 0, results: [] };
+    }
+    if (params.providerId !== undefined) {
+      const [providerId, provider] = this.#getProviderOrDefault(
+        params.providerId,
+      );
+      const local = await this.#closePositionsOnProvider(
+        provider,
+        selection.kind === 'all'
+          ? { closeAll: true }
+          : {
+              symbols:
+                selection.kind === 'symbols'
+                  ? selection.symbols
+                  : selection.targets.map((target) => target.symbol),
+            },
+      );
+      return {
+        ...local,
+        results: local.results.map((item) => ({ ...item, providerId })),
+      };
     }
     if (this.#providers.size <= 1) {
       if (selection.kind === 'targets') {
@@ -1654,36 +1674,8 @@ export class AggregatedPerpsProvider implements PerpsProvider {
       );
     }
 
-    // `closeAll` outranks a legacy `symbols` list, matching the controller
-    // guard and the direct/HyperLiquid path: `{ closeAll: true, symbols:
-    // ['BTC'] }` closes every position on every venue. Only a symbols-only
-    // request (no `closeAll`) is ambiguous once two venues are registered,
-    // and is refused rather than resolved against the default.
-    if (selection.kind === 'symbols') {
-      throw new Error(PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED);
-    }
-
-    // `closeAll`, or an empty request, means every position, so it fans out
-    // to every enabled venue. Capture the venue list once so a thrown batch
-    // is attributed to the provider that was actually called.
-    const activeProviders = this.#getActiveProviders();
-    return this.#mergeCloseResults(
-      await Promise.allSettled(
-        activeProviders.map(async ([providerId, provider]) => {
-          const result = await this.#closePositionsOnProvider(provider, {
-            closeAll: true,
-          });
-          return {
-            ...result,
-            results: result.results.map((item) => ({
-              ...item,
-              providerId,
-            })),
-          };
-        }),
-      ),
-      activeProviders.map(([providerId]) => ({ providerId })),
-    );
+    // A bulk close is one exchange's operation, never a default or a fan-out.
+    throw new Error(PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED);
   }
 
   /**

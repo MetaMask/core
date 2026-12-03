@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add `ControllerGetAccountStateParams` with an optional `providerId` for `getAccountState`: read a named registered venue and get that venue's ordinary `AccountState` as a plain result, leaving the active provider selection and the home account snapshot untouched. Unknown venues and known but unregistered venues reject with `PROVIDER_NOT_FOUND`. The provider-facing `GetAccountStateParams` is unchanged. ([#11862](https://github.com/MetaMask/core/pull/11862))
+- Add optional `providerId` to `CancelOrdersParams` and `ClosePositionsParams` to restrict target selection and submission to one exchange.
+- Lighter submits ordinary cancellations and reduce-only market closes in chunks of up to 15 transactions. `BATCH_SUBMISSION_UNCONFIRMED` identifies submitted items whose acceptance could not be confirmed.
+
+### Changed
+
+- **BREAKING:** In multi-venue mode, unqualified cancel-all and close-all return `PROVIDER_ROUTE_REQUIRED` instead of acting across exchanges. Pass the chosen exchange's `providerId`. Explicit per-item `orders` and `targets` keep their venue-specific routing.
 
 ### Fixed
 

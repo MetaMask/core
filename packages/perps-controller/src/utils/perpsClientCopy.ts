@@ -462,6 +462,11 @@ export const PERPS_ERROR_COPY: Readonly<
     key: 'perps.errors.batchCancelFailed',
     defaultMessage: "Some orders couldn't be cancelled. Please try again.",
   },
+  [PERPS_ERROR_CODES.BATCH_SUBMISSION_UNCONFIRMED]: {
+    key: 'perps.errors.batchSubmissionUnconfirmed',
+    defaultMessage:
+      'The exchange may still be processing this request. Check its status before trying again.',
+  },
   [PERPS_ERROR_CODES.BATCH_CLOSE_FAILED]: {
     key: 'perps.errors.batchCloseFailed',
     defaultMessage: "Some positions couldn't be closed. Please try again.",

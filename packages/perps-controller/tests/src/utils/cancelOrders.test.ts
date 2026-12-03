@@ -46,38 +46,36 @@ describe('getUnroutedCancelOrdersRefusal', () => {
     protocolId: 'aggregated',
     getProviderIds: () => ['hyperliquid', 'lighter'],
   } as PerpsProvider;
-  it.each([{ orderIds: ['one'] }, { symbols: ['BTC'] }])(
-    'refuses non-empty legacy filters %j',
+  it.each([
+    { orderIds: ['one'] },
+    { symbols: ['BTC'] },
+    { cancelAll: true },
+    {},
+  ])('refuses non-empty legacy filters %j', (params) => {
+    expect(
+      getUnroutedCancelOrdersRefusal(
+        multiVenueProvider,
+        resolveCancelSelection(params),
+      ),
+    ).toStrictEqual({
+      success: false,
+      successCount: 0,
+      failureCount: 0,
+      results: [],
+      error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
+    });
+  });
+  it.each([{ orders }, { orders: [] }, { orderIds: [] }, { symbols: [] }])(
+    'allows unambiguous selections %j',
     (params) => {
       expect(
         getUnroutedCancelOrdersRefusal(
           multiVenueProvider,
           resolveCancelSelection(params),
         ),
-      ).toStrictEqual({
-        success: false,
-        successCount: 0,
-        failureCount: 0,
-        results: [],
-        error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
-      });
+      ).toBeUndefined();
     },
   );
-  it.each([
-    { cancelAll: true },
-    {},
-    { orders },
-    { orders: [] },
-    { orderIds: [] },
-    { symbols: [] },
-  ])('allows unambiguous selections %j', (params) => {
-    expect(
-      getUnroutedCancelOrdersRefusal(
-        multiVenueProvider,
-        resolveCancelSelection(params),
-      ),
-    ).toBeUndefined();
-  });
   it.each([
     { protocolId: 'hyperliquid' },
     {
