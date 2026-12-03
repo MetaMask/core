@@ -682,6 +682,7 @@ function buildQuoteRequests({
       sourceBalanceRaw: paymentToken.balanceRaw,
       sourceTokenAmount: sourceAmount.sourceAmountRaw,
       targetAmountMinimum: token.allowUnderMinimum ? '0' : token.amountRaw,
+      ...(token.assetId ? { targetAssetId: token.assetId } : {}),
       targetChainId: token.chainId,
       targetTokenAddress: token.address,
     };

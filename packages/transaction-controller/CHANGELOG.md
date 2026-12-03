@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add optional CAIP-19 `assetId` to `RequiredAsset` ([#11889](https://github.com/MetaMask/core/pull/11889))
+  - If provided, it identifies the asset in place of `address` and the transaction chain.
+
 ### Changed
 
 - Bump `fast-json-patch` from `^3.1.1` to `^3.1.2` ([#11815](https://github.com/MetaMask/core/pull/11815))

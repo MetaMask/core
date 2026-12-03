@@ -4,7 +4,7 @@ import type { AccessList } from '@ethereumjs/tx';
 import type { AccountsController } from '@metamask/accounts-controller';
 import type { GasFeeState } from '@metamask/gas-fee-controller';
 import type { NetworkClientId } from '@metamask/network-controller';
-import type { Hex, Json } from '@metamask/utils';
+import type { CaipAssetType, Hex, Json } from '@metamask/utils';
 import type { Operation } from 'fast-json-patch';
 
 import type { TransactionControllerMessenger } from './TransactionController.js';
@@ -2423,11 +2423,17 @@ export type GetGasFeeTokensRequest = {
  * An asset required by a transaction.
  */
 export type RequiredAsset = {
-  /** Contract address of the asset. */
+  /** Contract address of the asset on the transaction chain. */
   address: Hex;
 
   /** Amount of the asset required. */
   amount: Hex;
+
+  /**
+   * CAIP-19 asset type of the asset.
+   * If provided, takes precedence over `address` and the transaction chain.
+   */
+  assetId?: CaipAssetType;
 
   /** Token standard of the asset (e.g., 'erc20'). */
   standard: string;

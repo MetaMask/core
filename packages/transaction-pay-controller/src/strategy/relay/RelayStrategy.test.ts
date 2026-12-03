@@ -152,6 +152,23 @@ describe('RelayStrategy', () => {
     ).toBe(false);
   });
 
+  it('returns false when a request has a non-EVM target asset', () => {
+    const strategy = new RelayStrategy();
+
+    expect(
+      strategy.supports({
+        ...request,
+        requests: [
+          {
+            ...request.requests[0],
+            targetAssetId:
+              'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+          },
+        ],
+      }),
+    ).toBe(false);
+  });
+
   it('delegates getRefreshInterval', async () => {
     const getMaxAmountRefreshIntervalMock = vi.mocked(
       getMaxAmountRefreshInterval,

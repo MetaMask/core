@@ -474,6 +474,12 @@ export type TransactionPayRequiredToken = {
   /** Address of the required token. */
   address: Hex;
 
+  /**
+   * CAIP-19 asset type of the required token, if provided by the required asset.
+   * If on a non-EVM chain, `address` and `chainId` are an EVM stand-in.
+   */
+  assetId?: CaipAssetType;
+
   /** Whether to allow quotes that return less than the minimum amount requested. */
   allowUnderMinimum: boolean;
 
@@ -704,6 +710,14 @@ export type QuoteRequest = {
 
   /** Minimum amount required of the target token in atomic format without factoring token decimals. */
   targetAmountMinimum: string;
+
+  /**
+   * CAIP-19 asset type of the target token.
+   * If provided, takes precedence over `targetChainId` and `targetTokenAddress`,
+   * which are an EVM stand-in when it is on a non-EVM chain.
+   * Only strategies supporting non-EVM targets accept non-EVM asset types.
+   */
+  targetAssetId?: CaipAssetType;
 
   /** Chain ID of the target token. */
   targetChainId: Hex;

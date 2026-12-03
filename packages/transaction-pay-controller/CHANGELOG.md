@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Support non-EVM target assets in the server strategy ([#11889](https://github.com/MetaMask/core/pull/11889))
+  - Add optional `assetId` to `TransactionPayRequiredToken`, copied from `RequiredAsset.assetId`.
+  - Add optional `targetAssetId` to `QuoteRequest`, sent as the server quote target asset in place of `targetChainId` and `targetTokenAddress`.
+  - Required assets with an EVM `assetId` use its chain and address in place of `address` and the transaction chain.
+  - Required assets with a non-EVM `assetId` take their decimals, symbol and fiat rates from `assetId`, with `address` on the transaction chain only as an EVM stand-in for `address` and `chainId`.
+  - Relay, Across and fiat strategies don't support requests with a non-EVM `targetAssetId`.
+
 ### Changed
 
 - Bump `immer` from `^11.2.10` to `^11.2.13` ([#11815](https://github.com/MetaMask/core/pull/11815))

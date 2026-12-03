@@ -1223,6 +1223,24 @@ describe('Quotes Utils', () => {
       });
     });
 
+    it('gets quotes with the target asset ID of the required token', async () => {
+      const assetId =
+        'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+
+      await run({
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          tokens: [{ ...TRANSACTION_DATA_MOCK.tokens?.[0], assetId }],
+        },
+      });
+
+      expect(getQuotesMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requests: [expect.objectContaining({ targetAssetId: assetId })],
+        }),
+      );
+    });
+
     it('resolves strategies via getStrategiesByName', async () => {
       await run();
 

@@ -1,14 +1,22 @@
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { Hex } from '@metamask/utils';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toHex } from '../../../controller-utils/src/index.js';
 import type { TransactionPayControllerMessenger } from '../types.js';
 import { parseRequiredTokens } from './required-tokens.js';
-import { getTokenBalance, getTokenFiatRate, getTokenInfo } from './token.js';
+import {
+  getAssetFiatRate,
+  getAssetInfo,
+  getTokenBalance,
+  getTokenFiatRate,
+  getTokenInfo,
+} from './token.js';
 
 vi.mock(import('./token.js'), async (importOriginal) => ({
   ...(await importOriginal()),
+  getAssetFiatRate: vi.fn(),
+  getAssetInfo: vi.fn(),
   getTokenBalance: vi.fn(),
   getTokenFiatRate: vi.fn(),
   getTokenInfo: vi.fn(),
@@ -30,6 +38,12 @@ describe('Required Tokens Utils', () => {
   const getTokenBalanceMock = vi.mocked(getTokenBalance);
   const getTokenInfoMock = vi.mocked(getTokenInfo);
   const getTokenFiatRateMock = vi.mocked(getTokenFiatRate);
+  const getAssetInfoMock = vi.mocked(getAssetInfo);
+  const getAssetFiatRateMock = vi.mocked(getAssetFiatRate);
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
 
   describe('parseRequiredTokens', () => {
     describe('with requiredAssets', () => {
@@ -74,6 +88,97 @@ describe('Required Tokens Utils', () => {
             symbol: 'USDC',
           },
         ]);
+      });
+
+      it('uses an EVM asset ID over the address and transaction chain', () => {
+        const tokenAddress = '0xabc123' as Hex;
+        const assetId = `eip155:137/erc20:${tokenAddress}` as const;
+
+        getTokenInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
+        getTokenBalanceMock.mockReturnValue('5000000');
+        getTokenFiatRateMock.mockReturnValue({
+          usdRate: '1',
+          fiatRate: '1',
+        });
+
+        const transactionMeta: TransactionMeta = {
+          ...TRANSACTION_META_MOCK,
+          requiredAssets: [
+            {
+              address: '0xdef456',
+              amount: '0x2DC6C0',
+              assetId,
+              standard: 'erc20',
+            },
+          ],
+        };
+
+        const result = parseRequiredTokens(transactionMeta, MESSENGER_MOCK);
+
+        expect(result).toHaveLength(1);
+        expect(result[0]).toMatchObject({
+          address: tokenAddress,
+          assetId,
+          chainId: '0x89',
+        });
+        expect(getTokenInfoMock).toHaveBeenCalledWith(
+          MESSENGER_MOCK,
+          tokenAddress,
+          '0x89',
+        );
+      });
+
+      it('looks up a non-EVM asset ID with the address on the transaction chain as a stand-in', () => {
+        const tokenAddress = '0xabc123' as Hex;
+        const assetId =
+          'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501' as const;
+
+        getAssetInfoMock.mockReturnValue({ decimals: 9, symbol: 'SOL' });
+        getAssetFiatRateMock.mockReturnValue({
+          usdRate: '200',
+          fiatRate: '150',
+        });
+
+        const transactionMeta: TransactionMeta = {
+          ...TRANSACTION_META_MOCK,
+          requiredAssets: [
+            {
+              address: tokenAddress,
+              amount: '0x77359400',
+              assetId,
+              standard: 'erc20',
+            },
+          ],
+        };
+
+        const result = parseRequiredTokens(transactionMeta, MESSENGER_MOCK);
+
+        expect(result).toStrictEqual([
+          {
+            address: tokenAddress,
+            allowUnderMinimum: false,
+            amountFiat: '300',
+            amountHuman: '2',
+            amountRaw: '2000000000',
+            amountUsd: '400',
+            assetId,
+            balanceFiat: '0',
+            balanceHuman: '0',
+            balanceRaw: '0',
+            balanceUsd: '0',
+            chainId: TRANSACTION_META_MOCK.chainId,
+            decimals: 9,
+            skipIfBalance: false,
+            symbol: 'SOL',
+          },
+        ]);
+        expect(getAssetInfoMock).toHaveBeenCalledWith(MESSENGER_MOCK, assetId);
+        expect(getAssetFiatRateMock).toHaveBeenCalledWith(
+          MESSENGER_MOCK,
+          assetId,
+        );
+        expect(getTokenInfoMock).not.toHaveBeenCalled();
+        expect(getTokenBalanceMock).not.toHaveBeenCalled();
       });
 
       it('returns multiple tokens from requiredAssets', () => {

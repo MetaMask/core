@@ -29,6 +29,7 @@ import {
   getTokenFiatRate,
   getNativeToken,
   isEvmQuoteRequest,
+  isEvmSourceQuoteRequest,
   isNonEvmPaymentToken,
   isSameToken,
   getLiveTokenBalance,
@@ -1683,6 +1684,40 @@ describe('Token Utils', () => {
       expect(isEvmQuoteRequest({ sourceAssetId: SOLANA_ASSET_ID_MOCK })).toBe(
         false,
       );
+    });
+
+    it('returns true for an EVM target asset', () => {
+      expect(
+        isEvmQuoteRequest({
+          sourceAssetId: 'eip155:1/slip44:60',
+          targetAssetId: 'eip155:137/slip44:966',
+        }),
+      ).toBe(true);
+    });
+
+    it('returns false for a non-EVM target asset', () => {
+      expect(
+        isEvmQuoteRequest({
+          sourceAssetId: 'eip155:1/slip44:60',
+          targetAssetId: SOLANA_ASSET_ID_MOCK,
+        }),
+      ).toBe(false);
+    });
+  });
+
+  describe('isEvmSourceQuoteRequest', () => {
+    it('returns true for an EVM source asset with a non-EVM target asset', () => {
+      expect(
+        isEvmSourceQuoteRequest({
+          sourceAssetId: 'eip155:1/slip44:60',
+        }),
+      ).toBe(true);
+    });
+
+    it('returns false for a non-EVM source asset', () => {
+      expect(
+        isEvmSourceQuoteRequest({ sourceAssetId: SOLANA_ASSET_ID_MOCK }),
+      ).toBe(false);
     });
   });
 
