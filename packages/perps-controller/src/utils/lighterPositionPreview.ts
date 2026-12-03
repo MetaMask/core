@@ -117,11 +117,17 @@ export function previewLighterPositionModify(
   const mark = geometry.fillPrice ?? currentMark;
   const notional = mark === undefined ? undefined : size * mark;
   const { maintenanceFraction, minInitialFraction } = market;
-  // Standard accounts have a known zero trading fee unless the caller supplies one.
-  const fee =
-    kind === 'decrease' || params.feeAmountUsd === undefined
-      ? 0
-      : params.feeAmountUsd;
+  // A decrease takes no fill fee; an omitted, NaN or negative fee is
+  // unknown, never $0 — the provider supplies the standard account's
+  // venue-reported zero (see `calculateFees`).
+  let fee: number | undefined;
+  if (kind === 'decrease') {
+    fee = 0;
+  } else if (isNonNegativeFinite(params.feeAmountUsd)) {
+    fee = params.feeAmountUsd;
+  } else {
+    fee = undefined;
+  }
   let margin: number | undefined;
   if (isPositiveFinite(minInitialFraction) && isPositiveFinite(notional)) {
     const fraction = Math.max(1 / leverage, minInitialFraction);

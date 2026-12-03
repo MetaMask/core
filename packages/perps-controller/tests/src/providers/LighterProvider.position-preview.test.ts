@@ -211,22 +211,20 @@ describe('LighterProvider.previewPositionModify', () => {
     ['absent', []],
     ['flat', CROSS_ACCOUNT.positions.map((row) => ({ ...row, position: '0' }))],
     ['isolated', ISOLATED_ACCOUNT.positions],
-  ])(
-    'withholds Cross liquidation for a %s Cross BTC row',
-    async (_label, positions) => {
-      const { provider } = buildPreviewProvider({
+  ])('returns none when the read shows a %s Cross BTC row', async (_label, positions) => {
+      const { provider, clientInstance } = buildPreviewProvider({
         ...CROSS_ACCOUNT,
         positions,
       });
-      expect(await provider.previewPositionModify(crossAdd)).toMatchObject({
-        resulting: {
-          liquidationPrice: { available: false, reason: 'missing_inputs' },
-        },
+      // The live read succeeded, so the client's snapshot is stale: there
+      // is no matching Cross position to project, and no market read.
+      expect(await provider.previewPositionModify(crossAdd)).toStrictEqual({
+        status: 'none',
       });
-    },
-  );
+      expect(clientInstance.getOrderBookDetails).not.toHaveBeenCalled();
+    });
 
-  it('does not use a Cross row as isolated collateral', async () => {
+  it('returns none when the account row is in the other margin mode', async () => {
     const { provider } = buildPreviewProvider({
       ...CROSS_ACCOUNT,
       positions: CROSS_ACCOUNT.positions.map((row) => ({
@@ -234,14 +232,14 @@ describe('LighterProvider.previewPositionModify', () => {
         allocatedMargin: '1000',
       })),
     });
+    // A Cross row cannot back an isolated projection: without a matching
+    // isolated row the stale client snapshot is not used.
     expect(
       await provider.previewPositionModify({
         ...crossAdd,
         position: isolatedPosition,
       }),
-    ).toMatchObject({
-      resulting: { margin: { available: false, reason: 'missing_inputs' } },
-    });
+    ).toStrictEqual({ status: 'none' });
   });
 
   it('reclassifies a client full close from the live size and entry', async () => {
@@ -572,6 +570,43 @@ describe('LighterProvider.previewPositionModify', () => {
           liquidationPrice: {
             available: true,
             value: expect.closeTo(11538.46153846, 6),
+          },
+        },
+      });
+    });
+
+    it('projects a Cross flip at the fill price, not the current mark', async () => {
+      const { provider } = buildPreviewProvider(CROSS_ACCOUNT);
+
+      const result = await provider.previewPositionModify({
+        position: crossPosition,
+        direction: 'short',
+        size: '0.15',
+        price: '90000',
+        leverage: 10,
+      });
+
+      // The whole current position is revalued at the 90000 fill: TAV' =
+      // 5600 + 0.1 * (90000 − 100000) = 4600. The resulting short 0.05 is
+      // margined at I = max(1/10, 0.02) = 0.1: 4500 * 0.1 = 450. MMR' =
+      // 204 − 120 + 4500 * 0.012 = 138. A short liquidates above entry:
+      // 90000 + (4600 − 138) / (0.05 * (1 + 0.012)).
+      expect(result).toStrictEqual({
+        status: 'open',
+        kind: 'flip',
+        current: {
+          margin: { available: true, value: 500 },
+          liquidationPrice: { available: true, value: 60000 },
+        },
+        resulting: {
+          direction: 'short',
+          size: expect.closeTo(0.05, 10),
+          entryPrice: 90000,
+          leverage: 10,
+          margin: { available: true, value: expect.closeTo(450, 6) },
+          liquidationPrice: {
+            available: true,
+            value: expect.closeTo(178181.81818182, 6),
           },
         },
       });
