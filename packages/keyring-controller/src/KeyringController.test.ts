@@ -8158,6 +8158,69 @@ describe('KeyringController', () => {
 });
 
 describe('KeyringController atomic keyring support', () => {
+  it('adds an account through an atomic update without deadlocking', async () => {
+    await withController(
+      {
+        keyringBuilders: [
+          buildFakeAtomicKeyringBuilder(createFakeRemoteService()),
+        ],
+      },
+      async ({ controller }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const [keyring] = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        ) as FakeAtomicKeyring[];
+        vi.spyOn(keyring, 'addAccounts').mockImplementation(async () => {
+          await keyring.promote();
+          return [FAKE_ATOMIC_ACCOUNT_ADDRESS];
+        });
+
+        expect(await controller.addNewAccountForKeyring(keyring)).toBe(
+          FAKE_ATOMIC_ACCOUNT_ADDRESS.toLowerCase(),
+        );
+        expect(
+          controller.state.keyrings.flatMap(({ accounts }) => accounts),
+        ).toContain(FAKE_ATOMIC_ACCOUNT_ADDRESS.toLowerCase());
+      },
+    );
+  });
+
+  it('removes an account through an atomic update and destroys its empty keyring', async () => {
+    await withController(
+      {
+        keyringBuilders: [
+          buildFakeAtomicKeyringBuilder(createFakeRemoteService()),
+        ],
+      },
+      async ({ controller, messenger }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const [keyring] = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        ) as FakeAtomicKeyring[];
+        await keyring.promote();
+        const destroy = vi.fn();
+        Object.assign(keyring, {
+          removeAccount: async () => {
+            await keyring.stage();
+          },
+          destroy,
+        });
+        const accountRemoved = vi.fn();
+        messenger.subscribe('KeyringController:accountRemoved', accountRemoved);
+
+        await controller.removeAccount(FAKE_ATOMIC_ACCOUNT_ADDRESS);
+
+        expect(
+          controller.getKeyringsByType(ATOMIC_TEST_KEYRING_TYPE),
+        ).toStrictEqual([]);
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(accountRemoved).toHaveBeenCalledWith(
+          FAKE_ATOMIC_ACCOUNT_ADDRESS,
+        );
+      },
+    );
+  });
+
   it('dispatches operations on atomic keyrings without holding the controller lock', async () => {
     const remote = createFakeRemoteService();
     const ceremonyGate = createDeferred<void>();

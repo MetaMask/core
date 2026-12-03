@@ -1018,31 +1018,36 @@ export class KeyringController<
     // ethereum compatible, but "Snap Keyring" might not be.
     this.#assertIsUnlocked();
 
-    // TODO: Migrate this to `#withKeyringOrRollback` so that only the
-    // operated keyring is snapshotted and diffed.
-    return this.#withTransaction({ type: 'wallet' }, async () => {
-      const oldAccounts = await this.#getAccountsFromKeyrings();
+    return this.#withKeyringOrRollback(
+      { v2: false },
+      async () => this.#keyrings.find((entry) => entry.keyring === keyring),
+      async () => undefined,
+      async () => {
+        // TODO: For atomic keyrings, these checks and the mutation do not share
+        // a lock. Concurrent operations can invalidate the checks.
+        const oldAccounts = await this.#getAccountsFromKeyrings();
 
-      if (accountCount && oldAccounts.length !== accountCount) {
-        if (accountCount > oldAccounts.length) {
-          throw new KeyringControllerError('Account out of sequence');
+        if (accountCount && oldAccounts.length !== accountCount) {
+          if (accountCount > oldAccounts.length) {
+            throw new KeyringControllerError('Account out of sequence');
+          }
+
+          const existingAccount = oldAccounts[accountCount];
+          assertIsStrictHexString(existingAccount);
+
+          return existingAccount;
         }
 
-        const existingAccount = oldAccounts[accountCount];
-        assertIsStrictHexString(existingAccount);
+        await keyring.addAccounts(1);
 
-        return existingAccount;
-      }
+        const addedAccountAddress = (
+          await this.#getAccountsFromKeyrings()
+        ).find((selectedAddress) => !oldAccounts.includes(selectedAddress));
+        assertIsStrictHexString(addedAccountAddress);
 
-      await keyring.addAccounts(1);
-
-      const addedAccountAddress = (await this.#getAccountsFromKeyrings()).find(
-        (selectedAddress) => !oldAccounts.includes(selectedAddress),
-      );
-      assertIsStrictHexString(addedAccountAddress);
-
-      return addedAccountAddress;
-    });
+        return addedAccountAddress;
+      },
+    );
   }
 
   /**
@@ -1494,50 +1499,70 @@ export class KeyringController<
   async removeAccount(address: string): Promise<void> {
     this.#assertIsUnlocked();
 
-    // TODO: Migrate this to `#withKeyringOrRollback` so that only the
-    // operated keyring is snapshotted and diffed.
-    await this.#withTransaction({ type: 'wallet' }, async (transaction) => {
-      const keyringIndex = await this.#findKeyringIndexForAccount(address);
+    await this.#withKeyringOrRollback(
+      { v2: false },
+      async () => {
+        const keyringIndex = await this.#findKeyringIndexForAccount(address);
 
-      if (keyringIndex === -1) {
-        throw new KeyringControllerError(
-          KeyringControllerErrorMessage.NoKeyring,
-        );
-      }
+        if (keyringIndex === -1) {
+          throw new KeyringControllerError(
+            KeyringControllerErrorMessage.NoKeyring,
+          );
+        }
 
-      const entry = this.#keyrings[keyringIndex];
-      const { keyring } = entry;
+        return this.#keyrings[keyringIndex];
+      },
+      async () => undefined,
+      async (entry, transaction) => {
+        const { keyring } = entry;
 
-      const isPrimaryKeyring = keyringIndex === 0;
-      const shouldRemoveKeyring = (await keyring.getAccounts()).length === 1;
+        // TODO: For atomic keyrings, these checks and the mutation do not share
+        // a lock. Concurrent operations can invalidate the checks.
+        const isPrimaryKeyring = this.#isPrimaryKeyring(entry, this.#keyrings);
+        const shouldRemoveKeyring = (await keyring.getAccounts()).length === 1;
 
-      // Primary keyring should never be removed, so we need to keep at least one account in it
-      if (isPrimaryKeyring && shouldRemoveKeyring) {
-        throw new KeyringControllerError(
-          KeyringControllerErrorMessage.LastAccountInPrimaryKeyring,
-        );
-      }
+        // Primary keyring should never be removed, so we need to keep at least one account in it
+        if (isPrimaryKeyring && shouldRemoveKeyring) {
+          throw new KeyringControllerError(
+            KeyringControllerErrorMessage.LastAccountInPrimaryKeyring,
+          );
+        }
 
-      // Not all the keyrings support this, so we have to check
-      if (!keyring.removeAccount) {
-        throw new KeyringControllerError(
-          KeyringControllerErrorMessage.UnsupportedRemoveAccount,
-        );
-      }
+        // Not all the keyrings support this, so we have to check
+        if (!keyring.removeAccount) {
+          throw new KeyringControllerError(
+            KeyringControllerErrorMessage.UnsupportedRemoveAccount,
+          );
+        }
 
-      // FIXME #1: We do cast to `Hex` to make the type checker happy here, and
-      // because `Keyring<State>.removeAccount` requires address to be `Hex`.
-      // Those types would need to be updated for a full non-EVM support.
-      //
-      // FIXME #2: The `removeAccount` method of snaps keyring is async. We have
-      // to update the interface of the other keyrings to be async as well.
-      // eslint-disable-next-line @typescript-eslint/await-thenable
-      await keyring.removeAccount(address as Hex);
+        // FIXME #1: We do cast to `Hex` to make the type checker happy here, and
+        // because `Keyring<State>.removeAccount` requires address to be `Hex`.
+        // Those types would need to be updated for a full non-EVM support.
+        //
+        // FIXME #2: The `removeAccount` method of snaps keyring is async. We have
+        // to update the interface of the other keyrings to be async as well.
+        // eslint-disable-next-line @typescript-eslint/await-thenable
+        await keyring.removeAccount(address as Hex);
 
-      if (shouldRemoveKeyring) {
-        await transaction.remove(entry);
-      }
-    });
+        if (transaction && shouldRemoveKeyring) {
+          await transaction.remove(entry);
+        } else if (shouldRemoveKeyring) {
+          // Atomic execution is unlocked. Reacquire the lock for deregistration.
+          await this.#withTransaction(
+            { type: 'wallet' },
+            async (cleanup) => {
+              if (
+                this.#keyrings.includes(entry) &&
+                !this.#isPrimaryKeyring(entry, this.#keyrings) &&
+                (await keyring.getAccounts()).length === 0
+              ) {
+                await cleanup.remove(entry);
+              }
+            },
+          );
+        }
+      },
+    );
 
     this.messenger.publish(`${name}:accountRemoved`, address);
   }
@@ -3279,14 +3304,18 @@ export class KeyringController<
    * @param select - Selects the keyring entry to operate on, if any.
    * @param create - Creates the keyring entry to operate on when selection
    *   found nothing, if needed.
-   * @param run - Runs the operation with the selected or created entry.
+   * @param run - Runs the operation with the selected or created entry and,
+   * for normal keyrings, its active transaction.
    * @returns The result of the operation.
    */
   async #withKeyringOrRollback<Result>(
     { v2 }: { v2: boolean },
     select: () => Promise<KeyringEntry | undefined>,
     create: () => Promise<KeyringEntry | undefined>,
-    run: (entry: KeyringEntry) => Promise<Result>,
+    run: (
+      entry: KeyringEntry,
+      transaction?: VaultTransaction,
+    ) => Promise<Result>,
   ): Promise<Result> {
     const outcome = await this.#withTransaction<TransactionOutcome<Result>>(
       { type: 'keyring', v2, select, create },
@@ -3306,10 +3335,12 @@ export class KeyringController<
         const wasNonEmpty =
           canDrain && (await entry.keyring.getAccounts()).length > 0;
 
-        const result = await run(entry);
+        const result = await run(entry, transaction);
 
         const isEmpty =
-          canDrain && (await entry.keyring.getAccounts()).length === 0;
+          canDrain &&
+          this.#keyrings.includes(entry) &&
+          (await entry.keyring.getAccounts()).length === 0;
 
         // Only the operated keyring can have transitioned to empty.
         if (
