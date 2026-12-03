@@ -541,6 +541,26 @@ describe('NumberFormatPresets and minThreshold', () => {
       ).toBe('$2.5M');
     });
 
+    it('shows negative zero without a sign', () => {
+      expect(formatCurrencyWithMinThreshold(-0, 'USD')).toBe('$0.00');
+      expect(formatCurrencyWithMinThreshold('-0', 'USD')).toBe('$0.00');
+      expect(formatCurrency(-0, 'USD', { minThreshold: 0.1 })).toBe('$0.00');
+    });
+
+    it('uses the currency the call formats with', () => {
+      expect(
+        formatCurrency(0.4, 'USD', { currency: 'JPY', minThreshold: true }),
+      ).toBe('<¥1');
+    });
+
+    it('ignores a threshold that is not a finite positive number', () => {
+      expect(
+        formatCurrency(0.004, 'USD', {
+          minThreshold: Number.POSITIVE_INFINITY,
+        }),
+      ).toBe('$0.00');
+    });
+
     it('matches formatCurrencyWithMinThreshold', () => {
       for (const value of [-0.004, 0, 0.004, 0.01, 1234.5]) {
         expect(formatCurrency(value, 'USD', { minThreshold: true })).toBe(
@@ -577,13 +597,28 @@ describe('NumberFormatPresets and minThreshold', () => {
       ).toBe('3.00 USDC');
     });
 
-    it('ignores a threshold that is not a positive number', () => {
+    it('ignores a threshold that is not a finite positive number', () => {
       expect(formatToken(0.004, 'USDC', { minThreshold: 0 })).toBe(
         '0.004 USDC',
       );
       expect(formatToken(0.004, 'USDC', { minThreshold: Number.NaN })).toBe(
         '0.004 USDC',
       );
+      expect(
+        formatToken(0.4, 'ETH', { minThreshold: Number.POSITIVE_INFINITY }),
+      ).toBe('0.4 ETH');
+      // @ts-expect-error `true` is for currencies, which have a smallest unit.
+      expect(formatToken(0.4, 'ETH', { minThreshold: true })).toBe('0.4 ETH');
+    });
+
+    it('writes a computed threshold without float noise', () => {
+      expect(formatToken(0.1, 'ETH', { minThreshold: 0.1 + 0.2 })).toBe(
+        '<0.3 ETH',
+      );
+    });
+
+    it('shows negative zero without a sign', () => {
+      expect(formatToken(-0, 'ETH', { minThreshold: 0.01 })).toBe('0 ETH');
     });
 
     it('returns an empty string for an invalid amount', () => {

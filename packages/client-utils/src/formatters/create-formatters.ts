@@ -36,6 +36,9 @@ export type FormatOptions<Threshold = number> = Intl.NumberFormatOptions & {
    * Show non-zero amounts below this as `<$0.01` or `<0.01 USDC`, with the
    * sign in front when negative (`-<$0.01`). `formatCurrency` also accepts
    * `true` for the currency's smallest unit, such as 0.01 for USD or 1 for JPY.
+   * A threshold finer than the decimals the format shows also needs
+   * `maximumFractionDigits` raised to match, or amounts in between round as
+   * usual (`$0.00` for 0.002 with a 0.001 threshold).
    */
   minThreshold?: Threshold;
 };
@@ -58,6 +61,9 @@ export const NumberFormatPresets = {
     maximumFractionDigits: 2,
   },
 } as const satisfies Record<string, Intl.NumberFormatOptions>;
+
+// The highest `maximumFractionDigits` older engines, such as Hermes, accept.
+const MAX_FRACTION_DIGITS = 20;
 
 const DIGIT_OPTION_KEYS = [
   'minimumFractionDigits',
@@ -128,9 +134,15 @@ function getCurrencyFractionDigits(
  * @returns The number of decimals, such as 3 or 8.
  */
 function countFractionDigits(value: number): number {
-  const [mantissa, exponent = '0'] = String(value).split('e');
+  // 15 significant digits drops float noise, such as 0.1 + 0.2.
+  const [mantissa, exponent = '0'] = String(
+    Number(value.toPrecision(15)),
+  ).split('e');
   const fraction = mantissa.split('.')[1] ?? '';
-  return Math.max(0, fraction.length - Number(exponent));
+  return Math.min(
+    MAX_FRACTION_DIGITS,
+    Math.max(0, fraction.length - Number(exponent)),
+  );
 }
 
 /**
@@ -168,7 +180,12 @@ function formatBelowMinThreshold(
   format: (number: number, overrides: Intl.NumberFormatOptions) => string,
 ): string | undefined {
   const number = Number(value);
-  if (!(minThreshold > 0) || number === 0 || Math.abs(number) >= minThreshold) {
+  if (
+    !Number.isFinite(minThreshold) ||
+    minThreshold <= 0 ||
+    number === 0 ||
+    Math.abs(number) >= minThreshold
+  ) {
     return undefined;
   }
   const digits = {
@@ -245,7 +262,10 @@ function formatCurrency(
     );
 
   if (minThreshold !== undefined) {
-    const currencyDigits = getCurrencyFractionDigits(config, currency);
+    const currencyDigits = getCurrencyFractionDigits(
+      config,
+      intlOptions.currency,
+    );
     const threshold =
       minThreshold === true ? 10 ** -currencyDigits : minThreshold;
     const belowThreshold = formatBelowMinThreshold(
@@ -257,6 +277,10 @@ function formatCurrency(
     );
     if (belowThreshold !== undefined) {
       return belowThreshold;
+    }
+    // Show -0 without a sign, as formatCurrencyWithMinThreshold always has.
+    if (Number(value) === 0) {
+      return format(0, intlOptions);
     }
   }
 
@@ -340,7 +364,8 @@ function formatToken(
       number,
     )} ${symbol}`;
 
-  if (minThreshold !== undefined) {
+  // Checked at runtime too, since JS callers can pass `true`.
+  if (typeof minThreshold === 'number') {
     const belowThreshold = formatBelowMinThreshold(
       value,
       minThreshold,
@@ -350,6 +375,9 @@ function formatToken(
     );
     if (belowThreshold !== undefined) {
       return belowThreshold;
+    }
+    if (Number(value) === 0) {
+      return format(0, intlOptions);
     }
   }
 
