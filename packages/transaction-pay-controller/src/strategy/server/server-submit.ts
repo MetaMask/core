@@ -8,6 +8,7 @@ import { generateEIP7702BatchTransaction } from '@metamask/transaction-controlle
 import type {
   AuthorizationList,
   BatchTransactionParams,
+  MetamaskPayMetadata,
   TransactionMeta,
   TransactionParams,
   TransactionType,
@@ -74,9 +75,16 @@ const log = createModuleLogger(projectLogger, 'server-strategy');
  * target-chain transaction hash, so there is no settlement to read amounts
  * from.
  */
-const MISSING_TARGET_HASH = '0x' as Hex;
+export const MISSING_TARGET_HASH = '0x' as Hex;
 
 const RETRYABLE_CLIENT_ERROR_STATUSES = [408, 429];
+
+export type ServerRequest = {
+  /** ID to poll. */
+  id: string;
+  /** Provider the request was submitted to. */
+  provider: string;
+};
 
 const DOMAIN_FIELD_MAP: Record<string, { name: string; type: string }> = {
   name: { name: 'name', type: 'string' },
@@ -101,7 +109,7 @@ type StepTransaction = {
 };
 
 /** Terminal outcome of a server intent. */
-type ServerCompletion = {
+export type ServerCompletion = {
   lastStatus?: ServerStatus;
   status:
     | ServerStatus.Confirmed
@@ -138,11 +146,16 @@ export async function submitServerQuotes(
 
   let transactionHash: Hex | undefined;
 
+  // Only a single quote is resumable, as the persisted request covers one
+  // quote.
+  const isSingleQuote = quotes.length === 1;
+
   for (const quote of quotes) {
     ({ transactionHash } = await executeSingleServerQuote(
       quote,
       messenger,
       transaction,
+      isSingleQuote,
     ));
   }
 
@@ -262,6 +275,7 @@ async function executeSingleServerQuote(
   quote: TransactionPayQuote<ServerQuote>,
   messenger: TransactionPayControllerMessenger,
   transaction: TransactionMeta,
+  isSingleQuote: boolean,
 ): Promise<{ transactionHash?: Hex }> {
   log('Executing single server quote', quote);
 
@@ -277,6 +291,22 @@ async function executeSingleServerQuote(
   );
 
   const isDepositWallet = Boolean(quote.request.isPolymarketDepositWallet);
+  const isResumable = isSingleQuote && !isDepositWallet;
+
+  let serverRequest: ServerRequest = {
+    id: quote.original.id,
+    provider: quote.original.provider,
+  };
+
+  // Persist the request before submitting so it can resume after a restart.
+  // Deposit wallet sweeps need in-memory state, so those quotes are not
+  // resumable.
+  if (isResumable) {
+    persistResumeData(transaction.id, messenger, {
+      provider: serverRequest.provider,
+      requestId: serverRequest.id,
+    });
+  }
 
   // Phase 1: off-chain signature steps (e.g. Relay authorize, HyperLiquid deposit).
   // Use quote.request.from (resolved accountOverride) not transaction.txParams.from.
@@ -301,12 +331,20 @@ async function executeSingleServerQuote(
     statusId = await submitTransactionSteps(quote, messenger, transaction);
   }
 
+  // The server submit can return a different ID to poll with.
+  if (statusId) {
+    serverRequest = { ...serverRequest, id: statusId };
+
+    if (isResumable) {
+      persistResumeData(transaction.id, messenger, { requestId: statusId });
+    }
+  }
+
   // Phase 3: poll until the intent settles on the target chain.
   const completion = await waitForServerCompletion(
-    quote.original,
+    serverRequest,
     messenger,
     transaction.id,
-    statusId,
   );
 
   log('Server request completed', completion);
@@ -322,15 +360,7 @@ async function executeSingleServerQuote(
     });
   }
 
-  if (completion.status === ServerStatus.Timeout) {
-    const { lastStatus } = completion;
-    const statusDetail = lastStatus ? ` (last status: ${lastStatus})` : '';
-    throw new Error(`Server intent timed out${statusDetail}`);
-  }
-
-  if (completion.status !== ServerStatus.Confirmed) {
-    throw new Error(`Server intent ${completion.status.toLowerCase()}`);
-  }
+  throwIfNotConfirmed(completion);
 
   // True exact output recipients reconcile the settlement by its hash.
   if (quote.request.isTrueExactOutput && !completion.targetHash) {
@@ -347,9 +377,62 @@ async function executeSingleServerQuote(
 
   // Only complete once every leg has landed, so a failed second leg does not
   // leave the parent transaction flagged as achieved.
+  markIntentComplete(transaction.id, messenger);
+
+  return { transactionHash: secondLegHash ?? targetHash };
+}
+
+/**
+ * Persist the data needed to resume a server request after a restart on the
+ * parent transaction.
+ *
+ * @param transactionId - ID of the parent transaction.
+ * @param messenger - Controller messenger.
+ * @param data - Resume data to merge into `metamaskPay`.
+ */
+function persistResumeData(
+  transactionId: string,
+  messenger: TransactionPayControllerMessenger,
+  data: Pick<MetamaskPayMetadata, 'provider' | 'requestId'>,
+): void {
+  updateTransaction(
+    { transactionId, messenger, note: 'Add server request for resume' },
+    (tx) => {
+      tx.metamaskPay = { ...tx.metamaskPay, ...data };
+    },
+  );
+}
+
+/**
+ * Throw if a server intent did not confirm.
+ *
+ * @param completion - Terminal outcome of the intent.
+ */
+export function throwIfNotConfirmed(completion: ServerCompletion): void {
+  if (completion.status === ServerStatus.Timeout) {
+    const { lastStatus } = completion;
+    const statusDetail = lastStatus ? ` (last status: ${lastStatus})` : '';
+    throw new Error(`Server intent timed out${statusDetail}`);
+  }
+
+  if (completion.status !== ServerStatus.Confirmed) {
+    throw new Error(`Server intent ${completion.status.toLowerCase()}`);
+  }
+}
+
+/**
+ * Flag the parent transaction as complete once the intent has settled.
+ *
+ * @param transactionId - ID of the parent transaction.
+ * @param messenger - Controller messenger.
+ */
+export function markIntentComplete(
+  transactionId: string,
+  messenger: TransactionPayControllerMessenger,
+): void {
   updateTransaction(
     {
-      transactionId: transaction.id,
+      transactionId,
       messenger,
       note: 'Intent complete after Server completion',
     },
@@ -357,8 +440,6 @@ async function executeSingleServerQuote(
       tx.isIntentComplete = true;
     },
   );
-
-  return { transactionHash: secondLegHash ?? targetHash };
 }
 
 /**
@@ -1356,23 +1437,28 @@ function deriveEIP712DomainType(
  * The server owns the provider-specific timeout and reports it as a `TIMEOUT`
  * status, so there is no local polling timeout.
  *
- * @param quote - Server quote being polled.
+ * Elapsed time is measured from the parent transaction's `submittedTime`, set
+ * when the pay publish hook starts, so it carries over a restart.
+ *
+ * @param serverRequest - Server request being polled.
+ * @param serverRequest.id - ID to poll, either the quote ID or the ID returned by
+ * the server submit.
+ * @param serverRequest.provider - Provider the request was submitted to.
  * @param messenger - Controller messenger.
  * @param transactionId - ID of the parent transaction.
- * @param statusId - ID returned by the server submit, used instead of the quote ID when set.
  * @returns The terminal status and the target-chain hash when reported.
  */
-async function waitForServerCompletion(
-  quote: ServerQuote,
+export async function waitForServerCompletion(
+  serverRequest: ServerRequest,
   messenger: TransactionPayControllerMessenger,
   transactionId: string,
-  statusId?: string,
 ): Promise<ServerCompletion> {
   const pollingInterval = getServerPollingInterval(messenger);
 
   log('Server polling config', { pollingInterval });
 
-  const startTime = Date.now();
+  const startTime =
+    getTransaction(transactionId, messenger)?.submittedTime ?? Date.now();
 
   let lastStatus: ServerStatus | undefined;
   let sourceHashEmitted = false;
@@ -1390,9 +1476,9 @@ async function waitForServerCompletion(
       statusResponse = await getServerStatus(messenger, {
         elapsedMs: Date.now() - startTime,
         hash,
-        id: statusId ?? quote.id,
+        id: serverRequest.id,
         logs: sourceLogs,
-        provider: quote.provider,
+        provider: serverRequest.provider,
       });
     } catch (error) {
       if (isClientError(error)) {

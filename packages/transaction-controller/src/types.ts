@@ -2263,6 +2263,20 @@ export type MetamaskPayMetadata = {
   networkFeeFiat?: string;
 
   /**
+   * Provider the pay controller submitted the request to (e.g. "relay",
+   * "m0"), persisted so its status can be polled again after a restart.
+   * TC does not read this field.
+   */
+  provider?: string;
+
+  /**
+   * ID of the request submitted to `provider`, persisted so its status can be
+   * polled again after a restart.
+   * TC does not read this field.
+   */
+  requestId?: string;
+
+  /**
    * Timestamp (ms since epoch) set by the pay controller when it first starts
    * resuming this transaction after a restart. Later restarts keep resuming
    * until the pay controller's resume timeout has passed since this time.

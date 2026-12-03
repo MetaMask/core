@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add resume support to `ServerStrategy` so Relay, Across and M0 intents continue polling after a restart, gated by `confirmations_pay_extended.resume.server` ([#11739](https://github.com/MetaMask/core/pull/11739))
+  - Persist `metamaskPay.provider` and `metamaskPay.requestId` before submitting a single quote, replacing the `requestId` with the ID returned by the server submit when present. Polymarket deposit wallet withdraws are not resumable, and a required second leg is not submitted on resume.
+  - Wait for the source transactions published before the restart and persist their `sourceHash`, failing the transaction if any were never published.
+  - Measure the `elapsedMs` sent with status requests from the parent transaction's `submittedTime`, so the server timeout carries over a restart.
+
 ### Changed
 
 - Bump `immer` from `^11.2.10` to `^11.2.13` ([#11815](https://github.com/MetaMask/core/pull/11815))
