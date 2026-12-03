@@ -467,16 +467,23 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
         );
 
         const verifiedAddresses = new Set(
-          verified.map(({ account, scopes }) => {
+          verified.flatMap(({ account, scopes }) => {
             const [scope] = scopes;
             if (!scope) {
               throw new Error('No scope received for a verified account');
             }
 
-            return canonicalizeAddress(
-              account,
-              parseCaipChainId(scope).namespace,
-            );
+            try {
+              return [
+                canonicalizeAddress(account, parseCaipChainId(scope).namespace),
+              ];
+            } catch (error) {
+              // Ignore Stellar and other namespaces that cannot produce proofs.
+              if (error instanceof ProofUnsupportedNamespaceError) {
+                return [];
+              }
+              throw error;
+            }
           }),
         );
 
