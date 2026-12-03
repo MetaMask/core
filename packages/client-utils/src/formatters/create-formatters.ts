@@ -1,3 +1,5 @@
+import { formatNumberWithHermesFallbacks } from './intl-fallbacks.js';
+
 const FALLBACK_LOCALE = 'en';
 
 const twoDecimals = {
@@ -62,6 +64,40 @@ function getCachedDateTimeFormat(
   return dateTimeFormatCache[key];
 }
 
+/**
+ * Get the smallest amount a currency shows, such as 0.01 for USD or 1 for JPY.
+ *
+ * @param config - The formatters config.
+ * @param currency - The ISO 4217 currency code.
+ * @returns The smallest shown amount. Unknown codes use 0.01.
+ */
+function getSmallestCurrencyUnit(
+  config: FormattersConfig,
+  currency: Intl.NumberFormatOptions['currency'],
+): number {
+  const { maximumFractionDigits = 2 } = getCachedNumberFormat(config.locale, {
+    style: 'currency',
+    currency,
+  }).resolvedOptions();
+  return 10 ** -maximumFractionDigits;
+}
+
+/**
+ * Put `<` between the sign and the number, so `-$0.01` becomes `-<$0.01`.
+ *
+ * @param signed - The threshold formatted with its sign.
+ * @param unsigned - The same threshold formatted without a sign.
+ * @returns The threshold with `<` after the sign. When the sign is not a
+ * prefix (for example `€ -0,01`), `<` goes in front of everything.
+ */
+function withLessThan(signed: string, unsigned: string): string {
+  const numberStart = signed.length - unsigned.length;
+  if (numberStart > 0 && signed.endsWith(unsigned)) {
+    return `${signed.slice(0, numberStart)}<${unsigned}`;
+  }
+  return `<${signed}`;
+}
+
 function formatNumber(
   config: FormattersConfig,
   value: Value,
@@ -71,10 +107,12 @@ function formatNumber(
     return '';
   }
 
-  const numberFormat = getCachedNumberFormat(config.locale, options);
-
-  // @ts-expect-error Remove this comment once TypeScript is updated to 5.5+
-  return numberFormat.format(value);
+  return formatNumberWithHermesFallbacks(
+    getCachedNumberFormat,
+    config.locale,
+    options,
+    value,
+  );
 }
 
 function formatCurrency(
@@ -87,17 +125,19 @@ function formatCurrency(
     return '';
   }
 
-  const numberFormat = getCachedNumberFormat(config.locale, {
-    style: 'currency',
-    currency,
-    ...(config.currencyDisplay
-      ? { currencyDisplay: config.currencyDisplay }
-      : {}),
-    ...options,
-  });
-
-  // @ts-expect-error Remove this comment once TypeScript is updated to 5.5+
-  return numberFormat.format(value);
+  return formatNumberWithHermesFallbacks(
+    getCachedNumberFormat,
+    config.locale,
+    {
+      style: 'currency',
+      currency,
+      ...(config.currencyDisplay
+        ? { currencyDisplay: config.currencyDisplay }
+        : {}),
+      ...options,
+    },
+    value,
+  );
 }
 
 function formatCurrencyCompact(
@@ -116,9 +156,7 @@ function formatCurrencyWithMinThreshold(
   value: Value,
   currency: Intl.NumberFormatOptions['currency'],
 ): string {
-  const minThreshold = 0.01;
   const number = Number(value);
-  const absoluteValue = Math.abs(number);
 
   if (!Number.isFinite(number)) {
     return '';
@@ -128,9 +166,13 @@ function formatCurrencyWithMinThreshold(
     return formatCurrency(config, 0, currency);
   }
 
-  if (absoluteValue < minThreshold) {
-    const formattedMin = formatCurrency(config, minThreshold, currency);
-    return `<${formattedMin}`;
+  const minThreshold = getSmallestCurrencyUnit(config, currency);
+
+  if (Math.abs(number) < minThreshold) {
+    return withLessThan(
+      formatCurrency(config, Math.sign(number) * minThreshold, currency),
+      formatCurrency(config, minThreshold, currency),
+    );
   }
 
   return formatCurrency(config, number, currency);
@@ -178,13 +220,12 @@ function formatToken(
     return '';
   }
 
-  const numberFormat = getCachedNumberFormat(config.locale, {
-    style: 'decimal',
-    ...options,
-  });
-
-  // @ts-expect-error Remove this comment once TypeScript is updated to 5.5+
-  const formattedNumber = numberFormat.format(value);
+  const formattedNumber = formatNumberWithHermesFallbacks(
+    getCachedNumberFormat,
+    config.locale,
+    { style: 'decimal', ...options },
+    value,
+  );
 
   return `${formattedNumber} ${symbol}`;
 }
@@ -282,17 +323,24 @@ function formatPercentWithMinThreshold(
     return '';
   }
 
-  const clamped =
-    number === 0
-      ? 0
-      : Math.sign(number) * Math.max(Math.abs(number), minThreshold);
-
-  return formatNumber(config, clamped, {
+  const percentOptions: Intl.NumberFormatOptions = {
     style: 'percent',
     maximumFractionDigits: 2,
     minimumFractionDigits: 2,
     ...options,
-  });
+  };
+
+  if (number !== 0 && Math.abs(number) < minThreshold) {
+    return withLessThan(
+      formatNumber(config, Math.sign(number) * minThreshold, percentOptions),
+      formatNumber(config, minThreshold, {
+        ...percentOptions,
+        signDisplay: 'never',
+      }),
+    );
+  }
+
+  return formatNumber(config, number, percentOptions);
 }
 
 function formatCompact(config: FormattersConfig, value: Value): string {

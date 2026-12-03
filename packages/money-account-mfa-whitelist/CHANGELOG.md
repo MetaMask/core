@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add the `subscription-delegation` rule, which whitelists the Money Account Plus subscription delegation to the CHOMP delegate, and the optional `subscription` config it is checked against ([#11782](https://github.com/MetaMask/core/pull/11782))
+  - The period transfer must be of `subscription.tokenAddress`, over 28 or 365 days, up to `maxMonthlyAmount` or `maxYearlyAmount`, and may only `transfer` to `subscription.treasuryAddress`. Subscription delegations require MFA when `subscription` is not set
+
+### Changed
+
+- **BREAKING:** `DelegationFrameworkContracts` requires `AllowedCalldataEnforcer` and `ERC20PeriodTransferEnforcer` ([#11782](https://github.com/MetaMask/core/pull/11782))
+  - A `@metamask/delegation-deployments` entry already includes them.
+
 ## [0.4.0]
 
 ### Added

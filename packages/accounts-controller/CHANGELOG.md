@@ -13,9 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/keyring-controller` from `^28.2.0` to `^28.2.2` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11537](https://github.com/MetaMask/core/pull/11537))
 - Bump `@metamask/utils` from `^12.0.1` to `^12.1.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/eth-snap-keyring` from `^24.1.1` to `^24.1.2` ([#11494](https://github.com/MetaMask/core/pull/11494))
-- Bump `@metamask/keyring-sdk` from `^4.1.0` to `^4.2.1` ([#11494](https://github.com/MetaMask/core/pull/11494))
+- Bump `@metamask/keyring-sdk` from `^4.1.0` to `^4.3.0` ([#11494](https://github.com/MetaMask/core/pull/11494), [#11884](https://github.com/MetaMask/core/pull/11884))
 - Bump `immer` from `^11.1.18` to `^11.2.13` ([#11645](https://github.com/MetaMask/core/pull/11645), [#11815](https://github.com/MetaMask/core/pull/11815))
 - Bump `uuid` from `^14.0.2` to `^14.0.3` ([#11645](https://github.com/MetaMask/core/pull/11645))
+- Bump `@ethereumjs/util` from `^9.1.0` to `^10.1.3` ([#11659](https://github.com/MetaMask/core/pull/11659))
 
 ## [40.2.0]
 
