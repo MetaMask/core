@@ -49,7 +49,6 @@ export {
 } from './hyperLiquidAdapter.js';
 export * from './hyperLiquidOrderBookProcessor.js';
 export * from './hyperLiquidPositionPreview.js';
-export * from './lighterPositionPreview.js';
 export * from './hyperLiquidValidation.js';
 export {
   calculateMaxRemovableMargin,

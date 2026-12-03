@@ -4,15 +4,22 @@ import type {
   MarketInfo,
   PerpsProviderType,
   Position,
-  PositionModifyPreviewCurrent,
   PositionModifyPreviewKind,
   PositionModifyPreviewParams,
   PositionModifyPreviewResult,
   PositionPreviewValue,
 } from '../types/index.js';
-
-/** Token-size comparison tolerance (floating-point / szDecimals noise). */
-const SIZE_EPSILON = 1e-10;
+import {
+  available,
+  classifyPositionModify,
+  currentFromPosition,
+  isNonNegativeFinite,
+  isPositiveFinite,
+  parseFiniteNumber,
+  resultingLeverage,
+  SIZE_EPSILON,
+  unavailable,
+} from './positionModifyPreview.js';
 
 /**
  * HyperLiquid documents margin-table IDs below 50 as a single tier whose max
@@ -124,34 +131,6 @@ export type IsolatedLeverageChange = {
   /** Liquidation price at `margin`. */
   liquidationPrice: number | undefined;
 };
-
-const unavailable = (): PositionPreviewValue => ({ available: false });
-
-const available = (value: number): PositionPreviewValue => ({
-  available: true,
-  value,
-});
-
-const parseFiniteNumber = (value: string | null | undefined): number =>
-  Number.parseFloat(value ?? '');
-
-const isPositiveFinite = (value: number | undefined): value is number =>
-  value !== undefined && Number.isFinite(value) && value > 0;
-
-const isNonNegativeFinite = (value: number | undefined): value is number =>
-  value !== undefined && Number.isFinite(value) && value >= 0;
-
-const currentFromPosition = (params: {
-  currentMargin: number;
-  currentLiquidationPrice: number;
-}): PositionModifyPreviewCurrent => ({
-  margin: isNonNegativeFinite(params.currentMargin)
-    ? available(params.currentMargin)
-    : unavailable(),
-  liquidationPrice: isPositiveFinite(params.currentLiquidationPrice)
-    ? available(params.currentLiquidationPrice)
-    : unavailable(),
-});
 
 /**
  * Resolves the HyperLiquid margin table into preview tiers.
@@ -719,17 +698,6 @@ export function estimateIsolatedLeverageChange({
   };
 }
 
-const resultingLeverage = (params: {
-  notional: number;
-  margin: number | undefined;
-  fallback: number;
-}): number => {
-  if (params.margin !== undefined && params.margin > 0 && params.notional > 0) {
-    return params.notional / params.margin;
-  }
-  return params.fallback;
-};
-
 /**
  * Projects the isolated position that would remain after a proposed order.
  *
@@ -756,187 +724,83 @@ const resultingLeverage = (params: {
 export function previewHyperLiquidIsolatedPositionModify(
   params: PreviewHyperLiquidIsolatedPositionModifyParams,
 ): PositionModifyPreviewResult {
-  const { position, direction, reduceOnly = false, marginTiers } = params;
-
+  const { position, marginTiers, leverage } = params;
   if (position.leverage.type === 'cross') {
     return { status: 'unsupported', reason: 'cross_margin' };
   }
-
-  const currentSize = Math.abs(parseFiniteNumber(position.size));
-  const signedSize = parseFiniteNumber(position.size);
   const currentMargin = parseFiniteNumber(position.marginUsed);
-  const currentEntry = parseFiniteNumber(position.entryPrice);
-  const currentLiquidationPrice = parseFiniteNumber(position.liquidationPrice);
   const currentLeverage = position.leverage.value;
-  const selectedLeverage = params.leverage;
-  const orderSize = parseFiniteNumber(params.size);
-  const orderPrice = parseFiniteNumber(params.price);
-  // An omitted, NaN or negative fee is unknown, never $0: increases and
-  // flips then have no resulting margin.
-  const feeAmountUsd = isNonNegativeFinite(params.feeAmountUsd)
-    ? params.feeAmountUsd
-    : undefined;
-
   if (
-    !isPositiveFinite(currentSize) ||
-    !Number.isFinite(signedSize) ||
-    signedSize === 0 ||
     !isNonNegativeFinite(currentMargin) ||
-    !isPositiveFinite(currentEntry) ||
-    !isPositiveFinite(selectedLeverage) ||
     !isPositiveFinite(currentLeverage)
   ) {
     return { status: 'none' };
   }
-
-  const openDirection: 'long' | 'short' = signedSize > 0 ? 'long' : 'short';
-  const currentSnapshot = currentFromPosition({
-    currentMargin,
-    currentLiquidationPrice,
-  });
-
-  if (!isPositiveFinite(orderSize)) {
-    return { status: 'none' };
+  const geometry = classifyPositionModify(params);
+  if (geometry.status === 'none') {
+    return geometry;
   }
-
+  const current = currentFromPosition({
+    currentMargin,
+    currentLiquidationPrice: parseFiniteNumber(position.liquidationPrice),
+  });
+  if (geometry.status === 'full_close') {
+    return { ...geometry, current };
+  }
+  const { kind, size, orderSize, direction, entryPrice } = geometry;
+  const currentSize = Math.abs(geometry.signedSize);
   const positionValue = parseFiniteNumber(position.positionValue);
-  const currentNotional = isPositiveFinite(positionValue)
+  const notional = isPositiveFinite(positionValue)
     ? positionValue
-    : currentSize * currentEntry;
-
-  const existingMarginAfterLeverage = isolatedMarginAfterLeverageChange({
+    : currentSize * parseFiniteNumber(position.entryPrice);
+  const markPrice = geometry.fillPrice ?? notional / currentSize;
+  const existingMargin = isolatedMarginAfterLeverageChange({
     currentMargin,
-    notional: currentNotional,
+    notional,
     currentLeverage,
-    leverage: selectedLeverage,
+    leverage,
   });
-
-  const withResultingLiquidation = (preview: {
-    kind: 'increase' | 'decrease' | 'flip';
-    resultingDirection: 'long' | 'short';
-    resultingSize: number;
-    resultingEntryPrice: number;
-    resultingMarkPrice: number;
-    resultingNotional: number;
-    newMargin: number | undefined;
-  }): PositionModifyPreviewResult => {
-    const liquidationPrice =
-      preview.newMargin === undefined
-        ? null
-        : estimateIsolatedLiquidationPriceAtTier({
-            isLong: preview.resultingDirection === 'long',
-            markPrice: preview.resultingMarkPrice,
-            margin: preview.newMargin,
-            positionSize: preview.resultingSize,
-            marginTiers,
-          });
-
-    return {
-      status: 'open',
-      kind: preview.kind,
-      current: currentSnapshot,
-      resulting: {
-        direction: preview.resultingDirection,
-        size: preview.resultingSize,
-        entryPrice: preview.resultingEntryPrice,
-        leverage: resultingLeverage({
-          notional: preview.resultingNotional,
-          margin: preview.newMargin,
-          fallback: selectedLeverage,
-        }),
-        margin:
-          preview.newMargin === undefined
-            ? unavailable()
-            : available(preview.newMargin),
-        liquidationPrice:
-          liquidationPrice === null
-            ? unavailable()
-            : available(liquidationPrice),
-      },
-    };
-  };
-
-  const isSameDirection = openDirection === direction;
-  const fillPrice = isPositiveFinite(orderPrice) ? orderPrice : null;
-
-  // Reduce-only in the position's own direction cannot add size and does not
-  // close it, so there is no resulting position to project.
-  if (isSameDirection && reduceOnly) {
-    return { status: 'none' };
-  }
-
-  if (isSameDirection) {
-    if (fillPrice === null) {
-      return { status: 'none' };
+  let margin: number | undefined;
+  if (existingMargin !== undefined) {
+    if (kind === 'decrease') {
+      margin = Math.max(0, existingMargin * (size / currentSize));
+    } else if (isNonNegativeFinite(params.feeAmountUsd)) {
+      const orderMargin = (orderSize * geometry.fillPrice) / leverage;
+      margin = Math.max(
+        0,
+        kind === 'increase'
+          ? existingMargin + orderMargin - params.feeAmountUsd
+          : (orderMargin - params.feeAmountUsd) * (size / orderSize),
+      );
     }
-    const orderMargin = (orderSize * fillPrice) / selectedLeverage;
-    const resultingSize = currentSize + orderSize;
-    const resultingEntryPrice =
-      (currentSize * currentEntry + orderSize * fillPrice) / resultingSize;
-    const newMargin =
-      existingMarginAfterLeverage === undefined || feeAmountUsd === undefined
-        ? undefined
-        : Math.max(0, existingMarginAfterLeverage + orderMargin - feeAmountUsd);
-
-    return withResultingLiquidation({
-      kind: 'increase',
-      resultingDirection: openDirection,
-      resultingSize,
-      resultingEntryPrice,
-      resultingMarkPrice: fillPrice,
-      resultingNotional: resultingSize * fillPrice,
-      newMargin,
-    });
   }
-
-  if (orderSize + SIZE_EPSILON < currentSize) {
-    const remainingRatio = (currentSize - orderSize) / currentSize;
-    const resultingSize = currentSize - orderSize;
-    const newMargin =
-      existingMarginAfterLeverage === undefined
-        ? undefined
-        : Math.max(0, existingMarginAfterLeverage * remainingRatio);
-    const currentMarkPrice = currentNotional / currentSize;
-    const resultingMarkPrice = fillPrice ?? currentMarkPrice;
-
-    return withResultingLiquidation({
-      kind: 'decrease',
-      resultingDirection: openDirection,
-      resultingSize,
-      resultingEntryPrice: currentEntry,
-      resultingMarkPrice,
-      resultingNotional: resultingSize * resultingMarkPrice,
-      newMargin,
-    });
-  }
-
-  const leftover = orderSize - currentSize;
-  if (leftover > SIZE_EPSILON && !reduceOnly) {
-    if (fillPrice === null) {
-      return { status: 'none' };
-    }
-    const orderMargin = (orderSize * fillPrice) / selectedLeverage;
-    const leftoverRatio = leftover / orderSize;
-    const leftoverMargin =
-      existingMarginAfterLeverage === undefined || feeAmountUsd === undefined
-        ? undefined
-        : Math.max(0, (orderMargin - feeAmountUsd) * leftoverRatio);
-
-    return withResultingLiquidation({
-      kind: 'flip',
-      resultingDirection: direction,
-      resultingSize: leftover,
-      resultingEntryPrice: fillPrice,
-      resultingMarkPrice: fillPrice,
-      resultingNotional: leftover * fillPrice,
-      newMargin: leftoverMargin,
-    });
-  }
-
+  const liquidation =
+    margin === undefined
+      ? null
+      : estimateIsolatedLiquidationPriceAtTier({
+          isLong: direction === 'long',
+          markPrice,
+          margin,
+          positionSize: size,
+          marginTiers,
+        });
   return {
-    status: 'full_close',
-    current: currentSnapshot,
-    resultingDirection: openDirection,
+    status: 'open',
+    kind,
+    current,
+    resulting: {
+      direction,
+      size,
+      entryPrice,
+      leverage: resultingLeverage({
+        notional: size * markPrice,
+        margin,
+        fallback: leverage,
+      }),
+      margin: margin === undefined ? unavailable() : available(margin),
+      liquidationPrice:
+        liquidation === null ? unavailable() : available(liquidation),
+    },
   };
 }
 
@@ -1013,88 +877,32 @@ export type HyperLiquidCrossPositionModifyProjection =
 export function projectHyperLiquidCrossPositionModify(
   params: ProjectHyperLiquidCrossPositionModifyParams,
 ): HyperLiquidCrossPositionModifyProjection {
-  const { position, direction, reduceOnly = false, leverage } = params;
-  const { marginTiers, crossAccount } = params;
-  const signedSize = parseFiniteNumber(position.size);
-  const currentSize = Math.abs(signedSize);
-  const currentEntry = parseFiniteNumber(position.entryPrice);
+  const { position, leverage, marginTiers, crossAccount } = params;
+  const geometry = classifyPositionModify(params, { allowOpening: true });
   const currentMargin = parseFiniteNumber(position.marginUsed);
-  const orderSize = parseFiniteNumber(params.size);
-  const orderPrice = parseFiniteNumber(params.price);
-  const fillPrice = isPositiveFinite(orderPrice) ? orderPrice : null;
-  const none = { status: 'none' } as const;
-
   if (
-    !Number.isFinite(signedSize) ||
-    (currentSize > 0 &&
-      (!isPositiveFinite(currentEntry) ||
-        !isNonNegativeFinite(currentMargin))) ||
-    !isPositiveFinite(leverage) ||
-    !isPositiveFinite(orderSize)
+    parseFiniteNumber(position.size) !== 0 &&
+    !isNonNegativeFinite(currentMargin)
   ) {
-    return none;
+    return { status: 'none' };
   }
-
+  if (geometry.status !== 'open') {
+    return geometry;
+  }
+  const { signedSize } = geometry;
+  const currentSize = Math.abs(signedSize);
   const positionValue = parseFiniteNumber(position.positionValue);
-  // Without the position value the mark is unknown: margin is projected at
-  // entry, liquidation is not.
   const currentMarkKnown = currentSize === 0 || isPositiveFinite(positionValue);
   let currentNotional = 0;
   if (currentSize > 0) {
     currentNotional = isPositiveFinite(positionValue)
       ? positionValue
-      : currentSize * currentEntry;
+      : currentSize * parseFiniteNumber(position.entryPrice);
   }
-  let openDirection: 'long' | 'short' = direction;
-  if (signedSize !== 0) {
-    openDirection = signedSize > 0 ? 'long' : 'short';
-  }
-
-  let resulting: {
-    kind: PositionModifyPreviewKind;
-    direction: 'long' | 'short';
-    size: number;
-    entryPrice: number;
-    markPrice: number;
+  const resulting = {
+    ...geometry,
+    markPrice: geometry.fillPrice ?? currentNotional / currentSize,
   };
-  if (openDirection === direction) {
-    if (reduceOnly || fillPrice === null) {
-      return none;
-    }
-    const size = currentSize + orderSize;
-    resulting = {
-      kind: 'increase',
-      direction,
-      size,
-      entryPrice:
-        ((currentSize > 0 ? currentSize * currentEntry : 0) +
-          orderSize * fillPrice) /
-        size,
-      markPrice: fillPrice,
-    };
-  } else if (orderSize + SIZE_EPSILON < currentSize) {
-    resulting = {
-      kind: 'decrease',
-      direction: openDirection,
-      size: currentSize - orderSize,
-      entryPrice: currentEntry,
-      markPrice: fillPrice ?? currentNotional / currentSize,
-    };
-  } else if (orderSize - currentSize > SIZE_EPSILON && !reduceOnly) {
-    if (fillPrice === null) {
-      return none;
-    }
-    resulting = {
-      kind: 'flip',
-      direction,
-      size: orderSize - currentSize,
-      entryPrice: fillPrice,
-      markPrice: fillPrice,
-    };
-  } else {
-    return { status: 'full_close', resultingDirection: openDirection };
-  }
-
   const margin = (resulting.size * resulting.markPrice) / leverage;
   // An omitted, NaN or negative fee is unknown, never $0.
   let feeAmountUsd: number | undefined = 0;

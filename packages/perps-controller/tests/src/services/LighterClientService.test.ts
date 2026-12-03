@@ -1179,6 +1179,7 @@ describe('LighterClientService', () => {
               total_order_count: 0,
               pending_order_count: 0,
               status: 1,
+              cross_asset_value: '9500.000000',
               collateral: '10000',
               available_balance: '10000',
               positions: [
@@ -1200,6 +1201,7 @@ describe('LighterClientService', () => {
         }),
       );
       const account = await buildService().getAccountByIndex(28);
+      expect(account.accounts[0].crossAssetValue).toBe('9500.000000');
       expect(account.accounts[0].positions?.[0]).toMatchObject({
         position: '0',
       });
