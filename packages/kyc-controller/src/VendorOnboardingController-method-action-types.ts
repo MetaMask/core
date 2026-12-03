@@ -216,7 +216,8 @@ export type VendorOnboardingControllerVerifyEmailOtpAction = {
  * @param params - The parameters.
  * @param params.vendor - The vendor.
  * @param params.email - The Kalshi email to sign into the new `users/link`.
- * Required for Kalshi, including when the user corrects the address.
+ * Required for Kalshi, including when the user corrects the address. Other
+ * vendors do not take it.
  * @returns The next step.
  */
 export type VendorOnboardingControllerSendEmailOtpAction = {
