@@ -16,6 +16,8 @@ import {
   string,
   type as structType,
 } from '@metamask/superstruct';
+import { CaipChainIdStruct } from '@metamask/utils';
+import type { CaipChainId } from '@metamask/utils';
 import type { IDisposable } from 'cockatiel';
 
 import type { ProfileMetricsServiceMethodActions } from './ProfileMetricsService-method-action-types.js';
@@ -34,6 +36,10 @@ const NonceBatchResponseStruct = array(
     identifier: string(),
     nonce: string(),
   }),
+);
+
+const VerifiedAccountsResponseStruct = array(
+  structType({ account: string(), scopes: array(CaipChainIdStruct) }),
 );
 
 // === GENERAL ===
@@ -119,7 +125,11 @@ export const MAX_NONCE_BATCH_SIZE = 50;
 
 // === MESSENGER ===
 
-const MESSENGER_EXPOSED_METHODS = ['submitMetrics', 'fetchNonces'] as const;
+const MESSENGER_EXPOSED_METHODS = [
+  'submitMetrics',
+  'fetchNonces',
+  'fetchVerifiedAccounts',
+] as const;
 
 /**
  * A 4xx response will not change on an immediate retry, so retrying it only
@@ -206,6 +216,8 @@ export class ProfileMetricsService {
    */
   readonly #submitMetricsPolicy: ServicePolicy;
 
+  readonly #fetchVerifiedAccountsPolicy: ServicePolicy;
+
   /**
    * The API base URL environment.
    */
@@ -221,12 +233,10 @@ export class ProfileMetricsService {
    * to pass that; otherwise you can pass an equivalent (such as `fetch` via
    * `node-fetch`).
    * @param args.policyOptions - Options to pass to `createServicePolicy`, which
-   * is used to wrap each request. See {@link CreateServicePolicyOptions}.
-   * `submitMetrics` defaults to `maxRetries: 0` (proof nonces are single-use;
-   * the controller poll re-fetches nonces and retries failed submits).
-   * `fetchNonces` keeps the normal retry defaults — a failed nonce fetch
-   * soft-degrades to a proof-less submit that clears the queue, so retries
-   * here are what preserve proofs across transient errors.
+   * is used to wrap each request. `submitMetrics` defaults to no retries because
+   * proof nonces are single-use. Later polls fetch new nonces before retrying.
+   * `fetchNonces` uses the default retry policy. After transient failures,
+   * normal submissions stay queued. `fetchVerifiedAccounts` never retries.
    * @param args.env - The environment to determine the correct API endpoints.
    */
   constructor({
@@ -258,6 +268,10 @@ export class ProfileMetricsService {
       maxConsecutiveFailures:
         policyOptions.maxConsecutiveFailures ?? (1 + submitMaxRetries) * 3,
     });
+    this.#fetchVerifiedAccountsPolicy = createServicePolicy({
+      ...policyOptions,
+      maxRetries: 0,
+    });
     this.#baseURL = getAuthUrl(env);
 
     this.#messenger.registerMethodActionHandlers(
@@ -279,10 +293,13 @@ export class ProfileMetricsService {
   onRetry(listener: Parameters<ServicePolicy['onRetry']>[0]): IDisposable {
     const fetchDisposable = this.#fetchNoncesPolicy.onRetry(listener);
     const submitDisposable = this.#submitMetricsPolicy.onRetry(listener);
+    const verifiedDisposable =
+      this.#fetchVerifiedAccountsPolicy.onRetry(listener);
     return {
       dispose: (): void => {
         fetchDisposable.dispose();
         submitDisposable.dispose();
+        verifiedDisposable.dispose();
       },
     };
   }
@@ -299,10 +316,13 @@ export class ProfileMetricsService {
   onBreak(listener: Parameters<ServicePolicy['onBreak']>[0]): IDisposable {
     const fetchDisposable = this.#fetchNoncesPolicy.onBreak(listener);
     const submitDisposable = this.#submitMetricsPolicy.onBreak(listener);
+    const verifiedDisposable =
+      this.#fetchVerifiedAccountsPolicy.onBreak(listener);
     return {
       dispose: (): void => {
         fetchDisposable.dispose();
         submitDisposable.dispose();
+        verifiedDisposable.dispose();
       },
     };
   }
@@ -329,10 +349,13 @@ export class ProfileMetricsService {
   ): IDisposable {
     const fetchDisposable = this.#fetchNoncesPolicy.onDegraded(listener);
     const submitDisposable = this.#submitMetricsPolicy.onDegraded(listener);
+    const verifiedDisposable =
+      this.#fetchVerifiedAccountsPolicy.onDegraded(listener);
     return {
       dispose: (): void => {
         fetchDisposable.dispose();
         submitDisposable.dispose();
+        verifiedDisposable.dispose();
       },
     };
   }
@@ -436,12 +459,48 @@ export class ProfileMetricsService {
   }
 
   /**
-   * Close the circuit breakers of the nonce and metrics policies, so requests
-   * are attempted again right away instead of after the circuit break duration.
+   * Reset all circuit breakers so requests can run again without waiting.
    */
   resetCircuitBreakers(): void {
     this.#fetchNoncesPolicy.reset();
     this.#submitMetricsPolicy.reset();
+    this.#fetchVerifiedAccountsPolicy.reset();
+  }
+
+  /**
+   * Fetch verified accounts for an entropy source. Do not retry failures.
+   *
+   * @param entropySourceId - The entropy source ID used to resolve the bearer token.
+   * @returns Verified account addresses and scopes.
+   */
+  async fetchVerifiedAccounts(
+    entropySourceId: string,
+  ): Promise<{ account: string; scopes: CaipChainId[] }[]> {
+    return await this.#fetchVerifiedAccountsPolicy.execute(async () => {
+      const authToken = await this.#messenger.call(
+        'AuthenticationController:getBearerToken',
+        entropySourceId,
+      );
+      const url = new URL(
+        `${this.#baseURL}/profile/accounts?verified_only=true`,
+      );
+      const response = await this.#fetch(url, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${authToken}` },
+        credentials: 'omit',
+      });
+      if (!response.ok) {
+        throw new HttpError(
+          response.status,
+          `Fetching '${url.toString()}' failed with status '${response.status}'`,
+        );
+      }
+      const body: unknown = await response.json();
+      if (!VerifiedAccountsResponseStruct.is(body)) {
+        throw new Error(`Malformed response received from '${url.toString()}'`);
+      }
+      return body;
+    });
   }
 
   /**

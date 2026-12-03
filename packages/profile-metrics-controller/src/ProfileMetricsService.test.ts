@@ -75,6 +75,76 @@ describe('ProfileMetricsService', () => {
     });
   });
 
+  describe('ProfileMetricsService:fetchVerifiedAccounts', () => {
+    it('fetches verified accounts using the entropy source token and omits credentials', async () => {
+      const accounts = [
+        { account: '0x123', scopes: ['eip155:0'], verified: true },
+      ];
+      const mockFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => accounts,
+      });
+      const mockGetBearerToken = vi.fn().mockResolvedValue('mock-bearer-token');
+      const { rootMessenger } = getService({
+        options: { fetch: mockFetch },
+        bearerTokenHandler: mockGetBearerToken,
+      });
+
+      expect(
+        await rootMessenger.call(
+          'ProfileMetricsService:fetchVerifiedAccounts',
+          'srp',
+        ),
+      ).toStrictEqual(accounts);
+      expect(mockGetBearerToken).toHaveBeenCalledWith('srp');
+      expect(mockFetch).toHaveBeenCalledWith(
+        new URL(`${defaultBaseEndpoint}/profile/accounts?verified_only=true`),
+        {
+          method: 'GET',
+          headers: { Authorization: 'Bearer mock-bearer-token' },
+          credentials: 'omit',
+        },
+      );
+    });
+
+    it.each([400, 503])('does not retry HTTP %s responses', async (status) => {
+      const mockFetch = vi.fn().mockResolvedValue({ ok: false, status });
+      const { rootMessenger } = getService({
+        options: { fetch: mockFetch, policyOptions: RETRY_POLICY },
+      });
+
+      await expect(
+        rootMessenger.call(
+          'ProfileMetricsService:fetchVerifiedAccounts',
+          'srp',
+        ),
+      ).rejects.toThrow(HttpError);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      {},
+      [{}],
+      [{ account: '0x123', scopes: [123] }],
+      [{ account: '0x123', scopes: ['invalid'] }],
+    ])('rejects malformed responses: %j', async (body) => {
+      const { rootMessenger } = getService({
+        options: {
+          fetch: vi
+            .fn()
+            .mockResolvedValue({ ok: true, json: async () => body }),
+        },
+      });
+
+      await expect(
+        rootMessenger.call(
+          'ProfileMetricsService:fetchVerifiedAccounts',
+          'srp',
+        ),
+      ).rejects.toThrow('Malformed response');
+    });
+  });
+
   describe('ProfileMetricsService:submitMetrics', () => {
     it('resolves when there is a successful response from the API and the accounts have an entropy source id', async () => {
       nock(defaultBaseEndpoint)

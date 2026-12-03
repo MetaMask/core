@@ -32,6 +32,17 @@ export type ProfileMetricsServiceFetchNoncesAction = {
 };
 
 /**
+ * Fetch verified accounts for an entropy source. Do not retry failures.
+ *
+ * @param entropySourceId - The entropy source ID used to resolve the bearer token.
+ * @returns Verified account addresses and scopes.
+ */
+export type ProfileMetricsServiceFetchVerifiedAccountsAction = {
+  type: `ProfileMetricsService:fetchVerifiedAccounts`;
+  handler: ProfileMetricsService['fetchVerifiedAccounts'];
+};
+
+/**
  * Submit metrics to the API.
  *
  * @param data - The data to send in the metrics update request.
@@ -47,4 +58,5 @@ export type ProfileMetricsServiceSubmitMetricsAction = {
  */
 export type ProfileMetricsServiceMethodActions =
   | ProfileMetricsServiceFetchNoncesAction
+  | ProfileMetricsServiceFetchVerifiedAccountsAction
   | ProfileMetricsServiceSubmitMetricsAction;

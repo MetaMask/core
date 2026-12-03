@@ -21,7 +21,10 @@ export {
   serviceName,
   serviceName as profileMetricsServiceName,
 } from './ProfileMetricsService.js';
-export type { ProfileMetricsServiceMethodActions } from './ProfileMetricsService-method-action-types.js';
+export type {
+  ProfileMetricsServiceFetchVerifiedAccountsAction,
+  ProfileMetricsServiceMethodActions,
+} from './ProfileMetricsService-method-action-types.js';
 export type {
   ProofOfOwnershipServiceActions,
   ProofOfOwnershipServiceEvents,
