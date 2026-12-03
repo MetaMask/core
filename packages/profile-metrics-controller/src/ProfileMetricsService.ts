@@ -12,6 +12,7 @@ import { SDK } from '@metamask/profile-sync-controller';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
 import {
   array,
+  boolean,
   number,
   string,
   type as structType,
@@ -39,7 +40,11 @@ const NonceBatchResponseStruct = array(
 );
 
 const VerifiedAccountsResponseStruct = array(
-  structType({ account: string(), scopes: array(CaipChainIdStruct) }),
+  structType({
+    account: string(),
+    scopes: array(CaipChainIdStruct),
+    verified: boolean(),
+  }),
 );
 
 // === GENERAL ===
@@ -500,7 +505,8 @@ export class ProfileMetricsService {
       if (!VerifiedAccountsResponseStruct.is(body)) {
         throw new Error(`Malformed response received from '${url.toString()}'`);
       }
-      return body;
+      // The backend may return unverified entries despite verified_only=true.
+      return body.filter(({ verified }) => verified);
     });
   }
 

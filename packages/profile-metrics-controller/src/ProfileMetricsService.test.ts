@@ -107,6 +107,31 @@ describe('ProfileMetricsService', () => {
       );
     });
 
+    it('excludes unverified accounts even when the backend returns them', async () => {
+      const verified = {
+        account: '0x123',
+        scopes: ['eip155:0'],
+        verified: true,
+      };
+      const unverified = {
+        account: '0x456',
+        scopes: ['eip155:0'],
+        verified: false,
+      };
+      const { service } = getService({
+        options: {
+          fetch: vi
+            .fn()
+            .mockResolvedValue({
+              ok: true,
+              json: async () => [verified, unverified],
+            }),
+        },
+      });
+
+      expect(await service.fetchVerifiedAccounts()).toStrictEqual([verified]);
+    });
+
     it.each([undefined, null])(
       'uses the primary SRP token when entropySourceId is %s',
       async (entropySourceId) => {
@@ -146,8 +171,10 @@ describe('ProfileMetricsService', () => {
     it.each([
       {},
       [{}],
-      [{ account: '0x123', scopes: [123] }],
-      [{ account: '0x123', scopes: ['invalid'] }],
+      [{ account: '0x123', scopes: [123], verified: true }],
+      [{ account: '0x123', scopes: ['invalid'], verified: true }],
+      [{ account: '0x123', scopes: ['eip155:0'] }],
+      [{ account: '0x123', scopes: ['eip155:0'], verified: 'true' }],
     ])('rejects malformed responses: %j', async (body) => {
       const { rootMessenger } = getService({
         options: {
