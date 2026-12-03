@@ -54,9 +54,14 @@ function getCachedNumberFormat(
     format = new Intl.NumberFormat(locale, options);
   } catch (error) {
     if (error instanceof RangeError) {
+      // An unknown value would make this constructor throw as well.
+      const { trailingZeroDisplay } = options;
       const fallbackOptions: NumberFormatOptions = {
         ...twoDecimals,
-        trailingZeroDisplay: options.trailingZeroDisplay,
+        ...(trailingZeroDisplay === 'auto' ||
+        trailingZeroDisplay === 'stripIfInteger'
+          ? { trailingZeroDisplay }
+          : {}),
       };
       format = new Intl.NumberFormat(locale, fallbackOptions);
     } else {

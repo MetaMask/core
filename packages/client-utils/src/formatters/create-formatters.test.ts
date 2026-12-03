@@ -391,6 +391,16 @@ describe('trailingZeroDisplay shared config', () => {
     ).toBe('$28');
   });
 
+  it('does not throw on an unknown value', () => {
+    const { formatCurrency } = createFormatters({
+      locale,
+      // @ts-expect-error Testing a value from an untyped caller.
+      trailingZeroDisplay: 'strip',
+    });
+
+    expect(formatCurrency(28, 'USD')).toBe('28.00');
+  });
+
   it('leaves non-currency helpers alone', () => {
     const { formatNumber, formatToken } = createFormatters({
       locale,

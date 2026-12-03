@@ -823,22 +823,30 @@ function escapeRegExp(text: string): string {
  * such as `8.00` in `$28.00` or `٨٫٠٠` in `٢٨٫٠٠ US$`. The digit is captured, so
  * a symbol that ends in a dot (`Cg.`) is never mistaken for the decimals.
  *
+ * The digits and separator are read from the formatter the output came from,
+ * since they can change with the currency (`1,000$00` for PTE in `pt-PT`) and
+ * an invalid currency code falls back to a plain number.
+ *
  * @param getNumberFormat - Returns a cached formatter.
  * @param locale - The locale.
- * @param numberingSystem - The digits the call asks for, such as `arab`.
- * @returns The pattern, or `null` when currency output shows no decimals.
+ * @param options - The caller's options.
+ * @returns The pattern, or `null` when the output shows no decimals.
  */
 function getZeroFractionPattern(
   getNumberFormat: GetNumberFormat,
   locale: string,
-  numberingSystem?: string,
+  options: Intl.NumberFormatOptions,
 ): RegExp | null {
-  const key = `${locale}|${numberingSystem ?? ''}`;
+  const { style, currency, unit, numberingSystem } = options;
+  const key = [locale, style, currency, unit, numberingSystem].join('|');
   if (zeroFractionPatternCache[key] === undefined) {
     const format = getNumberFormat(locale, {
-      style: 'currency',
-      currency: 'USD',
-      ...(numberingSystem ? { numberingSystem } : {}),
+      style,
+      currency,
+      unit,
+      numberingSystem,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
     });
     // Read the digits from real output, since some scripts, such as Chinese
     // `hanidec` (二八.〇〇), are not Unicode decimal digits.
@@ -860,6 +868,52 @@ function getZeroFractionPattern(
       : null;
   }
   return zeroFractionPatternCache[key];
+}
+
+/**
+ * Swap the plural currency name in compact output for the one a whole amount
+ * takes. Native output with `stripIfInteger` picks the name from the whole
+ * value even when no zeros are dropped (`1,50 тыс. долларов США`).
+ *
+ * @param getNumberFormat - Returns a cached formatter.
+ * @param locale - The locale.
+ * @param options - The caller's options, with `currencyDisplay: 'name'`.
+ * @param value - The whole value.
+ * @param compact - The compact output.
+ * @returns The compact output with the whole amount's currency name.
+ */
+function withWholeAmountName(
+  getNumberFormat: GetNumberFormat,
+  locale: string,
+  options: Intl.NumberFormatOptions,
+  value: NumberFormatValue,
+  compact: string,
+): string {
+  const { notation, compactDisplay, ...standardOptions } = options;
+  const withDecimals = splitAroundDigits(
+    formatNumberWithHermesFallbacks(
+      getNumberFormat,
+      locale,
+      standardOptions,
+      value,
+    ),
+  );
+  const whole = splitAroundDigits(
+    formatNumberWithHermesFallbacks(
+      getNumberFormat,
+      locale,
+      {
+        ...standardOptions,
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+      },
+      value,
+    ),
+  );
+  return (['prefix', 'suffix'] as const).reduce((text, side) => {
+    const from = trimAffix(withDecimals[side]);
+    return from === '' ? text : text.replace(from, trimAffix(whole[side]));
+  }, compact);
 }
 
 /**
@@ -888,38 +942,54 @@ function formatWithoutWholeZeros(
   const zeroFraction = getZeroFractionPattern(
     getNumberFormat,
     locale,
-    baseOptions.numberingSystem,
+    baseOptions,
   );
-  if (!zeroFraction?.test(formatted)) {
+  const isCompact = baseOptions.notation === 'compact';
+  if (!zeroFraction || (!isCompact && !zeroFraction.test(formatted))) {
     return formatted;
   }
 
-  // Native compact output picks the plural from the value rounded to the shown
-  // decimals, so 1000.5 keeps `1 тыс. дирхама` while 1001 gets `дирхам`.
-  const shownDecimals = Math.max(
-    baseOptions.minimumFractionDigits ?? 0,
-    baseOptions.maximumFractionDigits ?? 0,
-  );
-  const roundedToShown = formatNumberWithHermesFallbacks(
-    getNumberFormat,
-    'en',
-    {
-      useGrouping: false,
-      minimumFractionDigits: shownDecimals,
-      maximumFractionDigits: shownDecimals,
-    },
-    value,
-  );
-  if (
-    baseOptions.notation === 'compact' &&
-    !Number.isInteger(Number(roundedToShown))
-  ) {
-    return formatted.replace(zeroFraction, '$1');
+  if (isCompact) {
+    // Strip in place, so the rounding of the first pass is kept: 999,999 at 3
+    // significant digits is `1,00 Mio. $`, and formatting it again without
+    // decimals would give `999.999 $`.
+    const stripped = formatted.replace(zeroFraction, '$1');
+    const shownDecimals = Math.max(
+      baseOptions.minimumFractionDigits ?? 0,
+      baseOptions.maximumFractionDigits ?? 0,
+    );
+    if (
+      baseOptions.currencyDisplay !== 'name' ||
+      shownDecimals === 0 ||
+      usesSignificantDigits(baseOptions)
+    ) {
+      return stripped;
+    }
+    // Native output keeps the name for amounts with decimals, so 1000.5 is
+    // `1 тыс. доллара США` while 1001 is `1 тыс. доллар США`.
+    const roundedToShown = formatNumberWithHermesFallbacks(
+      getNumberFormat,
+      'en',
+      {
+        useGrouping: false,
+        minimumFractionDigits: shownDecimals,
+        maximumFractionDigits: shownDecimals,
+      },
+      value,
+    );
+    return Number.isInteger(Number(roundedToShown))
+      ? withWholeAmountName(
+          getNumberFormat,
+          locale,
+          baseOptions,
+          value,
+          stripped,
+        )
+      : stripped;
   }
 
   // Format again so plural currency names agree with the whole number.
-  // Runtimes without `trailingZeroDisplay` also lack the ES2023 rounding
-  // options, so the first pass never applied them and neither does this one.
+  // Significant digits would override the fraction digits, so they are dropped.
   const {
     minimumSignificantDigits,
     maximumSignificantDigits,

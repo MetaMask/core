@@ -832,6 +832,104 @@ describe('formatNumberWithHermesFallbacks', () => {
       expect(formatCurrency(28, 'USDC')).toBe('28');
       expect(formatCurrency(28.5, 'USDC')).toBe('28.50');
     });
+
+    it('strips zeros from an invalid currency code whose fallback has other separators', async () => {
+      const { createFormatters } = await loadWithRuntime(
+        AndroidHermesNumberFormat,
+      );
+      const swissFrench = createFormatters({
+        locale: 'fr-CH',
+        trailingZeroDisplay: 'stripIfInteger',
+      });
+      const english = createFormatters({
+        locale: 'en',
+        trailingZeroDisplay: 'stripIfInteger',
+      });
+
+      expect(swissFrench.formatCurrency(0, 'USDC')).toBe('0');
+      expect(swissFrench.formatCurrency(28.5, 'USDC')).toBe('28,50');
+      expect(
+        english.formatCurrency(28, 'USDC', { numberingSystem: 'arab' }),
+      ).toBe('28');
+    });
+
+    it('reads the decimal separator from the currency being formatted', async () => {
+      const { createFormatters } = await loadWithRuntime(
+        AndroidHermesNumberFormat,
+      );
+      const { formatCurrency } = createFormatters({
+        locale: 'pt-PT',
+        trailingZeroDisplay: 'stripIfInteger',
+      });
+
+      for (const value of [1000, 1_000_000, 1_000_000.5]) {
+        expect(formatCurrency(value, 'PTE')).toBe(
+          formatStrippedNatively(
+            'pt-PT',
+            { style: 'currency', currency: 'PTE' },
+            value,
+          ),
+        );
+      }
+    });
+
+    it.each(['de', 'de-CH', 'en', 'fr'])(
+      'keeps significant-digit rounding in compact %s amounts',
+      async (locale) => {
+        const { createFormatters } = await loadWithRuntime(
+          AndroidHermesNumberFormat,
+        );
+        const { formatCurrency } = createFormatters({
+          locale,
+          trailingZeroDisplay: 'stripIfInteger',
+        });
+        const options: Intl.NumberFormatOptions = {
+          notation: 'compact',
+          minimumSignificantDigits: 3,
+          maximumSignificantDigits: 3,
+        };
+
+        const expected = formatStrippedNatively(
+          locale,
+          { style: 'currency', currency: 'USD', ...options },
+          999_999,
+        );
+        expect(formatCurrency(999_999, 'USD', options)).toBe(expected);
+      },
+    );
+
+    it.each(['ru', 'pl', 'uk', 'en'])(
+      'picks the whole-amount currency name in compact %s amounts',
+      async (locale) => {
+        const { createFormatters } = await loadWithRuntime(
+          AndroidHermesNumberFormat,
+        );
+        const { formatCurrency } = createFormatters({
+          locale,
+          trailingZeroDisplay: 'stripIfInteger',
+        });
+        const options: Intl.NumberFormatOptions = {
+          notation: 'compact',
+          currencyDisplay: 'name',
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        };
+        const actual: string[] = [];
+        const expected: string[] = [];
+
+        for (const value of [
+          1, 2, 5, 1.5, 21, 1000, 1001, 1000.5, 1500, -1500, 1_230_000,
+          1_000_000, 2_000_000, 5_000_000,
+        ]) {
+          actual.push(`${value}: ${formatCurrency(value, 'USD', options)}`);
+          expected.push(
+            `${value}: ${formatStrippedNatively(locale, { style: 'currency', currency: 'USD', ...options }, value)}`,
+          );
+        }
+
+        expect(actual).toStrictEqual(expected);
+      },
+    );
   });
 
   describe('when signed output drops the symbol', () => {
