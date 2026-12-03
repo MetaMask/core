@@ -37,7 +37,7 @@ export type VendorOnboardingControllerRecordMfaCompletedAction = {
 /**
  * Records the user's acceptance of the vendor's terms, then reads the step.
  *
- * Vendors whose terms come from the idOS catalog (currently Kalshi) keep the
+ * Vendors whose terms come from the idOS catalog keep the
  * acceptance on the phone and send it with every step read. The idOS,
  * identity provider and consuming vendor consents wait on the phone until
  * the session exists, because kyc-api only takes consents on a session. If
@@ -63,8 +63,8 @@ export type VendorOnboardingControllerRecordMfaCompletedAction = {
  * catalog). An empty list is valid. Their keys are sent with every step read
  * as the accepted ids.
  * @param params.credentialReusabilityConsentGiven - Same vendors only.
- * Whether the user lets idOS reuse their existing credentials. The screen asks for it,
- * so it is an argument and never a default.
+ * Whether the user lets idOS reuse their existing credentials. The screen
+ * asks for it, so it is an argument and never a default.
  * @returns The step the user is on once the terms are recorded.
  */
 export type VendorOnboardingControllerSubmitTermsAction = {
