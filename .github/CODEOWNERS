@@ -693,12 +693,12 @@
 /packages/profile-controller/vitest.config.*    @MetaMask/accounts-engineers @MetaMask/core-platform    # maintenance-owner: @MetaMask/core-platform
 
 ### profile-metrics-controller
-/packages/profile-metrics-controller                    @MetaMask/extension-platform @MetaMask/mobile-platform
-/packages/profile-metrics-controller/CHANGELOG.md       @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
-/packages/profile-metrics-controller/package.json       @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
-/packages/profile-metrics-controller/tsconfig.*         @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
-/packages/profile-metrics-controller/typedoc.json       @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
-/packages/profile-metrics-controller/vitest.config.*    @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
+/packages/profile-metrics-controller                    @MetaMask/accounts-engineers @MetaMask/extension-platform @MetaMask/mobile-platform
+/packages/profile-metrics-controller/CHANGELOG.md       @MetaMask/accounts-engineers @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
+/packages/profile-metrics-controller/package.json       @MetaMask/accounts-engineers @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
+/packages/profile-metrics-controller/tsconfig.*         @MetaMask/accounts-engineers @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
+/packages/profile-metrics-controller/typedoc.json       @MetaMask/accounts-engineers @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
+/packages/profile-metrics-controller/vitest.config.*    @MetaMask/accounts-engineers @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
 
 ### profile-sync-controller
 /packages/profile-sync-controller                    @MetaMask/accounts-engineers
