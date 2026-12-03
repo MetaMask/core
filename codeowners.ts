@@ -127,7 +127,7 @@ const config = {
       teams: ['@MetaMask/earn'],
     },
     'eip-5792-middleware': {
-      teams: ['@MetaMask/core-platform'],
+      teams: ['@MetaMask/confirmations', '@MetaMask/core-platform'],
     },
     'eip-7702-internal-rpc-middleware': {
       teams: ['@MetaMask/delegation', '@MetaMask/core-platform'],
