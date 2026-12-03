@@ -17,6 +17,9 @@
       "path": "../claims-controller"
     },
     {
+      "path": "../chain-agnostic-permission"
+    },
+    {
       "path": "../client-controller"
     },
     {

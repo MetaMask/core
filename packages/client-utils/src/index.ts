@@ -1,6 +1,10 @@
-export { createFormatters } from './formatters/create-formatters.js';
+export {
+  createFormatters,
+  NumberFormatPresets,
+} from './formatters/create-formatters.js';
 export type {
   FormatCurrencyOptions,
+  FormatOptions,
   Formatters,
   FormatterValue,
   TrailingZeroDisplay,

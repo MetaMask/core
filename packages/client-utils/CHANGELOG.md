@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `NumberFormatPresets`, ready-made `Intl.NumberFormat` options to pass to `formatCurrency`, `formatToken` and `formatNumber` ([#11863](https://github.com/MetaMask/core/pull/11863))
+  - `NumberFormatPresets.compact` shortens amounts like `$1.5M` or `2.5K USDC`, with up to 2 decimals and no trailing zeros
+  - Spread a preset to override a field, such as `{ ...NumberFormatPresets.compact, minimumFractionDigits: 2 }`
+- Add a `minThreshold` option to `formatCurrency` and `formatToken` ([#11863](https://github.com/MetaMask/core/pull/11863))
+  - Non-zero amounts below it show as `<$0.01` or `<0.01 USDC`, keeping the sign in front (`-<$0.01`)
+  - For currencies, `minThreshold: true` uses the currency's smallest unit
+  - It is removed before calling `Intl.NumberFormat`
+- Export the `FormatOptions` type ([#11863](https://github.com/MetaMask/core/pull/11863))
 - Add optional `trailingZeroDisplay` option to `createFormatters` ([#11895](https://github.com/MetaMask/core/pull/11895))
   - With `'stripIfInteger'`, the currency helpers drop zero decimals from whole amounts (`$28.00` becomes `$28`, `$28.50` stays)
   - Engines that support `trailingZeroDisplay`, such as V8, get native output. On Hermes, which ignores it, the Hermes fallbacks rebuild it

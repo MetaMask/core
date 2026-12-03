@@ -5,6 +5,7 @@ import type * as IntlFallbacksModule from './intl-fallbacks.js';
 
 type Modules = {
   createFormatters: (typeof CreateFormattersModule)['createFormatters'];
+  NumberFormatPresets: (typeof CreateFormattersModule)['NumberFormatPresets'];
   formatNumberWithHermesFallbacks: (typeof IntlFallbacksModule)['formatNumberWithHermesFallbacks'];
   getNarrowCurrencySymbol: (typeof IntlFallbacksModule)['getNarrowCurrencySymbol'];
 };
@@ -104,12 +105,15 @@ const NUMBER_OPTIONS: Intl.NumberFormatOptions[] = [
  * @param gaps.compactNumber - Plain compact numbers print in full.
  * @param gaps.signDisplay - `signDisplay` is ignored.
  * @param gaps.halfEvenRounding - Ties round to even.
+ * @param gaps.oldDigitRange - Follows the older spec, which throws when a
+ * currency's default minimum decimals exceed the given maximum.
  * @returns A constructor to install as `Intl.NumberFormat`.
  */
 function createRuntimeNumberFormat(gaps: {
   compactNumber: boolean;
   signDisplay: boolean;
   halfEvenRounding: boolean;
+  oldDigitRange?: boolean;
 }): NumberFormatClass {
   return class RuntimeNumberFormat extends NativeNumberFormat {
     constructor(
@@ -135,6 +139,19 @@ function createRuntimeNumberFormat(gaps: {
       }
       if (gaps.halfEvenRounding) {
         runtimeOptions.roundingMode = 'halfEven';
+      }
+      if (
+        gaps.oldDigitRange &&
+        runtimeOptions.style === 'currency' &&
+        runtimeOptions.minimumFractionDigits === undefined &&
+        runtimeOptions.maximumFractionDigits !== undefined &&
+        runtimeOptions.maximumFractionDigits <
+          (new NativeNumberFormat('en', {
+            style: 'currency',
+            currency: runtimeOptions.currency,
+          }).resolvedOptions().minimumFractionDigits ?? 0)
+      ) {
+        throw new RangeError('maximumFractionDigits value is out of range');
       }
       super(locales, runtimeOptions);
     }
@@ -171,11 +188,13 @@ async function loadWithRuntime(
     writable: true,
   });
   vi.resetModules();
-  const { createFormatters } = await import('./create-formatters.js');
+  const { createFormatters, NumberFormatPresets } =
+    await import('./create-formatters.js');
   const { formatNumberWithHermesFallbacks, getNarrowCurrencySymbol } =
     await import('./intl-fallbacks.js');
   return {
     createFormatters,
+    NumberFormatPresets,
     formatNumberWithHermesFallbacks,
     getNarrowCurrencySymbol,
   };
@@ -503,6 +522,58 @@ describe('formatNumberWithHermesFallbacks', () => {
       });
 
       expect(formatCurrency(3, 'USDC')).toBe('3.00');
+    });
+  });
+
+  describe('with NumberFormatPresets.compact and minThreshold', () => {
+    it.each([
+      ['iOS', IosHermesNumberFormat],
+      ['Android', AndroidHermesNumberFormat],
+    ])('matches V8 on %s Hermes', async (_platform, runtime) => {
+      const { createFormatters, NumberFormatPresets } =
+        await loadWithRuntime(runtime);
+      const { compact } = NumberFormatPresets;
+      const { formatCurrency, formatToken } = createFormatters({
+        locale: 'en',
+        currencyDisplay: 'narrowSymbol',
+      });
+      const compactCurrency: Intl.NumberFormatOptions = {
+        style: 'currency',
+        currency: 'CAD',
+        currencyDisplay: 'narrowSymbol',
+        notation: 'compact',
+        maximumFractionDigits: 2,
+      };
+
+      expect(
+        [1_500_000, 1_234_567, -15_000_000, 999.5].map((value) =>
+          formatCurrency(value, 'CAD', compact),
+        ),
+      ).toStrictEqual(
+        [1_500_000, 1_234_567, -15_000_000, 999.5].map((value) =>
+          formatNatively('en', compactCurrency, value),
+        ),
+      );
+      expect(formatToken(2_500, 'USDC', compact)).toBe('2.5K USDC');
+      expect(formatCurrency(-0.004, 'CAD', { minThreshold: true })).toBe(
+        '-<$0.01',
+      );
+    });
+
+    it('keeps the symbol of a 3-decimal currency on the older Intl spec', async () => {
+      const { createFormatters, NumberFormatPresets } = await loadWithRuntime(
+        createRuntimeNumberFormat({
+          compactNumber: true,
+          signDisplay: true,
+          halfEvenRounding: true,
+          oldDigitRange: true,
+        }),
+      );
+      const { compact } = NumberFormatPresets;
+      const { formatCurrency } = createFormatters({ locale: 'en' });
+
+      expect(formatCurrency(1_500_000, 'KWD', compact)).toBe('KWD\u00a01.5M');
+      expect(formatCurrency(1.5, 'BHD', compact)).toBe('BHD\u00a01.5');
     });
   });
 

@@ -1447,20 +1447,15 @@ describe('PermissionController', () => {
       ).toBe(true);
     });
 
-    it('throws an error if no corresponding permission exists', () => {
+    it('returns false if no corresponding permission exists', () => {
       const controller = getDefaultPermissionController();
-      expect(() =>
+      expect(
         controller.hasCaveat(
           'metamask.io',
           PermissionNames.wallet_getSecretArray,
           CaveatTypes.filterArrayResponse,
         ),
-      ).toThrow(
-        new errors.PermissionDoesNotExistError(
-          'metamask.io',
-          PermissionNames.wallet_getSecretArray,
-        ),
-      );
+      ).toBe(false);
     });
   });
 
@@ -1501,20 +1496,15 @@ describe('PermissionController', () => {
       });
     });
 
-    it('throws an error if no corresponding permission exists', () => {
+    it('returns undefined if no corresponding permission exists', () => {
       const controller = getDefaultPermissionController();
-      expect(() =>
+      expect(
         controller.getCaveat(
           'metamask.io',
           PermissionNames.wallet_getSecretArray,
           CaveatTypes.filterArrayResponse,
         ),
-      ).toThrow(
-        new errors.PermissionDoesNotExistError(
-          'metamask.io',
-          PermissionNames.wallet_getSecretArray,
-        ),
-      );
+      ).toBeUndefined();
     });
   });
 
