@@ -778,6 +778,21 @@ describe('KeyringController', () => {
   });
 
   describe('addNewAccountForKeyring', () => {
+    it('rejects an unregistered keyring without adding an account', async () => {
+      await withController(async ({ controller }) => {
+        const keyring = new HdKeyring();
+        const addAccounts = vi.spyOn(keyring, 'addAccounts');
+        const { vault } = controller.state;
+
+        await expect(
+          controller.addNewAccountForKeyring(keyring),
+        ).rejects.toThrow(KeyringControllerErrorMessage.KeyringNotFound);
+
+        expect(addAccounts).not.toHaveBeenCalled();
+        expect(controller.state.vault).toBe(vault);
+      });
+    });
+
     describe('when accountCount is not provided', () => {
       it('should add new account', async () => {
         await withController(async ({ controller, initialState }) => {
