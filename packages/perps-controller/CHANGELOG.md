@@ -10,7 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add `ControllerGetAccountStateParams` with an optional `providerId` for `getAccountState`: read a named registered venue and get that venue's ordinary `AccountState` as a plain result, leaving the active provider selection and the home account snapshot untouched. Unknown venues and known but unregistered venues reject with `PROVIDER_NOT_FOUND`. The provider-facing `GetAccountStateParams` is unchanged. ([#11862](https://github.com/MetaMask/core/pull/11862))
-- Add Lighter position-modify previews: `LighterProvider.previewPositionModify` now returns a `PositionModifyPreviewResult` for isolated and Cross positions instead of `unsupported`. Isolated margin is the venue's `allocated_margin` (an add allocates the added notional at the initial margin fraction; a reduce's and a flip's release rules are undocumented, so their margins are withheld), and liquidation prices use Lighter's published margin formulas — for a Cross position, priced account-wide against the Cross account's value and maintenance with every other Cross position held at its mark. Values the venue data cannot support are `{ available: false }` with a reason, never estimates ([#11851](https://github.com/MetaMask/core/pull/11851))
+
+### Changed
+
+- `LighterProvider.previewPositionModify` now projects isolated and Cross positions instead of returning `unsupported`. Margin and liquidation are independently unavailable when their inputs are missing or Lighter's isolated margin release is unknown ([#11865](https://github.com/MetaMask/core/pull/11865))
 
 ### Fixed
 
