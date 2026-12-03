@@ -437,8 +437,8 @@ export class VendorOnboardingController extends BaseController<
    * then cleared from the phone. An existing session gets fresh
    * authorizations every time, because the step does not say whether its
    * capability authorization is still valid, and any consents still waiting
-   * on the phone are posted to it. A Kalshi email given while resuming sends
-   * a code to that address.
+   * on the phone are posted to it. A resumed session sends no email code: the
+   * caller asks for one with `sendEmailOtp`.
    *
    * The MFA flag is cleared once the session exists, because kyc-api reads
    * MFA from the session from then on.
@@ -451,11 +451,6 @@ export class VendorOnboardingController extends BaseController<
    * @param params.aal2Token - AAL2 token from MFA. Required only when a new
    * session has to be created. Omit it to pick up an existing session. Held
    * in memory by the caller and never saved here.
-   * @param params.email - The Kalshi email the phone signs into `users/link`.
-   * Required when creating a Kalshi session, and when resuming one to send a
-   * code. kyc-api does not receive it: the relay is given the verified email
-   * from the partner identity token, and that is the address signed into
-   * `users/link`, even when it differs from this one.
    * @param params.intentOpen - Whether the user already has an open Kalshi
    * enrollment intent. The phone then signs `users/link` alone, where a new
    * session signs `enrollment/intents` first.
@@ -530,19 +525,6 @@ export class VendorOnboardingController extends BaseController<
     // Consents are posted here and nowhere else in the start path, so a new
     // session and a resumed one get the same handling.
     await this.#postPendingConsents(vendor, sessionId);
-    // A resumed session gets a code sent to the address the user gave. A new
-    // session's email code is sent by kyc-api when the link is forwarded.
-    if (
-      existingSessionId &&
-      vendor === 'kalshi'
-    ) {
-      // well what email should be sent here then?
-      // await this.messenger.call('KycService:sendEmailOtp', {
-      //   sessionId,
-      //   signedRequest: await this.#signKalshiLink(params.email),
-      // });
-      throw new Error('what email should be sent here then?')
-    }
     const { step } = await this.#readStepInfo(vendor, { supersede: true });
     return step;
   }
@@ -579,17 +561,14 @@ export class VendorOnboardingController extends BaseController<
   }
 
   /**
-   * Signs `users/link` for the verified MetaMask email in the vendor's
-   * partner identity token, which is what the relay compares it with. It
-   * need not match the address the user gave.
+   * Signs `users/link` for the Kalshi email the user typed, trimmed. The
+   * relay checks it against the verified email in the partner identity token,
+   * which this does not read.
    *
-   * @param vendor - The vendor whose partner identity token holds the email.
-   * @param email - The address the user gave.
+   * @param email - The address the user typed.
    * @returns The signed call.
    */
-  async #signKalshiLink(
-    email: string | undefined,
-  ): Promise<KycSignedRequest> {
+  async #signKalshiLink(email: string | undefined): Promise<KycSignedRequest> {
     const trimmedEmail = email?.trim();
     this.#requireKalshiEmail(trimmedEmail);
     // A signature lasts 60 seconds, so this is the last thing before the
