@@ -34,8 +34,8 @@ const QUOTE_REQUEST_MOCK = {
   sourceBalanceRaw: '1000000',
   sourceTokenAmount: '1000',
   targetAmountMinimum: '900',
-  targetChainId: '0xa4b1',
-  targetTokenAddress: '0x0000000000000000000000000000000000000002',
+  targetAssetId:
+    'eip155:42161/erc20:0x0000000000000000000000000000000000000002',
 } as QuoteRequest;
 
 const SUPPORTS_REQUEST_MOCK = {

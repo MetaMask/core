@@ -20,6 +20,8 @@ const SAFE_EXEC_TRANSACTION_INTERFACE = new Interface([
   SAFE_EXEC_TRANSACTION_SIGNATURE,
 ]);
 
+const TARGET_TOKEN_ADDRESS_MOCK = '0xdef' as Hex;
+
 const REQUEST_MOCK: QuoteRequest = {
   from: '0x1234567890123456789012345678901234567891',
   sourceAccountId: 'eip155:1:0x1234567890123456789012345678901234567891',
@@ -27,13 +29,12 @@ const REQUEST_MOCK: QuoteRequest = {
   sourceBalanceRaw: '10000000000000000000',
   sourceTokenAmount: '1000000000000000000',
   targetAmountMinimum: '123',
-  targetChainId: '0x2',
-  targetTokenAddress: '0xdef',
+  targetAssetId: `eip155:2/erc20:${TARGET_TOKEN_ADDRESS_MOCK}`,
 };
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 const TRANSFER_RECIPIENT = '0xabcdefabcdefabcdefabcdefabcdefabcdefabcd' as Hex;
-const TRANSFER_TARGET = REQUEST_MOCK.targetTokenAddress;
+const TRANSFER_TARGET = TARGET_TOKEN_ADDRESS_MOCK;
 const CREATE_PROXY_TARGET = '0xfac7fac7fac7fac7fac7fac7fac7fac7fac7fac7' as Hex;
 const EXEC_TRANSACTION_TARGET =
   '0x5afe5afe5afe5afe5afe5afe5afe5afe5afe5afe' as Hex;
@@ -87,14 +88,14 @@ describe('across-actions', () => {
           value: TRANSFER_RECIPIENT.toLowerCase(),
         },
         {
-          balanceSourceToken: REQUEST_MOCK.targetTokenAddress,
+          balanceSourceToken: TARGET_TOKEN_ADDRESS_MOCK,
           populateDynamically: true,
           value: '0',
         },
       ],
       functionSignature: TOKEN_TRANSFER_SIGNATURE,
       isNativeTransfer: false,
-      target: REQUEST_MOCK.targetTokenAddress,
+      target: TARGET_TOKEN_ADDRESS_MOCK,
       value: '0',
     });
 

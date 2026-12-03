@@ -3,6 +3,7 @@ import type { Hex } from '@metamask/utils';
 
 import { PaymentOverride } from '../../constants.js';
 import type { QuoteRequest } from '../../types.js';
+import { buildCaipAssetType } from '../../utils/token.js';
 
 /** Lighter API that lists the accounts owned by an L1 address. */
 const LIGHTER_ACCOUNTS_BY_L1_ADDRESS_URL =
@@ -61,8 +62,10 @@ export class LighterNormalizer {
 
     return {
       ...request,
-      targetChainId: SERVER_LIGHTER_CHAIN_ID,
-      targetTokenAddress: SERVER_LIGHTER_PERPS_USDC_ADDRESS,
+      targetAssetId: buildCaipAssetType(
+        SERVER_LIGHTER_CHAIN_ID,
+        SERVER_LIGHTER_PERPS_USDC_ADDRESS,
+      ),
     };
   }
 }

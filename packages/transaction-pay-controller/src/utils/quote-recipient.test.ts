@@ -21,8 +21,7 @@ const REQUEST_MOCK: QuoteRequest = {
   sourceBalanceRaw: '2000000',
   sourceTokenAmount: '1500000',
   targetAmountMinimum: '1500000',
-  targetChainId: '0xa',
-  targetTokenAddress: '0x6666666666666666666666666666666666666666',
+  targetAssetId: 'eip155:10/erc20:0x6666666666666666666666666666666666666666',
 };
 
 describe('resolveQuoteRecipient', () => {

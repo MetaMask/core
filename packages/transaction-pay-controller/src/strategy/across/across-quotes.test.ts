@@ -18,7 +18,7 @@ import { getMessengerMock } from '../../../tests/messenger-mock.js';
 import { mockModuleExcept } from '../../../tests/mock-module-except.js';
 import {
   ARBITRUM_USDC_ADDRESS,
-  CHAIN_ID_ARBITRUM,
+  ARBITRUM_USDC_ASSET_ID,
   CHAIN_ID_HYPERCORE,
   TransactionPayStrategy,
 } from '../../constants.js';
@@ -40,6 +40,8 @@ vi.mock(import('../../utils/token.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
     'buildCaipAssetType',
     'getEvmQuoteSource',
+    'getEvmQuoteTarget',
+    'isSameAsset',
   ]),
 );
 vi.mock(import('../../utils/gas.js'), async (importOriginal) => ({
@@ -75,6 +77,7 @@ const PREDICT_WITHDRAW_TRANSACTION_MOCK = {
 
 const SOURCE_CHAIN_ID_MOCK = '0x1' as Hex;
 const SOURCE_TOKEN_ADDRESS_MOCK = '0xabc' as Hex;
+const TARGET_TOKEN_ADDRESS_MOCK = '0xdef' as Hex;
 
 const QUOTE_REQUEST_MOCK: QuoteRequest = {
   from: FROM_MOCK,
@@ -83,8 +86,7 @@ const QUOTE_REQUEST_MOCK: QuoteRequest = {
   sourceBalanceRaw: '10000000000000000000',
   sourceTokenAmount: '1000000000000000000',
   targetAmountMinimum: '123',
-  targetChainId: '0x2',
-  targetTokenAddress: '0xdef',
+  targetAssetId: `eip155:2/erc20:${TARGET_TOKEN_ADDRESS_MOCK}`,
 };
 
 const QUOTE_MOCK: AcrossSwapApprovalResponse = {
@@ -1667,8 +1669,7 @@ describe('Across Quotes', () => {
           {
             ...QUOTE_REQUEST_MOCK,
             targetAmountMinimum: '1000000',
-            targetChainId: CHAIN_ID_ARBITRUM,
-            targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+            targetAssetId: ARBITRUM_USDC_ASSET_ID,
           },
         ],
         transaction: {
@@ -1717,8 +1718,7 @@ describe('Across Quotes', () => {
             {
               ...QUOTE_REQUEST_MOCK,
               targetAmountMinimum: '1000000',
-              targetChainId: CHAIN_ID_ARBITRUM,
-              targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+              targetAssetId: ARBITRUM_USDC_ASSET_ID,
             },
           ],
           transaction: {
@@ -1857,7 +1857,7 @@ describe('Across Quotes', () => {
           nestedTransactions: [
             { to: FACTORY_ADDRESS, data: createProxyData },
             { to: SAFE_ADDRESS, data: execTransactionData },
-            { to: QUOTE_REQUEST_MOCK.targetTokenAddress, data: transferData },
+            { to: TARGET_TOKEN_ADDRESS_MOCK, data: transferData },
           ],
         },
       });
@@ -1998,11 +1998,11 @@ describe('Across Quotes', () => {
           ...TRANSACTION_META_MOCK,
           nestedTransactions: [
             {
-              to: QUOTE_REQUEST_MOCK.targetTokenAddress,
+              to: TARGET_TOKEN_ADDRESS_MOCK,
               data: firstTransferData,
             },
             {
-              to: QUOTE_REQUEST_MOCK.targetTokenAddress,
+              to: TARGET_TOKEN_ADDRESS_MOCK,
               data: secondTransferData,
             },
           ],
@@ -2023,14 +2023,14 @@ describe('Across Quotes', () => {
               value: secondTransferRecipient.toLowerCase(),
             },
             {
-              balanceSourceToken: QUOTE_REQUEST_MOCK.targetTokenAddress,
+              balanceSourceToken: TARGET_TOKEN_ADDRESS_MOCK,
               populateDynamically: true,
               value: '0',
             },
           ],
           functionSignature: 'function transfer(address to, uint256 value)',
           isNativeTransfer: false,
-          target: QUOTE_REQUEST_MOCK.targetTokenAddress,
+          target: TARGET_TOKEN_ADDRESS_MOCK,
           value: '0',
         },
       ]);

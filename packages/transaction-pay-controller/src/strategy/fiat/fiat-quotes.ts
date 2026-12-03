@@ -20,7 +20,6 @@ import { getDirectMoneyMusdEnabled } from '../../utils/feature-flags.js';
 import {
   buildCaipAssetType,
   computeRawFromFiatAmount,
-  getEvmRequiredToken,
   getTokenFiatRate,
   getTokenInfo,
 } from '../../utils/token.js';
@@ -274,9 +273,6 @@ function buildRelayRequestFromAmountFiat({
     fiatAsset.address,
   );
 
-  const { address: targetTokenAddress, chainId: targetChainId } =
-    getEvmRequiredToken(requiredToken);
-
   return {
     from: walletAddress,
     // Force EXACT_INPUT mode: source amount is pre-calculated from the fiat
@@ -288,8 +284,7 @@ function buildRelayRequestFromAmountFiat({
     sourceBalanceRaw: sourceAmountRaw,
     sourceTokenAmount: sourceAmountRaw,
     targetAmountMinimum: requiredToken.amountRaw,
-    targetChainId,
-    targetTokenAddress,
+    targetAssetId: requiredToken.assetId,
   };
 }
 

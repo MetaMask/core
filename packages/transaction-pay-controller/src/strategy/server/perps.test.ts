@@ -3,8 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ARBITRUM_USDC_ADDRESS,
-  CHAIN_ID_ARBITRUM,
-  CHAIN_ID_HYPERCORE,
+  ARBITRUM_USDC_ASSET_ID,
 } from '../../constants.js';
 import type { QuoteRequest } from '../../types.js';
 import {
@@ -25,8 +24,7 @@ const baseRequest: QuoteRequest = {
   sourceBalanceRaw: '0',
   sourceTokenAmount: '1000000',
   targetAmountMinimum: '1000000',
-  targetChainId: CHAIN_ID_ARBITRUM,
-  targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+  targetAssetId: ARBITRUM_USDC_ASSET_ID,
 };
 
 const bridgeTransaction = {
@@ -61,9 +59,8 @@ describe('strategy/server/perps', () => {
         bridgeTransaction,
       );
 
-      expect(result.targetChainId).toBe(CHAIN_ID_HYPERCORE);
-      expect(result.targetTokenAddress).toBe(
-        SERVER_HYPERCORE_USDC_PERPS_ADDRESS,
+      expect(result.targetAssetId).toBe(
+        `eip155:1337/erc20:${SERVER_HYPERCORE_USDC_PERPS_ADDRESS}`,
       );
       expect(result.targetAmountMinimum).toBe('100000000');
     });
@@ -74,9 +71,8 @@ describe('strategy/server/perps', () => {
         bridgeTransferTransaction,
       );
 
-      expect(result.targetChainId).toBe(CHAIN_ID_HYPERCORE);
-      expect(result.targetTokenAddress).toBe(
-        SERVER_HYPERCORE_USDC_PERPS_ADDRESS,
+      expect(result.targetAssetId).toBe(
+        `eip155:1337/erc20:${SERVER_HYPERCORE_USDC_PERPS_ADDRESS}`,
       );
       expect(result.targetAmountMinimum).toBe('100000000');
     });

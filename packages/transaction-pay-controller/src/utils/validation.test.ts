@@ -25,6 +25,7 @@ vi.mock(import('./token.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
     'buildCaipAssetType',
     'getEvmQuoteSource',
+    'getEvmQuoteTarget',
   ]),
 );
 
@@ -50,8 +51,8 @@ function buildQuote(
       sourceBalanceRaw: '1000',
       sourceTokenAmount: sourceAmountRaw,
       targetAmountMinimum: '0',
-      targetChainId: '0x1',
-      targetTokenAddress: '0x4444444444444444444444444444444444444444',
+      targetAssetId:
+        'eip155:1/erc20:0x4444444444444444444444444444444444444444',
       ...overrides,
     },
     sourceAmount: { fiat: '0', human: '0', raw: sourceAmountRaw, usd: '0' },

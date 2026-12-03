@@ -519,14 +519,11 @@ export type TransactionPaySourceAmount = {
   /** Amount of payment token required in atomic format without factoring token decimals. */
   sourceAmountRaw: string;
 
+  /** CAIP-19 asset type of the source token (for post-quote flows). */
+  sourceAssetId?: CaipAssetType;
+
   /** Balance of the source token in atomic format (for post-quote flows). */
   sourceBalanceRaw?: string;
-
-  /** Chain ID of the source token (for post-quote flows). */
-  sourceChainId?: Hex;
-
-  /** Address of the source token (for post-quote flows). */
-  sourceTokenAddress?: Hex;
 
   /** CAIP-19 asset type of the target token. */
   targetAssetId: CaipAssetType;
@@ -702,11 +699,11 @@ export type QuoteRequest = {
   /** Minimum amount required of the target token in atomic format without factoring token decimals. */
   targetAmountMinimum: string;
 
-  /** Chain ID of the target token. */
-  targetChainId: Hex;
-
-  /** Address of the target token. */
-  targetTokenAddress: Hex;
+  /**
+   * CAIP-19 asset type of the target token. EVM strategies derive the chain ID
+   * and token address from it at the point of use.
+   */
+  targetAssetId: CaipAssetType;
 
   /**
    * One-time HyperLiquid activation fee (USD) reserved from the source amount

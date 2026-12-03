@@ -70,6 +70,7 @@ import { resolveQuoteRecipient } from '../../utils/quote-recipient.js';
 import {
   buildCaipAssetType,
   getEvmQuoteSource,
+  getEvmQuoteTarget,
   getNativeToken,
   getTokenFiatRate,
   normalizeTokenAddress,
@@ -243,15 +244,11 @@ async function getSingleQuote(
     transaction,
   } = fullRequest;
 
-  const {
-    from,
-    sourceTokenAmount,
-    targetAmountMinimum,
-    targetChainId,
-    targetTokenAddress,
-  } = request;
+  const { from, sourceTokenAmount, targetAmountMinimum } = request;
   const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
     getEvmQuoteSource(request);
+  const { chainId: targetChainId, tokenAddress: targetTokenAddress } =
+    getEvmQuoteTarget(request);
 
   const slippageDecimal = getSlippage(
     messenger,
@@ -411,7 +408,9 @@ async function processTransactions(
   }
 
   const { nestedTransactions, txParams } = transaction;
-  const { isMaxAmount, targetChainId } = request;
+  const { isMaxAmount } = request;
+  const { chainId: targetChainId, tokenAddress: targetTokenAddress } =
+    getEvmQuoteTarget(request);
   const data = txParams?.data as Hex | undefined;
 
   const singleData =
@@ -467,7 +466,7 @@ async function processTransactions(
 
   requestBody.txs = [
     {
-      to: request.targetTokenAddress,
+      to: targetTokenAddress,
       data: buildTokenTransferData(
         transaction.txParams.from as Hex,
         request.targetAmountMinimum,
@@ -498,6 +497,8 @@ function normalizeRequest(
 ): QuoteRequest {
   const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
     getEvmQuoteSource(request);
+  const { chainId: targetChainId, tokenAddress: targetTokenAddress } =
+    getEvmQuoteTarget(request);
 
   const newRequest = {
     ...request,
@@ -509,10 +510,13 @@ function normalizeRequest(
         TokenAddressTarget.Relay,
       ),
     ),
-    targetTokenAddress: normalizeTokenAddress(
-      request.targetTokenAddress,
-      request.targetChainId,
-      TokenAddressTarget.Relay,
+    targetAssetId: buildCaipAssetType(
+      targetChainId,
+      normalizeTokenAddress(
+        targetTokenAddress,
+        targetChainId,
+        TokenAddressTarget.Relay,
+      ),
     ),
   };
 
@@ -599,10 +603,13 @@ async function normalizeQuote(
     ...getFiatValueFromUsd(new BigNumber(currencyIn.amountUsd), usdToFiatRate),
   };
 
+  const { chainId: targetChainId, tokenAddress: targetTokenAddress } =
+    getEvmQuoteTarget(request);
+
   const isTargetStablecoin = isStablecoin(
     messenger,
-    request.targetChainId,
-    request.targetTokenAddress,
+    targetChainId,
+    targetTokenAddress,
   );
 
   const targetAmountUsd = isTargetStablecoin

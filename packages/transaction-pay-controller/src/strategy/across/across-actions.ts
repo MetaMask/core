@@ -5,6 +5,7 @@ import type { Hex } from '@metamask/utils';
 
 import type { QuoteRequest } from '../../types.js';
 import { isPerpsDepositRequest } from '../../utils/perps.js';
+import { getEvmQuoteTarget } from '../../utils/token.js';
 import type { AcrossAction, AcrossActionArg } from './types.js';
 
 export const TOKEN_TRANSFER_SIGNATURE =
@@ -118,7 +119,7 @@ export function isExtractableOutputTokenTransferCall(
     isTransferCall(call.data) &&
     (call.target === undefined ||
       normalizeHexString(call.target) ===
-        normalizeHexString(request.targetTokenAddress))
+        normalizeHexString(getEvmQuoteTarget(request).tokenAddress))
   );
 }
 
@@ -161,6 +162,8 @@ function buildAcrossTransferAction(
   call: AcrossDestinationCall,
   request: QuoteRequest,
 ): AcrossAction {
+  const { tokenAddress: targetTokenAddress } = getEvmQuoteTarget(request);
+
   return {
     args: [
       {
@@ -168,14 +171,14 @@ function buildAcrossTransferAction(
         value: getTransferRecipient(call.data),
       },
       {
-        balanceSourceToken: request.targetTokenAddress,
+        balanceSourceToken: targetTokenAddress,
         populateDynamically: true,
         value: '0',
       },
     ],
     functionSignature: TOKEN_TRANSFER_SIGNATURE,
     isNativeTransfer: false,
-    target: call.target ?? request.targetTokenAddress,
+    target: call.target ?? targetTokenAddress,
     value: '0',
   };
 }

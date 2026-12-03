@@ -17,7 +17,10 @@ import { getTokenInfo } from './token.js';
 vi.mock(import('./feature-flags.js'));
 vi.mock(import('./gas-payment.js'));
 vi.mock(import('./token.js'), async (importOriginal) =>
-  mockModuleExcept(await importOriginal(), ['getEvmQuoteSource']),
+  mockModuleExcept(await importOriginal(), [
+    'getEvmQuoteSource',
+    'getEvmQuoteTarget',
+  ]),
 );
 
 type OriginalQuoteMock = MaxGasStationQuoteDetails;
@@ -32,8 +35,7 @@ const REQUEST_MOCK: QuoteRequest = {
   sourceBalanceRaw: '100000',
   sourceTokenAmount: '100000',
   targetAmountMinimum: '0',
-  targetChainId: '0x2',
-  targetTokenAddress: '0xdef',
+  targetAssetId: 'eip155:2/erc20:0xdef',
 };
 
 const STEP_DATA_MOCK = { data: '0x123' as Hex, to: '0x456' as Hex };

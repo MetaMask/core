@@ -21,8 +21,7 @@ const TRUE_EXACT_OUTPUT_REQUEST_MOCK = {
   sourceBalanceRaw: '1000000',
   sourceTokenAmount: '1000',
   targetAmountMinimum: '900',
-  targetChainId: '0x2105',
-  targetTokenAddress: '0x0000000000000000000000000000000000000002',
+  targetAssetId: 'eip155:8453/erc20:0x0000000000000000000000000000000000000002',
 } as QuoteRequest;
 
 /**

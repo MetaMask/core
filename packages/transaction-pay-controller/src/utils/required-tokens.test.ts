@@ -1,19 +1,29 @@
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
-import { describe, expect, it, vi } from 'vitest';
+import type { CaipAssetType, Hex } from '@metamask/utils';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { toHex } from '../../../controller-utils/src/index.js';
 import { NATIVE_TOKEN_ADDRESS } from '../constants.js';
 import type { TransactionPayControllerMessenger } from '../types.js';
 import { parseRequiredTokens } from './required-tokens.js';
-import { getTokenBalance, getTokenFiatRate, getTokenInfo } from './token.js';
+import {
+  getAccountId,
+  getAssetBalance,
+  getAssetFiatRate,
+  getAssetInfo,
+  getTokenAssetId,
+} from './token.js';
 
 vi.mock(import('./token.js'), async (importOriginal) => ({
   ...(await importOriginal()),
-  getTokenBalance: vi.fn(),
-  getTokenFiatRate: vi.fn(),
-  getTokenInfo: vi.fn(),
+  getAccountId: vi.fn(),
+  getAssetBalance: vi.fn(),
+  getAssetFiatRate: vi.fn(),
+  getAssetInfo: vi.fn(),
+  getTokenAssetId: vi.fn(),
 }));
+
+const ACCOUNT_ID_MOCK = 'account-id-1';
 
 const TRANSACTION_META_MOCK = {
   chainId: '0x1' as Hex,
@@ -29,18 +39,28 @@ const TRANSACTION_META_MOCK = {
 const MESSENGER_MOCK = {} as TransactionPayControllerMessenger;
 
 describe('Required Tokens Utils', () => {
-  const getTokenBalanceMock = vi.mocked(getTokenBalance);
-  const getTokenInfoMock = vi.mocked(getTokenInfo);
-  const getTokenFiatRateMock = vi.mocked(getTokenFiatRate);
+  const getAccountIdMock = vi.mocked(getAccountId);
+  const getAssetBalanceMock = vi.mocked(getAssetBalance);
+  const getAssetFiatRateMock = vi.mocked(getAssetFiatRate);
+  const getAssetInfoMock = vi.mocked(getAssetInfo);
+  const getTokenAssetIdMock = vi.mocked(getTokenAssetId);
+
+  beforeEach(() => {
+    getAccountIdMock.mockReturnValue(ACCOUNT_ID_MOCK);
+    getTokenAssetIdMock.mockImplementation(
+      (_messenger, chainId, tokenAddress) =>
+        `eip155:${parseInt(chainId, 16)}/erc20:${tokenAddress}` as CaipAssetType,
+    );
+  });
 
   describe('parseRequiredTokens', () => {
     describe('with requiredAssets', () => {
       it('returns tokens from requiredAssets instead of parsing transaction', () => {
         const tokenAddress = '0xabc123' as Hex;
 
-        getTokenInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
-        getTokenBalanceMock.mockReturnValue('5000000');
-        getTokenFiatRateMock.mockReturnValue({
+        getAssetInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
+        getAssetBalanceMock.mockReturnValue('5000000');
+        getAssetFiatRateMock.mockReturnValue({
           usdRate: '1',
           fiatRate: '1',
         });
@@ -77,13 +97,55 @@ describe('Required Tokens Utils', () => {
         ]);
       });
 
+      it('identifies an address-only native token by its canonical asset ID', () => {
+        const stateAssetId =
+          `eip155:1/erc20:${NATIVE_TOKEN_ADDRESS}` as CaipAssetType;
+
+        getTokenAssetIdMock.mockReturnValue(stateAssetId);
+        getAssetInfoMock.mockReturnValue({ decimals: 18, symbol: 'ETH' });
+        getAssetBalanceMock.mockReturnValue('0');
+        getAssetFiatRateMock.mockReturnValue({
+          usdRate: '1',
+          fiatRate: '1',
+        });
+
+        const transactionMeta: TransactionMeta = {
+          ...TRANSACTION_META_MOCK,
+          requiredAssets: [
+            {
+              address: NATIVE_TOKEN_ADDRESS,
+              amount: '0x1',
+              standard: 'native',
+            },
+          ],
+        };
+
+        const result = parseRequiredTokens(transactionMeta, MESSENGER_MOCK);
+
+        expect(result).toHaveLength(1);
+        expect(result[0].assetId).toBe('eip155:1/slip44:60');
+        expect(getAssetInfoMock).toHaveBeenCalledWith(
+          MESSENGER_MOCK,
+          stateAssetId,
+        );
+        expect(getAssetFiatRateMock).toHaveBeenCalledWith(
+          MESSENGER_MOCK,
+          stateAssetId,
+        );
+        expect(getAssetBalanceMock).toHaveBeenCalledWith(
+          MESSENGER_MOCK,
+          ACCOUNT_ID_MOCK,
+          stateAssetId,
+        );
+      });
+
       it('returns multiple tokens from requiredAssets', () => {
         const tokenAddress1 = '0xabc123' as Hex;
         const tokenAddress2 = '0xdef456' as Hex;
 
-        getTokenInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
-        getTokenBalanceMock.mockReturnValue('5000000');
-        getTokenFiatRateMock.mockReturnValue({
+        getAssetInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
+        getAssetBalanceMock.mockReturnValue('5000000');
+        getAssetFiatRateMock.mockReturnValue({
           usdRate: '1',
           fiatRate: '1',
         });
@@ -115,11 +177,11 @@ describe('Required Tokens Utils', () => {
 
       it('uses the asset ID of the required asset over the address and transaction chain', () => {
         const tokenAddress = '0xabc123' as Hex;
-        const chainId = '0x89' as Hex;
+        const assetId = `eip155:137/erc20:${tokenAddress}` as CaipAssetType;
 
-        getTokenInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
-        getTokenBalanceMock.mockReturnValue('5000000');
-        getTokenFiatRateMock.mockReturnValue({
+        getAssetInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
+        getAssetBalanceMock.mockReturnValue('5000000');
+        getAssetFiatRateMock.mockReturnValue({
           usdRate: '1',
           fiatRate: '1',
         });
@@ -130,7 +192,7 @@ describe('Required Tokens Utils', () => {
             {
               address: '0xdef456',
               amount: '0x2DC6C0',
-              assetId: `eip155:137/erc20:${tokenAddress}`,
+              assetId,
               standard: 'erc20',
             },
           ],
@@ -139,29 +201,113 @@ describe('Required Tokens Utils', () => {
         const result = parseRequiredTokens(transactionMeta, MESSENGER_MOCK);
 
         expect(result).toHaveLength(1);
-        expect(result[0].assetId).toBe(`eip155:137/erc20:${tokenAddress}`);
-        expect(getTokenInfoMock).toHaveBeenCalledWith(
+        expect(result[0].assetId).toBe(assetId);
+        expect(getTokenAssetIdMock).not.toHaveBeenCalled();
+        expect(getAssetInfoMock).toHaveBeenCalledWith(MESSENGER_MOCK, assetId);
+        expect(getAssetFiatRateMock).toHaveBeenCalledWith(
           MESSENGER_MOCK,
-          tokenAddress,
-          chainId,
+          assetId,
         );
-        expect(getTokenFiatRateMock).toHaveBeenCalledWith(
-          MESSENGER_MOCK,
-          tokenAddress,
-          chainId,
-        );
-        expect(getTokenBalanceMock).toHaveBeenCalledWith(
+        expect(getAccountIdMock).toHaveBeenCalledWith(
           MESSENGER_MOCK,
           TRANSACTION_META_MOCK.txParams.from as Hex,
-          chainId,
-          tokenAddress,
+        );
+        expect(getAssetBalanceMock).toHaveBeenCalledWith(
+          MESSENGER_MOCK,
+          ACCOUNT_ID_MOCK,
+          assetId,
         );
       });
 
+      it('resolves the asset ID from the address on the transaction chain if no asset ID', () => {
+        const tokenAddress = '0xabc123' as Hex;
+        const assetId = `eip155:1/erc20:${tokenAddress}`;
+
+        getAssetInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
+        getAssetBalanceMock.mockReturnValue('5000000');
+        getAssetFiatRateMock.mockReturnValue({
+          usdRate: '1',
+          fiatRate: '1',
+        });
+
+        const transactionMeta: TransactionMeta = {
+          ...TRANSACTION_META_MOCK,
+          requiredAssets: [
+            {
+              address: tokenAddress,
+              amount: '0x2DC6C0',
+              standard: 'erc20',
+            },
+          ],
+        };
+
+        const result = parseRequiredTokens(transactionMeta, MESSENGER_MOCK);
+
+        expect(result).toHaveLength(1);
+        expect(result[0].assetId).toBe(assetId);
+        expect(getTokenAssetIdMock).toHaveBeenCalledWith(
+          MESSENGER_MOCK,
+          TRANSACTION_META_MOCK.chainId,
+          tokenAddress,
+        );
+        expect(getAssetInfoMock).toHaveBeenCalledWith(MESSENGER_MOCK, assetId);
+      });
+
+      it('skips required assets with no asset ID that cannot be resolved', () => {
+        getTokenAssetIdMock.mockReturnValue(undefined);
+        getAssetInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
+        getAssetFiatRateMock.mockReturnValue({
+          usdRate: '1',
+          fiatRate: '1',
+        });
+
+        const transactionMeta: TransactionMeta = {
+          ...TRANSACTION_META_MOCK,
+          requiredAssets: [
+            {
+              address: '0xabc123',
+              amount: '0x2DC6C0',
+              standard: 'erc20',
+            },
+          ],
+        };
+
+        const result = parseRequiredTokens(transactionMeta, MESSENGER_MOCK);
+
+        expect(result).toStrictEqual([]);
+        expect(getAssetInfoMock).not.toHaveBeenCalled();
+      });
+
+      it('uses zero balance if no account found', () => {
+        getAccountIdMock.mockReturnValue(undefined);
+        getAssetInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
+        getAssetFiatRateMock.mockReturnValue({
+          usdRate: '1',
+          fiatRate: '1',
+        });
+
+        const transactionMeta: TransactionMeta = {
+          ...TRANSACTION_META_MOCK,
+          requiredAssets: [
+            {
+              address: '0xabc123',
+              amount: '0x2DC6C0',
+              standard: 'erc20',
+            },
+          ],
+        };
+
+        const result = parseRequiredTokens(transactionMeta, MESSENGER_MOCK);
+
+        expect(result).toHaveLength(1);
+        expect(result[0].balanceRaw).toBe('0');
+        expect(getAssetBalanceMock).not.toHaveBeenCalled();
+      });
+
       it('returns native token from slip44 required asset', () => {
-        getTokenInfoMock.mockReturnValue({ decimals: 18, symbol: 'ETH' });
-        getTokenBalanceMock.mockReturnValue('0');
-        getTokenFiatRateMock.mockReturnValue({
+        getAssetInfoMock.mockReturnValue({ decimals: 18, symbol: 'ETH' });
+        getAssetBalanceMock.mockReturnValue('0');
+        getAssetFiatRateMock.mockReturnValue({
           usdRate: '1',
           fiatRate: '1',
         });
@@ -182,17 +328,16 @@ describe('Required Tokens Utils', () => {
 
         expect(result).toHaveLength(1);
         expect(result[0].assetId).toBe('eip155:1/slip44:60');
-        expect(getTokenInfoMock).toHaveBeenCalledWith(
+        expect(getAssetInfoMock).toHaveBeenCalledWith(
           MESSENGER_MOCK,
-          NATIVE_TOKEN_ADDRESS,
-          '0x1',
+          'eip155:1/slip44:60',
         );
       });
 
       it('skips non-EVM required assets', () => {
-        getTokenInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
-        getTokenBalanceMock.mockReturnValue('5000000');
-        getTokenFiatRateMock.mockReturnValue({
+        getAssetInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
+        getAssetBalanceMock.mockReturnValue('5000000');
+        getAssetFiatRateMock.mockReturnValue({
           usdRate: '1',
           fiatRate: '1',
         });
@@ -213,12 +358,13 @@ describe('Required Tokens Utils', () => {
         const result = parseRequiredTokens(transactionMeta, MESSENGER_MOCK);
 
         expect(result).toStrictEqual([]);
+        expect(getAssetInfoMock).not.toHaveBeenCalled();
       });
 
       it('filters out tokens that cannot be built', () => {
         const tokenAddress = '0xabc123' as Hex;
 
-        getTokenInfoMock.mockReturnValue(undefined);
+        getAssetInfoMock.mockReturnValue(undefined);
 
         const transactionMeta: TransactionMeta = {
           ...TRANSACTION_META_MOCK,
@@ -237,9 +383,9 @@ describe('Required Tokens Utils', () => {
       });
 
       it('falls back to parsing transaction when requiredAssets is empty', () => {
-        getTokenInfoMock.mockReturnValue({ decimals: 3, symbol: 'TST' });
-        getTokenBalanceMock.mockReturnValue('789000');
-        getTokenFiatRateMock.mockReturnValue({
+        getAssetInfoMock.mockReturnValue({ decimals: 3, symbol: 'TST' });
+        getAssetBalanceMock.mockReturnValue('789000');
+        getAssetFiatRateMock.mockReturnValue({
           usdRate: '1.5',
           fiatRate: '2',
         });
@@ -272,16 +418,21 @@ describe('Required Tokens Utils', () => {
     });
 
     it('returns token transfer required token', () => {
-      getTokenInfoMock.mockReturnValue({ decimals: 3, symbol: 'TST' });
-      getTokenBalanceMock.mockReturnValue('789000');
+      getAssetInfoMock.mockReturnValue({ decimals: 3, symbol: 'TST' });
+      getAssetBalanceMock.mockReturnValue('789000');
 
-      getTokenFiatRateMock.mockReturnValue({
+      getAssetFiatRateMock.mockReturnValue({
         usdRate: '1.5',
         fiatRate: '2',
       });
 
       const result = parseRequiredTokens(TRANSACTION_META_MOCK, MESSENGER_MOCK);
 
+      expect(getTokenAssetIdMock).toHaveBeenCalledWith(
+        MESSENGER_MOCK,
+        TRANSACTION_META_MOCK.chainId,
+        TRANSACTION_META_MOCK.txParams.to,
+      );
       expect(result).toStrictEqual([
         {
           allowUnderMinimum: false,
@@ -302,10 +453,10 @@ describe('Required Tokens Utils', () => {
     });
 
     it('returns token transfer required token from nested call', () => {
-      getTokenInfoMock.mockReturnValue({ decimals: 3, symbol: 'TST' });
-      getTokenBalanceMock.mockReturnValue('789000');
+      getAssetInfoMock.mockReturnValue({ decimals: 3, symbol: 'TST' });
+      getAssetBalanceMock.mockReturnValue('789000');
 
-      getTokenFiatRateMock.mockReturnValue({
+      getAssetFiatRateMock.mockReturnValue({
         usdRate: '1.5',
         fiatRate: '2',
       });
@@ -347,10 +498,10 @@ describe('Required Tokens Utils', () => {
     });
 
     it('ignores token transfer with bad data', () => {
-      getTokenInfoMock.mockReturnValue({ decimals: 3, symbol: 'TST' });
-      getTokenBalanceMock.mockReturnValue('789000');
+      getAssetInfoMock.mockReturnValue({ decimals: 3, symbol: 'TST' });
+      getAssetBalanceMock.mockReturnValue('789000');
 
-      getTokenFiatRateMock.mockReturnValue({
+      getAssetFiatRateMock.mockReturnValue({
         usdRate: '1.5',
         fiatRate: '2',
       });
@@ -405,11 +556,21 @@ describe('Required Tokens Utils', () => {
     });
 
     it('returns undefined if token info not found', () => {
-      getTokenInfoMock.mockReturnValue(undefined);
+      getAssetInfoMock.mockReturnValue(undefined);
 
       const result = parseRequiredTokens(TRANSACTION_META_MOCK, MESSENGER_MOCK);
 
       expect(result).toStrictEqual([]);
+    });
+
+    it('returns undefined if token transfer asset ID not found', () => {
+      getTokenAssetIdMock.mockReturnValue(undefined);
+      getAssetInfoMock.mockReturnValue({ decimals: 3, symbol: 'TST' });
+
+      const result = parseRequiredTokens(TRANSACTION_META_MOCK, MESSENGER_MOCK);
+
+      expect(result).toStrictEqual([]);
+      expect(getAssetInfoMock).not.toHaveBeenCalled();
     });
   });
 });

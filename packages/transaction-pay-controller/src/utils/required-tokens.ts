@@ -5,7 +5,7 @@ import type {
   RequiredAsset,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
+import type { CaipAssetType, Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 
 import { projectLogger } from '../logger.js';
@@ -16,13 +16,23 @@ import type {
 import {
   buildCaipAssetType,
   computeTokenAmounts,
+  getAccountId,
+  getAssetBalance,
+  getAssetFiatRate,
+  getAssetInfo,
   getEvmAsset,
-  getTokenBalance,
-  getTokenFiatRate,
-  getTokenInfo,
+  getTokenAssetId,
 } from './token.js';
 
 const log = createModuleLogger(projectLogger, 'required-tokens');
+
+type RequiredTokenAsset = {
+  /** CAIP-19 asset type identifying the token. */
+  assetId: CaipAssetType;
+
+  /** Key of the token in `AssetsController` state. */
+  stateAssetId: CaipAssetType;
+};
 
 const FOUR_BYTE_TOKEN_TRANSFER = '0xa9059cbb';
 
@@ -93,13 +103,13 @@ function getTokenTransferToken(
     return undefined;
   }
 
-  return buildRequiredToken(
-    transaction,
-    transaction.chainId,
-    to,
-    transferAmount,
-    messenger,
-  );
+  const asset = getTransactionTokenAsset(transaction, to, messenger);
+
+  if (!asset) {
+    return undefined;
+  }
+
+  return buildRequiredToken(transaction, asset, transferAmount, messenger);
 }
 
 /**
@@ -117,18 +127,23 @@ function getRequiredAssetToken(
   messenger: TransactionPayControllerMessenger,
 ): TransactionPayRequiredToken | undefined {
   if (!asset.assetId) {
-    return buildRequiredToken(
+    const transactionAsset = getTransactionTokenAsset(
       transaction,
-      transaction.chainId,
       asset.address,
-      asset.amount,
       messenger,
     );
+
+    return transactionAsset
+      ? buildRequiredToken(
+          transaction,
+          transactionAsset,
+          asset.amount,
+          messenger,
+        )
+      : undefined;
   }
 
-  const evmAsset = getEvmAsset(asset.assetId);
-
-  if (!evmAsset) {
+  if (!getEvmAsset(asset.assetId)) {
     log('Unsupported non-EVM required asset', {
       transactionId: transaction.id,
       assetId: asset.assetId,
@@ -138,43 +153,80 @@ function getRequiredAssetToken(
 
   return buildRequiredToken(
     transaction,
-    evmAsset.chainId,
-    evmAsset.address,
+    { assetId: asset.assetId, stateAssetId: asset.assetId },
     asset.amount,
     messenger,
   );
 }
 
 /**
- * Get the full token properties for a specific token and amount.
+ * Resolve the CAIP-19 asset types of a token on the transaction chain.
+ *
+ * Fallback for tokens identified only by an address.
  *
  * @param transaction - Transaction metadata.
- * @param chainId - Chain ID of the token.
- * @param tokenAddress - Token address.
+ * @param tokenAddress - Token address on the transaction chain.
+ * @param messenger - Controller messenger.
+ * @returns The canonical asset type of the token and its key in
+ * `AssetsController` state, or undefined if the token is not found.
+ */
+function getTransactionTokenAsset(
+  transaction: TransactionMeta,
+  tokenAddress: Hex,
+  messenger: TransactionPayControllerMessenger,
+): RequiredTokenAsset | undefined {
+  const { chainId } = transaction;
+  const stateAssetId = getTokenAssetId(messenger, chainId, tokenAddress);
+
+  if (!stateAssetId) {
+    log('Missing token data', {
+      transactionId: transaction.id,
+      chainId,
+      tokenAddress,
+      missing: { assetId: true },
+    });
+    return undefined;
+  }
+
+  return {
+    assetId: buildCaipAssetType(chainId, tokenAddress),
+    stateAssetId,
+  };
+}
+
+/**
+ * Get the full token properties for a specific asset and amount.
+ *
+ * @param transaction - Transaction metadata.
+ * @param asset - Asset types of the token.
+ * @param asset.assetId - CAIP-19 asset type identifying the token.
+ * @param asset.stateAssetId - Key of the token in `AssetsController` state.
  * @param amountRawHex - Raw token amount in hexadecimal format.
  * @param messenger - Controller messenger.
  * @returns The full token properties or undefined if the token data could not be retrieved.
  */
 function buildRequiredToken(
   transaction: TransactionMeta,
-  chainId: Hex,
-  tokenAddress: Hex,
+  { assetId, stateAssetId }: RequiredTokenAsset,
   amountRawHex: Hex,
   messenger: TransactionPayControllerMessenger,
 ): TransactionPayRequiredToken | undefined {
   const from = transaction.txParams.from as Hex;
 
   const { decimals: tokenDecimals, symbol } =
-    getTokenInfo(messenger, tokenAddress, chainId) ?? {};
+    getAssetInfo(messenger, stateAssetId) ?? {};
 
-  const fiatRates = getTokenFiatRate(messenger, tokenAddress, chainId);
-  const tokenBalance = getTokenBalance(messenger, from, chainId, tokenAddress);
+  const fiatRates = getAssetFiatRate(messenger, stateAssetId);
+  const accountId = getAccountId(messenger, from);
+
+  const tokenBalance = accountId
+    ? getAssetBalance(messenger, accountId, stateAssetId)
+    : '0';
 
   if (tokenDecimals === undefined || !symbol || fiatRates === undefined) {
     log('Missing token data', {
       transactionId: transaction.id,
-      chainId,
-      tokenAddress,
+      assetId,
       missing: {
         decimals: tokenDecimals === undefined,
         symbol: !symbol,
@@ -204,7 +256,7 @@ function buildRequiredToken(
     amountHuman,
     amountRaw,
     amountUsd,
-    assetId: buildCaipAssetType(chainId, tokenAddress),
+    assetId,
     balanceFiat,
     balanceHuman,
     balanceRaw,

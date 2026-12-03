@@ -23,15 +23,17 @@ import {
   getAssetInfo,
   getEvmAsset,
   getEvmPaymentToken,
+  getAccountId,
   getEvmQuoteSource,
-  getEvmRequiredToken,
+  getEvmQuoteTarget,
+  getTokenAssetId,
   getTokenBalance,
   getTokenInfo,
   getTokenFiatRate,
   getNativeToken,
   isEvmQuoteRequest,
   isNonEvmPaymentToken,
-  isSameToken,
+  isSameAsset,
   getLiveTokenBalance,
   getLiveTokenBalanceOrUndefined,
   normalizeTokenAddress,
@@ -1594,46 +1596,141 @@ describe('Token Utils', () => {
     });
   });
 
-  describe('isSameToken', () => {
-    it('returns true for same address and chain', () => {
-      const token1 = { address: TOKEN_ADDRESS_MOCK, chainId: CHAIN_ID_MOCK };
-      const token2 = { address: TOKEN_ADDRESS_MOCK, chainId: CHAIN_ID_MOCK };
+  describe('isSameAsset', () => {
+    it('returns true for the same asset type', () => {
+      const assetId = buildAssetId(CHAIN_ID_MOCK, TOKEN_ADDRESS_MOCK);
 
-      expect(isSameToken(token1, token2)).toBe(true);
+      expect(isSameAsset(assetId, assetId)).toBe(true);
     });
 
-    it('returns true for same address with different case', () => {
-      const token1 = {
-        address: TOKEN_ADDRESS_MOCK.toLowerCase() as Hex,
-        chainId: CHAIN_ID_MOCK,
-      };
-      const token2 = {
-        address: TOKEN_ADDRESS_MOCK.toUpperCase() as Hex,
-        chainId: CHAIN_ID_MOCK,
-      };
+    it('returns true for the same address with different case', () => {
+      expect(
+        isSameAsset(
+          `eip155:1/erc20:${TOKEN_ADDRESS_MOCK.toLowerCase()}`,
+          `eip155:1/erc20:${TOKEN_ADDRESS_MOCK}`,
+        ),
+      ).toBe(true);
+    });
 
-      expect(isSameToken(token1, token2)).toBe(true);
+    it('returns true for a native asset keyed by address and by SLIP-44 coin type', () => {
+      expect(
+        isSameAsset(
+          `eip155:1/erc20:${NATIVE_TOKEN_ADDRESS}`,
+          'eip155:1/slip44:60',
+        ),
+      ).toBe(true);
     });
 
     it('returns false for different addresses', () => {
-      const token1 = { address: TOKEN_ADDRESS_MOCK, chainId: CHAIN_ID_MOCK };
-      const token2 = { address: TOKEN_ADDRESS_2_MOCK, chainId: CHAIN_ID_MOCK };
-
-      expect(isSameToken(token1, token2)).toBe(false);
+      expect(
+        isSameAsset(
+          buildAssetId(CHAIN_ID_MOCK, TOKEN_ADDRESS_MOCK),
+          buildAssetId(CHAIN_ID_MOCK, TOKEN_ADDRESS_2_MOCK),
+        ),
+      ).toBe(false);
     });
 
     it('returns false for different chains', () => {
-      const token1 = { address: TOKEN_ADDRESS_MOCK, chainId: CHAIN_ID_MOCK };
-      const token2 = { address: TOKEN_ADDRESS_MOCK, chainId: '0x89' as Hex };
-
-      expect(isSameToken(token1, token2)).toBe(false);
+      expect(
+        isSameAsset(
+          buildAssetId(CHAIN_ID_MOCK, TOKEN_ADDRESS_MOCK),
+          buildAssetId('0x89', TOKEN_ADDRESS_MOCK),
+        ),
+      ).toBe(false);
     });
 
-    it('returns false for different address and chain', () => {
-      const token1 = { address: TOKEN_ADDRESS_MOCK, chainId: CHAIN_ID_MOCK };
-      const token2 = { address: TOKEN_ADDRESS_2_MOCK, chainId: '0x89' as Hex };
+    it('compares non-EVM asset types case-insensitively', () => {
+      expect(
+        isSameAsset(
+          SOLANA_ASSET_ID_MOCK,
+          'solana:5EYKT4USFV8P8NJDTREPY1VZQKQZKVDP/slip44:501',
+        ),
+      ).toBe(true);
+    });
 
-      expect(isSameToken(token1, token2)).toBe(false);
+    it('returns false for an EVM and a non-EVM asset', () => {
+      expect(isSameAsset('eip155:1/slip44:60', SOLANA_ASSET_ID_MOCK)).toBe(
+        false,
+      );
+    });
+  });
+
+  describe('getAccountId', () => {
+    it('returns the account ID for an address', () => {
+      getAccountsControllerStateMock.mockReturnValue({
+        accountIdByAddress: { [FROM_MOCK]: ACCOUNT_ID_MOCK },
+        internalAccounts: { accounts: {}, selectedAccount: '' },
+      });
+
+      expect(getAccountId(messenger, FROM_MOCK)).toBe(ACCOUNT_ID_MOCK);
+    });
+
+    it('falls back to the lower-cased address', () => {
+      getAccountsControllerStateMock.mockReturnValue({
+        accountIdByAddress: { [ACCOUNT_MOCK]: ACCOUNT_ID_MOCK },
+        internalAccounts: { accounts: {}, selectedAccount: '' },
+      });
+
+      expect(
+        getAccountId(messenger, `0x${ACCOUNT_MOCK.slice(2).toUpperCase()}`),
+      ).toBe(ACCOUNT_ID_MOCK);
+    });
+
+    it('returns undefined when no account is found', () => {
+      getAccountsControllerStateMock.mockReturnValue({
+        accountIdByAddress: {},
+        internalAccounts: { accounts: {}, selectedAccount: '' },
+      });
+
+      expect(getAccountId(messenger, FROM_MOCK)).toBeUndefined();
+    });
+  });
+
+  describe('getTokenAssetId', () => {
+    it('returns the asset ID as keyed in state for a lowercase address', () => {
+      const assetId = buildAssetId(CHAIN_ID_MOCK, ERC20_ADDRESS_MOCK);
+      const checksummedAssetId = assetId.replace(
+        ERC20_ADDRESS_MOCK,
+        `0x${ERC20_ADDRESS_MOCK.slice(2).toUpperCase()}`,
+      ) as CaipAssetType;
+
+      getAssetsControllerStateMock.mockReturnValue({
+        assetsInfo: {
+          [checksummedAssetId]: {
+            decimals: DECIMALS_MOCK,
+            symbol: SYMBOL_MOCK,
+            type: 'erc20',
+          },
+        },
+      });
+
+      expect(
+        getTokenAssetId(messenger, CHAIN_ID_MOCK, ERC20_ADDRESS_MOCK),
+      ).toBe(checksummedAssetId);
+    });
+
+    it('returns the native asset ID as keyed in state', () => {
+      getAssetsControllerStateMock.mockReturnValue({
+        assetsInfo: {
+          'eip155:1/slip44:60': {
+            decimals: 18,
+            symbol: 'ETH',
+            type: 'native',
+          },
+        },
+      });
+
+      expect(
+        getTokenAssetId(messenger, CHAIN_ID_MOCK, NATIVE_TOKEN_ADDRESS),
+      ).toBe('eip155:1/slip44:60');
+    });
+
+    it('returns undefined when the token is absent from state', () => {
+      getAssetsControllerStateMock.mockReturnValue({ assetsInfo: {} });
+
+      expect(
+        getTokenAssetId(messenger, CHAIN_ID_MOCK, TOKEN_ADDRESS_2_MOCK),
+      ).toBeUndefined();
     });
   });
 
@@ -1703,28 +1800,28 @@ describe('Token Utils', () => {
     });
   });
 
-  describe('getEvmRequiredToken', () => {
-    it('derives the chain ID and address of an ERC-20 required token', () => {
+  describe('getEvmQuoteTarget', () => {
+    it('derives the chain ID and token address of an EVM target asset', () => {
       expect(
-        getEvmRequiredToken({
-          assetId: `eip155:59144/erc20:${TOKEN_ADDRESS_MOCK}`,
+        getEvmQuoteTarget({
+          targetAssetId: `eip155:59144/erc20:${TOKEN_ADDRESS_MOCK}`,
         }),
-      ).toStrictEqual({ address: TOKEN_ADDRESS_MOCK, chainId: '0xe708' });
+      ).toStrictEqual({ chainId: '0xe708', tokenAddress: TOKEN_ADDRESS_MOCK });
     });
 
-    it('derives the native token address of a slip44 required token', () => {
+    it('derives the native token address of a slip44 target asset', () => {
       expect(
-        getEvmRequiredToken({ assetId: 'eip155:1/slip44:60' }),
+        getEvmQuoteTarget({ targetAssetId: 'eip155:1/slip44:60' }),
       ).toStrictEqual({
-        address: NATIVE_TOKEN_ADDRESS,
         chainId: CHAIN_ID_MOCK,
+        tokenAddress: NATIVE_TOKEN_ADDRESS,
       });
     });
 
-    it('throws for a non-EVM required token', () => {
+    it('throws for a non-EVM target asset', () => {
       expect(() =>
-        getEvmRequiredToken({ assetId: SOLANA_ASSET_ID_MOCK }),
-      ).toThrow(`Unsupported non-EVM required asset: ${SOLANA_ASSET_ID_MOCK}`);
+        getEvmQuoteTarget({ targetAssetId: SOLANA_ASSET_ID_MOCK }),
+      ).toThrow(`Unsupported non-EVM target asset: ${SOLANA_ASSET_ID_MOCK}`);
     });
   });
 

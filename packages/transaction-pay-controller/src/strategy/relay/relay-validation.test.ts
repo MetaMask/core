@@ -124,8 +124,7 @@ function buildQuote(
       sourceBalanceRaw: '1000',
       sourceTokenAmount: '100',
       targetAmountMinimum: '100',
-      targetChainId: '0x2',
-      targetTokenAddress: '0xtarget',
+      targetAssetId: 'eip155:2/erc20:0xtarget',
       ...overrides,
     },
     fees: {

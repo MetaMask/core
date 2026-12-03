@@ -7,9 +7,8 @@ import { getMessengerMock } from '../../../tests/messenger-mock.js';
 import { mockModuleExcept } from '../../../tests/mock-module-except.js';
 import {
   ARBITRUM_USDC_ADDRESS,
-  CHAIN_ID_ARBITRUM,
+  ARBITRUM_USDC_ASSET_ID,
   CHAIN_ID_HYPERCORE,
-  NATIVE_TOKEN_ADDRESS,
   PaymentOverride,
   POLYGON_USDCE_ADDRESS,
   TransactionPayStrategy,
@@ -77,13 +76,17 @@ vi.mock(import('../../utils/quote-gas.js'));
 vi.mock(import('../../utils/token.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
     'buildCaipAssetType',
+    'getEvmAsset',
     'getEvmQuoteSource',
+    'getEvmQuoteTarget',
+    'isSameAsset',
   ]),
 );
 
 const FROM_MOCK = '0x1234567890123456789012345678901234567891' as Hex;
 const SOURCE_TOKEN_ADDRESS_MOCK =
   '0xabc0000000000000000000000000000000000000' as Hex;
+const TARGET_CHAIN_ID_MOCK = '0x2' as Hex;
 const TARGET_TOKEN_ADDRESS_MOCK =
   '0x1234567890123456789012345678901234567890' as Hex;
 const SOURCE_ASSET_MOCK =
@@ -113,8 +116,7 @@ const QUOTE_REQUEST_MOCK: QuoteRequest = {
   sourceBalanceRaw: '10000000000000000000',
   sourceTokenAmount: '1000000000000000000',
   targetAmountMinimum: '123',
-  targetChainId: '0x2',
-  targetTokenAddress: TARGET_TOKEN_ADDRESS_MOCK,
+  targetAssetId: TARGET_ASSET_MOCK,
 };
 
 const FULFILLED_RESULT_MOCK = {
@@ -384,7 +386,7 @@ describe('server-quotes', () => {
           ...QUOTE_REQUEST_MOCK,
           sourceAccountId: `eip155:137:${FROM_MOCK}`,
           sourceAssetId: 'eip155:137/slip44:966',
-          targetTokenAddress: NATIVE_TOKEN_ADDRESS,
+          targetAssetId: 'eip155:2/slip44:60',
         },
       ],
       transaction: TRANSACTION_META_MOCK,
@@ -675,7 +677,10 @@ describe('server-quotes', () => {
       requests: [
         {
           ...QUOTE_REQUEST_MOCK,
-          targetChainId: CHAIN_ID_HYPERCORE,
+          targetAssetId: buildCaipAssetType(
+            CHAIN_ID_HYPERCORE,
+            TARGET_TOKEN_ADDRESS_MOCK,
+          ),
         },
       ],
       transaction: COMPLEX_TRANSACTION_META_MOCK,
@@ -916,8 +921,8 @@ describe('server-quotes', () => {
 
     expect(getTokenFiatRate).toHaveBeenCalledWith(
       messenger,
-      QUOTE_REQUEST_MOCK.targetTokenAddress,
-      QUOTE_REQUEST_MOCK.targetChainId,
+      TARGET_TOKEN_ADDRESS_MOCK,
+      TARGET_CHAIN_ID_MOCK,
     );
 
     // Output is `0.123`, so fiat is `0.123 * 2` and USD is `0.123 * 1.5`.
@@ -1002,7 +1007,7 @@ describe('server-quotes', () => {
       // transaction's chain.
       const SAME_CHAIN_REQUEST_MOCK: QuoteRequest = {
         ...QUOTE_REQUEST_MOCK,
-        targetChainId: '0x1',
+        targetAssetId: buildCaipAssetType('0x1', TARGET_TOKEN_ADDRESS_MOCK),
       };
 
       it('zeroes source network fees', async () => {
@@ -1769,7 +1774,10 @@ describe('server-quotes', () => {
           {
             ...QUOTE_REQUEST_MOCK,
             isMaxAmount: true,
-            targetChainId: CHAIN_ID_HYPERCORE,
+            targetAssetId: buildCaipAssetType(
+              CHAIN_ID_HYPERCORE,
+              TARGET_TOKEN_ADDRESS_MOCK,
+            ),
           },
         ],
         transaction: CONTRACT_CALL_TRANSACTION_MOCK,
@@ -1805,8 +1813,7 @@ describe('server-quotes', () => {
         requests: [
           {
             ...QUOTE_REQUEST_MOCK,
-            targetChainId: CHAIN_ID_ARBITRUM,
-            targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+            targetAssetId: ARBITRUM_USDC_ASSET_ID,
           },
         ],
         transaction: {
@@ -1900,7 +1907,7 @@ describe('server-quotes', () => {
   describe('supportsDeferredCalls', () => {
     const SPONSORED_TRANSACTION_MOCK = {
       ...CONTRACT_CALL_TRANSACTION_MOCK,
-      chainId: QUOTE_REQUEST_MOCK.targetChainId,
+      chainId: TARGET_CHAIN_ID_MOCK,
       isGasFeeSponsored: true,
       txParams: { from: OVERRIDE_RECIPIENT_MOCK },
     } as TransactionMeta;
@@ -1946,7 +1953,7 @@ describe('server-quotes', () => {
         );
         expect(isEIP7702ChainMock).toHaveBeenCalledWith(
           messenger,
-          QUOTE_REQUEST_MOCK.targetChainId,
+          TARGET_CHAIN_ID_MOCK,
         );
         expect(result[0].original.id).toBe('quote-id');
         expect(result[0].request.recipient).toBe(OVERRIDE_RECIPIENT_MOCK);
@@ -2692,7 +2699,7 @@ describe('server-quotes', () => {
     describe('atomic', () => {
       const SPONSORED_TRANSACTION_MOCK = {
         ...CONTRACT_CALL_TRANSACTION_MOCK,
-        chainId: QUOTE_REQUEST_MOCK.targetChainId,
+        chainId: TARGET_CHAIN_ID_MOCK,
         isGasFeeSponsored: true,
       } as TransactionMeta;
 

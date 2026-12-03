@@ -7537,13 +7537,13 @@
       "count": 1
     },
     "typescript/no-unsafe-argument": {
-      "count": 72
+      "count": 78
     },
     "typescript/no-unsafe-call": {
-      "count": 68
+      "count": 74
     },
     "typescript/no-unsafe-member-access": {
-      "count": 68
+      "count": 74
     }
   },
   "packages/transaction-pay-controller/src/utils/token.ts": {

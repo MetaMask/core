@@ -39,24 +39,21 @@ const log = createModuleLogger(projectLogger, 'token');
 const assetIds = new Map<string, CaipAssetType>();
 
 /**
- * Check if two tokens are the same (same address and chain).
+ * Check if two CAIP-19 asset types identify the same asset.
  *
- * @param token1 - First token identifier.
- * @param token1.address - Token address.
- * @param token1.chainId - Token chain ID.
- * @param token2 - Second token identifier.
- * @param token2.address - Token address.
- * @param token2.chainId - Token chain ID.
- * @returns True if tokens are the same, false otherwise.
+ * EVM asset types are compared in their canonical form, so a native asset
+ * keyed by address and by SLIP-44 coin type, or an address in a different
+ * case, still match.
+ *
+ * @param assetId1 - First CAIP-19 asset type.
+ * @param assetId2 - Second CAIP-19 asset type.
+ * @returns True if the asset types identify the same asset.
  */
-export function isSameToken(
-  token1: { address: Hex; chainId: Hex },
-  token2: { address: Hex; chainId: Hex },
+export function isSameAsset(
+  assetId1: CaipAssetType,
+  assetId2: CaipAssetType,
 ): boolean {
-  return (
-    token1.address.toLowerCase() === token2.address.toLowerCase() &&
-    token1.chainId === token2.chainId
-  );
+  return normalizeAssetId(assetId1) === normalizeAssetId(assetId2);
 }
 
 /**
@@ -110,23 +107,24 @@ export function getEvmQuoteSource(
 }
 
 /**
- * Get the Hex chain ID and token address of a required token, as used by the
- * EVM quote and execution paths.
+ * Get the Hex chain ID and token address of the EVM target asset of a quote
+ * request, as used by the EVM quote and execution paths.
  *
- * @param token - Required token.
- * @param token.assetId - CAIP-19 asset type of the required token.
- * @returns The Hex chain ID and token address derived from `assetId`.
+ * @param request - Quote request.
+ * @returns The Hex chain ID and token address derived from `targetAssetId`.
  */
-export function getEvmRequiredToken(token: {
-  assetId: CaipAssetType;
-}): { address: Hex; chainId: Hex } {
-  const evmAsset = getEvmAsset(token.assetId);
+export function getEvmQuoteTarget(
+  request: Pick<QuoteRequest, 'targetAssetId'>,
+): { chainId: Hex; tokenAddress: Hex } {
+  const evmAsset = getEvmAsset(request.targetAssetId);
 
   if (!evmAsset) {
-    throw new Error(`Unsupported non-EVM required asset: ${token.assetId}`);
+    throw new Error(
+      `Unsupported non-EVM target asset: ${request.targetAssetId}`,
+    );
   }
 
-  return evmAsset;
+  return { chainId: evmAsset.chainId, tokenAddress: evmAsset.address };
 }
 
 /**
@@ -175,6 +173,46 @@ export function getEvmPaymentToken(
 }
 
 /**
+ * Get the ID of the `InternalAccount` for an address.
+ *
+ * @param messenger - Controller messenger.
+ * @param account - Address of the account.
+ * @returns The `InternalAccount` ID, or undefined if no account is found.
+ */
+export function getAccountId(
+  messenger: TransactionPayControllerMessenger,
+  account: Hex,
+): string | undefined {
+  const { accountIdByAddress } = messenger.call('AccountsController:getState');
+
+  // Fall back to the lower-cased address, as a miss is usually attributable to
+  // a checksummed address being passed. Mirrors AccountsController#getAccountByAddress.
+  return (
+    accountIdByAddress[account] ??
+    accountIdByAddress[account.toLowerCase() as Hex]
+  );
+}
+
+/**
+ * Get the CAIP-19 asset type of an EVM token as keyed in `AssetsController`
+ * state.
+ *
+ * @param messenger - Controller messenger.
+ * @param chainId - Id of the chain.
+ * @param tokenAddress - Address of the token contract, or the native token address.
+ * @returns The CAIP-19 asset type, or undefined if the token is not found.
+ */
+export function getTokenAssetId(
+  messenger: TransactionPayControllerMessenger,
+  chainId: Hex,
+  tokenAddress: Hex,
+): CaipAssetType | undefined {
+  const { assetsInfo } = messenger.call('AssetsController:getState');
+
+  return getControllerAssetId(assetsInfo, chainId, tokenAddress);
+}
+
+/**
  * Get the token balance for a specific account and token.
  *
  * @param messenger - Controller messenger.
@@ -189,13 +227,7 @@ export function getTokenBalance(
   chainId: Hex,
   tokenAddress: Hex,
 ): string {
-  const { accountIdByAddress } = messenger.call('AccountsController:getState');
-
-  // Fall back to the lower-cased address, as a miss is usually attributable to
-  // a checksummed address being passed. Mirrors AccountsController#getAccountByAddress.
-  const accountId =
-    accountIdByAddress[account] ??
-    accountIdByAddress[account.toLowerCase() as Hex];
+  const accountId = getAccountId(messenger, account);
 
   if (!accountId) {
     return '0';
@@ -775,4 +807,20 @@ function resolveControllerAssetId(
   }
 
   return lowercaseMatch;
+}
+
+/**
+ * Normalize a CAIP-19 asset type for comparison.
+ *
+ * @param assetId - CAIP-19 asset type.
+ * @returns The lower-cased asset type, in canonical form if it is an EVM asset.
+ */
+function normalizeAssetId(assetId: CaipAssetType): string {
+  const evmAsset = getEvmAsset(assetId);
+
+  const canonicalAssetId = evmAsset
+    ? buildCaipAssetType(evmAsset.chainId, evmAsset.address)
+    : assetId;
+
+  return canonicalAssetId.toLowerCase();
 }

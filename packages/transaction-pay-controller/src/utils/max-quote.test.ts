@@ -31,7 +31,10 @@ vi.mock(import('./account.js'));
 vi.mock(import('./feature-flags.js'));
 vi.mock(import('./max-gas-station.js'));
 vi.mock(import('./token.js'), async (importOriginal) =>
-  mockModuleExcept(await importOriginal(), ['getEvmQuoteSource']),
+  mockModuleExcept(await importOriginal(), [
+    'getEvmQuoteSource',
+    'getEvmQuoteTarget',
+  ]),
 );
 vi.mock(import('./transaction.js'));
 
@@ -53,8 +56,7 @@ const REQUEST_MOCK: QuoteRequest = {
   sourceBalanceRaw: '1000000',
   sourceTokenAmount: '1000000',
   targetAmountMinimum: '0',
-  targetChainId: '0x2',
-  targetTokenAddress: '0xdef',
+  targetAssetId: 'eip155:2/erc20:0xdef',
 };
 
 const TRANSACTION_MOCK = {

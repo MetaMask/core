@@ -27,7 +27,11 @@ import { resolveGasStationCost } from '../../utils/gas-payment.js';
 import { calculateGasCost } from '../../utils/gas.js';
 import { estimateQuoteGasLimits } from '../../utils/quote-gas.js';
 import type { QuoteGasTransaction } from '../../utils/quote-gas.js';
-import { getEvmQuoteSource, getTokenFiatRate } from '../../utils/token.js';
+import {
+  getEvmQuoteSource,
+  getEvmQuoteTarget,
+  getTokenFiatRate,
+} from '../../utils/token.js';
 import type { AcrossDestination } from './across-actions.js';
 import { getAcrossDestination } from './across-actions.js';
 import { hasUnsupportedTransactionAuthorizationList } from './authorization-list.js';
@@ -98,16 +102,12 @@ async function getSingleQuote(
 ): Promise<TransactionPayQuote<AcrossQuote>> {
   const { messenger, signal, transaction } = fullRequest;
   const normalizedRequest = normalizeAcrossRequest(request, transaction);
-  const {
-    from,
-    isMaxAmount,
-    sourceTokenAmount,
-    targetAmountMinimum,
-    targetChainId,
-    targetTokenAddress,
-  } = normalizedRequest;
+  const { from, isMaxAmount, sourceTokenAmount, targetAmountMinimum } =
+    normalizedRequest;
   const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
     getEvmQuoteSource(normalizedRequest);
+  const { chainId: targetChainId, tokenAddress: targetTokenAddress } =
+    getEvmQuoteTarget(normalizedRequest);
 
   const config = getPayStrategiesConfig(messenger);
   const slippageDecimal = getSlippage(

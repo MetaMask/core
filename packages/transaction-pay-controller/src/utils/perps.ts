@@ -3,8 +3,7 @@ import type { Hex } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import {
-  ARBITRUM_USDC_ADDRESS,
-  CHAIN_ID_ARBITRUM,
+  ARBITRUM_USDC_ASSET_ID,
   CHAIN_ID_HYPERCORE,
   HYPERCORE_USDC_DECIMALS,
   USDC_DECIMALS,
@@ -12,7 +11,7 @@ import {
 import type { QuoteRequest } from '../types.js';
 import { getCaipAccountId } from './account.js';
 import { extractErc20TransferRecipient } from './polymarket/calldata.js';
-import { buildCaipAssetType } from './token.js';
+import { buildCaipAssetType, isSameAsset } from './token.js';
 
 const HYPERLIQUID_BRIDGE_ADDRESS_LOWER =
   '0x2df1c51e09aecf9cacb7bc98cb1742757f163df7';
@@ -62,17 +61,12 @@ export function isPerpsDepositTransaction(
  * @returns Whether the request matches a Hyperliquid perps deposit.
  */
 export function isPerpsDepositRequest(
-  request: Pick<
-    QuoteRequest,
-    'isPostQuote' | 'targetChainId' | 'targetTokenAddress'
-  >,
+  request: Pick<QuoteRequest, 'isPostQuote' | 'targetAssetId'>,
   transaction: PerpsTransaction | undefined,
 ): boolean {
   return (
     request.isPostQuote !== true &&
-    request.targetChainId === CHAIN_ID_ARBITRUM &&
-    request.targetTokenAddress.toLowerCase() ===
-      ARBITRUM_USDC_ADDRESS.toLowerCase() &&
+    isSameAsset(request.targetAssetId, ARBITRUM_USDC_ASSET_ID) &&
     isPerpsDepositTransaction(transaction)
   );
 }
@@ -110,8 +104,7 @@ export function normalizePerpsDepositRequest(
     targetAmountMinimum: new BigNumber(request.targetAmountMinimum)
       .shiftedBy(targetDecimals - USDC_DECIMALS)
       .toFixed(0),
-    targetChainId: CHAIN_ID_HYPERCORE,
-    targetTokenAddress: hypercoreUsdcAddress,
+    targetAssetId: buildCaipAssetType(CHAIN_ID_HYPERCORE, hypercoreUsdcAddress),
   };
 }
 

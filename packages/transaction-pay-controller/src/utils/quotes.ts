@@ -38,12 +38,10 @@ import {
   getStrategyByName,
 } from './strategy.js';
 import {
-  buildCaipAssetType,
   computeTokenAmounts,
   getAssetBalance,
   getAssetFiatRate,
   getEvmPaymentToken,
-  getEvmRequiredToken,
   getLiveTokenBalance,
   getTokenFiatRate,
   isNonEvmPaymentToken,
@@ -671,9 +669,6 @@ function buildQuoteRequests({
       (singleToken) => singleToken.assetId === sourceAmount.targetAssetId,
     ) as TransactionPayRequiredToken;
 
-    const { address: targetTokenAddress, chainId: targetChainId } =
-      getEvmRequiredToken(token);
-
     return {
       atomic,
       from,
@@ -686,8 +681,7 @@ function buildQuoteRequests({
       sourceBalanceRaw: paymentToken.balanceRaw,
       sourceTokenAmount: sourceAmount.sourceAmountRaw,
       targetAmountMinimum: token.allowUnderMinimum ? '0' : token.amountRaw,
-      targetChainId,
-      targetTokenAddress,
+      targetAssetId: token.assetId,
     };
   });
 
@@ -750,21 +744,14 @@ function buildPostQuoteRequests({
   );
 
   // Same-token-same-chain cases are already filtered in source-amounts.ts
-  if (
-    !sourceAmount?.sourceBalanceRaw ||
-    !sourceAmount.sourceChainId ||
-    !sourceAmount.sourceTokenAddress
-  ) {
+  if (!sourceAmount?.sourceBalanceRaw || !sourceAmount.sourceAssetId) {
     log('No valid source amount found for post-quote request', {
       transactionId,
     });
     return [];
   }
 
-  const sourceAssetId = buildCaipAssetType(
-    sourceAmount.sourceChainId,
-    sourceAmount.sourceTokenAddress,
-  );
+  const { sourceAssetId } = sourceAmount;
 
   const request: QuoteRequest = {
     accountOverride,
@@ -781,8 +768,7 @@ function buildPostQuoteRequests({
     sourceBalanceRaw: sourceAmount.sourceBalanceRaw,
     sourceTokenAmount: sourceAmount.sourceAmountRaw,
     targetAmountMinimum: '0',
-    targetChainId: destinationToken.chainId,
-    targetTokenAddress: destinationToken.address,
+    targetAssetId: destinationToken.assetId,
   };
 
   log('Post-quote request built', { transactionId, request });

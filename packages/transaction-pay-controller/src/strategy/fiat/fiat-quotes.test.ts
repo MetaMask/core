@@ -40,7 +40,7 @@ vi.mock(import('../server/server-quotes.js'));
 vi.mock(import('../../utils/token.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
     'getEvmQuoteSource',
-    'getEvmRequiredToken',
+    'getEvmQuoteTarget',
   ]),
 );
 vi.mock(import('./utils.js'), async (importOriginal) => ({
@@ -54,7 +54,6 @@ const TRANSACTION_ID = 'tx-id';
 const WALLET_ADDRESS = '0x1111111111111111111111111111111111111111' as Hex;
 const REQUIRED_TOKEN_ADDRESS_MOCK =
   '0x2222222222222222222222222222222222222222' as Hex;
-const REQUIRED_TOKEN_CHAIN_ID_MOCK = '0x89' as Hex;
 
 const TRANSACTION_MOCK = {
   id: TRANSACTION_ID,
@@ -276,8 +275,7 @@ describe('getFiatQuotes', () => {
           sourceAssetId: FIAT_ASSET_CAIP_ID_MOCK,
           sourceTokenAmount: '5000000000000000000',
           targetAmountMinimum: REQUIRED_TOKEN_MOCK.amountRaw,
-          targetChainId: REQUIRED_TOKEN_CHAIN_ID_MOCK,
-          targetTokenAddress: REQUIRED_TOKEN_ADDRESS_MOCK,
+          targetAssetId: REQUIRED_TOKEN_MOCK.assetId,
         }),
       ]);
 

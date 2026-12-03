@@ -88,8 +88,7 @@ const BASE_QUOTE_REQUEST_MOCK: QuoteRequest = {
   sourceBalanceRaw: '1000000000000000000',
   sourceTokenAmount: '1000000000000000000',
   targetAmountMinimum: '12000000',
-  targetChainId: '0x89',
-  targetTokenAddress: '0x2222222222222222222222222222222222222222',
+  targetAssetId: 'eip155:137/erc20:0x2222222222222222222222222222222222222222',
 };
 
 const RELAY_QUOTE_RESULT_MOCK = {
@@ -1129,8 +1128,7 @@ describe('submitFiatQuotes', () => {
       sourceBalanceRaw: '10000000',
       sourceTokenAmount: '10000000',
       targetAmountMinimum: '10000000',
-      targetChainId: MUSD_MONAD_FIAT_ASSET.chainId,
-      targetTokenAddress: MUSD_MONAD_FIAT_ASSET.address,
+      targetAssetId: `eip155:143/erc20:${MUSD_MONAD_FIAT_ASSET.address}`,
     };
 
     const MUSD_TRANSACTION_MOCK = {

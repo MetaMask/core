@@ -15,7 +15,11 @@ import {
   isPerpsDepositRequest,
   isPerpsDepositTransaction,
 } from '../../utils/perps.js';
-import { getEvmQuoteSource, isEvmQuoteRequest } from '../../utils/token.js';
+import {
+  getEvmQuoteSource,
+  getEvmQuoteTarget,
+  isEvmQuoteRequest,
+} from '../../utils/token.js';
 import { getAcrossDestination } from './across-actions.js';
 import { getAcrossQuotes } from './across-quotes.js';
 import { submitAcrossQuotes } from './across-submit.js';
@@ -60,7 +64,7 @@ export class AcrossStrategy implements PayStrategy<AcrossQuote> {
       const hasSameChainRequest = actionableRequests.some(
         (singleRequest) =>
           getEvmQuoteSource(singleRequest).chainId ===
-          singleRequest.targetChainId,
+          getEvmQuoteTarget(singleRequest).chainId,
       );
 
       if (hasSameChainRequest) {

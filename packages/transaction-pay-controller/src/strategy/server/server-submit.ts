@@ -39,6 +39,7 @@ import { getNetworkClientId, rpcRequest } from '../../utils/provider.js';
 import { submitSecondLeg } from '../../utils/second-leg.js';
 import {
   getEvmQuoteSource,
+  getEvmQuoteTarget,
   getLiveTokenBalanceOrUndefined,
   normalizeTokenAddress,
   TokenAddressTarget,
@@ -377,8 +378,9 @@ async function submitServerSecondLeg(
   transaction: TransactionMeta,
   targetHash: Hex | undefined,
 ): Promise<Hex | undefined> {
-  const { from, isPostQuote, recipient, targetChainId, targetTokenAddress } =
-    quote.request;
+  const { from, isPostQuote, recipient } = quote.request;
+  const { chainId: targetChainId, tokenAddress: targetTokenAddress } =
+    getEvmQuoteTarget(quote.request);
 
   const { transactionHash } = await submitSecondLeg({
     chainId: targetChainId,

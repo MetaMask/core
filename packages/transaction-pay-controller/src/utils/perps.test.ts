@@ -2,11 +2,7 @@ import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { Hex } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 
-import {
-  ARBITRUM_USDC_ADDRESS,
-  CHAIN_ID_ARBITRUM,
-  CHAIN_ID_HYPERCORE,
-} from '../constants.js';
+import { ARBITRUM_USDC_ADDRESS, ARBITRUM_USDC_ASSET_ID } from '../constants.js';
 import type { QuoteRequest } from '../types.js';
 import {
   isPerpsDepositRequest,
@@ -34,8 +30,7 @@ const baseRequest: QuoteRequest = {
   sourceBalanceRaw: '0',
   sourceTokenAmount: '1000000',
   targetAmountMinimum: '1000000',
-  targetChainId: CHAIN_ID_ARBITRUM,
-  targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+  targetAssetId: ARBITRUM_USDC_ASSET_ID,
 };
 
 const bridgeTransaction = {
@@ -159,7 +154,10 @@ describe('utils/perps', () => {
     it('returns false when target chain is not Arbitrum', () => {
       expect(
         isPerpsDepositRequest(
-          { ...baseRequest, targetChainId: '0x1' },
+          {
+            ...baseRequest,
+            targetAssetId: `eip155:1/erc20:${ARBITRUM_USDC_ADDRESS}`,
+          },
           bridgeTransaction,
         ),
       ).toBe(false);
@@ -170,7 +168,8 @@ describe('utils/perps', () => {
         isPerpsDepositRequest(
           {
             ...baseRequest,
-            targetTokenAddress: '0x0000000000000000000000000000000000000002',
+            targetAssetId:
+              'eip155:42161/erc20:0x0000000000000000000000000000000000000002',
           },
           bridgeTransaction,
         ),
@@ -198,8 +197,7 @@ describe('utils/perps', () => {
       expect(result).toStrictEqual({
         ...baseRequest,
         targetAmountMinimum: '100000000',
-        targetChainId: CHAIN_ID_HYPERCORE,
-        targetTokenAddress: HYPERCORE_ADDRESS_MOCK,
+        targetAssetId: `eip155:1337/erc20:${HYPERCORE_ADDRESS_MOCK}`,
       });
     });
 

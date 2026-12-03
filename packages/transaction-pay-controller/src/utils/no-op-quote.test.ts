@@ -61,8 +61,7 @@ describe('No-Op Quote Utils', () => {
         sourceBalanceRaw: PAYMENT_TOKEN_MOCK.balanceRaw,
         sourceTokenAmount: '0',
         targetAmountMinimum: '0',
-        targetChainId: PAYMENT_TOKEN_MOCK.chainId,
-        targetTokenAddress: PAYMENT_TOKEN_MOCK.address,
+        targetAssetId: PAYMENT_TOKEN_MOCK.assetId,
       });
     });
   });

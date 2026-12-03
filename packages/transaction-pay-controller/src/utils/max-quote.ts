@@ -17,7 +17,7 @@ import {
 } from './feature-flags.js';
 import { getMaxGasStationQuote } from './max-gas-station.js';
 import type { MaxGasStationQuoteDetails } from './max-gas-station.js';
-import { getEvmQuoteSource, getTokenInfo } from './token.js';
+import { getEvmQuoteSource, getEvmQuoteTarget, getTokenInfo } from './token.js';
 import { getTransaction } from './transaction.js';
 import { QuoteError } from './validation.js';
 
@@ -364,10 +364,12 @@ function getFixedRateTargetAmount(
     sourceChainId,
   );
 
+  const { chainId: targetChainId, tokenAddress: targetTokenAddress } =
+    getEvmQuoteTarget(request);
   const targetToken = getTokenInfo(
     messenger,
-    request.targetTokenAddress,
-    request.targetChainId,
+    targetTokenAddress,
+    targetChainId,
   );
 
   if (!sourceToken || !targetToken) {

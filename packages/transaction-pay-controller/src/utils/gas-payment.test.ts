@@ -78,7 +78,7 @@ const TRANSACTION_MOCK = {
 
 const SPONSORED_ROUTE_REQUEST_MOCK = {
   sourceAssetId: `eip155:1/erc20:${REQUEST_MOCK.sourceTokenAddress}`,
-  targetChainId: REQUEST_MOCK.sourceChainId,
+  targetAssetId: 'eip155:1/erc20:0xdef',
 } as const;
 
 describe('gas-payment', () => {
@@ -382,7 +382,13 @@ describe('gas-payment', () => {
           sourceAssetId: `eip155:2/erc20:${REQUEST_MOCK.sourceTokenAddress}`,
         },
       ],
-      ['target', { ...SPONSORED_ROUTE_REQUEST_MOCK, targetChainId: '0x2' }],
+      [
+        'target',
+        {
+          ...SPONSORED_ROUTE_REQUEST_MOCK,
+          targetAssetId: 'eip155:2/erc20:0xdef',
+        },
+      ],
     ] as const)(
       'does not sponsor when the %s chain differs from the transaction chain',
       (_title, request) => {

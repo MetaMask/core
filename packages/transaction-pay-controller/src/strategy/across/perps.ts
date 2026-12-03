@@ -4,6 +4,7 @@ import type { Hex } from '@metamask/utils';
 import { CHAIN_ID_HYPERCORE } from '../../constants.js';
 import type { QuoteRequest } from '../../types.js';
 import { normalizePerpsDepositRequest } from '../../utils/perps.js';
+import { getEvmQuoteTarget } from '../../utils/token.js';
 import type { AcrossSwapApprovalResponse } from './types.js';
 
 export const ACROSS_HYPERCORE_USDC_PERPS_ADDRESS =
@@ -48,12 +49,15 @@ export function normalizeAcrossRequest(
  * @param quote - Across swap approval response.
  */
 export function validateAcrossPerpsQuote(
-  request: Pick<QuoteRequest, 'targetChainId' | 'targetTokenAddress'>,
+  request: Pick<QuoteRequest, 'targetAssetId'>,
   quote: AcrossSwapApprovalResponse,
 ): void {
+  const { chainId: targetChainId, tokenAddress: targetTokenAddress } =
+    getEvmQuoteTarget(request);
+
   const isPerpsDeposit =
-    request.targetChainId === CHAIN_ID_HYPERCORE &&
-    request.targetTokenAddress.toLowerCase() ===
+    targetChainId === CHAIN_ID_HYPERCORE &&
+    targetTokenAddress.toLowerCase() ===
       ACROSS_HYPERCORE_USDC_PERPS_ADDRESS.toLowerCase();
 
   if (!isPerpsDeposit) {

@@ -20,6 +20,7 @@ import { getMessengerMock } from '../../../tests/messenger-mock.js';
 import { mockModuleExcept } from '../../../tests/mock-module-except.js';
 import {
   ARBITRUM_USDC_ADDRESS,
+  ARBITRUM_USDC_ASSET_ID,
   CHAIN_ID_ARBITRUM,
   CHAIN_ID_HYPERCORE,
   CHAIN_ID_POLYGON,
@@ -61,6 +62,8 @@ vi.mock(import('../../utils/token.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
     'buildCaipAssetType',
     'getEvmQuoteSource',
+    'getEvmQuoteTarget',
+    'isSameAsset',
     'normalizeTokenAddress',
   ]),
 );
@@ -102,6 +105,9 @@ const CHAIN_ID_LINEA = '0xe708' as Hex;
 
 const SOURCE_CHAIN_ID_MOCK = '0x1' as Hex;
 const SOURCE_TOKEN_ADDRESS_MOCK = '0xabc' as Hex;
+const TARGET_CHAIN_ID_MOCK = '0x2' as Hex;
+const TARGET_TOKEN_ADDRESS_MOCK =
+  '0x1234567890123456789012345678901234567890' as Hex;
 
 const QUOTE_REQUEST_MOCK: QuoteRequest = {
   from: FROM_MOCK,
@@ -110,8 +116,7 @@ const QUOTE_REQUEST_MOCK: QuoteRequest = {
   sourceBalanceRaw: '10000000000000000000',
   sourceTokenAmount: '1000000000000000000',
   targetAmountMinimum: '123',
-  targetChainId: '0x2',
-  targetTokenAddress: '0x1234567890123456789012345678901234567890',
+  targetAssetId: `eip155:2/erc20:${TARGET_TOKEN_ADDRESS_MOCK}`,
 };
 
 const STEP_MOCK: RelayTransactionStep = {
@@ -392,7 +397,7 @@ describe('Relay Quotes Utils', () => {
         expect.objectContaining({
           amount: QUOTE_REQUEST_MOCK.sourceTokenAmount,
           destinationChainId: 2,
-          destinationCurrency: QUOTE_REQUEST_MOCK.targetTokenAddress,
+          destinationCurrency: TARGET_TOKEN_ADDRESS_MOCK,
           originChainId: 1,
           originCurrency: SOURCE_TOKEN_ADDRESS_MOCK,
           recipient: QUOTE_REQUEST_MOCK.from,
@@ -742,7 +747,7 @@ describe('Relay Quotes Utils', () => {
           tradeType: 'EXACT_OUTPUT',
           txs: [
             {
-              to: QUOTE_REQUEST_MOCK.targetTokenAddress,
+              to: TARGET_TOKEN_ADDRESS_MOCK,
               data: '0xa9059cbb0000000000000000000000001234567890123456789012345678901234567891000000000000000000000000000000000000000000000000000000000000007b',
               value: '0x0',
             },
@@ -831,7 +836,7 @@ describe('Relay Quotes Utils', () => {
       );
 
       expect(body.txs[0]).toStrictEqual({
-        to: QUOTE_REQUEST_MOCK.targetTokenAddress,
+        to: TARGET_TOKEN_ADDRESS_MOCK,
         data: '0xa9059cbb000000000000000000000000abcdef0000000000000000000000000000000001000000000000000000000000000000000000000000000000000000000000007b',
         value: '0x0',
       });
@@ -853,7 +858,7 @@ describe('Relay Quotes Utils', () => {
       expect(result[0].original.request).toStrictEqual({
         amount: QUOTE_REQUEST_MOCK.sourceTokenAmount,
         destinationChainId: 2,
-        destinationCurrency: QUOTE_REQUEST_MOCK.targetTokenAddress,
+        destinationCurrency: TARGET_TOKEN_ADDRESS_MOCK,
         metamask: { executeVersion: 2 },
         originChainId: 1,
         originCurrency: SOURCE_TOKEN_ADDRESS_MOCK,
@@ -957,7 +962,7 @@ describe('Relay Quotes Utils', () => {
           tradeType: 'EXACT_OUTPUT',
           txs: [
             {
-              to: QUOTE_REQUEST_MOCK.targetTokenAddress,
+              to: TARGET_TOKEN_ADDRESS_MOCK,
               data: '0xa9059cbb0000000000000000000000001234567890123456789012345678901234567891000000000000000000000000000000000000000000000000000000000000007b',
               value: '0x0',
             },
@@ -1076,7 +1081,10 @@ describe('Relay Quotes Utils', () => {
         requests: [
           {
             ...QUOTE_REQUEST_MOCK,
-            targetChainId: CHAIN_ID_HYPERCORE,
+            targetAssetId: buildCaipAssetType(
+              CHAIN_ID_HYPERCORE,
+              TARGET_TOKEN_ADDRESS_MOCK,
+            ),
           },
         ],
         transaction: {
@@ -1103,7 +1111,10 @@ describe('Relay Quotes Utils', () => {
         requests: [
           {
             ...QUOTE_REQUEST_MOCK,
-            targetChainId: CHAIN_ID_HYPERCORE,
+            targetAssetId: buildCaipAssetType(
+              CHAIN_ID_HYPERCORE,
+              TARGET_TOKEN_ADDRESS_MOCK,
+            ),
           },
         ],
         transaction: {
@@ -2936,7 +2947,10 @@ describe('Relay Quotes Utils', () => {
           requests: [
             {
               ...QUOTE_REQUEST_MOCK,
-              targetChainId: SOURCE_CHAIN_ID_MOCK,
+              targetAssetId: buildCaipAssetType(
+                SOURCE_CHAIN_ID_MOCK,
+                TARGET_TOKEN_ADDRESS_MOCK,
+              ),
             },
           ],
           transaction: {
@@ -2978,7 +2992,10 @@ describe('Relay Quotes Utils', () => {
             requests: [
               {
                 ...QUOTE_REQUEST_MOCK,
-                targetChainId: SOURCE_CHAIN_ID_MOCK,
+                targetAssetId: buildCaipAssetType(
+                  SOURCE_CHAIN_ID_MOCK,
+                  TARGET_TOKEN_ADDRESS_MOCK,
+                ),
               },
             ],
             transaction: {
@@ -3022,7 +3039,10 @@ describe('Relay Quotes Utils', () => {
           requests: [
             {
               ...QUOTE_REQUEST_MOCK,
-              targetChainId: SOURCE_CHAIN_ID_MOCK,
+              targetAssetId: buildCaipAssetType(
+                SOURCE_CHAIN_ID_MOCK,
+                TARGET_TOKEN_ADDRESS_MOCK,
+              ),
             },
           ],
           transaction: {
@@ -3874,7 +3894,7 @@ describe('Relay Quotes Utils', () => {
         );
 
         expect(body.txs).toHaveLength(2);
-        expect(body.txs[0].to).toBe(QUOTE_REQUEST_MOCK.targetTokenAddress);
+        expect(body.txs[0].to).toBe(TARGET_TOKEN_ADDRESS_MOCK);
         expect(body.txs[1].to).toBe(OVERRIDE_CALL_MOCK.to);
         expect(body.txs[1].data).toBe(OVERRIDE_CALL_MOCK.data);
       });
@@ -4214,7 +4234,7 @@ describe('Relay Quotes Utils', () => {
     const MONEY_ACCOUNT_MAX_TRANSACTION = {
       ...TRANSACTION_META_MOCK,
       id: 'money-account-max-tx-1',
-      chainId: QUOTE_REQUEST_MOCK.targetChainId,
+      chainId: TARGET_CHAIN_ID_MOCK,
       isGasFeeSponsored: true,
       nestedTransactions: [
         {
@@ -4284,8 +4304,8 @@ describe('Relay Quotes Utils', () => {
         },
         request: {
           amount: amountIn,
-          destinationChainId: Number(QUOTE_REQUEST_MOCK.targetChainId),
-          destinationCurrency: QUOTE_REQUEST_MOCK.targetTokenAddress,
+          destinationChainId: Number(TARGET_CHAIN_ID_MOCK),
+          destinationCurrency: TARGET_TOKEN_ADDRESS_MOCK,
           originChainId: Number(SOURCE_CHAIN_ID_MOCK),
           originCurrency: SOURCE_TOKEN_ADDRESS_MOCK,
           recipient: FROM_MOCK,
@@ -5445,8 +5465,7 @@ describe('Relay Quotes Utils', () => {
         requests: [
           {
             ...QUOTE_REQUEST_MOCK,
-            targetChainId: CHAIN_ID_ARBITRUM,
-            targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+            targetAssetId: ARBITRUM_USDC_ASSET_ID,
           },
         ],
         transaction: TRANSACTION_META_MOCK,
@@ -5511,8 +5530,7 @@ describe('Relay Quotes Utils', () => {
     it('requests exact input for Hyperliquid deposits without embedded transactions', async () => {
       const arbitrumToHyperliquidRequest: QuoteRequest = {
         ...QUOTE_REQUEST_MOCK,
-        targetChainId: CHAIN_ID_ARBITRUM,
-        targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+        targetAssetId: ARBITRUM_USDC_ASSET_ID,
       };
 
       successfulFetchMock.mockResolvedValue({
@@ -5547,8 +5565,7 @@ describe('Relay Quotes Utils', () => {
     it('requests exact output for Hyperliquid deposit-and-order flows', async () => {
       const arbitrumToHyperliquidRequest: QuoteRequest = {
         ...QUOTE_REQUEST_MOCK,
-        targetChainId: CHAIN_ID_ARBITRUM,
-        targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+        targetAssetId: ARBITRUM_USDC_ASSET_ID,
       };
 
       successfulFetchMock.mockResolvedValue({
@@ -5581,8 +5598,7 @@ describe('Relay Quotes Utils', () => {
     it('requests exact output for batched Predict deposit-and-order flows', async () => {
       const predictDepositAndOrderRequest: QuoteRequest = {
         ...QUOTE_REQUEST_MOCK,
-        targetChainId: CHAIN_ID_ARBITRUM,
-        targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+        targetAssetId: ARBITRUM_USDC_ASSET_ID,
       };
 
       successfulFetchMock.mockResolvedValue({
@@ -5671,8 +5687,7 @@ describe('Relay Quotes Utils', () => {
     it('does not convert to Hyperliquid deposit when parent transaction is not a Perps deposit', async () => {
       const arbitrumUsdcRequest: QuoteRequest = {
         ...QUOTE_REQUEST_MOCK,
-        targetChainId: CHAIN_ID_ARBITRUM,
-        targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+        targetAssetId: ARBITRUM_USDC_ASSET_ID,
       };
 
       successfulFetchMock.mockResolvedValue({
@@ -5704,8 +5719,7 @@ describe('Relay Quotes Utils', () => {
         ...QUOTE_REQUEST_MOCK,
         isPostQuote: true,
         targetAmountMinimum: '0',
-        targetChainId: CHAIN_ID_ARBITRUM,
-        targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+        targetAssetId: ARBITRUM_USDC_ASSET_ID,
       };
 
       successfulFetchMock.mockResolvedValue({
@@ -5769,8 +5783,7 @@ describe('Relay Quotes Utils', () => {
     it('updates request if target is polygon native', async () => {
       const polygonTargetRequest: QuoteRequest = {
         ...QUOTE_REQUEST_MOCK,
-        targetChainId: CHAIN_ID_POLYGON,
-        targetTokenAddress: '0x0000000000000000000000000000000000001010',
+        targetAssetId: 'eip155:137/slip44:966',
       };
 
       successfulFetchMock.mockResolvedValue({
@@ -6335,8 +6348,7 @@ describe('Relay Quotes Utils', () => {
       // $4.80 at 6 decimals; normalizeRequest shifts to 8 decimals.
       sourceTokenAmount: '4800000',
       targetAmountMinimum: '0',
-      targetChainId: CHAIN_ID_ARBITRUM,
-      targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+      targetAssetId: ARBITRUM_USDC_ASSET_ID,
     };
 
     const HYPERLIQUID_QUOTE_MOCK = {

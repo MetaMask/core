@@ -38,6 +38,7 @@ import { getNetworkClientId } from '../../utils/provider.js';
 import { submitSecondLeg } from '../../utils/second-leg.js';
 import {
   getEvmQuoteSource,
+  getEvmQuoteTarget,
   getLiveTokenBalanceOrUndefined,
   normalizeTokenAddress,
   TokenAddressTarget,
@@ -288,8 +289,9 @@ async function submitPostNonAtomic({
   submittedSourceHash?: Hex;
   transaction: TransactionMeta;
 }): Promise<{ transactionHash?: Hex }> {
-  const { from, isPostQuote, recipient, targetChainId, targetTokenAddress } =
-    quote.request;
+  const { from, isPostQuote, recipient } = quote.request;
+  const { chainId: targetChainId, tokenAddress: targetTokenAddress } =
+    getEvmQuoteTarget(quote.request);
 
   return await submitSecondLeg({
     chainId: targetChainId,
@@ -388,7 +390,8 @@ function getSettlementHash({
   }
 
   const isSameChain =
-    getEvmQuoteSource(quote.request).chainId === quote.request.targetChainId;
+    getEvmQuoteSource(quote.request).chainId ===
+    getEvmQuoteTarget(quote.request).chainId;
 
   if (isSameChain && submittedSourceHash !== FALLBACK_HASH) {
     return submittedSourceHash;

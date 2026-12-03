@@ -26,6 +26,7 @@ import {
 import * as polymarketWithdraw from '../../utils/polymarket/withdraw.js';
 import { submitSecondLeg } from '../../utils/second-leg.js';
 import {
+  buildCaipAssetType,
   getLiveTokenBalanceOrUndefined,
   normalizeTokenAddress,
 } from '../../utils/token.js';
@@ -49,6 +50,7 @@ vi.mock(import('../../utils/token.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
     'buildCaipAssetType',
     'getEvmQuoteSource',
+    'getEvmQuoteTarget',
   ]),
 );
 vi.mock(import('../../utils/transaction.js'));
@@ -65,6 +67,7 @@ const FROM_MOCK = '0xabcde' as Hex;
 const CHAIN_ID_MOCK = '0x1' as Hex;
 const TOKEN_ADDRESS_MOCK = '0x123' as Hex;
 const SOURCE_ASSET_ID_MOCK: CaipAssetType = `eip155:1/erc20:${TOKEN_ADDRESS_MOCK}`;
+const OUTPUT_TOKEN_ADDRESS_MOCK = '0x456' as Hex;
 
 const TRANSACTION_META_MOCK = {
   id: '123-456',
@@ -132,6 +135,7 @@ const REQUEST_MOCK: PayStrategyExecuteRequest<RelayQuote> = {
       request: {
         from: FROM_MOCK,
         sourceAssetId: SOURCE_ASSET_ID_MOCK,
+        targetAssetId: `eip155:2/erc20:${OUTPUT_TOKEN_ADDRESS_MOCK}`,
       },
       sourceAmount: {
         raw: SOURCE_AMOUNT_RAW_MOCK,
@@ -278,7 +282,10 @@ describe('Relay Submit Utils', () => {
         '0x1234567890123456789012345678901234567892';
       request.transaction.chainId = CHAIN_ID_MOCK;
       request.transaction.isGasFeeSponsored = true;
-      request.quotes[0].request.targetChainId = CHAIN_ID_MOCK;
+      request.quotes[0].request.targetAssetId = buildCaipAssetType(
+        CHAIN_ID_MOCK,
+        OUTPUT_TOKEN_ADDRESS_MOCK,
+      );
       request.quotes[0].original.details.currencyOut.currency.chainId = 1;
 
       await submitRelayQuotes(request);
@@ -313,7 +320,10 @@ describe('Relay Submit Utils', () => {
         request.transaction.txParams.from = parentFrom;
         request.transaction.chainId = CHAIN_ID_MOCK;
         request.transaction.isGasFeeSponsored = true;
-        request.quotes[0].request.targetChainId = CHAIN_ID_MOCK;
+        request.quotes[0].request.targetAssetId = buildCaipAssetType(
+          CHAIN_ID_MOCK,
+          OUTPUT_TOKEN_ADDRESS_MOCK,
+        );
         request.quotes[0].original.details.currencyOut.currency.chainId = 1;
         if (callCount === 2) {
           request.quotes[0].original.steps[0].items.push(
@@ -872,7 +882,10 @@ describe('Relay Submit Utils', () => {
     });
 
     it('returns the submitted source hash if same-chain polling returns no hash', async () => {
-      request.quotes[0].request.targetChainId = CHAIN_ID_MOCK;
+      request.quotes[0].request.targetAssetId = buildCaipAssetType(
+        CHAIN_ID_MOCK,
+        OUTPUT_TOKEN_ADDRESS_MOCK,
+      );
       request.quotes[0].original.details.currencyOut.currency.chainId = 1;
       successfulFetchMock.mockResolvedValue({
         ok: true,
@@ -926,11 +939,17 @@ describe('Relay Submit Utils', () => {
     describe('true exact output', () => {
       beforeEach(() => {
         request.quotes[0].request.isTrueExactOutput = true;
-        request.quotes[0].request.targetChainId = CHAIN_ID_MOCK;
+        request.quotes[0].request.targetAssetId = buildCaipAssetType(
+          CHAIN_ID_MOCK,
+          OUTPUT_TOKEN_ADDRESS_MOCK,
+        );
       });
 
       it('returns the fill hash for a cross-chain quote', async () => {
-        request.quotes[0].request.targetChainId = '0x2';
+        request.quotes[0].request.targetAssetId = buildCaipAssetType(
+          '0x2',
+          OUTPUT_TOKEN_ADDRESS_MOCK,
+        );
 
         const result = await submitRelayQuotes(request);
 
@@ -988,7 +1007,10 @@ describe('Relay Submit Utils', () => {
       });
 
       it('throws when a cross-chain quote reports no fill hash', async () => {
-        request.quotes[0].request.targetChainId = '0x2';
+        request.quotes[0].request.targetAssetId = buildCaipAssetType(
+          '0x2',
+          OUTPUT_TOKEN_ADDRESS_MOCK,
+        );
 
         successfulFetchMock.mockResolvedValue({
           ok: true,
@@ -1783,7 +1805,10 @@ describe('Relay Submit Utils', () => {
     it('passes sponsored gas options to same-chain batch submissions', async () => {
       request.transaction.chainId = CHAIN_ID_MOCK;
       request.transaction.isGasFeeSponsored = true;
-      request.quotes[0].request.targetChainId = CHAIN_ID_MOCK;
+      request.quotes[0].request.targetAssetId = buildCaipAssetType(
+        CHAIN_ID_MOCK,
+        OUTPUT_TOKEN_ADDRESS_MOCK,
+      );
       request.quotes[0].original.details.currencyOut.currency.chainId = 1;
       request.quotes[0].original.steps[0].items.push({
         ...request.quotes[0].original.steps[0].items[0],
@@ -2160,9 +2185,10 @@ describe('Relay Submit Utils', () => {
       beforeEach(() => {
         request.quotes[0].request.atomic = false;
         request.quotes[0].request.recipient = RECIPIENT_MOCK;
-        request.quotes[0].request.targetChainId = TARGET_CHAIN_ID_MOCK;
-        request.quotes[0].request.targetTokenAddress =
-          TARGET_TOKEN_ADDRESS_MOCK;
+        request.quotes[0].request.targetAssetId = buildCaipAssetType(
+          TARGET_CHAIN_ID_MOCK,
+          TARGET_TOKEN_ADDRESS_MOCK,
+        );
         request.quotes[0].original.details.currencyOut = {
           ...request.quotes[0].original.details.currencyOut,
           currency: {
@@ -2243,7 +2269,10 @@ describe('Relay Submit Utils', () => {
       });
 
       it('passes the fill hash as settlementHash on same-chain flows', async () => {
-        request.quotes[0].request.targetChainId = CHAIN_ID_MOCK;
+        request.quotes[0].request.targetAssetId = buildCaipAssetType(
+          CHAIN_ID_MOCK,
+          OUTPUT_TOKEN_ADDRESS_MOCK,
+        );
         request.quotes[0].original.details.currencyIn.currency.chainId = 1;
         request.quotes[0].original.details.currencyOut.currency.chainId = 1;
 
@@ -2257,7 +2286,10 @@ describe('Relay Submit Utils', () => {
       });
 
       it('throws before the second leg on same-chain flows when submit returns FALLBACK_HASH', async () => {
-        request.quotes[0].request.targetChainId = CHAIN_ID_MOCK;
+        request.quotes[0].request.targetAssetId = buildCaipAssetType(
+          CHAIN_ID_MOCK,
+          OUTPUT_TOKEN_ADDRESS_MOCK,
+        );
         request.quotes[0].original.details.currencyIn.currency.chainId = 1;
         request.quotes[0].original.details.currencyOut.currency.chainId = 1;
         request.quotes[0].original.metamask.isExecute = true;
@@ -2421,8 +2453,10 @@ describe('Relay Submit Utils', () => {
         quote.request.atomic = false;
         quote.request.isMaxAmount = true;
         quote.request.recipient = RECIPIENT_MOCK;
-        quote.request.targetChainId = NON_ATOMIC_TARGET_CHAIN_ID_MOCK;
-        quote.request.targetTokenAddress = NON_ATOMIC_TARGET_TOKEN_ADDRESS_MOCK;
+        quote.request.targetAssetId = buildCaipAssetType(
+          NON_ATOMIC_TARGET_CHAIN_ID_MOCK,
+          NON_ATOMIC_TARGET_TOKEN_ADDRESS_MOCK,
+        );
         quote.original.details.currencyOut = {
           ...quote.original.details.currencyOut,
           currency: {

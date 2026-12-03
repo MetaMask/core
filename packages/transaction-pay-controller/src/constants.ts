@@ -1,6 +1,6 @@
 import type { KeyringTypes } from '@metamask/keyring-controller';
 import { TransactionType } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
+import type { CaipAssetType, Hex } from '@metamask/utils';
 
 export const CONTROLLER_NAME = 'TransactionPayController';
 
@@ -47,6 +47,9 @@ export const NATIVE_TOKEN_ADDRESS =
 
 export const ARBITRUM_USDC_ADDRESS =
   '0xaf88d065e77c8cC2239327C5EDb3A432268e5831' as Hex;
+
+export const ARBITRUM_USDC_ASSET_ID =
+  `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}` as CaipAssetType;
 
 export const POLYGON_USDCE_ADDRESS =
   '0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174' as Hex;

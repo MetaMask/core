@@ -1,9 +1,8 @@
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import { createModuleLogger } from '@metamask/utils';
-import type { CaipAssetType } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
-import { ARBITRUM_USDC_ADDRESS, CHAIN_ID_ARBITRUM } from '../constants.js';
+import { ARBITRUM_USDC_ASSET_ID } from '../constants.js';
 import type {
   TransactionPayControllerMessenger,
   TransactionPaymentToken,
@@ -19,14 +18,7 @@ import type {
   TransactionPayRequiredToken,
 } from '../types.js';
 import { isPerpsDepositTransaction } from './perps.js';
-import {
-  buildCaipAssetType,
-  getAssetFiatRate,
-  getEvmAsset,
-  getEvmPaymentToken,
-  getEvmRequiredToken,
-  isSameToken,
-} from './token.js';
+import { getAssetFiatRate, getEvmPaymentToken, isSameAsset } from './token.js';
 import { getTransaction } from './transaction.js';
 
 const log = createModuleLogger(projectLogger, 'source-amounts');
@@ -160,7 +152,7 @@ function calculatePostQuoteSourceAmounts(
       // upstream (HyperLiquid HyperCore or Polymarket deposit wallet) that
       // the strategy renormalizes to a different effective source.
       if (
-        isSameToken(getEvmRequiredToken(token), paymentToken) &&
+        isSameAsset(token.assetId, paymentToken.assetId) &&
         !isHyperliquidSource &&
         !isPolymarketDepositWallet
       ) {
@@ -171,8 +163,6 @@ function calculatePostQuoteSourceAmounts(
       return true;
     })
     .map((token) => {
-      const { address: sourceTokenAddress, chainId: sourceChainId } =
-        getEvmRequiredToken(token);
       const sourceBalanceRaw = balanceOverride?.balanceRaw ?? token.balanceRaw;
 
       // On max, the batch funds the source account with the amount encoded in
@@ -201,9 +191,8 @@ function calculatePostQuoteSourceAmounts(
       return {
         sourceAmountHuman,
         sourceAmountRaw,
+        sourceAssetId: token.assetId,
         sourceBalanceRaw,
-        sourceChainId,
-        sourceTokenAddress,
         targetAssetId: paymentToken.assetId,
       };
     });
@@ -257,7 +246,7 @@ function calculateSourceAmount(
     isQuoteRequired,
   );
 
-  if (isSameAsset(token, paymentToken.assetId) && !isAlwaysRequired) {
+  if (isSameAsset(token.assetId, paymentToken.assetId) && !isAlwaysRequired) {
     log('Skipping token as same as payment token');
     return undefined;
   }
@@ -316,11 +305,10 @@ function isQuoteAlwaysRequired(
     return true;
   }
 
-  const { address, chainId } = getEvmRequiredToken(token);
-
-  const isHyperliquidDeposit =
-    chainId === CHAIN_ID_ARBITRUM &&
-    address.toLowerCase() === ARBITRUM_USDC_ADDRESS.toLowerCase();
+  const isHyperliquidDeposit = isSameAsset(
+    token.assetId,
+    ARBITRUM_USDC_ASSET_ID,
+  );
 
   return (
     isHyperliquidDeposit &&
@@ -349,28 +337,4 @@ function getStrategyContext(
     ),
     transaction,
   };
-}
-
-/**
- * Check if a required token is the asset identified by a CAIP-19 asset type.
- *
- * Both are compared as canonical CAIP-19 asset types, so a native asset keyed
- * by address and by SLIP-44 coin type, or an address in a different case,
- * still match.
- *
- * @param token - Required token.
- * @param assetId - CAIP-19 asset type.
- * @returns True if the required token is the asset.
- */
-function isSameAsset(
-  token: TransactionPayRequiredToken,
-  assetId: CaipAssetType,
-): boolean {
-  const evmAsset = getEvmAsset(assetId);
-
-  return (
-    evmAsset !== undefined &&
-    token.assetId.toLowerCase() ===
-      buildCaipAssetType(evmAsset.chainId, evmAsset.address).toLowerCase()
-  );
 }

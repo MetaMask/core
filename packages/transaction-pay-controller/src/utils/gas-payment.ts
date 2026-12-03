@@ -16,7 +16,12 @@ import type {
 } from '../types.js';
 import { getFeatureFlags, isEIP7702Chain } from './feature-flags.js';
 import { calculateGasFeeTokenCost } from './gas.js';
-import { getEvmQuoteSource, getNativeToken, getTokenBalance } from './token.js';
+import {
+  getEvmQuoteSource,
+  getEvmQuoteTarget,
+  getNativeToken,
+  getTokenBalance,
+} from './token.js';
 
 const log = createModuleLogger(projectLogger, 'gas-payment');
 
@@ -180,7 +185,7 @@ type SponsorshipRequest = {
   /** Whether the paying account can sign EIP-7702 authorizations. */
   accountSupports7702: boolean | undefined;
 
-  request: Pick<QuoteRequest, 'sourceAssetId' | 'targetChainId'>;
+  request: Pick<QuoteRequest, 'sourceAssetId' | 'targetAssetId'>;
 
   transaction: Pick<TransactionMeta, 'chainId' | 'isGasFeeSponsored'>;
 };
@@ -705,7 +710,7 @@ function isSponsoredRoute(
   return (
     isGasFeeSponsored &&
     getEvmQuoteSource(request).chainId === transaction.chainId &&
-    request.targetChainId === transaction.chainId &&
+    getEvmQuoteTarget(request).chainId === transaction.chainId &&
     Boolean(accountSupports7702)
   );
 }

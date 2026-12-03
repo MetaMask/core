@@ -93,6 +93,8 @@ const SOURCE_CHAIN_ID_MOCK = '0x89' as Hex;
 const SOURCE_TOKEN_ADDRESS_MOCK =
   '0x5555555555555555555555555555555555555555' as Hex;
 const TARGET_HASH_MOCK = '0xtarget' as Hex;
+const TARGET_TOKEN_ADDRESS_MOCK =
+  '0x6666666666666666666666666666666666666666' as Hex;
 const SOURCE_HASH_MOCK = '0xsource' as Hex;
 
 const TRANSACTION_META_MOCK = {
@@ -171,8 +173,7 @@ const QUOTE_MOCK = {
     sourceBalanceRaw: '10000000',
     sourceTokenAmount: '1230000',
     targetAmountMinimum: '1000000',
-    targetChainId: '0x1',
-    targetTokenAddress: '0x6666666666666666666666666666666666666666',
+    targetAssetId: `eip155:1/erc20:${TARGET_TOKEN_ADDRESS_MOCK}`,
   },
   sourceAmount: { fiat: '1', human: '1', raw: '1230000', usd: '1' },
   strategy: 'server',
@@ -1441,7 +1442,10 @@ describe('submitServerQuotes', () => {
         chainId,
         SOURCE_TOKEN_ADDRESS_MOCK,
       );
-      sponsoredRequest.quotes[0].request.targetChainId = chainId;
+      sponsoredRequest.quotes[0].request.targetAssetId = buildCaipAssetType(
+        chainId,
+        TARGET_TOKEN_ADDRESS_MOCK,
+      );
       sponsoredRequest.transaction.isGasFeeSponsored = true;
 
       return sponsoredRequest;

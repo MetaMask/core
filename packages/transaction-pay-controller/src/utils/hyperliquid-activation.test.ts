@@ -37,8 +37,8 @@ const HYPERLIQUID_SOURCE_REQUEST_MOCK: QuoteRequest = {
   sourceBalanceRaw: SOURCE_AMOUNT_MOCK,
   sourceTokenAmount: SOURCE_AMOUNT_MOCK,
   targetAmountMinimum: '0',
-  targetChainId: '0xa4b1',
-  targetTokenAddress: '0xaf88d065e77c8cc2239327c5edb3a432268e5831',
+  targetAssetId:
+    'eip155:42161/erc20:0xaf88d065e77c8cc2239327c5edb3a432268e5831',
 };
 
 /**

@@ -35,8 +35,7 @@ describe('RelayStrategy', () => {
     sourceBalanceRaw: '100',
     sourceTokenAmount: '100',
     targetAmountMinimum: '100',
-    targetChainId: '0x2' as Hex,
-    targetTokenAddress: '0xdef' as Hex,
+    targetAssetId: 'eip155:2/erc20:0xdef',
   } satisfies QuoteRequest;
 
   const request = {
@@ -49,8 +48,7 @@ describe('RelayStrategy', () => {
         sourceBalanceRaw: '100',
         sourceTokenAmount: '100',
         targetAmountMinimum: '100',
-        targetChainId: '0x2' as Hex,
-        targetTokenAddress: '0xdef' as Hex,
+        targetAssetId: 'eip155:2/erc20:0xdef',
       },
     ],
     transaction: {

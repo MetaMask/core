@@ -47,7 +47,9 @@ import type { QuoteGasTransaction } from '../../utils/quote-gas.js';
 import { resolveQuoteRecipient } from '../../utils/quote-recipient.js';
 import {
   buildCaipAssetType,
+  getEvmAsset,
   getEvmQuoteSource,
+  getEvmQuoteTarget,
   getTokenFiatRate,
 } from '../../utils/token.js';
 import { getQuotePricing, TradeType } from '../../utils/trade-type.js';
@@ -294,11 +296,12 @@ async function buildServerQuoteRequest(
     refundTo,
     sourceTokenAmount,
     targetAmountMinimum,
-    targetChainId,
-    targetTokenAddress,
+    targetAssetId,
   } = normalizedRequest;
   const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
     getEvmQuoteSource(normalizedRequest);
+  const { chainId: targetChainId, tokenAddress: targetTokenAddress } =
+    getEvmQuoteTarget(normalizedRequest);
 
   const singleData = getSingleTransactionData(transaction);
   const isHypercore = targetChainId === CHAIN_ID_HYPERCORE;
@@ -350,15 +353,10 @@ async function buildServerQuoteRequest(
 
   const body: ServerQuoteRequestDraft = {
     sourceAsset: buildServerAsset(
-      sourceChainId,
-      sourceTokenAddress,
+      buildCaipAssetType(sourceChainId, sourceTokenAddress),
       normalizedRequest,
     ),
-    targetAsset: buildServerAsset(
-      targetChainId,
-      targetTokenAddress,
-      normalizedRequest,
-    ),
+    targetAsset: buildServerAsset(targetAssetId, normalizedRequest),
     sender: from,
     recipient,
     slippage: Math.round(
@@ -543,8 +541,7 @@ async function applyDepositWalletOverrides(
     await getPolymarketDepositWalletOverrides(from, messenger);
 
   body.sourceAsset = buildServerAsset(
-    sourceChainId,
-    sourceTokenAddress,
+    buildCaipAssetType(sourceChainId, sourceTokenAddress),
     request,
   );
   body.sender = depositWallet;
@@ -556,21 +553,21 @@ async function applyDepositWalletOverrides(
  * Build the CAIP-19 asset ID the server intents API expects for a token.
  *
  * HyperCore is only used for the Hyperliquid perps margin account, which has
- * no standard CAIP-19 asset ID. Lighter perps requests are normalized with
- * placeholder chain/address values that are mapped to the Lighter asset only
- * when the request is confirmed to be a Lighter request.
+ * no standard CAIP-19 asset ID. Lighter perps requests are normalized with a
+ * placeholder asset that is mapped to the Lighter asset only when the request
+ * is confirmed to be a Lighter request.
  *
- * @param chainId - Chain ID of the token.
- * @param tokenAddress - Token address, or the native token address.
+ * @param assetId - CAIP-19 asset type of the token.
  * @param request - The normalized quote request (used to verify Lighter).
  * @returns CAIP-19 asset ID.
  */
 function buildServerAsset(
-  chainId: Hex,
-  tokenAddress: Hex,
+  assetId: CaipAssetType,
   request: QuoteRequest,
 ): CaipAssetType {
-  if (chainId === CHAIN_ID_HYPERCORE) {
+  const evmAsset = getEvmAsset(assetId);
+
+  if (evmAsset?.chainId === CHAIN_ID_HYPERCORE) {
     return SERVER_HYPERLIQUID_PERPS_USDC_ASSET;
   }
 
@@ -578,14 +575,14 @@ function buildServerAsset(
   // a Lighter request, preventing accidental collisions.
   if (
     LighterNormalizer.isLighterRequest(request) &&
-    chainId === SERVER_LIGHTER_CHAIN_ID &&
-    tokenAddress.toLowerCase() ===
+    evmAsset?.chainId === SERVER_LIGHTER_CHAIN_ID &&
+    evmAsset.address.toLowerCase() ===
       SERVER_LIGHTER_PERPS_USDC_ADDRESS.toLowerCase()
   ) {
     return SERVER_LIGHTER_PERPS_USDC_ASSET;
   }
 
-  return buildCaipAssetType(chainId, tokenAddress);
+  return assetId;
 }
 
 function normalizeAuthorizationList(
@@ -721,10 +718,12 @@ async function normalizeQuote(
     ? new BigNumber(sourceFiatRate.fiatRate).dividedBy(sourceFiatRate.usdRate)
     : new BigNumber(1);
 
+  const { chainId: targetChainId, tokenAddress: targetTokenAddress } =
+    getEvmQuoteTarget(quoteRequest);
   const targetFiatRate = getTokenFiatRate(
     messenger,
-    quoteRequest.targetTokenAddress,
-    quoteRequest.targetChainId,
+    targetTokenAddress,
+    targetChainId,
   );
 
   const metaMask = getFiatValueFromUsd(

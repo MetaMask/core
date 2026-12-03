@@ -67,7 +67,6 @@ vi.mock(import('./token.js'), async (importOriginal) =>
     'computeTokenAmounts',
     'getEvmAsset',
     'getEvmPaymentToken',
-    'getEvmRequiredToken',
     'getNativeToken',
     'isNonEvmPaymentToken',
   ]),
@@ -91,7 +90,6 @@ const PAYMENT_TOKEN_MOCK: TransactionPaymentToken = {
 };
 
 const TOKEN_ADDRESS_MOCK = '0x456' as Hex;
-const TOKEN_CHAIN_ID_MOCK = '0x1' as Hex;
 const TOKEN_ASSET_ID_MOCK: CaipAssetType = `eip155:1/erc20:${TOKEN_ADDRESS_MOCK}`;
 
 const SOLANA_CHAIN_ID_MOCK = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
@@ -471,8 +469,7 @@ describe('Quotes Utils', () => {
         sourceAmountHuman: '1.0',
         sourceAmountRaw: '1000000',
         sourceBalanceRaw: '2000000',
-        sourceChainId: '0x1',
-        sourceTokenAddress: '0x789',
+        sourceAssetId: 'eip155:1/erc20:0x789',
         targetAssetId: PAYMENT_TOKEN_MOCK.assetId,
       };
 
@@ -1218,8 +1215,7 @@ describe('Quotes Utils', () => {
             sourceTokenAmount:
               TRANSACTION_DATA_MOCK.sourceAmounts?.[0].sourceAmountRaw,
             targetAmountMinimum: TRANSACTION_DATA_MOCK.tokens?.[0].amountRaw,
-            targetChainId: TOKEN_CHAIN_ID_MOCK,
-            targetTokenAddress: TOKEN_ADDRESS_MOCK,
+            targetAssetId: TOKEN_ASSET_ID_MOCK,
           },
         ],
         signal: expect.any(AbortSignal),
@@ -2033,7 +2029,6 @@ describe('Quotes Utils', () => {
 
   describe('non-EVM payment token', () => {
     const TARGET_TOKEN_ADDRESS_MOCK = '0x456' as Hex;
-    const TARGET_TOKEN_CHAIN_ID_MOCK = '0x2105' as Hex;
 
     const TARGET_TOKEN_MOCK = {
       amountRaw: '1000000',
@@ -2082,8 +2077,7 @@ describe('Quotes Utils', () => {
             sourceBalanceRaw: '3000000000',
             sourceTokenAmount: '500000000',
             targetAmountMinimum: TARGET_TOKEN_MOCK.amountRaw,
-            targetChainId: TARGET_TOKEN_CHAIN_ID_MOCK,
-            targetTokenAddress: TARGET_TOKEN_ADDRESS_MOCK,
+            targetAssetId: TARGET_TOKEN_MOCK.assetId,
           },
         ],
         signal: expect.any(AbortSignal),
@@ -2385,8 +2379,7 @@ describe('Quotes Utils', () => {
             sourceBalanceRaw: '100',
             sourceTokenAmount: '100',
             targetAmountMinimum: '100',
-            targetChainId: '0x2',
-            targetTokenAddress: '0xdef',
+            targetAssetId: 'eip155:2/erc20:0xdef',
           },
         } as unknown as TransactionPayQuote<Json>;
 
@@ -2539,8 +2532,7 @@ describe('Quotes Utils', () => {
               sourceAmountHuman: '1',
               sourceAmountRaw: '1000',
               sourceBalanceRaw: '2000',
-              sourceChainId: '0x1',
-              sourceTokenAddress: '0x456',
+              sourceAssetId: 'eip155:1/erc20:0x456',
               targetAssetId: 'eip155:291/erc20:0xdef',
             },
           ],
@@ -2631,7 +2623,6 @@ describe('Quotes Utils', () => {
     };
 
     const SOURCE_TOKEN_ADDRESS_MOCK = '0x456' as Hex;
-    const SOURCE_TOKEN_CHAIN_ID_MOCK = '0x89' as Hex;
 
     const SOURCE_TOKEN_MOCK: TransactionPayRequiredToken = {
       amountHuman: '10',
@@ -2652,8 +2643,7 @@ describe('Quotes Utils', () => {
           sourceAmountHuman: '10',
           sourceAmountRaw: '10000000',
           sourceBalanceRaw: SOURCE_TOKEN_MOCK.balanceRaw,
-          sourceChainId: SOURCE_TOKEN_CHAIN_ID_MOCK,
-          sourceTokenAddress: SOURCE_TOKEN_ADDRESS_MOCK,
+          sourceAssetId: SOURCE_TOKEN_MOCK.assetId,
           targetAssetId: DESTINATION_TOKEN_MOCK.assetId,
         },
       ],
@@ -2679,8 +2669,7 @@ describe('Quotes Utils', () => {
             sourceBalanceRaw: SOURCE_TOKEN_MOCK.balanceRaw,
             sourceTokenAmount: '10000000',
             targetAmountMinimum: '0',
-            targetChainId: '0x38',
-            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
+            targetAssetId: DESTINATION_TOKEN_MOCK.assetId,
           },
         ],
         signal: expect.any(AbortSignal),
@@ -2939,8 +2928,7 @@ describe('Quotes Utils', () => {
       sourceBalanceRaw: '1000000',
       sourceTokenAmount: '1000000',
       targetAmountMinimum: '0',
-      targetChainId: '0x1',
-      targetTokenAddress: '0x456',
+      targetAssetId: 'eip155:1/erc20:0x456',
     };
 
     it('returns false for non-post-quote flows', () => {

@@ -25,7 +25,10 @@ import { deriveFiatAssetForFiatPayment } from './utils.js';
 
 vi.mock(import('../../utils/provider.js'));
 vi.mock(import('../../utils/token.js'), async (importOriginal) =>
-  mockModuleExcept(await importOriginal(), ['getEvmQuoteSource']),
+  mockModuleExcept(await importOriginal(), [
+    'getEvmQuoteSource',
+    'getEvmQuoteTarget',
+  ]),
 );
 vi.mock(import('../../utils/transaction.js'));
 vi.mock(import('./utils.js'), async (importOriginal) => ({
@@ -92,8 +95,7 @@ function getFiatQuoteMock({
       sourceBalanceRaw: '12340000',
       sourceTokenAmount: '12340000',
       targetAmountMinimum: '12340000',
-      targetChainId: CHAIN_ID_MOCK,
-      targetTokenAddress: sourceTokenAddress,
+      targetAssetId: `eip155:143/erc20:${sourceTokenAddress}`,
     },
     sourceAmount: { fiat: '0', human: '0', raw: '12340000', usd: '0' },
     strategy: TransactionPayStrategy.Fiat,

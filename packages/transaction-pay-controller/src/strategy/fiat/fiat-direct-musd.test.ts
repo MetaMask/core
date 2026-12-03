@@ -15,7 +15,7 @@ import type {
 } from '../../types.js';
 import { buildCaipAssetType, getTokenInfo } from '../../utils/token.js';
 import { getTransaction } from '../../utils/transaction.js';
-import { DEFAULT_FIAT_CURRENCY, MUSD_MONAD_FIAT_ASSET } from './constants.js';
+import { DEFAULT_FIAT_CURRENCY } from './constants.js';
 import {
   getDirectMusdFiatQuote,
   isDirectMusdMoneyAccountQuote,
@@ -24,7 +24,7 @@ import {
 vi.mock(import('../../utils/token.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
     'getEvmQuoteSource',
-    'getEvmRequiredToken',
+    'getEvmQuoteTarget',
   ]),
 );
 vi.mock(import('../../utils/transaction.js'));
@@ -209,8 +209,7 @@ describe('fiat-direct-musd', () => {
             sourceBalanceRaw: '5000000',
             sourceTokenAmount: '5000000',
             targetAmountMinimum: '5000000',
-            targetChainId: MUSD_MONAD_FIAT_ASSET.chainId,
-            targetTokenAddress: REQUIRED_TOKEN_ADDRESS_MOCK,
+            targetAssetId: REQUIRED_TOKEN_MOCK.assetId,
           }),
           sourceAmount: { fiat: '10', human: '5', raw: '5000000', usd: '10' },
           strategy: TransactionPayStrategy.Fiat,
