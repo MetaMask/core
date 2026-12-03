@@ -168,7 +168,8 @@ describe('formatCurrencyWithMinThreshold', () => {
     // Values below minimum threshold
     { value: 0.000001, expected: '<$0.01' },
     { value: 0.001, expected: '<$0.01' },
-    { value: -0.001, expected: '<$0.01' },
+    { value: -0.001, expected: '-<$0.01' },
+    { value: -0.000001, expected: '-<$0.01' },
 
     // Values at and above minimum threshold
     { value: 0.01, expected: '$0.01' },
@@ -185,6 +186,32 @@ describe('formatCurrencyWithMinThreshold', () => {
     testCases.forEach(({ value, expected }) => {
       expect(formatCurrencyWithMinThreshold(value, 'USD')).toBe(expected);
     });
+  });
+
+  it('uses the smallest unit of zero-decimal currencies as the threshold', () => {
+    expect(formatCurrencyWithMinThreshold(0, 'JPY')).toBe('¥0');
+    expect(formatCurrencyWithMinThreshold(0.4, 'JPY')).toBe('<¥1');
+    expect(formatCurrencyWithMinThreshold(-0.4, 'JPY')).toBe('-<¥1');
+    expect(formatCurrencyWithMinThreshold(1, 'JPY')).toBe('¥1');
+  });
+
+  it('uses 0.01 as the threshold for unknown currency codes', () => {
+    expect(formatCurrencyWithMinThreshold(0.001, 'USDC')).toBe('<0.01');
+  });
+
+  it('puts the less-than sign after a leading minus in other locales', () => {
+    const { formatCurrencyWithMinThreshold: formatGerman } = createFormatters({
+      locale: 'de-DE',
+    });
+    expect(formatGerman(0.001, 'EUR')).toBe('<0,01\u00a0€');
+    expect(formatGerman(-0.001, 'EUR')).toBe('-<0,01\u00a0€');
+  });
+
+  it('puts the less-than sign first when the minus is not a prefix', () => {
+    const { formatCurrencyWithMinThreshold: formatDutch } = createFormatters({
+      locale: 'nl-NL',
+    });
+    expect(formatDutch(-0.001, 'EUR')).toBe('<€\u00a0-0,01');
   });
 
   it('handles invalid values', () => {
@@ -345,13 +372,29 @@ describe('formatPercentWithMinThreshold', () => {
     expect(formatPercentWithMinThreshold(0)).toBe('0.00%');
   });
 
-  it('clamps small positive values to 0.01%', () => {
+  it('shows small positive values as <0.01%', () => {
     // 0.00001 ratio = 0.001% which is below 0.01% floor
-    expect(formatPercentWithMinThreshold(0.00001)).toBe('0.01%');
+    expect(formatPercentWithMinThreshold(0.00001)).toBe('<0.01%');
   });
 
-  it('clamps small negative values to -0.01%', () => {
-    expect(formatPercentWithMinThreshold(-0.00001)).toBe('-0.01%');
+  it('shows small negative values as -<0.01%', () => {
+    expect(formatPercentWithMinThreshold(-0.00001)).toBe('-<0.01%');
+  });
+
+  it('follows signDisplay for small values', () => {
+    expect(
+      formatPercentWithMinThreshold(0.00001, { signDisplay: 'always' }),
+    ).toBe('+<0.01%');
+    expect(
+      formatPercentWithMinThreshold(-0.00001, { signDisplay: 'always' }),
+    ).toBe('-<0.01%');
+    expect(
+      formatPercentWithMinThreshold(-0.00001, { signDisplay: 'never' }),
+    ).toBe('<0.01%');
+  });
+
+  it('formats the threshold itself without a less-than sign', () => {
+    expect(formatPercentWithMinThreshold(0.0001)).toBe('0.01%');
   });
 
   it('formats values at or above threshold normally', () => {

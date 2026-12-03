@@ -1026,6 +1026,7 @@ describe('VendorOnboardingController', () => {
           aal2Token: AAL2_TOKEN,
           partnerIdentityToken: PARTNER_TOKEN,
           signedRequests: [SIGNED_INTENT, SIGNED_LINK],
+          kycLevel: 0,
         });
         expect(handlers.setAuthorizations).toHaveBeenCalledWith({
           sessionId: 'sid-1',
@@ -1320,6 +1321,10 @@ describe('VendorOnboardingController', () => {
         expect(handlers.createUkycSession).toHaveBeenCalledWith(
           expect.objectContaining({ partnerIdentityToken: PARTNER_TOKEN }),
         );
+        const [params] = handlers.createUkycSession.mock.calls[0] as [
+          CreateUkycSessionParams,
+        ];
+        expect(params).not.toHaveProperty('kycLevel');
       });
     });
 

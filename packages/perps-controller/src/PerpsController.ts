@@ -58,6 +58,7 @@ import {
   isAvailableToTradeUnavailableError,
 } from './internal/availableToTrade.js';
 import type { PerpsControllerMethodActions } from './PerpsController-method-action-types.js';
+import type { PerpsErrorCode } from './perpsErrorCodes.js';
 import { PERPS_ERROR_CODES } from './perpsErrorCodes.js';
 import { AggregatedPerpsProvider } from './providers/AggregatedPerpsProvider.js';
 import { HyperLiquidProvider } from './providers/HyperLiquidProvider.js';
@@ -118,7 +119,7 @@ import type {
   FeeCalculationResult,
   FlipPositionParams,
   Funding,
-  GetAccountStateParams,
+  ControllerGetAccountStateParams,
   GetAccountSupportParams,
   GetExchangeAccountStatusParams,
   ExchangeAccountStatus,
@@ -4116,25 +4117,13 @@ export class PerpsController extends BaseController<
    * @throws Error if provider is not initialized or reinitializing
    */
   getActiveProvider(): PerpsProvider {
-    // Check if we're in the middle of reinitializing
-    if (this.isCurrentlyReinitializing()) {
+    const error = this.#getReadinessErrorCode();
+    if (error) {
       this.update((state) => {
-        state.lastError = PERPS_ERROR_CODES.CLIENT_REINITIALIZING;
+        state.lastError = error;
         state.lastUpdateTimestamp = Date.now();
       });
-      throw new Error(PERPS_ERROR_CODES.CLIENT_REINITIALIZING);
-    }
-
-    // Check if not initialized
-    if (
-      this.state.initializationState !== InitializationState.Initialized ||
-      !this.isInitialized
-    ) {
-      this.update((state) => {
-        state.lastError = PERPS_ERROR_CODES.CLIENT_NOT_INITIALIZED;
-        state.lastUpdateTimestamp = Date.now();
-      });
-      throw new Error(PERPS_ERROR_CODES.CLIENT_NOT_INITIALIZED);
+      throw new Error(error);
     }
 
     // Return the active provider instance (set during initialization based on providerMode)
@@ -4161,57 +4150,84 @@ export class PerpsController extends BaseController<
    * @returns The active provider once initialization completes.
    */
   async #getActiveProviderWhenReady(): Promise<PerpsProvider> {
-    // The context the action was issued under. A client reconnect
-    // (disconnect then init) that switches account, network or provider must
-    // not carry the action into the new context.
+    return await this.#awaitProviderLifecycleThen(() =>
+      this.getActiveProvider(),
+    );
+  }
+
+  /**
+   * The lifecycle operation an action must settle before selecting a
+   * provider, or undefined when the lifecycle is settled.
+   *
+   * @returns The first unsettled lifecycle operation, if any.
+   */
+  #getPendingLifecycleOperation(): Promise<void> | undefined {
+    if (this.#disconnectOperationPromise) {
+      return this.#disconnectOperationPromise;
+    }
+    if (this.#reinitializationOperationPromise) {
+      return this.#reinitializationOperationPromise;
+    }
+    const pendingInitialization = this.#initializationPromise;
+    if (
+      this.state.initializationState === InitializationState.Initializing &&
+      pendingInitialization
+    ) {
+      return pendingInitialization;
+    }
+    return undefined;
+  }
+
+  /**
+   * Wait for in-flight disconnect, initialization and reinitialization to
+   * settle, and give a reconnect's initialization a bounded window to start,
+   * then run `select` in the same turn as the final lifecycle check.
+   *
+   * @param select - The provider selection to run at the settled point.
+   * @returns The selection's result.
+   */
+  async #awaitProviderLifecycleThen<Selected>(
+    select: () => Selected,
+  ): Promise<Selected> {
     const issuedContext = this.#getActionContext();
     let awaitedDisconnect = false;
     let awaitedInitializationStart = false;
     while (true) {
       const pendingDisconnect = this.#disconnectOperationPromise;
-      if (pendingDisconnect) {
-        awaitedDisconnect = true;
-        await pendingDisconnect;
-        continue;
-      }
-
-      const pendingReinitialization = this.#reinitializationOperationPromise;
-      if (pendingReinitialization) {
-        await pendingReinitialization;
-        continue;
-      }
-
       const pendingInitialization = this.#initializationPromise;
-      if (
-        this.state.initializationState === InitializationState.Initializing &&
-        pendingInitialization
-      ) {
-        await pendingInitialization;
-        continue;
+      const pending = this.#getPendingLifecycleOperation();
+      if (!pending) {
+        // Clients reconnect with disconnect() followed by init(), and the
+        // disconnect settles before init() is called. Give that init a
+        // bounded window to start rather than failing an action the
+        // reconnect will serve. Nothing here starts a connection the client
+        // did not ask for.
+        if (
+          awaitedDisconnect &&
+          !awaitedInitializationStart &&
+          !this.isInitialized &&
+          !pendingInitialization
+        ) {
+          awaitedInitializationStart = true;
+          await this.#waitForInitializationStart(
+            PERPS_CONSTANTS.ConnectionTimeoutMs,
+          );
+          continue;
+        }
+
+        if (awaitedDisconnect && this.#getActionContext() !== issuedContext) {
+          throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
+        }
+
+        // The settled point: run the selection here, in the same turn as
+        // the final checks.
+        return select();
       }
 
-      // Clients reconnect with disconnect() followed by init(), and the
-      // disconnect settles before init() is called. Give that init a bounded
-      // window to start rather than failing an action the reconnect will
-      // serve. Nothing here starts a connection the client did not ask for.
-      if (
-        awaitedDisconnect &&
-        !awaitedInitializationStart &&
-        !this.isInitialized &&
-        !pendingInitialization
-      ) {
-        awaitedInitializationStart = true;
-        await this.#waitForInitializationStart(
-          PERPS_CONSTANTS.ConnectionTimeoutMs,
-        );
-        continue;
+      if (pending === pendingDisconnect) {
+        awaitedDisconnect = true;
       }
-
-      if (awaitedDisconnect && this.#getActionContext() !== issuedContext) {
-        throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
-      }
-
-      return this.getActiveProvider();
+      await pending;
     }
   }
 
@@ -4238,19 +4254,20 @@ export class PerpsController extends BaseController<
   /**
    * Check the selected wallet’s venue registration once, without signing.
    *
+   * The named ID resolves against the provider registry, so a caller can ask
+   * about a venue that is registered but not active. Unknown IDs and known
+   * but unregistered venues reject with `PROVIDER_NOT_FOUND`; provider
+   * errors propagate rather than reporting the wallet as unregistered.
+   *
    * @param params - Explicit provider route.
    * @returns Registration status and the account index when the venue has one.
    */
   async getExchangeAccountStatus(
     params: GetExchangeAccountStatusParams,
   ): Promise<ExchangeAccountStatus> {
-    const provider = await this.#getActiveProviderWhenReady();
-    if (
-      !isPerpsProviderType(params.providerId) ||
-      this.#hasConflictingProviderRoute(params.providerId, provider)
-    ) {
-      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
-    }
+    const provider = await this.#awaitProviderLifecycleThen(() =>
+      this.#selectRegisteredProvider(params.providerId),
+    );
     if (!provider.getExchangeAccountStatus) {
       return { registered: true };
     }
@@ -4340,6 +4357,33 @@ export class PerpsController extends BaseController<
     ].join('|');
   }
 
+  #getReadinessErrorCode(): PerpsErrorCode | undefined {
+    if (this.isCurrentlyReinitializing()) {
+      return PERPS_ERROR_CODES.CLIENT_REINITIALIZING;
+    }
+    if (
+      this.state.initializationState !== InitializationState.Initialized ||
+      !this.isInitialized
+    ) {
+      return PERPS_ERROR_CODES.CLIENT_NOT_INITIALIZED;
+    }
+    return undefined;
+  }
+
+  #selectRegisteredProvider(providerId: PerpsProviderType): PerpsProvider {
+    const error = this.#getReadinessErrorCode();
+    if (error) {
+      throw new Error(error);
+    }
+    const provider = isPerpsProviderType(providerId)
+      ? this.providers.get(providerId)
+      : undefined;
+    if (!provider) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+    return provider;
+  }
+
   /**
    * Get the currently active provider, returning null if not available
    * Use this method when the caller can gracefully handle a missing provider
@@ -4348,16 +4392,7 @@ export class PerpsController extends BaseController<
    * @returns The active provider, or null if not initialized/reinitializing
    */
   getActiveProviderOrNull(): PerpsProvider | null {
-    // Return null during reinitialization
-    if (this.isCurrentlyReinitializing()) {
-      return null;
-    }
-
-    // Return null if not initialized
-    if (
-      this.state.initializationState !== InitializationState.Initialized ||
-      !this.isInitialized
-    ) {
+    if (this.#getReadinessErrorCode()) {
       return null;
     }
 
@@ -7008,16 +7043,41 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * Get account state (balances, etc.)
-   * Thin delegation to MarketDataService
-   *
-   * For standalone mode, bypasses getActiveProvider() to allow account state queries
-   * without full perps initialization (e.g., for checking if user has perps funds)
+   * Standalone reads without a route skip initialization so callers can discover funds by address.
+   * With `providerId`, read only that registered venue without updating the home account snapshot.
    *
    * @param params - The operation parameters.
    * @returns A promise that resolves to the result.
    */
-  async getAccountState(params?: GetAccountStateParams): Promise<AccountState> {
+  async getAccountState(
+    params?: ControllerGetAccountStateParams,
+  ): Promise<AccountState> {
+    if (params?.providerId !== undefined) {
+      const issuedContext = this.#getActionContext();
+      const { providerId, ...readParams } = params;
+      const routedProvider = await this.#awaitProviderLifecycleThen(() =>
+        this.#selectRegisteredProvider(providerId),
+      );
+      if (issuedContext !== this.#getActionContext()) {
+        throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
+      }
+      const result = await this.#marketDataService.getAccountState({
+        provider: routedProvider,
+        params: readParams,
+        context: this.#createServiceContext('getAccountState', {
+          tracingContext: {
+            provider: providerId,
+            isTestnet: isProviderOnTestnet(providerId, this.state.isTestnet),
+          },
+          stateManager: undefined,
+        }),
+      });
+      if (issuedContext !== this.#getActionContext()) {
+        throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
+      }
+      return result;
+    }
+
     // For standalone mode, access provider directly without initialization check
     // This allows discovery use cases (checking if user has perps funds) without full perps setup
     if (params?.standalone && params.userAddress) {

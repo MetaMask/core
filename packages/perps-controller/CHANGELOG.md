@@ -17,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `isEligible` is derived from `perpsAccess` (any `trade` venue) while the flag is on
 - Add types `PerpsAccess`, `PerpsAccessPolicy`, `PerpsProgram`, `PerpsVenueAccess`, `PerpsVenueAccessLevel` and `PerpsEnrollment`, and optional `setAccess` and `getEnrollment` members on `PerpsProvider` ([#11700](https://github.com/MetaMask/core/pull/11700))
 - Add optional `terminalApi.accessPolicyUrl` to `PerpsPlatformDependencies` ([#11700](https://github.com/MetaMask/core/pull/11700))
+- Add `ControllerGetAccountStateParams` with an optional `providerId` for `getAccountState`: read a named registered venue and get that venue's ordinary `AccountState` as a plain result, leaving the active provider selection and the home account snapshot untouched. Unknown venues and known but unregistered venues reject with `PROVIDER_NOT_FOUND`. The provider-facing `GetAccountStateParams` is unchanged. ([#11862](https://github.com/MetaMask/core/pull/11862))
+
+### Fixed
+
+- Fix `getExchangeAccountStatus` rejecting a registered venue that is not active: the named venue is now resolved from the provider registry instead of the active provider, so a caller can read Lighter registration and account index while Hyperliquid is selected. A cold status read still rejects with `CLIENT_NOT_INITIALIZED` but leaves `lastError` and `lastUpdateTimestamp` unchanged. Unknown venues and known but unregistered venues still reject with `PROVIDER_NOT_FOUND`, and provider errors still propagate instead of reporting the wallet as unregistered. ([#11862](https://github.com/MetaMask/core/pull/11862))
 
 ## [27.0.0]
 
