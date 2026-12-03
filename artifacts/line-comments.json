@@ -1,5 +1,0 @@
-{
-  "recommendation": "REQUEST_CHANGES",
-  "summary": "Branch-only review: bounded polling requires API-owner agreement; no published preview or configured consumer revisions.",
-  "comments": []
-}

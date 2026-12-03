@@ -1,1 +1,0 @@
-A failed repair and a confirmed empty snapshot are distinct states. Permit another request without making an incomplete cache replayable. Guard late failures with the same ownership checks as late successes.
