@@ -8254,6 +8254,46 @@ describe('KeyringController atomic keyring support', () => {
     );
   });
 
+  it('cleans up an atomic keyring when its registration cannot be persisted', async () => {
+    const remote = createFakeRemoteService();
+    const destroy = vi.fn(async (): Promise<void> => undefined);
+    const builder: KeyringBuilder = Object.assign(
+      ({ update }: KeyringBuilderContext) =>
+        Object.assign(new FakeAtomicKeyring({ updater: update, remote }), {
+          destroy,
+        }),
+      { type: ATOMIC_TEST_KEYRING_TYPE, atomic: true as const },
+    );
+
+    await withController(
+      { keyringBuilders: [builder] },
+      async ({ controller, encryptor }) => {
+        const { vault } = controller.state;
+        const operation = vi.fn();
+        vi.spyOn(encryptor, 'encryptWithKey').mockRejectedValueOnce(
+          new Error('registration failed'),
+        );
+
+        await expect(
+          controller.withKeyring(
+            { type: ATOMIC_TEST_KEYRING_TYPE },
+            operation,
+            { createIfMissing: true },
+          ),
+        ).rejects.toThrow('registration failed');
+
+        expect(operation).not.toHaveBeenCalled();
+        expect(
+          controller.getKeyringsByType(ATOMIC_TEST_KEYRING_TYPE),
+        ).toStrictEqual([]);
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(controller.state.vault).toBe(vault);
+
+        expect(await controller.persistAllKeyrings()).toBe(true);
+      },
+    );
+  });
+
   it('persists the registration of a transaction-created atomic keyring, then dispatches its operation unlocked', async () => {
     const remote = createFakeRemoteService();
 

@@ -3264,8 +3264,8 @@ export class KeyringController<
    *
    * Atomic operations run after the transaction releases the controller lock,
    * because their `update` calls acquire that same non-reentrant lock.
-   * The transaction persists newly created registrations only. It does not
-   * snapshot or roll back atomic keyrings.
+   * The transaction persists newly created registrations and removes them
+   * if persistence fails. It never snapshots or restores atomic keyring state.
    *
    * If the operation drains the operated keyring of all its accounts, the
    * keyring is removed and destroyed (mirroring `removeAccount`), unless it

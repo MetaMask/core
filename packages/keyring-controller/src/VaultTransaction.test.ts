@@ -1231,7 +1231,7 @@ describe('VaultTransaction', () => {
       expect(updateVault).not.toHaveBeenCalled();
     });
 
-    it('restores nothing for a keyring the transaction created', async () => {
+    it('removes and destroys a keyring the transaction created', async () => {
       const destroy = vi.fn(async (): Promise<void> => undefined);
       const entry = buildEntry(buildFakeKeyring({ destroy }));
       const { transaction, session, updateVault } = buildTransaction(
@@ -1242,9 +1242,39 @@ describe('VaultTransaction', () => {
 
       await transaction.rollback();
 
-      expect(session.getKeyrings()).toStrictEqual([entry]);
-      expect(destroy).not.toHaveBeenCalled();
+      expect(session.getKeyrings()).toStrictEqual([]);
+      expect(destroy).toHaveBeenCalledTimes(1);
       expect(updateVault).not.toHaveBeenCalled();
+    });
+
+    it('does not destroy a created keyring that was already removed', async () => {
+      const destroy = vi.fn(async (): Promise<void> => undefined);
+      const entry = buildEntry(buildFakeKeyring({ destroy }));
+      const { transaction } = buildTransaction({
+        type: 'atomic',
+        entry,
+        created: true,
+      });
+      await transaction.begin();
+
+      await transaction.rollback();
+
+      expect(destroy).not.toHaveBeenCalled();
+    });
+
+    it('removes a created keyring even if destruction fails', async () => {
+      const destroy = vi.fn().mockRejectedValue(new Error('destroy failed'));
+      const entry = buildEntry(buildFakeKeyring({ destroy }));
+      const { transaction, session } = buildTransaction(
+        { type: 'atomic', entry, created: true },
+        { keyrings: [entry] },
+      );
+      await transaction.begin();
+
+      expect(await transaction.rollback()).toBeUndefined();
+
+      expect(session.getKeyrings()).toStrictEqual([]);
+      expect(destroy).toHaveBeenCalledTimes(1);
     });
   });
 

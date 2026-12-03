@@ -62,7 +62,8 @@ export type KeyringTransactionScope = {
 };
 
 /**
- * Track an atomic keyring's registration without snapshots or rollback.
+ * Track an atomic keyring's registration without snapshotting its state.
+ * Remove newly created entries if registration fails.
  * Persist newly created registrations only. The keyring serializes its
  * own operations and persists state through `update`.
  */
@@ -351,7 +352,7 @@ export class VaultTransaction {
    * Restore what the scope owns from the snapshot taken at `begin()`:
    * every keyring of the wallet, plus the unsupported keyrings and the
    * encryption key, for the wallet scope; the single operated keyring for
-   * the keyring scope; nothing for the atomic scope.
+   * the keyring scope. Atomic scopes remove newly created entries only.
    * Everything outside the scope is untouched.
    *
    * Must be called while the controller mutex is held, and only after
@@ -367,6 +368,9 @@ export class VaultTransaction {
 
     if (scope.type === 'atomic') {
       // Only commit failures reach here; the atomic operation runs later.
+      if (scope.created && this.#session.removeKeyring(scope.entry)) {
+        await this.destroy(scope.entry, { ignoreErrors: true });
+      }
       return;
     }
 
