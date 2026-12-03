@@ -17,10 +17,12 @@ import type { Hex } from '@metamask/utils';
 import { createModuleLogger, parseCaipAssetType } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
+import type { PaymentOverride } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type {
   GetDelegationTransactionCallback,
   PayStrategyExecuteRequest,
+  TransactionData,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../../types.js';
@@ -78,6 +80,17 @@ const log = createModuleLogger(projectLogger, 'server-strategy');
 export const MISSING_TARGET_HASH = '0x' as Hex;
 
 const RETRYABLE_CLIENT_ERROR_STATUSES = [408, 429];
+
+export type SecondLeg = {
+  /** Chain the funds settle on and the second leg is submitted on. */
+  chainId: Hex;
+  /** Decimals of the settled token, needed by a post-quote second leg. */
+  decimals?: number;
+  /** Account that receives the settled funds and submits the second leg. */
+  from: Hex;
+  /** Address of the settled token. */
+  tokenAddress: Hex;
+};
 
 export type ServerRequest = {
   /** ID to poll. */
@@ -292,6 +305,7 @@ async function executeSingleServerQuote(
 
   const isDepositWallet = Boolean(quote.request.isPolymarketDepositWallet);
   const isResumable = isSingleQuote && !isDepositWallet;
+  const secondLeg = quote.requiresSecondLeg ? getSecondLeg(quote) : undefined;
 
   let serverRequest: ServerRequest = {
     id: quote.original.id,
@@ -302,9 +316,13 @@ async function executeSingleServerQuote(
   // Deposit wallet sweeps need in-memory state, so those quotes are not
   // resumable.
   if (isResumable) {
+    const { paymentOverride } = quote.request;
+
     persistResumeData(transaction.id, messenger, {
+      ...(paymentOverride ? { paymentOverride } : {}),
       provider: serverRequest.provider,
       requestId: serverRequest.id,
+      ...(quote.requiresSecondLeg ? { requiresSecondLeg: true } : {}),
     });
   }
 
@@ -371,8 +389,14 @@ async function executeSingleServerQuote(
 
   // Phase 4: submit the calls the quote could not execute itself, now that the
   // funds have settled on the target chain.
-  const secondLegHash = quote.requiresSecondLeg
-    ? await submitServerSecondLeg(quote, messenger, transaction, targetHash)
+  const secondLegHash = secondLeg
+    ? await submitServerSecondLeg({
+        isPostQuote: Boolean(quote.request.isPostQuote),
+        messenger,
+        secondLeg,
+        targetHash,
+        transaction,
+      })
     : undefined;
 
   // Only complete once every leg has landed, so a failed second leg does not
@@ -393,7 +417,10 @@ async function executeSingleServerQuote(
 function persistResumeData(
   transactionId: string,
   messenger: TransactionPayControllerMessenger,
-  data: Pick<MetamaskPayMetadata, 'provider' | 'requestId'>,
+  data: Pick<
+    MetamaskPayMetadata,
+    'paymentOverride' | 'provider' | 'requestId' | 'requiresSecondLeg'
+  >,
 ): void {
   updateTransaction(
     { transactionId, messenger, note: 'Add server request for resume' },
@@ -401,6 +428,23 @@ function persistResumeData(
       tx.metamaskPay = { ...tx.metamaskPay, ...data };
     },
   );
+}
+
+/**
+ * Get the second leg a server quote requires once its funds settle.
+ *
+ * @param quote - Server quote.
+ * @returns The second leg.
+ */
+function getSecondLeg(quote: TransactionPayQuote<ServerQuote>): SecondLeg {
+  const { from, recipient, targetChainId, targetTokenAddress } = quote.request;
+
+  return {
+    chainId: targetChainId,
+    decimals: quote.original.output.decimals,
+    from: recipient ?? from,
+    tokenAddress: targetTokenAddress,
+  };
 }
 
 /**
@@ -446,38 +490,47 @@ export function markIntentComplete(
  * Submit the calls a server quote could not execute itself, from the account
  * the funds settled on.
  *
- * @param quote - Server quote.
- * @param messenger - Controller messenger.
- * @param transaction - Original transaction meta.
- * @param targetHash - Hash of the settlement on the target chain.
+ * @param options - Submit options.
+ * @param options.isPostQuote - Whether the transaction is a post-quote flow.
+ * @param options.messenger - Controller messenger.
+ * @param options.secondLeg - Second leg to submit.
+ * @param options.targetHash - Hash of the settlement on the target chain.
+ * @param options.transaction - Original transaction meta.
  * @returns Hash of the second-leg transaction, if available.
  */
-async function submitServerSecondLeg(
-  quote: TransactionPayQuote<ServerQuote>,
-  messenger: TransactionPayControllerMessenger,
-  transaction: TransactionMeta,
-  targetHash: Hex | undefined,
-): Promise<Hex | undefined> {
-  const { from, isPostQuote, recipient, targetChainId, targetTokenAddress } =
-    quote.request;
+export async function submitServerSecondLeg({
+  isPostQuote,
+  messenger,
+  secondLeg,
+  targetHash,
+  transaction,
+}: {
+  isPostQuote: boolean;
+  messenger: TransactionPayControllerMessenger;
+  secondLeg: SecondLeg;
+  targetHash: Hex | undefined;
+  transaction: TransactionMeta;
+}): Promise<Hex | undefined> {
+  const { chainId, from, tokenAddress } = secondLeg;
 
   const { transactionHash } = await submitSecondLeg({
-    chainId: targetChainId,
-    from: recipient ?? from,
+    chainId,
+    from,
     // Post-quote flows carry no calls of their own, so the payment override
     // builds the batch for the settled amount.
     getCalls: isPostQuote
       ? async (sourceAmountRaw): Promise<BatchTransactionParams[]> =>
           await buildPaymentOverrideCalls({
+            // Always set for a post-quote second leg.
+            decimals: secondLeg.decimals as number,
             messenger,
-            quote,
             sourceAmountRaw,
             transaction,
           })
       : undefined,
     messenger,
     settlementHash: targetHash === MISSING_TARGET_HASH ? undefined : targetHash,
-    tokenAddress: targetTokenAddress,
+    tokenAddress,
     transaction,
   });
 
@@ -488,41 +541,72 @@ async function submitServerSecondLeg(
  * Build the second-leg batch from the payment override for the settled amount.
  *
  * @param options - Build options.
+ * @param options.decimals - Decimals of the settled token.
  * @param options.messenger - Controller messenger.
- * @param options.quote - Server quote that settled.
  * @param options.sourceAmountRaw - Settled amount in raw units.
  * @param options.transaction - Original transaction meta.
  * @returns The batch calls.
  */
 async function buildPaymentOverrideCalls({
+  decimals,
   messenger,
-  quote,
   sourceAmountRaw,
   transaction,
 }: {
+  decimals: number;
   messenger: TransactionPayControllerMessenger;
-  quote: TransactionPayQuote<ServerQuote>;
   sourceAmountRaw: string;
   transaction: TransactionMeta;
 }): Promise<BatchTransactionParams[]> {
-  const { transactionData } = messenger.call(
-    'TransactionPayController:getState',
-  );
-
-  const amount = new BigNumber(sourceAmountRaw)
-    .shiftedBy(-quote.original.output.decimals)
-    .toFixed();
+  const amount = new BigNumber(sourceAmountRaw).shiftedBy(-decimals).toFixed();
 
   const { calls } = await messenger.call(
     'TransactionPayController:getPaymentOverrideData',
     {
       amount,
       transaction,
-      transactionData: transactionData[transaction.id],
+      transactionData: getPaymentOverrideTransactionData(
+        transaction,
+        messenger,
+      ),
     },
   );
 
   return calls;
+}
+
+/**
+ * Get the pay controller data passed to the payment override of a post-quote
+ * second leg.
+ *
+ * The pay controller does not persist its transaction data, so after a
+ * restart it is rebuilt from the persisted payment override. The override
+ * only reads `atomic`, `isPostQuote` and `paymentOverride`, and a post-quote
+ * second leg is only required when the flow is not atomic.
+ *
+ * @param transaction - Original transaction meta.
+ * @param messenger - Controller messenger.
+ * @returns The transaction data.
+ */
+export function getPaymentOverrideTransactionData(
+  transaction: TransactionMeta,
+  messenger: TransactionPayControllerMessenger,
+): TransactionData {
+  const { transactionData } = messenger.call(
+    'TransactionPayController:getState',
+  );
+
+  return (
+    transactionData[transaction.id] ?? {
+      atomic: false,
+      isLoading: false,
+      isPostQuote: true,
+      paymentOverride: transaction.metamaskPay?.paymentOverride as
+        | PaymentOverride
+        | undefined,
+      tokens: [],
+    }
+  );
 }
 
 /**
