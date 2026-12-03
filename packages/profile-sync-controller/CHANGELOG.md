@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `AuthenticationController.requestSocialLoginMfaApproval`, also exposed as the `AuthenticationController:requestSocialLoginMfaApproval` messenger action, which requests an MFA approval while the wallet is locked, for the recovery of a social login wallet ([#00000](https://github.com/MetaMask/core/pull/00000))
+  - It takes the same request as `requestMfaApproval`, except that `requireVerification` is replaced by an optional `verificationToken`: the token returned by `completeSocialLoginVerification`, when the approval must prove a 2-step verification
+  - Without `verificationToken`, it uses the access token from the social login (see `exchangeSocialAccessToken`), so no keyring, signing or verification session is involved
+  - An expired `verificationToken` throws a `StepUpRequiredError` (`aal2_required`) without calling the server
+  - It throws when the wallet is unlocked: unlocked features keep using `requestMfaApproval`
+  - Exports the `AuthenticationControllerRequestSocialLoginMfaApprovalAction` and `RequestSocialLoginMfaApprovalRequest` types
+
 ## [36.2.0]
 
 ### Added

@@ -27,6 +27,7 @@ export type {
   AuthenticationControllerCompleteSocialLoginVerificationAction,
   AuthenticationControllerGetVerificationTokenAction,
   AuthenticationControllerRequestMfaApprovalAction,
+  AuthenticationControllerRequestSocialLoginMfaApprovalAction,
   AuthenticationControllerRemoveCredentialAction,
   AuthenticationControllerClearVerificationSessionAction,
 } from './AuthenticationController-method-action-types.js';
