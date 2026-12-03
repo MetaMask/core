@@ -37,5 +37,7 @@ export type SortAccountIdsByLastSelectedHook = {
 export type GetCapabilitiesHook = {
   getCapabilities: (params: {
     address: string;
+    /** The EVM chain IDs permitted by the session. Empty when none. */
+    chainIds: Hex[];
   }) => Promise<Record<Hex, Record<string, Json>>>;
 };

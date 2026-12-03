@@ -11,6 +11,8 @@ describe('@metamask/multichain-api-middleware', () => {
         "MultichainMiddlewareManager",
         "MultichainSubscriptionManager",
         "MultichainApiNotifications",
+        "createSessionCapabilitiesCache",
+        "SESSION_CAPABILITIES_FRESH_MS",
       ]
     `);
   });

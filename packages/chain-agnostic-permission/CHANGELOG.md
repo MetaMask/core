@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `getSessionProperties` now passes the permitted EVM `chainIds` to the `getCapabilities` hook ([#11885](https://github.com/MetaMask/core/pull/11885))
+
 ## [3.0.1]
 
 ### Changed

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `createSessionCapabilitiesCache` to cache the `getCapabilities` results that hydrate `sessionProperties.eip155Capabilities` ([#11885](https://github.com/MetaMask/core/pull/11885))
+
+### Changed
+
+- The `getCapabilities` hook now receives the permitted EVM `chainIds` alongside `address` ([#11885](https://github.com/MetaMask/core/pull/11885))
+
 ## [5.1.3]
 
 ### Changed
