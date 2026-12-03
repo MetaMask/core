@@ -19830,6 +19830,12 @@ export class LighterProvider implements PerpsProvider {
           candidate.marginMode === mode &&
           Number(candidate.position) !== 0,
       );
+      // A successful read with no matching open row means the client's
+      // snapshot is stale (closed, liquidated, or unusable margin mode):
+      // there is nothing to project. Only a failed read falls back to it.
+      if (account && !row) {
+        return { status: 'none' };
+      }
       const live =
         row && adaptPositionFromLighter(row, params.position.maxLeverage);
       const geometry = live
@@ -19853,6 +19859,10 @@ export class LighterProvider implements PerpsProvider {
         allocatedMargin: parseStrictDecimal(live?.allocatedMargin) ?? undefined,
         market: market ?? {},
         crossAccount,
+        // Standard accounts' venue-reported trading fee is zero — the
+        // same metadata `calculateFees` reads. Only a matched row proves
+        // the Standard gate passed, so a failed read leaves the fee unknown.
+        feeAmountUsd: params.feeAmountUsd ?? (live ? 0 : undefined),
       });
     } catch (error) {
       if (error instanceof LighterSessionCancelledError) {
