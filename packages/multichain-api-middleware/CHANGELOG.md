@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [5.1.3]
 
+### Changed
+
+- Bump `@metamask/chain-agnostic-permission` from `^3.0.0` to `^3.0.1` ([#11912](https://github.com/MetaMask/core/pull/11912))
+- Bump `@metamask/permission-controller` from `^15.0.0` to `^16.0.0` ([#11912](https://github.com/MetaMask/core/pull/11912))
+
 ## [5.1.2]
 
 ### Changed

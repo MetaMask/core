@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [27.1.2]
 
+### Changed
+
+- Bump `@metamask/permission-controller` from `^15.0.0` to `^16.0.0` ([#11912](https://github.com/MetaMask/core/pull/11912))
+
 ### Fixed
 
 - Widen the `messenger` parameter type of `createSelectedNetworkMiddleware` to accept any `Messenger` that exposes the `SelectedNetworkController:getNetworkClientIdForDomain` action ([#11830](https://github.com/MetaMask/core/pull/11830))

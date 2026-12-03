@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Let providers that defer calls, such as M0, quote max server requests ([#11836](https://github.com/MetaMask/core/pull/11836))
   - Atomic max server requests now set `supportsDeferredCalls` when the calls can run as a second leg.
   - A max quote with deferred calls is kept and runs the calls as a second leg, and is only re-quoted non-atomically if the gas station must reserve source-token gas.
+- Bump `@metamask/assets-controller` from `^22.0.1` to `^22.0.2` ([#11912](https://github.com/MetaMask/core/pull/11912))
 
 ## [33.5.0]
 
