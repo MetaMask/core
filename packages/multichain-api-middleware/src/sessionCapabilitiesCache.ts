@@ -42,19 +42,14 @@ export type SessionCapabilitiesCache = {
 /** How long a cached value is served before a background refresh, in ms. */
 export const SESSION_CAPABILITIES_FRESH_MS = 5 * 60 * 1000;
 
-/** The error message when no value is available yet. */
-export const SESSION_CAPABILITIES_NOT_READY_MESSAGE =
-  'Session capabilities are not ready yet';
-
 /**
  * Creates a cached `getCapabilities` hook for hydrating
  * `sessionProperties.eip155Capabilities`.
  *
- * Computing capabilities takes one RPC call per chain, which is too slow to
- * wait for during a session handshake. Values are cached with stale while
- * revalidate semantics and concurrent computations are shared. On a cold cache
- * the hook computes in the background and rejects, so the session handlers
- * leave the address out of that response.
+ * Computing capabilities takes one RPC call per chain. Values are cached with
+ * stale while revalidate semantics: a cached value is returned right away and
+ * refreshed in the background once stale. Concurrent computations are shared,
+ * and a cold cache waits for the first one.
  *
  * Cached values can lag wallet state by up to `freshMs`. A direct
  * `wallet_getCapabilities` request stays authoritative. Entries are keyed by
@@ -142,13 +137,13 @@ export function createSessionCapabilitiesCache({
       return Promise.resolve(entry.value);
     }
 
-    // Never wait: compute in the background and leave the address out.
-    if (!entry?.pending) {
-      const pending = computeAndCache(key, params);
-      pending.catch(() => undefined);
-      cache.set(key, { timestamp: 0, pending });
+    // Cold cache: wait for the shared computation.
+    if (entry?.pending) {
+      return entry.pending;
     }
-    return Promise.reject(new Error(SESSION_CAPABILITIES_NOT_READY_MESSAGE));
+    const pending = computeAndCache(key, params);
+    cache.set(key, { timestamp: 0, pending });
+    return pending;
   };
 
   return {

@@ -10,7 +10,6 @@ import { flushPromises } from '../../../tests/vitest/helpers.js';
 import {
   createSessionCapabilitiesCache,
   SESSION_CAPABILITIES_FRESH_MS,
-  SESSION_CAPABILITIES_NOT_READY_MESSAGE,
 } from './sessionCapabilitiesCache.js';
 import type { SessionCapabilitiesCache } from './sessionCapabilitiesCache.js';
 
@@ -52,49 +51,53 @@ describe('createSessionCapabilitiesCache', () => {
     expect(computeCapabilities).not.toHaveBeenCalled();
   });
 
-  it('rejects on a cold cache while computing in the background', async () => {
+  it('computes and returns the value on a cold cache', async () => {
     const { cache, computeCapabilities } = setup();
 
-    await expect(
-      cache.getCapabilities({ address: ADDRESS, chainIds: ['0x1'] }),
-    ).rejects.toThrow(SESSION_CAPABILITIES_NOT_READY_MESSAGE);
+    expect(
+      await cache.getCapabilities({ address: ADDRESS, chainIds: ['0x1'] }),
+    ).toStrictEqual(CAPABILITIES);
 
     expect(computeCapabilities).toHaveBeenCalledTimes(1);
     expect(computeCapabilities).toHaveBeenCalledWith({}, {}, ADDRESS, ['0x1']);
   });
 
-  it('does not wait for a slow computation on a cold cache', async () => {
-    const { promise } = createDeferredPromise<typeof CAPABILITIES>();
+  it('waits for a slow computation on a cold cache', async () => {
+    const { promise, resolve } = createDeferredPromise<typeof CAPABILITIES>();
     const { cache } = setup(vi.fn().mockReturnValue(promise));
 
-    await expect(
-      cache.getCapabilities({ address: ADDRESS, chainIds: ['0x1'] }),
-    ).rejects.toThrow(SESSION_CAPABILITIES_NOT_READY_MESSAGE);
+    const result = cache.getCapabilities({
+      address: ADDRESS,
+      chainIds: ['0x1'],
+    });
+    resolve(CAPABILITIES);
+
+    expect(await result).toStrictEqual(CAPABILITIES);
   });
 
-  it('serves the computed value once the background computation finishes', async () => {
-    const { cache } = setup();
+  it('serves the cached value on the next call', async () => {
+    const { cache, computeCapabilities } = setup();
     const params = { address: ADDRESS, chainIds: ['0x1' as const] };
 
-    await expect(cache.getCapabilities(params)).rejects.toThrow(
-      SESSION_CAPABILITIES_NOT_READY_MESSAGE,
-    );
-    await flushPromises();
+    await cache.getCapabilities(params);
 
     expect(await cache.getCapabilities(params)).toStrictEqual(CAPABILITIES);
+    expect(computeCapabilities).toHaveBeenCalledTimes(1);
   });
 
   it('deduplicates in flight computations for the same key', async () => {
-    const { promise } = createDeferredPromise<typeof CAPABILITIES>();
+    const { promise, resolve } = createDeferredPromise<typeof CAPABILITIES>();
     const { cache, computeCapabilities } = setup(
       vi.fn().mockReturnValue(promise),
     );
 
-    await Promise.allSettled([
+    const results = Promise.all([
       cache.getCapabilities({ address: ADDRESS, chainIds: ['0x1'] }),
       cache.getCapabilities({ address: ADDRESS, chainIds: ['0x1'] }),
       cache.getCapabilities({ address: ADDRESS, chainIds: ['0x1'] }),
     ]);
+    resolve(CAPABILITIES);
+    await results;
 
     expect(computeCapabilities).toHaveBeenCalledTimes(1);
   });
@@ -102,10 +105,7 @@ describe('createSessionCapabilitiesCache', () => {
   it('shares entries across address case and chain order or case', async () => {
     const { cache, computeCapabilities } = setup();
 
-    await cache
-      .getCapabilities({ address: ADDRESS, chainIds: ['0xA', '0x1'] })
-      .catch(() => undefined);
-    await flushPromises();
+    await cache.getCapabilities({ address: ADDRESS, chainIds: ['0xA', '0x1'] });
     const result = await cache.getCapabilities({
       address: ADDRESS.toLowerCase(),
       chainIds: ['0x1', '0xa'],
@@ -118,12 +118,11 @@ describe('createSessionCapabilitiesCache', () => {
   it('keeps separate entries for different chain sets', async () => {
     const { cache, computeCapabilities } = setup();
 
-    await cache
-      .getCapabilities({ address: ADDRESS, chainIds: ['0x1'] })
-      .catch(() => undefined);
-    await cache
-      .getCapabilities({ address: ADDRESS, chainIds: ['0x1', '0x89'] })
-      .catch(() => undefined);
+    await cache.getCapabilities({ address: ADDRESS, chainIds: ['0x1'] });
+    await cache.getCapabilities({
+      address: ADDRESS,
+      chainIds: ['0x1', '0x89'],
+    });
 
     expect(computeCapabilities).toHaveBeenCalledTimes(2);
   });
@@ -131,8 +130,7 @@ describe('createSessionCapabilitiesCache', () => {
   it('serves a fresh value without recomputing', async () => {
     const { cache, computeCapabilities, clock } = setup();
     const params = { address: ADDRESS, chainIds: ['0x1' as const] };
-    await cache.getCapabilities(params).catch(() => undefined);
-    await flushPromises();
+    await cache.getCapabilities(params);
 
     clock.time += SESSION_CAPABILITIES_FRESH_MS - 1;
     await cache.getCapabilities(params);
@@ -148,8 +146,7 @@ describe('createSessionCapabilitiesCache', () => {
       .mockResolvedValueOnce(updated);
     const { cache, clock } = setup(computeCapabilities);
     const params = { address: ADDRESS, chainIds: ['0x1' as const] };
-    await cache.getCapabilities(params).catch(() => undefined);
-    await flushPromises();
+    await cache.getCapabilities(params);
 
     clock.time += SESSION_CAPABILITIES_FRESH_MS;
     expect(await cache.getCapabilities(params)).toStrictEqual(CAPABILITIES);
@@ -167,8 +164,7 @@ describe('createSessionCapabilitiesCache', () => {
       .mockReturnValueOnce(refresh.promise);
     const { cache, clock } = setup(computeCapabilities);
     const params = { address: ADDRESS, chainIds: ['0x1' as const] };
-    await cache.getCapabilities(params).catch(() => undefined);
-    await flushPromises();
+    await cache.getCapabilities(params);
 
     clock.time += SESSION_CAPABILITIES_FRESH_MS;
     await cache.getCapabilities(params);
@@ -185,8 +181,7 @@ describe('createSessionCapabilitiesCache', () => {
       .mockResolvedValueOnce(CAPABILITIES);
     const { cache, clock } = setup(computeCapabilities);
     const params = { address: ADDRESS, chainIds: ['0x1' as const] };
-    await cache.getCapabilities(params).catch(() => undefined);
-    await flushPromises();
+    await cache.getCapabilities(params);
 
     clock.time += SESSION_CAPABILITIES_FRESH_MS;
     await cache.getCapabilities(params);
@@ -197,7 +192,7 @@ describe('createSessionCapabilitiesCache', () => {
     expect(computeCapabilities).toHaveBeenCalledTimes(3);
   });
 
-  it('does not cache a failed cold computation', async () => {
+  it('rejects a failed cold computation without caching it', async () => {
     const computeCapabilities = vi
       .fn()
       .mockRejectedValueOnce(new Error('rpc down'))
@@ -205,29 +200,21 @@ describe('createSessionCapabilitiesCache', () => {
     const { cache } = setup(computeCapabilities);
     const params = { address: ADDRESS, chainIds: ['0x1' as const] };
 
-    await cache.getCapabilities(params).catch(() => undefined);
-    await flushPromises();
-    await expect(cache.getCapabilities(params)).rejects.toThrow(
-      SESSION_CAPABILITIES_NOT_READY_MESSAGE,
-    );
-    await flushPromises();
+    await expect(cache.getCapabilities(params)).rejects.toThrow('rpc down');
 
-    expect(computeCapabilities).toHaveBeenCalledTimes(2);
     expect(await cache.getCapabilities(params)).toStrictEqual(CAPABILITIES);
+    expect(computeCapabilities).toHaveBeenCalledTimes(2);
   });
 
   describe('clear', () => {
     it('drops cached values so the next call is cold again', async () => {
       const { cache, computeCapabilities } = setup();
       const params = { address: ADDRESS, chainIds: ['0x1' as const] };
-      await cache.getCapabilities(params).catch(() => undefined);
-      await flushPromises();
+      await cache.getCapabilities(params);
 
       cache.clear();
 
-      await expect(cache.getCapabilities(params)).rejects.toThrow(
-        SESSION_CAPABILITIES_NOT_READY_MESSAGE,
-      );
+      await cache.getCapabilities(params);
       expect(computeCapabilities).toHaveBeenCalledTimes(2);
     });
 
@@ -239,13 +226,12 @@ describe('createSessionCapabilitiesCache', () => {
         .mockResolvedValueOnce({});
       const { cache } = setup(computeCapabilities);
       const params = { address: ADDRESS, chainIds: ['0x1' as const] };
-      await cache.getCapabilities(params).catch(() => undefined);
+      const inFlight = cache.getCapabilities(params);
 
       cache.clear();
       first.resolve(CAPABILITIES);
-      await flushPromises();
-      await cache.getCapabilities(params).catch(() => undefined);
-      await flushPromises();
+      await inFlight;
+      await cache.getCapabilities(params);
 
       expect(computeCapabilities).toHaveBeenCalledTimes(2);
       expect(await cache.getCapabilities(params)).toStrictEqual({});
