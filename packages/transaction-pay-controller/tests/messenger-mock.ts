@@ -22,6 +22,7 @@ import type {
   TransactionControllerAddTransactionBatchAction,
   TransactionControllerEstimateGasAction,
   TransactionControllerEstimateGasBatchAction,
+  TransactionControllerFailTransactionAction,
   TransactionControllerGetGasFeeTokensAction,
   TransactionControllerGetStateAction,
 } from '@metamask/transaction-controller';
@@ -91,6 +92,10 @@ export function getMessengerMock({
 
   const updateTransactionMock: MockedFunction<
     TransactionControllerUpdateTransactionAction['handler']
+  > = vi.fn();
+
+  const failTransactionMock: MockedFunction<
+    TransactionControllerFailTransactionAction['handler']
   > = vi.fn();
 
   const getAccountsControllerStateMock: MockedFunction<
@@ -226,6 +231,11 @@ export function getMessengerMock({
     );
 
     messenger.registerActionHandler(
+      'TransactionController:failTransaction',
+      failTransactionMock,
+    );
+
+    messenger.registerActionHandler(
       'AccountsController:getState',
       getAccountsControllerStateMock,
     );
@@ -322,6 +332,7 @@ export function getMessengerMock({
     addTransactionBatchMock,
     estimateGasMock,
     estimateGasBatchMock,
+    failTransactionMock,
     findNetworkClientIdByChainIdMock,
     getClientIdMock,
     getControllerStateMock,
