@@ -53,6 +53,8 @@ describe('EIP-5792', () => {
 
   const isAuxiliaryFundsSupportedMock: Mock = vi.fn();
 
+  const isGasSponsorshipSupportedMock: Mock = vi.fn();
+
   let rootMessenger: RootMessenger;
 
   let messenger: Messenger<'EIP5792', AllActions, never, RootMessenger>;
@@ -65,6 +67,7 @@ describe('EIP-5792', () => {
     isRelaySupported: isRelaySupportedMock,
     getSendBundleSupportedChains: getSendBundleSupportedChainsMock,
     isAuxiliaryFundsSupported: isAuxiliaryFundsSupportedMock,
+    isGasSponsorshipSupported: isGasSponsorshipSupportedMock,
   };
 
   beforeEach(() => {
@@ -566,6 +569,259 @@ describe('EIP-5792', () => {
           },
         },
       });
+    });
+
+    it('includes gasSponsorship capability when enabled for supported 7702 and relay chain', async () => {
+      isAtomicBatchSupportedMock.mockResolvedValueOnce([
+        {
+          chainId: CHAIN_ID_MOCK,
+          delegationAddress: DELEGATION_ADDRESS_MOCK,
+          isSupported: true,
+        },
+      ]);
+      isGasSponsorshipSupportedMock.mockResolvedValueOnce(true);
+
+      const capabilities = await getCapabilities(
+        getCapabilitiesHooks,
+        messenger,
+        FROM_MOCK,
+        [CHAIN_ID_MOCK],
+      );
+
+      expect(capabilities).toStrictEqual({
+        [CHAIN_ID_MOCK]: {
+          alternateGasFees: {
+            supported: true,
+          },
+          atomic: {
+            status: 'supported',
+          },
+          gasSponsorship: {
+            supported: true,
+          },
+        },
+      });
+    });
+
+    it('includes gasSponsorship capability when enabled for smart transaction sendBundle chain', async () => {
+      isAtomicBatchSupportedMock.mockResolvedValueOnce([]);
+      getIsSmartTransactionMock.mockReturnValue(true);
+      getSendBundleSupportedChainsMock.mockResolvedValue({
+        [CHAIN_ID_MOCK]: true,
+      });
+      isGasSponsorshipSupportedMock.mockResolvedValueOnce(true);
+
+      const capabilities = await getCapabilities(
+        getCapabilitiesHooks,
+        messenger,
+        FROM_MOCK,
+        [CHAIN_ID_MOCK],
+      );
+
+      expect(capabilities).toStrictEqual({
+        [CHAIN_ID_MOCK]: {
+          alternateGasFees: {
+            supported: true,
+          },
+          gasSponsorship: {
+            supported: true,
+          },
+        },
+      });
+    });
+
+    it('supports synchronous isGasSponsorshipSupported hook return values', async () => {
+      isAtomicBatchSupportedMock.mockResolvedValueOnce([
+        {
+          chainId: CHAIN_ID_MOCK,
+          delegationAddress: DELEGATION_ADDRESS_MOCK,
+          isSupported: true,
+        },
+      ]);
+      isGasSponsorshipSupportedMock.mockReturnValueOnce(true);
+
+      const capabilities = await getCapabilities(
+        getCapabilitiesHooks,
+        messenger,
+        FROM_MOCK,
+        [CHAIN_ID_MOCK],
+      );
+
+      expect(capabilities).toStrictEqual({
+        [CHAIN_ID_MOCK]: {
+          alternateGasFees: {
+            supported: true,
+          },
+          atomic: {
+            status: 'supported',
+          },
+          gasSponsorship: {
+            supported: true,
+          },
+        },
+      });
+    });
+
+    it('omits gasSponsorship capability when disabled or missing for chain', async () => {
+      isAtomicBatchSupportedMock.mockResolvedValueOnce([
+        {
+          chainId: CHAIN_ID_MOCK,
+          delegationAddress: DELEGATION_ADDRESS_MOCK,
+          isSupported: true,
+        },
+      ]);
+      isGasSponsorshipSupportedMock.mockResolvedValueOnce(false);
+
+      const capabilities = await getCapabilities(
+        getCapabilitiesHooks,
+        messenger,
+        FROM_MOCK,
+        [CHAIN_ID_MOCK],
+      );
+
+      expect(capabilities).toStrictEqual({
+        [CHAIN_ID_MOCK]: {
+          alternateGasFees: {
+            supported: true,
+          },
+          atomic: {
+            status: 'supported',
+          },
+        },
+      });
+    });
+
+    it('omits gasSponsorship capability when isGasSponsorshipSupported hook is omitted', async () => {
+      isAtomicBatchSupportedMock.mockResolvedValueOnce([
+        {
+          chainId: CHAIN_ID_MOCK,
+          delegationAddress: DELEGATION_ADDRESS_MOCK,
+          isSupported: true,
+        },
+      ]);
+
+      const {
+        isGasSponsorshipSupported: _omitted,
+        ...hooksWithoutSponsorship
+      } = getCapabilitiesHooks;
+
+      const capabilities = await getCapabilities(
+        hooksWithoutSponsorship,
+        messenger,
+        FROM_MOCK,
+        [CHAIN_ID_MOCK],
+      );
+
+      expect(capabilities).toStrictEqual({
+        [CHAIN_ID_MOCK]: {
+          alternateGasFees: {
+            supported: true,
+          },
+          atomic: {
+            status: 'supported',
+          },
+        },
+      });
+    });
+
+    it('omits gasSponsorship capability for unsupported hardware account', async () => {
+      isAtomicBatchSupportedMock.mockResolvedValueOnce([
+        {
+          chainId: CHAIN_ID_MOCK,
+          delegationAddress: DELEGATION_ADDRESS_MOCK,
+          isSupported: true,
+        },
+      ]);
+      getIsSmartTransactionMock.mockReturnValue(true);
+      isGasSponsorshipSupportedMock.mockResolvedValue(true);
+
+      const capabilities = await getCapabilities(
+        getCapabilitiesHooks,
+        messenger,
+        FROM_MOCK_HARDWARE,
+        [CHAIN_ID_MOCK],
+      );
+
+      expect(capabilities[CHAIN_ID_MOCK]?.gasSponsorship).toBeUndefined();
+      expect(isGasSponsorshipSupportedMock).not.toHaveBeenCalled();
+    });
+
+    it('omits gasSponsorship capability when transaction simulations are disabled', async () => {
+      getPreferencesStateMock.mockReturnValue({
+        useTransactionSimulations: false,
+      } as unknown as PreferencesState);
+      isAtomicBatchSupportedMock.mockResolvedValueOnce([
+        {
+          chainId: CHAIN_ID_MOCK,
+          delegationAddress: DELEGATION_ADDRESS_MOCK,
+          isSupported: true,
+        },
+      ]);
+      isGasSponsorshipSupportedMock.mockResolvedValue(true);
+
+      const capabilities = await getCapabilities(
+        getCapabilitiesHooks,
+        messenger,
+        FROM_MOCK,
+        [CHAIN_ID_MOCK],
+      );
+
+      expect(capabilities).toStrictEqual({
+        [CHAIN_ID_MOCK]: {
+          atomic: {
+            status: 'supported',
+          },
+        },
+      });
+      expect(isGasSponsorshipSupportedMock).not.toHaveBeenCalled();
+    });
+
+    it('omits gasSponsorship capability when neither smart transaction sendBundle nor 7702 relay is supported', async () => {
+      getIsSmartTransactionMock.mockReturnValue(false);
+      isRelaySupportedMock.mockResolvedValue(false);
+      isAtomicBatchSupportedMock.mockResolvedValueOnce([
+        {
+          chainId: CHAIN_ID_MOCK,
+          delegationAddress: DELEGATION_ADDRESS_MOCK,
+          isSupported: true,
+        },
+      ]);
+      isGasSponsorshipSupportedMock.mockResolvedValue(true);
+
+      const capabilities = await getCapabilities(
+        getCapabilitiesHooks,
+        messenger,
+        FROM_MOCK,
+        [CHAIN_ID_MOCK],
+      );
+
+      expect(capabilities).toStrictEqual({
+        [CHAIN_ID_MOCK]: {
+          atomic: {
+            status: 'supported',
+          },
+        },
+      });
+      expect(isGasSponsorshipSupportedMock).not.toHaveBeenCalled();
+    });
+
+    it('propagates errors thrown by isGasSponsorshipSupported', async () => {
+      isAtomicBatchSupportedMock.mockResolvedValueOnce([
+        {
+          chainId: CHAIN_ID_MOCK,
+          delegationAddress: DELEGATION_ADDRESS_MOCK,
+          isSupported: true,
+        },
+      ]);
+      isGasSponsorshipSupportedMock.mockRejectedValueOnce(
+        new Error('Sentinel lookup failed'),
+      );
+
+      await expect(
+        getCapabilities(getCapabilitiesHooks, messenger, FROM_MOCK, [
+          CHAIN_ID_MOCK,
+        ]),
+      ).rejects.toThrow('Sentinel lookup failed');
     });
   });
 });

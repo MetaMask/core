@@ -2688,7 +2688,7 @@
   },
   "packages/eip-5792-middleware/src/hooks/getCapabilities.ts": {
     "typescript/explicit-function-return-type": {
-      "count": 2
+      "count": 1
     },
     "typescript/prefer-nullish-coalescing": {
       "count": 1

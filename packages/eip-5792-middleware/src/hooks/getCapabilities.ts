@@ -27,6 +27,8 @@ export type GetCapabilitiesHooks = {
   ) => Promise<Record<string, boolean>>;
   /** Function to validate if auxiliary funds capability is supported. */
   isAuxiliaryFundsSupported: (chainId: Hex) => boolean;
+  /** Function to check if gas sponsorship is supported on a chain. */
+  isGasSponsorshipSupported?: (chainId: Hex) => Promise<boolean> | boolean;
 };
 
 /**
@@ -51,6 +53,7 @@ export async function getCapabilities(
     isRelaySupported,
     getSendBundleSupportedChains,
     isAuxiliaryFundsSupported,
+    isGasSponsorshipSupported,
   } = hooks;
 
   let chainIdsNormalized = chainIds?.map(
@@ -69,14 +72,25 @@ export async function getCapabilities(
     chainIds: chainIdsNormalized,
   });
 
-  const alternateGasFeesAcc = await getAlternateGasFeesCapability(
-    chainIdsNormalized,
+  let isSupportedAccount = false;
+
+  try {
+    const keyringType = getAccountKeyringType(address, messenger);
+    isSupportedAccount = KEYRING_TYPES_SUPPORTING_7702.includes(keyringType);
+  } catch {
+    // Intentionally empty
+  }
+
+  const gaslessCapabilitiesAcc = await getGaslessCapabilities({
     batchSupport,
+    chainIds: chainIdsNormalized,
     getIsSmartTransaction,
-    isRelaySupported,
     getSendBundleSupportedChains,
+    isGasSponsorshipSupported,
+    isRelaySupported,
+    isSupportedAccount,
     messenger,
-  );
+  });
 
   return chainIdsNormalized.reduce<GetCapabilitiesResult>((acc, chainId) => {
     const chainBatchSupport = (batchSupport.find(
@@ -89,14 +103,6 @@ export async function getCapabilities(
       chainBatchSupport;
 
     const isUpgradeDisabled = getDismissSmartAccountSuggestionEnabled();
-    let isSupportedAccount = false;
-
-    try {
-      const keyringType = getAccountKeyringType(address, messenger);
-      isSupportedAccount = KEYRING_TYPES_SUPPORTING_7702.includes(keyringType);
-    } catch {
-      // Intentionally empty
-    }
 
     const canUpgrade =
       !isUpgradeDisabled &&
@@ -126,30 +132,44 @@ export async function getCapabilities(
     }
 
     return acc;
-  }, alternateGasFeesAcc);
+  }, gaslessCapabilitiesAcc);
 }
 
 /**
- * Determines alternate gas fees capability for the specified chains.
+ * Determines alternate gas fees and gas sponsorship capabilities for the specified chains.
  *
- * @param chainIds - Array of chain IDs to check for alternate gas fees support.
- * @param batchSupport - Information about atomic batch support for each chain.
- * @param getIsSmartTransaction - Function to check if a chain supports smart transactions.
- * @param isRelaySupported - Function to check if relay is supported on a chain.
- * @param getSendBundleSupportedChains - Function to get chains that support send bundle.
- * @param messenger - Messenger instance for controller communication.
- * @returns Promise resolving to GetCapabilitiesResult with alternate gas fees information.
+ * @param options - Options bag.
+ * @param options.batchSupport - Information about atomic batch support for each chain.
+ * @param options.chainIds - Array of chain IDs to check.
+ * @param options.getIsSmartTransaction - Function to check if a chain supports smart transactions.
+ * @param options.getSendBundleSupportedChains - Function to get chains that support send bundle.
+ * @param options.isGasSponsorshipSupported - Optional function to check if gas sponsorship is enabled on a chain.
+ * @param options.isRelaySupported - Function to check if relay is supported on a chain.
+ * @param options.isSupportedAccount - Whether the account keyring supports EIP-7702.
+ * @param options.messenger - Messenger instance for controller communication.
+ * @returns Promise resolving to GetCapabilitiesResult with gasless capabilities.
  */
-async function getAlternateGasFeesCapability(
-  chainIds: Hex[],
-  batchSupport: IsAtomicBatchSupportedResult,
-  getIsSmartTransaction: (chainId: Hex) => boolean,
-  isRelaySupported: (chainId: Hex) => Promise<boolean>,
+async function getGaslessCapabilities({
+  batchSupport,
+  chainIds,
+  getIsSmartTransaction,
+  getSendBundleSupportedChains,
+  isGasSponsorshipSupported,
+  isRelaySupported,
+  isSupportedAccount,
+  messenger,
+}: {
+  batchSupport: IsAtomicBatchSupportedResult;
+  chainIds: Hex[];
+  getIsSmartTransaction: (chainId: Hex) => boolean;
   getSendBundleSupportedChains: (
     chainIds: Hex[],
-  ) => Promise<Record<string, boolean>>,
-  messenger: EIP5792Messenger,
-) {
+  ) => Promise<Record<string, boolean>>;
+  isGasSponsorshipSupported?: (chainId: Hex) => Promise<boolean> | boolean;
+  isRelaySupported: (chainId: Hex) => Promise<boolean>;
+  isSupportedAccount: boolean;
+  messenger: EIP5792Messenger;
+}): Promise<GetCapabilitiesResult> {
   const simulationEnabled = messenger.call(
     'PreferencesController:getState',
   ).useTransactionSimulations;
@@ -168,31 +188,49 @@ async function getAlternateGasFeesCapability(
     relaySupportedForChain: relaySupportedChains[index],
   }));
 
-  return chainIds.reduce<GetCapabilitiesResult>((acc, chainId) => {
-    const chainBatchSupport = (updatedBatchSupport.find(
-      ({ chainId: batchChainId }) => batchChainId === chainId,
-    ) ?? {}) as IsAtomicBatchSupportedResultEntry & {
-      relaySupportedForChain: boolean;
-    };
+  const chainCapabilities = await Promise.all(
+    chainIds.map(async (chainId) => {
+      const chainBatchSupport = updatedBatchSupport.find(
+        ({ chainId: batchChainId }) => batchChainId === chainId,
+      );
 
-    const { isSupported = false, relaySupportedForChain } = chainBatchSupport;
+      const isSupported = chainBatchSupport?.isSupported ?? false;
+      const relaySupportedForChain =
+        chainBatchSupport?.relaySupportedForChain ?? false;
+      const isSmartTransaction = getIsSmartTransaction(chainId);
+      const isSendBundleSupported = sendBundleSupportedChains[chainId] ?? false;
 
-    const isSmartTransaction = getIsSmartTransaction(chainId);
-    const isSendBundleSupported = sendBundleSupportedChains[chainId] ?? false;
+      const alternateGasFees =
+        simulationEnabled &&
+        ((isSmartTransaction && isSendBundleSupported) ||
+          (isSupported && relaySupportedForChain));
 
-    const alternateGasFees =
-      simulationEnabled &&
-      ((isSmartTransaction && isSendBundleSupported) ||
-        (isSupported && relaySupportedForChain));
+      const gasSponsorship =
+        alternateGasFees && isSupportedAccount && isGasSponsorshipSupported
+          ? await isGasSponsorshipSupported(chainId)
+          : false;
 
-    if (alternateGasFees) {
-      acc[chainId] = {
-        alternateGasFees: {
-          supported: true,
-        },
+      return {
+        alternateGasFees,
+        chainId,
+        gasSponsorship,
       };
-    }
+    }),
+  );
 
-    return acc;
-  }, {});
+  return chainCapabilities.reduce<GetCapabilitiesResult>(
+    (acc, { alternateGasFees, chainId, gasSponsorship }) => {
+      if (!alternateGasFees) {
+        return acc;
+      }
+
+      acc[chainId] = {
+        alternateGasFees: { supported: true },
+        ...(gasSponsorship ? { gasSponsorship: { supported: true } } : {}),
+      };
+
+      return acc;
+    },
+    {},
+  );
 }
