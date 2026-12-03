@@ -9,11 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [24.1.0]
 
-### Uncategorized
-
-- chore(deps): bump the external-non-major group across 1 directory with 17 updates ([#11815](https://github.com/MetaMask/core/pull/11815))
-- chore(wallet): Add `createDuplicateRequestFilterStream` and `createUnsupportedMethodMiddleware` ([#11839](https://github.com/MetaMask/core/pull/11839))
-
 ### Added
 
 - Add `isNonEvmScopeSupported` and `getNonEvmAccountAddresses` options to the `PermissionController` instance options ([#11901](https://github.com/MetaMask/core/pull/11901))
