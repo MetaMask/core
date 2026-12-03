@@ -11,6 +11,7 @@ import {
   PermissionController,
   PermissionControllerMessenger,
 } from '@metamask/permission-controller';
+import type { Hex } from '@metamask/utils';
 
 import type { InitializationConfiguration } from '../../types.js';
 
@@ -47,7 +48,10 @@ export const permissionController: InitializationConfiguration<
               chainId,
             ),
           listAccounts: () =>
-            hookMessenger.call('AccountsController:listAccounts'),
+            hookMessenger.call('AccountsController:listAccounts') as {
+              type: string;
+              address: Hex;
+            }[],
           isNonEvmScopeSupported:
             options.isNonEvmScopeSupported ?? ((): boolean => false),
           getNonEvmAccountAddresses:
