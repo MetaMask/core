@@ -471,15 +471,16 @@ export class ProfileMetricsService {
    * Fetch verified accounts for an entropy source. Do not retry failures.
    *
    * @param entropySourceId - The entropy source ID used to resolve the bearer token.
+   * Omit or pass `null` to use the primary SRP.
    * @returns Verified account addresses and scopes.
    */
   async fetchVerifiedAccounts(
-    entropySourceId: string,
+    entropySourceId?: string | null,
   ): Promise<{ account: string; scopes: CaipChainId[] }[]> {
     return await this.#fetchVerifiedAccountsPolicy.execute(async () => {
       const authToken = await this.#messenger.call(
         'AuthenticationController:getBearerToken',
-        entropySourceId,
+        entropySourceId ?? undefined,
       );
       const url = new URL(
         `${this.#baseURL}/profile/accounts?verified_only=true`,

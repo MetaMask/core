@@ -107,6 +107,27 @@ describe('ProfileMetricsService', () => {
       );
     });
 
+    it.each([undefined, null])(
+      'uses the primary SRP token when entropySourceId is %s',
+      async (entropySourceId) => {
+        const mockGetBearerToken = vi
+          .fn()
+          .mockResolvedValue('mock-bearer-token');
+        const { service } = getService({
+          options: {
+            fetch: vi
+              .fn()
+              .mockResolvedValue({ ok: true, json: async () => [] }),
+          },
+          bearerTokenHandler: mockGetBearerToken,
+        });
+
+        await service.fetchVerifiedAccounts(entropySourceId);
+
+        expect(mockGetBearerToken).toHaveBeenCalledExactlyOnceWith(undefined);
+      },
+    );
+
     it.each([400, 503])('does not retry HTTP %s responses', async (status) => {
       const mockFetch = vi.fn().mockResolvedValue({ ok: false, status });
       const { rootMessenger } = getService({

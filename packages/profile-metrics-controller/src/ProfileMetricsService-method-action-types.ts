@@ -35,6 +35,7 @@ export type ProfileMetricsServiceFetchNoncesAction = {
  * Fetch verified accounts for an entropy source. Do not retry failures.
  *
  * @param entropySourceId - The entropy source ID used to resolve the bearer token.
+ * Omit or pass `null` to use the primary SRP.
  * @returns Verified account addresses and scopes.
  */
 export type ProfileMetricsServiceFetchVerifiedAccountsAction = {
