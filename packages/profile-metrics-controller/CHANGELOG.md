@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `ProfileMetricsService.fetchVerifiedAccounts` and its messenger action to fetch verified profile accounts without retries ([#???](https://github.com/MetaMask/core/pull/???))
+- Add `ProfileMetricsService.fetchVerifiedAccounts` and its messenger action to fetch verified profile accounts without retries ([#11917](https://github.com/MetaMask/core/pull/11917))
 
 ### Changed
 
@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Try to recover missing mnemonic account proofs once during the controller's lifecycle, and keep normal submissions queued after transient nonce-fetch failures ([#???](https://github.com/MetaMask/core/pull/???))
+- Try to recover missing mnemonic account proofs once during the controller's lifecycle, and keep normal submissions queued after transient nonce-fetch failures ([#11917](https://github.com/MetaMask/core/pull/11917))
 
 ## [5.3.0]
 
