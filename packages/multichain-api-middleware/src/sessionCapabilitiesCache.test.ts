@@ -208,33 +208,6 @@ describe('createSessionCapabilitiesCache', () => {
     expect(await cache.getCapabilities(params)).toStrictEqual(CAPABILITIES);
   });
 
-  it('retries after computeCapabilities throws synchronously', async () => {
-    const computeCapabilities = vi
-      .fn()
-      .mockImplementationOnce(() => {
-        throw new Error('sync boom');
-      })
-      .mockResolvedValueOnce(CAPABILITIES);
-    const { cache } = setup(computeCapabilities);
-    const params = { address: ADDRESS, chainIds: ['0x1' as const] };
-
-    await cache.getCapabilities(params).catch(() => undefined);
-    await flushPromises();
-    await cache.getCapabilities(params).catch(() => undefined);
-    await flushPromises();
-
-    expect(computeCapabilities).toHaveBeenCalledTimes(2);
-    expect(await cache.getCapabilities(params)).toStrictEqual(CAPABILITIES);
-  });
-
-  it('rejects a cold read with a SessionCapabilitiesNotReadyError', async () => {
-    const { cache } = setup();
-
-    await expect(
-      cache.getCapabilities({ address: ADDRESS, chainIds: ['0x1' as const] }),
-    ).rejects.toMatchObject({ name: 'SessionCapabilitiesNotReadyError' });
-  });
-
   describe('clear', () => {
     it('drops cached values so the next call is cold again', async () => {
       const { cache, computeCapabilities } = setup();

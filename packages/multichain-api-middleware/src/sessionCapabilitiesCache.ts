@@ -35,10 +35,6 @@ export type SessionCapabilitiesCache = {
 /** How long a cached value is served before a background refresh, in ms. */
 export const SESSION_CAPABILITIES_FRESH_MS = 5 * 60 * 1000;
 
-/** The error name when no value is available yet, not logged as a failure. */
-const SESSION_CAPABILITIES_NOT_READY_ERROR_NAME =
-  'SessionCapabilitiesNotReadyError';
-
 /** The error message when no value is available yet. */
 export const SESSION_CAPABILITIES_NOT_READY_MESSAGE =
   'Session capabilities are not ready yet';
@@ -86,8 +82,6 @@ export function createSessionCapabilitiesCache({
     key: string,
     params: GetCapabilitiesParams,
   ): Promise<SessionCapabilities> => {
-    // Let the caller store `pending` before a sync throw runs the cleanup.
-    await Promise.resolve();
     const startedAt = generation;
     try {
       const value = await computeCapabilities(params);
@@ -133,9 +127,7 @@ export function createSessionCapabilitiesCache({
       pending.catch(() => undefined);
       cache.set(key, { timestamp: 0, pending });
     }
-    const notReadyError = new Error(SESSION_CAPABILITIES_NOT_READY_MESSAGE);
-    notReadyError.name = SESSION_CAPABILITIES_NOT_READY_ERROR_NAME;
-    return Promise.reject(notReadyError);
+    return Promise.reject(new Error(SESSION_CAPABILITIES_NOT_READY_MESSAGE));
   };
 
   return {

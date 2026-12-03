@@ -183,13 +183,6 @@ export const getSessionProperties = async (
           chainIds,
         });
       } catch (error) {
-        // A cold cache is expected, so it is not logged.
-        if (
-          error instanceof Error &&
-          error.name === 'SessionCapabilitiesNotReadyError'
-        ) {
-          return;
-        }
         console.error(
           `Error getting capabilities for address ${address}: ${String(error)}`,
         );

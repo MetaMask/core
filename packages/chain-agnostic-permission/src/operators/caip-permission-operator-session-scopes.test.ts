@@ -501,30 +501,6 @@ describe('CAIP-25 session scopes adapters', () => {
 
       consoleErrorSpy.mockRestore();
     });
-
-    it('does not log when the capabilities are not ready yet', async () => {
-      const consoleErrorSpy = vi
-        .spyOn(console, 'error')
-        .mockImplementation(() => undefined);
-      const notReadyError = new Error('Session capabilities are not ready yet');
-      notReadyError.name = 'SessionCapabilitiesNotReadyError';
-
-      const result = await getSessionProperties(
-        {
-          requiredScopes: {},
-          optionalScopes: {
-            'eip155:1': { accounts: ['eip155:1:0xdead'] },
-          },
-          sessionProperties: {},
-        },
-        { getCapabilities: vi.fn().mockRejectedValue(notReadyError) },
-      );
-
-      expect(result).toStrictEqual({ eip155Capabilities: {} });
-      expect(consoleErrorSpy).not.toHaveBeenCalled();
-
-      consoleErrorSpy.mockRestore();
-    });
   });
 
   describe('getPermittedAccountsForScopes', () => {
