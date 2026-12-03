@@ -1,4 +1,10 @@
 import { formatNumberWithHermesFallbacks } from './intl-fallbacks.js';
+import type {
+  NumberFormatOptions,
+  TrailingZeroDisplay,
+} from './intl-fallbacks.js';
+
+export type { TrailingZeroDisplay };
 
 const FALLBACK_LOCALE = 'en';
 
@@ -25,6 +31,7 @@ type Value = number | bigint | `${number}`;
 type FormattersConfig = {
   locale: string;
   currencyDisplay?: Intl.NumberFormatOptions['currencyDisplay'];
+  trailingZeroDisplay?: TrailingZeroDisplay;
 };
 
 /**
@@ -41,6 +48,14 @@ export type FormatOptions<Threshold = number> = Intl.NumberFormatOptions & {
    * usual (`$0.00` for 0.002 with a 0.001 threshold).
    */
   minThreshold?: Threshold;
+};
+
+/**
+ * `formatCurrency` options: `FormatOptions`, where `minThreshold` also accepts
+ * `true`, plus `trailingZeroDisplay`, which overrides the formatters' default.
+ */
+export type FormatCurrencyOptions = FormatOptions<number | true> & {
+  trailingZeroDisplay?: TrailingZeroDisplay;
 };
 
 /**
@@ -74,7 +89,7 @@ const DIGIT_OPTION_KEYS = [
 
 function getCachedNumberFormat(
   locale: string,
-  options: Intl.NumberFormatOptions,
+  options: NumberFormatOptions,
 ): Intl.NumberFormat {
   const key = `${locale}_${JSON.stringify(options)}`;
 
@@ -88,7 +103,16 @@ function getCachedNumberFormat(
     format = new Intl.NumberFormat(locale, options);
   } catch (error) {
     if (error instanceof RangeError) {
-      format = new Intl.NumberFormat(locale, twoDecimals);
+      // An unknown value would make this constructor throw as well.
+      const { trailingZeroDisplay } = options;
+      const fallbackOptions: NumberFormatOptions = {
+        ...twoDecimals,
+        ...(trailingZeroDisplay === 'auto' ||
+        trailingZeroDisplay === 'stripIfInteger'
+          ? { trailingZeroDisplay }
+          : {}),
+      };
+      format = new Intl.NumberFormat(locale, fallbackOptions);
     } else {
       throw error;
     }
@@ -235,25 +259,27 @@ function formatCurrency(
   config: FormattersConfig,
   value: Value,
   currency: Intl.NumberFormatOptions['currency'],
-  options: FormatOptions<number | true> = {},
+  options: FormatCurrencyOptions = {},
 ): string {
   if (!Number.isFinite(Number(value))) {
     return '';
   }
 
-  const { minThreshold, ...callOptions } = options;
-  const intlOptions: Intl.NumberFormatOptions = {
+  const {
+    minThreshold,
+    trailingZeroDisplay = config.trailingZeroDisplay,
+    ...callOptions
+  } = options;
+  const intlOptions: NumberFormatOptions = {
     style: 'currency',
     currency,
     ...(config.currencyDisplay
       ? { currencyDisplay: config.currencyDisplay }
       : {}),
     ...callOptions,
+    ...(trailingZeroDisplay ? { trailingZeroDisplay } : {}),
   };
-  const format = (
-    number: Value,
-    formatOptions: Intl.NumberFormatOptions,
-  ): string =>
+  const format = (number: Value, formatOptions: NumberFormatOptions): string =>
     formatNumberWithHermesFallbacks(
       getCachedNumberFormat,
       config.locale,
@@ -533,7 +559,7 @@ export type Formatters = {
   formatCurrency: (
     value: Value,
     currency: Intl.NumberFormatOptions['currency'],
-    options?: FormatOptions<number | true>,
+    options?: FormatCurrencyOptions,
   ) => string;
   formatCurrencyCompact: (
     value: Value,
@@ -568,11 +594,13 @@ export type Formatters = {
 export function createFormatters({
   locale = FALLBACK_LOCALE,
   currencyDisplay,
+  trailingZeroDisplay,
 }: {
   locale?: string;
   currencyDisplay?: Intl.NumberFormatOptions['currencyDisplay'];
+  trailingZeroDisplay?: TrailingZeroDisplay;
 }): Formatters {
-  const config = { locale, currencyDisplay };
+  const config = { locale, currencyDisplay, trailingZeroDisplay };
   return {
     formatNumber: formatNumber.bind(null, config),
     formatCurrency: formatCurrency.bind(null, config),
@@ -593,3 +621,5 @@ export function createFormatters({
     formatDateTime: formatDateTime.bind(null, config),
   };
 }
+
+export type { Value as FormatterValue };

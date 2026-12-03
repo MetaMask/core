@@ -3,8 +3,11 @@ export {
   NumberFormatPresets,
 } from './formatters/create-formatters.js';
 export type {
+  FormatCurrencyOptions,
   FormatOptions,
   Formatters,
+  FormatterValue,
+  TrailingZeroDisplay,
 } from './formatters/create-formatters.js';
 
 export {

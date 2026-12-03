@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { createFormatters, NumberFormatPresets } from './create-formatters.js';
+import type {
+  FormatCurrencyOptions,
+  TrailingZeroDisplay,
+} from './create-formatters.js';
 
 const locale = 'en-US';
 
@@ -155,6 +159,257 @@ describe('currencyDisplay shared config', () => {
     }).format(0.01)}`;
     expect(formatCurrencyWithMinThreshold(0.001, 'USD')).toBe(
       expectedThreshold,
+    );
+  });
+});
+
+describe('trailingZeroDisplay shared config', () => {
+  const languages = ['de', 'el', 'en', 'es', 'fr', 'hi', 'id', 'ja', 'ko'];
+  const moreLanguages = ['pt', 'ru', 'fil', 'tr', 'vi', 'zh', 'nl', 'en-IN'];
+  const nativeDigitLanguages = ['ar-EG', 'bn', 'fa', 'mr', 'my'];
+  const currencies = ['USD', 'EUR', 'JPY', 'INR', 'KWD', 'CHF'];
+  const values = [0, 28, -28, 28.5, 28.05, 27.999, 1234, 1_000_000, 0.001];
+
+  it('matches native stripIfInteger output', () => {
+    const actualResults: string[] = [];
+    const expectedResults: string[] = [];
+
+    for (const language of [
+      ...languages,
+      ...moreLanguages,
+      ...nativeDigitLanguages,
+    ]) {
+      const { formatCurrency, formatCurrencyCompact } = createFormatters({
+        locale: language,
+        trailingZeroDisplay: 'stripIfInteger',
+      });
+      for (const currency of currencies) {
+        for (const value of values) {
+          const cases: {
+            actual: string;
+            options: Intl.NumberFormatOptions;
+          }[] = [
+            { actual: formatCurrency(value, currency), options: {} },
+            {
+              actual: formatCurrencyCompact(value, currency),
+              options: {
+                notation: 'compact',
+                minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
+              },
+            },
+          ];
+          for (const { actual, options } of cases) {
+            // ES2022 types lack `trailingZeroDisplay`, but Node supports it.
+            const nativeOptions: Intl.NumberFormatOptions & {
+              trailingZeroDisplay: TrailingZeroDisplay;
+            } = {
+              style: 'currency',
+              currency,
+              trailingZeroDisplay: 'stripIfInteger',
+              ...options,
+            };
+            const expected = new Intl.NumberFormat(
+              language,
+              nativeOptions,
+            ).format(value);
+            const label = `${language} ${currency} ${value}`;
+            actualResults.push(`${label}: ${actual}`);
+            expectedResults.push(`${label}: ${expected}`);
+          }
+        }
+      }
+    }
+
+    expect(actualResults).toStrictEqual(expectedResults);
+  });
+
+  it('matches native stripIfInteger output for currency names', () => {
+    const actualResults: string[] = [];
+    const expectedResults: string[] = [];
+
+    const compactOptions: Intl.NumberFormatOptions = {
+      notation: 'compact',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    };
+    for (const language of ['en', 'fr', 'ru', 'pl', 'cs', 'uk', 'ar-EG']) {
+      const { formatCurrency } = createFormatters({
+        locale: language,
+        currencyDisplay: 'name',
+        trailingZeroDisplay: 'stripIfInteger',
+      });
+      for (const value of [
+        1, 2, 21, 1.5, 0.999, 1001, 1000.5, 1000.001, 1000.005,
+      ]) {
+        for (const options of [{}, compactOptions]) {
+          // ES2022 types lack `trailingZeroDisplay`, but Node supports it.
+          const nativeOptions: Intl.NumberFormatOptions & {
+            trailingZeroDisplay: TrailingZeroDisplay;
+          } = {
+            style: 'currency',
+            currency: 'USD',
+            currencyDisplay: 'name',
+            trailingZeroDisplay: 'stripIfInteger',
+            ...options,
+          };
+          const expected = new Intl.NumberFormat(
+            language,
+            nativeOptions,
+          ).format(value);
+          const label = `${language} ${value} ${JSON.stringify(options)}`;
+          actualResults.push(
+            `${label}: ${formatCurrency(value, 'USD', options)}`,
+          );
+          expectedResults.push(`${label}: ${expected}`);
+        }
+      }
+    }
+
+    expect(actualResults).toStrictEqual(expectedResults);
+  });
+
+  it('drops zero decimals only from whole amounts', () => {
+    const { formatCurrency } = createFormatters({
+      locale,
+      trailingZeroDisplay: 'stripIfInteger',
+    });
+
+    expect(formatCurrency(28, 'USD')).toBe('$28');
+    expect(formatCurrency(-1234, 'USD')).toBe('-$1,234');
+    expect(formatCurrency(28.5, 'USD')).toBe('$28.50');
+    expect(formatCurrency(28.05, 'USD')).toBe('$28.05');
+    expect(formatCurrency(1000, 'JPY')).toBe('¥1,000');
+  });
+
+  it('keeps whole amounts whole with a rounding step', () => {
+    const { formatCurrency } = createFormatters({
+      locale,
+      trailingZeroDisplay: 'stripIfInteger',
+    });
+    // ES2022 types lack `roundingIncrement`, but Node supports it.
+    const options: FormatCurrencyOptions & { roundingIncrement: number } = {
+      roundingIncrement: 5,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    };
+
+    expect(formatCurrency(28, 'USD', options)).toBe('$28');
+    expect(formatCurrency(28.05, 'USD', options)).toBe('$28.05');
+    const largeStep: FormatCurrencyOptions & { roundingIncrement: number } = {
+      ...options,
+      roundingIncrement: 500,
+    };
+    expect(formatCurrency(287.6, 'USD', largeStep)).toBe('$290');
+    const defaultDecimals: FormatCurrencyOptions & {
+      roundingIncrement: number;
+    } = { roundingIncrement: 5 };
+    expect(formatCurrency(27.98, 'USD', defaultDecimals)).toBe('$28');
+  });
+
+  it('keeps whole amounts whole with a rounding priority', () => {
+    const { formatCurrency } = createFormatters({
+      locale,
+      trailingZeroDisplay: 'stripIfInteger',
+    });
+    // ES2022 types lack `roundingPriority`, but Node supports it.
+    const options: FormatCurrencyOptions & { roundingPriority: string } = {
+      maximumSignificantDigits: 2,
+      roundingPriority: 'morePrecision',
+    };
+
+    expect(formatCurrency(1234.004, 'USD', options)).toBe('$1,234');
+  });
+
+  it('strips zeros in digit scripts outside Unicode decimal digits', () => {
+    const { formatCurrency } = createFormatters({
+      locale: 'zh-u-nu-hanidec',
+      trailingZeroDisplay: 'stripIfInteger',
+    });
+
+    expect(formatCurrency(28, 'USD')).toBe('US$二八');
+    expect(formatCurrency(28.5, 'USD')).toBe('US$二八.五〇');
+  });
+
+  it('strips zeros in a numbering system set per call', () => {
+    const { formatCurrency } = createFormatters({
+      locale,
+      trailingZeroDisplay: 'stripIfInteger',
+    });
+
+    expect(formatCurrency(28, 'USD', { numberingSystem: 'arab' })).toBe(
+      createFormatters({
+        locale: 'en-u-nu-arab',
+        trailingZeroDisplay: 'stripIfInteger',
+      }).formatCurrency(28, 'USD'),
+    );
+  });
+
+  it('strips zeros when an invalid currency code falls back', () => {
+    const { formatCurrency } = createFormatters({
+      locale,
+      trailingZeroDisplay: 'stripIfInteger',
+    });
+
+    expect(formatCurrency(28, 'USDC')).toBe('28');
+    expect(formatCurrency(28.5, 'USDC')).toBe('28.50');
+  });
+
+  it('applies to every currency helper', () => {
+    const {
+      formatCurrencyCompact,
+      formatCurrencyWithMinThreshold,
+      formatCurrencyTokenPrice,
+    } = createFormatters({ locale, trailingZeroDisplay: 'stripIfInteger' });
+
+    expect(formatCurrencyCompact(2_000_000, 'USD')).toBe('$2M');
+    expect(formatCurrencyCompact(2_500_000, 'USD')).toBe('$2.50M');
+    expect(formatCurrencyWithMinThreshold(0, 'USD')).toBe('$0');
+    expect(formatCurrencyWithMinThreshold(0.001, 'USD')).toBe('<$0.01');
+    expect(formatCurrencyWithMinThreshold(-0.001, 'USD')).toBe('-<$0.01');
+    expect(formatCurrencyTokenPrice(0.9996, 'USD')).toBe('$1');
+    expect(formatCurrencyTokenPrice(0.5, 'USD')).toBe('$0.500');
+  });
+
+  it('can be turned off for a single call', () => {
+    const { formatCurrency } = createFormatters({
+      locale,
+      trailingZeroDisplay: 'stripIfInteger',
+    });
+
+    expect(formatCurrency(28, 'USD', { trailingZeroDisplay: 'auto' })).toBe(
+      '$28.00',
+    );
+  });
+
+  it('can be turned on for a single call', () => {
+    const { formatCurrency } = createFormatters({ locale });
+
+    expect(formatCurrency(28, 'USD')).toBe('$28.00');
+    expect(
+      formatCurrency(28, 'USD', { trailingZeroDisplay: 'stripIfInteger' }),
+    ).toBe('$28');
+  });
+
+  it('does not throw on an unknown value', () => {
+    const { formatCurrency } = createFormatters({
+      locale,
+      // @ts-expect-error Testing a value from an untyped caller.
+      trailingZeroDisplay: 'strip',
+    });
+
+    expect(formatCurrency(28, 'USD')).toBe('28.00');
+  });
+
+  it('leaves non-currency helpers alone', () => {
+    const { formatNumber, formatToken } = createFormatters({
+      locale,
+      trailingZeroDisplay: 'stripIfInteger',
+    });
+
+    expect(formatNumber(28, { minimumFractionDigits: 2 })).toBe('28.00');
+    expect(formatToken(28, 'ETH', { minimumFractionDigits: 2 })).toBe(
+      '28.00 ETH',
     );
   });
 });
