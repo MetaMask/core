@@ -52,8 +52,8 @@ type BatchRoute = ResolvedBatchRoute | { kind: 'refused' };
  * selections keep their own routes and need no top-level venue.
  * @param provider - Initialized execution provider.
  * @param scope - Requested venue and original item routes, before selector precedence.
- * @throws If the requested venue is not registered (`PROVIDER_NOT_FOUND`).
  * @param selection - Normalized batch selector.
+ * @throws If the requested venue is not registered (`PROVIDER_NOT_FOUND`).
  * @returns The pinned route or a refusal before any writes.
  */
 export function resolveBatchRoute(

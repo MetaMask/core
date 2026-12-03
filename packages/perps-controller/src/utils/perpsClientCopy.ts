@@ -291,7 +291,7 @@ export const PERPS_ERROR_COPY: Readonly<
     defaultMessage:
       'This strategy order can no longer be found. Refresh your orders and try again.',
   },
-  [PERPS_ERROR_CODES.STRATEGY_CANCEL_UNSUPPORTED]: {
+  [PERPS_ERROR_CODES.ORDER_STRATEGY_CANCEL_UNSUPPORTED]: {
     key: 'perps.errors.strategyCancelUnsupported',
     defaultMessage:
       'This exchange does not support canceling this strategy in a batch.',

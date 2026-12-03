@@ -14538,7 +14538,7 @@ export class LighterProvider implements PerpsProvider {
           if (order.orderType === 'twap') {
             // Batch operations never opt in to the native testnet probe.
             results[index].error =
-              PERPS_ERROR_CODES.STRATEGY_CANCEL_UNSUPPORTED;
+              PERPS_ERROR_CODES.ORDER_STRATEGY_CANCEL_UNSUPPORTED;
           } else if (
             order.orderId.startsWith(LIGHTER_ATTACHED_HANDLE_PREFIX) ||
             order.orderId.startsWith(LIGHTER_SCALE_PREFIX) ||

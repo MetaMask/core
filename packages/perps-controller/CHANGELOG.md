@@ -12,13 +12,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `ControllerGetAccountStateParams` with an optional `providerId` for `getAccountState`: read a named registered venue and get that venue's ordinary `AccountState` as a plain result, leaving the active provider selection and the home account snapshot untouched. Unknown venues and known but unregistered venues reject with `PROVIDER_NOT_FOUND`. The provider-facing `GetAccountStateParams` is unchanged. ([#11862](https://github.com/MetaMask/core/pull/11862))
 - Add optional `orderType` to each `BatchCancelOrdersParams` target to preserve strategy-specific cancellation. ([#11900](https://github.com/MetaMask/core/pull/11900))
 - Add optional `providerId` to `CancelOrdersParams` and `ClosePositionsParams` to restrict target selection and submission to one exchange. ([#11900](https://github.com/MetaMask/core/pull/11900))
+- Export `LIGHTER_REST_BATCH_SIZE` and `LIGHTER_NONCE_LEDGER_LIMIT` from `@metamask/perps-controller/constants/lighterConfig`. ([#11900](https://github.com/MetaMask/core/pull/11900))
 - Lighter submits ordinary cancellations and reduce-only market closes in chunks of up to 15 transactions. `BATCH_SUBMISSION_UNCONFIRMED` identifies submitted items whose acceptance could not be confirmed. ([#11900](https://github.com/MetaMask/core/pull/11900))
 
 ### Changed
 
 - **BREAKING:** In multi-venue mode, unqualified cancel-all and close-all return `PROVIDER_ROUTE_REQUIRED` instead of acting across exchanges. Pass the chosen exchange's `providerId`. Explicit per-item `orders` and `targets` keep their venue-specific routing. ([#11900](https://github.com/MetaMask/core/pull/11900))
   - Before enabling multiple venues, migrate Mobile (`usePerpsCancelAllOrders` / `usePerpsCloseAllPositions`), Extension (`perps-view.tsx`) and Terminal (`ControllerPerpsProvider`). Mobile sends unqualified IDs/all or symbols, Extension sends unqualified all flags, and Terminal sends unqualified IDs or symbols. Each must pass the confirmed venue or venue-qualified items and localize `perps.errors.batchSubmissionUnconfirmed` for `BATCH_SUBMISSION_UNCONFIRMED`.
-- Lighter TWAP orders now expose `orderType: 'twap'` rather than `'limit'`. Cancel-all reports `STRATEGY_CANCEL_UNSUPPORTED` (`perps.errors.strategyCancelUnsupported`) instead of submitting ordinary cancellations. ([#11900](https://github.com/MetaMask/core/pull/11900))
+- Lighter TWAP orders now expose `orderType: 'twap'` rather than `'limit'`. Cancel-all reports `ORDER_STRATEGY_CANCEL_UNSUPPORTED` (`perps.errors.strategyCancelUnsupported`) instead of submitting ordinary cancellations. ([#11900](https://github.com/MetaMask/core/pull/11900))
 
 ### Fixed
 
