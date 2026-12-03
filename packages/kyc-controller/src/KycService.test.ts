@@ -1213,6 +1213,37 @@ describe('KycService', () => {
       `);
     });
 
+    it('sends an empty acceptedDisclaimerIds value for an empty list and omits it when undefined', async () => {
+      const queries: unknown[] = [];
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .query((query) => {
+          queries.push(query);
+          return true;
+        })
+        .times(2)
+        .reply(200, { vendor: 'kalshi', step: 'mfa', status: 'none' });
+      const { service } = getService();
+
+      await service.getStep('kalshi', {
+        acceptedDisclaimerIds: [],
+        country: 'USA',
+      });
+      await service.getStep('kalshi', { country: 'USA' });
+
+      expect(queries).toMatchInlineSnapshot(`
+        [
+          {
+            "acceptedDisclaimerIds": "",
+            "country": "USA",
+          },
+          {
+            "country": "USA",
+          },
+        ]
+      `);
+    });
+
     it('sends the MFA and Iron terms flags as query parameters', async () => {
       nock(MOCK_API_URL)
         .get('/vendors/kalshi/step')

@@ -78,21 +78,14 @@ export type OnboardingVendorState = {
    */
   mfaCompleted: boolean;
   /**
-   * Catalog ids of the vendor terms the user accepted on this device. Sent
-   * with every step read, before and after the session exists: kyc-api
-   * compares them with the vendor's current catalog, so new terms are asked
-   * for again. For Kalshi these are the `key`s of the accepted `kycConsumer`
-   * documents.
+   * Catalog ids of the vendor terms the user accepted on this device.
+   * `undefined` means the user has not agreed. `[]` means they agreed to a
+   * catalog with no documents. Sent with every step read once it is defined,
+   * before and after the session exists: kyc-api compares them with the
+   * vendor's current catalog, so new terms are asked for again. For Kalshi
+   * these are the `key`s of the accepted `kycConsumer` documents.
    */
-  acceptedDisclaimerIds: string[];
-  /**
-   * Whether the user agreed on the terms page of this device. Kalshi's
-   * accepted ids can be empty (no `kycConsumer` documents), so the ids alone
-   * cannot say the page was ever agreed to. Sent with every step read as
-   * `vendorTermsAcceptedLocally`. Absent in state saved before this field
-   * existed, which reads as `false`.
-   */
-  termsAcceptedLocally?: boolean;
+  acceptedDisclaimerIds?: string[];
   /**
    * Kalshi only. The ISO 3166-1 alpha-3 country the accepted terms were
    * loaded for, exactly as it was sent to `GET /disclaimers`. Sent with every
@@ -129,11 +122,33 @@ function getDefaultVendorState(): OnboardingVendorState {
     step: null,
     status: null,
     mfaCompleted: false,
-    acceptedDisclaimerIds: [],
-    termsAcceptedLocally: false,
+    acceptedDisclaimerIds: undefined,
     termsCountry: undefined,
     pendingConsents: null,
   };
+}
+
+/**
+ * Forgets accepted terms saved without a country. State saved before
+ * `termsCountry` existed held `[]` for a user who had not agreed, and
+ * kyc-api needs the country to finish the terms step, so those users are
+ * asked again.
+ *
+ * @param state - The initial state.
+ * @returns The state with such accepted terms reset to `undefined`.
+ */
+function withoutUncountedTerms(
+  state: VendorOnboardingControllerState,
+): VendorOnboardingControllerState {
+  const vendors = Object.fromEntries(
+    Object.entries(state.vendors).map(([vendor, entry]) => [
+      vendor,
+      entry.termsCountry
+        ? entry
+        : { ...entry, acceptedDisclaimerIds: undefined },
+    ]),
+  );
+  return { ...state, vendors };
 }
 
 /**
@@ -333,7 +348,10 @@ export class VendorOnboardingController extends BaseController<
       messenger,
       metadata: vendorOnboardingControllerMetadata,
       name: vendorOnboardingControllerName,
-      state: { ...getDefaultVendorOnboardingControllerState(), ...state },
+      state: withoutUncountedTerms({
+        ...getDefaultVendorOnboardingControllerState(),
+        ...state,
+      }),
     });
 
     this.#kalshiRequestSigner = kalshiRequestSigner;
@@ -426,7 +444,6 @@ export class VendorOnboardingController extends BaseController<
     if (params.vendor === 'kalshi') {
       this.#write('kalshi', {
         acceptedDisclaimerIds: params.kycConsumer.map(({ key }) => key),
-        termsAcceptedLocally: true,
         termsCountry: params.country,
         pendingConsents: {
           idOS: params.idOS,
@@ -683,8 +700,7 @@ export class VendorOnboardingController extends BaseController<
         (error.httpStatus === 400 || error.httpStatus === 422)
       ) {
         this.#write(vendor, {
-          acceptedDisclaimerIds: [],
-          termsAcceptedLocally: false,
+          acceptedDisclaimerIds: undefined,
           termsCountry: undefined,
           pendingConsents: null,
         });
@@ -1116,13 +1132,11 @@ export class VendorOnboardingController extends BaseController<
    */
   #clientContext(vendor: OnboardingVendor): KycClientContext {
     const entry = this.state.vendors[vendor];
-    const acceptedDisclaimerIds = entry?.acceptedDisclaimerIds ?? [];
     return {
-      ...(entry?.termsAcceptedLocally === true && {
-        vendorTermsAcceptedLocally: true,
+      ...(entry?.acceptedDisclaimerIds && {
+        acceptedDisclaimerIds: entry.acceptedDisclaimerIds,
       }),
       ...(entry?.termsCountry && { country: entry.termsCountry }),
-      ...(acceptedDisclaimerIds.length > 0 && { acceptedDisclaimerIds }),
       ...(entry?.mfaCompleted === true && { mfaCompleted: true }),
     };
   }

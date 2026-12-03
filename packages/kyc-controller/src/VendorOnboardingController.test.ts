@@ -112,8 +112,7 @@ const KALSHI_SESSION_STEP: KycStepInfo = {
 
 const VENDOR_DEFAULTS = {
   mfaCompleted: false,
-  acceptedDisclaimerIds: [],
-  termsAcceptedLocally: false,
+  acceptedDisclaimerIds: undefined,
   termsCountry: undefined,
   pendingConsents: null,
 };
@@ -536,7 +535,6 @@ describe('VendorOnboardingController', () => {
         expect(handlers.acceptVendorTerms).not.toHaveBeenCalled();
         expect(handlers.submitSessionDisclaimers).not.toHaveBeenCalled();
         expect(handlers.getStep).toHaveBeenCalledWith('kalshi', {
-          vendorTermsAcceptedLocally: true,
           country: 'USA',
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
         });
@@ -545,7 +543,6 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
-          termsAcceptedLocally: true,
           termsCountry: 'USA',
           pendingConsents: {
             idOS: [{ key: 'idos-tos', version: '1' }],
@@ -601,14 +598,13 @@ describe('VendorOnboardingController', () => {
               "pendingConsents": null,
               "status": "none",
               "step": "kalshi_email_link",
-              "termsAcceptedLocally": true,
               "termsCountry": "USA",
             },
             "stepRead": [
               "kalshi",
               {
+                "acceptedDisclaimerIds": [],
                 "country": "USA",
-                "vendorTermsAcceptedLocally": true,
               },
             ],
           }
@@ -616,18 +612,24 @@ describe('VendorOnboardingController', () => {
       });
     });
 
-    it('does not send the local acceptance for terms saved before it was tracked', async () => {
+    it('forgets accepted terms saved without a country, and keeps those saved with one', async () => {
       await withController(
         {
           options: {
             state: {
               vendors: {
                 kalshi: {
+                  ...VENDOR_DEFAULTS,
                   step: 'terms',
                   status: 'none',
-                  mfaCompleted: false,
                   acceptedDisclaimerIds: [],
-                  pendingConsents: null,
+                },
+                iron: {
+                  ...VENDOR_DEFAULTS,
+                  step: 'terms',
+                  status: 'none',
+                  acceptedDisclaimerIds: ['tos-v1'],
+                  termsCountry: 'USA',
                 },
               },
             },
@@ -637,8 +639,50 @@ describe('VendorOnboardingController', () => {
           handlers.getStep.mockResolvedValue({ step: 'terms', status: 'none' });
 
           await controller.refreshStep({ vendor: 'kalshi' });
+          await controller.refreshStep({ vendor: 'iron' });
 
-          expect(handlers.getStep).toHaveBeenCalledWith('kalshi', {});
+          expect({
+            state: controller.state.vendors,
+            stepReads: handlers.getStep.mock.calls,
+          }).toMatchInlineSnapshot(`
+            {
+              "state": {
+                "iron": {
+                  "acceptedDisclaimerIds": [
+                    "tos-v1",
+                  ],
+                  "mfaCompleted": false,
+                  "pendingConsents": null,
+                  "status": "none",
+                  "step": "terms",
+                  "termsCountry": "USA",
+                },
+                "kalshi": {
+                  "acceptedDisclaimerIds": undefined,
+                  "mfaCompleted": false,
+                  "pendingConsents": null,
+                  "status": "none",
+                  "step": "terms",
+                  "termsCountry": undefined,
+                },
+              },
+              "stepReads": [
+                [
+                  "kalshi",
+                  {},
+                ],
+                [
+                  "iron",
+                  {
+                    "acceptedDisclaimerIds": [
+                      "tos-v1",
+                    ],
+                    "country": "USA",
+                  },
+                ],
+              ],
+            }
+          `);
         },
       );
     });
@@ -668,7 +712,6 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
-          termsAcceptedLocally: true,
           termsCountry: 'USA',
         });
       });
@@ -1622,7 +1665,6 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           acceptedDisclaimerIds: ['tos-v1'],
-          termsAcceptedLocally: true,
           termsCountry: 'USA',
         });
       });

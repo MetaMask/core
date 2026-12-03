@@ -194,7 +194,10 @@ export type KycClientContext = {
   /**
    * The disclaimer ids the user accepted on this device, from the vendor's
    * catalog. kyc-api decides from them whether the terms still need
-   * accepting, so a catalog that gained an id asks the user again.
+   * accepting, so a catalog that gained an id asks the user again. Present
+   * means accepted, so an empty list is sent as an empty value and means the
+   * user agreed to a catalog with no documents. Omit it when the user has not
+   * agreed.
    */
   acceptedDisclaimerIds?: string[];
   /**
@@ -204,8 +207,7 @@ export type KycClientContext = {
   mfaCompleted?: boolean;
   /**
    * The user accepted the vendor's terms on this device, before kyc-api could
-   * record them. Iron needs this until its customer exists, and Kalshi sends
-   * it once the user has agreed on the terms page.
+   * record them. Iron needs this until its customer exists.
    */
   vendorTermsAcceptedLocally?: boolean;
   /**

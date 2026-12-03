@@ -369,7 +369,7 @@ export type SubmitSessionDisclaimersParams = {
    */
   kycProvider: KycConsentRecord[];
   /**
-   * Consents to the consuming vendor's (Kalshi) legal documents. Sent as `[]`
+   * Consents to the consuming vendor's legal documents. Sent as `[]`
    * when empty. Omit for vendors that have none.
    */
   kycConsumer?: KycConsentRecord[];
@@ -1183,7 +1183,7 @@ export class KycService extends BaseDataService<
     if (clientContext.vendorTermsAcceptedLocally) {
       url.searchParams.set('vendorTermsAcceptedLocally', 'true');
     }
-    if (clientContext.acceptedDisclaimerIds?.length) {
+    if (clientContext.acceptedDisclaimerIds) {
       url.searchParams.set(
         'acceptedDisclaimerIds',
         clientContext.acceptedDisclaimerIds.join(','),
