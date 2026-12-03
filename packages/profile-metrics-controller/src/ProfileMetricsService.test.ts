@@ -120,12 +120,10 @@ describe('ProfileMetricsService', () => {
       };
       const { service } = getService({
         options: {
-          fetch: vi
-            .fn()
-            .mockResolvedValue({
-              ok: true,
-              json: async () => [verified, unverified],
-            }),
+          fetch: vi.fn().mockResolvedValue({
+            ok: true,
+            json: async () => [verified, unverified],
+          }),
         },
       });
 
