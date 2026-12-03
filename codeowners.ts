@@ -305,7 +305,11 @@ const config = {
       teams: ['@MetaMask/accounts-engineers'],
     },
     'profile-metrics-controller': {
-      teams: ['@MetaMask/mobile-platform', '@MetaMask/extension-platform', '@MetaMask/accounts-engineers'],
+      teams: [
+        '@MetaMask/mobile-platform',
+        '@MetaMask/extension-platform',
+        '@MetaMask/accounts-engineers',
+      ],
     },
     'profile-sync-controller': {
       teams: ['@MetaMask/accounts-engineers'],
