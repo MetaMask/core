@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add optional `isGasSponsorshipSupported` hook to `GetCapabilitiesHooks` and return `gasSponsorship: { supported: true }` capability in `getCapabilities` when enabled and supported for the account and chain
+- Add optional `isGasSponsorshipSupported` hook to `GetCapabilitiesHooks` and return `gasSponsorship: { supported: true }` capability in `getCapabilities` when enabled and supported for the account and chain ([#11903](https://github.com/MetaMask/core/pull/11903))
 
 ### Changed
 
