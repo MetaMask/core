@@ -26,6 +26,9 @@
       "path": "../money-account-upgrade-controller"
     },
     {
+      "path": "../money-account-utils"
+    },
+    {
       "path": "../subscription-controller"
     }
   ],

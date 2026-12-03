@@ -30,6 +30,9 @@
       "path": "../money-account-upgrade-controller/tsconfig.build.json"
     },
     {
+      "path": "../money-account-utils/tsconfig.build.json"
+    },
+    {
       "path": "../subscription-controller/tsconfig.build.json"
     }
   ],
