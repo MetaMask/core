@@ -1,11 +1,6 @@
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import { isPerpsProviderType } from '../routing/isPerpsProviderType.js';
-import type {
-  CancelOrdersParams,
-  CancelOrdersResult,
-  PerpsProvider,
-} from '../types/index.js';
-import { batchRouteRefusal, resolveBatchRoute } from './batchRoute.js';
+import type { CancelOrdersParams } from '../types/index.js';
 
 /** Normalized cancel selector; empty filters never become cancel-all. */
 export type CancelSelection =
@@ -78,20 +73,4 @@ export function resolveCancelSelection(
       : { kind: 'symbols', symbols: params.symbols };
   }
   return { kind: 'all' };
-}
-
-/**
- * Refuse legacy selectors that cannot identify one execution venue.
- *
- * @param provider - The resolved execution provider.
- * @param selection - The normalized cancel selection.
- * @returns A stable refusal, or undefined for an unambiguous selection.
- */
-export function getUnroutedCancelOrdersRefusal(
-  provider: PerpsProvider,
-  selection: CancelSelection,
-): CancelOrdersResult | undefined {
-  return resolveBatchRoute(provider, {}, selection).kind === 'refused'
-    ? batchRouteRefusal()
-    : undefined;
 }

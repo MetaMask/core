@@ -88,7 +88,7 @@ Code: `src/utils/`, `src/constants/`, `src/selectors.ts`, `src/PerpsController.t
 
 Without a signer bridge the remote flag cannot register Lighter. A missing Lighter module logs at debug level; any other load failure goes to `logger.error`. `switchProvider('lighter')` returns the load error. `isProviderOnTestnet` keeps Lighter on testnet while `PROVIDER_CONFIG.LIGHTER_TESTNET_ONLY` is set (false at this commit).
 
-Code: `src/PerpsController.ts` `#createProviders`, `registerLighterProvider`, `handleLighterImportError`, `#assignActiveProvider`, `#isLighterProviderEnabled`, `#migrateActiveProviderForMultiProviderIfNeeded`; `src/providers/`; `src/routing/`; `src/utils/cancelOrders.ts` `resolveCancelSelection`, `getUnroutedCancelOrdersRefusal`; `src/utils/closePositions.ts` `resolveCloseSelection`; `src/aggregation/SubscriptionMultiplexer.ts`; `src/services/providerNetwork.ts` `isProviderOnTestnet`.
+Code: `src/PerpsController.ts` `#createProviders`, `registerLighterProvider`, `handleLighterImportError`, `#assignActiveProvider`, `#isLighterProviderEnabled`, `#migrateActiveProviderForMultiProviderIfNeeded`; `src/providers/`; `src/routing/`; `src/utils/cancelOrders.ts` `resolveCancelSelection`; `src/utils/closePositions.ts` `resolveCloseSelection`; `src/utils/batchRoute.ts` `resolveBatchRoute`; `src/aggregation/SubscriptionMultiplexer.ts`; `src/services/providerNetwork.ts` `isProviderOnTestnet`.
 
 ## Services
 

@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Before enabling multiple venues, migrate Mobile (`usePerpsCancelAllOrders` / `usePerpsCloseAllPositions`), Extension (`perps-view.tsx`) and Terminal (`ControllerPerpsProvider`). Mobile sends unqualified IDs/all or symbols, Extension sends unqualified all flags, and Terminal sends unqualified IDs or symbols. Each must pass the confirmed venue or venue-qualified items and localize `perps.errors.batchSubmissionUnconfirmed` for `BATCH_SUBMISSION_UNCONFIRMED`.
 - Lighter TWAP orders now expose `orderType: 'twap'` rather than `'limit'`. Cancel-all reports `ORDER_STRATEGY_CANCEL_UNSUPPORTED` (`perps.errors.strategyCancelUnsupported`) instead of submitting ordinary cancellations. ([#11900](https://github.com/MetaMask/core/pull/11900))
 
+### Removed
+
+- **BREAKING:** Remove `getUnroutedCancelOrdersRefusal` from `@metamask/perps-controller/utils/cancelOrders`; it had no production caller. Batch venue routing is resolved with `resolveBatchRoute` from `@metamask/perps-controller/utils/batchRoute`. ([#11900](https://github.com/MetaMask/core/pull/11900))
+
 ### Fixed
 
 - Fix `getExchangeAccountStatus` rejecting a registered venue that is not active: the named venue is now resolved from the provider registry instead of the active provider, so a caller can read Lighter registration and account index while Hyperliquid is selected. A cold status read still rejects with `CLIENT_NOT_INITIALIZED` but leaves `lastError` and `lastUpdateTimestamp` unchanged. Unknown venues and known but unregistered venues still reject with `PROVIDER_NOT_FOUND`, and provider errors still propagate instead of reporting the wallet as unregistered. ([#11862](https://github.com/MetaMask/core/pull/11862))

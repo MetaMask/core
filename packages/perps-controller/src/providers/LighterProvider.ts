@@ -14493,7 +14493,7 @@ export class LighterProvider implements PerpsProvider {
         orderId,
         symbol,
         success: false,
-        providerId: 'lighter',
+        providerId: this.protocolId,
       }),
     );
     return await this.#runTradingFlow(async () => {
@@ -15458,7 +15458,11 @@ export class LighterProvider implements PerpsProvider {
       });
       try {
         for (const { symbol } of positions) {
-          results.push({ symbol, success: false, providerId: 'lighter' });
+          results.push({
+            symbol,
+            success: false,
+            providerId: this.protocolId,
+          });
         }
         if (!positions.length) {
           return summarizeBatch(results);
