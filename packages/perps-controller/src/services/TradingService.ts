@@ -9,6 +9,7 @@ import {
 import { isTPSLOrder } from '../constants/orderTypes.js';
 import { PerpsMeasurementName } from '../constants/performanceMetrics.js';
 import {
+  CHASE_ORDER_CONFIG,
   ORDER_SLIPPAGE_CONFIG,
   PERPS_CONSTANTS,
 } from '../constants/perpsConfig.js';
@@ -26,6 +27,7 @@ import {
   PerpsTraceOperations,
 } from '../types/index.js';
 import type {
+  BatchCancelChase,
   Order,
   PerpsProvider,
   PerpsProviderType,
@@ -127,14 +129,6 @@ type WaitingChaseWatch = {
   context: ServiceContext;
   reportOrderToDataLake: ReportOrderToDataLake;
 };
-
-/**
- * Cap on settlements retained for watches that had not registered yet. Every
- * waiting session originates from one `placeOrder` call, so retained
- * settlements are consumed when its result finishes propagating; the bound
- * only guards against a placement that never completes.
- */
-const EARLY_SETTLEMENT_RETENTION = 25;
 
 /**
  * Controller-level dependencies for TradingService.
@@ -255,7 +249,9 @@ export class TradingService {
    */
   #retainEarlySettlement(event: WaitingChaseSettled): void {
     this.#earlySettlements.set(event.handle, event);
-    while (this.#earlySettlements.size > EARLY_SETTLEMENT_RETENTION) {
+    while (
+      this.#earlySettlements.size > CHASE_ORDER_CONFIG.EarlySettlementRetention
+    ) {
       const oldest = this.#earlySettlements.keys().next().value;
       if (oldest === undefined) {
         break;
@@ -746,16 +742,8 @@ export class TradingService {
   /**
    * Settle a waiting Chase's outcome, pushed by the provider.
    *
-   * `placeOrder` for a waiting Chase emitted only `submitted` and registered
-   * the order here: the strategy was accepted but no child rests, so the
-   * venue has accepted nothing. The provider pushes the session's outcome —
-   * its first rest, or its end without resting — once, with no reads.
-   *
-   * A rest emits the `executed` boundary exactly once, with the full result
-   * property set and the completion duration measured from submit start, and
-   * runs the deferred data-lake "open" report at the same point. An end
-   * without resting drops the entry: no result event, by design — the chase
-   * snapshot's status is that Chase's outcome.
+   * Only a confirmed first rest earns an executed event and an open report.
+   * A session that ended or can no longer be observed releases its watch.
    *
    * @param event - The settle push from the provider.
    */
@@ -770,7 +758,7 @@ export class TradingService {
       return;
     }
     this.#waitingChases.delete(event.handle);
-    if (event.outcome === 'ended') {
+    if (event.outcome !== 'rested') {
       return;
     }
 
@@ -2757,48 +2745,76 @@ export class TradingService {
           Order,
           'symbol' | 'orderId' | 'providerId' | 'detailedOrderType'
         > & { restingOrderId?: string | null };
+        const failures = new Map<PerpsProviderType, string>();
+        const recordDiscoveryError = (
+          error: unknown,
+        ): OrderDiscoveryError | undefined => {
+          let partial: OrderDiscoveryError;
+          if (error instanceof OrderDiscoveryError) {
+            partial = error;
+          } else if (isPerpsProviderType(provider.protocolId)) {
+            partial = new OrderDiscoveryError({
+              failures: [
+                {
+                  providerId: provider.protocolId,
+                  error: ensureError(error).message,
+                },
+              ],
+            });
+          } else {
+            // An unknown protocol cannot be relabeled as an execution venue.
+            return undefined;
+          }
+          for (const { providerId, error: message } of partial.failures) {
+            const previous = failures.get(providerId);
+            failures.set(
+              providerId,
+              previous && previous !== message
+                ? `${previous}; ${message}`
+                : message,
+            );
+          }
+          return partial;
+        };
+        const unavailable = {
+          success: false,
+          successCount: 0,
+          failureCount: 1,
+          error: PERPS_ERROR_CODES.BATCH_INCOMPLETE,
+          results: [],
+        };
         let orders: CancelCandidate[];
-        let failures: OrderDiscoveryError['failures'] = [];
         try {
           orders = await context.getOpenOrders({ throwOnUnavailable: true });
         } catch (error) {
-          if (error instanceof OrderDiscoveryError) {
-            orders = error.orders;
-            failures = error.failures;
-          } else if (isPerpsProviderType(provider.protocolId)) {
-            // Total direct-venue failures use the same unresolved-target
-            // accounting as partial discovery, without trusting tracing tags.
-            orders = [];
-            failures = [
-              {
-                providerId: provider.protocolId,
-                error: ensureError(error).message,
-              },
-            ];
-          } else {
-            // An unknown protocol cannot be relabeled as an execution venue.
-            return {
-              success: false,
-              successCount: 0,
-              failureCount: 1,
-              error: PERPS_ERROR_CODES.BATCH_INCOMPLETE,
-              results: [],
-            };
+          const partial = recordDiscoveryError(error);
+          if (!partial) {
+            return unavailable;
           }
+          orders = partial.orders;
         } finally {
           options.assertCurrent?.();
         }
 
-        // A local strategy is a cancel target even when no venue order exists.
-        // Discover handles after the book read: if the first child just rested,
-        // the handle still reaches it. Don't count a selected child twice.
-        const chases = await provider.getChaseOrdersForBatchCancel?.(
-          selection.kind === 'orders'
-            ? new Set(selection.orders.map((target) => target.providerId))
-            : undefined,
-        );
-        options.assertCurrent?.();
-        const handles = (chases ?? []).map(
+        // Read handles after the book so a first rest between reads is still reachable.
+        let chases: BatchCancelChase[];
+        try {
+          chases =
+            (await provider.getChaseOrdersForBatchCancel?.(
+              selection.kind === 'orders'
+                ? new Set(selection.orders.map((target) => target.providerId))
+                : undefined,
+            )) ?? [];
+        } catch (error) {
+          const partial = recordDiscoveryError(error);
+          if (!partial) {
+            return unavailable;
+          }
+          chases = partial.chases;
+        } finally {
+          options.assertCurrent?.();
+        }
+        const handles = chases.map(
           ({ handle, symbol, restingOrderId, providerId }) => ({
             orderId: handle,
             symbol,
@@ -2807,11 +2823,11 @@ export class TradingService {
           }),
         );
         orders = [...orders, ...handles];
-        for (const failure of failures) {
+        for (const [providerId, error] of failures) {
           let requestedOrderIds: string[] | undefined;
           if (selection.kind === 'orders') {
             requestedOrderIds = selection.orders
-              .filter((target) => target.providerId === failure.providerId)
+              .filter((target) => target.providerId === providerId)
               .map((target) => target.orderId);
           } else if (selection.kind === 'orderIds') {
             requestedOrderIds = selection.orderIds;
@@ -2823,8 +2839,7 @@ export class TradingService {
               !orders.some(
                 (order) =>
                   order.orderId === orderId &&
-                  (order.providerId ?? provider.protocolId) ===
-                    failure.providerId,
+                  (order.providerId ?? provider.protocolId) === providerId,
               ),
           );
           // A scoped request on another venue is unaffected by this failure.
@@ -2832,7 +2847,8 @@ export class TradingService {
             continue;
           }
           discoveryFailures.push({
-            ...failure,
+            providerId,
+            error,
             ...(orderIds !== undefined && {
               orderIds: [...new Set(orderIds)],
             }),

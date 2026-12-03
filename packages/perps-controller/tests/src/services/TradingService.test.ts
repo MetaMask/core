@@ -1072,58 +1072,59 @@ describe('TradingService', () => {
       ]);
     });
 
-    it('drops a waiting Chase that the venue never accepts, with no result event', async () => {
-      const orderParams: OrderParams = {
-        symbol: 'BTC',
-        isBuy: true,
-        size: '0.1',
-        orderType: 'chase',
-        leverage: 10,
-      };
-      mockProvider.placeOrder.mockResolvedValue({
-        success: true,
-        orderId: 'chase-handle',
-        childOrderIds: [],
-        placement: 'waiting',
-        submittedSize: '0.1',
-      });
-      mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
-        undefined,
-      );
+    it.each(['ended', 'unconfirmed'] as const)(
+      'drops a waiting Chase without a result event for %s',
+      async (outcome) => {
+        const orderParams: OrderParams = {
+          symbol: 'BTC',
+          isBuy: true,
+          size: '0.1',
+          orderType: 'chase',
+          leverage: 10,
+        };
+        mockProvider.placeOrder.mockResolvedValue({
+          success: true,
+          orderId: 'chase-handle',
+          childOrderIds: [],
+          placement: 'waiting',
+          submittedSize: '0.1',
+        });
+        mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+          undefined,
+        );
 
-      await tradingService.placeOrder({
-        provider: mockProvider,
-        params: orderParams,
-        context: mockContext,
-        reportOrderToDataLake: mockReportOrderToDataLake,
-      });
+        await tradingService.placeOrder({
+          provider: mockProvider,
+          params: orderParams,
+          context: mockContext,
+          reportOrderToDataLake: mockReportOrderToDataLake,
+        });
 
-      // The session stops without ever resting: no executed, no failed —
-      // the chase snapshot's status is the outcome.
-      tradingService.handleWaitingChaseSettled({
-        handle: 'chase-handle',
-        outcome: 'ended',
-        timestamp: Date.now(),
-        providerId: 'hyperliquid',
-      });
-      expect(tradeTransactionStatuses()).toStrictEqual([
-        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
-      ]);
-      expect(mockReportOrderToDataLake).not.toHaveBeenCalled();
+        tradingService.handleWaitingChaseSettled({
+          handle: 'chase-handle',
+          outcome,
+          timestamp: Date.now(),
+          providerId: 'hyperliquid',
+        });
+        expect(tradeTransactionStatuses()).toStrictEqual([
+          PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+        ]);
+        expect(mockReportOrderToDataLake).not.toHaveBeenCalled();
 
-      // The entry is dropped, so a later rest cannot revive it.
-      tradingService.handleWaitingChaseSettled({
-        handle: 'chase-handle',
-        outcome: 'rested',
-        restingOrderId: '55',
-        restingPrice: '50000',
-        timestamp: Date.now(),
-        providerId: 'hyperliquid',
-      });
-      expect(tradeTransactionStatuses()).toStrictEqual([
-        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
-      ]);
-    });
+        // The entry is dropped, so a later rest cannot revive it.
+        tradingService.handleWaitingChaseSettled({
+          handle: 'chase-handle',
+          outcome: 'rested',
+          restingOrderId: '55',
+          restingPrice: '50000',
+          timestamp: Date.now(),
+          providerId: 'hyperliquid',
+        });
+        expect(tradeTransactionStatuses()).toStrictEqual([
+          PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+        ]);
+      },
+    );
 
     it('consumes a settlement that arrives before the watch registers', async () => {
       // Suspension during initial placement releases the placement waiter

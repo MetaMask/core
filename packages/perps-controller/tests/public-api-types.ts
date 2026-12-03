@@ -2033,12 +2033,15 @@ export type AccountSummaryModeContracts = [
 ];
 
 // Waiting Chase contracts (post-only would-cross retries): the settle push's
-// two outcomes are disjoint shapes, the waiting result carries the
+// outcomes are disjoint shapes, the waiting result carries the
 // discriminant with a handle, and the snapshot omits the resting fields
 // before the first rest.
 export type WaitingChaseSettledContracts = [
   AssertTrue<
-    IsExact<ImportedWaitingChaseSettled['outcome'], 'rested' | 'ended'>
+    IsExact<
+      ImportedWaitingChaseSettled['outcome'],
+      'rested' | 'ended' | 'unconfirmed'
+    >
   >,
   AssertTrue<
     IsExact<

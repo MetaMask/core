@@ -32,6 +32,7 @@ import type {
   AggregatedProviderConfig,
   AggregationMode,
   AssetRoute,
+  BatchCancelChase,
   BatchCancelOrdersParams,
   CancelOrderParams,
   CancelOrderResult,
@@ -1221,18 +1222,40 @@ export class AggregatedPerpsProvider implements PerpsProvider {
    */
   async getChaseOrdersForBatchCancel(
     venues?: ReadonlySet<PerpsProviderType>,
-  ): Promise<
-    Pick<ChaseOrder, 'handle' | 'symbol' | 'restingOrderId' | 'providerId'>[]
-  > {
-    const targets = await Promise.all(
-      this.#getActiveProviders()
-        .filter(([id]) => !venues || venues.has(id))
-        .map(async ([providerId, provider]) => {
-          const chases = await provider.getChaseOrdersForBatchCancel?.();
-          return (chases ?? []).map((chase) => ({ ...chase, providerId }));
-        }),
+  ): Promise<BatchCancelChase[]> {
+    const providers = this.#getActiveProviders().filter(
+      ([id]) => !venues || venues.has(id),
     );
-    return targets.flat();
+    const results = await Promise.allSettled(
+      providers.map(async ([providerId, provider]) => {
+        const chases = await provider.getChaseOrdersForBatchCancel?.();
+        return (chases ?? []).map((chase) => ({ ...chase, providerId }));
+      }),
+    );
+    const chases: BatchCancelChase[] = [];
+    const failures: OrderDiscoveryError['failures'] = [];
+    results.forEach((result, index) => {
+      const [providerId] = providers[index];
+      if (result.status === 'fulfilled') {
+        chases.push(...result.value);
+      } else if (result.reason instanceof OrderDiscoveryError) {
+        chases.push(
+          ...result.reason.chases.map((chase) => ({ ...chase, providerId })),
+        );
+        failures.push(
+          ...result.reason.failures.map(({ error }) => ({ providerId, error })),
+        );
+      } else {
+        failures.push({
+          providerId,
+          error: ensureError(result.reason).message,
+        });
+      }
+    });
+    if (failures.length > 0) {
+      throw new OrderDiscoveryError({ chases, failures });
+    }
+    return chases;
   }
 
   /**

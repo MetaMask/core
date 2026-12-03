@@ -135,6 +135,8 @@ export const CHASE_ORDER_CONFIG = {
    * attempt, so the session keeps waiting and reprices on its next cycle.
    */
   InitialPlacementAttempts: 3,
+  /** Maximum provider settlements buffered before their placement results arrive. */
+  EarlySettlementRetention: 25,
   /** How often the touch is re-read when the caller does not say. */
   DefaultIntervalMs: 15000,
   /** Floor on the poll interval, whatever the caller asks for. */

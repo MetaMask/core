@@ -250,6 +250,7 @@ export type {
   OrderEditObservation,
   AttachedOrderGroup,
   ScaleOrderChild,
+  BatchCancelChase,
   ChaseOrder,
   GetChaseOrderOwnershipParams,
   ReconcileChaseOrderCancellationParams,
