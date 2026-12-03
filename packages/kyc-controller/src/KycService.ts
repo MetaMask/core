@@ -403,6 +403,11 @@ export type CreateUkycSessionParams = {
    * vendors that do not link an account this way.
    */
   signedRequests?: readonly KycSignedRequest[];
+  /**
+   * KYC level for the session, sent as `kycLevel` on `POST /sessions`.
+   * Omitted from the body when not provided. `0` is sent.
+   */
+  kycLevel?: number;
 };
 
 /**
@@ -884,6 +889,8 @@ export class KycService extends BaseDataService<
    * Authorization bearer value.
    * @param params.partnerIdentityToken - Optional partner identity token for
    * the session's vendor audience, sent as `partnerIdentityToken`.
+   * @param params.kycLevel - Optional KYC level, sent as `kycLevel`. Omitted
+   * from the request body when not provided. `0` is sent.
    * @returns The UKYC session id and encryption schemas.
    */
   async createUkycSession(
@@ -911,6 +918,10 @@ export class KycService extends BaseDataService<
           }),
           ...(params.signedRequests && {
             signedRequests: params.signedRequests,
+          }),
+          // `0` is a real level, so this cannot use a truthiness check.
+          ...(params.kycLevel !== undefined && {
+            kycLevel: params.kycLevel,
           }),
         }),
       },

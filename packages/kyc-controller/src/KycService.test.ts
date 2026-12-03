@@ -373,6 +373,30 @@ describe('KycService', () => {
       ).toStrictEqual(response);
     });
 
+    it('sends kycLevel on the session request when it is given, including zero', async () => {
+      nock(MOCK_API_URL)
+        .post('/sessions', {
+          vendorId: 'kalshi',
+          vendorUserId: 'mockedId',
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          residenceCountry: RESIDENCE_COUNTRY,
+          vendorMetadata: {},
+          kycLevel: 0,
+        })
+        .reply(200, response);
+      const { service } = getService();
+
+      expect(
+        await service.createUkycSession({
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          residenceCountry: RESIDENCE_COUNTRY,
+          vendor: 'kalshi',
+          aal2Token: AAL2_TOKEN,
+          kycLevel: 0,
+        }),
+      ).toStrictEqual(response);
+    });
+
     it('sends the partner identity token, and no email, for kalshi', async () => {
       nock(MOCK_API_URL)
         .post('/sessions', {
