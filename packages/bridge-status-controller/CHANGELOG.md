@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Export existing history entry matcher utils: `getMatchingHistoryEntryForTxMeta`, `getMatchingHistoryEntryForApprovalTxMeta`, `getMatchingHistoryEntryForDepositTxMeta`, `getMatchingHistoryEntryForWithdrawTxMeta`
+- Export existing history entry matcher utils: `getMatchingHistoryEntryForTxMeta`, `getMatchingHistoryEntryForApprovalTxMeta`, `getMatchingHistoryEntryForDepositTxMeta`, `getMatchingHistoryEntryForWithdrawTxMeta` ([#11923](https://github.com/MetaMask/core/pull/11923))
 
 ### Changed
 
