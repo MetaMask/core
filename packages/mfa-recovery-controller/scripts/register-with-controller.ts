@@ -170,9 +170,10 @@ async function main(flags: Record<string, string>): Promise<void> {
       : { functionId: flags['function-id'] }),
     version: parseVersion(flags.version),
   });
+  const authProvider = new StubAuthProvider([PASSKEY, SOCIAL]);
   const controller = new MfaRecoveryController({
-    messenger: getControllerMessenger(new StubAuthProvider([PASSKEY, SOCIAL])),
-    lockProvider: new StubRecoveryLockProvider(),
+    messenger: getControllerMessenger(authProvider),
+    lockProvider: new StubRecoveryLockProvider(authProvider),
     identifierAuthProvider: new StubIdentifierAuthProvider(),
     trustedIdentifierStore: new StubTrustedIdentifierStore([
       {

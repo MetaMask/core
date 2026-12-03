@@ -22,17 +22,26 @@ it. Then retry the mutation.
 ## Recovery Lock
 
 Configure `RecoveryRegistrationLockProvider` with the registration service URL,
-`fetch`, and a messenger that can call
-`AuthenticationController:getBearerToken` and
-`AuthenticationController:refreshCanonicalProfileId`.
+`fetch`, and a messenger that can call `AuthenticationController:getBearerToken`
+and `AuthenticationController:refreshCanonicalProfileId`.
 
 Call `acquireLock()` before reading identifiers, hold it while changing Auth
 identifiers and mutating, then call `releaseLock()`. Call `acquireLock()` again
-after long user interaction to extend the lease.
+after long user interaction to renew the lease if needed.
 
-The controller acquires the 6-minute lease before every 5-minute approval, and
-escrows reject expired approvals. So once another operation can take the lease,
-this operation's approvals are dead.
+Registration returns the lease lifetime as `expires_in`. The lock provider
+caches confirmed leases in memory and reuses them only for the same lock ID
+and bearer token subject, with more than 15 seconds left.
+Only an acquire or renewal forces an Auth refresh.
+The controller checks that the lease matches the mutation's profile and covers
+the approval. If the lease is too short or has expired, the controller
+acquires again with the same lock ID and the required duration, then requests
+a fresh approval once. A persisted lock ID alone does not prove the lease is
+held.
+
+Mobile clients can pass `getRecoverySignal` to invalidate local leases on
+backgrounding. Abort the current signal on backgrounding and return a new
+signal on foregrounding.
 
 ## Auth API Integration
 

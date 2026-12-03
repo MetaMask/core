@@ -72,6 +72,7 @@ export type {
   RecoveryEscrowProvider,
   RecoveryIdentifierAuthProvider,
   RecoveryIdentifiers,
+  RecoveryLease,
   RecoveryLockProvider,
   RecoveryPhase,
   RecoveryTrustedIdentifierStore,

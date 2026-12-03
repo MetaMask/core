@@ -80,6 +80,8 @@ export type AuthControllerToken = string;
 export type RecoveryApproval = {
   approval: AuthControllerToken;
   identifiers: Identifier[];
+  /** Approval lifetime in seconds, as reported by Auth. */
+  expiresIn: number;
 };
 
 export type MutationReceipt = {
@@ -306,12 +308,20 @@ export type RecoveryIdentifiers = {
   authIdentifiers: Identifier[];
 };
 
-/**
- * Per-profile recovery lease. It must outlive the approvals requested right
- * after acquiring it. Acquiring a held lease again extends it.
- */
+export type RecoveryLease = {
+  profileId: string;
+  /** Time left on the lease. Throws if it has been invalidated. */
+  remainingSeconds: () => number;
+};
+
+/** Per-profile recovery lock. The lease must outlive any write approval. */
 export type RecoveryLockProvider = {
-  acquire: (lockId: string) => Promise<void>;
+  /**
+   * Acquires, reuses, or renews the lease for the current profile.
+   * When provided, `requiredSeconds` is used to decide if reuse is possible.
+   * Throws if the lease or its lifetime cannot be confirmed.
+   */
+  acquire: (lockId: string, requiredSeconds?: number) => Promise<RecoveryLease>;
   release: (lockId: string) => Promise<void>;
 };
 
