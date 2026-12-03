@@ -354,11 +354,9 @@ async function buildServerQuoteRequest(
       sourceTokenAddress,
       normalizedRequest,
     ),
-    targetAsset: buildServerAsset(
-      targetChainId,
-      targetTokenAddress,
-      normalizedRequest,
-    ),
+    targetAsset:
+      normalizedRequest.targetAssetId ??
+      buildServerAsset(targetChainId, targetTokenAddress, normalizedRequest),
     sender: from,
     recipient,
     slippage: Math.round(

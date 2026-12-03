@@ -341,6 +341,25 @@ describe('server-quotes', () => {
     );
   });
 
+  it('requests the target asset ID when provided', async () => {
+    const targetAssetId =
+      'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+
+    await getServerQuotes({
+      accountSupports7702: true,
+      from: FROM_MOCK,
+      messenger,
+      requests: [{ ...QUOTE_REQUEST_MOCK, targetAssetId }],
+      transaction: TRANSACTION_META_MOCK,
+    });
+
+    expect(fetchServerQuoteMock).toHaveBeenCalledWith(
+      messenger,
+      expect.objectContaining({ targetAsset: targetAssetId }),
+      undefined,
+    );
+  });
+
   it('requests the Lighter perps asset with the account index as recipient when the payment override is PerpsLighter', async () => {
     vi.mocked(getLighterAccountIndex).mockResolvedValue('770167');
 

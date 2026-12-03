@@ -76,6 +76,78 @@ describe('Required Tokens Utils', () => {
         ]);
       });
 
+      it('uses an EVM asset ID over the address and transaction chain', () => {
+        const tokenAddress = '0xabc123' as Hex;
+        const assetId = `eip155:137/erc20:${tokenAddress}` as const;
+
+        getTokenInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
+        getTokenBalanceMock.mockReturnValue('5000000');
+        getTokenFiatRateMock.mockReturnValue({
+          usdRate: '1',
+          fiatRate: '1',
+        });
+
+        const transactionMeta: TransactionMeta = {
+          ...TRANSACTION_META_MOCK,
+          requiredAssets: [
+            {
+              address: '0xdef456',
+              amount: '0x2DC6C0',
+              assetId,
+              standard: 'erc20',
+            },
+          ],
+        };
+
+        const result = parseRequiredTokens(transactionMeta, MESSENGER_MOCK);
+
+        expect(result).toHaveLength(1);
+        expect(result[0]).toMatchObject({
+          address: tokenAddress,
+          assetId,
+          chainId: '0x89',
+        });
+        expect(getTokenInfoMock).toHaveBeenCalledWith(
+          MESSENGER_MOCK,
+          tokenAddress,
+          '0x89',
+        );
+      });
+
+      it('uses the address on the transaction chain as a stand-in for a non-EVM asset ID', () => {
+        const tokenAddress = '0xabc123' as Hex;
+        const assetId =
+          'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v' as const;
+
+        getTokenInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
+        getTokenBalanceMock.mockReturnValue('5000000');
+        getTokenFiatRateMock.mockReturnValue({
+          usdRate: '1',
+          fiatRate: '1',
+        });
+
+        const transactionMeta: TransactionMeta = {
+          ...TRANSACTION_META_MOCK,
+          requiredAssets: [
+            {
+              address: tokenAddress,
+              amount: '0x2DC6C0',
+              assetId,
+              standard: 'erc20',
+            },
+          ],
+        };
+
+        const result = parseRequiredTokens(transactionMeta, MESSENGER_MOCK);
+
+        expect(result).toHaveLength(1);
+        expect(result[0]).toMatchObject({
+          address: tokenAddress,
+          assetId,
+          chainId: TRANSACTION_META_MOCK.chainId,
+        });
+      });
+
       it('returns multiple tokens from requiredAssets', () => {
         const tokenAddress1 = '0xabc123' as Hex;
         const tokenAddress2 = '0xdef456' as Hex;

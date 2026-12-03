@@ -365,6 +365,10 @@ function isSameAsset(
 ): boolean {
   const evmAsset = getEvmAsset(assetId);
 
+  if (token.assetId && !getEvmAsset(token.assetId)) {
+    return token.assetId.toLowerCase() === assetId.toLowerCase();
+  }
+
   return (
     evmAsset !== undefined &&
     buildCaipAssetType(token.chainId, token.address).toLowerCase() ===

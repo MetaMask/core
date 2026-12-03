@@ -82,10 +82,26 @@ export function isNonEvmPaymentToken(
  * @param request - Quote request to check.
  * @returns True if the source asset is on an EVM chain.
  */
-export function isEvmQuoteRequest(
+export function isEvmSourceQuoteRequest(
   request: Pick<QuoteRequest, 'sourceAssetId'>,
 ): boolean {
   return Boolean(getEvmAsset(request.sourceAssetId));
+}
+
+/**
+ * Check if both the source and target assets of a quote request are on EVM
+ * chains.
+ *
+ * @param request - Quote request to check.
+ * @returns True if the source asset and any target asset type are on EVM chains.
+ */
+export function isEvmQuoteRequest(
+  request: Pick<QuoteRequest, 'sourceAssetId' | 'targetAssetId'>,
+): boolean {
+  return (
+    isEvmSourceQuoteRequest(request) &&
+    (!request.targetAssetId || Boolean(getEvmAsset(request.targetAssetId)))
+  );
 }
 
 /**

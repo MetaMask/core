@@ -130,6 +130,21 @@ describe('ServerStrategy', () => {
       ).toBe(false);
     });
 
+    it('returns true when a request has a non-EVM target asset', () => {
+      expect(
+        new ServerStrategy().supports({
+          ...SUPPORTS_REQUEST_MOCK,
+          requests: [
+            {
+              ...QUOTE_REQUEST_MOCK,
+              targetAssetId:
+                'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/token:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v',
+            },
+          ],
+        }),
+      ).toBe(true);
+    });
+
     it('returns false when a request has a non-EVM source asset', () => {
       expect(
         new ServerStrategy().supports({
