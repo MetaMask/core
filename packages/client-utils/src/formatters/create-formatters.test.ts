@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createFormatters } from './create-formatters.js';
+import { createFormatters, NumberFormatPresets } from './create-formatters.js';
 
 const locale = 'en-US';
 
@@ -456,5 +456,185 @@ describe('formatDateTime', () => {
   it('accepts string timestamps', () => {
     const result = formatDateTime('2024-03-15T14:30:00Z');
     expect(result).toMatch(/2024/u);
+  });
+});
+
+describe('NumberFormatPresets and minThreshold', () => {
+  const { formatCurrency, formatToken, formatCurrencyWithMinThreshold } =
+    createFormatters({ locale: 'en' });
+  const { compact } = NumberFormatPresets;
+
+  describe('compact preset', () => {
+    it('shortens currency with up to 2 decimals and no trailing zeros', () => {
+      expect(formatCurrency(1_500_000, 'USD', compact)).toBe('$1.5M');
+      expect(formatCurrency(1_234_567, 'USD', compact)).toBe('$1.23M');
+      expect(formatCurrency(15_000_000, 'USD', compact)).toBe('$15M');
+      expect(formatCurrency(999.5, 'USD', compact)).toBe('$999.5');
+    });
+
+    it('shortens token amounts the same way', () => {
+      expect(formatToken(2_500, 'USDC', compact)).toBe('2.5K USDC');
+      expect(formatToken(1_250_000, 'mUSD', compact)).toBe('1.25M mUSD');
+    });
+
+    it('takes overrides spread on top', () => {
+      expect(
+        formatCurrency(1_500_000, 'USD', {
+          ...compact,
+          minimumFractionDigits: 2,
+        }),
+      ).toBe('$1.50M');
+      expect(
+        formatCurrency(1_234_567, 'USD', {
+          ...compact,
+          minimumFractionDigits: 2,
+        }),
+      ).toBe('$1.23M');
+      expect(
+        formatToken(1_234_567, 'ETH', {
+          ...compact,
+          maximumSignificantDigits: 2,
+        }),
+      ).toBe('1.2M ETH');
+    });
+  });
+
+  describe('minThreshold for currencies', () => {
+    it("uses the currency's smallest unit with true", () => {
+      expect(formatCurrency(0.004, 'USD', { minThreshold: true })).toBe(
+        '<$0.01',
+      );
+      expect(formatCurrency(-0.004, 'USD', { minThreshold: true })).toBe(
+        '-<$0.01',
+      );
+      expect(formatCurrency(0.4, 'JPY', { minThreshold: true })).toBe('<¥1');
+    });
+
+    it('leaves zero and larger amounts alone', () => {
+      expect(formatCurrency(0, 'USD', { minThreshold: true })).toBe('$0.00');
+      expect(formatCurrency(5, 'USD', { minThreshold: true })).toBe('$5.00');
+      expect(formatCurrency(0.01, 'USD', { minThreshold: true })).toBe('$0.01');
+    });
+
+    it('takes an explicit threshold', () => {
+      expect(formatCurrency(0.05, 'USD', { minThreshold: 0.1 })).toBe('<$0.10');
+      expect(formatCurrency(0.0001, 'USD', { minThreshold: 0.001 })).toBe(
+        '<$0.001',
+      );
+    });
+
+    it('keeps a forced plus sign in front', () => {
+      expect(
+        formatCurrency(0.004, 'USD', {
+          minThreshold: true,
+          signDisplay: 'always',
+        }),
+      ).toBe('+<$0.01');
+    });
+
+    it('writes the threshold in full when combined with compact', () => {
+      expect(
+        formatCurrency(0.004, 'USD', { ...compact, minThreshold: true }),
+      ).toBe('<$0.01');
+      expect(
+        formatCurrency(2_500_000, 'USD', { ...compact, minThreshold: true }),
+      ).toBe('$2.5M');
+    });
+
+    it('shows negative zero without a sign', () => {
+      expect(formatCurrencyWithMinThreshold(-0, 'USD')).toBe('$0.00');
+      expect(formatCurrencyWithMinThreshold('-0', 'USD')).toBe('$0.00');
+      expect(formatCurrency(-0, 'USD', { minThreshold: 0.1 })).toBe('$0.00');
+    });
+
+    it('uses the currency the call formats with', () => {
+      expect(
+        formatCurrency(0.4, 'USD', { currency: 'JPY', minThreshold: true }),
+      ).toBe('<¥1');
+    });
+
+    it('ignores a threshold that is not a finite positive number', () => {
+      expect(
+        formatCurrency(0.004, 'USD', {
+          minThreshold: Number.POSITIVE_INFINITY,
+        }),
+      ).toBe('$0.00');
+    });
+
+    it('matches formatCurrencyWithMinThreshold', () => {
+      for (const value of [-0.004, 0, 0.004, 0.01, 1234.5]) {
+        expect(formatCurrency(value, 'USD', { minThreshold: true })).toBe(
+          formatCurrencyWithMinThreshold(value, 'USD'),
+        );
+      }
+    });
+  });
+
+  describe('minThreshold for tokens', () => {
+    it('shows small amounts as the threshold and keeps the symbol case', () => {
+      expect(formatToken(0.004, 'mUSD', { minThreshold: 0.01 })).toBe(
+        '<0.01 mUSD',
+      );
+      expect(formatToken(-0.004, 'USDC', { minThreshold: 0.01 })).toBe(
+        '-<0.01 USDC',
+      );
+      expect(formatToken(0.000001, 'ETH', { minThreshold: 0.00001 })).toBe(
+        '<0.00001 ETH',
+      );
+      expect(formatToken(1e-10, 'ETH', { minThreshold: 1e-8 })).toBe(
+        '<0.00000001 ETH',
+      );
+    });
+
+    it('leaves zero and larger amounts alone', () => {
+      expect(formatToken(0, 'USDC', { minThreshold: 0.01 })).toBe('0 USDC');
+      expect(
+        formatToken(3, 'USDC', {
+          minThreshold: 0.01,
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        }),
+      ).toBe('3.00 USDC');
+    });
+
+    it('ignores a threshold that is not a finite positive number', () => {
+      expect(formatToken(0.004, 'USDC', { minThreshold: 0 })).toBe(
+        '0.004 USDC',
+      );
+      expect(formatToken(0.004, 'USDC', { minThreshold: Number.NaN })).toBe(
+        '0.004 USDC',
+      );
+      expect(
+        formatToken(0.4, 'ETH', { minThreshold: Number.POSITIVE_INFINITY }),
+      ).toBe('0.4 ETH');
+      // @ts-expect-error `true` is for currencies, which have a smallest unit.
+      expect(formatToken(0.4, 'ETH', { minThreshold: true })).toBe('0.4 ETH');
+    });
+
+    it('writes a computed threshold without float noise', () => {
+      expect(formatToken(0.1, 'ETH', { minThreshold: 0.1 + 0.2 })).toBe(
+        '<0.3 ETH',
+      );
+    });
+
+    it('shows negative zero without a sign', () => {
+      expect(formatToken(-0, 'ETH', { minThreshold: 0.01 })).toBe('0 ETH');
+    });
+
+    it('returns an empty string for an invalid amount', () => {
+      expect(formatToken(Number.NaN, 'USDC', { minThreshold: 0.01 })).toBe('');
+    });
+  });
+
+  it('never passes minThreshold to Intl.NumberFormat', () => {
+    const numberFormatSpy = vi.spyOn(Intl, 'NumberFormat');
+    const { formatCurrency: format } = createFormatters({ locale: 'en-GB' });
+
+    format(0.004, 'GBP', { ...compact, minThreshold: true });
+    format(123_456, 'GBP', { ...compact, minThreshold: true });
+
+    const passedOptions = JSON.stringify(numberFormatSpy.mock.calls);
+    expect(passedOptions).toContain('"notation":"compact"');
+    expect(passedOptions).not.toContain('"minThreshold":');
   });
 });
