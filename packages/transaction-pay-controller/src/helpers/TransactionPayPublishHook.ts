@@ -75,17 +75,14 @@ export class TransactionPayPublishHook {
       (quote) => quote.strategy !== TransactionPayStrategy.None,
     );
 
-    const isFiatSelected = Boolean(
-      transactionData?.fiatPayment?.selectedPaymentMethodId,
-    );
-
     if (!quotes.length) {
-      if (isFiatSelected) {
-        throw new Error('Fiat: Missing quote');
-      }
+      const missingQuoteError = this.#getMissingQuoteError(
+        transactionData,
+        rawQuotes,
+      );
 
-      if (this.#requiresExecutableQuote(transactionData, rawQuotes)) {
-        throw new Error('Missing quote');
+      if (missingQuoteError) {
+        throw new Error(missingQuoteError);
       }
 
       log('Skipping as no executable quotes found', { transactionId });
@@ -116,15 +113,16 @@ export class TransactionPayPublishHook {
     });
   }
 
-  #requiresExecutableQuote(
+  #getMissingQuoteError(
     transactionData: TransactionData | undefined,
     rawQuotes: TransactionPayQuote<unknown>[],
-  ): boolean {
+  ): string | undefined {
     if (!transactionData) {
-      return false;
+      return undefined;
     }
 
     const {
+      fiatPayment,
       isHyperliquidSource,
       isPolymarketDepositWallet,
       isQuoteRequired,
@@ -133,6 +131,10 @@ export class TransactionPayPublishHook {
       sourceAmounts,
     } = transactionData;
 
+    if (fiatPayment?.selectedPaymentMethodId) {
+      return 'Fiat: Missing quote';
+    }
+
     if (
       isHyperliquidSource ||
       isPolymarketDepositWallet ||
@@ -140,11 +142,11 @@ export class TransactionPayPublishHook {
       Boolean(paymentOverride) ||
       Boolean(sourceAmounts?.length)
     ) {
-      return true;
+      return 'Missing quote';
     }
 
     if (!paymentToken) {
-      return false;
+      return undefined;
     }
 
     const noOpQuote = rawQuotes.find(
@@ -153,6 +155,10 @@ export class TransactionPayPublishHook {
 
     const noOpAssetId = noOpQuote?.request?.sourceAssetId?.toLowerCase();
 
-    return !noOpAssetId || noOpAssetId !== paymentToken.assetId.toLowerCase();
+    if (!noOpAssetId || noOpAssetId !== paymentToken.assetId.toLowerCase()) {
+      return 'Missing quote';
+    }
+
+    return undefined;
   }
 }
