@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add `ACCOUNT_MIGRATING` to `CRYPTO_PAYMENT_METHOD_ERRORS` and `CRYPTO_PAYMENT_ERRORS` ([#11866](https://github.com/MetaMask/core/pull/11866))
 - Add `SubscriptionController.replacePaymentMethod` and `SubscriptionService.replacePaymentMethod` (with messenger actions) for `POST /subscriptions/:id/payment-method`, crypto only ([#11866](https://github.com/MetaMask/core/pull/11866))
+  - The controller uses the POST response when the subscription refresh fails or cannot confirm the replacement.
 
 ### Changed
 

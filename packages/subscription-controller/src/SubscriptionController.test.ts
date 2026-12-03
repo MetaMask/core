@@ -5231,6 +5231,74 @@ describe('SubscriptionController', () => {
       );
     });
 
+    const pausedSubscription = {
+      ...MOCK_CRYPTO_SUBSCRIPTION,
+      id: request.subscriptionId,
+      status: SUBSCRIPTION_STATUSES.paused,
+    };
+    const otherSubscription = {
+      ...MOCK_SUBSCRIPTION,
+      id: 'sub_other',
+    };
+    const subscriptions = [pausedSubscription, otherSubscription];
+
+    it.each([
+      [
+        'stale',
+        'mockResolvedValue',
+        {
+          ...MOCK_GET_SUBSCRIPTIONS_RESPONSE,
+          subscriptions,
+          lastSubscription: pausedSubscription,
+        },
+      ],
+      ['failed', 'mockRejectedValue', new Error('refresh failed')],
+    ] as const)(
+      'keeps the POST response for a same-method approval when the GET is %s',
+      async (_refresh, mockGet, getResult) => {
+        const updatedSubscription = {
+          ...pausedSubscription,
+          status: SUBSCRIPTION_STATUSES.provisional,
+        };
+
+        await withController(
+          {
+            state: {
+              customerId: MOCK_GET_SUBSCRIPTIONS_RESPONSE.customerId,
+              subscriptions,
+              lastSubscription: pausedSubscription,
+            },
+          },
+          async ({ controller, rootMessenger, mockService }) => {
+            mockService.replacePaymentMethod.mockResolvedValue(
+              updatedSubscription,
+            );
+            mockService.getSubscriptions[mockGet](getResult);
+            const refreshSpy = vi.spyOn(
+              controller,
+              'triggerAccessTokenRefresh',
+            );
+
+            const result = await rootMessenger.call(
+              'SubscriptionController:replacePaymentMethod',
+              request,
+            );
+
+            expect(mockService.getSubscriptions).toHaveBeenCalledTimes(1);
+            expect(result).toStrictEqual(updatedSubscription);
+            expect(controller.state.subscriptions).toStrictEqual([
+              updatedSubscription,
+              otherSubscription,
+            ]);
+            expect(controller.state.lastSubscription).toStrictEqual(
+              updatedSubscription,
+            );
+            expect(refreshSpy).toHaveBeenCalledTimes(1);
+          },
+        );
+      },
+    );
+
     it('should propagate service errors without refreshing', async () => {
       await withController(
         async ({ controller, rootMessenger, mockService }) => {

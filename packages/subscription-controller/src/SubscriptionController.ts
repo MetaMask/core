@@ -938,15 +938,30 @@ export class SubscriptionController extends StaticIntervalPollingController()<
   async replacePaymentMethod(
     request: ReplacePaymentMethodRequest,
   ): Promise<ReplacePaymentMethodResponse> {
+    const { subscriptionId, crypto: replacement } = request;
+    const previousSubscription = this.state.subscriptions.find(
+      (subscription) => subscription.id === subscriptionId,
+    );
+    const matchesReplacement = (subscription: Subscription): boolean =>
+      subscription.paymentMethod.type === PAYMENT_TYPES.byCrypto &&
+      subscription.paymentMethod.crypto.payerAddress.toLowerCase() ===
+        replacement.payerAddress.toLowerCase() &&
+      subscription.paymentMethod.crypto.chainId === replacement.chainId &&
+      subscription.paymentMethod.crypto.tokenSymbol === replacement.tokenSymbol;
+
     const response = await this.messenger.call(
       'SubscriptionService:replacePaymentMethod',
       request,
     );
+    let refreshedSubscription: Subscription | undefined;
     try {
-      await this.#getSubscriptions({
+      const subscriptions = await this.#getSubscriptions({
         refreshBenefits: false,
         refreshToken: false,
       });
+      refreshedSubscription = subscriptions.find(
+        (subscription) => subscription.id === subscriptionId,
+      );
     } catch (error) {
       log(
         'Failed to refresh subscriptions after replacing payment method',
@@ -954,27 +969,22 @@ export class SubscriptionController extends StaticIntervalPollingController()<
       );
     }
 
-    const refreshedSubscription = this.state.subscriptions.find(
-      (subscription) => subscription.id === request.subscriptionId,
-    );
+    // A matching payment method only confirms the replacement if it changed.
     let result = response;
     if (
-      refreshedSubscription?.paymentMethod.type === PAYMENT_TYPES.byCrypto &&
-      refreshedSubscription.paymentMethod.crypto.payerAddress.toLowerCase() ===
-        request.crypto.payerAddress.toLowerCase() &&
-      refreshedSubscription.paymentMethod.crypto.chainId ===
-        request.crypto.chainId &&
-      refreshedSubscription.paymentMethod.crypto.tokenSymbol ===
-        request.crypto.tokenSymbol
+      previousSubscription &&
+      !matchesReplacement(previousSubscription) &&
+      refreshedSubscription &&
+      matchesReplacement(refreshedSubscription)
     ) {
       result = refreshedSubscription;
     } else {
       // Applied after the refresh: the GET can return cached payment-method data.
       this.update((state) => {
         state.subscriptions = state.subscriptions.map((subscription) =>
-          subscription.id === request.subscriptionId ? response : subscription,
+          subscription.id === subscriptionId ? response : subscription,
         );
-        if (state.lastSubscription?.id === request.subscriptionId) {
+        if (state.lastSubscription?.id === subscriptionId) {
           state.lastSubscription = response;
         }
       });
