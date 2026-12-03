@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `fast-json-patch` from `^3.1.1` to `^3.1.2` ([#11815](https://github.com/MetaMask/core/pull/11815))
 - Bump `@metamask/sentinel-api-service` from `^2.3.0` to `^2.4.0` ([#11869](https://github.com/MetaMask/core/pull/11869))
 - Bump `@ethereumjs/util` from `^9.1.0` to `^10.1.3` ([#11659](https://github.com/MetaMask/core/pull/11659))
+- Bump `@ethereumjs/common` from `^4.4.0` to `^10.1.3` ([#11908](https://github.com/MetaMask/core/pull/11908))
 
 ## [74.6.0]
 
