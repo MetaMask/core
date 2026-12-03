@@ -245,6 +245,20 @@ describe('VendorOnboardingController', () => {
       });
     });
 
+    it('stores no retry reasons when a retry answer omits them', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep.mockResolvedValue({
+          step: 'sumsub',
+          status: 'retry',
+          sessionId: 'sid-1',
+        });
+
+        await controller.refreshStep({ vendor: 'kalshi' });
+
+        expect(controller.state.vendors.kalshi?.retryReasons).toStrictEqual([]);
+      });
+    });
+
     it('replaces the step saved earlier and does not save the session id', async () => {
       await withController(
         {
