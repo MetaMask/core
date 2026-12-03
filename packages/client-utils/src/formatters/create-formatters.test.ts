@@ -239,7 +239,9 @@ describe('trailingZeroDisplay shared config', () => {
         currencyDisplay: 'name',
         trailingZeroDisplay: 'stripIfInteger',
       });
-      for (const value of [1, 2, 21, 1.5, 0.999, 1001, 1000.5, 1000.001]) {
+      for (const value of [
+        1, 2, 21, 1.5, 0.999, 1001, 1000.5, 1000.001, 1000.005,
+      ]) {
         for (const options of [{}, compactOptions]) {
           // ES2022 types lack `trailingZeroDisplay`, but Node supports it.
           const nativeOptions: Intl.NumberFormatOptions & {
@@ -294,6 +296,39 @@ describe('trailingZeroDisplay shared config', () => {
 
     expect(formatCurrency(28, 'USD', options)).toBe('$28');
     expect(formatCurrency(28.05, 'USD', options)).toBe('$28.05');
+    const largeStep: FormatCurrencyOptions & { roundingIncrement: number } = {
+      ...options,
+      roundingIncrement: 500,
+    };
+    expect(formatCurrency(287.6, 'USD', largeStep)).toBe('$290');
+    const defaultDecimals: FormatCurrencyOptions & {
+      roundingIncrement: number;
+    } = { roundingIncrement: 5 };
+    expect(formatCurrency(27.98, 'USD', defaultDecimals)).toBe('$28');
+  });
+
+  it('keeps whole amounts whole with a rounding priority', () => {
+    const { formatCurrency } = createFormatters({
+      locale,
+      trailingZeroDisplay: 'stripIfInteger',
+    });
+    // ES2022 types lack `roundingPriority`, but Node supports it.
+    const options: FormatCurrencyOptions & { roundingPriority: string } = {
+      maximumSignificantDigits: 2,
+      roundingPriority: 'morePrecision',
+    };
+
+    expect(formatCurrency(1234.004, 'USD', options)).toBe('$1,234');
+  });
+
+  it('strips zeros in digit scripts outside Unicode decimal digits', () => {
+    const { formatCurrency } = createFormatters({
+      locale: 'zh-u-nu-hanidec',
+      trailingZeroDisplay: 'stripIfInteger',
+    });
+
+    expect(formatCurrency(28, 'USD')).toBe('US$二八');
+    expect(formatCurrency(28.5, 'USD')).toBe('US$二八.五〇');
   });
 
   it('strips zeros in a numbering system set per call', () => {

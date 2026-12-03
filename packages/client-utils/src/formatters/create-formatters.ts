@@ -111,6 +111,16 @@ function withLessThan(signed: string, unsigned: string): string {
 }
 
 /**
+ * Escape text for use inside a regular expression.
+ *
+ * @param text - The text to escape.
+ * @returns The escaped text.
+ */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+/**
  * Get a pattern for a decimal separator followed only by zeros, such as `.00`
  * in `$28.00`, `,00` in `28,00 €` or `٫٠٠` in `٢٨٫٠٠ US$`.
  *
@@ -130,15 +140,26 @@ function getZeroFractionPattern(
       currency: 'USD',
       ...(numberingSystem ? { numberingSystem } : {}),
     });
-    const separator = format
-      .format(1.5)
-      .replace(/^[^\p{Nd}]*\p{Nd}/u, '')
-      .replace(/\p{Nd}+[^\p{Nd}]*$/u, '');
-    const zero = /\p{Nd}/u.exec(format.format(0))?.[0];
-    const escapedSeparator = separator.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+    // Read the digits from real output, since some scripts, such as Chinese
+    // `hanidec` (二八.〇〇), are not Unicode decimal digits.
+    const outputs = Array.from({ length: 10 }, (_, digit) =>
+      Array.from(format.format(digit)),
+    );
+    const digitIndex = outputs[0].findIndex(
+      (character, index) => character !== outputs[1][index],
+    );
+    const digits = outputs.map((characters) => characters[digitIndex]);
+    const separator = outputs[0][digitIndex + 1];
+    const zero = digits[0];
     zeroFractionPatternCache[key] =
-      separator && zero
-        ? new RegExp(`${escapedSeparator}${zero}+(?!\\p{Nd})`, 'u')
+      digitIndex >= 0 &&
+      separator &&
+      !digits.includes(separator) &&
+      digits.includes(outputs[0][digitIndex + 2])
+        ? new RegExp(
+            `${escapeRegExp(separator)}(?:${escapeRegExp(zero)})+(?!${digits.map(escapeRegExp).join('|')})`,
+            'u',
+          )
         : null;
   }
   return zeroFractionPatternCache[key];
@@ -207,26 +228,49 @@ function formatCurrency(
     formatOptions.minimumFractionDigits ?? 0,
     formatOptions.maximumFractionDigits ?? 0,
   );
+  const roundedToShown = formatNumberWithHermesFallbacks(
+    getCachedNumberFormat,
+    'en',
+    {
+      useGrouping: false,
+      minimumFractionDigits: shownDecimals,
+      maximumFractionDigits: shownDecimals,
+    },
+    value,
+  );
   if (
     formatOptions.notation === 'compact' &&
-    !Number.isInteger(Number(Number(value).toFixed(shownDecimals)))
+    !Number.isInteger(Number(roundedToShown))
   ) {
     return formatted.replace(zeroFraction, '');
   }
 
-  // Format again so plural currency names agree with the whole number. A
-  // rounding step would now apply to whole units ($28 to $30), so it goes too.
+  // Format again so plural currency names agree with the whole number. The
+  // rounding options would now act on whole units, so the value is rounded to
+  // its step here instead ($287.60 in $5 steps is $290).
   const {
     minimumSignificantDigits,
     maximumSignificantDigits,
     roundingIncrement,
+    roundingPriority,
     ...wholeOptions
-  }: Intl.NumberFormatOptions & { roundingIncrement?: number } = formatOptions;
+  }: Intl.NumberFormatOptions & {
+    roundingIncrement?: number;
+    roundingPriority?: string;
+  } = formatOptions;
+  const { maximumFractionDigits = 0 } = getCachedNumberFormat(
+    config.locale,
+    formatOptions,
+  ).resolvedOptions();
+  const step =
+    roundingIncrement === undefined
+      ? undefined
+      : roundingIncrement * 10 ** -maximumFractionDigits;
   const whole = formatNumberWithHermesFallbacks(
     getCachedNumberFormat,
     config.locale,
     { ...wholeOptions, minimumFractionDigits: 0, maximumFractionDigits: 0 },
-    value,
+    step ? Math.round(Number(value) / step) * step : value,
   );
   // An invalid currency code falls back to 2 decimals on both passes.
   return whole.replace(zeroFraction, '');
