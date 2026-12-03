@@ -1548,18 +1548,15 @@ export class KeyringController<
           await transaction.remove(entry);
         } else if (shouldRemoveKeyring) {
           // Atomic execution is unlocked. Reacquire the lock for deregistration.
-          await this.#withTransaction(
-            { type: 'wallet' },
-            async (cleanup) => {
-              if (
-                this.#keyrings.includes(entry) &&
-                !this.#isPrimaryKeyring(entry, this.#keyrings) &&
-                (await keyring.getAccounts()).length === 0
-              ) {
-                await cleanup.remove(entry);
-              }
-            },
-          );
+          await this.#withTransaction({ type: 'wallet' }, async (cleanup) => {
+            if (
+              this.#keyrings.includes(entry) &&
+              !this.#isPrimaryKeyring(entry, this.#keyrings) &&
+              (await keyring.getAccounts()).length === 0
+            ) {
+              await cleanup.remove(entry);
+            }
+          });
         }
       },
     );
