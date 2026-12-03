@@ -942,17 +942,34 @@ export class SubscriptionController extends StaticIntervalPollingController()<
         error,
       );
     }
-    // Applied after the refresh: the GET can return cached payment-method data.
-    this.update((state) => {
-      state.subscriptions = state.subscriptions.map((subscription) =>
-        subscription.id === request.subscriptionId ? response : subscription,
-      );
-      if (state.lastSubscription?.id === request.subscriptionId) {
-        state.lastSubscription = response;
-      }
-    });
+
+    const refreshedSubscription = this.state.subscriptions.find(
+      (subscription) => subscription.id === request.subscriptionId,
+    );
+    const hasNewPaymentMethod =
+      refreshedSubscription?.paymentMethod.type === PAYMENT_TYPES.byCrypto &&
+      refreshedSubscription.paymentMethod.crypto.payerAddress.toLowerCase() ===
+        request.crypto.payerAddress.toLowerCase() &&
+      refreshedSubscription.paymentMethod.crypto.chainId ===
+        request.crypto.chainId &&
+      refreshedSubscription.paymentMethod.crypto.tokenSymbol ===
+        request.crypto.tokenSymbol;
+
+    if (!hasNewPaymentMethod) {
+      // Applied after the refresh: the GET can return cached payment-method data.
+      this.update((state) => {
+        state.subscriptions = state.subscriptions.map((subscription) =>
+          subscription.id === request.subscriptionId ? response : subscription,
+        );
+        if (state.lastSubscription?.id === request.subscriptionId) {
+          state.lastSubscription = response;
+        }
+      });
+    }
     this.triggerAccessTokenRefresh();
-    return response;
+    return hasNewPaymentMethod && refreshedSubscription
+      ? refreshedSubscription
+      : response;
   }
 
   /**

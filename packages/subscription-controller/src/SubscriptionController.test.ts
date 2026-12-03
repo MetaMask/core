@@ -5132,6 +5132,57 @@ describe('SubscriptionController', () => {
       );
     });
 
+    it('should keep the refreshed subscription when GET already reflects the new payment method', async () => {
+      const postSubscription = {
+        ...MOCK_SUBSCRIPTION,
+        paymentMethod: {
+          type: PAYMENT_TYPES.byCrypto,
+          crypto: {
+            payerAddress: request.crypto.payerAddress,
+            chainId: request.crypto.chainId,
+            tokenSymbol: request.crypto.tokenSymbol,
+          },
+        },
+        lastInvoice: {
+          id: 'in_123',
+          status: INVOICE_PAYMENT_STATUSES.PROCESSING,
+        },
+      };
+      const getSubscription = {
+        ...postSubscription,
+        lastInvoice: {
+          id: 'in_123',
+          status: INVOICE_PAYMENT_STATUSES.SUCCEEDED,
+        },
+      };
+
+      await withController(
+        {
+          state: {
+            customerId: MOCK_GET_SUBSCRIPTIONS_RESPONSE.customerId,
+            subscriptions: [MOCK_SUBSCRIPTION],
+          },
+        },
+        async ({ controller, rootMessenger, mockService }) => {
+          mockService.replacePaymentMethod.mockResolvedValue(postSubscription);
+          mockService.getSubscriptions.mockResolvedValue({
+            ...MOCK_GET_SUBSCRIPTIONS_RESPONSE,
+            subscriptions: [getSubscription],
+          });
+
+          const result = await rootMessenger.call(
+            'SubscriptionController:replacePaymentMethod',
+            request,
+          );
+
+          expect(result).toStrictEqual(getSubscription);
+          expect(controller.state.subscriptions).toStrictEqual([
+            getSubscription,
+          ]);
+        },
+      );
+    });
+
     it('should keep the response when the subscription refresh fails', async () => {
       const updatedSubscription = {
         ...MOCK_SUBSCRIPTION,
