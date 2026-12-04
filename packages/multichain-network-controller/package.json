@@ -68,7 +68,7 @@
     "@metamask/keyring-controller": "^28.2.2",
     "@types/lodash-es": "^4.17.12",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "immer": "^11.2.13",
+    "immer": "^11.2.14",
     "nock": "^15.0.7",
     "rimraf": "^6.1.4",
     "typedoc": "^0.28.20",
