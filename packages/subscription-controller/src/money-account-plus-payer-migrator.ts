@@ -204,7 +204,7 @@ async function reconcile(
     const delegationHash = await prepareSubscriptionDelegation(
       messenger,
       currentAddress,
-      recurringInterval,
+      subscription,
     );
     await messenger.call('SubscriptionController:replacePaymentMethod', {
       subscriptionId: subscription.id,
@@ -238,7 +238,7 @@ async function reconcile(
       await prepareSubscriptionDelegation(
         messenger,
         currentAddress,
-        currentPayment.subscription.interval,
+        currentPayment.subscription,
       );
     }
     return { status: 'completed' };
@@ -403,15 +403,15 @@ function isSubscriptionIntentMissing(
 async function prepareSubscriptionDelegation(
   messenger: MoneyAccountPlusPayerMigratorMessenger,
   payerAddress: Hex,
-  recurringInterval: RecurringInterval,
+  subscription: Subscription,
 ): Promise<Hex> {
   const { delegationHash } = await messenger.call(
     'SubscriptionDelegationService:prepareDelegation',
     {
       product: PRODUCT_TYPES.MONEY_ACCOUNT_PLUS,
-      recurringInterval,
+      recurringInterval: subscription.interval,
       payerAddress,
-      isTrialRequested: false,
+      isTrialRequested: (subscription.trialPeriodDays ?? 0) > 0,
     },
   );
   return delegationHash;

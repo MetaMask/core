@@ -352,6 +352,33 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       );
     });
 
+    it('requests the trial for the delegation when the subscription has a trial period', async () => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue([
+        { ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION, trialPeriodDays: 14 },
+      ]);
+
+      await migrator.reconcile(CONTEXT);
+
+      expect(mocks.prepareDelegation).toHaveBeenCalledWith(
+        expect.objectContaining({ isTrialRequested: true }),
+      );
+      expect(mocks.replacePaymentMethod).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not request the trial for the delegation when the subscription trial period is 0 days', async () => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue([
+        { ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION, trialPeriodDays: 0 },
+      ]);
+
+      await migrator.reconcile(CONTEXT);
+
+      expect(mocks.prepareDelegation).toHaveBeenCalledWith(
+        expect.objectContaining({ isTrialRequested: false }),
+      );
+    });
+
     it.each([
       'trialing',
       'provisional',
@@ -482,6 +509,22 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
           isTrialRequested: false,
         });
         expect(mocks.replacePaymentMethod).not.toHaveBeenCalled();
+      });
+
+      it('requests the trial when preparing its subscription delegation again for a subscription with a trial period', async () => {
+        const { migrator, mocks } = setup();
+        mocks.getSubscriptions.mockResolvedValue([
+          { ...buildCryptoSubscription(MPC_ADDRESS), trialPeriodDays: 14 },
+        ]);
+        mocks.getDerivedIdentityByAddress.mockResolvedValue(
+          buildIdentityResponse(PREMIUM_MIGRATION),
+        );
+
+        await migrator.reconcile(CONTEXT);
+
+        expect(mocks.prepareDelegation).toHaveBeenCalledWith(
+          expect.objectContaining({ isTrialRequested: true }),
+        );
       });
 
       it('does nothing once CHOMP reports its subscription intent complete', async () => {
