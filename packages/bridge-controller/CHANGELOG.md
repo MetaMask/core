@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/assets-controllers` from `^113.3.4` to `^113.3.6` ([#11797](https://github.com/MetaMask/core/pull/11797), [#11912](https://github.com/MetaMask/core/pull/11912))
 - Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.3.0` ([#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851), [#11936](https://github.com/MetaMask/core/pull/11936))
 - Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
-- Bump `@metamask/polling-controller` from `^17.0.0` to `^17.0.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/polling-controller` from `^17.0.0` to `^17.1.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
 
 ## [84.0.1]
 
