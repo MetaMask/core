@@ -15,6 +15,7 @@ const add: PositionModifyPreviewParams = {
     leverage: { type: 'cross', value: 10 },
     maxLeverage: 50,
   },
+  feeAmountUsd: 0,
   direction: 'long',
   size: '1',
   price: '1000',
