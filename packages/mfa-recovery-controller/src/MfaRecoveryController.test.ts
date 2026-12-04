@@ -239,7 +239,7 @@ describe('MfaRecoveryController', () => {
       );
     });
 
-    it('delegates acquiring a lease without forcing an Auth refresh', async () => {
+    it('delegates public lease renewal to the provider', async () => {
       await withController(
         async ({ controller, lockProvider, authProvider }) => {
           const refresh = vi.spyOn(authProvider, 'refreshCanonicalProfileId');
@@ -288,7 +288,10 @@ describe('MfaRecoveryController', () => {
 
           await controller.register(SECRET, IDENTIFIERS);
 
-          expect(acquire).toHaveBeenCalledOnce();
+          expect(acquire).toHaveBeenCalledExactlyOnceWith(
+            controller.state.lockId,
+            0,
+          );
           expect(approve).toHaveBeenCalledTimes(2); // Read approval, then write approval.
           expect(apply).toHaveBeenCalledOnce();
         },
@@ -331,7 +334,7 @@ describe('MfaRecoveryController', () => {
             await controller.register(SECRET, IDENTIFIERS);
 
             expect(acquire.mock.calls).toStrictEqual([
-              [controller.state.lockId, undefined],
+              [controller.state.lockId, 0],
               [controller.state.lockId, expiresIn],
             ]);
             expect(requestApproval).toHaveBeenCalledTimes(3);

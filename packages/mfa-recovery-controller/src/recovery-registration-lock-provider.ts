@@ -62,10 +62,13 @@ export class RecoveryRegistrationLockProvider implements RecoveryLockProvider {
 
   /**
    * @param lockId - Persisted lock ID; reuse it when retrying.
-   * @param requiredSeconds - Duration a cached lease must cover, if known.
+   * @param requiredSeconds - Duration a cached lease must cover. Omit to renew.
    * @returns The confirmed lease.
    */
-  async acquire(lockId: string, requiredSeconds = 0): Promise<RecoveryLease> {
+  async acquire(
+    lockId: string,
+    requiredSeconds?: number,
+  ): Promise<RecoveryLease> {
     const signal = this.#getRecoverySignal?.();
     return await this.#runInOrder(
       async () => await this.#acquire(lockId, requiredSeconds, signal),
@@ -86,10 +89,14 @@ export class RecoveryRegistrationLockProvider implements RecoveryLockProvider {
 
   async #acquire(
     lockId: string,
-    requiredSeconds: number,
+    requiredSeconds: number | undefined,
     signal: AbortSignal | undefined,
   ): Promise<RecoveryLease> {
     assertRecoveryActive(signal);
+    if (requiredSeconds === undefined) {
+      return await this.#acquireFreshLease(lockId, signal);
+    }
+
     const reuseThreshold = Math.max(
       LEASE_REUSE_THRESHOLD_SECONDS,
       requiredSeconds + LEASE_DURATION_BUFFER_SECONDS,

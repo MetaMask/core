@@ -318,7 +318,7 @@ export class MfaRecoveryController extends BaseController<
   }
 
   /**
-   * Ensures the current profile has a recovery lease. Hold it from the first
+   * Acquires or renews the recovery lease. Hold it from the first
    * read through any Auth identifier changes and mutations.
    */
   async acquireLock(): Promise<void> {
@@ -722,7 +722,7 @@ export class MfaRecoveryController extends BaseController<
       requireTwoFactor: true,
     };
 
-    let requiredSeconds: number | undefined;
+    let requiredSeconds = 0;
     for (let attempt = 0; attempt < MAX_WRITE_APPROVAL_ATTEMPTS; attempt += 1) {
       const lease = await this.#acquireLease(requiredSeconds);
       assertRecoveryLeaseProfile(lease, mutation.profileId);

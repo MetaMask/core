@@ -6,7 +6,7 @@
 import type { MfaRecoveryController } from './MfaRecoveryController.js';
 
 /**
- * Ensures the current profile has a recovery lease. Hold it from the first
+ * Acquires or renews the recovery lease. Hold it from the first
  * read through any Auth identifier changes and mutations.
  */
 export type MfaRecoveryControllerAcquireLockAction = {

@@ -317,8 +317,8 @@ export type RecoveryLease = {
 /** Per-profile recovery lock. The lease must outlive any write approval. */
 export type RecoveryLockProvider = {
   /**
-   * Acquires, reuses, or renews the lease for the current profile.
-   * When provided, `requiredSeconds` is used to decide if reuse is possible.
+   * Acquires or renews the lease for the current profile. When
+   * `requiredSeconds` is provided, a lease with enough time can be reused.
    * Throws if the lease or its lifetime cannot be confirmed.
    */
   acquire: (lockId: string, requiredSeconds?: number) => Promise<RecoveryLease>;

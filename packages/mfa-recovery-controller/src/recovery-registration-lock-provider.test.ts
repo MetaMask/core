@@ -98,7 +98,7 @@ describe('RecoveryRegistrationLockProvider', () => {
     foreground.abort();
     foreground = new AbortController();
 
-    const lease = await provider.acquire('operation-1');
+    const lease = await provider.acquire('operation-1', 0);
 
     expect(previous.remainingSeconds).toThrow(
       expect.objectContaining({ code: 'recovery_lock_unavailable' }),
@@ -174,11 +174,12 @@ describe('RecoveryRegistrationLockProvider', () => {
   });
 
   it.each([
-    ['operation-1', 60, undefined, 1],
-    ['operation-1', 344, undefined, 1],
-    ['operation-1', 345, undefined, 2],
-    ['operation-1', 361, undefined, 2],
-    ['operation-2', 0, undefined, 2],
+    ['operation-1', 340, undefined, 2],
+    ['operation-1', 60, 0, 1],
+    ['operation-1', 344, 0, 1],
+    ['operation-1', 345, 0, 2],
+    ['operation-1', 361, 0, 2],
+    ['operation-2', 0, 0, 2],
     ['operation-1', 33, 325, 1],
     ['operation-1', 34, 325, 2],
   ] as const)(
@@ -229,7 +230,7 @@ describe('RecoveryRegistrationLockProvider', () => {
     wallClock.mockReturnValue(101_000);
     expect(lease.remainingSeconds()).toBeLessThanOrEqual(0);
 
-    await provider.acquire('operation-1');
+    await provider.acquire('operation-1', 0);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
@@ -255,7 +256,7 @@ describe('RecoveryRegistrationLockProvider', () => {
     getBearerToken.mockResolvedValue(makeBearer('profile-2'));
     refreshProfile.mockResolvedValue('profile-2');
 
-    const lease = await provider.acquire('operation-1');
+    const lease = await provider.acquire('operation-1', 0);
 
     expect(lease.profileId).toBe('profile-2');
     expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -283,7 +284,7 @@ describe('RecoveryRegistrationLockProvider', () => {
       return bearer;
     });
 
-    await provider.acquire('operation-1');
+    await provider.acquire('operation-1', 0);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
@@ -307,7 +308,7 @@ describe('RecoveryRegistrationLockProvider', () => {
     expect(lease.remainingSeconds).toThrow(
       expect.objectContaining({ code: 'recovery_lock_unavailable' }),
     );
-    await provider.acquire('operation-1');
+    await provider.acquire('operation-1', 0);
 
     const methods = fetchMock.mock.calls.map(([, request]) => request?.method);
     expect(methods).toStrictEqual(['POST', 'DELETE', 'POST']);
@@ -322,7 +323,7 @@ describe('RecoveryRegistrationLockProvider', () => {
       await provider.acquire('operation-1');
       getBearerToken.mockResolvedValueOnce(token);
 
-      await expect(provider.acquire('operation-1')).rejects.toMatchObject({
+      await expect(provider.acquire('operation-1', 0)).rejects.toMatchObject({
         code: 'recovery_lock_unavailable',
       });
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -340,7 +341,7 @@ describe('RecoveryRegistrationLockProvider', () => {
     expect(lease.remainingSeconds).toThrow(
       expect.objectContaining({ code: 'recovery_lock_unavailable' }),
     );
-    await provider.acquire('operation-1');
+    await provider.acquire('operation-1', 0);
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
