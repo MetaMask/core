@@ -72,8 +72,8 @@ export type OnboardingVendorState = {
    */
   status: KycStepStatus | null;
   /**
-   * Why a retry is required, from the last step answer. Empty unless
-   * `status` is `retry`. Failure reasons are not stored.
+   * Codes from the last step answer, for any status. An answer that omits
+   * the field is stored as `[]`.
    */
   reasons: string[];
   /**
