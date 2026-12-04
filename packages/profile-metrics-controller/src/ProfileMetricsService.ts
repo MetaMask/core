@@ -14,6 +14,8 @@ import type { Infer } from '@metamask/superstruct';
 import {
   array,
   boolean,
+  create,
+  defaulted,
   number,
   string,
   type as structType,
@@ -42,7 +44,7 @@ const NonceBatchResponseStruct = array(
 const VerifiedAccountsResponseStruct = array(
   structType({
     account: string(),
-    scopes: array(CaipChainIdStruct),
+    scopes: defaulted(array(CaipChainIdStruct), []),
     verified: boolean(),
   }),
 );
@@ -509,11 +511,14 @@ export class ProfileMetricsService {
         );
       }
       const body: unknown = await response.json();
-      if (!VerifiedAccountsResponseStruct.is(body)) {
+      let accounts: ProfileAccount[];
+      try {
+        accounts = create(body, VerifiedAccountsResponseStruct);
+      } catch {
         throw new Error(`Malformed response received from '${url.toString()}'`);
       }
       // The backend may return unverified entries despite verified_only=true.
-      return body.filter(({ verified }) => verified);
+      return accounts.filter(({ verified }) => verified);
     });
   }
 

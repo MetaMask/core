@@ -107,6 +107,21 @@ describe('ProfileMetricsService', () => {
       );
     });
 
+    it('defaults omitted scopes to an empty array', async () => {
+      const { service } = getService({
+        options: {
+          fetch: vi.fn().mockResolvedValue({
+            ok: true,
+            json: async () => [{ account: '0x123', verified: true }],
+          }),
+        },
+      });
+
+      expect(await service.fetchVerifiedAccounts()).toStrictEqual([
+        { account: '0x123', scopes: [], verified: true },
+      ]);
+    });
+
     it('excludes unverified accounts even when the backend returns them', async () => {
       const verified = {
         account: '0x123',
@@ -169,6 +184,7 @@ describe('ProfileMetricsService', () => {
     it.each([
       {},
       [{}],
+      [{ account: '0x123', scopes: null, verified: true }],
       [{ account: '0x123', scopes: [123], verified: true }],
       [{ account: '0x123', scopes: ['invalid'], verified: true }],
       [{ account: '0x123', scopes: ['eip155:0'] }],
