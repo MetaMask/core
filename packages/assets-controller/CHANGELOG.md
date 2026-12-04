@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** `AssetsControllerMessenger` now requires `AccountsController:accountsAdded` and `AccountsController:accountsRemoved`. Delegate them from the root messenger
 - Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.7.0` ([#11926](https://github.com/MetaMask/core/pull/11926))
 - Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
 - Bump `@metamask/polling-controller` from `^17.0.0` to `^17.1.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
@@ -17,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Refresh assets when accounts are added mid-session (including same-group Snap delete+recreate), instead of waiting for a selected-group change or restart
 - Stop re-subscribing balance, staked balance, and price data sources when an account activity WebSocket chain goes up or down on a chain that is not enabled in `NetworkEnablementController` ([#11963](https://github.com/MetaMask/core/pull/11963))
 
 ## [22.0.2]

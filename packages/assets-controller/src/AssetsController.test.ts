@@ -6084,6 +6084,80 @@ describe('AssetsController', () => {
     });
   });
 
+  describe('accountsAdded / accountsRemoved', () => {
+    it('refreshes assets for newly added accounts while tracking', async () => {
+      await withController(async ({ controller, messenger }) => {
+        const getAssetsSpy = vi
+          .spyOn(controller, 'getAssets')
+          .mockResolvedValue({});
+
+        await activateTracking(messenger);
+        getAssetsSpy.mockClear();
+
+        const newAccount = createMockInternalAccount({
+          id: 'mock-account-id-added',
+          address: '0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        });
+
+        messenger.publish('AccountsController:accountsAdded', [newAccount]);
+
+        await waitFor(() => {
+          expect(getAssetsSpy).toHaveBeenCalledWith(
+            [newAccount],
+            expect.objectContaining({ forceUpdate: true }),
+          );
+        });
+        getAssetsSpy.mockRestore();
+      });
+    });
+
+    it('skips accountsAdded refresh when not tracking', async () => {
+      await withController(async ({ controller, messenger }) => {
+        const getAssetsSpy = vi.spyOn(controller, 'getAssets');
+
+        messenger.publish('AccountsController:accountsAdded', [
+          createMockInternalAccount({ id: 'mock-account-id-added' }),
+        ]);
+        await waitUntilStable(() => [getAssetsSpy.mock.calls.length]);
+
+        expect(getAssetsSpy).not.toHaveBeenCalled();
+        getAssetsSpy.mockRestore();
+      });
+    });
+
+    it('clears per-account asset bags on accountsRemoved', async () => {
+      const accountId = MOCK_ACCOUNT_ID;
+      await withController(
+        {
+          state: {
+            assetsBalance: {
+              [accountId]: {
+                'eip155:1/slip44:60': { amount: '1' },
+              },
+            },
+            customAssets: {
+              [accountId]: ['eip155:1/erc20:0xabc'],
+            },
+            assetsLoadingStatus: { [accountId]: 'loaded' },
+            assetsBackgroundLoadingStatus: { [accountId]: 'loaded' },
+          },
+        },
+        async ({ controller, messenger }) => {
+          messenger.publish('AccountsController:accountsRemoved', [accountId]);
+
+          expect(controller.state.assetsBalance[accountId]).toBeUndefined();
+          expect(controller.state.customAssets[accountId]).toBeUndefined();
+          expect(
+            controller.state.assetsLoadingStatus?.[accountId],
+          ).toBeUndefined();
+          expect(
+            controller.state.assetsBackgroundLoadingStatus?.[accountId],
+          ).toBeUndefined();
+        },
+      );
+    });
+  });
+
   describe('assets loading status', () => {
     /**
      * Publishes an account group switch on the mock messenger.

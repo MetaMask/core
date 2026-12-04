@@ -153,6 +153,9 @@ export function createMockAssetsControllerMessenger(
       'NetworkEnablementController:stateChange',
       // SnapDataSource
       'AccountsController:accountBalancesUpdated',
+      // Mid-session account membership (same-group recreate, etc.)
+      'AccountsController:accountsAdded',
+      'AccountsController:accountsRemoved',
       'PermissionController:stateChange',
       'SnapController:snapInstalled',
       // AccountActivityService (real-time balances + chain status)
