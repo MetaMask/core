@@ -49,6 +49,7 @@ import type {
 } from './SubscriptionService-method-action-types.js';
 import {
   CRYPTO_AUTH_METHODS,
+  INVOICE_PAYMENT_STATUSES,
   PAYMENT_TYPES,
   PRODUCT_TYPES,
   SUBSCRIPTION_STATUSES,
@@ -93,6 +94,65 @@ import type {
 } from './types.js';
 
 const log = createModuleLogger(projectLogger, controllerName);
+
+/**
+ * Gets a comparable key of the crypto payment details of a subscription.
+ *
+ * @param subscription - The subscription.
+ * @returns The key, or undefined if the payment method is not crypto.
+ */
+function getCryptoPaymentKey(subscription: Subscription): string | undefined {
+  const { paymentMethod } = subscription;
+  if (paymentMethod.type !== PAYMENT_TYPES.byCrypto) {
+    return undefined;
+  }
+  const { payerAddress, chainId, tokenSymbol } = paymentMethod.crypto;
+  return [payerAddress.toLowerCase(), chainId, tokenSymbol].join(':');
+}
+
+/**
+ * Selects the subscription to keep after a payment method replacement.
+ * Pure: no API calls and no state writes.
+ *
+ * 1. Use the POST result by default (GET failed, omitted it, or is stale).
+ * 2. Use the GET result when it confirms a payer change.
+ * 3. If both results show the same invoice, keep SUCCEEDED from the GET over
+ * the POST status. Other POST fields stay.
+ *
+ * @param previous - The subscription before the replacement.
+ * @param posted - The subscription from the POST response.
+ * @param fetched - The subscription from the GET refresh, if any.
+ * @returns The selected subscription.
+ */
+function selectReplacementResult(
+  previous: Subscription | undefined,
+  posted: Subscription,
+  fetched: Subscription | undefined,
+): Subscription {
+  if (!fetched) {
+    return posted;
+  }
+
+  const postedKey = getCryptoPaymentKey(posted);
+  if (
+    previous &&
+    postedKey !== undefined &&
+    getCryptoPaymentKey(fetched) === postedKey &&
+    getCryptoPaymentKey(previous) !== postedKey
+  ) {
+    return fetched;
+  }
+
+  if (
+    posted.lastInvoice &&
+    fetched.lastInvoice?.id === posted.lastInvoice.id &&
+    fetched.lastInvoice.status === INVOICE_PAYMENT_STATUSES.SUCCEEDED
+  ) {
+    return { ...posted, lastInvoice: fetched.lastInvoice };
+  }
+
+  return posted;
+}
 
 export type SubscriptionControllerState = {
   customerId?: string;
@@ -942,12 +1002,6 @@ export class SubscriptionController extends StaticIntervalPollingController()<
     const previousSubscription = this.state.subscriptions.find(
       (subscription) => subscription.id === subscriptionId,
     );
-    const matchesReplacement = (subscription: Subscription): boolean =>
-      subscription.paymentMethod.type === PAYMENT_TYPES.byCrypto &&
-      subscription.paymentMethod.crypto.payerAddress.toLowerCase() ===
-        replacement.payerAddress.toLowerCase() &&
-      subscription.paymentMethod.crypto.chainId === replacement.chainId &&
-      subscription.paymentMethod.crypto.tokenSymbol === replacement.tokenSymbol;
 
     const response = await this.messenger.call(
       'SubscriptionService:replacePaymentMethod',
@@ -969,26 +1023,20 @@ export class SubscriptionController extends StaticIntervalPollingController()<
       );
     }
 
-    // A matching payment method only confirms the replacement if it changed.
-    let result = response;
-    if (
-      previousSubscription &&
-      !matchesReplacement(previousSubscription) &&
-      refreshedSubscription &&
-      matchesReplacement(refreshedSubscription)
-    ) {
-      result = refreshedSubscription;
-    } else {
-      // Applied after the refresh: the GET can return cached payment-method data.
-      this.update((state) => {
-        state.subscriptions = state.subscriptions.map((subscription) =>
-          subscription.id === subscriptionId ? response : subscription,
-        );
-        if (state.lastSubscription?.id === subscriptionId) {
-          state.lastSubscription = response;
-        }
-      });
-    }
+    const result = selectReplacementResult(
+      previousSubscription,
+      response,
+      refreshedSubscription,
+    );
+    // Applied after the refresh: the GET can return cached payment-method data.
+    this.update((state) => {
+      state.subscriptions = state.subscriptions.map((subscription) =>
+        subscription.id === subscriptionId ? result : subscription,
+      );
+      if (state.lastSubscription?.id === subscriptionId) {
+        state.lastSubscription = result;
+      }
+    });
     this.triggerAccessTokenRefresh();
     await this.#refreshBenefitsIfActive();
     return result;

@@ -5190,6 +5190,65 @@ describe('SubscriptionController', () => {
       );
     });
 
+    it('should keep SUCCEEDED from the GET for a same-payer replacement of the same invoice', async () => {
+      const previousSubscription = {
+        ...MOCK_CRYPTO_SUBSCRIPTION,
+        id: request.subscriptionId,
+        status: SUBSCRIPTION_STATUSES.pastDue,
+        lastInvoice: {
+          id: 'in_123',
+          status: INVOICE_PAYMENT_STATUSES.FAILED,
+        },
+      };
+      const postSubscription = {
+        ...previousSubscription,
+        status: SUBSCRIPTION_STATUSES.provisional,
+        lastInvoice: {
+          id: 'in_123',
+          status: INVOICE_PAYMENT_STATUSES.PROCESSING,
+        },
+      };
+      const getSubscription = {
+        ...previousSubscription,
+        status: SUBSCRIPTION_STATUSES.active,
+        lastInvoice: {
+          id: 'in_123',
+          status: INVOICE_PAYMENT_STATUSES.SUCCEEDED,
+        },
+      };
+      const expected = {
+        ...postSubscription,
+        lastInvoice: getSubscription.lastInvoice,
+      };
+
+      await withController(
+        {
+          state: {
+            customerId: MOCK_GET_SUBSCRIPTIONS_RESPONSE.customerId,
+            subscriptions: [previousSubscription],
+            lastSubscription: previousSubscription,
+          },
+        },
+        async ({ controller, rootMessenger, mockService }) => {
+          mockService.replacePaymentMethod.mockResolvedValue(postSubscription);
+          mockService.getSubscriptions.mockResolvedValue({
+            ...MOCK_GET_SUBSCRIPTIONS_RESPONSE,
+            subscriptions: [getSubscription],
+            lastSubscription: getSubscription,
+          });
+
+          const result = await rootMessenger.call(
+            'SubscriptionController:replacePaymentMethod',
+            request,
+          );
+
+          expect(result).toStrictEqual(expected);
+          expect(controller.state.subscriptions).toStrictEqual([expected]);
+          expect(controller.state.lastSubscription).toStrictEqual(expected);
+        },
+      );
+    });
+
     it('should keep the response when the subscription refresh fails', async () => {
       const updatedSubscription = {
         ...MOCK_SUBSCRIPTION,
