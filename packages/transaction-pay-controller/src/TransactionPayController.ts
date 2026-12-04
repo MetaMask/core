@@ -34,7 +34,8 @@ import type {
 import { getStrategyOrder } from './utils/feature-flags.js';
 import { updateQuotes } from './utils/quotes.js';
 import { updateSourceAmounts } from './utils/source-amounts.js';
-import { getEvmPaymentToken } from './utils/token.js';
+import { getEvmPaymentToken, isPerpsBalanceAsset } from './utils/token.js';
+import { getPayTransactionType } from './utils/transaction-type.js';
 import {
   subscribeAssetChanges,
   subscribeTransactionChanges,
@@ -483,13 +484,20 @@ export class TransactionPayController extends BaseController<
       return validStrategies;
     }
 
+    // A Perps balance, as the source or the destination, has no EVM chain to
+    // match route overrides, and only the server strategy can quote it.
+    if (isPerpsBalanceAsset(transactionData?.paymentToken?.assetId)) {
+      return [TransactionPayStrategy.Server];
+    }
+
     const evmPaymentToken = getEvmPaymentToken(transactionData?.paymentToken);
 
     return getStrategyOrder(
       this.messenger,
       evmPaymentToken?.chainId,
       evmPaymentToken?.address,
-      transaction.type,
+      // A Lighter withdraw is created as a batch, so its type is nested.
+      getPayTransactionType(transaction) ?? transaction.type,
       transactionData?.fiatPayment?.selectedPaymentMethodId,
     );
   }
