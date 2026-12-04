@@ -106,6 +106,7 @@ import type {
   ReconcileChaseOrderCancellationResult,
   PerpsChaseOrderOwnership,
   ChaseOrderMaxDistanceReached,
+  WaitingChaseSettled,
   ClosePositionParams,
   ClosePositionsParams,
   ClosePositionsResult,
@@ -1634,6 +1635,14 @@ export class PerpsController extends BaseController<
     );
   };
 
+  /** Hands a waiting Chase's settle push to the analytics owner.
+   *
+   * @param event - The settle push from the provider.
+   */
+  readonly #onWaitingChaseSettled = (event: WaitingChaseSettled): void => {
+    this.#tradingService.handleWaitingChaseSettled(event);
+  };
+
   constructor({
     messenger,
     state = {},
@@ -2354,6 +2363,7 @@ export class PerpsController extends BaseController<
         this.#options.clientConfig?.providerCredentials?.hyperliquid
           ?.subscriptionBuilderAddressMainnet,
       onChaseOrderMaxDistanceReached: this.#publishChaseOrderMaxDistanceReached,
+      onWaitingChaseSettled: this.#onWaitingChaseSettled,
     });
     this.#standaloneProviderIsTestnet = currentIsTestnet;
     this.#standaloneProviderHip3Version = currentHip3Version;
@@ -3159,6 +3169,7 @@ export class PerpsController extends BaseController<
         this.#options.clientConfig?.providerCredentials?.hyperliquid
           ?.subscriptionBuilderAddressMainnet,
       onChaseOrderMaxDistanceReached: this.#publishChaseOrderMaxDistanceReached,
+      onWaitingChaseSettled: this.#onWaitingChaseSettled,
       getAgentSigner: this.#agentBindings.resolve,
       hasAgentSource: this.#agentBindings.hasSource,
       onAgentRejected: (account, agentAddress): void => {
@@ -4744,6 +4755,17 @@ export class PerpsController extends BaseController<
     }
     this.#ensureTradingServiceDeps();
 
+    // A waiting Chase's "open" report fires at its first rest, which can
+    // land after an account or network switch. Ownership of the report is
+    // captured now, so the report carries the initiating account and
+    // network — or is skipped.
+    const placementOwnership = {
+      isTestnet: this.state.isTestnet,
+      userAddress: getSelectedEvmAccountFromMessenger(
+        this.messenger,
+      )?.address.toLowerCase(),
+    };
+
     const result = await this.#tradingService.placeOrder({
       provider,
       params: capturedParams,
@@ -4755,7 +4777,12 @@ export class PerpsController extends BaseController<
         ) => this.saveTradeConfiguration(symbol, leverage, providerId),
       }),
       reportOrderToDataLake: (dataLakeParams) =>
-        this.reportOrderToDataLake(dataLakeParams, provider),
+        this.reportOrderToDataLake(dataLakeParams, provider, {
+          isTestnet: placementOwnership.isTestnet,
+          ...(placementOwnership.userAddress === undefined
+            ? {}
+            : { userAddress: placementOwnership.userAddress }),
+        }),
     });
 
     if (result.success) {
@@ -11736,6 +11763,9 @@ export class PerpsController extends BaseController<
    * @param params.retryCount - Internal retry counter.
    * @param params._traceId - Internal trace ID.
    * @param provider - The provider that executed the order.
+   * @param ownership - The account and network the placement ran on, for a
+   * report deferred to a later event: the report carries them instead of the
+   * selected ones, and is skipped when the selected account has changed.
    * @returns Whether the report was sent successfully, with an optional error message.
    */
   protected async reportOrderToDataLake(
@@ -11749,10 +11779,30 @@ export class PerpsController extends BaseController<
       _traceId?: string;
     },
     provider: PerpsProvider,
+    ownership?: { isTestnet: boolean; userAddress?: string },
   ): Promise<{ success: boolean; error?: string }> {
+    // A deferred report belongs to the placement's account and network, not
+    // to whoever is selected when it finally fires: a testnet order must
+    // never reach the production endpoint, and an order must not be
+    // reported under an account that did not place it.
+    const isTestnet = ownership ? ownership.isTestnet : this.state.isTestnet;
+    if (
+      ownership?.userAddress !== undefined &&
+      getSelectedEvmAccountFromMessenger(
+        this.messenger,
+      )?.address.toLowerCase() !== ownership.userAddress
+    ) {
+      this.#logError(
+        new Error('Skipped order report: selected account changed'),
+      );
+      return {
+        success: false,
+        error: 'Selected account changed since placement',
+      };
+    }
     if (params.providerId === 'lighter') {
       return this.#lighterNotificationEnrollmentService.enroll({
-        isTestnet: isProviderOnTestnet('lighter', this.state.isTestnet),
+        isTestnet: isProviderOnTestnet('lighter', isTestnet),
         getAccountIndex: async () => {
           if (!provider.getNotificationAccountIndex) {
             throw new Error(
@@ -11768,7 +11818,7 @@ export class PerpsController extends BaseController<
       symbol: params.symbol,
       slPrice: params.slPrice,
       tpPrice: params.tpPrice,
-      isTestnet: this.state.isTestnet,
+      isTestnet,
       context: this.#createServiceContext('reportOrderToDataLake', {}),
       retryCount: params.retryCount,
       _traceId: params._traceId,

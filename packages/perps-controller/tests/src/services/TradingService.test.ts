@@ -59,6 +59,20 @@ describe('TradingService', () => {
     resolveFee: Mock;
   };
 
+  /**
+   * Statuses of every trade-transaction event emitted so far.
+   *
+   * @returns The `status` property of each event, in emission order.
+   */
+  const tradeTransactionStatuses = (): unknown[] =>
+    (
+      mockDeps.metrics.trackPerpsEvent as Mock<
+        (...args: [PerpsAnalyticsEvent, Record<string, unknown>]) => void
+      >
+    ).mock.calls
+      .filter((call) => call[0] === PerpsAnalyticsEvent.TradeTransaction)
+      .map((call) => call[1][PERPS_EVENT_PROPERTY.STATUS]);
+
   const defaultFeeResolution: PerpsFeeResolution = {
     feeBips: 10,
     discountBips: undefined,
@@ -973,6 +987,234 @@ describe('TradingService', () => {
       expect(executedCall?.[1]).not.toHaveProperty(
         PERPS_EVENT_PROPERTY.ASSET_PRICE,
       );
+    });
+
+    it('emits no result event for a waiting Chase and reports its first rest exactly once', async () => {
+      const orderParams: OrderParams = {
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        orderType: 'chase',
+        leverage: 10,
+        trackingData: { source: 'trending', tradeWithToken: false },
+      };
+      mockProvider.placeOrder.mockResolvedValue({
+        success: true,
+        orderId: 'chase-handle',
+        childOrderIds: [],
+        placement: 'waiting',
+        submittedSize: '0.1',
+      });
+      mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+        undefined,
+      );
+
+      await tradingService.placeOrder({
+        provider: mockProvider,
+        params: orderParams,
+        context: mockContext,
+        reportOrderToDataLake: mockReportOrderToDataLake,
+      });
+
+      // Only the pre-call submission event: no duplicate submitted, and no
+      // executed for a handle the venue has not accepted anything for. The
+      // data-lake "open" report waits for the first rest too.
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+      ]);
+      expect(mockReportOrderToDataLake).not.toHaveBeenCalled();
+
+      // The session's first child rests: the boundary fires exactly once,
+      // with the full result property set, a completion duration, and the
+      // deferred "open" report.
+      tradingService.handleWaitingChaseSettled({
+        handle: 'chase-handle',
+        outcome: 'rested',
+        restingOrderId: '55',
+        restingPrice: '50000',
+        timestamp: Date.now(),
+        providerId: 'hyperliquid',
+      });
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+        PERPS_EVENT_VALUE.STATUS.EXECUTED,
+      ]);
+      expect(mockDeps.metrics.trackPerpsEvent).toHaveBeenCalledWith(
+        PerpsAnalyticsEvent.TradeTransaction,
+        expect.objectContaining({
+          [PERPS_EVENT_PROPERTY.STATUS]: PERPS_EVENT_VALUE.STATUS.EXECUTED,
+          [PERPS_EVENT_PROPERTY.ASSET]: 'BTC',
+          [PERPS_EVENT_PROPERTY.DIRECTION]: PERPS_EVENT_VALUE.DIRECTION.LONG,
+          [PERPS_EVENT_PROPERTY.ORDER_TYPE]: 'chase',
+          [PERPS_EVENT_PROPERTY.LEVERAGE]: 10,
+          [PERPS_EVENT_PROPERTY.ORDER_SIZE]: 0.1,
+          [PERPS_EVENT_PROPERTY.SOURCE]: 'trending',
+          [PERPS_EVENT_PROPERTY.TRADE_WITH_TOKEN]: false,
+          [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: expect.any(Number),
+        }),
+      );
+      expect(mockReportOrderToDataLake).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'open', symbol: 'BTC' }),
+      );
+
+      // The entry is dropped: a second push emits nothing more.
+      tradingService.handleWaitingChaseSettled({
+        handle: 'chase-handle',
+        outcome: 'rested',
+        restingOrderId: '55',
+        restingPrice: '50000',
+        timestamp: Date.now(),
+        providerId: 'hyperliquid',
+      });
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+        PERPS_EVENT_VALUE.STATUS.EXECUTED,
+      ]);
+    });
+
+    it.each(['ended', 'unconfirmed'] as const)(
+      'drops a waiting Chase without a result event for %s',
+      async (outcome) => {
+        const orderParams: OrderParams = {
+          symbol: 'BTC',
+          isBuy: true,
+          size: '0.1',
+          orderType: 'chase',
+          leverage: 10,
+        };
+        mockProvider.placeOrder.mockResolvedValue({
+          success: true,
+          orderId: 'chase-handle',
+          childOrderIds: [],
+          placement: 'waiting',
+          submittedSize: '0.1',
+        });
+        mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+          undefined,
+        );
+
+        await tradingService.placeOrder({
+          provider: mockProvider,
+          params: orderParams,
+          context: mockContext,
+          reportOrderToDataLake: mockReportOrderToDataLake,
+        });
+
+        tradingService.handleWaitingChaseSettled({
+          handle: 'chase-handle',
+          outcome,
+          timestamp: Date.now(),
+          providerId: 'hyperliquid',
+        });
+        expect(tradeTransactionStatuses()).toStrictEqual([
+          PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+        ]);
+        expect(mockReportOrderToDataLake).not.toHaveBeenCalled();
+
+        // The entry is dropped, so a later rest cannot revive it.
+        tradingService.handleWaitingChaseSettled({
+          handle: 'chase-handle',
+          outcome: 'rested',
+          restingOrderId: '55',
+          restingPrice: '50000',
+          timestamp: Date.now(),
+          providerId: 'hyperliquid',
+        });
+        expect(tradeTransactionStatuses()).toStrictEqual([
+          PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+        ]);
+      },
+    );
+
+    it('consumes a settlement that arrives before the watch registers', async () => {
+      // Suspension during initial placement releases the placement waiter
+      // before the result finishes propagating, so the provider's `ended`
+      // push can arrive while `placeOrder` is still running. The early
+      // settlement is retained, and registration consumes it: no watch is
+      // left behind that can never settle.
+      const orderParams: OrderParams = {
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        orderType: 'chase',
+        leverage: 10,
+      };
+      mockProvider.placeOrder.mockImplementation(async () => {
+        tradingService.handleWaitingChaseSettled({
+          handle: 'chase-handle',
+          outcome: 'ended',
+          timestamp: Date.now(),
+          providerId: 'hyperliquid',
+        });
+        return {
+          success: true,
+          orderId: 'chase-handle',
+          childOrderIds: [],
+          placement: 'waiting',
+          submittedSize: '0.1',
+        } as OrderResult;
+      });
+      mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+        undefined,
+      );
+
+      await tradingService.placeOrder({
+        provider: mockProvider,
+        params: orderParams,
+        context: mockContext,
+        reportOrderToDataLake: mockReportOrderToDataLake,
+      });
+
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+      ]);
+
+      // A later push finds no watch: the early settlement already settled it.
+      tradingService.handleWaitingChaseSettled({
+        handle: 'chase-handle',
+        outcome: 'rested',
+        restingOrderId: '55',
+        restingPrice: '50000',
+        timestamp: Date.now(),
+        providerId: 'hyperliquid',
+      });
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+      ]);
+      expect(mockReportOrderToDataLake).not.toHaveBeenCalled();
+    });
+
+    it('tracks a filled Chase without remaining children as executed', async () => {
+      // Lighter reports a filled Chase with an empty `childOrderIds` and no
+      // `placement`: an empty array is not a waiting handle, so the result
+      // keeps its executed boundary.
+      const orderParams: OrderParams = {
+        symbol: 'ETH',
+        isBuy: true,
+        size: '1',
+        orderType: 'chase',
+        leverage: 5,
+      };
+      mockProvider.placeOrder.mockResolvedValue({
+        success: true,
+        orderId: 'lighter-chase',
+        childOrderIds: [],
+      });
+      mockRewardsIntegrationService.calculateUserFeeDiscount.mockResolvedValue(
+        undefined,
+      );
+
+      await tradingService.placeOrder({
+        provider: mockProvider,
+        params: orderParams,
+        context: mockContext,
+        reportOrderToDataLake: mockReportOrderToDataLake,
+      });
+
+      expect(tradeTransactionStatuses()).toStrictEqual([
+        PERPS_EVENT_VALUE.STATUS.SUBMITTED,
+        PERPS_EVENT_VALUE.STATUS.EXECUTED,
+      ]);
     });
 
     it('tracks accepted Scale size and weighted limit price separately from execution price', async () => {

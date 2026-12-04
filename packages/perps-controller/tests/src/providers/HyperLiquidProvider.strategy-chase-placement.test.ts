@@ -223,7 +223,7 @@ describe('HyperLiquidProvider - strategy order types', () => {
       expect(exchangeClient.order.mock.calls[1][0].orders[0].p).toBe('2997.1');
     });
 
-    it('stops after three retryable initial-placement rejections', async () => {
+    it('keeps the session waiting after three would-cross refusals', async () => {
       const order = vi
         .fn()
         .mockRejectedValue(
@@ -236,8 +236,223 @@ describe('HyperLiquidProvider - strategy order types', () => {
         orderType: 'chase',
       });
 
+      // Three confirmed would-cross refusals are not a failure: nothing rested
+      // on any attempt, so the session stays active, cancelable, childless.
+      expect(exchangeClient.order).toHaveBeenCalledTimes(3);
+      expect(result.success).toBe(true);
+      expect(result.orderId).toMatch(/^chase-/u);
+      expect(result.placement).toBe('waiting');
+      expect(result.childOrderIds).toStrictEqual([]);
+      expect(await provider.getChaseOrders()).toStrictEqual([
+        expect.objectContaining({
+          handle: result.orderId,
+          restingOrderId: null,
+          remainingSize: '1',
+          status: CHASE_ORDER_STATUS.Active,
+        }),
+      ]);
+      // No child rests, so no resting price is published for the venue to
+      // have refused.
+      expect((await provider.getChaseOrders())[0]).not.toHaveProperty(
+        'restingPrice',
+      );
+
+      // The waiting session is cancelable by its handle.
+      expect(
+        await provider.cancelOrder({
+          orderId: result.orderId as string,
+          symbol: 'ETH',
+        }),
+      ).toMatchObject({ success: true });
+      expect(await provider.getChaseOrders()).toStrictEqual([]);
+    });
+
+    it('rests the waiting session on the next cycle when the venue accepts', async () => {
+      const order = vi
+        .fn()
+        .mockRejectedValueOnce(
+          new Error('Post only order would have immediately matched'),
+        )
+        .mockRejectedValueOnce(
+          new Error('Post only order would have immediately matched'),
+        )
+        .mockRejectedValueOnce(
+          new Error('Post only order would have immediately matched'),
+        )
+        .mockResolvedValue(chaseRested);
+      const levels = (bid: string): unknown => [
+        [{ px: bid, sz: '10', n: 1 }],
+        [{ px: '3001', sz: '10', n: 1 }],
+      ];
+      const l2Book = vi
+        .fn()
+        // The preflight read and the two inline refreshes see the old touch;
+        // the waiting session's own tick reads the book afresh.
+        .mockResolvedValueOnce({ coin: 'ETH', levels: levels('2999') })
+        .mockResolvedValueOnce({ coin: 'ETH', levels: levels('2999') })
+        .mockResolvedValueOnce({ coin: 'ETH', levels: levels('2999') })
+        .mockResolvedValue({ coin: 'ETH', levels: levels('2996') });
+      const { exchangeClient } = useStrategyClients({
+        exchange: { order },
+        info: { l2Book },
+      });
+
+      vi.useFakeTimers();
+      const result = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'chase',
+      });
+      expect(result.childOrderIds).toStrictEqual([]);
+
+      await vi.advanceTimersByTimeAsync(15_000);
+
+      // One ALO child rests at the newly calculated price, under the same
+      // handle, with no additional user submission.
+      expect(exchangeClient.order).toHaveBeenCalledTimes(4);
+      const acceptedCall = exchangeClient.order.mock.calls[3][0];
+      expect(acceptedCall).toMatchObject({
+        orders: [{ p: '2996.1', t: { limit: { tif: 'Alo' } } }],
+      });
+      expect(await provider.getChaseOrders()).toStrictEqual([
+        expect.objectContaining({
+          handle: result.orderId,
+          restingOrderId: '55',
+          restingPrice: '2996.1',
+          repricings: 0,
+          status: CHASE_ORDER_STATUS.Active,
+        }),
+      ]);
+      vi.useRealTimers();
+    });
+
+    it('keeps a sell session waiting through would-cross refusals too', async () => {
+      const order = vi
+        .fn()
+        .mockRejectedValue(
+          new Error('Post only order would have immediately matched'),
+        );
+      const { exchangeClient } = useStrategyClients({ exchange: { order } });
+
+      const result = await provider.placeOrder({
+        ...baseOrder,
+        isBuy: false,
+        orderType: 'chase',
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.childOrderIds).toStrictEqual([]);
+      expect(exchangeClient.order).toHaveBeenCalledTimes(3);
+      expect(exchangeClient.order.mock.calls[2][0]).toMatchObject({
+        orders: [{ b: false }],
+      });
+      expect(await provider.getChaseOrders()).toStrictEqual([
+        expect.objectContaining({
+          handle: result.orderId,
+          restingOrderId: null,
+          status: CHASE_ORDER_STATUS.Active,
+        }),
+      ]);
+    });
+
+    it('recognizes the wrapped status-error shape as a would-cross refusal too', async () => {
+      // The venue also refuses inside an ok response, as a per-status error
+      // carrying the same message; `#restChaseOrder` turns it into a
+      // rejection.
+      const wouldCrossStatus = {
+        status: 'ok',
+        response: {
+          data: {
+            statuses: [
+              { error: 'Post only order would have immediately matched' },
+            ],
+          },
+        },
+      };
+      const order = vi.fn().mockResolvedValue(wouldCrossStatus);
+      const { exchangeClient } = useStrategyClients({ exchange: { order } });
+
+      const result = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'chase',
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.placement).toBe('waiting');
+      expect(exchangeClient.order).toHaveBeenCalledTimes(3);
+    });
+
+    it('cancels a waiting session by handle through cancelOrders', async () => {
+      const order = vi
+        .fn()
+        .mockRejectedValue(
+          new Error('Post only order would have immediately matched'),
+        );
+      useStrategyClients({ exchange: { order } });
+
+      const placed = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'chase',
+      });
+
+      const results = await provider.cancelOrders([
+        { orderId: placed.orderId as string, symbol: 'ETH' },
+      ]);
+      expect(results.results[0]).toMatchObject({ success: true });
+      expect(await provider.getChaseOrders()).toStrictEqual([]);
+    });
+
+    it('keeps a waiting session running through an oracle-distance refusal', async () => {
+      // Would-cross refusals do not consume the oracle cap: one oracle refusal
+      // after a run of would-cross ones is still the session's first.
+      const order = vi
+        .fn()
+        .mockRejectedValueOnce(
+          new Error('Post only order would have immediately matched'),
+        )
+        .mockRejectedValueOnce(
+          new Error('Post only order would have immediately matched'),
+        )
+        .mockRejectedValueOnce(
+          new Error('Post only order would have immediately matched'),
+        )
+        .mockRejectedValueOnce(new Error('Price too far from oracle'))
+        .mockResolvedValue(chaseRested);
+      useStrategyClients({ exchange: { order } });
+
+      vi.useFakeTimers();
+      const result = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'chase',
+      });
+      expect(result.placement).toBe('waiting');
+
+      // The waiting tick's attempt hits the oracle refusal and retries on the
+      // next cycle instead of failing the session.
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await provider.getChaseOrders()).toStrictEqual([
+        expect.objectContaining({
+          handle: result.orderId,
+          restingOrderId: '55',
+          status: CHASE_ORDER_STATUS.Active,
+        }),
+      ]);
+      vi.useRealTimers();
+    });
+
+    it('still fails after three oracle-distance initial-placement refusals', async () => {
+      const order = vi
+        .fn()
+        .mockRejectedValue(new Error('Price too far from oracle'));
+      const { exchangeClient } = useStrategyClients({ exchange: { order } });
+
+      const result = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'chase',
+      });
+
       expect(result.success).toBe(false);
       expect(exchangeClient.order).toHaveBeenCalledTimes(3);
+      expect(await provider.getChaseOrders()).toStrictEqual([]);
     });
 
     it('does not retry a non-retryable initial-placement rejection', async () => {
@@ -251,6 +466,23 @@ describe('HyperLiquidProvider - strategy order types', () => {
 
       expect(result.success).toBe(false);
       expect(exchangeClient.order).toHaveBeenCalledTimes(1);
+    });
+
+    it('fails without a waiting session when the initial submission outcome is unknown', async () => {
+      const order = vi
+        .fn()
+        .mockRejectedValue(new Error('Network request failed'));
+      const { exchangeClient } = useStrategyClients({ exchange: { order } });
+
+      const result = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'chase',
+      });
+
+      // An ambiguous outcome is never retried as an unverified duplicate.
+      expect(result.success).toBe(false);
+      expect(exchangeClient.order).toHaveBeenCalledTimes(1);
+      expect(await provider.getChaseOrders()).toStrictEqual([]);
     });
 
     it('rests at the best ask for a sell', async () => {

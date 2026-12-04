@@ -1638,6 +1638,57 @@ describe('PerpsController default provider', () => {
       },
     );
 
+    it.each([
+      { params: { cancelAll: true }, expectedIds: ['ordinary', 'waiting'] },
+      {
+        params: {
+          orders: [{ orderId: 'waiting', providerId: 'hyperliquid' as const }],
+        },
+        expectedIds: ['waiting'],
+      },
+    ])(
+      'includes a waiting Chase in public batch cancellation: $params',
+      async ({ params, expectedIds }) => {
+        const { TradingService } = await vi.importActual<
+          typeof import('../../src/services/TradingService.js')
+        >('../../src/services/TradingService.js');
+        const service = new TradingService(mockInfrastructure);
+        mockTradingServiceInstance.cancelOrders.mockImplementation((options) =>
+          service.cancelOrders(options),
+        );
+        mockMarketDataServiceInstance.getOpenOrders.mockResolvedValue([
+          createMockOrder({
+            orderId: 'ordinary',
+            symbol: 'BTC',
+            providerId: 'hyperliquid',
+          }),
+        ]);
+        mockProvider.getChaseOrdersForBatchCancel = vi.fn().mockResolvedValue([
+          { handle: 'waiting', symbol: 'ETH', restingOrderId: null },
+          // Already represented by its venue child, not a third target.
+          { handle: 'rested', symbol: 'BTC', restingOrderId: 'ordinary' },
+        ]);
+        mockProvider.cancelOrders.mockImplementation(async (targets) => ({
+          success: true,
+          successCount: targets.length,
+          failureCount: 0,
+          results: targets.map((target) => ({ ...target, success: true })),
+        }));
+        const result = await controller.cancelOrders(params);
+        expect(result.status).toBe('all');
+        expect(result.results.map(({ orderId }) => orderId)).toStrictEqual(
+          expectedIds,
+        );
+        expect(mockProvider.cancelOrders).toHaveBeenCalledWith(
+          expectedIds.map((orderId) => ({
+            orderId,
+            symbol: orderId === 'waiting' ? 'ETH' : 'BTC',
+            providerId: 'hyperliquid',
+          })),
+        );
+      },
+    );
+
     it('sends a mixed-venue cancel batch to each venue that holds its orders', async () => {
       // Real aggregation and real trading service; venue boundaries are fakes.
       const { TradingService: RealTradingService } = await vi.importActual<

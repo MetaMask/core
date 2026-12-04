@@ -99,6 +99,7 @@ import type {
   CancelOrderResult,
   CancelOrdersResult,
   ChaseOrder,
+  WaitingChaseSettled,
   ChaseOrderMaxDistanceReached,
   ChaseOrderStatus,
   CandleData,
@@ -295,6 +296,7 @@ import {
   floorToSizeDecimals,
   formatPartialTpslSize,
   getPriceTick,
+  measuredDistanceBps,
   splitScaleSizes,
   validateOrderPrecision,
 } from '../utils/orderCalculations.js';
@@ -381,22 +383,22 @@ const isStatusObject = (status: unknown): status is Record<string, unknown> =>
   typeof status === 'object' && status !== null;
 
 /**
- * Allocate an unmarked protection identity without reusing this operation's IDs.
+ * Allocate an unmarked order identity, optionally checking for reuse within a batch.
  *
- * @param allocated - IDs already allocated for replacement or restoration.
+ * @param allocated - IDs already allocated for protection replacement or restoration.
  * @returns A unique client ID with the subscription layout and no fee flag.
  */
-const createUnmarkedProtectionCloid = (allocated: Set<string>): Hex => {
+const createUnmarkedCloid = (allocated?: Set<string>): Hex => {
   const unmarkedFlags = 0;
   const flags = unmarkedFlags.toString(16).padStart(2, '0');
   const entropy = uuidv4()
     .replace(/-/gu, '')
     .slice(0, SUBSCRIPTION_CLOID_CONFIG.EntropyHexLength);
   const cloid: Hex = `0x${SUBSCRIPTION_CLOID_CONFIG.ProgramId}${flags}${entropy}`;
-  if (allocated.has(cloid)) {
+  if (allocated?.has(cloid)) {
     throw new Error('Duplicate TP/SL client order identity');
   }
-  allocated.add(cloid);
+  allocated?.add(cloid);
   return cloid;
 };
 
@@ -654,10 +656,13 @@ function getBuilderFeeRefusal(error: unknown): string | undefined {
     : undefined;
 }
 
-const RETRYABLE_CHASE_PLACEMENT_MARKERS = [
-  'post only order would have immediately matched',
-  'price too far from oracle',
-];
+/**
+ * Retryable child refusals other than a confirmed post-only would-cross
+ * rejection, which retries without bound (see `isPostOnlyWouldCrossError`).
+ * The would-cross venue phrase itself is owned by the error mappings in
+ * `errorUtils.ts`; it must not be listed here too.
+ */
+const RETRYABLE_CHASE_PLACEMENT_MARKERS = ['price too far from oracle'];
 
 const CHASE_ORDER_STATUS_RETRY_COUNT = 2;
 const CHASE_ORDER_STATUS_RETRY_DELAY_MS = 100;
@@ -679,6 +684,20 @@ const isRetryableChasePlacementError = (error: unknown): boolean => {
     message.includes(marker),
   );
 };
+
+/**
+ * A confirmed post-only would-cross refusal: the venue answered the child
+ * submission itself and rejected it outright, so nothing rested on that
+ * attempt. This is the one refusal a chase may retry without bound: the
+ * session stays active and the next eligible cycle reprices the unfilled
+ * amount from the latest book. A network timeout is never a rejection.
+ *
+ * @param error - The caught submission failure.
+ * @returns True when the venue confirmed the order would have matched.
+ */
+const isPostOnlyWouldCrossError = (error: unknown): boolean =>
+  normalizeHyperLiquidError(error).errorCode ===
+  PERPS_ERROR_CODES.ORDER_POST_ONLY_WOULD_CROSS;
 
 /**
  * What happened to one order a cancel was asked to remove.
@@ -1048,6 +1067,43 @@ type ChaseOrderRemainder = {
   terminalStatus: ChaseTerminalStatus | null;
 };
 
+/**
+ * @param status - Venue lifecycle state.
+ * @param remaining - Size still unfilled.
+ * @returns The terminal status (if known) and unfilled size.
+ */
+function getChaseRemainder(
+  status: OrderProcessingStatus,
+  remaining: string,
+): ChaseOrderRemainder {
+  const remainingSize = parseFloat(remaining) > 0 ? remaining : null;
+  switch (status) {
+    case 'open':
+    case 'triggered':
+      return { remainingSize, terminalStatus: null };
+    case 'filled':
+      return {
+        remainingSize: null,
+        terminalStatus: CHASE_ORDER_STATUS.Filled,
+      };
+    case 'canceled':
+      return remainingSize === null
+        ? {
+            remainingSize: null,
+            terminalStatus: CHASE_ORDER_STATUS.Filled,
+          }
+        : {
+            remainingSize,
+            terminalStatus: CHASE_ORDER_STATUS.Canceled,
+          };
+    default:
+      return {
+        remainingSize,
+        terminalStatus: CHASE_ORDER_STATUS.Failed,
+      };
+  }
+}
+
 type ChaseTerminalResolution = {
   remainingSize: string | null;
   status: ChaseTerminalStatus;
@@ -1075,6 +1131,8 @@ type ChaseOrderMaxDistanceReachedHandler = (
   event: ChaseOrderMaxDistanceReached,
 ) => void;
 
+type WaitingChaseSettledHandler = (event: WaitingChaseSettled) => void;
+
 type HyperLiquidProviderOptions = {
   isTestnet?: boolean;
   // The controller can replace this provider without mutating its client mode.
@@ -1092,6 +1150,11 @@ type HyperLiquidProviderOptions = {
   subscriptionBuilderAddressTestnet?: string;
   subscriptionBuilderAddressMainnet?: string;
   onChaseOrderMaxDistanceReached?: ChaseOrderMaxDistanceReachedHandler;
+  /**
+   * Called once when a waiting Chase first rests, ends without resting, or
+   * is discarded during teardown before its submission can be confirmed.
+   */
+  onWaitingChaseSettled?: WaitingChaseSettledHandler;
   getAgentSigner?: HyperLiquidCredentials['getAgentSigner'];
   // Whether an account can sign with an agent at all; without it, any
   // `getAgentSigner` counts as one.
@@ -1290,9 +1353,8 @@ type ChaseSession = {
    * Settles when an in-flight replacement has finished resting (or failed).
    * Null while no placement is in flight.
    *
-   * `orderId` is null for the whole of that round trip, which is
-   * indistinguishable from "nothing rests" unless a canceller can tell the two
-   * apart — so a cancel joins this before deciding what to cancel.
+   * `orderId` is null throughout placement. A first-rest watch must wait
+   * for the venue response before reporting that a stopped session never rested.
    */
   pendingReplacement: Promise<void> | null;
   /** Price the resting order sits at. */
@@ -1337,6 +1399,8 @@ type ChaseSession = {
    * A later read asks the venue again; until then the status stays unchanged.
    */
   unresolvedOrderId?: string;
+  /** Exact signed identity of a submission that may have landed without an acknowledgement. */
+  unresolvedSubmission?: { cloid: string; price: string };
   /** Reads so far that left something of this session to settle. */
   followUps?: number;
   /** When the next such read may run. */
@@ -1352,6 +1416,18 @@ type ChaseSession = {
    * but the chase is still running.
    */
   replacementRetryDue: boolean;
+  /**
+   * True while the session's first child has never rested: confirmed
+   * would-cross refusals of the initial placement left it waiting for its
+   * next tick, which rests the full approved size. Cleared once a child
+   * rests, so that first rest is not counted as a repricing.
+   */
+  pendingInitialPlacement: boolean;
+  /** True once the session's settle push has been sent, whatever it said. */
+  settledReported: boolean;
+  /** Why this session stopped without a resting child, when the status alone
+   * would read as one that kept a child on the book. */
+  stopReason?: ChaseOrderStatus;
   /** Cleared when the session stops; null while no tick is pending. */
   timer: ReturnType<typeof setTimeout> | null;
   /** False once the chase has stopped re-pricing, whatever the reason. */
@@ -2035,6 +2111,8 @@ export class HyperLiquidProvider implements PerpsProvider {
 
   readonly #onChaseOrderMaxDistanceReached?: ChaseOrderMaxDistanceReachedHandler;
 
+  readonly #onWaitingChaseSettled?: WaitingChaseSettledHandler;
+
   constructor(options: HyperLiquidProviderOptions) {
     this.#deps = options.platformDependencies;
     this.#messenger = options.messenger;
@@ -2058,6 +2136,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     this.#getCurrentIsTestnet = options.getCurrentIsTestnet;
     this.#onChaseOrderMaxDistanceReached =
       options.onChaseOrderMaxDistanceReached;
+    this.#onWaitingChaseSettled = options.onWaitingChaseSettled;
     this.#priceDeviationLimit =
       options.priceDeviationLimit ??
       HYPERLIQUID_CONFIG.OraclePriceDeviationLimit;
@@ -3937,15 +4016,23 @@ export class HyperLiquidProvider implements PerpsProvider {
    *
    * @param context - Account, network, and lifecycle authorized for the write.
    * @param operation - Operation name included in lifecycle diagnostics.
+   * @param onDispatch - Called only after signing and the final dispatch fence pass.
    * @returns An exchange client fenced to the captured account context.
    */
   #getAccountGuardedExchangeClient(
     context: AccountSupportContext,
     operation: string,
+    onDispatch?: () => void,
   ): ExchangeClient {
     const assertWritable = async (): Promise<void> =>
       await this.#assertNoKnownUnsupportedAccount(context, operation);
-    return this.#clientService.getExchangeClient(assertWritable, {
+    const beforeDispatch = onDispatch
+      ? async (): Promise<void> => {
+          await assertWritable();
+          onDispatch();
+        }
+      : assertWritable;
+    return this.#clientService.getExchangeClient(beforeDispatch, {
       beforeSign: assertWritable,
     });
   }
@@ -9109,6 +9196,10 @@ export class HyperLiquidProvider implements PerpsProvider {
     const rollbackClient = this.#getRollbackExchangeClient(accountContext);
 
     let orderId: string | undefined;
+    // Set when the last allowed attempt was a confirmed would-cross refusal:
+    // nothing rested, so the session registers waiting and the scheduler owns
+    // the retry instead of the foreground placement.
+    let waitingAfterRefusal = false;
     for (
       let attempt = 1;
       attempt <= CHASE_ORDER_CONFIG.InitialPlacementAttempts;
@@ -9128,11 +9219,24 @@ export class HyperLiquidProvider implements PerpsProvider {
         });
         break;
       } catch (error) {
-        if (
-          attempt === CHASE_ORDER_CONFIG.InitialPlacementAttempts ||
-          !isRetryableChasePlacementError(error)
-        ) {
+        const wouldCross = isPostOnlyWouldCrossError(error);
+        if (!wouldCross && !isRetryableChasePlacementError(error)) {
           throw error;
+        }
+        if (attempt === CHASE_ORDER_CONFIG.InitialPlacementAttempts) {
+          if (!wouldCross) {
+            throw error;
+          }
+          if (generation !== this.#strategyGeneration) {
+            throw new Error(PERPS_ERROR_CODES.ORDER_CHASE_ABANDONED);
+          }
+          // Three confirmed would-cross refusals are not a failure: no
+          // attempt rested anything, so the session goes on waiting and
+          // reprices the full size from the latest book on its next tick.
+          // Releasing the placement here keeps a pending first rest from
+          // starving its own scheduler or other chases.
+          waitingAfterRefusal = true;
+          break;
         }
         if (generation !== this.#strategyGeneration) {
           throw new Error(PERPS_ERROR_CODES.ORDER_CHASE_ABANDONED);
@@ -9154,7 +9258,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         quotePrice = refreshedQuote;
       }
     }
-    if (!orderId) {
+    if (!orderId && !waitingAfterRefusal) {
       throw new Error(PERPS_ERROR_CODES.ORDER_CHASE_TOUCH_UNAVAILABLE);
     }
 
@@ -9170,10 +9274,12 @@ export class HyperLiquidProvider implements PerpsProvider {
       originalSize: formattedSize,
       szDecimals,
       reduceOnly: params.reduceOnly ?? false,
-      orderId,
+      orderId: orderId ?? null,
       replacingOrderId: null,
       retryingOrderId: null,
       pendingReplacement: null,
+      pendingInitialPlacement: !orderId,
+      settledReported: false,
       restingPrice: quotePrice,
       arrivalPrice: quotePrice,
       startedAt: Date.now(),
@@ -9189,7 +9295,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       maxRepricings: params.chaseMaxRepricings ?? Number.POSITIVE_INFINITY,
       repricings: 0,
       replacementRefusals: 0,
-      replacementRetryDue: false,
+      replacementRetryDue: !orderId,
       timer: null,
       active: true,
       status: CHASE_ORDER_STATUS.Active,
@@ -9207,6 +9313,10 @@ export class HyperLiquidProvider implements PerpsProvider {
     // Best-effort still: a context change or closing transport falls back to
     // reporting the live id.
     if (generation !== this.#strategyGeneration) {
+      if (!orderId) {
+        // The waiting session owns no child, so there is nothing to retract.
+        throw new Error(PERPS_ERROR_CODES.ORDER_CHASE_ABANDONED);
+      }
       this.#deps.debugLogger.log('Chase placement outlived its provider', {
         orderId,
         restingPrice: quotePrice,
@@ -9235,6 +9345,26 @@ export class HyperLiquidProvider implements PerpsProvider {
     this.#chaseSessions.set(sessionId, session);
     this.#scheduleChaseTick(sessionId);
     this.#notifyChaseChange();
+
+    if (!orderId) {
+      this.#deps.debugLogger.log('Chase session waiting for its first rest', {
+        sessionId,
+        symbol: params.symbol,
+        restingPrice: quotePrice,
+        intervalMs,
+      });
+      // A confirmed would-cross refusal left the session waiting: the handle
+      // is live and cancelable now, with no child resting and no child ID to
+      // report. The next tick reprices from the latest book. `placement`
+      // tells consumers this is strategy acceptance, not a venue one.
+      return {
+        success: true,
+        orderId: sessionId,
+        childOrderIds: [],
+        placement: 'waiting',
+        submittedSize: formattedSize,
+      };
+    }
 
     this.#deps.debugLogger.log('Chase session started', {
       sessionId,
@@ -9324,54 +9454,77 @@ export class HyperLiquidProvider implements PerpsProvider {
    * @param params.marksSubscriptionCloid - Whether to mark the cloid, captured
    * when the session started. Passed explicitly rather than read live: a
    * replacement runs long after the fee resolution behind it was cleared.
-   * @param params.exchangeClient - Guarded client for this placement.
+   * @param params.onDispatch - Retain the tick child ID only once its write can reach the venue.
+   * @param params.exchangeClient - Client captured for the initial placement.
    * @param params.accountContext - Account/network/lifecycle captured by the
    * action that owns the chase.
    * @returns The resting order's exchange ID.
    */
-  async #restChaseOrder(params: {
-    assetId: number;
-    isBuy: boolean;
-    price: string;
-    size: string;
-    reduceOnly: boolean;
-    builder?: BuilderOrderContext;
-    marksSubscriptionCloid?: boolean;
-    accountContext: AccountSupportContext;
-    exchangeClient: ExchangeClient;
-  }): Promise<string> {
+  async #restChaseOrder(
+    params: {
+      assetId: number;
+      isBuy: boolean;
+      price: string;
+      size: string;
+      reduceOnly: boolean;
+      builder?: BuilderOrderContext;
+      marksSubscriptionCloid?: boolean;
+      accountContext: AccountSupportContext;
+    } & (
+      | { exchangeClient: ExchangeClient }
+      | { onDispatch: (cloid: string) => void }
+    ),
+  ): Promise<string> {
     await this.#assertAccountSupported(params.accountContext);
-    const result = await params.exchangeClient.order({
-      orders: this.#applySubscriptionCloid(
-        [
-          {
-            a: params.assetId,
-            b: params.isBuy,
-            p: params.price,
-            s: params.size,
-            r: params.reduceOnly,
-            // Post-only: a chase adds liquidity at the touch. Crossing would
-            // end the chase on its first tick at a worse price than resting.
-            t: { limit: { tif: 'Alo' as const } },
-          },
-        ],
-        undefined,
-        params.marksSubscriptionCloid,
-      ),
+    const orders = this.#applySubscriptionCloid(
+      [
+        {
+          a: params.assetId,
+          b: params.isBuy,
+          p: params.price,
+          s: params.size,
+          r: params.reduceOnly,
+          // Post-only: a chase adds liquidity at the touch. Crossing would
+          // end the chase on its first tick at a worse price than resting.
+          t: { limit: { tif: 'Alo' as const } },
+        },
+      ],
+      undefined,
+      params.marksSubscriptionCloid,
+    );
+    let client: ExchangeClient;
+    if ('exchangeClient' in params) {
+      client = params.exchangeClient;
+    } else {
+      const [child] = orders;
+      const cloid = child.c ?? createUnmarkedCloid();
+      child.c = cloid;
+      client = this.#getAccountGuardedExchangeClient(
+        params.accountContext,
+        'Chase replacement dispatch',
+        () => params.onDispatch(cloid),
+      );
+    }
+    const result = await client.order({
+      orders,
       grouping: 'na',
       ...(params.builder && { builder: params.builder }),
     });
 
     if (result.status !== 'ok') {
-      throw new Error(`Chase order failed: ${JSON.stringify(result)}`);
+      throw createStatusError(
+        `Chase order failed: ${JSON.stringify(result)}`,
+        result,
+      );
     }
 
     const orderId = this.#readOrderIdFromStatus(
       result.response?.data?.statuses?.[0],
     );
     if (!orderId) {
-      throw new Error(
+      throw createStatusError(
         `Chase order rejected: ${JSON.stringify(result.response?.data)}`,
+        result,
       );
     }
 
@@ -9479,6 +9632,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     if (session.orderId === null && !session.replacementRetryDue) {
       session.active = false;
       session.status = CHASE_ORDER_STATUS.Failed;
+      this.#reportWaitingSessionEnded(sessionId, session);
       this.#deps.debugLogger.log('Chase ended with nothing resting', {
         sessionId,
       });
@@ -9522,15 +9676,18 @@ export class HyperLiquidProvider implements PerpsProvider {
     }
 
     if (Date.now() >= session.deadline) {
-      // The window closed. The last order stays resting as an ordinary limit
-      // order and the session stays registered, so cancelling by its handle
-      // still reaches that order. A refused replacement left nothing resting,
-      // so that chase ends as the refusal would have.
+      // The window closed. A last order stays resting as an ordinary limit
+      // order, so the `duration_reached` status itself carries that; a session
+      // waiting to retry a confirmed would-cross refusal owns no child, and
+      // ending it like one would read as a limit order that is not there.
       session.active = false;
-      session.status =
-        session.orderId === null
-          ? CHASE_ORDER_STATUS.Failed
-          : CHASE_ORDER_STATUS.DurationReached;
+      if (session.orderId === null) {
+        session.status = CHASE_ORDER_STATUS.Canceled;
+        session.stopReason = CHASE_ORDER_STATUS.DurationReached;
+        this.#reportWaitingSessionEnded(sessionId, session);
+      } else {
+        session.status = CHASE_ORDER_STATUS.DurationReached;
+      }
       this.#deps.debugLogger.log('Chase session window closed', { sessionId });
       await this.#rebalanceChaseSession(session);
       return;
@@ -9556,6 +9713,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       session.active = false;
       session.status = rawQuotePrice.status;
       session.size = rawQuotePrice.remainingSize ?? '0';
+      this.#reportWaitingSessionEnded(sessionId, session);
       this.#deps.debugLogger.log('Chase order ended between ticks', {
         sessionId,
         status: session.status,
@@ -9625,8 +9783,20 @@ export class HyperLiquidProvider implements PerpsProvider {
     }
 
     if (session.orderId === null) {
-      // The venue refused the last replacement, so nothing rests and there is
-      // nothing to cancel. Rest the remainder at the touch just read.
+      // The venue refused the last attempt, so nothing rests and there is
+      // nothing to cancel. A reached distance bound must not start another
+      // retry cycle: stop here, before resting another child.
+      if (reachedMaxDistance && session.maxDistanceBps !== undefined) {
+        this.#stopChaseAtMaxDistance({
+          sessionId,
+          session,
+          maxDistanceBps: session.maxDistanceBps,
+          boundaryPrice: quotePrice,
+        });
+        await this.#rebalanceChaseSession(session);
+        return;
+      }
+      // Rest the remainder at the touch just read.
       if (
         !(await this.#restChaseReplacement(
           sessionId,
@@ -9640,22 +9810,11 @@ export class HyperLiquidProvider implements PerpsProvider {
     } else if (quotePrice !== session.restingPrice) {
       const outcome = await this.#cancelChaseChild(session);
 
-      // The cancel is a second round trip, and this is the window where a
-      // caller's `cancelOrder` does the most damage: it would cancel the order
-      // this tick has already cancelled, report the cancel incomplete, and then
-      // this tick would rest a replacement the caller has no idea exists.
-      // Stopping here leaves nothing on the book.
-      if (!session.active) {
-        // A refused cancel leaves the child resting. Preserve its ID so the
-        // caller that stopped this session can report an incomplete cancel and
-        // retry it instead of orphaning the order.
-        if (outcome !== CancelChildOutcome.Refused) {
-          session.orderId = null;
-        }
-        return;
-      }
-
       if (outcome === CancelChildOutcome.Refused) {
+        if (!session.active) {
+          // The caller that stopped the session still needs its resting ID.
+          return;
+        }
         // The exchange kept the order, so it is still resting at the old price.
         // Placing the replacement anyway would double the position. Leave it
         // alone and try again on the next tick, which is why this falls through
@@ -9665,75 +9824,68 @@ export class HyperLiquidProvider implements PerpsProvider {
           orderId: session.orderId,
         });
         reachedMaxDistance = false;
-      } else if (outcome === CancelChildOutcome.Gone) {
-        // The order left the book between ticks: it filled, or something else
-        // cancelled it. There is nothing left to chase.
-        const goneOrderId = session.orderId;
-        session.orderId = null;
-        session.active = false;
-        let remainder: ChaseOrderRemainder;
-        try {
-          remainder = await this.#readOrderRemainder(
-            goneOrderId,
-            CHASE_ORDER_STATUS_RETRY_COUNT,
-          );
-        } catch (error) {
-          session.status = CHASE_ORDER_STATUS.Failed;
-          this.#deps.debugLogger.log('Chase order status unavailable', {
-            sessionId,
-            orderId: goneOrderId,
-            error: ensureError(
-              error,
-              'HyperLiquidProvider.chaseGoneOrderStatus',
-            ).message,
-          });
-          await this.#rebalanceChaseSession(session);
+      } else {
+        const childOrderId = session.orderId;
+        if (childOrderId === null) {
+          // A snapshot already observed the child's terminal status.
           return;
         }
-        session.status = remainder.terminalStatus ?? CHASE_ORDER_STATUS.Failed;
-        if (remainder.remainingSize !== null) {
-          session.size = remainder.remainingSize;
-        }
-        this.#deps.debugLogger.log('Chase order no longer resting', {
-          sessionId,
-          status: session.status,
-          remainingSize: session.size,
-        });
-        await this.#rebalanceChaseSession(session);
-        return;
-      } else {
-        // The cancel is confirmed, so the session owns nothing from here on.
-        // Recorded before the read rather than after it: a read that rejects
-        // would otherwise leave the session naming an order that is already off
-        // the book, and recovery would reschedule a chase with nothing resting.
-        const cancelledOrderId = session.orderId;
-        session.replacingOrderId = cancelledOrderId;
+        session.replacingOrderId = childOrderId;
         session.orderId = null;
 
-        // No further fills can reach a cancelled order, so what it did not fill
-        // is now fixed. Sampling before the cancel would have left a window in
-        // which a fill lands and is then re-placed.
+        // Sample after the cancel, so fills that landed during the round trip
+        // count both toward a replacement and toward a concurrent user stop.
         let remainder: ChaseOrderRemainder;
         try {
           remainder = await this.#readOrderRemainder(
-            cancelledOrderId,
+            childOrderId,
             CHASE_ORDER_STATUS_RETRY_COUNT,
           );
         } catch (error) {
           session.replacingOrderId = null;
-          throw error;
+          if (session.active && outcome === CancelChildOutcome.Cancelled) {
+            throw error;
+          }
+          this.#deps.debugLogger.log('Chase order status unavailable', {
+            sessionId,
+            orderId: childOrderId,
+            error: ensureError(error, 'HyperLiquidProvider.chaseRepriceStatus')
+              .message,
+          });
+          if (session.active) {
+            // The active chase lost its child and could not determine why.
+            session.active = false;
+            session.status = CHASE_ORDER_STATUS.Failed;
+            await this.#rebalanceChaseSession(session);
+          } else {
+            // The user stopped this tick; don't publish a guessed ending.
+            session.unresolvedOrderId = childOrderId;
+          }
+          return;
         }
 
-        // Another round trip, another window for a cancel to land. By now the
-        // old order is already off the book, so a cancel that arrived during it
-        // found nothing to cancel and reported success — resting a replacement
-        // after that would put an order on the book the caller believes is gone
-        // and has no handle for.
-        if (!session.active || !this.#chaseSessions.has(sessionId)) {
+        if (
+          !session.active ||
+          !this.#chaseSessions.has(sessionId) ||
+          outcome === CancelChildOutcome.Gone
+        ) {
           session.replacingOrderId = null;
-          this.#deps.debugLogger.log('Chase cancelled mid-reprice', {
-            sessionId,
-          });
+          if (remainder.terminalStatus !== null) {
+            session.status = remainder.terminalStatus;
+            session.size = remainder.remainingSize ?? '0';
+          } else if (outcome === CancelChildOutcome.Cancelled) {
+            session.status = CHASE_ORDER_STATUS.Canceled;
+            session.size = remainder.remainingSize ?? session.size;
+          } else {
+            // Gone rules out a replacement, not a fill. An open status cannot
+            // distinguish a fill from a cancellation while the index catches up.
+            session.status = CHASE_ORDER_STATUS.TerminationPending;
+            session.unresolvedOrderId = childOrderId;
+          }
+          if (session.active) {
+            session.active = false;
+            await this.#rebalanceChaseSession(session);
+          }
           return;
         }
 
@@ -9749,6 +9901,7 @@ export class HyperLiquidProvider implements PerpsProvider {
           session.size = remainder.remainingSize ?? '0';
           session.status =
             remainder.terminalStatus ?? CHASE_ORDER_STATUS.Failed;
+          this.#reportWaitingSessionEnded(sessionId, session);
           this.#deps.debugLogger.log('Chase order has no remainder', {
             sessionId,
             status: session.status,
@@ -9771,22 +9924,11 @@ export class HyperLiquidProvider implements PerpsProvider {
     }
 
     if (reachedMaxDistance && session.maxDistanceBps !== undefined) {
-      session.active = false;
-      session.status = CHASE_ORDER_STATUS.MaxDistanceReached;
-      this.#deps.debugLogger.log('Chase max distance reached', {
+      this.#stopChaseAtMaxDistance({
         sessionId,
-        restingPrice: session.restingPrice,
+        session,
         maxDistanceBps: session.maxDistanceBps,
-      });
-      this.#onChaseOrderMaxDistanceReached?.({
-        handle: sessionId,
-        symbol: session.symbol,
-        side: session.isBuy ? 'buy' : 'sell',
-        restingOrderId: session.orderId,
-        restingPrice: session.restingPrice,
-        maxDistanceBps: session.maxDistanceBps,
-        timestamp: Date.now(),
-        providerId: PROVIDER_CONFIG.DefaultProvider,
+        boundaryPrice: session.restingPrice,
       });
       await this.#rebalanceChaseSession(session);
       return;
@@ -9795,6 +9937,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     if (session.repricings >= session.maxRepricings) {
       session.active = false;
       session.status = CHASE_ORDER_STATUS.RepricingLimitReached;
+      this.#reportWaitingSessionEnded(sessionId, session);
       this.#deps.debugLogger.log('Chase repricing cap reached', { sessionId });
       await this.#rebalanceChaseSession(session);
       return;
@@ -9816,8 +9959,10 @@ export class HyperLiquidProvider implements PerpsProvider {
    *   venue refused the submission.
    * - A refusal the first placement would retry, such as a post-only order that
    *   would have matched because the touch moved during the round trip, leaves
-   *   nothing resting. The session stays active and the next tick rests the
-   *   remainder at the touch it reads then, up to
+   *   nothing resting. A confirmed would-cross refusal is retried without
+   *   bound: the session stays active and the next tick rests the remainder at
+   *   the touch it reads then. A retryable refusal that is not would-cross,
+   *   such as an oracle-distance rejection, keeps its cap of
    *   `CHASE_ORDER_CONFIG.InitialPlacementAttempts` refusals in a row.
    *
    * Any other refusal, or one past that limit, still throws, and tick recovery
@@ -9845,6 +9990,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         parseFloat(size) < parseFloat(session.originalSize)
           ? CHASE_ORDER_STATUS.Filled
           : CHASE_ORDER_STATUS.Failed;
+      this.#reportWaitingSessionEnded(sessionId, session);
       this.#deps.debugLogger.log('Chase remainder below venue minimum', {
         sessionId,
         remainingSize: size,
@@ -9867,6 +10013,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       settleReplacement = resolve;
     });
 
+    let submittedCloid: string | undefined;
     try {
       // Cleared first, so a refusal that ends the chase leaves no retry due.
       session.replacementRetryDue = false;
@@ -9877,12 +10024,11 @@ export class HyperLiquidProvider implements PerpsProvider {
         size,
         reduceOnly: session.reduceOnly,
         builder: session.builder,
+        onDispatch: (cloid) => {
+          submittedCloid = cloid;
+        },
         marksSubscriptionCloid: session.marksSubscriptionCloid,
         accountContext: session.accountContext,
-        exchangeClient: this.#getAccountGuardedExchangeClient(
-          session.accountContext,
-          'Chase replacement dispatch',
-        ),
       });
       session.size = size;
       session.replacementRefusals = 0;
@@ -9891,13 +10037,32 @@ export class HyperLiquidProvider implements PerpsProvider {
       // Recorded so the next tick, or the failed session, reports what is
       // actually left to chase.
       session.size = size;
-      session.replacementRefusals += 1;
-      if (
-        !isRetryableChasePlacementError(error) ||
-        session.replacementRefusals >=
+      const wouldCross = isPostOnlyWouldCrossError(error);
+      if (!wouldCross) {
+        // Only refusals that are not a confirmed would-cross rejection count
+        // against the cap, so a run of would-cross refusals cannot consume
+        // another refusal's three attempts.
+        session.replacementRefusals += 1;
+        if (!isRetryableChasePlacementError(error)) {
+          const [status] = this.#readOrderErrorStatuses(error) ?? [];
+          if (
+            submittedCloid &&
+            !this.#isDefinitiveOrderRejection(error) &&
+            !(isStatusObject(status) && typeof status.error === 'string')
+          ) {
+            // No definitive venue refusal. Stop before retrying or reporting
+            // an ending; the client ID is the only safe way to find the child.
+            session.unresolvedSubmission = { cloid: submittedCloid, price };
+            this.#stopChaseSession(sessionId);
+          }
+          throw error;
+        }
+        if (
+          session.replacementRefusals >=
           CHASE_ORDER_CONFIG.InitialPlacementAttempts
-      ) {
-        throw error;
+        ) {
+          throw error;
+        }
       }
       session.replacementRetryDue = true;
       session.retryingOrderId ??= session.replacingOrderId;
@@ -9914,9 +10079,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       session.pendingReplacement = null;
       settleReplacement?.();
     }
-    session.restingPrice = price;
-    session.repricings += 1;
-
+    this.#recordChaseRest(sessionId, session, session.orderId, price);
     this.#deps.debugLogger.log('Chase re-priced', {
       sessionId,
       orderId: session.orderId,
@@ -9937,6 +10100,105 @@ export class HyperLiquidProvider implements PerpsProvider {
       return false;
     }
     return session.active;
+  }
+
+  /**
+   * Record a proved acceptance, from either placement or an exact status lookup.
+   *
+   * @param sessionId - Stable handle.
+   * @param session - Session owning the child.
+   * @param orderId - Exchange-assigned child ID.
+   * @param price - Submitted limit price.
+   */
+  #recordChaseRest(
+    sessionId: string,
+    session: ChaseSession,
+    orderId: string,
+    price: string,
+  ): void {
+    session.restingPrice = price;
+    if (session.pendingInitialPlacement) {
+      // The session's first child just rested. This was a placement, not a
+      // repricing, so the repricing count stays at zero and the waiting
+      // marker is cleared. First venue acceptance is the placement-success
+      // boundary: pushed once as data, so the analytics owner needs no read
+      // and no subscription to see it.
+      session.pendingInitialPlacement = false;
+      session.settledReported = true;
+      this.#onWaitingChaseSettled?.({
+        handle: sessionId,
+        outcome: 'rested',
+        restingOrderId: orderId,
+        restingPrice: price,
+        timestamp: Date.now(),
+        providerId: this.protocolId,
+      });
+    } else {
+      session.repricings += 1;
+    }
+  }
+
+  /**
+   * Recover only the submitted client ID, never a similar order on the book.
+   * Unknown IDs can be transient; they are not evidence of non-acceptance.
+   *
+   * @param handle - Stable Chase handle.
+   * @param session - Session with a possibly accepted child.
+   */
+  async #reconcileChaseSubmission(
+    handle: string,
+    session: ChaseSession,
+  ): Promise<void> {
+    const submission = session.unresolvedSubmission;
+    if (!submission) {
+      return;
+    }
+    const { accountContext } = session;
+    await this.#assertAccountContextCurrent(
+      accountContext,
+      'Chase submission reconciliation',
+    );
+    const result = await this.#clientService
+      .getInfoClient()
+      .orderStatus({
+        user: accountContext.userAddress,
+        oid: submission.cloid,
+      })
+      .catch(() => undefined);
+    await this.#assertAccountContextCurrent(
+      accountContext,
+      'Chase submission reconciliation',
+    );
+    if (
+      session.unresolvedSubmission !== submission ||
+      result?.status !== 'order'
+    ) {
+      return;
+    }
+    const { order, status } = result.order;
+    if (
+      order.cloid?.toLowerCase() !== submission.cloid.toLowerCase() ||
+      order.coin !== session.symbol ||
+      !hasProperty(HISTORICAL_ORDER_STATUS_BY_SDK_STATUS, status) ||
+      !Number.isFinite(parseFloat(order.sz)) ||
+      !Number.isSafeInteger(order.oid) ||
+      order.oid <= 0
+    ) {
+      return;
+    }
+    delete session.unresolvedSubmission;
+    if (status === 'rejected' || status.endsWith('Rejected')) {
+      session.status = CHASE_ORDER_STATUS.Failed;
+      this.#reportWaitingSessionEnded(handle, session);
+      return;
+    }
+    const childId = String(order.oid);
+    const remainder = getChaseRemainder(status, order.sz);
+    session.orderId = remainder.terminalStatus === null ? childId : null;
+    session.status =
+      remainder.terminalStatus ?? CHASE_ORDER_STATUS.TerminationPending;
+    session.size = remainder.remainingSize ?? '0';
+    this.#recordChaseRest(handle, session, childId, submission.price);
   }
 
   /**
@@ -10103,33 +10365,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       throw new ChaseOrderStatusUnavailableError();
     }
 
-    const remaining = String(status.order.order.sz);
-    const remainingSize = parseFloat(remaining) > 0 ? remaining : null;
-    switch (status.order.status) {
-      case 'open':
-      case 'triggered':
-        return { remainingSize, terminalStatus: null };
-      case 'filled':
-        return {
-          remainingSize: null,
-          terminalStatus: CHASE_ORDER_STATUS.Filled,
-        };
-      case 'canceled':
-        return remainingSize === null
-          ? {
-              remainingSize: null,
-              terminalStatus: CHASE_ORDER_STATUS.Filled,
-            }
-          : {
-              remainingSize,
-              terminalStatus: CHASE_ORDER_STATUS.Canceled,
-            };
-      default:
-        return {
-          remainingSize,
-          terminalStatus: CHASE_ORDER_STATUS.Failed,
-        };
-    }
+    return getChaseRemainder(status.order.status, status.order.order.sz);
   }
 
   /**
@@ -10250,11 +10486,114 @@ export class HyperLiquidProvider implements PerpsProvider {
     if (wasActive) {
       session.status = CHASE_ORDER_STATUS.TerminationPending;
     }
+    this.#reportWaitingSessionEnded(sessionId, session);
     if (session.timer) {
       clearTimeout(session.timer);
       session.timer = null;
     }
     this.#notifyChaseChange();
+  }
+
+  /**
+   * Settle the first-rest watch of a session that stopped without ever
+   * resting, pushing that outcome once. Every path that stops a session
+   * calls this; it reports only one that was waiting and owns no child, so
+   * the watch of any other session stays untouched.
+   *
+   * A stop can arrive while the session's first submission is in flight — a
+   * cancel or a disconnect during the waiting tick. The venue's answer to
+   * that submission decides the outcome, so the push waits for it to
+   * settle: an accepted attempt is reported by the first-rest path instead,
+   * and only a refused one ends the watch here.
+   *
+   * @param sessionId - Session that stopped.
+   * @param session - The session itself.
+   */
+  #reportWaitingSessionEnded(sessionId: string, session: ChaseSession): void {
+    if (
+      session.unresolvedSubmission !== undefined ||
+      session.settledReported ||
+      !session.pendingInitialPlacement ||
+      session.orderId !== null
+    ) {
+      return;
+    }
+    if (session.pendingReplacement) {
+      // Re-evaluated after the in-flight submission settles: if it rested,
+      // the first-rest path reports the watch; if it was refused, the
+      // session owns nothing and the ended outcome fires below.
+      session.pendingReplacement
+        .then(() => {
+          if (session.active) {
+            // A tick re-admitted the session; its own paths report.
+            return;
+          }
+          this.#reportWaitingSessionEnded(sessionId, session);
+        })
+        .catch(() => undefined);
+      return;
+    }
+    session.settledReported = true;
+    this.#onWaitingChaseSettled?.({
+      handle: sessionId,
+      outcome: 'ended',
+      timestamp: Date.now(),
+      providerId: this.protocolId,
+    });
+  }
+
+  /**
+   * Stop a chase at its configured adverse-distance boundary: mark it stopped,
+   * log it and report the boundary through the callback.
+   *
+   * A session with a surviving child keeps the `max_distance_reached` status
+   * itself — the child really is resting as an ordinary limit order, and the
+   * event names its price. One with nothing resting takes `canceled` with the
+   * reason in `stopReason`, and its event carries no resting price: the
+   * boundary quote it never used stays in the log under its own name.
+   *
+   * @param options - Stop inputs.
+   * @param options.sessionId - Session being stopped.
+   * @param options.session - The session itself.
+   * @param options.maxDistanceBps - The configured boundary, already narrowed
+   * by the caller.
+   * @param options.boundaryPrice - The clamped quote the next attempt would
+   * have rested at.
+   */
+  #stopChaseAtMaxDistance(options: {
+    sessionId: string;
+    session: ChaseSession;
+    maxDistanceBps: number;
+    boundaryPrice: string;
+  }): void {
+    const { sessionId, session, maxDistanceBps, boundaryPrice } = options;
+    const restingOrderId = session.orderId;
+    const restingPrice =
+      restingOrderId === null ? undefined : session.restingPrice;
+    session.active = false;
+    if (restingOrderId === null) {
+      session.status = CHASE_ORDER_STATUS.Canceled;
+      session.stopReason = CHASE_ORDER_STATUS.MaxDistanceReached;
+      this.#reportWaitingSessionEnded(sessionId, session);
+    } else {
+      session.status = CHASE_ORDER_STATUS.MaxDistanceReached;
+    }
+    this.#deps.debugLogger.log('Chase max distance reached', {
+      sessionId,
+      restingOrderId,
+      ...(restingPrice === undefined ? { boundaryPrice } : { restingPrice }),
+      maxDistanceBps,
+    });
+    this.#onChaseOrderMaxDistanceReached?.({
+      handle: sessionId,
+      symbol: session.symbol,
+      side: session.isBuy ? 'buy' : 'sell',
+      restingOrderId,
+      ...(restingPrice === undefined ? {} : { restingPrice }),
+      maxDistanceBps,
+      timestamp: Date.now(),
+      providerId: this.protocolId,
+    });
   }
 
   /** Tell the change subscribers that a chase session may have changed. */
@@ -10363,7 +10702,8 @@ export class HyperLiquidProvider implements PerpsProvider {
     if (
       session.orderId !== null ||
       session.replacingOrderId !== null ||
-      session.pendingReplacement !== null
+      session.pendingReplacement !== null ||
+      session.unresolvedSubmission !== undefined
     ) {
       return false;
     }
@@ -10613,18 +10953,30 @@ export class HyperLiquidProvider implements PerpsProvider {
     return orders;
   }
 
-  /**
-   * Return stable client-facing snapshots for the Chase sessions this provider
-   * instance retains for the current account and network. Sessions placed by
-   * another account or on another network stay retained but are not listed. A
-   * read may refresh the current child order's remaining size from the venue,
-   * throttled to the Chase interval. With no account selected the list is
-   * empty; any other failure to read the account rejects, so an unknown
-   * account is never reported as having no Chases.
-   *
-   * @returns Current Chase session snapshots.
-   */
-  async getChaseOrders(): Promise<ChaseOrder[]> {
+  /** @returns Local batch-cancel targets without refreshing venue status. */
+  async getChaseOrdersForBatchCancel(): Promise<
+    Pick<ChaseOrder, 'handle' | 'symbol' | 'restingOrderId'>[]
+  > {
+    if (this.#chaseSessions.size === 0) {
+      return [];
+    }
+    const sessions = await this.#getScopedChaseSessions();
+    return sessions
+      .filter(
+        ([, session]) =>
+          session.active ||
+          session.unresolvedSubmission !== undefined ||
+          session.orderId !== null,
+      )
+      .map(([handle, session]) => ({
+        handle,
+        symbol: session.symbol,
+        restingOrderId: session.orderId,
+      }));
+  }
+
+  /** @returns Sessions belonging to the currently selected account and network. */
+  async #getScopedChaseSessions(): Promise<[string, ChaseSession][]> {
     const currentAddress = await this.#walletService
       .getUserAddressWithDefault()
       .then((address) => address.toLowerCase())
@@ -10640,11 +10992,26 @@ export class HyperLiquidProvider implements PerpsProvider {
     const currentNetwork = this.#clientService.isTestnetMode()
       ? 'testnet'
       : 'mainnet';
-    const sessions = [...this.#chaseSessions.entries()].filter(
+    return [...this.#chaseSessions.entries()].filter(
       ([, session]) =>
         session.accountContext.userAddress.toLowerCase() === currentAddress &&
         session.accountContext.network === currentNetwork,
     );
+  }
+
+  /**
+   * Return stable client-facing snapshots for the Chase sessions this provider
+   * instance retains for the current account and network. Sessions placed by
+   * another account or on another network stay retained but are not listed. A
+   * read may refresh the current child order's remaining size from the venue,
+   * throttled to the Chase interval. With no account selected the list is
+   * empty; any other failure to read the account rejects, so an unknown
+   * account is never reported as having no Chases.
+   *
+   * @returns Current Chase session snapshots.
+   */
+  async getChaseOrders(): Promise<ChaseOrder[]> {
+    const sessions = await this.#getScopedChaseSessions();
     const snapshots = await Promise.all(
       sessions.map(async ([handle, session]) => {
         const now = Date.now();
@@ -10694,6 +11061,7 @@ export class HyperLiquidProvider implements PerpsProvider {
                 }
                 session.status = liveRemainder.terminalStatus;
                 snapshotRemainingSize = session.size;
+                this.#reportWaitingSessionEnded(handle, session);
               }
             }
           } catch (error) {
@@ -10706,6 +11074,10 @@ export class HyperLiquidProvider implements PerpsProvider {
           }
         }
 
+        if (session.unresolvedSubmission && isFollowUpDue) {
+          await this.#reconcileChaseSubmission(handle, session);
+          snapshotRemainingSize = session.size;
+        }
         if (session.unresolvedOrderId !== undefined && isFollowUpDue) {
           const remainder = await this.#readOrderRemainder(
             session.unresolvedOrderId,
@@ -10757,6 +11129,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     return (
       (session.isRemainderStale === true && session.orderId !== null) ||
       session.unresolvedOrderId !== undefined ||
+      session.unresolvedSubmission !== undefined ||
       (!session.active && session.hip3Transfer !== undefined)
     );
   }
@@ -10803,19 +11176,12 @@ export class HyperLiquidProvider implements PerpsProvider {
     session: ChaseSession,
     remainingSize: string = session.size,
   ): ChaseOrder {
-    const arrival = Number.parseFloat(session.arrivalPrice);
-    const resting = Number.parseFloat(session.restingPrice);
-    const adverseDistance = session.isBuy
-      ? resting - arrival
-      : arrival - resting;
-    const measuredDistance =
-      Number.isFinite(arrival) &&
-      arrival > 0 &&
-      Number.isFinite(adverseDistance)
-        ? Math.round(
-            (Math.max(0, adverseDistance) / arrival) * BASIS_POINTS_DIVISOR,
-          )
-        : 0;
+    // A chase that has never rested owns no price at all — not the one a
+    // refused attempt used, nor the next attempt may use. One that rested
+    // and has since been cancelled or filled keeps its last chased price.
+    const distanceChasedBps = session.pendingInitialPlacement
+      ? undefined
+      : measuredDistanceBps(session);
     return {
       handle,
       symbol: session.symbol,
@@ -10823,15 +11189,18 @@ export class HyperLiquidProvider implements PerpsProvider {
       originalSize: session.originalSize,
       remainingSize,
       arrivalPrice: session.arrivalPrice,
-      restingPrice: session.restingPrice,
+      ...(!session.pendingInitialPlacement && {
+        restingPrice: session.restingPrice,
+      }),
+      ...(distanceChasedBps !== undefined && { distanceChasedBps }),
       restingOrderId: session.orderId,
-      distanceChasedBps: measuredDistance,
       ...(session.maxDistanceBps === undefined
         ? {}
         : { maxDistanceBps: session.maxDistanceBps }),
       repricings: session.repricings,
       startedAt: session.startedAt,
       status: session.status,
+      ...(session.stopReason ? { stopReason: session.stopReason } : {}),
     };
   }
 
@@ -10858,12 +11227,15 @@ export class HyperLiquidProvider implements PerpsProvider {
           continue;
         }
         this.#stopChaseSession(sessionId);
-        // A refused replacement left nothing resting, and its retry will not
-        // run while backgrounded, so it ends as the refusal would have.
-        session.status =
-          session.orderId === null
-            ? CHASE_ORDER_STATUS.Failed
-            : CHASE_ORDER_STATUS.Backgrounded;
+        // Backgrounding is what actually happened, including for a session
+        // waiting to retry a confirmed would-cross refusal: it owns no child,
+        // so its status must not read as one resting as a limit order.
+        if (session.orderId === null) {
+          session.status = CHASE_ORDER_STATUS.Canceled;
+          session.stopReason = CHASE_ORDER_STATUS.Backgrounded;
+        } else {
+          session.status = CHASE_ORDER_STATUS.Backgrounded;
+        }
       }
       return await this.getChaseOrders();
     } finally {
@@ -11175,21 +11547,29 @@ export class HyperLiquidProvider implements PerpsProvider {
     // otherwise re-place the very order being cancelled.
     this.#stopChaseSession(params.orderId);
 
-    // A replacement already in flight cannot be called off, so the cancel waits
-    // for it and then cancels whatever it rested. Deciding without waiting would
-    // read the session's null `orderId` as "nothing rests" and report a clean
-    // cancellation over an order that was about to appear on the book.
-    if (session.pendingReplacement) {
-      await session.pendingReplacement;
+    // A tick can own the child cancel, its remainder read, or a replacement
+    // placement. Join it before interpreting a null orderId as a known ending.
+    await this.#chaseTickQueue;
+    if (session.unresolvedSubmission) {
+      await this.#reconcileChaseSubmission(params.orderId, session);
+      if (session.unresolvedSubmission) {
+        return createErrorResult(
+          new Error(PERPS_ERROR_CODES.ORDER_STRATEGY_CANCEL_INCOMPLETE),
+          { success: false, orderId: params.orderId },
+        );
+      }
     }
 
-    // Nothing rests: the order filled, something else cancelled it, or a
-    // replacement failed to go up. Either way the session ends cleanly.
     if (session.orderId === null) {
-      // The session already holds its ending, unless it was still running.
-      const chaseOrder = isChaseOrderRunning(session)
-        ? undefined
-        : this.#chaseSnapshot(params.orderId, session);
+      if (session.unresolvedOrderId !== undefined) {
+        // Leave the session registered for a later terminal status read.
+        return { success: true, orderId: params.orderId };
+      }
+      if (isChaseOrderRunning(session)) {
+        // Stopped between placements with no outstanding child to reconcile.
+        session.status = CHASE_ORDER_STATUS.Canceled;
+      }
+      const chaseOrder = this.#chaseSnapshot(params.orderId, session);
       session.removeAfterRebalance = true;
       if (await this.#rebalanceChaseSession(session)) {
         this.#chaseSessions.delete(params.orderId);
@@ -11197,7 +11577,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       return {
         success: true,
         orderId: params.orderId,
-        ...(chaseOrder ? { chaseOrder } : {}),
+        chaseOrder,
       };
     }
 
@@ -11556,7 +11936,7 @@ export class HyperLiquidProvider implements PerpsProvider {
    * @param error - SDK exchange error.
    * @returns Exact reported statuses, or undefined for no authoritative batch.
    */
-  #readProtectionErrorStatuses(error: unknown): unknown[] | undefined {
+  #readOrderErrorStatuses(error: unknown): unknown[] | undefined {
     const response =
       error instanceof Error && hasProperty(error, 'response')
         ? error.response
@@ -11576,7 +11956,7 @@ export class HyperLiquidProvider implements PerpsProvider {
    * @param error - SDK exchange error.
    * @returns Whether the venue authoritatively rejected the entire action.
    */
-  #isDefinitiveProtectionRejection(error: unknown): boolean {
+  #isDefinitiveOrderRejection(error: unknown): boolean {
     const response =
       error instanceof Error && hasProperty(error, 'response')
         ? error.response
@@ -12184,8 +12564,12 @@ export class HyperLiquidProvider implements PerpsProvider {
     // ID while an ordinary cancel is in flight; cancelling through the stable
     // session handle stops the loop, joins any replacement, and removes the
     // current child instead of leaving a replacement chasing behind the user.
+    // The handle itself matches too: a session waiting to retry a confirmed
+    // would-cross refusal owns no child, and cancelling by its handle is the
+    // only way to reach it.
     const owningChase = [...this.#chaseSessions.entries()].find(
-      ([, session]) =>
+      ([handle, session]) =>
+        handle === params.orderId ||
         session.orderId === params.orderId ||
         session.replacingOrderId === params.orderId ||
         session.retryingOrderId === params.orderId,
@@ -12193,8 +12577,6 @@ export class HyperLiquidProvider implements PerpsProvider {
     let accountContext: AccountSupportContext | undefined;
     try {
       if (owningChase) {
-        this.#stopChaseSession(owningChase[0]);
-        await this.#chaseTickQueue;
         const result = await this.#cancelChaseOrder({
           ...params,
           orderId: owningChase[0],
@@ -12324,11 +12706,14 @@ export class HyperLiquidProvider implements PerpsProvider {
     }));
 
     // Resolve Chase ownership before the first await. A queued reprice may
-    // replace the child ID, but the stable session handle still reaches it.
+    // replace the child ID, but the stable session handle still reaches it —
+    // including a session waiting to retry a confirmed would-cross refusal,
+    // which owns no child and is reachable only by its handle.
     const chaseSessions = [...this.#chaseSessions.entries()];
     const chaseRoutes = params.flatMap((order, index) => {
       const owner = chaseSessions.find(
-        ([, session]) =>
+        ([handle, session]) =>
+          handle === order.orderId ||
           session.orderId === order.orderId ||
           session.replacingOrderId === order.orderId ||
           session.retryingOrderId === order.orderId,
@@ -12345,9 +12730,6 @@ export class HyperLiquidProvider implements PerpsProvider {
       );
       for (const handle of new Set(chaseRoutes.map((route) => route.handle))) {
         this.#stopChaseSession(handle);
-      }
-      if (chaseRoutes.length > 0) {
-        await this.#chaseTickQueue;
       }
       for (const { handle, index, order } of chaseRoutes) {
         const result = await this.#cancelStrategyOrder({
@@ -13578,7 +13960,7 @@ export class HyperLiquidProvider implements PerpsProvider {
 
       const generatedCloids = new Set<string>();
       for (const order of orders) {
-        order.c = createUnmarkedProtectionCloid(generatedCloids);
+        order.c = createUnmarkedCloid(generatedCloids);
       }
       const assertCurrentPosition = async (): Promise<void> => {
         await assertScope();
@@ -13738,7 +14120,7 @@ export class HyperLiquidProvider implements PerpsProvider {
 
           const restorationOrders = entries.map((entry) => ({
             ...entry.order,
-            c: createUnmarkedProtectionCloid(generatedCloids),
+            c: createUnmarkedCloid(generatedCloids),
           }));
           const sentRestorationOrders = this.#applySubscriptionCloid(
             restorationOrders,
@@ -13768,8 +14150,8 @@ export class HyperLiquidProvider implements PerpsProvider {
             );
             restorationFailure = failure;
             statuses =
-              this.#readProtectionErrorStatuses(error) ??
-              (this.#isDefinitiveProtectionRejection(error)
+              this.#readOrderErrorStatuses(error) ??
+              (this.#isDefinitiveOrderRejection(error)
                 ? entries.map(() => ({ error: failure.message }))
                 : []);
             this.#deps.debugLogger.log(
@@ -13994,12 +14376,12 @@ export class HyperLiquidProvider implements PerpsProvider {
           accountContext,
         );
         await assertScope();
-        const statuses = this.#readProtectionErrorStatuses(error);
+        const statuses = this.#readOrderErrorStatuses(error);
         if (statuses !== undefined) {
           placementStatuses = statuses;
         } else if (
           replacementMayHaveDispatched &&
-          !this.#isDefinitiveProtectionRejection(error)
+          !this.#isDefinitiveOrderRejection(error)
         ) {
           // Arbitrary transport/HTTP failures do not prove non-processing.
           placementStatuses = [];
@@ -19688,6 +20070,23 @@ export class HyperLiquidProvider implements PerpsProvider {
           async (session) => await this.#rebalanceChaseSession(session),
         ),
       );
+      // A dispatched child may still be live. Release its watch without claiming
+      // a refusal: once this registry is gone there can be no reconciliation.
+      for (const [handle, session] of this.#chaseSessions) {
+        if (
+          session.pendingInitialPlacement &&
+          !session.settledReported &&
+          session.unresolvedSubmission
+        ) {
+          session.settledReported = true;
+          this.#onWaitingChaseSettled?.({
+            handle,
+            outcome: 'unconfirmed',
+            timestamp: Date.now(),
+            providerId: this.protocolId,
+          });
+        }
+      }
       this.#chaseSessions.clear();
       this.#chaseTerminations.clear();
       this.#terminatedChaseHandles.clear();
