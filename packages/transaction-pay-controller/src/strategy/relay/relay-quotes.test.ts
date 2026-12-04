@@ -49,6 +49,7 @@ import {
   getTokenFiatRate,
   getTokenInfo,
 } from '../../utils/token.js';
+import { QuoteError } from '../../utils/validation.js';
 import { getRelayQuotes } from './relay-quotes.js';
 import { validateRelayQuotes } from './relay-validation.js';
 import type {
@@ -5489,6 +5490,34 @@ describe('Relay Quotes Utils', () => {
           transaction: TRANSACTION_META_MOCK,
         }),
       ).rejects.toThrow('Fetch error');
+    });
+
+    it('throws an amount too high quote error if the proxy rejects the amount as above its maximum', async () => {
+      successfulFetchMock.mockResolvedValue({
+        ok: false,
+        status: 400,
+        json: async () => ({
+          errorCode: 'AMOUNT_TOO_HIGH',
+          maxAmountUsd: 500000,
+          message: 'relay amount 600000 USD exceeds the maximum of 500000 USD',
+          statusCode: 400,
+        }),
+      });
+
+      await expect(
+        getRelayQuotes({
+          accountSupports7702: true,
+          messenger,
+          requests: [QUOTE_REQUEST_MOCK],
+          transaction: TRANSACTION_META_MOCK,
+        }),
+      ).rejects.toStrictEqual(
+        new QuoteError({
+          maxAmountUsd: 500000,
+          message: 'relay amount 600000 USD exceeds the maximum of 500000 USD',
+          reason: 'amount-too-high',
+        }),
+      );
     });
 
     it('throws if source token fiat rate is unavailable', async () => {
