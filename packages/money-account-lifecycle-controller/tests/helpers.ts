@@ -85,7 +85,7 @@ export const MIGRATING_IDENTITY: DerivedIdentity & {
     from: MONEY_ACCOUNT_ADDRESS,
     to: SUCCESSOR_ADDRESS,
     steps: [
-      { step: 'SUCCESSOR_DEPOSIT_INTENT', completed: false },
+      { step: 'SUCCESSOR_STANDARD_DEPOSIT_INTENT', completed: false },
       { step: 'ROOT_DELEGATION', completed: false },
     ],
     transfer: null,

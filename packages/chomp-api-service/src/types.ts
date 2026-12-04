@@ -288,12 +288,16 @@ export type CreateWithdrawalResponse = {
 
 /**
  * A step that must be completed before a migration link counts as complete.
+ * `SUCCESSOR_PREMIUM_DEPOSIT_INTENT`, `SUCCESSOR_PREMIUM_WITHDRAWAL_INTENT`,
  * `SUCCESSOR_SUBSCRIPTION_INTENT` and `TRANSFER_INTENT_PVMUSD` are only
- * required for premium subscribers.
+ * required for a premium link. The standard deposit and withdrawal intents
+ * of the successor are required for every link.
  */
 export type MigrationStep =
-  | 'SUCCESSOR_DEPOSIT_INTENT'
-  | 'SUCCESSOR_WITHDRAWAL_INTENT'
+  | 'SUCCESSOR_STANDARD_DEPOSIT_INTENT'
+  | 'SUCCESSOR_STANDARD_WITHDRAWAL_INTENT'
+  | 'SUCCESSOR_PREMIUM_DEPOSIT_INTENT'
+  | 'SUCCESSOR_PREMIUM_WITHDRAWAL_INTENT'
   | 'SUCCESSOR_SUBSCRIPTION_INTENT'
   | 'SUCCESSOR_MONITORED'
   | 'ROOT_DELEGATION'
