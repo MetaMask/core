@@ -141,16 +141,14 @@ export type PermissionControllerRevokePermissionForAllSubjectsAction = {
  * Gets the caveat of the specified type, if any, for the permission of
  * the subject corresponding to the given origin.
  *
- * Throws an error if the subject does not have a permission with the
- * specified target name.
- *
  * @template TargetName - The permission target name. Should be inferred.
  * @template CaveatType - The valid caveat types for the permission. Should
  * be inferred.
  * @param origin - The origin of the subject.
  * @param target - The target name of the permission.
  * @param caveatType - The type of the caveat to get.
- * @returns The caveat, or `undefined` if no such caveat exists.
+ * @returns The caveat, or `undefined` if the permission is not granted or
+ * the caveat does not exist on the permission.
  */
 export type PermissionControllerGetCaveatAction = {
   type: `PermissionController:getCaveat`;

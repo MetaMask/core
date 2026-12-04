@@ -36,6 +36,10 @@ import type { KeyringControllerSignTypedMessageAction } from '@metamask/keyring-
 import type { Messenger } from '@metamask/messenger';
 import type { MoneyAccountControllerGetMoneyAccountAction } from '@metamask/money-account-controller';
 import type {
+  MultichainTransactionsControllerTransactionConfirmedEvent,
+  MultichainTransactionsControllerTransactionFailedEvent,
+} from '@metamask/multichain-transactions-controller';
+import type {
   NetworkControllerFindNetworkClientIdByChainIdAction,
   NetworkControllerGetNetworkClientByIdAction,
   NetworkControllerGetStateAction,
@@ -497,6 +501,8 @@ type AllowedActions =
  * The external events available to the BridgeStatusController.
  */
 type AllowedEvents =
+  | MultichainTransactionsControllerTransactionConfirmedEvent
+  | MultichainTransactionsControllerTransactionFailedEvent
   | TransactionControllerTransactionStatusUpdatedEvent
   | TransactionControllerTransactionSubmittedEvent
   | TransactionControllerUnapprovedTransactionAddedEvent
