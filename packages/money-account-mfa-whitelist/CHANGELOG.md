@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BREAKING:** `DelegationFrameworkContracts` requires `AllowedCalldataEnforcer` and `ERC20PeriodTransferEnforcer` ([#11782](https://github.com/MetaMask/core/pull/11782))
   - A `@metamask/delegation-deployments` entry already includes them.
+- Bump `@metamask/money-account-utils` from `^2.2.1` to `^2.3.0` ([#11933](https://github.com/MetaMask/core/pull/11933))
 
 ## [0.4.0]
 

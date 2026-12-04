@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/money-account-utils` from `^2.2.1` to `^2.3.0` ([#11933](https://github.com/MetaMask/core/pull/11933))
+
 ## [80.0.1]
 
 ### Changed

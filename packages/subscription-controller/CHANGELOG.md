@@ -22,6 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@tanstack/query-core` from `^5.107.1` to `^5.108.4` ([#11815](https://github.com/MetaMask/core/pull/11815))
 - Bump `@metamask/authenticated-user-storage` from `^4.2.0` to `^4.3.0` ([#11851](https://github.com/MetaMask/core/pull/11851))
 - Bump `@metamask/profile-sync-controller` from `^36.1.3` to `^36.2.0` ([#11851](https://github.com/MetaMask/core/pull/11851))
+- Bump `@metamask/chomp-api-service` from `^7.1.0` to `^8.0.0` ([#11933](https://github.com/MetaMask/core/pull/11933))
+- Bump `@metamask/money-account-utils` from `^2.2.1` to `^2.3.0` ([#11933](https://github.com/MetaMask/core/pull/11933))
 
 ## [16.0.1]
 

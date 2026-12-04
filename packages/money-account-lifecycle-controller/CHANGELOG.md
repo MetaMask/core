@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The controller now looks up each address of the Money Account once with `ChompApiService:getDerivedIdentityByAddress`, and takes both its registration status and its retirement from that response. Clients must stop delegating `MoneyAccountUpgradeController:getRegistrationStatus` to this controller's messenger.
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/subscription-controller` from `^16.0.0` to `^16.0.1` ([#11800](https://github.com/MetaMask/core/pull/11800))
+- Bump `@metamask/chomp-api-service` from `^7.1.0` to `^8.0.0` ([#11933](https://github.com/MetaMask/core/pull/11933))
+- Bump `@metamask/money-account-utils` from `^2.2.1` to `^2.3.0` ([#11933](https://github.com/MetaMask/core/pull/11933))
 
 ## [1.1.1]
 
