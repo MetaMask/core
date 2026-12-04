@@ -164,6 +164,7 @@ const buildPreviewProvider = (
 };
 
 const crossAdd: PositionModifyPreviewParams = {
+  feeAmountUsd: 0,
   position: crossPosition,
   direction: 'long',
   size: '0.1',
@@ -211,7 +212,9 @@ describe('LighterProvider.previewPositionModify', () => {
     ['absent', []],
     ['flat', CROSS_ACCOUNT.positions.map((row) => ({ ...row, position: '0' }))],
     ['isolated', ISOLATED_ACCOUNT.positions],
-  ])('returns none when the read shows a %s Cross BTC row', async (_label, positions) => {
+  ])(
+    'returns none when the read shows a %s Cross BTC row',
+    async (_label, positions) => {
       const { provider, clientInstance } = buildPreviewProvider({
         ...CROSS_ACCOUNT,
         positions,
@@ -222,7 +225,8 @@ describe('LighterProvider.previewPositionModify', () => {
         status: 'none',
       });
       expect(clientInstance.getOrderBookDetails).not.toHaveBeenCalled();
-    });
+    },
+  );
 
   it('returns none when the account row is in the other margin mode', async () => {
     const { provider } = buildPreviewProvider({
@@ -305,6 +309,39 @@ describe('LighterProvider.previewPositionModify', () => {
     });
   });
 
+  it.each([
+    {
+      account: CROSS_ACCOUNT,
+      position: crossPosition,
+      margin: { available: true, value: 2000 },
+    },
+    {
+      account: ISOLATED_ACCOUNT,
+      position: isolatedPosition,
+      margin: { available: false, reason: 'missing_inputs' },
+    },
+  ])(
+    'withholds only fee-dependent values without a quote ($position.leverage.type)',
+    async ({ account, position, margin }) => {
+      const { provider } = buildPreviewProvider(account);
+      expect(
+        await provider.previewPositionModify({
+          position,
+          direction: 'long',
+          size: '0.1',
+          price: '100000',
+          leverage: 10,
+        }),
+      ).toMatchObject({
+        status: 'open',
+        resulting: {
+          margin,
+          liquidationPrice: { available: false, reason: 'missing_inputs' },
+        },
+      });
+    },
+  );
+
   it('deducts an explicit fee from isolated collateral', async () => {
     const { provider } = buildPreviewProvider(ISOLATED_ACCOUNT);
     expect(
@@ -345,6 +382,7 @@ describe('LighterProvider.previewPositionModify', () => {
         direction: 'long',
         size: '0.05',
         price: '100000',
+        feeAmountUsd: 0,
         leverage: 10,
       });
 
@@ -477,6 +515,7 @@ describe('LighterProvider.previewPositionModify', () => {
         direction: 'long',
         size: '0.05',
         price: '100000',
+        feeAmountUsd: 0,
         leverage: 10,
       });
 
@@ -514,6 +553,7 @@ describe('LighterProvider.previewPositionModify', () => {
         direction: 'long',
         size: '0.1',
         price: '100000',
+        feeAmountUsd: 0,
         leverage: 10,
       });
 
@@ -583,6 +623,7 @@ describe('LighterProvider.previewPositionModify', () => {
         direction: 'short',
         size: '0.15',
         price: '90000',
+        feeAmountUsd: 0,
         leverage: 10,
       });
 
@@ -624,6 +665,7 @@ describe('LighterProvider.previewPositionModify', () => {
         direction: 'long',
         size: '0.1',
         price: '100000',
+        feeAmountUsd: 0,
         leverage: 10,
       });
 
@@ -688,6 +730,7 @@ describe('LighterProvider.previewPositionModify', () => {
         direction: 'long',
         size: '0.1',
         price: '100000',
+        feeAmountUsd: 0,
         leverage: 10,
       });
 
@@ -876,6 +919,7 @@ describe('LighterProvider.previewPositionModify', () => {
         direction: 'long',
         size: '0.1',
         price: '100000',
+        feeAmountUsd: 0,
         leverage: 10,
       });
 

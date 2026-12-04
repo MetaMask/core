@@ -18979,10 +18979,6 @@ export class LighterProvider implements PerpsProvider {
         allocatedMargin: parseStrictDecimal(live?.allocatedMargin) ?? undefined,
         market: market ?? {},
         crossAccount,
-        // Standard accounts' venue-reported trading fee is zero — the
-        // same metadata `calculateFees` reads. Only a matched row proves
-        // the Standard gate passed, so a failed read leaves the fee unknown.
-        feeAmountUsd: params.feeAmountUsd ?? (live ? 0 : undefined),
       });
     } catch (error) {
       if (error instanceof LighterSessionCancelledError) {
