@@ -454,6 +454,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
       return;
     }
 
+    // Consume the attempt before requests so failures wait until the next unlock.
     this.#proofReconciliationAttempted = true;
 
     const candidates = this.#getProofCandidatesByAddress();
