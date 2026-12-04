@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** Widen `CryptoPaymentMethodError` and `CryptoPaymentError` to accept any `string` and accept unknown error strings in response validation ([#11866](https://github.com/MetaMask/core/pull/11866))
 - **BREAKING:** `SubscriptionControllerMessenger` requires the `SubscriptionService:replacePaymentMethod` action ([#11866](https://github.com/MetaMask/core/pull/11866))
 - **BREAKING:** `ISubscriptionService` now requires `replacePaymentMethod` ([#11866](https://github.com/MetaMask/core/pull/11866))
+- Bump `@metamask/delegation-deployments` from `^1.4.0` to `^2.1.0`
 - Bump `@metamask/transaction-controller` from `^74.5.1` to `^74.7.0` ([#11840](https://github.com/MetaMask/core/pull/11840), [#11926](https://github.com/MetaMask/core/pull/11926))
 - Bump `@tanstack/query-core` from `^5.107.1` to `^5.108.4` ([#11815](https://github.com/MetaMask/core/pull/11815))
 - Bump `@metamask/authenticated-user-storage` from `^4.2.0` to `^4.3.0` ([#11851](https://github.com/MetaMask/core/pull/11851))
