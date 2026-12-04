@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Bump `@metamask/assets-controller` from `^22.0.1` to `^22.0.2` ([#11912](https://github.com/MetaMask/core/pull/11912))
+
+## [80.0.0]
+
+### Changed
+
+- **BREAKING:** `BridgeStatusControllerMessenger` requires the `MultichainTransactionsController:transactionConfirmed` and `MultichainTransactionsController:transactionFailed` events ([#11853](https://github.com/MetaMask/core/pull/11853))
+  - Fixes an issue where non-EVM swaps report FINALIZED_SUCCESS immediatly after SUBMITTED without waiting for blockchain completion status.
+  - Clients must delegate them to the `BridgeStatusController` messenger. They are used to finalize the quote status of Solana, Stellar and Bitcoin swaps once the Snap reports the source transaction as confirmed or failed.
+  - Adds `@metamask/multichain-transactions-controller` `^9.0.0` as a dependency.
 - Bump `@metamask/transaction-controller` from `^74.5.0` to `^74.6.0` ([#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/assets-controller` from `^22.0.0` to `^22.0.1` ([#11797](https://github.com/MetaMask/core/pull/11797))
@@ -18,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Prioritize deposit tx when matching txMeta to txHistory items to unblock publishing post-deposit Completed event ([#11772](https://github.com/MetaMask/core/pull/11772))
+- Stop reporting Solana and Stellar swaps as `FINALIZED_SUCCESS` at broadcast, before the outcome is known on chain ([#0000](https://github.com/MetaMask/core/pull/0000))
+  - A swap whose source transaction failed was reported as successful, which the backend rejected with `QUOTE_STATUS_ONCHAIN_MISMATCH`, leaving the quote without a final status.
+  - The quote status is now finalized once the Snap reports the source transaction as confirmed or failed, or by the backend from its on-chain check of the reported `SUBMITTED` status.
 
 ## [79.0.3]
 
@@ -1831,7 +1844,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#5317](https://github.com/MetaMask/core/pull/5317))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.3...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.0.0...HEAD
+[80.0.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.3...@metamask/bridge-status-controller@80.0.0
 [79.0.3]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.2...@metamask/bridge-status-controller@79.0.3
 [79.0.2]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.1...@metamask/bridge-status-controller@79.0.2
 [79.0.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.0...@metamask/bridge-status-controller@79.0.1

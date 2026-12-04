@@ -112,7 +112,8 @@ const KALSHI_SESSION_STEP: KycStepInfo = {
 
 const VENDOR_DEFAULTS = {
   mfaCompleted: false,
-  acceptedDisclaimerIds: [],
+  acceptedDisclaimerIds: undefined,
+  country: undefined,
   pendingConsents: null,
 };
 
@@ -347,9 +348,10 @@ describe('VendorOnboardingController', () => {
           const old = controller.refreshStep({ vendor: 'kalshi' });
           const step = await controller.submitTerms({
             vendor: 'kalshi',
-            disclaimerIds: ['a'],
+            country: 'USA',
             idOS: [],
             kycProvider: [],
+            kycConsumer: [],
             credentialReusabilityConsentGiven: false,
           });
           answerOld({ step: 'mfa', status: 'none', sessionId: null });
@@ -372,9 +374,10 @@ describe('VendorOnboardingController', () => {
 
           const action = controller.submitTerms({
             vendor: 'kalshi',
-            disclaimerIds: ['a'],
+            country: 'USA',
             idOS: [],
             kycProvider: [],
+            kycConsumer: [],
             credentialReusabilityConsentGiven: false,
           });
           await flushPromises();
@@ -407,9 +410,10 @@ describe('VendorOnboardingController', () => {
           // An action starts its own read, which answers first.
           await controller.submitTerms({
             vendor: 'kalshi',
-            disclaimerIds: ['a'],
+            country: 'USA',
             idOS: [],
             kycProvider: [],
+            kycConsumer: [],
             credentialReusabilityConsentGiven: false,
           });
           answerOld({ step: 'terms', status: 'none', sessionId: null });
@@ -437,9 +441,10 @@ describe('VendorOnboardingController', () => {
           const old = controller.refreshStep({ vendor: 'kalshi' });
           await controller.submitTerms({
             vendor: 'kalshi',
-            disclaimerIds: ['a'],
+            country: 'USA',
             idOS: [],
             kycProvider: [],
+            kycConsumer: [],
             credentialReusabilityConsentGiven: false,
           });
           const fresh = await controller.refreshStep({ vendor: 'kalshi' });
@@ -507,9 +512,13 @@ describe('VendorOnboardingController', () => {
   describe('submitTerms', () => {
     const KALSHI_TERMS = {
       vendor: 'kalshi' as const,
-      disclaimerIds: ['tos-v1', 'privacy-v1'],
+      country: 'USA',
       idOS: [{ key: 'idos-tos', version: '1' }],
       kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+      kycConsumer: [
+        { key: 'tos-v1', version: 'current' },
+        { key: 'privacy-v1', version: 'current' },
+      ],
       credentialReusabilityConsentGiven: false,
     };
 
@@ -526,6 +535,7 @@ describe('VendorOnboardingController', () => {
         expect(handlers.acceptVendorTerms).not.toHaveBeenCalled();
         expect(handlers.submitSessionDisclaimers).not.toHaveBeenCalled();
         expect(handlers.getStep).toHaveBeenCalledWith('kalshi', {
+          country: 'USA',
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
         });
         expect(controller.state.vendors.kalshi).toStrictEqual({
@@ -533,13 +543,148 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
+          country: 'USA',
           pendingConsents: {
             idOS: [{ key: 'idos-tos', version: '1' }],
             kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+            kycConsumer: [
+              { key: 'tos-v1', version: 'current' },
+              { key: 'privacy-v1', version: 'current' },
+            ],
             credentialReusabilityConsentGiven: false,
           },
         });
       });
+    });
+
+    it('treats an empty kycConsumer list as accepted and posts it as an empty list', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep.mockResolvedValue({
+          step: 'kalshi_email_link',
+          status: 'none',
+          sessionId: 'sid-1',
+        });
+
+        await controller.submitTerms({ ...KALSHI_TERMS, kycConsumer: [] });
+
+        expect({
+          stepRead: handlers.getStep.mock.calls[0],
+          posted: handlers.submitSessionDisclaimers.mock.calls[0],
+          state: controller.state.vendors.kalshi,
+        }).toMatchInlineSnapshot(`
+          {
+            "posted": [
+              {
+                "credentialReusabilityConsentGiven": false,
+                "idOS": [
+                  {
+                    "key": "idos-tos",
+                    "version": "1",
+                  },
+                ],
+                "kycConsumer": [],
+                "kycProvider": [
+                  {
+                    "key": "sumsub-tos",
+                    "version": "2",
+                  },
+                ],
+                "sessionId": "sid-1",
+              },
+            ],
+            "state": {
+              "acceptedDisclaimerIds": [],
+              "country": "USA",
+              "mfaCompleted": false,
+              "pendingConsents": null,
+              "status": "none",
+              "step": "kalshi_email_link",
+            },
+            "stepRead": [
+              "kalshi",
+              {
+                "acceptedDisclaimerIds": [],
+                "country": "USA",
+              },
+            ],
+          }
+        `);
+      });
+    });
+
+    it('forgets accepted terms saved without a country, and keeps those saved with one', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              vendors: {
+                kalshi: {
+                  ...VENDOR_DEFAULTS,
+                  step: 'terms',
+                  status: 'none',
+                  acceptedDisclaimerIds: [],
+                },
+                iron: {
+                  ...VENDOR_DEFAULTS,
+                  step: 'terms',
+                  status: 'none',
+                  acceptedDisclaimerIds: ['tos-v1'],
+                  country: 'USA',
+                },
+              },
+            },
+          },
+        },
+        async ({ controller, handlers }) => {
+          handlers.getStep.mockResolvedValue({ step: 'terms', status: 'none' });
+
+          await controller.refreshStep({ vendor: 'kalshi' });
+          await controller.refreshStep({ vendor: 'iron' });
+
+          expect({
+            state: controller.state.vendors,
+            stepReads: handlers.getStep.mock.calls,
+          }).toMatchInlineSnapshot(`
+            {
+              "state": {
+                "iron": {
+                  "acceptedDisclaimerIds": [
+                    "tos-v1",
+                  ],
+                  "country": "USA",
+                  "mfaCompleted": false,
+                  "pendingConsents": null,
+                  "status": "none",
+                  "step": "terms",
+                },
+                "kalshi": {
+                  "acceptedDisclaimerIds": undefined,
+                  "country": undefined,
+                  "mfaCompleted": false,
+                  "pendingConsents": null,
+                  "status": "none",
+                  "step": "terms",
+                },
+              },
+              "stepReads": [
+                [
+                  "kalshi",
+                  {},
+                ],
+                [
+                  "iron",
+                  {
+                    "acceptedDisclaimerIds": [
+                      "tos-v1",
+                    ],
+                    "country": "USA",
+                  },
+                ],
+              ],
+            }
+          `);
+        },
+      );
     });
 
     it('posts the consents to a session that already exists, then forgets them and keeps the terms', async () => {
@@ -556,6 +701,10 @@ describe('VendorOnboardingController', () => {
           sessionId: 'sid-1',
           idOS: [{ key: 'idos-tos', version: '1' }],
           kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+          kycConsumer: [
+            { key: 'tos-v1', version: 'current' },
+            { key: 'privacy-v1', version: 'current' },
+          ],
           credentialReusabilityConsentGiven: false,
         });
         expect(controller.state.vendors.kalshi).toStrictEqual({
@@ -563,6 +712,7 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
+          country: 'USA',
         });
       });
     });
@@ -1026,6 +1176,7 @@ describe('VendorOnboardingController', () => {
           aal2Token: AAL2_TOKEN,
           partnerIdentityToken: PARTNER_TOKEN,
           signedRequests: [SIGNED_INTENT, SIGNED_LINK],
+          kycLevel: 0,
         });
         expect(handlers.setAuthorizations).toHaveBeenCalledWith({
           sessionId: 'sid-1',
@@ -1320,6 +1471,10 @@ describe('VendorOnboardingController', () => {
         expect(handlers.createUkycSession).toHaveBeenCalledWith(
           expect.objectContaining({ partnerIdentityToken: PARTNER_TOKEN }),
         );
+        const [params] = handlers.createUkycSession.mock.calls[0] as [
+          CreateUkycSessionParams,
+        ];
+        expect(params).not.toHaveProperty('kycLevel');
       });
     });
 
@@ -1465,9 +1620,10 @@ describe('VendorOnboardingController', () => {
   describe('startSession with the terms on the phone', () => {
     const KALSHI_TERMS = {
       vendor: 'kalshi' as const,
-      disclaimerIds: ['tos-v1'],
+      country: 'USA',
       idOS: [{ key: 'idos-tos', version: '1' }],
       kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+      kycConsumer: [{ key: 'tos-v1', version: 'current' }],
       credentialReusabilityConsentGiven: false,
     };
 
@@ -1496,6 +1652,7 @@ describe('VendorOnboardingController', () => {
           sessionId: 'sid-1',
           idOS: [{ key: 'idos-tos', version: '1' }],
           kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+          kycConsumer: [{ key: 'tos-v1', version: 'current' }],
           credentialReusabilityConsentGiven: false,
         });
         expect(
@@ -1508,6 +1665,7 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           acceptedDisclaimerIds: ['tos-v1'],
+          country: 'USA',
         });
       });
     });
@@ -1939,6 +2097,7 @@ describe('VendorOnboardingController', () => {
                   pendingConsents: {
                     idOS: [{ key: 'idos-tos', version: '1' }],
                     kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+                    kycConsumer: [],
                     credentialReusabilityConsentGiven: false,
                   },
                 },

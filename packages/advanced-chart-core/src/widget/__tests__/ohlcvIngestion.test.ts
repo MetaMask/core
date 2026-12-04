@@ -3,6 +3,7 @@ import type { Mock } from 'vitest';
 
 import {
   _resetStateForTests,
+  doesLegendOwnLayoutSettle,
   getCurrentResolution,
   getOhlcvData,
   getOhlcvGeneration,
@@ -10,6 +11,7 @@ import {
   getRnBackedPagination,
   getVisibleFromMs,
   registerRealtimeCallback,
+  registerStudy,
   setChartReady,
   setWidget,
 } from '../../core/state.js';
@@ -19,6 +21,10 @@ import type {
   TVChartingLibraryWidget,
 } from '../../core/types.js';
 import {
+  isLegendOverlayEnabled,
+  requestLegendRealtimeRefresh,
+} from '../../features/indicators/legend.js';
+import {
   _resetOhlcvIngestionForTests,
   applyInitialVisibleRange,
   handleRealtimeUpdate,
@@ -26,6 +32,11 @@ import {
   isBoundedIntervalWindowActive,
   onFirstOhlcvData,
 } from '../ohlcvIngestion.js';
+
+vi.mock('../../features/indicators/legend.js', () => ({
+  isLegendOverlayEnabled: vi.fn(() => false),
+  requestLegendRealtimeRefresh: vi.fn(),
+}));
 
 const bar = (time: number, close = 1): OHLCVBar => ({
   time,
@@ -1301,5 +1312,55 @@ describe('applyInitialVisibleRange', () => {
 
     expect(setVisibleRange).not.toHaveBeenCalled();
     expect(onDataLoaded).not.toHaveBeenCalled();
+  });
+});
+
+describe('legend integration', () => {
+  const makeReadyChart = (): TVActiveChart =>
+    ({
+      resetData: vi.fn(),
+      setResolution: vi.fn(),
+      onDataLoaded: vi
+        .fn()
+        .mockReturnValue({ subscribe: vi.fn(), unsubscribe: vi.fn() }),
+      getTimeScale: vi.fn().mockReturnValue({ setRightOffset: vi.fn() }),
+      getPanes: vi.fn().mockReturnValue([]),
+    }) as unknown as TVActiveChart;
+
+  const switchResolutionWithActiveStudy = (): void => {
+    handleSetOHLCVData({ data: oneMinuteApart(3) });
+    setWidget({
+      activeChart: () => makeReadyChart(),
+    } as unknown as TVChartingLibraryWidget);
+    setChartReady(true);
+    registerStudy('active', 'RSI', 'sid-rsi');
+    // Resolution change (1m -> 5m) is the path that claims ownership.
+    handleSetOHLCVData({
+      data: Array.from({ length: 3 }, (_, index) => bar(index * 300_000)),
+    });
+  };
+
+  beforeEach(() => {
+    _resetStateForTests();
+    _resetOhlcvIngestionForTests();
+    vi.mocked(isLegendOverlayEnabled).mockReset();
+    vi.mocked(requestLegendRealtimeRefresh).mockClear();
+  });
+
+  it('requests a (throttled) legend refresh on every realtime tick', () => {
+    handleRealtimeUpdate({ bar: bar(60_000, 2) });
+    expect(requestLegendRealtimeRefresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not claim layout-settle ownership when the overlay is disabled', () => {
+    vi.mocked(isLegendOverlayEnabled).mockReturnValue(false);
+    switchResolutionWithActiveStudy();
+    expect(doesLegendOwnLayoutSettle()).toBe(false);
+  });
+
+  it('claims layout-settle ownership when the overlay is enabled', () => {
+    vi.mocked(isLegendOverlayEnabled).mockReturnValue(true);
+    switchResolutionWithActiveStudy();
+    expect(doesLegendOwnLayoutSettle()).toBe(true);
   });
 });
