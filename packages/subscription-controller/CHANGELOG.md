@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `ACCOUNT_MIGRATING` to `CRYPTO_PAYMENT_METHOD_ERRORS` and `CRYPTO_PAYMENT_ERRORS` ([#11866](https://github.com/MetaMask/core/pull/11866))
 - Add `SubscriptionController.replacePaymentMethod` and `SubscriptionService.replacePaymentMethod` (with messenger actions) for `POST /subscriptions/:id/payment-method`, crypto only ([#11866](https://github.com/MetaMask/core/pull/11866))
   - The controller uses the POST response when the subscription refresh fails or cannot confirm the replacement.
+- Add `createMoneyAccountPlusPayerMigrator`, a `@metamask/money-account-lifecycle-controller` binding migrator that moves the Money Account Plus subscription to the MPC Money Account when the Money Account migrates, with `MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_ID` and `MoneyAccountPlusPayerMigratorMessenger` ([#11814](https://github.com/MetaMask/core/pull/11814))
+  - Clients that migrate Money Accounts should register it with `MoneyAccountLifecycleController:registerBindingMigrator` before calling `startMigration`.
 
 ### Changed
 
