@@ -2036,6 +2036,7 @@ describe('ProfileMetricsController', () => {
           it.each([
             new BrokenCircuitError(),
             new HttpError(503, 'unavailable'),
+            new HttpError(429, 'rate limited'),
             new TypeError('Failed to fetch'),
           ])(
             'keeps the batch queued when nonce fetching fails transiently: %s',

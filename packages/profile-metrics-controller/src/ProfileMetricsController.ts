@@ -596,17 +596,18 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
         entropySourceId,
       });
     } catch (error) {
-      const isServerOrNetworkError =
+      const shouldPreserveBatch =
         error instanceof BrokenCircuitError ||
         (typeof error === 'object' &&
           error !== null &&
           'httpStatus' in error &&
           typeof error.httpStatus === 'number' &&
-          error.httpStatus >= 500) ||
+          // Preserve proofs on 429; polls still retry without honoring Retry-After.
+          (error.httpStatus === 429 || error.httpStatus >= 500)) ||
         // Fetch rejects with TypeError on network failures, such as connection
         // failures. HTTP errors are handled separately above.
         error instanceof TypeError;
-      if (isServerOrNetworkError) {
+      if (shouldPreserveBatch) {
         throw error;
       }
       console.error(
