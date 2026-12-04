@@ -38,13 +38,13 @@ import { add0x, Duration, hexToNumber, inMilliseconds } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 
 import {
-  ACTIVE_SUBSCRIPTION_STATUSES,
   SubscriptionControllerErrorMessage,
   SubscriptionDelegationServiceErrorMessage,
 } from '../constants.js';
 import { createModuleLogger, projectLogger } from '../logger.js';
 import {
   getSubscriptionByProduct,
+  hasExistingSubscriptionForStart,
   isSubscriptionChargeRetryable,
 } from '../selectors.js';
 import type {
@@ -611,8 +611,10 @@ export class SubscriptionDelegationService {
   }
 
   /**
-   * Rejects when the refreshed list already contains an active subscription
-   * for the product. Active includes `active`, `trialing`, and `provisional`.
+   * Rejects when the refreshed list already contains an existing subscription
+   * for the product. For Money Account Plus, includes active (`active`,
+   * `trialing`, `provisional`) and recoverable (`awaiting_funds`, `paused`,
+   * `past_due`, `unpaid`) statuses.
    *
    * @param subscriptions - Subscriptions returned by the latest refresh.
    * @param product - Product the caller is trying to start.
@@ -621,12 +623,7 @@ export class SubscriptionDelegationService {
     subscriptions: Subscription[],
     product: ProductType,
   ): void {
-    const alreadySubscribed = subscriptions.some(
-      (subscription) =>
-        ACTIVE_SUBSCRIPTION_STATUSES.includes(subscription.status) &&
-        subscription.products.some((entry) => entry.name === product),
-    );
-    if (alreadySubscribed) {
+    if (hasExistingSubscriptionForStart(subscriptions, [product])) {
       throw new Error(SubscriptionControllerErrorMessage.UserAlreadySubscribed);
     }
   }

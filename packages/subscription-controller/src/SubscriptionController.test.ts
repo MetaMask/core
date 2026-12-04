@@ -4018,6 +4018,157 @@ describe('SubscriptionController', () => {
       );
     });
 
+    it.each([
+      SUBSCRIPTION_STATUSES.awaitingFunds,
+      SUBSCRIPTION_STATUSES.paused,
+      SUBSCRIPTION_STATUSES.pastDue,
+      SUBSCRIPTION_STATUSES.unpaid,
+    ])(
+      'throws UserAlreadySubscribed for Money Account Plus with recoverable status %s',
+      async (status) => {
+        const recoverableSubscription = {
+          ...MOCK_MONEY_ACCOUNT_SUBSCRIPTION,
+          status,
+        };
+        await withController(
+          {
+            state: {
+              subscriptions: [recoverableSubscription],
+            },
+          },
+          async ({ rootMessenger, mockService }) => {
+            mockService.getSubscriptions.mockResolvedValue({
+              customerId: 'cus_1',
+              subscriptions: [recoverableSubscription],
+              trialedProducts: [],
+            });
+
+            await expect(
+              rootMessenger.call(
+                'SubscriptionController:startSubscriptionWithCrypto',
+                {
+                  products: [PRODUCT_TYPES.MONEY_ACCOUNT_PLUS],
+                  isTrialRequested: false,
+                  recurringInterval: RECURRING_INTERVALS.month,
+                  billingCycles: 12,
+                  chainId: '0x8f',
+                  payerAddress: '0x0000000000000000000000000000000000000001',
+                  tokenSymbol: 'pvmUSD',
+                  cryptoAuthMethod: 'delegation',
+                  delegationHash: '0xabc',
+                },
+              ),
+            ).rejects.toThrow(
+              SubscriptionControllerErrorMessage.UserAlreadySubscribed,
+            );
+
+            expect(
+              mockService.startSubscriptionWithCrypto,
+            ).not.toHaveBeenCalled();
+          },
+        );
+      },
+    );
+
+    it.each([
+      SUBSCRIPTION_STATUSES.canceled,
+      SUBSCRIPTION_STATUSES.incomplete,
+      SUBSCRIPTION_STATUSES.incompleteExpired,
+    ])(
+      'allows Money Account Plus subscription start after terminal status %s',
+      async (status) => {
+        const terminalSubscription = {
+          ...MOCK_MONEY_ACCOUNT_SUBSCRIPTION,
+          status,
+        };
+        await withController(
+          {
+            state: {
+              subscriptions: [terminalSubscription],
+              pricing: {
+                products: [MOCK_MONEY_ACCOUNT_PRODUCT_PRICE],
+                paymentMethods: [],
+              },
+            },
+          },
+          async ({ rootMessenger, mockService }) => {
+            mockService.getSubscriptions.mockResolvedValue({
+              customerId: 'cus_1',
+              subscriptions: [terminalSubscription],
+              trialedProducts: [],
+            });
+            mockService.startSubscriptionWithCrypto.mockResolvedValue(
+              MOCK_MONEY_ACCOUNT_SUBSCRIPTION,
+            );
+
+            await rootMessenger.call(
+              'SubscriptionController:startSubscriptionWithCrypto',
+              {
+                products: [PRODUCT_TYPES.MONEY_ACCOUNT_PLUS],
+                isTrialRequested: false,
+                recurringInterval: RECURRING_INTERVALS.month,
+                billingCycles: 12,
+                chainId: '0x8f',
+                payerAddress: '0x0000000000000000000000000000000000000001',
+                tokenSymbol: 'pvmUSD',
+                cryptoAuthMethod: 'delegation',
+                delegationHash: '0xabc',
+              },
+            );
+
+            expect(
+              mockService.startSubscriptionWithCrypto,
+            ).toHaveBeenCalledTimes(1);
+          },
+        );
+      },
+    );
+
+    it.each([
+      SUBSCRIPTION_STATUSES.paused,
+      SUBSCRIPTION_STATUSES.pastDue,
+      SUBSCRIPTION_STATUSES.unpaid,
+    ])(
+      'preserves legacy Shield start behavior when existing Shield status is %s',
+      async (status) => {
+        const existingShieldSubscription = {
+          ...MOCK_SUBSCRIPTION,
+          status,
+        };
+        await withController(
+          {
+            state: {
+              subscriptions: [existingShieldSubscription],
+              pricing: MOCK_PRICE_INFO_RESPONSE,
+            },
+          },
+          async ({ rootMessenger, mockService }) => {
+            mockService.getSubscriptions.mockResolvedValue({
+              customerId: 'cus_1',
+              subscriptions: [existingShieldSubscription],
+              trialedProducts: [],
+            });
+            mockService.startSubscriptionWithCard.mockResolvedValue({
+              checkoutSessionUrl: 'https://checkout.example.com/session/123',
+            });
+
+            await rootMessenger.call(
+              'SubscriptionController:startSubscriptionWithCard',
+              {
+                products: [PRODUCT_TYPES.SHIELD],
+                isTrialRequested: false,
+                recurringInterval: RECURRING_INTERVALS.month,
+              },
+            );
+
+            expect(mockService.startSubscriptionWithCard).toHaveBeenCalledTimes(
+              1,
+            );
+          },
+        );
+      },
+    );
+
     it('throws when product pricing is not available', async () => {
       await withController(
         {

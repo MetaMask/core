@@ -1,4 +1,7 @@
-import { ACTIVE_SUBSCRIPTION_STATUSES } from './constants.js';
+import {
+  ACTIVE_SUBSCRIPTION_STATUSES,
+  MONEY_ACCOUNT_PLUS_MEMBERSHIP_STATUSES,
+} from './constants.js';
 import type { SubscriptionControllerState } from './SubscriptionController.js';
 import {
   CRYPTO_PAYMENT_ERRORS,
@@ -150,6 +153,36 @@ export function selectIsActiveSubscriber(
     (subscription) =>
       ACTIVE_SUBSCRIPTION_STATUSES.includes(subscription.status) &&
       subscription.products.some((product) => product.name === productType),
+  );
+}
+
+/**
+ * Returns whether `subscriptions` contains an existing membership for any of
+ * `products` that blocks starting a new subscription.
+ *
+ * Money Account Plus treats active and recoverable plans (`awaiting_funds`,
+ * `paused`, `past_due`, `unpaid`) as existing memberships, while legacy
+ * products (such as Shield) only block on `ACTIVE_SUBSCRIPTION_STATUSES`.
+ *
+ * @param subscriptions - The user's current subscriptions.
+ * @param products - Products the caller is trying to start.
+ * @returns Whether an existing blocking membership is present.
+ */
+export function hasExistingSubscriptionForStart(
+  subscriptions: Pick<Subscription, 'status' | 'products'>[],
+  products: ProductType[],
+): boolean {
+  return subscriptions.some((subscription) =>
+    subscription.products.some((product) => {
+      if (!products.includes(product.name)) {
+        return false;
+      }
+      const blockingStatuses =
+        product.name === PRODUCT_TYPES.MONEY_ACCOUNT_PLUS
+          ? MONEY_ACCOUNT_PLUS_MEMBERSHIP_STATUSES
+          : ACTIVE_SUBSCRIPTION_STATUSES;
+      return blockingStatuses.includes(subscription.status);
+    }),
   );
 }
 

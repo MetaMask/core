@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  hasExistingSubscriptionForStart,
   selectHasEntitlement,
   selectIsActiveSubscriber,
   selectIsChargeRetryInProgress,
@@ -567,5 +568,88 @@ describe('subscription selectors', () => {
         }),
       ).toBe(false);
     });
+  });
+
+  describe('hasExistingSubscriptionForStart', () => {
+    it.each([
+      SUBSCRIPTION_STATUSES.active,
+      SUBSCRIPTION_STATUSES.trialing,
+      SUBSCRIPTION_STATUSES.provisional,
+      SUBSCRIPTION_STATUSES.awaitingFunds,
+      SUBSCRIPTION_STATUSES.paused,
+      SUBSCRIPTION_STATUSES.pastDue,
+      SUBSCRIPTION_STATUSES.unpaid,
+    ])(
+      'returns true for Money Account Plus with existing membership status %s',
+      (status) => {
+        const sub: Subscription = {
+          ...MOCK_MONEY_ACCOUNT_SUBSCRIPTION,
+          status,
+        };
+        expect(
+          hasExistingSubscriptionForStart(
+            [sub],
+            [PRODUCT_TYPES.MONEY_ACCOUNT_PLUS],
+          ),
+        ).toBe(true);
+      },
+    );
+
+    it.each([
+      SUBSCRIPTION_STATUSES.canceled,
+      SUBSCRIPTION_STATUSES.incomplete,
+      SUBSCRIPTION_STATUSES.incompleteExpired,
+    ])(
+      'returns false for Money Account Plus with terminal status %s',
+      (status) => {
+        const sub: Subscription = {
+          ...MOCK_MONEY_ACCOUNT_SUBSCRIPTION,
+          status,
+        };
+        expect(
+          hasExistingSubscriptionForStart(
+            [sub],
+            [PRODUCT_TYPES.MONEY_ACCOUNT_PLUS],
+          ),
+        ).toBe(false);
+      },
+    );
+
+    it('checks past terminal subscriptions when a later recoverable subscription exists', () => {
+      const canceled: Subscription = {
+        ...MOCK_MONEY_ACCOUNT_SUBSCRIPTION,
+        id: 'sub_old',
+        status: SUBSCRIPTION_STATUSES.canceled,
+      };
+      const paused: Subscription = {
+        ...MOCK_MONEY_ACCOUNT_SUBSCRIPTION,
+        id: 'sub_current',
+        status: SUBSCRIPTION_STATUSES.paused,
+      };
+      expect(
+        hasExistingSubscriptionForStart(
+          [canceled, paused],
+          [PRODUCT_TYPES.MONEY_ACCOUNT_PLUS],
+        ),
+      ).toBe(true);
+    });
+
+    it.each([
+      SUBSCRIPTION_STATUSES.awaitingFunds,
+      SUBSCRIPTION_STATUSES.paused,
+      SUBSCRIPTION_STATUSES.pastDue,
+      SUBSCRIPTION_STATUSES.unpaid,
+    ])(
+      'preserves legacy Shield behavior for non-active status %s',
+      (status) => {
+        const shieldSub: Subscription = {
+          ...MOCK_SHIELD_SUBSCRIPTION,
+          status,
+        };
+        expect(
+          hasExistingSubscriptionForStart([shieldSub], [PRODUCT_TYPES.SHIELD]),
+        ).toBe(false);
+      },
+    );
   });
 });
