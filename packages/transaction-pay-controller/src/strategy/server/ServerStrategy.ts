@@ -1,3 +1,4 @@
+import type { TransactionMeta } from '@metamask/transaction-controller';
 import { createModuleLogger } from '@metamask/utils';
 
 import { projectLogger } from '../../logger.js';
@@ -6,6 +7,7 @@ import type {
   PayStrategyExecuteRequest,
   PayStrategyGetQuotesRequest,
   PayStrategyGetRefreshIntervalRequest,
+  PayStrategyResumeRequest,
   TransactionPayQuote,
 } from '../../types.js';
 import {
@@ -15,6 +17,7 @@ import {
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
 import { isEvmQuoteRequest } from '../../utils/token.js';
 import { getServerQuotes } from './server-quotes.js';
+import { resumeServerQuote } from './server-resume.js';
 import { submitServerQuotes } from './server-submit.js';
 import { getServerUnsupportedReason } from './server-support.js';
 import type { ServerQuote } from './types.js';
@@ -82,6 +85,29 @@ export class ServerStrategy implements PayStrategy<ServerQuote> {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       throw new Error(`Server submit: ${message}`);
+    }
+  }
+
+  /**
+   * Only transactions with a persisted provider request can be resumed, which
+   * is set when a single quote without a deposit wallet sweep is submitted.
+   *
+   * @param transaction - The transaction to check.
+   * @returns True if the transaction can be resumed.
+   */
+  canResume(transaction: TransactionMeta): boolean {
+    const { provider, requestId } = transaction.metamaskPay ?? {};
+    return Boolean(provider && requestId);
+  }
+
+  async resume(
+    request: PayStrategyResumeRequest,
+  ): ReturnType<NonNullable<PayStrategy<ServerQuote>['resume']>> {
+    try {
+      return await resumeServerQuote(request);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      throw new Error(`Server resume: ${message}`);
     }
   }
 }

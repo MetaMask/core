@@ -182,6 +182,11 @@ export type KycStepInfo = {
   status: KycStepStatus;
   /** The vendor's session id from the relay, or `null` when there is none. */
   sessionId: string | null;
+  /**
+   * Codes from the step answer, for any status. An answer that omits the
+   * field reads as `[]`.
+   */
+  reasons: string[];
 };
 
 /**
@@ -194,7 +199,10 @@ export type KycClientContext = {
   /**
    * The disclaimer ids the user accepted on this device, from the vendor's
    * catalog. kyc-api decides from them whether the terms still need
-   * accepting, so a catalog that gained an id asks the user again.
+   * accepting, so a catalog that gained an id asks the user again. Present
+   * means accepted, so an empty list is sent as an empty value and means the
+   * user agreed to a catalog with no documents. Omit it when the user has not
+   * agreed.
    */
   acceptedDisclaimerIds?: string[];
   /**
@@ -207,6 +215,11 @@ export type KycClientContext = {
    * record them. Iron needs this until its customer exists.
    */
   vendorTermsAcceptedLocally?: boolean;
+  /**
+   * ISO 3166-1 alpha-3 country the terms the user accepted were loaded for.
+   * kyc-api checks the accepted ids against that country's catalog.
+   */
+  country?: string;
 };
 
 /** A step returned by kyc-api. See {@link KYC_STEPS}. */

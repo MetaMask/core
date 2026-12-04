@@ -41,6 +41,7 @@ import type {
   SubscriptionServiceSubmitSponsorshipIntentsAction,
   SubscriptionServiceSubmitUserEventAction,
   SubscriptionServiceUnCancelSubscriptionAction,
+  SubscriptionServiceReplacePaymentMethodAction,
   SubscriptionServiceUpdatePaymentMethodCardAction,
   SubscriptionServiceUpdatePaymentMethodCryptoAction,
   SubscriptionServicePayLastInvoiceAction,
@@ -48,6 +49,7 @@ import type {
 } from './SubscriptionService-method-action-types.js';
 import {
   CRYPTO_AUTH_METHODS,
+  INVOICE_PAYMENT_STATUSES,
   PAYMENT_TYPES,
   PRODUCT_TYPES,
   SUBSCRIPTION_STATUSES,
@@ -67,6 +69,8 @@ import type {
   SubmitUserEventRequest,
   TokenPaymentInfo,
   UpdatePaymentMethodCardResponse,
+  ReplacePaymentMethodRequest,
+  ReplacePaymentMethodResponse,
   UpdatePaymentMethodOpts,
   CachedLastSelectedPaymentMethod,
   CacheLastSelectedPaymentMethodRequest,
@@ -90,6 +94,73 @@ import type {
 } from './types.js';
 
 const log = createModuleLogger(projectLogger, controllerName);
+
+/**
+ * Gets a comparable key of the crypto payment details of a subscription.
+ *
+ * @param subscription - The subscription.
+ * @returns The key, or undefined if the payment method is not crypto.
+ */
+function getCryptoPaymentKey(subscription: Subscription): string | undefined {
+  const { paymentMethod } = subscription;
+  if (paymentMethod.type !== PAYMENT_TYPES.byCrypto) {
+    return undefined;
+  }
+  const { payerAddress, chainId, tokenSymbol } = paymentMethod.crypto;
+  return [payerAddress.toLowerCase(), chainId, tokenSymbol].join(':');
+}
+
+/**
+ * Selects the subscription to keep after a payment method replacement.
+ * Pure: no API calls and no state writes.
+ *
+ * 1. Use the POST result by default (GET failed, omitted it, or is stale).
+ * 2. Use the GET result when it confirms a payer change.
+ * 3. If the payment details match and the same invoice moved from PROCESSING
+ * (POST) to SUCCEEDED (GET), keep the GET status, payment method (with its
+ * error), and invoice. Other POST fields stay.
+ *
+ * @param previous - The subscription before the replacement.
+ * @param posted - The subscription from the POST response.
+ * @param fetched - The subscription from the GET refresh, if any.
+ * @returns The selected subscription.
+ */
+function selectReplacementResult(
+  previous: Subscription | undefined,
+  posted: Subscription,
+  fetched: Subscription | undefined,
+): Subscription {
+  if (!fetched) {
+    return posted;
+  }
+
+  const postedKey = getCryptoPaymentKey(posted);
+  if (
+    previous &&
+    postedKey !== undefined &&
+    getCryptoPaymentKey(fetched) === postedKey &&
+    getCryptoPaymentKey(previous) !== postedKey
+  ) {
+    return fetched;
+  }
+
+  if (
+    postedKey !== undefined &&
+    getCryptoPaymentKey(fetched) === postedKey &&
+    posted.lastInvoice?.status === INVOICE_PAYMENT_STATUSES.PROCESSING &&
+    fetched.lastInvoice?.id === posted.lastInvoice.id &&
+    fetched.lastInvoice.status === INVOICE_PAYMENT_STATUSES.SUCCEEDED
+  ) {
+    return {
+      ...posted,
+      status: fetched.status,
+      paymentMethod: fetched.paymentMethod,
+      lastInvoice: fetched.lastInvoice,
+    };
+  }
+
+  return posted;
+}
 
 export type SubscriptionControllerState = {
   customerId?: string;
@@ -134,6 +205,7 @@ type AllowedActions =
   | SubscriptionServiceUnCancelSubscriptionAction
   | SubscriptionServiceStartSubscriptionWithCardAction
   | SubscriptionServiceStartSubscriptionWithCryptoAction
+  | SubscriptionServiceReplacePaymentMethodAction
   | SubscriptionServiceUpdatePaymentMethodCardAction
   | SubscriptionServiceUpdatePaymentMethodCryptoAction
   | SubscriptionServicePayLastInvoiceAction
@@ -283,6 +355,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'submitSubscriptionCryptoApproval',
   'getCryptoApproveTransactionParams',
   'updatePaymentMethod',
+  'replacePaymentMethod',
   'retryCryptoCharge',
   'getBillingPortalUrl',
   'cacheLastSelectedPaymentMethod',
@@ -353,7 +426,10 @@ export class SubscriptionController extends StaticIntervalPollingController()<
 
   async #getSubscriptions({
     refreshBenefits = true,
-  }: { refreshBenefits?: boolean } = {}): Promise<Subscription[]> {
+    refreshToken = true,
+  }: { refreshBenefits?: boolean; refreshToken?: boolean } = {}): Promise<
+    Subscription[]
+  > {
     const currentSubscriptions = this.state.subscriptions;
     const currentTrialedProducts = this.state.trialedProducts;
     const currentCustomerId = this.state.customerId;
@@ -376,6 +452,7 @@ export class SubscriptionController extends StaticIntervalPollingController()<
     this.#updateSubscriptionStateIfChanged(
       currentSubscriptionState,
       newSubscriptionState,
+      refreshToken,
     );
 
     await this.#refreshBenefitsIfActive(refreshBenefits);
@@ -389,10 +466,12 @@ export class SubscriptionController extends StaticIntervalPollingController()<
    *
    * @param currentState - The subscription state captured before the request.
    * @param newState - The subscription state returned by the service.
+   * @param refreshToken - Whether to refresh the access token on state change.
    */
   #updateSubscriptionStateIfChanged(
     currentState: GetSubscriptionsResponse,
     newState: GetSubscriptionsResponse,
+    refreshToken = true,
   ): void {
     const {
       subscriptions: currentSubscriptions,
@@ -455,7 +534,9 @@ export class SubscriptionController extends StaticIntervalPollingController()<
       });
       // Trigger an access token refresh to ensure the user has the latest
       // access token after a subscription state change.
-      this.triggerAccessTokenRefresh();
+      if (refreshToken) {
+        this.triggerAccessTokenRefresh();
+      }
     }
   }
 
@@ -913,6 +994,60 @@ export class SubscriptionController extends StaticIntervalPollingController()<
       return await this.getSubscriptions();
     }
     throw new Error('Invalid payment type');
+  }
+
+  /**
+   * Replaces a subscription's crypto payment method, then refreshes the
+   * subscriptions and the access token.
+   *
+   * @param request - The replace payment method request.
+   * @returns The updated subscription.
+   */
+  async replacePaymentMethod(
+    request: ReplacePaymentMethodRequest,
+  ): Promise<ReplacePaymentMethodResponse> {
+    const { subscriptionId } = request;
+    const previousSubscription = this.state.subscriptions.find(
+      (subscription) => subscription.id === subscriptionId,
+    );
+
+    const response = await this.messenger.call(
+      'SubscriptionService:replacePaymentMethod',
+      request,
+    );
+    let refreshedSubscription: Subscription | undefined;
+    try {
+      const subscriptions = await this.#getSubscriptions({
+        refreshBenefits: false,
+        refreshToken: false,
+      });
+      refreshedSubscription = subscriptions.find(
+        (subscription) => subscription.id === subscriptionId,
+      );
+    } catch (error) {
+      log(
+        'Failed to refresh subscriptions after replacing payment method',
+        error,
+      );
+    }
+
+    const result = selectReplacementResult(
+      previousSubscription,
+      response,
+      refreshedSubscription,
+    );
+    // Applied after the refresh: the GET can return cached payment-method data.
+    this.update((state) => {
+      state.subscriptions = state.subscriptions.map((subscription) =>
+        subscription.id === subscriptionId ? result : subscription,
+      );
+      if (state.lastSubscription?.id === subscriptionId) {
+        state.lastSubscription = result;
+      }
+    });
+    this.triggerAccessTokenRefresh();
+    await this.#refreshBenefitsIfActive();
+    return result;
   }
 
   /**

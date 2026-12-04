@@ -7,11 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Export `ProfileMetricsFetchError` to wrap errors from `fetch` when requesting nonces, with the original error as `cause` ([#11917](https://github.com/MetaMask/core/pull/11917))
+- Add `ProfileMetricsService.fetchVerifiedAccounts` and its messenger action to fetch verified profile accounts using the configured retry policy ([#11917](https://github.com/MetaMask/core/pull/11917))
+
 ### Changed
 
-- Bump `@metamask/transaction-controller` from `^74.3.0` to `^74.6.0` ([#11732](https://github.com/MetaMask/core/pull/11732), [#11761](https://github.com/MetaMask/core/pull/11761), [#11784](https://github.com/MetaMask/core/pull/11784), [#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840))
+- **BREAKING:** Add `ProfileMetricsService:fetchVerifiedAccounts` to the allowed actions for the `ProfileMetricsController` messenger ([#11917](https://github.com/MetaMask/core/pull/11917))
+  - `ProfileMetricsService` registers the handler automatically. Custom service implementations and mocks must also provide this handler.
+- Bump `@metamask/transaction-controller` from `^74.3.0` to `^74.7.0` ([#11732](https://github.com/MetaMask/core/pull/11732), [#11761](https://github.com/MetaMask/core/pull/11761), [#11784](https://github.com/MetaMask/core/pull/11784), [#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840), [#11926](https://github.com/MetaMask/core/pull/11926))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.2.0` ([#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851))
+
+### Fixed
+
+- Attempt to recover missing proofs for mnemonic accounts once after each unlock ([#11917](https://github.com/MetaMask/core/pull/11917))
+- Keep submissions queued when nonce requests fail because of fetch errors, HTTP 429 or 5xx responses, or an open circuit breaker ([#11917](https://github.com/MetaMask/core/pull/11917))
 
 ## [5.3.0]
 

@@ -1,6 +1,6 @@
 {
   "name": "@metamask/client-utils",
-  "version": "3.4.1",
+  "version": "3.5.0",
   "description": "Shared functions and utilities used across MetaMask clients (extension and mobile)",
   "keywords": [
     "Ethereum",
@@ -40,6 +40,7 @@
     "build:only-clean": "rimraf './dist' './tsconfig.build.tsbuildinfo'",
     "changelog:update": "../../scripts/update-changelog.sh @metamask/client-utils",
     "changelog:validate": "../../scripts/validate-changelog.sh",
+    "generate:narrow-currency-symbols": "node --import ../../scripts/resolver/register.ts scripts/generate-narrow-currency-symbols.ts && yarn run -T oxfmt src/formatters/narrow-currency-symbols.ts",
     "lint:tsconfigs": "node --import ../../scripts/resolver/register.ts ../../scripts/lint-tsconfigs/lint-tsconfigs.ts",
     "lint:tsconfigs:fix": "node --import ../../scripts/resolver/register.ts ../../scripts/lint-tsconfigs/lint-tsconfigs.ts --fix",
     "messenger-action-types:check": "node --import ../../scripts/resolver/register.ts ../../packages/messenger-cli/src/cli.ts --formatter oxfmt --esm --check",
@@ -57,7 +58,7 @@
     "@metamask/core-backend": "^15.0.0",
     "@metamask/keyring-api": "^24.3.0",
     "@metamask/slip44": "^4.5.0",
-    "@metamask/transaction-controller": "^74.6.0",
+    "@metamask/transaction-controller": "^74.7.0",
     "@metamask/utils": "^12.1.0",
     "eth-chainlist": "^0.0.888"
   },
