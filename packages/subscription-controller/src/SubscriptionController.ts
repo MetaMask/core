@@ -998,7 +998,7 @@ export class SubscriptionController extends StaticIntervalPollingController()<
   async replacePaymentMethod(
     request: ReplacePaymentMethodRequest,
   ): Promise<ReplacePaymentMethodResponse> {
-    const { subscriptionId, crypto: replacement } = request;
+    const { subscriptionId } = request;
     const previousSubscription = this.state.subscriptions.find(
       (subscription) => subscription.id === subscriptionId,
     );
