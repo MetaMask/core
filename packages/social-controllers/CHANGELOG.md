@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- **BREAKING:** Remove `optOutOfLeaderboard` and `optInToLeaderboard` from `SocialController` and `SocialService`, along with their messenger actions (`SocialController:optOutOfLeaderboard`, `SocialController:optInToLeaderboard`, `SocialService:optOutOfLeaderboard`, `SocialService:optInToLeaderboard`), exported action types, and `SocialServiceErrorMessage.LEADERBOARD_OPT_OUT_FAILED` / `SocialServiceErrorMessage.LEADERBOARD_OPT_IN_FAILED` (the `POST /leaderboard/opt-out` and `POST /leaderboard/opt-in` endpoints have been removed in favor of private profiles)
+- **BREAKING:** Remove `optOutOfLeaderboard` and `optInToLeaderboard` from `SocialController` and `SocialService`, along with their messenger actions (`SocialController:optOutOfLeaderboard`, `SocialController:optInToLeaderboard`, `SocialService:optOutOfLeaderboard`, `SocialService:optInToLeaderboard`), exported action types, and `SocialServiceErrorMessage.LEADERBOARD_OPT_OUT_FAILED` / `SocialServiceErrorMessage.LEADERBOARD_OPT_IN_FAILED` (the `POST /leaderboard/opt-out` and `POST /leaderboard/opt-in` endpoints have been removed in favor of private profiles) ([#11929](https://github.com/MetaMask/core/pull/11929))
 
 ## [3.24.1]
 
