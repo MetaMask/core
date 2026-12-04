@@ -7,9 +7,9 @@ import {
  * Hermes-only workarounds for `Intl.NumberFormat`. Browsers never need them.
  *
  * Hermes (the React Native engine) ignores or breaks options the formatters
- * use: `currencyDisplay: 'narrowSymbol'` and compact currency on iOS and
- * Android, plus compact numbers, `signDisplay` and half-away-from-zero rounding
- * on iOS. Each option is checked once by looking at real output, and only the
+ * use: `currencyDisplay: 'narrowSymbol'`, compact currency and
+ * `trailingZeroDisplay` on iOS and Android, plus compact numbers, `signDisplay`
+ * and half-away-from-zero rounding on iOS. Each option is checked once by looking at real output, and only the
  * broken ones are rebuilt here. Engines that get them right, such as V8 in the
  * extension, always take the native path.
  *
@@ -33,12 +33,24 @@ import {
 
 export type NumberFormatValue = number | bigint | `${number}`;
 
+/**
+ * Whether whole currency amounts keep their zero decimals (`$28.00`, the
+ * default) or drop them (`$28`).
+ */
+export type TrailingZeroDisplay = 'auto' | 'stripIfInteger';
+
+/** `Intl.NumberFormat` options, plus `trailingZeroDisplay`, which ES2022 lacks. */
+export type NumberFormatOptions = Intl.NumberFormatOptions & {
+  trailingZeroDisplay?: TrailingZeroDisplay;
+};
+
 export type GetNumberFormat = (
   locale: string,
-  options: Intl.NumberFormatOptions,
+  options: NumberFormatOptions,
 ) => Intl.NumberFormat;
 
 type IntlSupport = {
+  trailingZeroDisplay: boolean;
   narrowSymbol: boolean;
   compactNumber: boolean;
   compactCurrency: boolean;
@@ -104,6 +116,7 @@ const patternGapCache: Record<string, string> = {};
 const resolvedFractionDigitsCache = new WeakMap<Intl.NumberFormat, number>();
 const narrowReplacementCache: Record<string, SymbolReplacement | undefined> =
   {};
+const zeroFractionPatternCache: Record<string, RegExp | null> = {};
 let intlSupport: IntlSupport | undefined;
 
 /**
@@ -127,6 +140,15 @@ function passes(check: () => boolean): boolean {
  */
 function getIntlSupport(): IntlSupport {
   intlSupport ??= {
+    trailingZeroDisplay: passes(() => {
+      const options: NumberFormatOptions = {
+        style: 'currency',
+        currency: 'USD',
+        trailingZeroDisplay: 'stripIfInteger',
+      };
+      const format = new Intl.NumberFormat('en', options);
+      return format.format(1) === '$1' && format.format(1.5) === '$1.50';
+    }),
     narrowSymbol: passes(
       () =>
         new Intl.NumberFormat('en', {
@@ -787,6 +809,208 @@ function getNarrowSymbolReplacement(
 }
 
 /**
+ * Escape text for use in a regular expression.
+ *
+ * @param text - The text to escape.
+ * @returns The escaped text.
+ */
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+}
+
+/**
+ * Get a pattern for a digit followed by a decimal separator and only zeros,
+ * such as `8.00` in `$28.00` or `٨٫٠٠` in `٢٨٫٠٠ US$`. The digit is captured, so
+ * a symbol that ends in a dot (`Cg.`) is never mistaken for the decimals.
+ *
+ * The digits and separator are read from the formatter the output came from,
+ * since they can change with the currency (`1,000$00` for PTE in `pt-PT`) and
+ * an invalid currency code falls back to a plain number.
+ *
+ * @param getNumberFormat - Returns a cached formatter.
+ * @param locale - The locale.
+ * @param options - The caller's options.
+ * @returns The pattern, or `null` when the output shows no decimals.
+ */
+function getZeroFractionPattern(
+  getNumberFormat: GetNumberFormat,
+  locale: string,
+  options: Intl.NumberFormatOptions,
+): RegExp | null {
+  const { style, currency, unit, numberingSystem } = options;
+  const key = [locale, style, currency, unit, numberingSystem].join('|');
+  if (zeroFractionPatternCache[key] === undefined) {
+    const format = getNumberFormat(locale, {
+      style,
+      currency,
+      unit,
+      numberingSystem,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    // Read the digits from real output, since some scripts, such as Chinese
+    // `hanidec` (二八.〇〇), are not Unicode decimal digits.
+    const outputs = Array.from({ length: 10 }, (_, digit) =>
+      Array.from(format.format(digit)),
+    );
+    const digitIndex = outputs[0].findIndex(
+      (character, index) => character !== outputs[1][index],
+    );
+    const digits = outputs.map((characters) => characters[digitIndex]);
+    const separator = outputs[0][digitIndex + 1];
+    const anyDigit = `(?:${digits.map(escapeRegExp).join('|')})`;
+    // No digit after the separator means the runtime shows no decimals.
+    zeroFractionPatternCache[key] = digits.includes(outputs[0][digitIndex + 2])
+      ? new RegExp(
+          `(${anyDigit})${escapeRegExp(separator)}(?:${escapeRegExp(digits[0])})+(?!${anyDigit})`,
+          'u',
+        )
+      : null;
+  }
+  return zeroFractionPatternCache[key];
+}
+
+/**
+ * Swap the plural currency name in compact output for the one a whole amount
+ * takes. Native output with `stripIfInteger` picks the name from the whole
+ * value even when no zeros are dropped (`1,50 тыс. долларов США`).
+ *
+ * @param getNumberFormat - Returns a cached formatter.
+ * @param locale - The locale.
+ * @param options - The caller's options, with `currencyDisplay: 'name'`.
+ * @param value - The whole value.
+ * @param compact - The compact output.
+ * @returns The compact output with the whole amount's currency name.
+ */
+function withWholeAmountName(
+  getNumberFormat: GetNumberFormat,
+  locale: string,
+  options: Intl.NumberFormatOptions,
+  value: NumberFormatValue,
+  compact: string,
+): string {
+  const { notation, compactDisplay, ...standardOptions } = options;
+  const withDecimals = splitAroundDigits(
+    formatNumberWithHermesFallbacks(
+      getNumberFormat,
+      locale,
+      standardOptions,
+      value,
+    ),
+  );
+  const whole = splitAroundDigits(
+    formatNumberWithHermesFallbacks(
+      getNumberFormat,
+      locale,
+      {
+        ...standardOptions,
+        minimumFractionDigits: 0,
+        maximumFractionDigits: 0,
+      },
+      value,
+    ),
+  );
+  return (['prefix', 'suffix'] as const).reduce((text, side) => {
+    const from = trimAffix(withDecimals[side]);
+    return from === '' ? text : text.replace(from, trimAffix(whole[side]));
+  }, compact);
+}
+
+/**
+ * Format with `trailingZeroDisplay: 'stripIfInteger'` on runtimes that ignore
+ * it, matching native output.
+ *
+ * @param getNumberFormat - Returns a cached formatter.
+ * @param locale - The locale.
+ * @param options - The caller's options.
+ * @param value - The value to format.
+ * @returns The formatted value without zero decimals on whole amounts.
+ */
+function formatWithoutWholeZeros(
+  getNumberFormat: GetNumberFormat,
+  locale: string,
+  options: NumberFormatOptions,
+  value: NumberFormatValue,
+): string {
+  const { trailingZeroDisplay, ...baseOptions } = options;
+  const formatted = formatNumberWithHermesFallbacks(
+    getNumberFormat,
+    locale,
+    baseOptions,
+    value,
+  );
+  const zeroFraction = getZeroFractionPattern(
+    getNumberFormat,
+    locale,
+    baseOptions,
+  );
+  const isCompact = baseOptions.notation === 'compact';
+  if (!zeroFraction || (!isCompact && !zeroFraction.test(formatted))) {
+    return formatted;
+  }
+
+  if (isCompact) {
+    // Strip in place, so the rounding of the first pass is kept: 999,999 at 3
+    // significant digits is `1,00 Mio. $`, and formatting it again without
+    // decimals would give `999.999 $`.
+    const stripped = formatted.replace(zeroFraction, '$1');
+    const shownDecimals = Math.max(
+      baseOptions.minimumFractionDigits ?? 0,
+      baseOptions.maximumFractionDigits ?? 0,
+    );
+    if (
+      baseOptions.currencyDisplay !== 'name' ||
+      shownDecimals === 0 ||
+      usesSignificantDigits(baseOptions)
+    ) {
+      return stripped;
+    }
+    // Native output keeps the name for amounts with decimals, so 1000.5 is
+    // `1 тыс. доллара США` while 1001 is `1 тыс. доллар США`.
+    const roundedToShown = formatNumberWithHermesFallbacks(
+      getNumberFormat,
+      'en',
+      {
+        useGrouping: false,
+        minimumFractionDigits: shownDecimals,
+        maximumFractionDigits: shownDecimals,
+      },
+      value,
+    );
+    return Number.isInteger(Number(roundedToShown))
+      ? withWholeAmountName(
+          getNumberFormat,
+          locale,
+          baseOptions,
+          value,
+          stripped,
+        )
+      : stripped;
+  }
+
+  // Format again so plural currency names agree with the whole number.
+  // Significant digits would override the fraction digits, so they are dropped.
+  const {
+    minimumSignificantDigits,
+    maximumSignificantDigits,
+    roundingIncrement,
+    roundingPriority,
+    ...wholeOptions
+  }: NumberFormatOptions & {
+    roundingIncrement?: number;
+    roundingPriority?: string;
+  } = baseOptions;
+  const whole = formatNumberWithHermesFallbacks(
+    getNumberFormat,
+    locale,
+    { ...wholeOptions, minimumFractionDigits: 0, maximumFractionDigits: 0 },
+    value,
+  );
+  // An invalid currency code falls back to 2 decimals on both passes.
+  return whole.replace(zeroFraction, '$1');
+}
+
+/**
  * Format a value with `Intl.NumberFormat`, rebuilding the options Hermes gets
  * wrong. On runtimes without gaps, such as browsers, this is a plain `format`
  * call. See the top of this file for when to remove it.
@@ -800,10 +1024,16 @@ function getNarrowSymbolReplacement(
 export function formatNumberWithHermesFallbacks(
   getNumberFormat: GetNumberFormat,
   locale: string,
-  options: Intl.NumberFormatOptions,
+  options: NumberFormatOptions,
   value: NumberFormatValue,
 ): string {
   const support = getIntlSupport();
+  if (
+    options.trailingZeroDisplay === 'stripIfInteger' &&
+    !support.trailingZeroDisplay
+  ) {
+    return formatWithoutWholeZeros(getNumberFormat, locale, options, value);
+  }
   const isCurrency = options.style === 'currency';
   const signDisplay: string = options.signDisplay ?? 'auto';
   const fixCompact =

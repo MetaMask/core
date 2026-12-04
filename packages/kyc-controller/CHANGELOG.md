@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `KycService.getStep` returns `reasons`, the retry codes from `GET /vendors/{vendor}/step`. The list is empty unless `status` is `retry`, and an older kyc-api that omits the field reads as `[]` ([#11914](https://github.com/MetaMask/core/pull/11914))
 - `OnboardingVendorState.reasons` stores those codes while `status` is `retry` and is cleared otherwise ([#11914](https://github.com/MetaMask/core/pull/11914))
+- Add `kycConsumer` to `KycDisclaimersCatalog` and `KycSessionDisclaimers`, plus the `KycConsumerDocument` type. `KycService.fetchSessionDisclaimersByCountry` and `fetchSessionDisclaimersBySessionId` validate the field as required, so a response without it is rejected as malformed ([#11918](https://github.com/MetaMask/core/pull/11918))
+- `KycService.submitSessionDisclaimers` takes an optional `kycConsumer` list and posts it with the idOS and identity provider consents. An empty list is sent as `[]` ([#11918](https://github.com/MetaMask/core/pull/11918))
+- `VendorOnboardingController` state gains `country` per vendor (the country the terms page loaded, not the residence country), and `acceptedDisclaimerIds` is now `string[] | undefined`: `undefined` means the user has not agreed and `[]` means they agreed to a catalog with no documents. The step read sends `acceptedDisclaimerIds` whenever it is defined, as an empty value for `[]` (`acceptedDisclaimerIds=`), and omits it when it is undefined. Saved state with accepted terms but no `country` is reset to undefined when the controller starts ([#11918](https://github.com/MetaMask/core/pull/11918))
+- `KycClientContext` and `KycService.getStep` accept an optional `country`, sent as the `country` query parameter. The step read sends the country given to `submitTerms`, which kyc-api needs before it finishes the terms step ([#11918](https://github.com/MetaMask/core/pull/11918))
+
+### Changed
+
+- **BREAKING:** `VendorOnboardingController.submitTerms` for Kalshi takes `kycConsumer` (the accepted documents' `key` and `version`) instead of `disclaimerIds`. The records are kept with the pending idOS and identity provider consents and posted to the session as `kycConsumer`, and their keys are sent as `acceptedDisclaimerIds` on every step read, including as an empty value when the list is empty. `country` is required: it is the same ISO 3166-1 alpha-3 string passed to `fetchSessionDisclaimersByCountry`, kept in the new persisted `country` vendor state and sent with every step read. An empty `kycConsumer` list is valid and means the user agreed ([#11918](https://github.com/MetaMask/core/pull/11918))
 
 ## [1.2.0]
 
