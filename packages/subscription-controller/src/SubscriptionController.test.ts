@@ -5204,9 +5204,11 @@ describe('SubscriptionController', () => {
         ...previousSubscription,
         status: SUBSCRIPTION_STATUSES.paused,
         paymentMethod: {
-          ...previousSubscription.paymentMethod,
+          type: PAYMENT_TYPES.byCrypto,
           crypto: {
-            ...previousSubscription.paymentMethod.crypto,
+            payerAddress: request.crypto.payerAddress,
+            chainId: request.crypto.chainId,
+            tokenSymbol: request.crypto.tokenSymbol,
             error: 'insufficient_balance',
           },
         },
