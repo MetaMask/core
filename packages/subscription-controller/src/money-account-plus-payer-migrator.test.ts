@@ -176,6 +176,7 @@ function buildIdentityResponse(
       role: 'CURRENT',
       predecessor: null,
       successor: MPC_ADDRESS.toLowerCase() as Hex,
+      retirement: null,
     },
   };
 }
