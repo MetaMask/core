@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.2.0` ([#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851))
 
+### Removed
+
+- **BREAKING:** Remove `optOutOfLeaderboard` and `optInToLeaderboard` from `SocialController` and `SocialService`, along with their messenger actions (`SocialController:optOutOfLeaderboard`, `SocialController:optInToLeaderboard`, `SocialService:optOutOfLeaderboard`, `SocialService:optInToLeaderboard`), exported action types, and `SocialServiceErrorMessage.LEADERBOARD_OPT_OUT_FAILED` / `SocialServiceErrorMessage.LEADERBOARD_OPT_IN_FAILED` (the `POST /leaderboard/opt-out` and `POST /leaderboard/opt-in` endpoints have been removed in favor of private profiles)
+
 ## [3.24.1]
 
 ### Changed
