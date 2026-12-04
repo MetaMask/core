@@ -32,11 +32,11 @@ import {
   unixNow,
 } from './crypto.js';
 import {
-  ConfirmedLeaseInterruptedError,
   IncompleteMutationError,
   MfaRecoveryError,
   MutationRejectedError,
 } from './errors.js';
+import { ConfirmedLeaseInterruptedError } from './index.js';
 import type {
   MfaRecoveryControllerMessenger,
   MfaRecoveryControllerOptions,

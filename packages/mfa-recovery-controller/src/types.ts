@@ -320,6 +320,8 @@ export type RecoveryLockProvider = {
    * Acquires or renews the lease for the current profile. When
    * `requiredSeconds` is provided, a lease with enough time can be reused.
    * Throws if the lease or its lifetime cannot be confirmed.
+   * If interrupted, throw `ConfirmedLeaseInterruptedError` only if acquisition
+   * is confirmed. The controller will attempt to release the lease.
    */
   acquire: (lockId: string, requiredSeconds?: number) => Promise<RecoveryLease>;
   release: (lockId: string) => Promise<void>;
