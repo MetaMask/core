@@ -1,5 +1,5 @@
 import { deriveStateFromMetadata } from '@metamask/base-controller';
-import { BrokenCircuitError } from '@metamask/controller-utils';
+import { BrokenCircuitError, HttpError } from '@metamask/controller-utils';
 import { KeyringTypes } from '@metamask/keyring-controller';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
@@ -26,8 +26,10 @@ import type {
   ProfileMetricsFetchNoncesRequest,
   ProfileMetricsSubmitMetricsRequest,
 } from './ProfileMetricsService.js';
+import { ProfileMetricsFetchError } from './ProfileMetricsService.js';
 import type { ProofOfOwnershipSignRequest } from './ProofOfOwnershipService.js';
 import { ProofUnsupportedNamespaceError } from './utils/canonicalize.js';
+import * as canonicalizeUtils from './utils/canonicalize.js';
 
 /**
  * Creates a mock InternalAccount object for testing purposes.
@@ -74,6 +76,437 @@ describe('ProfileMetricsController', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers();
+  });
+
+  describe('proof reconciliation', () => {
+    const address = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
+    const otherAddress = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
+    const proof = { nonce: 'nonce', signature: '0xsignature' };
+
+    it('recovers reported mnemonic accounts only once between unlocks, even with an empty queue', async () => {
+      // Restoring the same persisted state must allow another attempt after restart.
+      for (let boot = 0; boot < 2; boot++) {
+        await withController(
+          {
+            options: {
+              state: {
+                initialDelayEndTimestamp: 0,
+                reportedAccounts: [address],
+              },
+            },
+          },
+          async ({
+            controller,
+            registerAccounts,
+            mockFetchVerifiedAccounts,
+            mockFetchNonces,
+            mockSignProof,
+            mockSubmitMetrics,
+          }) => {
+            registerAccounts([
+              createMockAccount(address),
+              createMockAccount(otherAddress, false),
+            ]);
+            mockFetchVerifiedAccounts.mockResolvedValue([]);
+            mockFetchNonces.mockResolvedValue({ [address]: 'nonce' });
+            mockSignProof.mockResolvedValue(proof);
+
+            await controller._executePoll();
+            await controller._executePoll();
+
+            expect(mockFetchVerifiedAccounts).toHaveBeenCalledExactlyOnceWith(
+              `entropy-${address}`,
+            );
+            expect(mockSubmitMetrics).toHaveBeenCalledExactlyOnceWith({
+              metametricsId: 'test-metrics-id',
+              entropySourceId: `entropy-${address}`,
+              accounts: [
+                {
+                  address,
+                  scopes: ['eip155:1'],
+                  accountSource: 'mnemonic',
+                  proof,
+                },
+              ],
+            });
+            expect(controller.state.syncQueue).toStrictEqual({});
+            expect(controller.state.reportedAccounts).toStrictEqual([address]);
+          },
+        );
+      }
+    });
+
+    it('allows one new recovery attempt after unlocking again', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              initialDelayEndTimestamp: 0,
+              initialEnqueueCompleted: true,
+              proofBackfillEnqueued: true,
+              accountSourceBackfillEnqueued: true,
+              reportedAccounts: [address],
+            },
+          },
+        },
+        async ({
+          controller,
+          rootMessenger,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+        }) => {
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+          vi.spyOn(controller, 'startPolling').mockImplementation(
+            () => 'test-polling-token',
+          );
+          registerAccounts([createMockAccount(address)]);
+          mockFetchVerifiedAccounts.mockRejectedValueOnce(
+            new Error('unavailable'),
+          );
+
+          await controller._executePoll();
+          await controller._executePoll();
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(1);
+
+          rootMessenger.publish('KeyringController:lock');
+          rootMessenger.publish('KeyringController:unlock');
+          await controller._executePoll();
+          await controller._executePoll();
+
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(2);
+        },
+      );
+    });
+
+    it('waits for local accounts before consuming the recovery attempt', async () => {
+      await withController(
+        {
+          options: {
+            state: { initialDelayEndTimestamp: 0, reportedAccounts: [address] },
+          },
+        },
+        async ({
+          controller,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockFetchNonces,
+          mockSignProof,
+          mockSubmitMetrics,
+        }) => {
+          await controller._executePoll();
+          expect(mockFetchVerifiedAccounts).not.toHaveBeenCalled();
+          expect(mockSubmitMetrics).not.toHaveBeenCalled();
+
+          registerAccounts([createMockAccount(address)]);
+          mockFetchVerifiedAccounts.mockResolvedValue([]);
+          mockFetchNonces.mockResolvedValue({ [address]: 'nonce' });
+          mockSignProof.mockResolvedValue(proof);
+
+          await controller._executePoll();
+          await controller._executePoll();
+
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(1);
+          expect(mockSubmitMetrics).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it.each([{ scopes: ['stellar:pubnet' as const] }, { scopes: [] }])(
+      'ignores unusable verified account scopes ($scopes) and recovers missing proofs',
+      async ({ scopes }) => {
+        await withController(
+          { options: { state: { initialDelayEndTimestamp: 0 } } },
+          async ({
+            controller,
+            registerAccounts,
+            mockFetchVerifiedAccounts,
+            mockFetchNonces,
+            mockSignProof,
+            mockSubmitMetrics,
+          }) => {
+            const consoleErrorSpy = vi
+              .spyOn(console, 'error')
+              .mockImplementation(() => undefined);
+            registerAccounts([createMockAccount(address)]);
+            mockFetchVerifiedAccounts.mockResolvedValue([
+              { account: 'unusable-account', scopes },
+            ]);
+            mockFetchNonces.mockResolvedValue({ [address]: 'nonce' });
+            mockSignProof.mockResolvedValue(proof);
+
+            await controller._executePoll();
+
+            expect(mockSubmitMetrics).toHaveBeenCalledExactlyOnceWith({
+              metametricsId: 'test-metrics-id',
+              entropySourceId: `entropy-${address}`,
+              accounts: [
+                {
+                  address,
+                  scopes: ['eip155:1'],
+                  accountSource: 'mnemonic',
+                  proof,
+                },
+              ],
+            });
+            expect(consoleErrorSpy).not.toHaveBeenCalled();
+          },
+        );
+      },
+    );
+
+    it('logs unexpected errors while canonicalizing verified accounts', async () => {
+      await withController(
+        { options: { state: { initialDelayEndTimestamp: 0 } } },
+        async ({
+          controller,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockSubmitMetrics,
+        }) => {
+          const error = new Error('Unexpected canonicalization failure');
+          const consoleErrorSpy = vi
+            .spyOn(console, 'error')
+            .mockImplementation(() => undefined);
+          const original = canonicalizeUtils.canonicalizeAddress;
+          const spy = vi
+            .spyOn(canonicalizeUtils, 'canonicalizeAddress')
+            .mockImplementation(original)
+            .mockImplementationOnce(original)
+            .mockImplementationOnce(original)
+            .mockImplementationOnce(() => {
+              throw error;
+            });
+          registerAccounts([createMockAccount(address)]);
+          mockFetchVerifiedAccounts.mockResolvedValue([
+            { account: 'broken-address', scopes: ['eip155:0'] },
+          ]);
+
+          await controller._executePoll();
+
+          expect(consoleErrorSpy).toHaveBeenCalledWith(
+            expect.stringContaining('Failed to reconcile profile proofs'),
+            error,
+          );
+          expect(mockSubmitMetrics).not.toHaveBeenCalled();
+          spy.mockRestore();
+        },
+      );
+    });
+
+    it('allows reconciliation again after clearing state', async () => {
+      await withController(
+        { options: { state: { initialDelayEndTimestamp: 0 } } },
+        async ({ controller, registerAccounts, mockFetchVerifiedAccounts }) => {
+          registerAccounts([createMockAccount(address)]);
+
+          await controller._executePoll();
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(1);
+
+          await controller.clearState();
+          controller.skipInitialDelay();
+          await controller._executePoll();
+          await controller._executePoll();
+
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(2);
+        },
+      );
+    });
+
+    it('recognizes lowercase verified EVM addresses and skips non-mnemonic accounts', async () => {
+      await withController(
+        { options: { state: { initialDelayEndTimestamp: 0 } } },
+        async ({
+          controller,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockFetchNonces,
+          mockSubmitMetrics,
+        }) => {
+          registerAccounts([
+            createMockAccount(address),
+            createMockAccount(otherAddress, false),
+          ]);
+          mockFetchVerifiedAccounts.mockResolvedValue([
+            { account: address.toLowerCase(), scopes: ['eip155:0'] },
+          ]);
+
+          await controller._executePoll();
+
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(1);
+          expect(mockFetchNonces).not.toHaveBeenCalled();
+          expect(mockSubmitMetrics).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    it('skips mnemonic Stellar accounts because their proofs are unsupported', async () => {
+      await withController(
+        { options: { state: { initialDelayEndTimestamp: 0 } } },
+        async ({
+          controller,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockFetchNonces,
+          mockSignProof,
+          mockSubmitMetrics,
+        }) => {
+          registerAccounts([
+            {
+              ...createMockAccount('stellar-account'),
+              type: 'stellar:account',
+              scopes: ['stellar:pubnet'],
+            },
+          ]);
+
+          await controller._executePoll();
+
+          expect(mockFetchVerifiedAccounts).not.toHaveBeenCalled();
+          expect(mockFetchNonces).not.toHaveBeenCalled();
+          expect(mockSignProof).not.toHaveBeenCalled();
+          expect(mockSubmitMetrics).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    it.each([
+      { stage: 'fetch', nonceCalls: 0, submitCalls: 0 },
+      { stage: 'nonces', nonceCalls: 1, submitCalls: 0 },
+      { stage: 'sign', nonceCalls: 1, submitCalls: 0 },
+      { stage: 'submit', nonceCalls: 1, submitCalls: 1 },
+    ] as const)(
+      'does not retry recovery after a $stage failure',
+      async ({ stage, nonceCalls, submitCalls }) => {
+        await withController(
+          { options: { state: { initialDelayEndTimestamp: 0 } } },
+          async ({
+            controller,
+            registerAccounts,
+            mockFetchVerifiedAccounts,
+            mockFetchNonces,
+            mockSignProof,
+            mockSubmitMetrics,
+          }) => {
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            registerAccounts([createMockAccount(address)]);
+            mockFetchVerifiedAccounts.mockResolvedValue([]);
+            mockFetchNonces.mockResolvedValue({ [address]: 'nonce' });
+            mockSignProof.mockResolvedValue(proof);
+            const mocks = {
+              fetch: mockFetchVerifiedAccounts,
+              nonces: mockFetchNonces,
+              sign: mockSignProof,
+              submit: mockSubmitMetrics,
+            };
+            mocks[stage].mockRejectedValue(new TypeError('Failed to fetch'));
+
+            await controller._executePoll();
+            await controller._executePoll();
+
+            expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(1);
+            expect(mockFetchNonces).toHaveBeenCalledTimes(nonceCalls);
+            expect(mockSubmitMetrics).toHaveBeenCalledTimes(submitCalls);
+            expect(controller.state.syncQueue).toStrictEqual({});
+          },
+        );
+      },
+    );
+
+    it.each([{ scopes: ['invalid'] }])(
+      'skips invalid verified account scopes and continues recovery: $scopes',
+      async ({ scopes }) => {
+        await withController(
+          { options: { state: { initialDelayEndTimestamp: 0 } } },
+          async ({
+            controller,
+            registerAccounts,
+            mockFetchVerifiedAccounts,
+            mockFetchNonces,
+            mockSignProof,
+            mockSubmitMetrics,
+          }) => {
+            vi.spyOn(console, 'error').mockImplementation(() => undefined);
+            registerAccounts([createMockAccount(address)]);
+            mockFetchVerifiedAccounts.mockResolvedValue([
+              { account: address, scopes },
+            ]);
+            mockFetchNonces.mockResolvedValue({ [address]: 'nonce' });
+            mockSignProof.mockResolvedValue(proof);
+
+            await controller._executePoll();
+
+            expect(mockSubmitMetrics).toHaveBeenCalledExactlyOnceWith({
+              metametricsId: 'test-metrics-id',
+              entropySourceId: `entropy-${address}`,
+              accounts: [
+                {
+                  address,
+                  scopes: ['eip155:1'],
+                  accountSource: 'mnemonic',
+                  proof,
+                },
+              ],
+            });
+          },
+        );
+      },
+    );
+
+    it('continues with other entropy sources after a failure', async () => {
+      await withController(
+        { options: { state: { initialDelayEndTimestamp: 0 } } },
+        async ({
+          controller,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockFetchNonces,
+          mockSignProof,
+          mockSubmitMetrics,
+        }) => {
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+          registerAccounts([
+            createMockAccount(address),
+            createMockAccount(otherAddress),
+          ]);
+          mockFetchVerifiedAccounts
+            .mockRejectedValueOnce(new Error('unavailable'))
+            .mockResolvedValue([]);
+          mockFetchNonces.mockResolvedValue({ [otherAddress]: 'nonce' });
+          mockSignProof.mockResolvedValue(proof);
+
+          await controller._executePoll();
+
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(2);
+          expect(mockSubmitMetrics).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+              entropySourceId: `entropy-${otherAddress}`,
+            }),
+          );
+        },
+      );
+    });
+
+    it('waits for opt-in and the initial delay before consuming the attempt', async () => {
+      await withController(
+        { options: { state: { initialDelayEndTimestamp: Date.now() + 1000 } } },
+        async ({
+          controller,
+          assertUserOptedIn,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+        }) => {
+          registerAccounts([createMockAccount(address)]);
+          await controller._executePoll();
+          expect(mockFetchVerifiedAccounts).not.toHaveBeenCalled();
+          controller.skipInitialDelay();
+          assertUserOptedIn.mockReturnValue(false);
+          await controller._executePoll();
+          expect(mockFetchVerifiedAccounts).not.toHaveBeenCalled();
+          assertUserOptedIn.mockReturnValue(true);
+          await controller._executePoll();
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
   });
 
   describe('constructor subscriptions', () => {
@@ -1014,16 +1447,27 @@ describe('ProfileMetricsController', () => {
       });
 
       describe('when the initial delay period has ended', () => {
-        it('does not read accounts or submit anything when the sync queue is empty', async () => {
+        it('does not read accounts again or submit anything after reconciling an empty sync queue', async () => {
           await withController(
             {
               options: {
                 state: { initialDelayEndTimestamp: 0 },
               },
             },
-            async ({ controller, messenger, mockSubmitMetrics }) => {
+            async ({
+              controller,
+              messenger,
+              mockSubmitMetrics,
+              registerAccounts,
+            }) => {
+              registerAccounts([createMockAccount('hardware-account', false)]);
               const callSpy = vi.spyOn(messenger, 'call');
 
+              await controller._executePoll();
+              expect(callSpy).toHaveBeenCalledWith(
+                'AccountsController:getState',
+              );
+              callSpy.mockClear();
               await controller._executePoll();
 
               expect(callSpy).not.toHaveBeenCalled();
@@ -1590,50 +2034,94 @@ describe('ProfileMetricsController', () => {
             );
           });
 
-          it('submits accounts without proofs and logs when fetchNonces rejects', async () => {
-            const address = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
-            const accounts: Record<string, AccountWithScopes[]> = {
-              id1: [{ address, scopes: ['eip155:1'] }],
-            };
-            await withController(
-              {
-                options: {
-                  state: { syncQueue: accounts, initialDelayEndTimestamp: 0 },
+          it.each([
+            new BrokenCircuitError(),
+            new HttpError(503, 'unavailable'),
+            new HttpError(429, 'rate limited'),
+            new ProfileMetricsFetchError(new TypeError('Failed to fetch')),
+          ])(
+            'keeps the batch queued when nonce fetching fails transiently: %s',
+            async (error) => {
+              const address = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
+              const syncQueue: Record<string, AccountWithScopes[]> = {
+                id1: [{ address, scopes: ['eip155:1'] }],
+              };
+              await withController(
+                {
+                  options: {
+                    state: { syncQueue, initialDelayEndTimestamp: 0 },
+                  },
                 },
-              },
-              async ({
-                controller,
-                mockSubmitMetrics,
-                mockFetchNonces,
-                mockSignProof,
-                registerAccounts,
-              }) => {
-                const consoleErrorSpy = vi
-                  .spyOn(console, 'error')
-                  .mockImplementation(() => undefined);
-                registerAccounts([createProofAccount(address.toLowerCase())]);
-                mockFetchNonces.mockRejectedValueOnce(
-                  new Error('auth API 503'),
-                );
+                async ({
+                  controller,
+                  registerAccounts,
+                  mockFetchNonces,
+                  mockSubmitMetrics,
+                }) => {
+                  vi.spyOn(console, 'error').mockImplementation(
+                    () => undefined,
+                  );
+                  registerAccounts([createProofAccount(address)]);
+                  mockFetchNonces.mockRejectedValue(error);
 
-                await controller._executePoll();
+                  await controller._executePoll();
 
-                expect(mockSignProof).not.toHaveBeenCalled();
-                expect(mockSubmitMetrics).toHaveBeenCalledWith(
-                  expect.objectContaining({
-                    entropySourceId: 'id1',
-                    accounts: [{ address, scopes: ['eip155:1'] }],
-                  }),
-                );
-                expect(consoleErrorSpy).toHaveBeenCalledWith(
-                  'Failed to fetch proof-of-ownership nonces for entropy source ID id1:',
-                  expect.any(Error),
-                );
-                // Batch is dropped from the queue on a successful submit.
-                expect(controller.state.syncQueue).toStrictEqual({});
-              },
-            );
-          });
+                  expect(mockSubmitMetrics).not.toHaveBeenCalled();
+                  expect(controller.state.syncQueue).toStrictEqual(syncQueue);
+                  expect(controller.state.reportedAccounts).toStrictEqual([]);
+                },
+              );
+            },
+          );
+
+          it.each([
+            new Error('Nonce failure'),
+            new TypeError('Authentication bug'),
+          ])(
+            'submits accounts without proofs and logs other nonce failures: %s',
+            async (error) => {
+              const address = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
+              const accounts: Record<string, AccountWithScopes[]> = {
+                id1: [{ address, scopes: ['eip155:1'] }],
+              };
+              await withController(
+                {
+                  options: {
+                    state: { syncQueue: accounts, initialDelayEndTimestamp: 0 },
+                  },
+                },
+                async ({
+                  controller,
+                  mockSubmitMetrics,
+                  mockFetchNonces,
+                  mockSignProof,
+                  registerAccounts,
+                }) => {
+                  const consoleErrorSpy = vi
+                    .spyOn(console, 'error')
+                    .mockImplementation(() => undefined);
+                  registerAccounts([createProofAccount(address.toLowerCase())]);
+                  mockFetchNonces.mockRejectedValueOnce(error);
+
+                  await controller._executePoll();
+
+                  expect(mockSignProof).not.toHaveBeenCalled();
+                  expect(mockSubmitMetrics).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                      entropySourceId: 'id1',
+                      accounts: [{ address, scopes: ['eip155:1'] }],
+                    }),
+                  );
+                  expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    'Failed to fetch proof-of-ownership nonces for entropy source ID id1:',
+                    expect.any(Error),
+                  );
+                  // Batch is dropped from the queue on a successful submit.
+                  expect(controller.state.syncQueue).toStrictEqual({});
+                },
+              );
+            },
+          );
 
           it('submits the account without proof when the nonce response omits its identifier', async () => {
             const address = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
@@ -2079,6 +2567,11 @@ type WithControllerCallback<ReturnValue> = (payload: {
       request: ProfileMetricsFetchNoncesRequest,
     ) => Promise<Record<string, string>>
   >;
+  mockFetchVerifiedAccounts: Mock<
+    (
+      entropySourceId: string,
+    ) => Promise<{ account: string; scopes: string[] }[]>
+  >;
   mockSignProof: Mock<
     (request: ProofOfOwnershipSignRequest) => Promise<AccountOwnershipProof>
   >;
@@ -2122,6 +2615,7 @@ function getMessenger(
       'AccountsController:getState',
       'ProfileMetricsService:submitMetrics',
       'ProfileMetricsService:fetchNonces',
+      'ProfileMetricsService:fetchVerifiedAccounts',
       'ProofOfOwnershipService:sign',
     ],
     events: [
@@ -2172,6 +2666,12 @@ async function withController<ReturnValue>(
       accountsById.set(account.id, account);
     }
   };
+  const mockFetchVerifiedAccounts = vi.fn().mockImplementation(async () =>
+    Array.from(accountsById.values(), (account) => ({
+      account: account.address,
+      scopes: account.scopes,
+    })),
+  );
 
   const rootMessenger = getRootMessenger();
   rootMessenger.registerActionHandler(
@@ -2181,6 +2681,10 @@ async function withController<ReturnValue>(
   rootMessenger.registerActionHandler(
     'ProfileMetricsService:fetchNonces',
     mockFetchNonces,
+  );
+  rootMessenger.registerActionHandler(
+    'ProfileMetricsService:fetchVerifiedAccounts',
+    mockFetchVerifiedAccounts,
   );
   rootMessenger.registerActionHandler(
     'ProofOfOwnershipService:sign',
@@ -2216,5 +2720,6 @@ async function withController<ReturnValue>(
     mockFetchNonces,
     mockSignProof,
     registerAccounts,
+    mockFetchVerifiedAccounts,
   });
 }

@@ -1,6 +1,7 @@
-import { createModuleLogger } from '@metamask/utils';
+import { createModuleLogger, parseCaipAssetType } from '@metamask/utils';
 import type { CaipAssetType, Hex } from '@metamask/utils';
 
+import { NATIVE_TOKEN_ADDRESS } from '../constants.js';
 import type { TransactionPayControllerMessenger } from '../index.js';
 import { projectLogger } from '../logger.js';
 import type {
@@ -15,6 +16,7 @@ import {
   getAssetFiatRate,
   getAssetInfo,
   getEvmAsset,
+  getNativeToken,
 } from '../utils/token.js';
 import { getTransaction } from '../utils/transaction.js';
 
@@ -72,10 +74,16 @@ export function updatePaymentToken(
 
   log('Updated payment token', { transactionId, paymentToken });
 
+  const isNative = isNativeAsset(assetId);
+
   updateTransactionData(transactionId, (data) => {
     data.paymentToken = paymentToken;
     data.fiatPayment = {};
     data.quoteError = undefined;
+
+    if (data.isMaxAmount && !data.isPostQuote && isNative) {
+      data.isMaxAmount = false;
+    }
   });
 }
 
@@ -180,4 +188,25 @@ function getAssetAccountId({
   }
 
   return getAssetAccount(messenger, { accountOverride, assetId, from }).id;
+}
+
+/**
+ * Check if a CAIP-19 asset represents a native token.
+ *
+ * @param assetId - CAIP-19 asset type.
+ * @returns True if the asset is a native token.
+ */
+function isNativeAsset(assetId: CaipAssetType): boolean {
+  const evmAsset = getEvmAsset(assetId);
+
+  if (evmAsset) {
+    const address = evmAsset.address.toLowerCase();
+
+    return (
+      address === getNativeToken(evmAsset.chainId).toLowerCase() ||
+      address === NATIVE_TOKEN_ADDRESS.toLowerCase()
+    );
+  }
+
+  return parseCaipAssetType(assetId).assetNamespace === 'slip44';
 }
