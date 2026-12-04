@@ -285,11 +285,13 @@ addressed only to them: `register` if they have no record,
 `updateRecoverySecret` with the secret read from the highest escrow. Escrows
 further behind fail with `replica_corruption`.
 
-`resume()` is the same write path without creating a new mutation:
-authorizing pending gets a fresh token then replicates; writing pending
-retries only escrows that do not already have a stored receipt. Updates and
-mutations adding SIWE wallets re-run identifier auth (a new key-bound token and PoP) for those escrows on
-every attempt, so the identifier provider must be able to authenticate again.
+`resume()` uses the same write path without creating a new mutation. In
+`authorizing`, it pings every target escrow before requesting a fresh write
+approval, so an unavailable escrow stops the retry before the Auth request.
+In `writing`, it retries only escrows without a stored receipt. Updates and
+mutations adding SIWE wallets re-run identifier auth (a new key-bound token
+and PoP) for those escrows on every attempt, so the identifier provider must
+be able to authenticate again.
 
 ## Cubist integration
 
