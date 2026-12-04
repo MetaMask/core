@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `startMigration` no longer throws for a premium migration when the user has no active Money Account Plus subscription paid in crypto; the MFA address signs its subscription delegation anyway, with the interval of the latest Money Account Plus subscription or monthly ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+- `startMigration` no longer throws for a premium migration when the user has no active Money Account Plus subscription paid in crypto; the MFA address signs its subscription delegation anyway, with the interval of the latest Money Account Plus subscription or monthly ([#11931](https://github.com/MetaMask/core/pull/11931))
 
 ## [1.1.1]
 
