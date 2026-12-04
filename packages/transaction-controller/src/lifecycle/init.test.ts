@@ -382,6 +382,22 @@ describe('initTransaction', () => {
       );
     });
 
+    it('calls validateTxParams with isEIP1559Compatible=true when compatibility cannot be determined', async () => {
+      const { request, mocks } = buildRequest();
+
+      setupDefaultMessengerMock(mocks.messengerCall, {
+        'NetworkController:getEIP1559Compatibility': undefined,
+      });
+
+      await initTransaction(request);
+
+      expect(vi.mocked(validateTxParams)).toHaveBeenCalledWith(
+        expect.any(Object),
+        true,
+        CHAIN_ID_MOCK,
+      );
+    });
+
     it('calls setEnvelopeType when txParams has no type', async () => {
       const { request } = buildRequest({
         addTransactionRequest: {
@@ -1002,16 +1018,16 @@ describe('getEIP1559Compatibility', () => {
     expect(result).toBe(false);
   });
 
-  it('returns false when the messenger returns null', async () => {
+  it('returns true when EIP-1559 compatibility cannot be determined', async () => {
     const { messengerCall, request } = buildLifecycleMocks();
-    messengerCall.mockResolvedValue(null);
+    messengerCall.mockResolvedValue(undefined);
 
     const result = await getEIP1559Compatibility(
       request.dependencies,
       NETWORK_CLIENT_ID_MOCK,
     );
 
-    expect(result).toBe(false);
+    expect(result).toBe(true);
   });
 
   it('works when networkClientId is undefined', async () => {

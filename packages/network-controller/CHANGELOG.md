@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `immer` from `^11.1.18` to `^11.2.13` ([#11645](https://github.com/MetaMask/core/pull/11645), [#11815](https://github.com/MetaMask/core/pull/11815))
 - Bump `uuid` from `^14.0.2` to `^14.0.3` ([#11645](https://github.com/MetaMask/core/pull/11645))
 
+### Fixed
+
+- Prevent networks that support EIP-1559 from being permanently marked as not supporting it ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+  - The constructor now removes every entry in `networksMetadata[networkClientId].EIPS` whose value is `false`, so that support is checked again the next time it is needed. If a network is wrongly found not to support EIP-1559, restarting the wallet now fixes it.
+  - `EIPS[1559]` is no longer changed from `true` to `false` or cleared once a network is known to support EIP-1559 (e.g. because a later request for the latest block fails).
+
 ## [38.0.1]
 
 ### Changed
