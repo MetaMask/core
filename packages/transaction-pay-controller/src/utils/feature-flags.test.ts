@@ -49,6 +49,7 @@ import {
   isRelayValidationEnabled,
   isServerEnabled,
   isServerGaslessEnabled,
+  isServerSolanaEnabled,
   isServerValidationEnabled,
   getFeatureFlags,
   getGasBuffer,
@@ -673,6 +674,27 @@ describe('Feature Flags Utils', () => {
       });
 
       expect(isServerGaslessEnabled(messenger)).toBe(false);
+    });
+  });
+
+  describe('isServerSolanaEnabled', () => {
+    it('returns false when no feature flags are set', () => {
+      expect(isServerSolanaEnabled(messenger)).toBe(false);
+    });
+
+    it.each([
+      [true, true],
+      [false, false],
+      ['true', false],
+    ])('returns %s as %s', (solanaEnabled, expected) => {
+      getRemoteFeatureFlagControllerStateMock.mockReturnValue({
+        ...getDefaultRemoteFeatureFlagControllerState(),
+        remoteFeatureFlags: {
+          confirmations_pay_server: { solanaEnabled },
+        },
+      });
+
+      expect(isServerSolanaEnabled(messenger)).toBe(expected);
     });
   });
 

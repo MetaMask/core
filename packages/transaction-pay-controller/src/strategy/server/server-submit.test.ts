@@ -47,6 +47,7 @@ import {
   submitServerIntent,
 } from './server-api.js';
 import { getServerQuotes } from './server-quotes.js';
+import { submitServerSnapTransaction } from './server-snap.js';
 import { getServerSubmitParams, submitServerQuotes } from './server-submit.js';
 import { ServerStatus } from './types.js';
 import type {
@@ -70,6 +71,7 @@ vi.mock(import('../../utils/provider.js'), async (importOriginal) => ({
   rpcRequest: vi.fn(),
 }));
 vi.mock(import('../../utils/second-leg.js'));
+vi.mock(import('./server-snap.js'));
 vi.mock(import('../../utils/token.js'), async (importOriginal) => ({
   ...(await importOriginal()),
   getLiveTokenBalanceOrUndefined: vi.fn(),
@@ -503,6 +505,42 @@ describe('submitServerQuotes', () => {
       );
 
       expect(currentTransaction.isIntentComplete).toBeUndefined();
+    });
+  });
+
+  describe('Solana source', () => {
+    beforeEach(() => {
+      request.quotes[0].request = {
+        ...request.quotes[0].request,
+        sourceAccountId:
+          'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z',
+        sourceAssetId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
+      };
+    });
+
+    it('submits the Snap transaction instead of the EVM steps, then polls the server', async () => {
+      const result = await submitServerQuotes(request);
+
+      expect(submitServerSnapTransaction).toHaveBeenCalledWith(
+        request.quotes[0],
+        messenger,
+        request.transaction,
+      );
+      expect(submitServerIntentMock).not.toHaveBeenCalled();
+      expect(addTxMock).not.toHaveBeenCalled();
+      expect(addTxBatchMock).not.toHaveBeenCalled();
+      expect(result).toStrictEqual({ transactionHash: TARGET_HASH_MOCK });
+    });
+
+    it('does not poll the server when the Snap transaction fails', async () => {
+      vi.mocked(submitServerSnapTransaction).mockRejectedValue(
+        new Error('Snap transaction failed'),
+      );
+
+      await expect(submitServerQuotes(request)).rejects.toThrow(
+        'Snap transaction failed',
+      );
+      expect(getServerStatusMock).not.toHaveBeenCalled();
     });
   });
 

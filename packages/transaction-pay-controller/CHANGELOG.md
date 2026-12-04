@@ -9,7 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Support Solana source assets in `ServerStrategy`, so SOL and SPL tokens can pay for a transaction ([#10273](https://github.com/MetaMask/core/pull/10273))
+  - Non-EVM sources use one chain-agnostic Snap flow, enabled for Solana only for now.
+  - Quotes send the CAIP-19 source asset with the source account as sender and refund address, and expect a single `snapTransaction` step with the unsigned transaction built by the intents API.
+  - The source network fee is the account Snap `computeFee` of that transaction. A native source must also cover the amount, fee and native reserve (the Solana rent-exempt minimum), and a token source needs the native asset for the fee and reserve, or the quote reports `insufficient-source-balance`.
+  - Native max quotes are re-quoted with the network fee and reserve withheld.
+  - Submission makes one `signAndSendTransaction` Snap request, waits until `MultichainTransactionsController` reports the transaction as confirmed or failed, and then polls the intents API as for EVM sources.
+  - Gated by the fail-closed `confirmations_pay_server.solanaEnabled` flag, in addition to `confirmations_pay_server.enabledTransactionTypes` like every server flow.
+  - Resumes after a restart through the server strategy resume, which polls the intents API without signing the Snap transaction again.
 - Price `perpsLighterDepositAndOrder` transactions as `EXACT_OUTPUT` on the target amount in `getQuotePricing` ([#11927](https://github.com/MetaMask/core/pull/11927))
+
+### Changed
+
+- **BREAKING:** `TransactionPayControllerMessenger` requires the `MultichainTransactionsController:getState`, `SnapController:handleRequest` and `SnapController:getState` actions and the `MultichainTransactionsController:stateChange` event ([#10273](https://github.com/MetaMask/core/pull/10273))
+- Add dependencies `@metamask/multichain-transactions-controller`, `@metamask/snaps-controllers`, `@metamask/snaps-sdk`, `@metamask/snaps-utils` and `uuid` ([#10273](https://github.com/MetaMask/core/pull/10273))
 
 ## [34.0.0]
 

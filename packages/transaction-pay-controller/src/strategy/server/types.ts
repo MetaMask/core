@@ -1,4 +1,5 @@
-import type { CaipAssetType, Hex } from '@metamask/utils';
+import type { Base58 } from '@metamask/transaction-controller';
+import type { CaipAssetType, CaipChainId, Hex } from '@metamask/utils';
 
 import type { TradeType } from '../../utils/trade-type.js';
 
@@ -37,7 +38,27 @@ export type ServerSignatureStep = {
   };
 };
 
-export type ServerStep = ServerTransactionStep | ServerSignatureStep;
+/**
+ * Unsigned non-EVM transaction for the sender to sign and broadcast with the
+ * account Snap of `chainId`. Every non-EVM chain uses this step.
+ */
+export type ServerSnapTransactionStep = {
+  type: 'snapTransaction';
+
+  /** CAIP-2 chain ID of the transaction. */
+  chainId: CaipChainId;
+
+  /**
+   * Unsigned transaction, encoded as the account Snap of `chainId` expects,
+   * such as a base64 Solana v0 transaction with a recent blockhash.
+   */
+  transaction: string;
+};
+
+export type ServerStep =
+  | ServerTransactionStep
+  | ServerSignatureStep
+  | ServerSnapTransactionStep;
 
 /** A call to include in the quote request (for delegation flows). */
 export type ServerCall = {
@@ -66,11 +87,15 @@ export type ServerQuoteRequest = {
 
   amount: string;
   tradeType: TradeType;
-  sender: Hex;
+
+  /** Sender address on the source chain, such as a base58 Solana address. */
+  sender: string;
 
   /** Address of the recipient, or another identifier such as a Lighter account index. */
   recipient: string;
-  refundTo?: Hex;
+
+  /** Refund address on the source chain, such as a base58 Solana address. */
+  refundTo?: string;
   slippage?: number;
   providers?: string[];
   calls?: ServerCall[];
@@ -157,8 +182,27 @@ export type ServerQuote = {
   client: ServerQuoteClient;
   steps: ServerStep[];
   gasless: boolean;
+
   /** Opaque value to send back unchanged when submitting the quote. */
   signature?: string;
+
+  /** Non-EVM source details, set when the quote is paid with a Snap account. */
+  snap?: ServerSnapQuote;
+};
+
+/**
+ * Non-EVM source details of a server quote, with amounts in atomic units of
+ * the native asset.
+ */
+export type ServerSnapQuote = {
+  /** Network fee of the unsigned source transaction. */
+  feeRaw: string;
+
+  /** CAIP-19 native asset that pays the network fee. */
+  nativeAssetId: CaipAssetType;
+
+  /** Native balance kept in the source account, such as Solana rent. */
+  reserveRaw: string;
 };
 
 /** Log from the source transaction receipt sent to POST /status. */
@@ -182,7 +226,7 @@ export enum ServerStatus {
 /** Response body from POST /status. */
 export type ServerStatusResponse = {
   status: ServerStatus;
-  sourceHash?: Hex;
+  sourceHash?: Hex | Base58;
   targetHash?: Hex;
   error?: string;
 };
