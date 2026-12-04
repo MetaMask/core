@@ -2867,8 +2867,8 @@ export type PositionModifyPreviewParams = {
   /**
    * Estimated trading fees in USD on an increase or flip. Deducted from
    * isolated margin or Cross equity, not the Cross margin requirement.
-   * An omitted fee is unknown on Hyperliquid (fee-dependent values are
-   * unavailable) and zero on Lighter Standard accounts. Reductions ignore it.
+   * An omitted fee is unknown: fee-dependent values are unavailable.
+   * Pass an explicit zero for a zero-fee quote. Reductions ignore the fee.
    */
   feeAmountUsd?: number;
   /**
