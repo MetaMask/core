@@ -633,7 +633,10 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
       expect.objectContaining({
         handle: placed.orderId,
         restingOrderId: null,
-        status: CHASE_ORDER_STATUS.Backgrounded,
+        // Nothing rests, so the status must not read as a resting limit
+        // order; the reason travels in stopReason.
+        status: CHASE_ORDER_STATUS.Canceled,
+        stopReason: CHASE_ORDER_STATUS.Backgrounded,
       }),
     ]);
     await vi.advanceTimersByTimeAsync(3000);
@@ -668,7 +671,8 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
       expect.objectContaining({
         handle: placed.orderId,
         restingOrderId: null,
-        status: CHASE_ORDER_STATUS.DurationReached,
+        status: CHASE_ORDER_STATUS.Canceled,
+        stopReason: CHASE_ORDER_STATUS.DurationReached,
       }),
     ]);
   });
@@ -703,7 +707,69 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
       expect.objectContaining({
         handle: placed.orderId,
         restingOrderId: null,
-        status: CHASE_ORDER_STATUS.MaxDistanceReached,
+        status: CHASE_ORDER_STATUS.Canceled,
+        stopReason: CHASE_ORDER_STATUS.MaxDistanceReached,
+      }),
+    ]);
+  });
+
+  it('keeps a waiting session running when one replacement is refused for oracle distance', async () => {
+    // Would-cross refusals do not consume the oracle cap: one oracle refusal
+    // after refused replacements is still the session's first, so the cap of
+    // three oracle refusals in a row is intact.
+    const order = vi
+      .fn()
+      .mockResolvedValueOnce(restedAs(55))
+      .mockRejectedValueOnce(
+        new Error('Post only order would have immediately matched'),
+      )
+      .mockRejectedValueOnce(new Error('Price too far from oracle'))
+      .mockResolvedValue(restedAs(66));
+    const l2Book = vi
+      .fn()
+      .mockResolvedValueOnce(ethBook([{ px: '2999', sz: '10' }]))
+      .mockResolvedValueOnce(ethBook([{ px: '2998', sz: '10' }]))
+      .mockResolvedValue(ethBook([{ px: '2997', sz: '10' }]));
+    useStrategyClients({ exchange: { order }, info: { l2Book } });
+
+    const placed = await provider.placeOrder({
+      ...baseOrder,
+      orderType: 'chase',
+      chaseIntervalMs: 1000,
+    });
+
+    // Tick 1: cancel 55, refuse the replacement with would-cross.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(order).toHaveBeenCalledTimes(2);
+    expect(await provider.getChaseOrders()).toStrictEqual([
+      expect.objectContaining({
+        handle: placed.orderId,
+        restingOrderId: null,
+        status: CHASE_ORDER_STATUS.Active,
+      }),
+    ]);
+
+    // Tick 2: the oracle refusal is the session's first retryable refusal
+    // under the cap, so the session waits for the next cycle rather than
+    // ending failed.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(order).toHaveBeenCalledTimes(3);
+    expect(await provider.getChaseOrders()).toStrictEqual([
+      expect.objectContaining({
+        handle: placed.orderId,
+        restingOrderId: null,
+        status: CHASE_ORDER_STATUS.Active,
+      }),
+    ]);
+
+    // Tick 3: the next attempt rests the remainder.
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(order).toHaveBeenCalledTimes(4);
+    expect(await provider.getChaseOrders()).toStrictEqual([
+      expect.objectContaining({
+        handle: placed.orderId,
+        restingOrderId: '66',
+        status: CHASE_ORDER_STATUS.Active,
       }),
     ]);
   });

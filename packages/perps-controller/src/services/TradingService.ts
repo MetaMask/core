@@ -50,9 +50,13 @@ import type {
   PerpsFeeResolution,
   PerpsTraceStatus,
 } from '../types/index.js';
+import { isChaseOrderRunning } from '../utils/advancedOrders.js';
 import { batchRouteRefusal, resolveBatchRoute } from '../utils/batchRoute.js';
 import type { ResolvedBatchRoute } from '../utils/batchRoute.js';
-import { resolveCancelSelection } from '../utils/cancelOrders.js';
+import {
+  getUnroutedCancelOrdersRefusal,
+  resolveCancelSelection,
+} from '../utils/cancelOrders.js';
 import { resolveCloseSelection } from '../utils/closePositions.js';
 import type { CloseSelection } from '../utils/closePositions.js';
 import {
@@ -78,6 +82,25 @@ import { toPositionTpslLegPrices } from '../utils/positionProtection.js';
 import { environmentTypeProperty } from './environmentTypeProperty.js';
 import type { RewardsIntegrationService } from './RewardsIntegrationService.js';
 import type { ServiceContext } from './ServiceContext.js';
+
+/**
+ * Whether a `placeOrder` result is a waiting Chase: the strategy was accepted
+ * but no child has rested, so the venue has accepted nothing yet. Read from
+ * the result's explicit `placement` discriminant, never from an empty
+ * `childOrderIds` — absence of that field means the IDs are unknown, not
+ * zero, and other providers report a filled Chase with no remaining children.
+ *
+ * @param result - The transaction result to check.
+ * @param params - The order parameters the result came from.
+ * @returns True when the result is a waiting Chase handle.
+ */
+const isWaitingChaseResult = (
+  result: OrderResult | null | undefined,
+  params: Pick<OrderParams, 'orderType'>,
+): boolean =>
+  result?.success === true &&
+  params.orderType === 'chase' &&
+  result.placement === 'waiting';
 
 /**
  * Controller-level dependencies for TradingService.
@@ -387,41 +410,30 @@ export class TradingService {
   }
 
   /**
-   * Track order result analytics event (success or failure)
+   * Build the property set of a trade-transaction result event.
    *
-   * @param options - The configuration options.
+   * @param options - The transaction inputs.
    * @param options.result - The transaction result to check.
    * @param options.error - The error that occurred.
    * @param options.params - The operation parameters.
-   * @param options.context - The service context for dependencies.
-   * @param options.duration - Optional time duration.
+   * @param options.duration - Time from submit start to the result.
+   * @param options.marginType - The order's margin mode.
+   * @returns The event properties, without emitting them.
    */
-  #trackOrderResult(options: {
+  #buildTradeResultProperties(options: {
     result: OrderResult | null;
     error?: Error;
     params: OrderParams;
-    context: ServiceContext;
     duration: number;
     marginType?: MarginMode;
-  }): void {
+  }): PerpsAnalyticsProperties {
     const { result, error, params, duration, marginType } = options;
 
-    // A Chase that returned a waiting handle is a success the venue has not
-    // accepted yet: no child rests, so this is not an execution. The executed
-    // boundary fires once, when the session's first child actually rests; a
-    // Chase that rests within `placeOrder` reports executed here as before.
-    const isWaitingChase =
-      result?.success === true &&
-      params.orderType === 'chase' &&
-      (result.childOrderIds ?? []).length === 0;
-    let status: string;
-    if (isWaitingChase) {
-      status = PERPS_EVENT_VALUE.STATUS.SUBMITTED;
-    } else if (result?.success === true) {
-      status = PERPS_EVENT_VALUE.STATUS.EXECUTED;
-    } else {
-      status = PERPS_EVENT_VALUE.STATUS.FAILED;
-    }
+    const status =
+      result?.success === true
+        ? PERPS_EVENT_VALUE.STATUS.EXECUTED
+        : PERPS_EVENT_VALUE.STATUS.FAILED;
+
     // A known zero fill can still represent accepted resting exposure.
     // Keep execution quantities intact on the receipt and partial-fill event.
     const trackedFillSize =
@@ -568,6 +580,45 @@ export class TradingService {
       this.#buildAttributionProperties(params.trackingData, marginType),
     );
 
+    return properties;
+  }
+
+  /**
+   * Track order result analytics event (success or failure). A waiting Chase
+   * emits nothing: its only submission event is the `submitted` one emitted
+   * before the provider call, and its executed boundary, if it ever rests,
+   * is reported by `#watchWaitingChaseFirstRest`.
+   *
+   * @param options - The configuration options.
+   * @param options.result - The transaction result to check.
+   * @param options.error - The error that occurred.
+   * @param options.params - The operation parameters.
+   * @param options.context - The service context for dependencies.
+   * @param options.duration - Optional time duration.
+   * @param options.marginType - The order's margin mode.
+   */
+  #trackOrderResult(options: {
+    result: OrderResult | null;
+    error?: Error;
+    params: OrderParams;
+    context: ServiceContext;
+    duration: number;
+    marginType?: MarginMode;
+  }): void {
+    const { result, error, params, duration, marginType } = options;
+
+    if (isWaitingChaseResult(result, params)) {
+      return;
+    }
+
+    const properties = this.#buildTradeResultProperties({
+      result,
+      error,
+      params,
+      duration,
+      marginType,
+    });
+
     // Emit an additional partially filled trade event when the fill is partial,
     // mirroring the close path so the fill's partiality is visible in analytics
     // rather than hidden behind a status=executed event. Classification is based
@@ -630,6 +681,119 @@ export class TradingService {
       PerpsAnalyticsEvent.TradeTransaction,
       properties,
     );
+  }
+
+  /**
+   * Report the first venue acceptance of a waiting Chase.
+   *
+   * `placeOrder` for a waiting Chase emitted only `submitted`: the strategy
+   * was accepted but no child rests, so the venue has accepted nothing. The
+   * executed boundary therefore waits on the session itself, read off the
+   * provider's chase stream — the same push clients use, so it adds no
+   * polling. When the session's first child rests, the `executed` event is
+   * emitted exactly once with the full result property set and the
+   * completion duration measured from submit start. A Chase that never
+   * rests gets no result event: the chase snapshot's status is its outcome.
+   *
+   * @param options - Watch inputs.
+   * @param options.provider - Provider the waiting Chase was placed on.
+   * @param options.handle - The waiting session's Chase handle.
+   * @param options.params - The original order parameters.
+   * @param options.result - The waiting result `placeOrder` returned.
+   * @param options.startedAt - Submit start, for the completion duration.
+   * @param options.marginType - The order's margin mode.
+   */
+  #watchWaitingChaseFirstRest(options: {
+    provider: PerpsProvider;
+    handle: string;
+    params: OrderParams;
+    result: OrderResult;
+    startedAt: number;
+    marginType?: MarginMode;
+  }): void {
+    const { provider, handle, params, result, startedAt, marginType } = options;
+    const subscribe = provider.subscribeToChaseOrderChanges?.bind(provider);
+    const readOrders = provider.getChaseOrders?.bind(provider);
+    if (!subscribe || !readOrders) {
+      // No stream to read the boundary from. The session still runs; only
+      // the executed event is unavailable.
+      this.#deps.debugLogger.log(
+        'TradingService: waiting Chase has no chase stream to watch',
+        { handle },
+      );
+      return;
+    }
+
+    let settled = false;
+    let failedReads = 0;
+    let stop: () => void = () => undefined;
+    const settle = (): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      stop();
+    };
+
+    const check = (): void => {
+      if (settled) {
+        return;
+      }
+      readOrders()
+        .then((orders) => {
+          if (settled) {
+            return;
+          }
+          const snapshot = orders.find((order) => order.handle === handle);
+          if (!snapshot) {
+            // The session is gone from this provider's view — removed, or
+            // the selected account or network moved. Nothing left to report.
+            settle();
+            return;
+          }
+          if (snapshot.restingOrderId !== null) {
+            // First venue acceptance: the executed boundary, exactly once.
+            settle();
+            this.#deps.metrics.trackPerpsEvent(
+              PerpsAnalyticsEvent.TradeTransaction,
+              this.#buildTradeResultProperties({
+                result: { ...result, childOrderIds: [snapshot.restingOrderId] },
+                params,
+                duration: this.#deps.performance.now() - startedAt,
+                marginType,
+              }),
+            );
+          } else if (!isChaseOrderRunning(snapshot)) {
+            // Stopped without ever resting. No result event, by design; the
+            // snapshot carries what actually happened.
+            settle();
+          }
+        })
+        .catch((error: unknown) => {
+          // A failed read may settle on the next push; give up eventually so
+          // a permanently broken read cannot hold the subscription open.
+          failedReads += 1;
+          if (failedReads > 5) {
+            settle();
+          }
+          this.#deps.debugLogger.log(
+            'TradingService: waiting Chase read failed',
+            {
+              handle,
+              error: error instanceof Error ? error.message : String(error),
+            },
+          );
+        });
+    };
+
+    // Subscribe first, then run one immediate check: the session may already
+    // rest by the time the watch starts, with no change left to push.
+    const unsubscribe = subscribe({ callback: check });
+    stop = unsubscribe;
+    check();
+    if (settled) {
+      unsubscribe();
+    }
   }
 
   /**
@@ -1037,16 +1201,29 @@ export class TradingService {
         };
       }
 
-      // Track analytics (success or failure)
       marginType =
         marginTypePromise === undefined ? marginType : await marginTypePromise;
-      this.#trackOrderResult({
-        result,
-        params,
-        context,
-        duration: completionDuration,
-        marginType,
-      });
+      // Track analytics (success or failure). A waiting Chase emits no
+      // result event: watch its session for the first venue acceptance and
+      // report the executed boundary from there.
+      if (isWaitingChaseResult(result, params)) {
+        this.#watchWaitingChaseFirstRest({
+          provider,
+          handle: result.orderId as string,
+          params,
+          result,
+          startedAt: startTime,
+          marginType,
+        });
+      } else {
+        this.#trackOrderResult({
+          result,
+          params,
+          context,
+          duration: completionDuration,
+          marginType,
+        });
+      }
 
       return result;
     } catch (error) {
