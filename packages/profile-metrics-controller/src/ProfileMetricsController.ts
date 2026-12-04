@@ -200,10 +200,75 @@ export type ProfileMetricsControllerStateChangeEvent =
   >;
 
 /**
- * Events that {@link ProfileMetricsControllerMessenger} exposes to other consumers.
+ * One bounded failure group shared by queue processing and reconciliation.
  */
+export type ProfileMetricsFailure = {
+  stage: 'fetch_verified' | 'fetch_nonces' | 'sign' | 'submit';
+  errorCategory:
+    | 'network'
+    | 'http'
+    | 'circuit_breaker'
+    | 'signing_failed'
+    | 'unknown';
+  namespace:
+    | 'eip155'
+    | 'solana'
+    | 'bip122'
+    | 'tron'
+    | 'stellar'
+    | 'multiple'
+    | 'unknown';
+  /** Affected accounts, not requests or retries. Groups may overlap across stages. */
+  accountCount: number;
+  httpStatus?: number;
+  /** Present only when a BrokenCircuitError blocked the operation. */
+  breakerStatus?: 'open';
+};
+
+/** Count-only result for one reconciliation batch; unknown counts remain null. */
+export type ProofReconciliationResult = {
+  outcome: 'no_work' | 'success' | 'partial' | 'failed';
+  candidateCount: number;
+  /** Null means the stage did not complete and the count is unknown. */
+  missingCount: number | null;
+  /** Null when proof creation did not complete. */
+  proofCreatedCount: number | null;
+  /** Accepted submissions, not confirmed backend verification transitions. */
+  proofSubmittedCount: number | null;
+  failures: ProfileMetricsFailure[];
+};
+
+/** Summary of queue work attempted during one tick, excluding reconciliation. */
+export type ProfileMetricsSyncQueueResult = {
+  attemptedAccountCount: number;
+  proofEligibleAccountCount: number;
+  proofCreatedCount: number;
+  submittedAccountCount: number;
+  submittedWithProofsAccountCount: number;
+  /** Attempted accounts not included in an accepted submission. */
+  failedAccountCount: number;
+  /** Includes unattempted accounts when a circuit-open error stops the loop. */
+  remainingAccountCount: number;
+  failures: ProfileMetricsFailure[];
+};
+
+/** Published once after a tick that attempted at least one queued batch. */
+export type ProfileMetricsControllerSyncQueueProcessedEvent = {
+  type: `${typeof controllerName}:syncQueueProcessed`;
+  payload: [result: ProfileMetricsSyncQueueResult];
+};
+
+/** One sanitized result per reconciliation batch after its requests finish. */
+export type ProfileMetricsControllerProofReconciliationCompletedEvent = {
+  type: `${typeof controllerName}:proofReconciliationCompleted`;
+  payload: [result: ProofReconciliationResult];
+};
+
+/** Events exposed to consumers of the controller messenger. */
 export type ProfileMetricsControllerEvents =
-  ProfileMetricsControllerStateChangeEvent;
+  | ProfileMetricsControllerStateChangeEvent
+  | ProfileMetricsControllerSyncQueueProcessedEvent
+  | ProfileMetricsControllerProofReconciliationCompletedEvent;
 
 /**
  * Events from other messengers that {@link ProfileMetricsControllerMessenger} subscribes
@@ -387,9 +452,26 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
       this.#pruneStaleBatches();
       const batches = Object.entries(this.state.syncQueue);
       const proofCandidates = this.#getProofCandidatesByAddress();
+      const result: ProfileMetricsSyncQueueResult = {
+        attemptedAccountCount: 0,
+        proofEligibleAccountCount: 0,
+        proofCreatedCount: 0,
+        submittedAccountCount: 0,
+        submittedWithProofsAccountCount: 0,
+        failedAccountCount: 0,
+        remainingAccountCount: 0,
+        failures: [],
+      };
       for (const [queueKey, accounts] of batches) {
         const entropySourceId =
           queueKey === NON_MNEMONIC_QUEUE_KEY ? null : queueKey;
+        result.attemptedAccountCount += accounts.length;
+        if (entropySourceId !== null) {
+          result.proofEligibleAccountCount += accounts.filter(({ address }) =>
+            proofCandidates.has(address),
+          ).length;
+        }
+        let stage: ProfileMetricsFailure['stage'] = 'fetch_nonces';
         try {
           const accountsToSubmit =
             entropySourceId === null
@@ -398,12 +480,20 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
                   accounts,
                   proofCandidates,
                   entropySourceId,
+                  result.failures,
                 );
+          const proofCount = accountsToSubmit.filter(
+            ({ proof }) => proof !== undefined,
+          ).length;
+          result.proofCreatedCount += proofCount;
+          stage = 'submit';
           await this.messenger.call('ProfileMetricsService:submitMetrics', {
             metametricsId: this.#getMetaMetricsId(),
             entropySourceId,
             accounts: accountsToSubmit,
           });
+          result.submittedAccountCount += accountsToSubmit.length;
+          result.submittedWithProofsAccountCount += proofCount;
           this.update((state) => {
             const reportedAccounts = new Set(state.reportedAccounts);
             for (const { address } of accountsToSubmit) {
@@ -415,6 +505,14 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
             delete state.syncQueue[queueKey];
           });
         } catch (error) {
+          // Nonce failures are already recorded by attachProofs.
+          if (stage === 'submit') {
+            addFailures(
+              result.failures,
+              accounts,
+              getFailureDiagnostics(error, stage),
+            );
+          }
           if (error instanceof BrokenCircuitError) {
             // Every remaining batch would fail the same way. Keep them queued
             // for a later poll instead of logging one error per batch.
@@ -429,6 +527,21 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
             `Failed to submit profile metrics for sync queue key ${queueKey}:`,
             error,
           );
+        }
+      }
+      if (result.attemptedAccountCount > 0) {
+        result.failedAccountCount =
+          result.attemptedAccountCount - result.submittedAccountCount;
+        result.remainingAccountCount = Object.values(
+          this.state.syncQueue,
+        ).reduce((count, accounts) => count + accounts.length, 0);
+        try {
+          this.messenger.publish(
+            'ProfileMetricsController:syncQueueProcessed',
+            result,
+          );
+        } catch {
+          // Telemetry must not interrupt reconciliation or change queue retries.
         }
       }
       // Check after normal submissions, even if some batches remain queued.
@@ -476,6 +589,16 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
     }
 
     for (const [entropySourceId, accounts] of Object.entries(batches)) {
+      const result: ProofReconciliationResult = {
+        outcome: 'failed',
+        candidateCount: accounts.length,
+        missingCount: null,
+        proofCreatedCount: null,
+        proofSubmittedCount: null,
+        failures: [],
+      };
+      let stage: ProfileMetricsFailure['stage'] = 'fetch_verified';
+      let affectedAccounts = accounts;
       try {
         const verified = await this.messenger.call(
           'ProfileMetricsService:fetchVerifiedAccounts',
@@ -507,22 +630,56 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
         const missing = accounts.filter(
           ({ address }) => !verifiedAddresses.has(address),
         );
+        result.missingCount = missing.length;
+        result.proofSubmittedCount = 0;
+        stage = 'fetch_nonces';
         const withProofs = (
-          await this.#attachProofs(missing, candidates, entropySourceId)
+          await this.#attachProofs(
+            missing,
+            candidates,
+            entropySourceId,
+            result.failures,
+          )
         ).filter(({ proof }) => proof !== undefined);
+        result.proofCreatedCount = withProofs.length;
 
         if (withProofs.length > 0) {
+          stage = 'submit';
+          affectedAccounts = withProofs;
           await this.messenger.call('ProfileMetricsService:submitMetrics', {
             metametricsId: this.#getMetaMetricsId(),
             entropySourceId,
             accounts: withProofs,
           });
+          result.proofSubmittedCount = withProofs.length;
+        }
+        if (missing.length === 0) {
+          result.outcome = 'no_work';
+        } else if (withProofs.length === missing.length) {
+          result.outcome = 'success';
+        } else if (withProofs.length > 0) {
+          result.outcome = 'partial';
         }
       } catch (error) {
+        if (stage !== 'fetch_nonces') {
+          addFailures(
+            result.failures,
+            affectedAccounts,
+            getFailureDiagnostics(error, stage),
+          );
+        }
         console.error(
           `Failed to reconcile profile proofs for entropy source ID ${entropySourceId}:`,
           error,
         );
+      }
+      try {
+        this.messenger.publish(
+          'ProfileMetricsController:proofReconciliationCompleted',
+          result,
+        );
+      } catch {
+        // Telemetry subscribers must not interrupt recovery of other batches.
       }
     }
   }
@@ -574,12 +731,14 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
    * @param proofCandidates - Live accounts that can produce a proof, keyed by
    * canonical address (see {@link #getProofCandidatesByAddress}).
    * @param entropySourceId - The entropy source ID for this batch.
+   * @param failures - Aggregated sanitized failures for this operation.
    * @returns The accounts with `proof` populated where signing succeeded.
    */
   async #attachProofs(
     accounts: AccountWithScopes[],
     proofCandidates: Map<string, InternalAccount>,
     entropySourceId: string,
+    failures: ProfileMetricsFailure[],
   ): Promise<AccountWithScopes[]> {
     const identifiers = new Set(
       accounts
@@ -591,12 +750,19 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
     }
 
     let nonces: Record<string, string> = {};
+    let nonceRequestFailed = false;
     try {
       nonces = await this.messenger.call('ProfileMetricsService:fetchNonces', {
         identifiers: [...identifiers],
         entropySourceId,
       });
     } catch (error) {
+      nonceRequestFailed = true;
+      addFailures(
+        failures,
+        accounts.filter(({ address }) => identifiers.has(address)),
+        getFailureDiagnostics(error, 'fetch_nonces'),
+      );
       const shouldPreserveBatch =
         error instanceof BrokenCircuitError ||
         (typeof error === 'object' &&
@@ -620,6 +786,12 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
         const account = proofCandidates.get(queued.address);
         const nonce = nonces[queued.address];
         if (!account || !nonce) {
+          if (account && !nonceRequestFailed) {
+            addFailures(failures, [queued], {
+              stage: 'fetch_nonces',
+              errorCategory: 'unknown',
+            });
+          }
           return queued;
         }
         try {
@@ -629,6 +801,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
           );
           return { ...queued, proof };
         } catch (error) {
+          addFailures(failures, [queued], getFailureDiagnostics(error, 'sign'));
           console.error(
             `Failed to sign proof of ownership for account ${account.id}:`,
             error,
@@ -762,6 +935,107 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
         }
       });
     });
+  }
+}
+
+/**
+ * Extract bounded diagnostics without exposing messages, causes, or request data.
+ *
+ * @param error - The caught service or signing error.
+ * @param stage - The operation stage that failed.
+ * @returns Sanitized diagnostics to group by namespace.
+ */
+function getFailureDiagnostics(
+  error: unknown,
+  stage: ProfileMetricsFailure['stage'],
+): Omit<ProfileMetricsFailure, 'namespace' | 'accountCount'> {
+  if (error instanceof BrokenCircuitError) {
+    return { stage, errorCategory: 'circuit_breaker', breakerStatus: 'open' };
+  }
+  if (
+    error !== null &&
+    typeof error === 'object' &&
+    'httpStatus' in error &&
+    typeof error.httpStatus === 'number' &&
+    Number.isInteger(error.httpStatus) &&
+    error.httpStatus >= 100 &&
+    error.httpStatus <= 599
+  ) {
+    return {
+      stage,
+      errorCategory: 'http',
+      httpStatus: error.httpStatus,
+    };
+  }
+  if (error instanceof ProfileMetricsFetchError) {
+    return { stage, errorCategory: 'network' };
+  }
+  return {
+    stage,
+    errorCategory: stage === 'sign' ? 'signing_failed' : 'unknown',
+  };
+}
+
+/**
+ * Classify all scopes into one bounded namespace without exporting chain IDs.
+ *
+ * @param account - The affected account.
+ * @returns A single namespace, multiple, or unknown.
+ */
+function getTelemetryNamespace(
+  account: AccountWithScopes,
+): ProfileMetricsFailure['namespace'] {
+  const namespaces = new Set<string>();
+  for (const scope of account.scopes) {
+    if (!isCaipChainId(scope)) {
+      return 'unknown';
+    }
+    namespaces.add(parseCaipChainId(scope).namespace);
+  }
+  if (namespaces.size > 1) {
+    return 'multiple';
+  }
+  const [namespace] = namespaces;
+  switch (namespace) {
+    case 'eip155':
+    case 'solana':
+    case 'bip122':
+    case 'tron':
+    case 'stellar':
+      return namespace;
+    default:
+      return 'unknown';
+  }
+}
+
+/**
+ * Aggregate affected accounts by bounded diagnostic dimensions. Account groups
+ * can overlap across stages, so their sum is not a unique failure count.
+ *
+ * @param failures - The summary to mutate.
+ * @param accounts - Accounts affected by this failure.
+ * @param diagnostic - Sanitized failure details.
+ */
+function addFailures(
+  failures: ProfileMetricsFailure[],
+  accounts: AccountWithScopes[],
+  diagnostic: Omit<ProfileMetricsFailure, 'namespace' | 'accountCount'>,
+): void {
+  for (const account of accounts) {
+    const namespace = getTelemetryNamespace(account);
+    const existing = failures.find(
+      (failure) =>
+        failure.namespace === namespace &&
+        failure.stage === diagnostic.stage &&
+        failure.errorCategory === diagnostic.errorCategory &&
+        failure.httpStatus === diagnostic.httpStatus &&
+        failure.breakerStatus === diagnostic.breakerStatus,
+    );
+    if (existing) {
+      existing.accountCount += 1;
+    } else {
+      failures.push({ ...diagnostic, namespace, accountCount: 1 });
+    }
   }
 }
 
