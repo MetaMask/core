@@ -21,7 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/transaction-controller` from `^74.5.1` to `^74.7.0` ([#11840](https://github.com/MetaMask/core/pull/11840), [#11926](https://github.com/MetaMask/core/pull/11926))
 - Bump `@tanstack/query-core` from `^5.107.1` to `^5.108.4` ([#11815](https://github.com/MetaMask/core/pull/11815))
 - Bump `@metamask/authenticated-user-storage` from `^4.2.0` to `^4.3.0` ([#11851](https://github.com/MetaMask/core/pull/11851))
-- Bump `@metamask/profile-sync-controller` from `^36.1.3` to `^36.2.0` ([#11851](https://github.com/MetaMask/core/pull/11851))
+- Bump `@metamask/profile-sync-controller` from `^36.1.3` to `^36.3.0` ([#11851](https://github.com/MetaMask/core/pull/11851), [#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/polling-controller` from `^17.0.0` to `^17.0.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
 
 ## [16.0.1]
 

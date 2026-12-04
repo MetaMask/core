@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **BREAKING:** `VendorOnboardingController.submitTerms` for Kalshi takes `kycConsumer` (the accepted documents' `key` and `version`) instead of `disclaimerIds`. The records are kept with the pending idOS and identity provider consents and posted to the session as `kycConsumer`, and their keys are sent as `acceptedDisclaimerIds` on every step read, including as an empty value when the list is empty. `country` is required: it is the same ISO 3166-1 alpha-3 string passed to `fetchSessionDisclaimersByCountry`, kept in the new persisted `country` vendor state and sent with every step read. An empty `kycConsumer` list is valid and means the user agreed ([#11918](https://github.com/MetaMask/core/pull/11918))
+- Bump `@metamask/profile-sync-controller` from `^36.2.0` to `^36.3.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
 
 ## [1.2.0]
 
