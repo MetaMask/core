@@ -5202,10 +5202,18 @@ describe('SubscriptionController', () => {
       };
       const postSubscription = {
         ...previousSubscription,
-        status: SUBSCRIPTION_STATUSES.provisional,
+        status: SUBSCRIPTION_STATUSES.paused,
+        paymentMethod: {
+          ...previousSubscription.paymentMethod,
+          crypto: {
+            ...previousSubscription.paymentMethod.crypto,
+            error: 'insufficient_balance',
+          },
+        },
         lastInvoice: {
           id: 'in_123',
           status: INVOICE_PAYMENT_STATUSES.PROCESSING,
+          errorCode: 'insufficient_balance',
         },
       };
       const getSubscription = {
@@ -5218,6 +5226,8 @@ describe('SubscriptionController', () => {
       };
       const expected = {
         ...postSubscription,
+        status: SUBSCRIPTION_STATUSES.active,
+        paymentMethod: getSubscription.paymentMethod,
         lastInvoice: getSubscription.lastInvoice,
       };
 

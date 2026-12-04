@@ -116,8 +116,9 @@ function getCryptoPaymentKey(subscription: Subscription): string | undefined {
  *
  * 1. Use the POST result by default (GET failed, omitted it, or is stale).
  * 2. Use the GET result when it confirms a payer change.
- * 3. If both results show the same invoice, keep SUCCEEDED from the GET over
- * the POST status. Other POST fields stay.
+ * 3. If the payment details match and the same invoice moved from PROCESSING
+ * (POST) to SUCCEEDED (GET), keep the GET status, payment method (with its
+ * error), and invoice. Other POST fields stay.
  *
  * @param previous - The subscription before the replacement.
  * @param posted - The subscription from the POST response.
@@ -144,11 +145,18 @@ function selectReplacementResult(
   }
 
   if (
-    posted.lastInvoice &&
+    postedKey !== undefined &&
+    getCryptoPaymentKey(fetched) === postedKey &&
+    posted.lastInvoice?.status === INVOICE_PAYMENT_STATUSES.PROCESSING &&
     fetched.lastInvoice?.id === posted.lastInvoice.id &&
     fetched.lastInvoice.status === INVOICE_PAYMENT_STATUSES.SUCCEEDED
   ) {
-    return { ...posted, lastInvoice: fetched.lastInvoice };
+    return {
+      ...posted,
+      status: fetched.status,
+      paymentMethod: fetched.paymentMethod,
+      lastInvoice: fetched.lastInvoice,
+    };
   }
 
   return posted;
