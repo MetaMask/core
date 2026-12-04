@@ -52,7 +52,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/accounts-controller": "^40.2.0",
+    "@metamask/accounts-controller": "^40.2.1",
     "@metamask/address-book-controller": "^8.0.0",
     "@metamask/analytics-controller": "^4.4.0",
     "@metamask/approval-controller": "^10.0.0",
