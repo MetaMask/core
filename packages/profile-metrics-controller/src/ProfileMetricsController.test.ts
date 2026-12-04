@@ -81,7 +81,7 @@ describe('ProfileMetricsController', () => {
     const otherAddress = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
     const proof = { nonce: 'nonce', signature: '0xsignature' };
 
-    it('recovers reported mnemonic accounts once per instance, even with an empty queue', async () => {
+    it('recovers reported mnemonic accounts only once between unlocks, even with an empty queue', async () => {
       // Restoring the same persisted state must allow another attempt after restart.
       for (let boot = 0; boot < 2; boot++) {
         await withController(
@@ -132,6 +132,48 @@ describe('ProfileMetricsController', () => {
           },
         );
       }
+    });
+
+    it('allows one new recovery attempt after unlocking again', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              initialDelayEndTimestamp: 0,
+              initialEnqueueCompleted: true,
+              proofBackfillEnqueued: true,
+              accountSourceBackfillEnqueued: true,
+              reportedAccounts: [address],
+            },
+          },
+        },
+        async ({
+          controller,
+          rootMessenger,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+        }) => {
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+          vi.spyOn(controller, 'startPolling').mockImplementation(
+            () => 'test-polling-token',
+          );
+          registerAccounts([createMockAccount(address)]);
+          mockFetchVerifiedAccounts.mockRejectedValueOnce(
+            new Error('unavailable'),
+          );
+
+          await controller._executePoll();
+          await controller._executePoll();
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(1);
+
+          rootMessenger.publish('KeyringController:lock');
+          rootMessenger.publish('KeyringController:unlock');
+          await controller._executePoll();
+          await controller._executePoll();
+
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(2);
+        },
+      );
     });
 
     it('waits for local accounts before consuming the recovery attempt', async () => {

@@ -298,6 +298,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
         // it must have opted in during onboarding, or during a previous session.
         this.skipInitialDelay();
       }
+      this.#proofReconciliationAttempted = false;
       this.#enqueueAccountsIfNeeded().catch(
         this.messenger.captureException ?? console.error,
       );
@@ -431,7 +432,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
   }
 
   /**
-   * Try to recover missing mnemonic proofs once during the controller's lifecycle,
+   * Try to recover missing mnemonic proofs once after each unlock,
    * or after clearState resets the wallet.
    * Recovery does not use the queue, so later polls do not retry failures.
    */
