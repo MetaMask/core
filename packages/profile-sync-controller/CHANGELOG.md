@@ -7,12 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- chore(deps): bump the metamask-non-major group across 1 directory with 4 updates ([#11884](https://github.com/MetaMask/core/pull/11884))
-- chore: unpin nock and use a caret range again ([#11861](https://github.com/MetaMask/core/pull/11861))
-- chore(deps): bump the external-non-major group across 1 directory with 4 updates ([#11843](https://github.com/MetaMask/core/pull/11843))
-
 ### Added
 
 - Add `AuthenticationController.requestSocialLoginMfaApproval`, also exposed as the `AuthenticationController:requestSocialLoginMfaApproval` messenger action, which requests an MFA approval while the wallet is locked, for the recovery of a social login wallet ([#11904](https://github.com/MetaMask/core/pull/11904))

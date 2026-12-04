@@ -7,14 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- chore(deps): bump the external-non-major group across 1 directory with 17 updates ([#11815](https://github.com/MetaMask/core/pull/11815))
-- chore: add vite as a devDependency to packages using vitest ([#11661](https://github.com/MetaMask/core/pull/11661))
-- Revert "Release 1441.0.0 (#11653)" ([#11665](https://github.com/MetaMask/core/pull/11665))
-- Release 1441.0.0 ([#11653](https://github.com/MetaMask/core/pull/11653))
-- chore: bump vitest stack to 5.1.1 ([#11607](https://github.com/MetaMask/core/pull/11607))
-
 ### Added
 
 - Add `BindingMigrator`, `BindingMigrationCheckContext`, `BindingMigrationCheckResult`, `BindingMigrationContext`, `BindingMigrationPhase`, `BindingMigrationResult` and `BindingMigratorStatus` types, for binding migrators registered with `@metamask/money-account-lifecycle-controller` ([#11782](https://github.com/MetaMask/core/pull/11782))
