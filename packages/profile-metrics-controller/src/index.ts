@@ -11,17 +11,22 @@ export {
   getDefaultProfileMetricsControllerState,
 } from './ProfileMetricsController.js';
 export type {
+  ProfileAccount,
   ProfileMetricsServiceActions,
   ProfileMetricsServiceEvents,
   ProfileMetricsServiceMessenger,
   ProfileMetricsSubmitMetricsRequest,
 } from './ProfileMetricsService.js';
 export {
+  ProfileMetricsFetchError,
   ProfileMetricsService,
   serviceName,
   serviceName as profileMetricsServiceName,
 } from './ProfileMetricsService.js';
-export type { ProfileMetricsServiceMethodActions } from './ProfileMetricsService-method-action-types.js';
+export type {
+  ProfileMetricsServiceFetchVerifiedAccountsAction,
+  ProfileMetricsServiceMethodActions,
+} from './ProfileMetricsService-method-action-types.js';
 export type {
   ProofOfOwnershipServiceActions,
   ProofOfOwnershipServiceEvents,
