@@ -1,5 +1,6 @@
 import type {
   AddressIdentityResponse,
+  AddressMonitoringRetirement,
   DerivedIdentitiesResponse,
   DerivedIdentity,
   DerivedIdentityMigration,
@@ -18,7 +19,12 @@ import type {
   GetMoneyAccountSelector,
   MoneyAccount,
 } from '@metamask/money-account-controller';
-import type { MoneyAccountRegistrationStatus } from '@metamask/money-account-upgrade-controller';
+import type {
+  BindingMigrationContext,
+  BindingMigrationResult,
+  BindingMigrator,
+  BindingMigratorStatus,
+} from '@metamask/money-account-utils';
 import type {
   FeatureFlags,
   RemoteFeatureFlagControllerState,
@@ -60,6 +66,14 @@ export const MFA_IDENTITY: DerivedIdentity = {
   previousAddresses: [MONEY_ACCOUNT_ADDRESS],
   status: 'DONE',
   migration: null,
+};
+
+export const SCHEDULED_RETIREMENT: AddressMonitoringRetirement = {
+  state: 'SCHEDULED',
+  migratedAt: '2026-12-02T11:54:35.682Z',
+  retiresAt: '2027-03-02T11:54:35.682Z',
+  retiredAt: null,
+  restoredAt: null,
 };
 
 export const MFA_ACCOUNT_ADDRESS = '0x00000000000000000000000000000000000000Dd';
@@ -108,6 +122,55 @@ export function buildLinkedIdentityResponse(
       role: 'CURRENT',
       predecessor: null,
       successor: to,
+      retirement: null,
+    },
+  };
+}
+
+/**
+ * Builds the CHOMP response for the money account address once it is a
+ * previous address of an MFA identity.
+ *
+ * @param retirement - The monitoring retirement CHOMP reports for the address.
+ * @returns The address identity response.
+ */
+export function buildPreviousAddressResponse(
+  retirement: AddressMonitoringRetirement | null,
+): AddressIdentityResponse {
+  return {
+    identity: MFA_IDENTITY,
+    address: {
+      address: MONEY_ACCOUNT_KEY as Hex,
+      role: 'PREVIOUS',
+      predecessor: null,
+      successor: SUCCESSOR_ADDRESS.toLowerCase() as Hex,
+      retirement,
+    },
+  };
+}
+
+export const MIGRATED_IDENTITY: DerivedIdentity = {
+  currentAddress: MFA_ACCOUNT_ADDRESS.toLowerCase() as Hex,
+  previousAddresses: [MONEY_ACCOUNT_KEY as Hex],
+  status: 'DONE',
+  migration: null,
+};
+
+/**
+ * Builds the CHOMP identity response of the money account once it has
+ * migrated to the MPC Money Account.
+ *
+ * @returns The identity response.
+ */
+export function buildMigratedIdentityResponse(): AddressIdentityResponse {
+  return {
+    identity: MIGRATED_IDENTITY,
+    address: {
+      address: MONEY_ACCOUNT_KEY as Hex,
+      role: 'PREVIOUS',
+      predecessor: null,
+      successor: MIGRATED_IDENTITY.currentAddress,
+      retirement: null,
     },
   };
 }
@@ -212,9 +275,6 @@ type Mocks = {
   getMoneyAccount: Mock<
     (selector?: GetMoneyAccountSelector) => MoneyAccount | undefined
   >;
-  getRegistrationStatus: Mock<
-    (address: Hex) => Promise<MoneyAccountRegistrationStatus>
-  >;
   upgradeAccount: Mock<(address: Hex) => Promise<void>>;
   upgradeSuccessorAccount: Mock<
     (address: Hex, predecessorAddress: Hex) => Promise<void>
@@ -257,6 +317,35 @@ type WithControllerOptions = {
     ConstructorParameters<typeof MoneyAccountLifecycleController>[0]
   >;
 } & Partial<Gates>;
+
+export type MockBindingMigrator = BindingMigrator & {
+  reconcile: Mock<
+    (context: BindingMigrationContext) => Promise<BindingMigrationResult>
+  >;
+  getStatus: Mock<(context: BindingMigrationContext) => BindingMigratorStatus>;
+};
+
+export function buildBindingMigrator({
+  id = 'test-migrator',
+  phase = 'afterLink',
+  timeoutMs,
+}: Partial<
+  Pick<BindingMigrator, 'id' | 'phase' | 'timeoutMs'>
+> = {}): MockBindingMigrator {
+  return {
+    id,
+    phase,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    reconcile: vi
+      .fn<
+        (context: BindingMigrationContext) => Promise<BindingMigrationResult>
+      >()
+      .mockResolvedValue({ status: 'completed' }),
+    getStatus: vi
+      .fn<(context: BindingMigrationContext) => BindingMigratorStatus>()
+      .mockReturnValue({ status: 'unknown' }),
+  };
+}
 
 export function getLifecycle(
   controller: MoneyAccountLifecycleController,
@@ -312,7 +401,6 @@ function getMessenger(
       'MoneyAccountController:createMoneyAccount',
       'MoneyAccountController:getMoneyAccount',
       'MoneyAccountController:setDefaultMoneyAccount',
-      'MoneyAccountUpgradeController:getRegistrationStatus',
       'MoneyAccountUpgradeController:upgradeAccount',
       'MoneyAccountUpgradeController:upgradeSuccessorAccount',
       'MoneyAccountUpgradeController:registerMigrationIntents',
@@ -404,9 +492,6 @@ export async function withController<ReturnValue>(
           ? mpcAccount
           : sfaAccount;
       }),
-    getRegistrationStatus: vi
-      .fn<(address: Hex) => Promise<MoneyAccountRegistrationStatus>>()
-      .mockResolvedValue({ isRegistered: true }),
     upgradeAccount: vi
       .fn<(address: Hex) => Promise<void>>()
       .mockResolvedValue(undefined),
@@ -477,10 +562,6 @@ export async function withController<ReturnValue>(
   rootMessenger.registerActionHandler(
     'MoneyAccountController:setDefaultMoneyAccount',
     mocks.setDefaultMoneyAccount,
-  );
-  rootMessenger.registerActionHandler(
-    'MoneyAccountUpgradeController:getRegistrationStatus',
-    mocks.getRegistrationStatus,
   );
   rootMessenger.registerActionHandler(
     'MoneyAccountUpgradeController:upgradeAccount',

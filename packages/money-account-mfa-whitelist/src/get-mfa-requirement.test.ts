@@ -1,6 +1,7 @@
 import { encode } from '@metamask/abi-utils';
 import {
   ROOT_AUTHORITY,
+  createAllowedCalldataTerms,
   createERC20TransferAmountTerms,
   createExactExecutionTerms,
   createLimitedCallsTerms,
@@ -20,17 +21,23 @@ import {
   CONFIG,
   CONTRACTS,
   MONEY_ACCOUNT,
+  MONTHLY_PERIOD,
   MUSD,
   NOW,
   PREMIUM_VAULT,
   RECIPIENT,
+  SUBSCRIPTION,
+  SUBSCRIPTION_TREASURY,
   VAULT,
+  YEARLY_PERIOD,
   buildApproveCall,
   buildClaimCalls,
   buildDepositCalls,
   buildSingleUseDelegation,
   buildStandingDelegation,
+  buildSubscriptionDelegation,
   buildWithdrawCalls,
+  encodeTransferToPrefix,
   UNRELATED_HASH,
   getDelegationTypedData,
   hashRequest,
@@ -1329,6 +1336,235 @@ describe('getMfaRequirement', () => {
           tokenAddress: MUSD,
           maxAmount: 1n,
         })}00`;
+
+        expect(getReason(await evaluateDelegation(delegation))).toMatch(
+          MALFORMED_REASON,
+        );
+      });
+    });
+
+    describe('subscription delegations', () => {
+      it.each([
+        ['monthly', MONTHLY_PERIOD, BigInt(SUBSCRIPTION.maxMonthlyAmount)],
+        ['yearly', YEARLY_PERIOD, BigInt(SUBSCRIPTION.maxYearlyAmount)],
+      ])(
+        'whitelists a %s subscription delegation up to its limit',
+        async (_name, periodDuration, periodAmount) => {
+          expect(
+            await evaluateDelegation(
+              buildSubscriptionDelegation({ periodDuration, periodAmount }),
+            ),
+          ).toStrictEqual(whitelistedAs('subscription-delegation'));
+        },
+      );
+
+      it('whitelists the caveats in any order', async () => {
+        const delegation = buildSubscriptionDelegation();
+        delegation.caveats.reverse();
+
+        expect(await evaluateDelegation(delegation)).toStrictEqual(
+          whitelistedAs('subscription-delegation'),
+        );
+      });
+
+      it('requires MFA when subscriptions are not configured', async () => {
+        const { subscription: _subscription, ...config } = CONFIG;
+
+        expect(
+          evaluate(
+            {
+              method: 'signTypedData',
+              address: MONEY_ACCOUNT,
+              version: 'V4',
+              data: await getDelegationTypedData(buildSubscriptionDelegation()),
+            },
+            { config },
+          ),
+        ).toStrictEqual(
+          mfaRequired('Subscription delegations are not configured'),
+        );
+      });
+
+      it.each([
+        ['the monthly limit', 'maxMonthlyAmount', MONTHLY_PERIOD],
+        ['the yearly limit', 'maxYearlyAmount', YEARLY_PERIOD],
+      ] as const)(
+        'requires MFA when %s is not a valid amount',
+        async (_description, limit, periodDuration) => {
+          expect(
+            evaluate(
+              {
+                method: 'signTypedData',
+                address: MONEY_ACCOUNT,
+                version: 'V4',
+                data: await getDelegationTypedData(
+                  buildSubscriptionDelegation({
+                    periodDuration,
+                    periodAmount: 1n,
+                  }),
+                ),
+              },
+              {
+                config: {
+                  ...CONFIG,
+                  subscription: { ...SUBSCRIPTION, [limit]: '-1' },
+                },
+              },
+            ),
+          ).toStrictEqual(
+            mfaRequired('Subscription delegation limit is not configured'),
+          );
+        },
+      );
+
+      it('requires MFA for another token', async () => {
+        expect(
+          await evaluateDelegation(
+            buildSubscriptionDelegation({ tokenAddress: MUSD }),
+          ),
+        ).toStrictEqual(
+          mfaRequired('Subscription delegation token is not whitelisted'),
+        );
+      });
+
+      it.each([
+        ['a week', 7 * 24 * 60 * 60],
+        ['a 30-day month', 30 * 24 * 60 * 60],
+      ])(
+        'requires MFA for a period of %s',
+        async (_description, periodDuration) => {
+          expect(
+            await evaluateDelegation(
+              buildSubscriptionDelegation({ periodDuration, periodAmount: 1n }),
+            ),
+          ).toStrictEqual(
+            mfaRequired(
+              'Subscription delegation period is not a month or a year',
+            ),
+          );
+        },
+      );
+
+      it.each([
+        [
+          'a monthly amount above the monthly limit',
+          MONTHLY_PERIOD,
+          BigInt(SUBSCRIPTION.maxMonthlyAmount) + 1n,
+        ],
+        [
+          'a yearly amount over a month',
+          MONTHLY_PERIOD,
+          BigInt(SUBSCRIPTION.maxYearlyAmount),
+        ],
+        [
+          'a yearly amount above the yearly limit',
+          YEARLY_PERIOD,
+          BigInt(SUBSCRIPTION.maxYearlyAmount) + 1n,
+        ],
+      ])(
+        'requires MFA for %s',
+        async (_description, periodDuration, periodAmount) => {
+          expect(
+            await evaluateDelegation(
+              buildSubscriptionDelegation({ periodDuration, periodAmount }),
+            ),
+          ).toStrictEqual(
+            mfaRequired('Subscription delegation amount is above its limit'),
+          );
+        },
+      );
+
+      it('requires MFA for a payment to another recipient', async () => {
+        expect(
+          await evaluateDelegation(
+            buildSubscriptionDelegation({ recipient: RECIPIENT }),
+          ),
+        ).toStrictEqual(
+          mfaRequired(
+            'Subscription delegation does not only pay the subscription treasury',
+          ),
+        );
+      });
+
+      it.each([
+        [
+          'from another offset',
+          createAllowedCalldataTerms({
+            startIndex: 4,
+            value: encodeTransferToPrefix(SUBSCRIPTION_TREASURY).replace(
+              '0xa9059cbb',
+              '0x',
+            ) as Hex,
+          }),
+        ],
+        [
+          'for another method',
+          createAllowedCalldataTerms({
+            startIndex: 0,
+            value: encodeTransferToPrefix(SUBSCRIPTION_TREASURY).replace(
+              '0xa9059cbb',
+              '0x095ea7b3',
+            ) as Hex,
+          }),
+        ],
+      ])(
+        'requires MFA for calldata allowed %s',
+        async (_description, terms) => {
+          const delegation = buildSubscriptionDelegation();
+          delegation.caveats[1].terms = terms;
+
+          expect(await evaluateDelegation(delegation)).toStrictEqual(
+            mfaRequired(
+              'Subscription delegation does not only pay the subscription treasury',
+            ),
+          );
+        },
+      );
+
+      it.each([
+        [
+          'a caveat is missing',
+          (caveats: UnsignedDelegation['caveats']): void => {
+            caveats.pop();
+          },
+        ],
+        [
+          'there is an extra caveat',
+          (caveats: UnsignedDelegation['caveats']): void => {
+            caveats.push({
+              enforcer: CONTRACTS.ValueLteEnforcer,
+              terms: createValueLteTerms({ maxValue: 0n }),
+              args: '0x',
+            });
+          },
+        ],
+        [
+          'a caveat is duplicated',
+          (caveats: UnsignedDelegation['caveats']): void => {
+            caveats[1] = { ...caveats[0] };
+          },
+        ],
+      ])('requires MFA when %s', async (_description, modify) => {
+        const delegation = buildSubscriptionDelegation();
+        modify(delegation.caveats);
+
+        expect(await evaluateDelegation(delegation)).toStrictEqual(
+          mfaRequired('Subscription delegation caveats are not whitelisted'),
+        );
+      });
+
+      it('requires MFA for a subscription delegation to another delegate', async () => {
+        const delegation = buildSubscriptionDelegation();
+        delegation.delegate = RECIPIENT;
+
+        expect(await evaluateDelegation(delegation)).toStrictEqual(
+          mfaRequired('Delegation delegate is not whitelisted'),
+        );
+      });
+
+      it('requires MFA for malformed period terms', async () => {
+        const delegation = buildSubscriptionDelegation();
+        delegation.caveats[0].terms = `${delegation.caveats[0].terms}00`;
 
         expect(getReason(await evaluateDelegation(delegation))).toMatch(
           MALFORMED_REASON,

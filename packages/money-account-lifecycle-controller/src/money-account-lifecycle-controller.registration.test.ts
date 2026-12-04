@@ -1,5 +1,8 @@
-import type { DerivedIdentitiesResponse } from '@metamask/chomp-api-service';
-import type { MoneyAccountRegistrationStatus } from '@metamask/money-account-upgrade-controller';
+import type {
+  AddressIdentityResponse,
+  AddressMonitoringRetirement,
+  DerivedIdentitiesResponse,
+} from '@metamask/chomp-api-service';
 import { createDeferredPromise } from '@metamask/utils';
 import { describe, it, expect } from 'vitest';
 
@@ -10,6 +13,9 @@ import {
   SFA_IDENTITY,
   MFA_IDENTITY,
   MIGRATING_IDENTITY,
+  SCHEDULED_RETIREMENT,
+  buildLinkedIdentityResponse,
+  buildPreviousAddressResponse,
   flushPromises,
   getLifecycle,
   withController,
@@ -21,8 +27,8 @@ describe('MoneyAccountLifecycleController', () => {
       await withController(async ({ controller, mocks, init }) => {
         await init();
 
-        expect(mocks.getRegistrationStatus).toHaveBeenCalledTimes(1);
-        expect(mocks.getRegistrationStatus).toHaveBeenCalledWith(
+        expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(1);
+        expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledWith(
           MONEY_ACCOUNT_ADDRESS,
         );
         expect(controller.state.addressRegistrations).toStrictEqual({
@@ -36,13 +42,13 @@ describe('MoneyAccountLifecycleController', () => {
         mocks.getDerivedIdentities.mockResolvedValue({
           identities: [MFA_IDENTITY],
         });
-        mocks.getRegistrationStatus.mockImplementation(async (address) => ({
-          isRegistered: address === SUCCESSOR_ADDRESS,
-        }));
+        mocks.getDerivedIdentityByAddress
+          .mockResolvedValueOnce(null)
+          .mockResolvedValueOnce(buildLinkedIdentityResponse());
 
         await init();
 
-        expect(mocks.getRegistrationStatus).toHaveBeenCalledTimes(2);
+        expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(2);
         expect(controller.state.addressRegistrations).toStrictEqual({
           [MONEY_ACCOUNT_KEY]: { isRegistered: false },
           [SUCCESSOR_ADDRESS.toLowerCase()]: { isRegistered: true },
@@ -55,14 +61,14 @@ describe('MoneyAccountLifecycleController', () => {
         mocks.upgradeAccount.mockReturnValue(
           createDeferredPromise<void>().promise,
         );
-        mocks.getRegistrationStatus
-          .mockResolvedValueOnce({ isRegistered: true })
-          .mockResolvedValueOnce({ isRegistered: false });
+        mocks.getDerivedIdentityByAddress
+          .mockResolvedValueOnce(buildLinkedIdentityResponse())
+          .mockResolvedValueOnce(null);
 
         await init();
         await refetch();
 
-        expect(mocks.getRegistrationStatus).toHaveBeenCalledTimes(2);
+        expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(2);
         expect(controller.state.addressRegistrations).toStrictEqual({
           [MONEY_ACCOUNT_KEY]: { isRegistered: false },
         });
@@ -72,15 +78,15 @@ describe('MoneyAccountLifecycleController', () => {
     it('discards a lookup response that arrives after a newer lookup for the same address', async () => {
       await withController(async ({ controller, mocks, init }) => {
         const { promise, resolve } =
-          createDeferredPromise<MoneyAccountRegistrationStatus>();
-        mocks.getRegistrationStatus
+          createDeferredPromise<AddressIdentityResponse | null>();
+        mocks.getDerivedIdentityByAddress
           .mockReturnValueOnce(promise)
-          .mockResolvedValueOnce({ isRegistered: true });
+          .mockResolvedValueOnce(buildLinkedIdentityResponse());
         await init();
 
         await controller.refresh();
         await flushPromises();
-        resolve({ isRegistered: false });
+        resolve(null);
         await flushPromises();
 
         expect(controller.state.addressRegistrations).toStrictEqual({
@@ -95,7 +101,7 @@ describe('MoneyAccountLifecycleController', () => {
           await init();
           await triggerMoneyAccountChange();
 
-          expect(mocks.getRegistrationStatus).toHaveBeenCalledTimes(1);
+          expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(1);
         },
       );
     });
@@ -113,7 +119,7 @@ describe('MoneyAccountLifecycleController', () => {
         },
         async ({ controller, mocks, init }) => {
           const error = new Error('Lookup failed');
-          mocks.getRegistrationStatus.mockRejectedValue(error);
+          mocks.getDerivedIdentityByAddress.mockRejectedValue(error);
 
           await init();
 
@@ -131,8 +137,8 @@ describe('MoneyAccountLifecycleController', () => {
         mocks.getDerivedIdentities.mockResolvedValue({
           identities: [MFA_IDENTITY],
         });
-        mocks.getRegistrationStatus
-          .mockResolvedValueOnce({ isRegistered: true })
+        mocks.getDerivedIdentityByAddress
+          .mockResolvedValueOnce(buildPreviousAddressResponse(null))
           .mockRejectedValueOnce(error);
 
         await init();
@@ -145,10 +151,273 @@ describe('MoneyAccountLifecycleController', () => {
     });
   });
 
+  describe('address retirement', () => {
+    it('records the retirement of each previous address of an MFA, keyed by lowercased address, from the same lookup as its registration status', async () => {
+      await withController(async ({ controller, mocks, init }) => {
+        mocks.getDerivedIdentities.mockResolvedValue({
+          identities: [MFA_IDENTITY],
+        });
+        mocks.getDerivedIdentityByAddress.mockResolvedValue(
+          buildPreviousAddressResponse(SCHEDULED_RETIREMENT),
+        );
+
+        await init();
+        await flushPromises();
+
+        expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(2);
+        expect(mocks.getDerivedIdentityByAddress).toHaveBeenNthCalledWith(
+          1,
+          MONEY_ACCOUNT_ADDRESS,
+        );
+        expect(mocks.getDerivedIdentityByAddress).toHaveBeenNthCalledWith(
+          2,
+          SUCCESSOR_ADDRESS,
+        );
+        expect(controller.state.addressRegistrations).toStrictEqual({
+          [MONEY_ACCOUNT_KEY]: { isRegistered: true },
+          [SUCCESSOR_ADDRESS.toLowerCase()]: { isRegistered: true },
+        });
+        expect(controller.state.addressRetirements).toStrictEqual({
+          [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
+        });
+        expect(controller.getMoneyAccountIdentity()?.retirements).toStrictEqual(
+          { [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT },
+        );
+      });
+    });
+
+    it('records only the retirement of an older previous address, which is not the money account', async () => {
+      const olderAddress = '0x00000000000000000000000000000000000000Ee';
+      await withController(async ({ controller, mocks, init }) => {
+        mocks.getDerivedIdentities.mockResolvedValue({
+          identities: [
+            {
+              ...MFA_IDENTITY,
+              previousAddresses: [
+                olderAddress,
+                ...MFA_IDENTITY.previousAddresses,
+              ],
+            },
+          ],
+        });
+        mocks.getDerivedIdentityByAddress.mockResolvedValue(
+          buildPreviousAddressResponse(SCHEDULED_RETIREMENT),
+        );
+
+        await init();
+        await flushPromises();
+
+        expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(3);
+        expect(controller.state.addressRegistrations).toStrictEqual({
+          [MONEY_ACCOUNT_KEY]: { isRegistered: true },
+          [SUCCESSOR_ADDRESS.toLowerCase()]: { isRegistered: true },
+        });
+        expect(controller.state.addressRetirements).toStrictEqual({
+          [olderAddress.toLowerCase()]: SCHEDULED_RETIREMENT,
+          [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
+        });
+      });
+    });
+
+    it.each([
+      { lifecycle: 'an MFA', identities: [MFA_IDENTITY] },
+      { lifecycle: 'an SFA', identities: [SFA_IDENTITY] },
+      { lifecycle: 'not in an identity', identities: [] },
+    ])(
+      'removes the recorded retirement of an address that is no longer a previous address when the money account is $lifecycle',
+      async ({ identities }) => {
+        const olderKey = '0x00000000000000000000000000000000000000ee';
+        await withController(
+          {
+            options: {
+              state: {
+                addressRetirements: { [olderKey]: SCHEDULED_RETIREMENT },
+              },
+            },
+          },
+          async ({ controller, mocks, init }) => {
+            mocks.getDerivedIdentities.mockResolvedValue({ identities });
+            mocks.getDerivedIdentityByAddress.mockResolvedValue(null);
+
+            await init();
+            await flushPromises();
+
+            expect(controller.state.addressRetirements).toStrictEqual({});
+          },
+        );
+      },
+    );
+
+    it('discards a lookup in flight for an address that is no longer a previous address', async () => {
+      const olderAddress = '0x00000000000000000000000000000000000000Ee';
+      await withController(async ({ controller, mocks, init }) => {
+        const { promise, resolve } =
+          createDeferredPromise<AddressIdentityResponse>();
+        mocks.getDerivedIdentities
+          .mockResolvedValueOnce({
+            identities: [
+              {
+                ...MFA_IDENTITY,
+                previousAddresses: [
+                  ...MFA_IDENTITY.previousAddresses,
+                  olderAddress,
+                ],
+              },
+            ],
+          })
+          .mockResolvedValue({ identities: [MFA_IDENTITY] });
+        mocks.getDerivedIdentityByAddress
+          .mockResolvedValueOnce(buildPreviousAddressResponse(null))
+          .mockResolvedValueOnce(buildLinkedIdentityResponse())
+          .mockReturnValueOnce(promise)
+          .mockResolvedValue(buildPreviousAddressResponse(null));
+        await init();
+
+        await controller.refresh();
+        await flushPromises();
+        resolve(buildPreviousAddressResponse(SCHEDULED_RETIREMENT));
+        await flushPromises();
+
+        expect(mocks.getDerivedIdentityByAddress).toHaveBeenNthCalledWith(
+          3,
+          olderAddress,
+        );
+        expect(controller.state.addressRetirements).toStrictEqual({});
+      });
+    });
+
+    it('records no retirement for an SFA, which has no previous addresses', async () => {
+      await withController(async ({ controller, mocks, init }) => {
+        mocks.getDerivedIdentityByAddress.mockResolvedValue(
+          buildPreviousAddressResponse(SCHEDULED_RETIREMENT),
+        );
+
+        await init();
+        await flushPromises();
+
+        expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(1);
+        expect(controller.state.addressRetirements).toStrictEqual({});
+      });
+    });
+
+    it.each([
+      ['no retirement', buildPreviousAddressResponse(null)],
+      ['no address identity', null],
+    ])(
+      'removes a recorded retirement when CHOMP reports %s for the address',
+      async (_description, response) => {
+        await withController(
+          {
+            options: {
+              state: {
+                addressRetirements: {
+                  [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
+                },
+              },
+            },
+          },
+          async ({ controller, mocks, init }) => {
+            mocks.getDerivedIdentities.mockResolvedValue({
+              identities: [MFA_IDENTITY],
+            });
+            mocks.getDerivedIdentityByAddress.mockResolvedValue(response);
+
+            await init();
+            await flushPromises();
+
+            expect(controller.state.addressRetirements).toStrictEqual({});
+          },
+        );
+      },
+    );
+
+    it('leaves the recorded retirements untouched when CHOMP reports the same retirement', async () => {
+      const addressRetirements = {
+        [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
+      };
+      await withController(
+        { options: { state: { addressRetirements } } },
+        async ({ controller, mocks, init }) => {
+          mocks.getDerivedIdentities.mockResolvedValue({
+            identities: [MFA_IDENTITY],
+          });
+          mocks.getDerivedIdentityByAddress.mockResolvedValue(
+            buildPreviousAddressResponse({ ...SCHEDULED_RETIREMENT }),
+          );
+          const recorded = controller.state.addressRetirements;
+
+          await init();
+          await flushPromises();
+
+          expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(2);
+          expect(controller.state.addressRetirements).toBe(recorded);
+        },
+      );
+    });
+
+    it('discards a lookup response that arrives after a newer lookup for the same address', async () => {
+      await withController(async ({ controller, mocks, init }) => {
+        const { promise, resolve } =
+          createDeferredPromise<AddressIdentityResponse>();
+        const retired: AddressMonitoringRetirement = {
+          ...SCHEDULED_RETIREMENT,
+          state: 'RETIRED',
+          retiredAt: SCHEDULED_RETIREMENT.retiresAt,
+        };
+        mocks.getDerivedIdentities.mockResolvedValue({
+          identities: [MFA_IDENTITY],
+        });
+        mocks.getDerivedIdentityByAddress
+          .mockReturnValueOnce(promise)
+          .mockResolvedValueOnce(buildLinkedIdentityResponse())
+          .mockResolvedValueOnce(buildPreviousAddressResponse(retired));
+        await init();
+
+        await controller.refresh();
+        await flushPromises();
+        resolve(buildPreviousAddressResponse(SCHEDULED_RETIREMENT));
+        await flushPromises();
+
+        expect(controller.state.addressRetirements).toStrictEqual({
+          [MONEY_ACCOUNT_KEY]: retired,
+        });
+      });
+    });
+
+    it('reports a failed lookup and keeps the previously recorded retirement', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              addressRetirements: {
+                [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
+              },
+            },
+          },
+        },
+        async ({ controller, mocks, init }) => {
+          const error = new Error('Lookup failed');
+          mocks.getDerivedIdentities.mockResolvedValue({
+            identities: [MFA_IDENTITY],
+          });
+          mocks.getDerivedIdentityByAddress.mockRejectedValue(error);
+
+          await init();
+          await flushPromises();
+
+          expect(mocks.captureException).toHaveBeenCalledWith(error);
+          expect(controller.state.addressRetirements).toStrictEqual({
+            [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
+          });
+        },
+      );
+    });
+  });
+
   describe('upgradeMoneyAccount', () => {
     it('does not upgrade an unregistered money account on its own', async () => {
       await withController(async ({ mocks, init, refetch }) => {
-        mocks.getRegistrationStatus.mockResolvedValue({ isRegistered: false });
+        mocks.getDerivedIdentityByAddress.mockResolvedValue(null);
 
         await init();
         await refetch();
@@ -165,9 +434,9 @@ describe('MoneyAccountLifecycleController', () => {
       async ({ identities }) => {
         await withController(async ({ controller, mocks, init }) => {
           mocks.getDerivedIdentities.mockResolvedValue({ identities });
-          mocks.getRegistrationStatus
-            .mockResolvedValueOnce({ isRegistered: false })
-            .mockResolvedValueOnce({ isRegistered: true });
+          mocks.getDerivedIdentityByAddress
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(buildLinkedIdentityResponse());
           await init();
 
           await controller.upgradeMoneyAccount();
@@ -422,6 +691,7 @@ describe('MoneyAccountLifecycleController', () => {
           currentAddress: MONEY_ACCOUNT_ADDRESS,
           previousAddresses: [],
           status: 'DONE',
+          retirements: {},
         });
       });
     });
@@ -463,7 +733,7 @@ describe('MoneyAccountLifecycleController', () => {
       await withController(async ({ controller, mocks, init }) => {
         await init();
         const error = new Error('Lookup failed');
-        mocks.getRegistrationStatus.mockRejectedValueOnce(error);
+        mocks.getDerivedIdentityByAddress.mockRejectedValueOnce(error);
 
         await controller.upgradeMoneyAccount();
         await flushPromises();
