@@ -8,7 +8,11 @@ import type { CaipAssetType, Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
-import { CHAIN_ID_HYPERCORE, TransactionPayStrategy } from '../../constants.js';
+import {
+  AMOUNT_TOO_HIGH_ERROR_CODE,
+  CHAIN_ID_HYPERCORE,
+  TransactionPayStrategy,
+} from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type {
   PayStrategyGetQuotesRequest,
@@ -82,9 +86,6 @@ const TRANSFER_INTERFACE = new Interface([
 ]);
 const ZERO_AMOUNT = { fiat: '0', human: '0', raw: '0', usd: '0' };
 const ZERO_FIAT_VALUE = { fiat: '0', usd: '0' };
-
-/** Provider error code for an amount above the provider maximum. */
-const SERVER_AMOUNT_TOO_HIGH_CODE = 'AMOUNT_TOO_HIGH';
 
 type FulfilledServerQuoteResult = ServerQuoteResult & {
   quote: NonNullable<ServerQuoteResult['quote']>;
@@ -1039,7 +1040,7 @@ function throwIfAmountTooHigh(
   }
 
   const amountTooHighError = response.results.find(
-    (result) => result.error?.code === SERVER_AMOUNT_TOO_HIGH_CODE,
+    (result) => result.error?.code === AMOUNT_TOO_HIGH_ERROR_CODE,
   )?.error;
 
   if (!amountTooHighError) {
