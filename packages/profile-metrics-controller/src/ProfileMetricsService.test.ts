@@ -76,9 +76,12 @@ describe('ProfileMetricsService', () => {
       },
     });
 
-    await expect(service.submitMetrics(createMockRequest())).rejects.toBe(
-      error,
-    );
+    await expect(
+      service.submitMetrics(createMockRequest()),
+    ).rejects.toMatchObject({
+      constructor: ProfileMetricsFetchError,
+      cause: error,
+    });
     expect(await service.fetchVerifiedAccounts()).toStrictEqual([]);
     expect(mockFetch).toHaveBeenCalledTimes(2);
   });
@@ -295,6 +298,21 @@ describe('ProfileMetricsService', () => {
           'srp',
         ),
       ).rejects.toThrow('Malformed response');
+    });
+
+    it('wraps rejected fetch calls and preserves the cause', async () => {
+      const cause = new TypeError('Failed to fetch');
+      const { service } = getService({
+        options: {
+          fetch: vi.fn().mockRejectedValue(cause),
+          policyOptions: { maxRetries: 0 },
+        },
+      });
+
+      await expect(service.fetchVerifiedAccounts()).rejects.toMatchObject({
+        constructor: ProfileMetricsFetchError,
+        cause,
+      });
     });
   });
 
@@ -650,6 +668,23 @@ describe('ProfileMetricsService', () => {
       for (const account of body.accounts) {
         expect(account).not.toHaveProperty('accountSource');
       }
+    });
+
+    it('wraps rejected fetch calls and preserves the cause', async () => {
+      const cause = new TypeError('Failed to fetch');
+      const { service } = getService({
+        options: {
+          fetch: vi.fn().mockRejectedValue(cause),
+          policyOptions: { maxRetries: 0 },
+        },
+      });
+
+      await expect(
+        service.submitMetrics(createMockRequest()),
+      ).rejects.toMatchObject({
+        constructor: ProfileMetricsFetchError,
+        cause,
+      });
     });
   });
 
