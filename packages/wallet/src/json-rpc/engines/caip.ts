@@ -14,6 +14,7 @@ import { rpcErrors } from '@metamask/rpc-errors';
 import type { Json, JsonRpcRequest } from '@metamask/utils';
 
 import { createDefaultApi } from '../default-api.js';
+import { createNetworkClientMiddleware } from '../middleware/network-client.js';
 import {
   createUnsupportedMethodMiddleware,
   UNSUPPORTED_RPC_METHODS,
@@ -125,14 +126,13 @@ export function createCaipEngine({
     ),
   );
 
-  engine.push(async (request, response, _next, end) => {
-    const { provider } = messenger.call(
-      'NetworkController:getNetworkClientById',
-      request.networkClientId,
-    );
-    response.result = await provider.request(request);
-    return end();
-  });
+  engine.push(
+    asLegacyMiddleware(
+      createNetworkClientMiddleware(
+        messenger,
+      ) as unknown as JsonRpcMiddleware<JsonRpcRequest, Json>,
+    ),
+  );
 
   const destroy = (): void => {
     engine.destroy();

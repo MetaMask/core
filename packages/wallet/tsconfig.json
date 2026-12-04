@@ -104,9 +104,6 @@
       "path": "../json-rpc-middleware-stream"
     },
     {
-      "path": "../eth-json-rpc-middleware"
-    },
-    {
       "path": "../multichain-api-middleware"
     }
   ],
