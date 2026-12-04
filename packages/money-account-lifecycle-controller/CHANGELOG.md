@@ -26,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/subscription-controller` from `^16.0.0` to `^16.0.1` ([#11800](https://github.com/MetaMask/core/pull/11800))
 
+### Fixed
+
+- `startMigration` no longer throws for a premium migration when the user has no active Money Account Plus subscription paid in crypto; the MFA address signs its subscription delegation anyway, with the interval of the latest Money Account Plus subscription or monthly ([#11930](https://github.com/MetaMask/core/pull/11930))
+
 ## [1.1.1]
 
 ### Changed

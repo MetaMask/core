@@ -49,6 +49,7 @@ import {
   CRYPTO_AUTH_METHODS,
   PAYMENT_TYPES,
   PRODUCT_TYPES,
+  RECURRING_INTERVALS,
   SUBSCRIPTION_STATUSES,
 } from '@metamask/subscription-controller';
 import type {
@@ -543,13 +544,15 @@ export class MoneyAccountLifecycleController extends BaseController<
    * Before registering those intents, an active Money Account Plus
    * subscription paid by the Money Account is moved to the MFA address,
    * because a premium migration also needs the subscription intent of the
-   * MFA address. The MFA address signs a new
-   * subscription delegation, which also registers its subscription intent,
-   * and becomes the payer of the subscription. If CHOMP still reports the
-   * subscription intent of the MFA address missing once the MFA address pays,
-   * its subscription delegation is prepared again to register the intent,
-   * and if no active Money Account Plus subscription is paid by either
-   * address, the migration cannot complete, so this throws.
+   * MFA address. The MFA address signs a new subscription delegation, which
+   * also registers its subscription intent, and becomes the payer of the
+   * subscription. Otherwise, if CHOMP reports the subscription intent of the
+   * MFA address missing, the MFA address signs a subscription delegation
+   * anyway, even when the user no longer has an active Money Account Plus
+   * subscription paid in crypto: CHOMP keeps a premium migration premium,
+   * and the subscription service downgrades the MFA address afterwards. The
+   * delegation uses the interval of the latest Money Account Plus
+   * subscription, or monthly when there is none.
    *
    * Finally, asks CHOMP to start moving the funds of the Money Account to the
    * MFA address. From then on, the migration can no longer be cancelled.
@@ -1315,16 +1318,10 @@ export class MoneyAccountLifecycleController extends BaseController<
       return;
     }
 
-    if (subscription && payerAddress === successorAddress.toLowerCase()) {
-      await this.#prepareSubscriptionDelegation(
-        successorAddress,
-        subscription.interval,
-      );
-      return;
-    }
-
-    throw new Error(
-      `The premium migration of Money Account ${moneyAccountAddress} needs an active Money Account Plus subscription paid in crypto by it or by ${successorAddress}`,
+    await this.#prepareSubscriptionDelegation(
+      successorAddress,
+      subscription?.interval ??
+        getLatestMoneyAccountPlusInterval(subscriptions),
     );
   }
 
@@ -1703,13 +1700,36 @@ function isWalletReady({
   );
 }
 
+function isMoneyAccountPlusSubscription(subscription: Subscription): boolean {
+  return subscription.products.some(
+    (product) => product.name === PRODUCT_TYPES.MONEY_ACCOUNT_PLUS,
+  );
+}
+
 function isActiveMoneyAccountPlusSubscription(
   subscription: Subscription,
 ): boolean {
   return (
     ACTIVE_SUBSCRIPTION_STATUSES.includes(subscription.status) &&
-    subscription.products.some(
-      (product) => product.name === PRODUCT_TYPES.MONEY_ACCOUNT_PLUS,
-    )
+    isMoneyAccountPlusSubscription(subscription)
   );
+}
+
+/**
+ * Picks the interval of the Money Account Plus subscription with the latest
+ * period, whatever its status, or monthly when there is none.
+ *
+ * @param subscriptions - The subscriptions of the user.
+ * @returns The recurring interval.
+ */
+function getLatestMoneyAccountPlusInterval(
+  subscriptions: Subscription[],
+): RecurringInterval {
+  const [latest] = subscriptions
+    .filter(isMoneyAccountPlusSubscription)
+    .sort(
+      (a, b) =>
+        Date.parse(b.currentPeriodStart) - Date.parse(a.currentPeriodStart),
+    );
+  return latest?.interval ?? RECURRING_INTERVALS.month;
 }
