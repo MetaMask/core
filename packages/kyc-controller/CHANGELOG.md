@@ -9,7 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `VendorOnboardingController.startSession` no longer takes an `email`. A resumed session sends no email code and signs nothing for `users/link`; call `sendEmailOtp` to send one
+- **BREAKING: `VendorOnboardingController.startSession` no longer accepts email or sends an OTP when resuming an existing Kalshi session. To send a code after resuming, call sendEmailOtp({ vendor: 'kalshi', email }) explicitly. New sessions use the verified MetaMask email. (
+[#11899](https://github.com/MetaMask/core/pull/11899))
 - `VendorOnboardingController.sendEmailOtp` requires the Kalshi `email` and signs the address the user typed, which is no longer refused when it differs from the verified email in the partner identity token. A new Kalshi session signs the token's verified email. `kalshi_signed_request_email_mismatch` is no longer thrown by the client, and a token with no verified email is still refused before a new session is signed ([#11899](https://github.com/MetaMask/core/pull/11899))
 
 ## [2.0.0]
