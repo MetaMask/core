@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.7.0` ([#11926](https://github.com/MetaMask/core/pull/11926))
+- Bump `eth-chainlist` from `^0.0.888` to `^0.0.889` ([#11939](https://github.com/MetaMask/core/pull/11939))
 
 ## [3.5.0]
 
