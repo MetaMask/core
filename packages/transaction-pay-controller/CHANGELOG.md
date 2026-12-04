@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Return a quote error with the new `amount-too-high` reason when the server strategy gets no quote because a provider rejects the amount as above its maximum ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+  - Add optional `maxAmountUsd` and `alternativeSourceAssets` to `QuoteErrorInfo`, so clients can show the limit and suggest source assets that support higher amounts.
 - Add resume support to `ServerStrategy` so Relay, Across and M0 intents continue polling after a restart, gated by `confirmations_pay_extended.resume.server` ([#11739](https://github.com/MetaMask/core/pull/11739))
   - Persist `metamaskPay.provider` and `metamaskPay.requestId` before submitting a single quote, replacing the `requestId` with the ID returned by the server submit when present. Polymarket deposit wallet withdraws are not resumable.
   - Wait for the source transactions published before the restart and persist their `sourceHash`, failing the transaction if any were never published.

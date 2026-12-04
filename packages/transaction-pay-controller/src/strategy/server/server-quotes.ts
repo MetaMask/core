@@ -51,6 +51,7 @@ import {
   getTokenFiatRate,
 } from '../../utils/token.js';
 import { getQuotePricing, TradeType } from '../../utils/trade-type.js';
+import { isQuoteError, QuoteError } from '../../utils/validation.js';
 import {
   SERVER_HYPERLIQUID_PERPS_USDC_ASSET,
   SERVER_LIGHTER_PERPS_USDC_ASSET,
@@ -69,6 +70,7 @@ import type {
   ServerQuote,
   ServerQuotePayload,
   ServerQuoteRequest,
+  ServerQuoteResponse,
   ServerQuoteResult,
   ServerTransactionStep,
 } from './types.js';
@@ -80,6 +82,9 @@ const TRANSFER_INTERFACE = new Interface([
 ]);
 const ZERO_AMOUNT = { fiat: '0', human: '0', raw: '0', usd: '0' };
 const ZERO_FIAT_VALUE = { fiat: '0', usd: '0' };
+
+/** Provider error code for an amount above the provider maximum. */
+const SERVER_AMOUNT_TOO_HIGH_CODE = 'AMOUNT_TOO_HIGH';
 
 type FulfilledServerQuoteResult = ServerQuoteResult & {
   quote: NonNullable<ServerQuoteResult['quote']>;
@@ -188,6 +193,11 @@ async function getQuotesForRequest(
     );
   } catch (error) {
     log('Error fetching quotes', { error });
+
+    if (isQuoteError(error)) {
+      throw error;
+    }
+
     return [];
   }
 }
@@ -249,6 +259,8 @@ async function fetchQuotes(
       (!provider || result.provider === provider) &&
       isUsableDepositAddressQuote(body, result),
   );
+
+  throwIfAmountTooHigh(response, fulfilledResults);
 
   const executionAccount = transaction.txParams.from as Hex;
   const normalized = await Promise.all(
@@ -1008,6 +1020,40 @@ function getSingleTransactionData(
   }
 
   return transaction.txParams?.data as Hex | undefined;
+}
+
+/**
+ * Throws a quote error when no provider returned a quote because the amount is
+ * above a provider maximum, so clients can show the limit and suggest source
+ * assets that support higher amounts.
+ *
+ * @param response - Response from the server quote API.
+ * @param fulfilledResults - Provider results that returned a usable quote.
+ */
+function throwIfAmountTooHigh(
+  response: ServerQuoteResponse,
+  fulfilledResults: FulfilledServerQuoteResult[],
+): void {
+  if (fulfilledResults.length) {
+    return;
+  }
+
+  const amountTooHighError = response.results.find(
+    (result) => result.error?.code === SERVER_AMOUNT_TOO_HIGH_CODE,
+  )?.error;
+
+  if (!amountTooHighError) {
+    return;
+  }
+
+  const { alternativeSourceAssets, maxAmountUsd, message } = amountTooHighError;
+
+  throw new QuoteError({
+    ...(alternativeSourceAssets?.length ? { alternativeSourceAssets } : {}),
+    ...(maxAmountUsd === undefined ? {} : { maxAmountUsd }),
+    message,
+    reason: 'amount-too-high',
+  });
 }
 
 function isFulfilledResult(
