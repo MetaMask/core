@@ -104,6 +104,24 @@ export type MoneyAccountApiDataServiceFetchVaultsAction = {
 };
 
 /**
+ * Fetches APY history for the configured vaults on the given chain.
+ *
+ * Returns, per vault, the full strict trailing-7-day realized daily APY
+ * series since vault inception and fixed-window analytics for the 7-day,
+ * 30-day, 90-day, and 180-day periods.
+ *
+ * @param options - Optional chain ID and vault address filters. When omitted,
+ * all configured vaults on the API's default chain are returned.
+ * @returns The APY history response.
+ * @throws {MoneyAccountApiHttpError} When the API returns a non-2xx status.
+ * @throws {MoneyAccountApiResponseValidationError} When the response fails struct validation.
+ */
+export type MoneyAccountApiDataServiceFetchApyHistoryAction = {
+  type: `MoneyAccountApiDataService:fetchApyHistory`;
+  handler: MoneyAccountApiDataService['fetchApyHistory'];
+};
+
+/**
  * Batch-values vault share movements in past transactions. Each result
  * reports the shares moved and what they were worth in the vault's
  * underlying asset at that block. Unknown transactions come back with
@@ -146,5 +164,6 @@ export type MoneyAccountApiDataServiceMethodActions =
   | MoneyAccountApiDataServiceFetchRateHistoryAction
   | MoneyAccountApiDataServiceFetchVaultRateAction
   | MoneyAccountApiDataServiceFetchVaultsAction
+  | MoneyAccountApiDataServiceFetchApyHistoryAction
   | MoneyAccountApiDataServiceFetchVaultShareValuationsAction
   | MoneyAccountApiDataServiceFetchVbaTransfersAction;

@@ -15,6 +15,7 @@ export type {
   MoneyAccountApiDataServiceFetchRateHistoryAction,
   MoneyAccountApiDataServiceFetchVaultRateAction,
   MoneyAccountApiDataServiceFetchVaultsAction,
+  MoneyAccountApiDataServiceFetchApyHistoryAction,
   MoneyAccountApiDataServiceFetchVaultShareValuationsAction,
   MoneyAccountApiDataServiceFetchVbaTransfersAction,
 } from './money-account-api-data-service-method-action-types.js';
@@ -36,6 +37,16 @@ export type {
   InterestHistorySourceWatermark,
   InterestHistoryUnavailableReason,
   HistoryResponse,
+  ApyDirection,
+  ApyHistoryAvailableDailyApy,
+  ApyHistoryAvailablePeriod,
+  ApyHistoryDailyApy,
+  ApyHistoryPeriod,
+  ApyHistoryPeriods,
+  ApyHistoryResponse,
+  ApyHistoryUnavailableDailyApy,
+  ApyHistoryUnavailablePeriod,
+  ApyHistoryVault,
   RateHistoryResponse,
   VaultRateResponse,
   VaultSummary,
@@ -64,6 +75,7 @@ export type {
   VaultRateOptions,
   VaultShareValuationsOptions,
   FetchVbaTransfersOptions,
+  ApyHistoryOptions,
 } from './types.js';
 export { Env, VAULT_SHARE_VALUATIONS_MAX_TX_HASHES } from './constants.js';
 export {

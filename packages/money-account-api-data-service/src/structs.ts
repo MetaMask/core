@@ -2,11 +2,13 @@ import {
   array,
   boolean,
   enums,
+  literal,
   nullable,
   number,
   optional,
   string,
   type,
+  union,
 } from '@metamask/superstruct';
 
 // Every schema here uses `type()` rather than `object()` so that fields the
@@ -246,6 +248,74 @@ export const VaultRateResponseStruct = type({
   as_of_timestamp: string(),
   data_freshness: DataFreshnessStruct,
   indexer_lag_seconds: number(),
+});
+
+const ApyDirectionStruct = enums(['increase', 'decrease', 'unchanged']);
+
+const ApyHistoryDailyApyStruct = union([
+  type({
+    boundary_at: string(),
+    status: literal('available'),
+    apy: string(),
+    unavailable_reason: literal(null),
+  }),
+  type({
+    boundary_at: string(),
+    status: literal('unavailable'),
+    apy: literal(null),
+    unavailable_reason: string(),
+  }),
+]);
+
+const apyHistoryPeriodTimestamps = {
+  start_timestamp: string(),
+  end_timestamp: string(),
+  previous_start_timestamp: string(),
+  previous_end_timestamp: string(),
+};
+
+const ApyHistoryPeriodStruct = union([
+  type({
+    ...apyHistoryPeriodTimestamps,
+    status: literal('available'),
+    average_apy: string(),
+    realized_period_apy: string(),
+    previous_average_apy: nullable(string()),
+    absolute_change: nullable(string()),
+    relative_change: nullable(string()),
+    direction: nullable(ApyDirectionStruct),
+    unavailable_reason: literal(null),
+  }),
+  type({
+    ...apyHistoryPeriodTimestamps,
+    status: literal('unavailable'),
+    average_apy: literal(null),
+    realized_period_apy: literal(null),
+    previous_average_apy: literal(null),
+    absolute_change: literal(null),
+    relative_change: literal(null),
+    direction: literal(null),
+    unavailable_reason: string(),
+  }),
+]);
+
+const ApyHistoryPeriodsStruct = type({
+  '7d': ApyHistoryPeriodStruct,
+  '30d': ApyHistoryPeriodStruct,
+  '90d': ApyHistoryPeriodStruct,
+  '180d': ApyHistoryPeriodStruct,
+});
+
+const ApyHistoryVaultStruct = type({
+  vault_key: string(),
+  vault_address: string(),
+  daily_apy: array(ApyHistoryDailyApyStruct),
+  periods: ApyHistoryPeriodsStruct,
+});
+
+export const ApyHistoryResponseStruct = type({
+  chain_id: number(),
+  vaults: array(ApyHistoryVaultStruct),
 });
 
 export const VaultSummaryStruct = type({

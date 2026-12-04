@@ -16,6 +16,7 @@ import { validate } from '@metamask/superstruct';
 import type { QueryClientConfig } from '@tanstack/query-core';
 
 import {
+  APY_HISTORY_STALE_TIME_MS,
   DEFAULT_STALE_TIME_MS,
   Env,
   MONEY_ACCOUNT_API_URL_MAP,
@@ -33,6 +34,7 @@ import {
 import { projectLogger, createModuleLogger } from './logger.js';
 import type { MoneyAccountApiDataServiceMethodActions } from './money-account-api-data-service-method-action-types.js';
 import type {
+  ApyHistoryResponse,
   HistoryResponse,
   InterestHistoryResponse,
   InterestResponse,
@@ -50,6 +52,7 @@ import {
   validateSiweChallengeMessage,
 } from './siwe-message.js';
 import {
+  ApyHistoryResponseStruct,
   HistoryResponseStruct,
   InterestHistoryResponseStruct,
   InterestResponseStruct,
@@ -63,6 +66,7 @@ import {
   VbaTransfersResponseStruct,
 } from './structs.js';
 import type {
+  ApyHistoryOptions,
   HistoryOptions,
   InterestHistoryOptions,
   InterestOptions,
@@ -99,6 +103,7 @@ export const TRACES = {
   RATE_HISTORY_API: 'Money Account API Fetch Rate History',
   VAULT_RATE_API: 'Money Account API Fetch Vault Rate',
   VAULTS_API: 'Money Account API Fetch Vaults',
+  APY_HISTORY_API: 'Money Account API Fetch Apy History',
   VAULT_SHARE_VALUATIONS_API: 'Money Account API Fetch Vault Share Valuations',
 } as const;
 
@@ -128,6 +133,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'fetchRateHistory',
   'fetchVaultRate',
   'fetchVaults',
+  'fetchApyHistory',
   'fetchVaultShareValuations',
   'fetchVbaTransfers',
 ] as const;
@@ -692,6 +698,56 @@ export class MoneyAccountApiDataService extends BaseDataService<
             data: { operation: 'fetchVaults' },
           },
           async () => this.#fetchValidated(url, VaultsResponseStruct, 'vaults'),
+        );
+      },
+    });
+  }
+
+  /**
+   * Fetches APY history for the configured vaults on the given chain.
+   *
+   * Returns, per vault, the full strict trailing-7-day realized daily APY
+   * series since vault inception and fixed-window analytics for the 7-day,
+   * 30-day, 90-day, and 180-day periods.
+   *
+   * @param options - Optional chain ID and vault address filters. When omitted,
+   * all configured vaults on the API's default chain are returned.
+   * @returns The APY history response.
+   * @throws {MoneyAccountApiHttpError} When the API returns a non-2xx status.
+   * @throws {MoneyAccountApiResponseValidationError} When the response fails struct validation.
+   */
+  async fetchApyHistory(
+    options?: ApyHistoryOptions,
+  ): Promise<ApyHistoryResponse> {
+    const chainId = options?.chainId;
+    const normalizedVault = options?.vaultAddress?.toLowerCase();
+    const url = new URL('/v1/vaults/apy-history', this.#baseUrl);
+    if (chainId !== undefined) {
+      url.searchParams.append('chain_id', String(chainId));
+    }
+    if (normalizedVault) {
+      url.searchParams.append('vault_address', normalizedVault);
+    }
+
+    return await this.fetchQuery({
+      queryKey: [
+        `${this.name}:fetchApyHistory`,
+        chainId ?? null,
+        normalizedVault ?? null,
+      ],
+      staleTime: APY_HISTORY_STALE_TIME_MS,
+      queryFn: async () => {
+        return await this.#traceNetworkRequest(
+          {
+            name: TRACES.APY_HISTORY_API,
+            data: { operation: 'fetchApyHistory' },
+          },
+          async () =>
+            await this.#fetchValidated(
+              url,
+              ApyHistoryResponseStruct,
+              'apy history',
+            ),
         );
       },
     });
