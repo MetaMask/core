@@ -1175,6 +1175,12 @@ describe('lighterAdapter', () => {
       },
     );
 
+    it('preserves the TWAP parent type so batch cancel cannot sign a plain cancel for it', () => {
+      expect(
+        adaptOrderFromLighter({ ...order, type: 'twap' }, 'BTC').orderType,
+      ).toBe('twap');
+    });
+
     it('maps an open limit buy order', () => {
       const adapted = adaptOrderFromLighter(order, 'BTC');
       expect(adapted).toMatchObject({
