@@ -394,7 +394,6 @@ describe('Update Payment Token Action', () => {
       ),
     ).toThrow('Transaction not found');
   });
-<<<<<<< HEAD
 
   describe('isMaxAmount handling', () => {
     it.each([
