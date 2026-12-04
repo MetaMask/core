@@ -15,7 +15,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A `lighterTransfer` step is signed and sent through the `PerpsController:submitLighterTransfer` messenger action, which is now an allowed action of `TransactionPayControllerMessenger`.
   - A failed transfer stops the withdrawal before status polling.
   - `RelayStrategy` and `AcrossStrategy` do not support the Lighter source asset, as it is not an EVM asset.
-  - Include the flat Lighter transfer fee in the provider fee.
 - Add resume support to `ServerStrategy` so Relay, Across and M0 intents continue polling after a restart, gated by `confirmations_pay_extended.resume.server` ([#11739](https://github.com/MetaMask/core/pull/11739))
   - Persist `metamaskPay.provider` and `metamaskPay.requestId` before submitting a single quote, replacing the `requestId` with the ID returned by the server submit when present. Polymarket deposit wallet withdraws are not resumable.
   - Wait for the source transactions published before the restart and persist their `sourceHash`, failing the transaction if any were never published.

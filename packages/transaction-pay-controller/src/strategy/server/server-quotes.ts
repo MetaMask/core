@@ -58,7 +58,6 @@ import {
 } from './constants.js';
 import { hasServerDepositStep } from './deposit-step.js';
 import {
-  getLighterTransferFee,
   isLighterAsset,
   isLighterSourceRequest,
   LighterNormalizer,
@@ -755,12 +754,11 @@ async function normalizeQuote(
   );
 
   // Any reserved HyperLiquid activation fee is withheld from the source send,
-  // and Lighter debits its transfer fee on top of the amount sent. Both are
-  // surfaced in the provider fee, as they come out of what the user receives.
+  // so it is surfaced in the provider fee as it reduces what the user receives.
   const provider = getFiatValueFromUsd(
-    new BigNumber(quote.fees.provider)
-      .plus(quoteRequest.hyperliquidActivationFeeUsd ?? '0')
-      .plus(getLighterTransferFee(quote.steps)),
+    new BigNumber(quote.fees.provider).plus(
+      quoteRequest.hyperliquidActivationFeeUsd ?? '0',
+    ),
     usdToFiatRate,
   );
 

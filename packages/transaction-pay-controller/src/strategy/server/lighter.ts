@@ -1,7 +1,6 @@
 import { successfulFetch } from '@metamask/controller-utils';
 import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
-import { BigNumber } from 'bignumber.js';
 
 import { PaymentOverride } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
@@ -31,9 +30,6 @@ const LIGHTER_MAIN_ACCOUNT_TYPE = 0;
 
 /** Namespace prefix of the CAIP-19 asset types of Lighter balances. */
 const LIGHTER_ASSET_PREFIX = 'lighter:';
-
-/** Decimals of USDC on Lighter, in which transfer amounts and fees are set. */
-const LIGHTER_USDC_DECIMALS = 6;
 
 /**
  * Placeholder chain ID for the Lighter perps balance. Only used within the
@@ -195,22 +191,6 @@ export function isLighterTransferStep(
   step: ServerStep,
 ): step is ServerLighterTransferStep {
   return step.type === 'lighterTransfer';
-}
-
-/**
- * Get the fee Lighter charges for the transfer steps of a quote.
- *
- * Lighter debits the fee from the account on top of the amount sent. It is in
- * USDC, which is priced 1:1 with USD.
- *
- * @param steps - Steps of a server quote.
- * @returns The total fee, in USDC.
- */
-export function getLighterTransferFee(steps: ServerStep[]): BigNumber {
-  return steps
-    .filter(isLighterTransferStep)
-    .reduce((total, step) => total.plus(step.usdcFee), new BigNumber(0))
-    .shiftedBy(-LIGHTER_USDC_DECIMALS);
 }
 
 /**
