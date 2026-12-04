@@ -19,6 +19,11 @@ import {
 import * as lighterPolicy from '../../../src/constants/lighterConfig.js';
 
 describe('lighterConfig', () => {
+  it('can read back the largest batch written into a nonce ledger', () => {
+    expect(lighterPolicy.LIGHTER_NONCE_LEDGER_LIMIT).toBeGreaterThanOrEqual(
+      lighterPolicy.LIGHTER_REST_BATCH_SIZE,
+    );
+  });
   it.each([
     ['LIGHTER_SCALE_SETTLEMENT_WINDOW_MS', 10000],
     ['LIGHTER_SCALE_SETTLEMENT_POLL_MS', 250],

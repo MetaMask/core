@@ -2,6 +2,10 @@
 
 What `LighterProvider` declares and implements. Lighter is a POC provider; how it is enabled is in [architecture.md](../../architecture.md).
 
+## Batch cancellation and closing
+
+Ordinary cancels and reduce-only market closes submit at most 15 transactions per request. `BATCH_SUBMISSION_UNCONFIRMED` means a submitted item might have landed; reconcile before retrying. An ambiguous response stops later chunks. Strategy cancellations do not enter the ordinary cancel batch.
+
 ## `getOrderCapabilities`
 
 | Status                                    | When                                                    |
