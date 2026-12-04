@@ -13,6 +13,14 @@ export type InterestOptions = {
 };
 
 /**
+ * Options for the `fetchInterestHistory` method.
+ */
+export type InterestHistoryOptions = {
+  /** Required chain ID for the interest-history endpoint. */
+  chainId: number;
+};
+
+/**
  * Options for the `fetchPositions` method.
  */
 export type FetchPositionsOptions = {

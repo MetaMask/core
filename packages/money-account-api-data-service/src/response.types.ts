@@ -2,6 +2,17 @@ import type { Infer } from '@metamask/superstruct';
 
 import type {
   HistoryResponseStruct,
+  InterestHistoryAvailabilityBlockStruct,
+  InterestHistoryAvailabilityStruct,
+  InterestHistoryBucketStruct,
+  InterestHistoryGranularityStruct,
+  InterestHistoryPerVaultStruct,
+  InterestHistoryPeriodStatusStruct,
+  InterestHistoryRangeKeyStruct,
+  InterestHistoryRangeStruct,
+  InterestHistoryRangeTotalsStruct,
+  InterestHistoryResponseStruct,
+  InterestHistorySourceWatermarkStruct,
   InterestResponseStruct,
   PositionResponseStruct,
   RateHistoryResponseStruct,
@@ -98,6 +109,109 @@ export type PositionResponse = Infer<typeof PositionResponseStruct>;
  * Derived from {@link InterestResponseStruct} to ensure type/struct parity.
  */
 export type InterestResponse = Infer<typeof InterestResponseStruct>;
+
+/** Availability state for an interest-history value. */
+export type InterestHistoryAvailability = Infer<
+  typeof InterestHistoryAvailabilityStruct
+>;
+
+/** Availability state for earnings and USD pricing in an interest-history item. */
+export type InterestHistoryAvailabilityBlock = Infer<
+  typeof InterestHistoryAvailabilityBlockStruct
+>;
+
+/** Granularity of an interest-history range. */
+export type InterestHistoryGranularity = Infer<
+  typeof InterestHistoryGranularityStruct
+>;
+
+/** Period completeness state for an interest-history item. */
+export type InterestHistoryPeriodStatus = Infer<
+  typeof InterestHistoryPeriodStatusStruct
+>;
+
+/** Stable key identifying an interest-history range. */
+export type InterestHistoryRangeKey = Infer<
+  typeof InterestHistoryRangeKeyStruct
+>;
+
+/** Totals for an interest-history range. */
+export type InterestHistoryRangeTotals = Infer<
+  typeof InterestHistoryRangeTotalsStruct
+>;
+
+/** Source watermark for an interest-history response. */
+export type InterestHistorySourceWatermark = Infer<
+  typeof InterestHistorySourceWatermarkStruct
+>;
+
+/**
+ * Reason that earnings or USD pricing is unavailable for an interest-history
+ * item. Typed as a documented union of known values plus `string` so new
+ * reasons added by the API do not require a client release.
+ *
+ * Known earnings reasons:
+ *
+ * - `insufficient_cash_flow_history`
+ * - `cash_flow_replay_invariant_failed`
+ * - `historical_accountant_rate_unavailable`
+ * - `vault_accounting_not_finalized`
+ * - `before_user_earnings_inception`
+ *
+ * Known USD-pricing reasons:
+ *
+ * - `historical_price_missing`
+ * - `historical_price_stale`
+ */
+export type InterestHistoryUnavailableReason =
+  | 'insufficient_cash_flow_history'
+  | 'cash_flow_replay_invariant_failed'
+  | 'historical_accountant_rate_unavailable'
+  | 'vault_accounting_not_finalized'
+  | 'before_user_earnings_inception'
+  | 'historical_price_missing'
+  | 'historical_price_stale'
+  // eslint-disable-next-line @typescript-eslint/ban-types
+  | (string & {});
+
+/** Per-vault contribution to an interest-history bucket. */
+export type InterestHistoryPerVault = Omit<
+  Infer<typeof InterestHistoryPerVaultStruct>,
+  'unavailable_reasons'
+> & {
+  unavailable_reasons: InterestHistoryUnavailableReason[];
+};
+
+/** One bucket in an interest-history range. */
+export type InterestHistoryBucket = Omit<
+  Infer<typeof InterestHistoryBucketStruct>,
+  'unavailable_reasons' | 'by_vault'
+> & {
+  unavailable_reasons: InterestHistoryUnavailableReason[];
+  by_vault: InterestHistoryPerVault[];
+};
+
+/** One range in an interest-history response. */
+export type InterestHistoryRange = Omit<
+  Infer<typeof InterestHistoryRangeStruct>,
+  'unavailable_reasons' | 'buckets'
+> & {
+  unavailable_reasons: InterestHistoryUnavailableReason[];
+  buckets: InterestHistoryBucket[];
+};
+
+/**
+ * Response from `GET /v1/positions/:address/interest-history`.
+ * Derived from {@link InterestHistoryResponseStruct} to ensure type/struct parity,
+ * with `ranges` narrowed to the documented {@link InterestHistoryRange} shape so
+ * `unavailable_reasons` surfaces the typed union.
+ */
+export type InterestHistoryResponse = Omit<
+  Infer<typeof InterestHistoryResponseStruct>,
+  'ranges'
+> & {
+  ranges: InterestHistoryRange[];
+};
 
 /**
  * Cash-flow type for the history endpoint.

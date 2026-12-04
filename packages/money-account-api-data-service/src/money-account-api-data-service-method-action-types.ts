@@ -35,6 +35,19 @@ export type MoneyAccountApiDataServiceFetchInterestAction = {
 };
 
 /**
+ * Fetches bucketed interest history for a given address across all supported
+ * time ranges.
+ *
+ * @param address - The user's Ethereum address.
+ * @param options - Options containing the required chain ID.
+ * @returns The interest-history response.
+ */
+export type MoneyAccountApiDataServiceFetchInterestHistoryAction = {
+  type: `MoneyAccountApiDataService:fetchInterestHistory`;
+  handler: MoneyAccountApiDataService['fetchInterestHistory'];
+};
+
+/**
  * Fetches cursor-paginated cash-flow history for a given address.
  * Uses `fetchInfiniteQuery` for proper TanStack Query pagination semantics.
  *
@@ -128,6 +141,7 @@ export type MoneyAccountApiDataServiceFetchVbaTransfersAction = {
 export type MoneyAccountApiDataServiceMethodActions =
   | MoneyAccountApiDataServiceFetchPositionsAction
   | MoneyAccountApiDataServiceFetchInterestAction
+  | MoneyAccountApiDataServiceFetchInterestHistoryAction
   | MoneyAccountApiDataServiceFetchHistoryAction
   | MoneyAccountApiDataServiceFetchRateHistoryAction
   | MoneyAccountApiDataServiceFetchVaultRateAction
