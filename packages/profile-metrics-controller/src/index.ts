@@ -18,6 +18,7 @@ export type {
   ProfileMetricsSubmitMetricsRequest,
 } from './ProfileMetricsService.js';
 export {
+  ProfileMetricsFetchError,
   ProfileMetricsService,
   serviceName,
   serviceName as profileMetricsServiceName,

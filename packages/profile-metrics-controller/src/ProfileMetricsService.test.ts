@@ -15,7 +15,10 @@ import type {
   ProfileMetricsSubmitMetricsRequest,
   ProfileMetricsServiceMessenger,
 } from './index.js';
-import { getAuthUrl } from './ProfileMetricsService.js';
+import {
+  getAuthUrl,
+  ProfileMetricsFetchError,
+} from './ProfileMetricsService.js';
 
 const defaultBaseEndpoint = getAuthUrl(SDK.Env.DEV);
 
@@ -770,6 +773,52 @@ describe('ProfileMetricsService', () => {
       });
 
       expect(bearerTokenHandler).toHaveBeenCalledWith(undefined);
+    });
+
+    it('wraps rejected nonce fetch calls and preserves the cause', async () => {
+      const cause = new TypeError('Failed to fetch');
+      const { service } = getService({
+        options: {
+          fetch: vi.fn().mockRejectedValue(cause),
+          policyOptions: { maxRetries: 0 },
+        },
+      });
+
+      await expect(
+        service.fetchNonces({ identifiers: ['0xAddress'] }),
+      ).rejects.toMatchObject({
+        constructor: ProfileMetricsFetchError,
+        cause,
+      });
+    });
+
+    it('does not wrap nonce authentication failures', async () => {
+      const error = new TypeError('Authentication bug');
+      const { service } = getService({
+        options: { policyOptions: { maxRetries: 0 } },
+        bearerTokenHandler: vi.fn().mockRejectedValue(error),
+      });
+
+      await expect(
+        service.fetchNonces({ identifiers: ['0xAddress'] }),
+      ).rejects.toBe(error);
+    });
+
+    it('does not wrap nonce response parsing failures', async () => {
+      const error = new TypeError('Response parsing bug');
+      const { service } = getService({
+        options: {
+          fetch: vi.fn().mockResolvedValue({
+            ok: true,
+            json: vi.fn().mockRejectedValue(error),
+          }),
+          policyOptions: { maxRetries: 0 },
+        },
+      });
+
+      await expect(
+        service.fetchNonces({ identifiers: ['0xAddress'] }),
+      ).rejects.toBe(error);
     });
 
     it('throws a RangeError when no identifiers are provided', async () => {

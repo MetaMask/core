@@ -57,6 +57,21 @@ const VerifiedAccountsResponseStruct = array(
 export const serviceName = 'ProfileMetricsService';
 
 /**
+ * A failure from the nonce request's fetch call, not its authentication or parsing.
+ */
+export class ProfileMetricsFetchError extends Error {
+  /**
+   * Wrap a rejected fetch call.
+   *
+   * @param cause - The error thrown by fetch.
+   */
+  constructor(cause: unknown) {
+    super('Profile metrics request failed', { cause });
+    this.name = 'ProfileMetricsFetchError';
+  }
+}
+
+/**
  * A cryptographic proof that the caller controls the private key of an
  * account, as defined by the `PUT /api/v2/profile/accounts` endpoint of the
  * auth API. When present, the server verifies the signature against
@@ -434,7 +449,7 @@ export class ProfileMetricsService {
         entropySourceId ?? undefined,
       );
       const url = new URL(`${this.#baseURL}/nonce/batch`);
-      const localResponse = await this.#fetch(url, {
+      const requestOptions: RequestInit = {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${authToken}`,
@@ -442,7 +457,13 @@ export class ProfileMetricsService {
         },
         body: JSON.stringify({ identifiers }),
         credentials: 'omit',
-      });
+      };
+      let localResponse: Response;
+      try {
+        localResponse = await this.#fetch(url, requestOptions);
+      } catch (cause) {
+        throw new ProfileMetricsFetchError(cause);
+      }
       if (!localResponse.ok) {
         throw new HttpError(
           localResponse.status,

@@ -32,6 +32,7 @@ import type {
   AccountSource,
   AccountWithScopes,
 } from './ProfileMetricsService.js';
+import { ProfileMetricsFetchError } from './ProfileMetricsService.js';
 import type { ProofOfOwnershipServiceMethodActions } from './ProofOfOwnershipService-method-action-types.js';
 import {
   canonicalizeAddress,
@@ -604,9 +605,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
           typeof error.httpStatus === 'number' &&
           // Preserve proofs on 429; polls still retry without honoring Retry-After.
           (error.httpStatus === 429 || error.httpStatus >= 500)) ||
-        // Fetch rejects with TypeError on network failures, such as connection
-        // failures. HTTP errors are handled separately above.
-        error instanceof TypeError;
+        error instanceof ProfileMetricsFetchError;
       if (shouldPreserveBatch) {
         throw error;
       }

@@ -26,6 +26,7 @@ import type {
   ProfileMetricsFetchNoncesRequest,
   ProfileMetricsSubmitMetricsRequest,
 } from './ProfileMetricsService.js';
+import { ProfileMetricsFetchError } from './ProfileMetricsService.js';
 import type { ProofOfOwnershipSignRequest } from './ProofOfOwnershipService.js';
 import { ProofUnsupportedNamespaceError } from './utils/canonicalize.js';
 import * as canonicalizeUtils from './utils/canonicalize.js';
@@ -2037,7 +2038,7 @@ describe('ProfileMetricsController', () => {
             new BrokenCircuitError(),
             new HttpError(503, 'unavailable'),
             new HttpError(429, 'rate limited'),
-            new TypeError('Failed to fetch'),
+            new ProfileMetricsFetchError(new TypeError('Failed to fetch')),
           ])(
             'keeps the batch queued when nonce fetching fails transiently: %s',
             async (error) => {
@@ -2073,50 +2074,54 @@ describe('ProfileMetricsController', () => {
             },
           );
 
-          it('submits accounts without proofs and logs when fetchNonces rejects', async () => {
-            const address = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
-            const accounts: Record<string, AccountWithScopes[]> = {
-              id1: [{ address, scopes: ['eip155:1'] }],
-            };
-            await withController(
-              {
-                options: {
-                  state: { syncQueue: accounts, initialDelayEndTimestamp: 0 },
+          it.each([
+            new Error('Nonce failure'),
+            new TypeError('Authentication bug'),
+          ])(
+            'submits accounts without proofs and logs other nonce failures: %s',
+            async (error) => {
+              const address = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
+              const accounts: Record<string, AccountWithScopes[]> = {
+                id1: [{ address, scopes: ['eip155:1'] }],
+              };
+              await withController(
+                {
+                  options: {
+                    state: { syncQueue: accounts, initialDelayEndTimestamp: 0 },
+                  },
                 },
-              },
-              async ({
-                controller,
-                mockSubmitMetrics,
-                mockFetchNonces,
-                mockSignProof,
-                registerAccounts,
-              }) => {
-                const consoleErrorSpy = vi
-                  .spyOn(console, 'error')
-                  .mockImplementation(() => undefined);
-                registerAccounts([createProofAccount(address.toLowerCase())]);
-                mockFetchNonces.mockRejectedValueOnce(
-                  new Error('auth API 503'),
-                );
+                async ({
+                  controller,
+                  mockSubmitMetrics,
+                  mockFetchNonces,
+                  mockSignProof,
+                  registerAccounts,
+                }) => {
+                  const consoleErrorSpy = vi
+                    .spyOn(console, 'error')
+                    .mockImplementation(() => undefined);
+                  registerAccounts([createProofAccount(address.toLowerCase())]);
+                  mockFetchNonces.mockRejectedValueOnce(error);
 
-                await controller._executePoll();
+                  await controller._executePoll();
 
-                expect(mockSignProof).not.toHaveBeenCalled();
-                expect(mockSubmitMetrics).toHaveBeenCalledWith(
-                  expect.objectContaining({
-                    entropySourceId: 'id1',
-                    accounts: [{ address, scopes: ['eip155:1'] }],
-                  }),
-                );
-                expect(consoleErrorSpy).toHaveBeenCalledWith(
-                  'Failed to fetch proof-of-ownership nonces for entropy source ID id1:',
-                  expect.any(Error),
-                );
-                // Batch is dropped from the queue on a successful submit.
-                expect(controller.state.syncQueue).toStrictEqual({});
-              },
-            );
-          });
+                  expect(mockSignProof).not.toHaveBeenCalled();
+                  expect(mockSubmitMetrics).toHaveBeenCalledWith(
+                    expect.objectContaining({
+                      entropySourceId: 'id1',
+                      accounts: [{ address, scopes: ['eip155:1'] }],
+                    }),
+                  );
+                  expect(consoleErrorSpy).toHaveBeenCalledWith(
+                    'Failed to fetch proof-of-ownership nonces for entropy source ID id1:',
+                    expect.any(Error),
+                  );
+                  // Batch is dropped from the queue on a successful submit.
+                  expect(controller.state.syncQueue).toStrictEqual({});
+                },
+              );
+            },
+          );
 
           it('submits the account without proof when the nonce response omits its identifier', async () => {
             const address = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
