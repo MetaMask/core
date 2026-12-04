@@ -1204,7 +1204,7 @@ describe('KycService', () => {
     });
 
     it.each(['none', 'pending', 'approved', 'rejected', 'unrecognised'])(
-      'returns no reasons for the %s status even when kyc-api sends some',
+      'returns the reasons kyc-api sends for the %s status',
       async (status) => {
         nock(MOCK_API_URL)
           .get('/vendors/kalshi/step')
@@ -1217,9 +1217,12 @@ describe('KycService', () => {
           });
         const { service } = getService();
 
-        expect((await service.getStep('kalshi')).reasons).toMatchInlineSnapshot(
-          `[]`,
-        );
+        expect((await service.getStep('kalshi')).reasons)
+          .toMatchInlineSnapshot(`
+          [
+            "invalid_address",
+          ]
+        `);
       },
     );
 

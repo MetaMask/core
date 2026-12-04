@@ -183,8 +183,8 @@ export type KycStepInfo = {
   /** The vendor's session id from the relay, or `null` when there is none. */
   sessionId: string | null;
   /**
-   * Why a retry is required. Empty unless `status` is `retry`. Failure
-   * reasons are not included.
+   * Codes from the step answer, for any status. An answer that omits the
+   * field reads as `[]`.
    */
   reasons: string[];
 };
