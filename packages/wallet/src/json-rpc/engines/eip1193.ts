@@ -1,4 +1,3 @@
-import { providerAsMiddleware } from '@metamask/eth-json-rpc-middleware';
 import {
   createOriginMiddleware,
   JsonRpcEngine,
@@ -14,6 +13,7 @@ import {
   createFilterMiddleware,
   createSubscriptionManager,
 } from '../filters.js';
+import { createNetworkClientMiddleware } from '../middleware/network-client.js';
 import { createUnsupportedMethodMiddleware } from '../middleware/unsupported-methods.js';
 import { ConnectProviderRpcOptions } from '../rpc.js';
 
@@ -69,7 +69,13 @@ export function createEip1193Engine({
     ),
   );
 
-  engine.push(providerAsMiddleware(proxyClient.provider));
+  engine.push(
+    asLegacyMiddleware(
+      createNetworkClientMiddleware(
+        messenger,
+      ) as unknown as JsonRpcMiddleware<JsonRpcRequest, Json>,
+    ),
+  );
 
   const destroy = (): void => {
     engine.destroy();
