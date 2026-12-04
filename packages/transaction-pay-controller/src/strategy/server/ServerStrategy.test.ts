@@ -150,13 +150,8 @@ describe('ServerStrategy', () => {
     });
 
     it('returns true for a Perps withdraw to a Perps balance when the flow is not allowlisted', () => {
-      getPayStrategiesConfigMock.mockReturnValue({
-        server: {
-          enabled: true,
-          enabledTransactionTypes: [] as TransactionType[],
-        },
-        relay: { enabled: true },
-      } as ReturnType<typeof getPayStrategiesConfig>);
+      isServerEnabledMock.mockReturnValue(true);
+      getServerEnabledTransactionTypesMock.mockReturnValue([]);
 
       expect(
         new ServerStrategy().supports({
