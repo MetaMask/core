@@ -18,7 +18,12 @@ import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type { Messenger } from '@metamask/messenger';
 import { StaticIntervalPollingController } from '@metamask/polling-controller';
 import { TransactionControllerTransactionSubmittedEvent } from '@metamask/transaction-controller';
-import { Duration, inMilliseconds, parseCaipChainId } from '@metamask/utils';
+import {
+  Duration,
+  inMilliseconds,
+  isCaipChainId,
+  parseCaipChainId,
+} from '@metamask/utils';
 import { Mutex } from 'async-mutex';
 
 import type { ProfileMetricsControllerMethodActions } from './ProfileMetricsController-method-action-types.js';
@@ -27,6 +32,7 @@ import type {
   AccountSource,
   AccountWithScopes,
 } from './ProfileMetricsService.js';
+import { ProfileMetricsFetchError } from './ProfileMetricsService.js';
 import type { ProofOfOwnershipServiceMethodActions } from './ProofOfOwnershipService-method-action-types.js';
 import {
   canonicalizeAddress,
@@ -233,6 +239,8 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
 > {
   readonly #mutex = new Mutex();
 
+  #proofReconciliationAttempted = false;
+
   readonly #assertUserOptedIn: () => boolean;
 
   readonly #getMetaMetricsId: () => string;
@@ -296,6 +304,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
         // it must have opted in during onboarding, or during a previous session.
         this.skipInitialDelay();
       }
+      this.#proofReconciliationAttempted = false;
       this.#enqueueAccountsIfNeeded().catch(
         this.messenger.captureException ?? console.error,
       );
@@ -335,6 +344,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
    * Reset the controller to its default state. Clients call this on wallet
    * reset so the next wallet does not inherit the previous wallet's sync queue
    * and reported accounts.
+   * Allow proof reconciliation to run again for the new wallet.
    *
    * Waits for an in-flight poll to finish first, so that it cannot write back
    * to the cleared state.
@@ -342,6 +352,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
   async clearState(): Promise<void> {
     await this.#mutex.runExclusive(() => {
       this.update(() => getDefaultProfileMetricsControllerState());
+      this.#proofReconciliationAttempted = false;
     });
   }
 
@@ -369,6 +380,8 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
         return;
       }
       if (Object.keys(this.state.syncQueue).length === 0) {
+        // Previously reported accounts may still need proofs, even with no work queued.
+        await this.#reconcileProofs();
         return;
       }
       this.#pruneStaleBatches();
@@ -418,7 +431,100 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
           );
         }
       }
+      // Check after normal submissions, even if some batches remain queued.
+      // Reconciliation runs only once and skips accounts still in the queue.
+      await this.#reconcileProofs();
     });
+  }
+
+  /**
+   * Try to recover missing mnemonic proofs once after each unlock,
+   * or after clearState resets the wallet.
+   * Recovery does not use the queue, so later polls do not retry failures.
+   */
+  async #reconcileProofs(): Promise<void> {
+    if (this.#proofReconciliationAttempted) {
+      return;
+    }
+
+    const { accounts: localAccounts } = this.messenger.call(
+      'AccountsController:getState',
+    ).internalAccounts;
+    // An empty account list may mean the persisted accounts are not loaded yet.
+    if (Object.keys(localAccounts).length === 0) {
+      return;
+    }
+
+    // Consume the attempt before requests so failures wait until the next unlock.
+    this.#proofReconciliationAttempted = true;
+
+    const candidates = this.#getProofCandidatesByAddress();
+    const queuedAddresses = new Set(
+      Object.values(this.state.syncQueue).flatMap((batch) =>
+        batch.map(({ address }) => address),
+      ),
+    );
+
+    const batches: Record<string, AccountWithScopes[]> = {};
+    for (const [address, account] of candidates) {
+      const entropySourceId = getAccountEntropySourceId(account);
+
+      // Pending normal submissions already have their own retry path.
+      if (entropySourceId !== null && !queuedAddresses.has(address)) {
+        (batches[entropySourceId] ??= []).push(toQueuedAccount(account));
+      }
+    }
+
+    for (const [entropySourceId, accounts] of Object.entries(batches)) {
+      try {
+        const verified = await this.messenger.call(
+          'ProfileMetricsService:fetchVerifiedAccounts',
+          entropySourceId,
+        );
+
+        const verifiedAddresses = new Set(
+          verified.flatMap(({ account, scopes }) => {
+            const [scope] = scopes;
+            if (!isCaipChainId(scope)) {
+              // Missing or malformed scopes cannot be matched by namespace.
+              return [];
+            }
+
+            try {
+              return [
+                canonicalizeAddress(account, parseCaipChainId(scope).namespace),
+              ];
+            } catch (error) {
+              // Ignore Stellar and other namespaces that cannot produce proofs.
+              if (error instanceof ProofUnsupportedNamespaceError) {
+                return [];
+              }
+              throw error;
+            }
+          }),
+        );
+
+        const missing = accounts.filter(
+          ({ address }) => !verifiedAddresses.has(address),
+        );
+        const withProofs = (
+          await this.#attachProofs(missing, candidates, entropySourceId)
+        ).filter(({ proof }) => proof !== undefined);
+
+        if (withProofs.length > 0) {
+          await this.messenger.call('ProfileMetricsService:submitMetrics', {
+            metametricsId: this.#getMetaMetricsId(),
+            entropySourceId,
+            accounts: withProofs,
+          });
+        }
+      } catch (error) {
+        console.error(
+          `Failed to reconcile profile proofs for entropy source ID ${entropySourceId}:`,
+          error,
+        );
+      }
+    }
   }
 
   /**
@@ -459,13 +565,10 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
   }
 
   /**
-   * Attach a proof of ownership to each account in a single entropy-source
-   * batch when possible.
+   * Attach ownership proofs where signing succeeds for an entropy source's accounts.
    *
-   * Per-account failures (snap missing the `signProofOfOwnership` method,
-   * snap rejection) and whole-batch nonce failures are caught and
-   * downgraded to "submit without a proof" so the batch still goes through
-   * and the proof is retried on the next poll.
+   * Signing failures and non-transient nonce errors leave accounts without proofs.
+   * Rethrow transient nonce errors so queued submissions can retry on a later poll.
    *
    * @param accounts - The queued accounts for a single batch.
    * @param proofCandidates - Live accounts that can produce a proof, keyed by
@@ -494,6 +597,18 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
         entropySourceId,
       });
     } catch (error) {
+      const shouldPreserveBatch =
+        error instanceof BrokenCircuitError ||
+        (typeof error === 'object' &&
+          error !== null &&
+          'httpStatus' in error &&
+          typeof error.httpStatus === 'number' &&
+          // Preserve proofs on 429; polls still retry without honoring Retry-After.
+          (error.httpStatus === 429 || error.httpStatus >= 500)) ||
+        error instanceof ProfileMetricsFetchError;
+      if (shouldPreserveBatch) {
+        throw error;
+      }
       console.error(
         `Failed to fetch proof-of-ownership nonces for entropy source ID ${entropySourceId}:`,
         error,

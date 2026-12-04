@@ -18,6 +18,7 @@ export type ProfileMetricsControllerSkipInitialDelayAction = {
  * Reset the controller to its default state. Clients call this on wallet
  * reset so the next wallet does not inherit the previous wallet's sync queue
  * and reported accounts.
+ * Allow proof reconciliation to run again for the new wallet.
  *
  * Waits for an in-flight poll to finish first, so that it cannot write back
  * to the cleared state.

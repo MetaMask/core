@@ -13,8 +13,6 @@ export {
 
 export type {
   SocialControllerFollowTraderAction,
-  SocialControllerOptInToLeaderboardAction,
-  SocialControllerOptOutOfLeaderboardAction,
   SocialControllerTranslateCommentAction,
   SocialControllerUnfollowTraderAction,
   SocialControllerUpdateFollowingAction,
@@ -50,8 +48,6 @@ export type {
   SocialServiceFetchTraderProfileAction,
   SocialServiceFetchTrendingGifsAction,
   SocialServiceFollowAction,
-  SocialServiceOptInToLeaderboardAction,
-  SocialServiceOptOutOfLeaderboardAction,
   SocialServiceReactToCommentAction,
   SocialServiceCreateCopyTradeIntentAction,
   SocialServiceCreateSwapCommentAction,
