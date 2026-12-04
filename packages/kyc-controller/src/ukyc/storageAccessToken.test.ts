@@ -12,6 +12,7 @@ import {
   encodeStorageAccessTokenForHeader,
   signStorageAccessToken,
 } from './storageAccessToken.js';
+import type { UkycStorageOperation } from './storageAccessToken.js';
 import { canonicalizeJson } from './tokenSigning.js';
 
 const LOCAL_USER_SECRET = new Uint8Array(
@@ -217,6 +218,17 @@ describe('UKYC signStorageAccessToken', () => {
         expiresAt: EXPIRES_AT,
       }),
     ).rejects.toThrow('must be unique');
+  });
+
+  it('rejects unsupported operations', async () => {
+    await expect(
+      signStorageAccessToken({
+        material: MATERIAL,
+        operations: ['unknown'] as unknown as UkycStorageOperation[],
+        issuedAt: ISSUED_AT,
+        expiresAt: EXPIRES_AT,
+      }),
+    ).rejects.toThrow('unsupported operation');
   });
 
   it('rejects an expiry at or before issued_at', async () => {

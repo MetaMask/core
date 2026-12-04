@@ -69,6 +69,11 @@ export const UKYC_STORAGE_ACCESS_TOKEN_AUDIENCES = [
 
 export const UKYC_SESSION_OPERATIONS = ['read', 'write'] as const;
 
+export const UKYC_TOKEN_OPERATIONS: readonly string[] = [
+  ...UKYC_SESSION_OPERATIONS,
+  'delete',
+];
+
 /**
  * Authorization scheme under which a signed `storage_access_token` envelope is
  * carried to UKYC Storage: `Authorization: AccessToken <base64url(envelope)>`.

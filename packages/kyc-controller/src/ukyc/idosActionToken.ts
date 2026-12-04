@@ -74,16 +74,6 @@ export async function signIdosActionToken(
   }
   const scopedOperations = Array.from<UkycStorageOperation>(operations);
   assertValidOperations(scopedOperations);
-  if (
-    scopedOperations.some(
-      (operation) =>
-        operation !== 'read' && operation !== 'write' && operation !== 'delete',
-    )
-  ) {
-    throw new Error(
-      'UKYC: idOS action token contains an unsupported operation.',
-    );
-  }
 
   const issuedAtSeconds = toRfc3339Seconds(issuedAt);
   const expiresAtSeconds = toRfc3339Seconds(expiresAt);

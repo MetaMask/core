@@ -2,6 +2,7 @@ import { sign } from '@metamask/cryptography/ed25519';
 import { stringToBytes } from '@metamask/utils';
 
 import { toBase64Url } from '../encoding.js';
+import { UKYC_TOKEN_OPERATIONS } from './constants.js';
 import type { UkycClientMaterial } from './deriveClientMaterial.js';
 
 type JsonValue =
@@ -135,5 +136,11 @@ export function assertValidOperations(operations: readonly string[]): void {
     throw new Error(
       'UKYC: a delete-scoped storage_access_token must contain only "delete".',
     );
+  }
+
+  for (const operation of operations) {
+    if (!UKYC_TOKEN_OPERATIONS.includes(operation)) {
+      throw new Error('UKYC: token contains an unsupported operation.');
+    }
   }
 }
