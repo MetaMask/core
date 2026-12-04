@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** In multi-venue mode, unqualified cancel-all and close-all return `PROVIDER_ROUTE_REQUIRED` instead of acting across exchanges. Pass the chosen exchange's `providerId`. Explicit per-item `orders` and `targets` keep their venue-specific routing. ([#11900](https://github.com/MetaMask/core/pull/11900))
   - Before enabling multiple venues, migrate Mobile (`usePerpsCancelAllOrders` / `usePerpsCloseAllPositions`), Extension (`perps-view.tsx`) and Terminal (`ControllerPerpsProvider`). Mobile sends unqualified IDs/all or symbols, Extension sends unqualified all flags, and Terminal sends unqualified IDs or symbols. Each must pass the confirmed venue or venue-qualified items and localize `perps.errors.batchSubmissionUnconfirmed` for `BATCH_SUBMISSION_UNCONFIRMED`.
 - Lighter TWAP orders now expose `orderType: 'twap'` rather than `'limit'`. Cancel-all reports `ORDER_STRATEGY_CANCEL_UNSUPPORTED` (`perps.errors.strategyCancelUnsupported`) instead of submitting ordinary cancellations. ([#11900](https://github.com/MetaMask/core/pull/11900))
+- Bump `bignumber.js` from `^9.1.2` to `^11.1.5` ([#11587](https://github.com/MetaMask/core/pull/11587))
 
 ### Removed
 
