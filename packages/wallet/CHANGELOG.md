@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `SubscriptionController` messenger now delegates `SubscriptionService:replacePaymentMethod` ([#11866](https://github.com/MetaMask/core/pull/11866))
 - Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.7.0` ([#11926](https://github.com/MetaMask/core/pull/11926))
 - Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/subscription-controller` from `^16.0.1` to `^17.0.0` ([#11941](https://github.com/MetaMask/core/pull/11941))
 
 ## [24.1.0]
 
