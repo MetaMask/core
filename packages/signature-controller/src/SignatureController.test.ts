@@ -841,6 +841,26 @@ describe('SignatureController', () => {
 
       expect(messageParams.siwe).toStrictEqual(siweMock);
     });
+
+    it('detects SIWE on the normalized message data', async () => {
+      const { controller } = createController();
+      const normalizedDataMock = '0x123456';
+
+      normalizePersonalMessageParamsMock.mockImplementation((params) => ({
+        ...params,
+        data: normalizedDataMock,
+      }));
+
+      await controller.newUnsignedPersonalMessage(
+        { ...PARAMS_MOCK, data: 'Plain text message' },
+        REQUEST_MOCK,
+      );
+
+      expect(detectSIWEMock).toHaveBeenCalledTimes(1);
+      expect(detectSIWEMock).toHaveBeenCalledWith(
+        expect.objectContaining({ data: normalizedDataMock }),
+      );
+    });
   });
 
   describe('newUnsignedTypedMessage', () => {
