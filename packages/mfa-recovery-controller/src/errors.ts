@@ -13,6 +13,16 @@ export class MfaRecoveryError extends Error {
 }
 
 /**
+ * The lease was acquired before the provider noticed the interruption.
+ */
+export class ConfirmedLeaseInterruptedError extends MfaRecoveryError {
+  constructor() {
+    super('Recovery lease was interrupted', 'recovery_lock_unavailable');
+    this.name = 'ConfirmedLeaseInterruptedError';
+  }
+}
+
+/**
  * Thrown when a mutation is not acknowledged by every configured escrow.
  * Call `MfaRecoveryController.resume()` to retry the same mutation.
  */

@@ -40,6 +40,7 @@ import type {
   PoPChallenge,
   RecoveryEscrowProvider,
   RecoveryIdentifierAuthProvider,
+  RecoveryLease,
   RecoveryLockProvider,
   RecoveryTrustedIdentifierStore,
   GetRecoverySecretResponse,
@@ -151,11 +152,21 @@ export class StubAuthProvider {
 export class StubRecoveryLockProvider implements RecoveryLockProvider {
   lockId: string | null = null;
 
-  async acquire(lockId: string): Promise<void> {
+  readonly #authProvider: StubAuthProvider;
+
+  constructor(authProvider: StubAuthProvider) {
+    this.#authProvider = authProvider;
+  }
+
+  async acquire(lockId: string): Promise<RecoveryLease> {
     if (this.lockId !== null && this.lockId !== lockId) {
       throw new MfaRecoveryError('Lock conflict', 'recovery_lock_conflict');
     }
     this.lockId = lockId;
+    return {
+      profileId: this.#authProvider.profileId,
+      remainingSeconds: () => 360,
+    };
   }
 
   async release(lockId: string): Promise<void> {

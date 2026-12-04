@@ -24,6 +24,7 @@ import {
   wrapKeyId,
 } from './crypto.js';
 import {
+  ConfirmedLeaseInterruptedError,
   IncompleteMutationError,
   MfaRecoveryError,
   MutationRejectedError,
@@ -52,6 +53,10 @@ import {
   getAppliedMutationReceipts,
   verifyMutationReceipt,
 } from './receipt-utils.js';
+import {
+  assertRecoveryLeaseProfile,
+  checkLeaseDuration,
+} from './recovery-lease.js';
 import {
   assertSameVersion,
   assertEnrolledInEvery,
@@ -87,6 +92,7 @@ import type {
   RecoveryEscrowProvider,
   RecoveryIdentifierAuthProvider,
   RecoveryIdentifiers,
+  RecoveryLease,
   RecoveryLockProvider,
   RecoveryPhase,
   RecoveredSecret,
@@ -96,6 +102,8 @@ import type {
 } from './types.js';
 
 const CONTROLLER_NAME = 'MfaRecoveryController';
+
+const MAX_WRITE_APPROVAL_ATTEMPTS = 2;
 
 // How far the device clock may run ahead of an escrow's.
 const CLOCK_SKEW_SECONDS = 5 * 60;
@@ -119,7 +127,7 @@ const MESSENGER_EXPOSED_METHODS = [
 
 export type MfaRecoveryControllerState = {
   /**
-   * Held recovery lease ID, reused when retrying, or `null`.
+   * Recovery lock ID, reused when retrying, or `null`.
    */
   lockId: string | null;
   /**
@@ -310,43 +318,18 @@ export class MfaRecoveryController extends BaseController<
   }
 
   /**
-   * Acquires or extends the per-profile recovery lease. Hold it from the first
+   * Acquires or renews the recovery lease. Hold it from the first
    * read through any Auth identifier changes and mutations.
    */
   async acquireLock(): Promise<void> {
-    await this.#withLock(async () => this.#acquireLease());
+    await this.#withLock(async () => await this.#acquireLease());
   }
 
   /**
    * Releases the lease. A pending mutation must finish first.
    */
   async releaseLock(): Promise<void> {
-    await this.#withLock(async () => {
-      if (await this.#loadPending()) {
-        throw new MfaRecoveryError(
-          'A pending mutation must be resumed or aborted first',
-          'pending_mutation',
-        );
-      }
-      const { lockId } = this.state;
-      if (lockId === null) {
-        return;
-      }
-      try {
-        await this.#lockProvider.release(lockId);
-      } catch (error) {
-        // A conflict means another ID holds the lease, so it is not ours.
-        if (
-          !(error instanceof MfaRecoveryError) ||
-          error.code !== 'recovery_lock_conflict'
-        ) {
-          throw error;
-        }
-      }
-      this.update((state) => {
-        state.lockId = null;
-      });
-    });
+    await this.#withLock(async () => await this.#releaseLease());
   }
 
   /**
@@ -539,7 +522,6 @@ export class MfaRecoveryController extends BaseController<
    */
   async getIdentifiers(): Promise<RecoveryIdentifiers> {
     return await this.#withLock(async () => {
-      await this.#assertEscrowsAvailable(this.#escrows);
       const { escrowIdentifiers, authIdentifiers } = await this.#readReplicas(
         this.#escrows,
       );
@@ -671,7 +653,6 @@ export class MfaRecoveryController extends BaseController<
         );
       }
 
-      await this.#assertEscrowsAvailable(escrows);
       const { escrowIdentifiers } = await this.#readReplicas(escrows);
       assertSameVersion(escrowIdentifiers);
       assertEnrolledInEvery(escrowIdentifiers, identifier);
@@ -717,17 +698,9 @@ export class MfaRecoveryController extends BaseController<
   async #authorizeWrite(
     pending: PendingOperation,
   ): Promise<WritingPendingOperation> {
-    const { mutation } = pending;
-    // The lease outlives the approval, so no write lands after another
-    // operation can take the lease.
-    await this.#acquireLease();
-    const { approval, identifiers } = await this.#authorizeRecoveryRequest({
-      requestHash: mutation.requestHash,
-      audiences: this.#getTargetEscrows(mutation).map(
-        (escrow) => escrow.authAudience,
-      ),
-      requireTwoFactor: true,
-    });
+    const { approval, identifiers } = await this.#requestWriteApproval(
+      pending.mutation,
+    );
     const isRenewal = pending.phase === 'writing';
     const writing: WritingPendingOperation = {
       ...pending,
@@ -740,6 +713,31 @@ export class MfaRecoveryController extends BaseController<
     return writing;
   }
 
+  async #requestWriteApproval(mutation: Mutation): Promise<RecoveryApproval> {
+    const request = {
+      requestHash: mutation.requestHash,
+      audiences: this.#getTargetEscrows(mutation).map(
+        (escrow) => escrow.authAudience,
+      ),
+      requireTwoFactor: true,
+    };
+
+    let requiredSeconds = 0;
+    for (let attempt = 0; attempt < MAX_WRITE_APPROVAL_ATTEMPTS; attempt += 1) {
+      const lease = await this.#acquireLease(requiredSeconds);
+      assertRecoveryLeaseProfile(lease, mutation.profileId);
+      const approval = await this.#authorizeRecoveryRequest(request);
+      if (checkLeaseDuration(lease.remainingSeconds(), approval.expiresIn)) {
+        return approval;
+      }
+      requiredSeconds = approval.expiresIn;
+    }
+    throw new MfaRecoveryError(
+      'Recovery lease does not cover the write approval',
+      'recovery_lock_unavailable',
+    );
+  }
+
   async #authorizeRecoveryRequest({
     requestHash,
     audiences,
@@ -749,7 +747,7 @@ export class MfaRecoveryController extends BaseController<
     audiences: string[];
     requireTwoFactor?: boolean;
   }): Promise<RecoveryApproval> {
-    const { approval, identifiers } = await this.messenger.call(
+    const { approval, identifiers, expiresIn } = await this.messenger.call(
       'AuthenticationController:requestMfaApproval',
       {
         requestHash,
@@ -759,7 +757,7 @@ export class MfaRecoveryController extends BaseController<
         reason: { operation: 'mfa_recovery' },
       },
     );
-    return { approval, identifiers: identifiers ?? [] };
+    return { approval, identifiers: identifiers ?? [], expiresIn };
   }
 
   async #finishPendingMutation(
@@ -866,8 +864,6 @@ export class MfaRecoveryController extends BaseController<
       return null;
     }
 
-    await this.#assertEscrowsAvailable(remainingEscrows);
-
     let approval = pending.authControllerToken;
     if (this.#isApprovalExpired(approval)) {
       // Reads with a read-only approval, which needs no 2FA.
@@ -945,7 +941,6 @@ export class MfaRecoveryController extends BaseController<
   // Runs outside the controller lock: `#mutate` and `getRecoverySecret` take it.
   async #repairReplicas(identifier: Identifier): Promise<void> {
     this.#assertValidIdentifiers([identifier]);
-    await this.#assertEscrowsAvailable(this.#escrows);
     const { escrowIdentifiers } = await this.#readReplicas(this.#escrows);
     const plan = await planRepair(this.#escrows, escrowIdentifiers);
     if (!plan) {
@@ -1451,13 +1446,13 @@ export class MfaRecoveryController extends BaseController<
     });
   }
 
-  async #acquireLease(): Promise<void> {
+  async #acquireLease(requiredSeconds?: number): Promise<RecoveryLease> {
     const lockId = this.state.lockId ?? randomId();
     this.update((state) => {
       state.lockId = lockId;
     });
     try {
-      await this.#lockProvider.acquire(lockId);
+      return await this.#lockProvider.acquire(lockId, requiredSeconds);
     } catch (error) {
       // A conflict means another ID holds the lease. Other failures may have
       // acquired it, so keep the ID for a retry.
@@ -1468,9 +1463,39 @@ export class MfaRecoveryController extends BaseController<
         this.update((state) => {
           state.lockId = null;
         });
+      } else if (error instanceof ConfirmedLeaseInterruptedError) {
+        // The POST finished, so cleanup cannot overtake this acquire.
+        await this.#releaseLease().catch(() => undefined);
       }
       throw error;
     }
+  }
+
+  async #releaseLease(): Promise<void> {
+    if (await this.#loadPending()) {
+      throw new MfaRecoveryError(
+        'A pending mutation must be resumed or aborted first',
+        'pending_mutation',
+      );
+    }
+    const { lockId } = this.state;
+    if (lockId === null) {
+      return;
+    }
+    try {
+      await this.#lockProvider.release(lockId);
+    } catch (error) {
+      // A conflict means another ID holds the lease, so it is not ours.
+      if (
+        !(error instanceof MfaRecoveryError) ||
+        error.code !== 'recovery_lock_conflict'
+      ) {
+        throw error;
+      }
+    }
+    this.update((state) => {
+      state.lockId = null;
+    });
   }
 
   async #withLock<ReturnValue>(

@@ -36,6 +36,7 @@ export type {
 export { UserStorageTrustedIdentifierStore } from './trusted-identifiers.js';
 export type { UserStorageTrustedIdentifierStoreMessenger } from './trusted-identifiers.js';
 export {
+  ConfirmedLeaseInterruptedError,
   IncompleteMutationError,
   MfaRecoveryError,
   MutationRejectedError,
@@ -72,6 +73,7 @@ export type {
   RecoveryEscrowProvider,
   RecoveryIdentifierAuthProvider,
   RecoveryIdentifiers,
+  RecoveryLease,
   RecoveryLockProvider,
   RecoveryPhase,
   RecoveryTrustedIdentifierStore,

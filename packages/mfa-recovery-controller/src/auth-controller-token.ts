@@ -38,17 +38,7 @@ export type AuthControllerTokenClaims = {
 export function decodeAuthControllerToken(
   token: unknown,
 ): AuthControllerTokenClaims | undefined {
-  if (typeof token !== 'string') {
-    return undefined;
-  }
-  let claims: unknown;
-  try {
-    claims = JSON.parse(
-      bytesToString(fromBase64Url(token.split('.')[1] ?? '')),
-    );
-  } catch {
-    return undefined;
-  }
+  const claims = decodeTokenPayload(token);
   if (!isObject(claims) || !isObject(claims.ext)) {
     return undefined;
   }
@@ -68,4 +58,21 @@ export function decodeAuthControllerToken(
     return undefined;
   }
   return { sub, exp, ext: { requestHash, aal, identifiersHash } };
+}
+
+/**
+ * Decodes a JWT payload without verifying its signature.
+ *
+ * @param token - Compact JWT.
+ * @returns The parsed payload, or `undefined` if it cannot be decoded.
+ */
+export function decodeTokenPayload(token: unknown): unknown {
+  if (typeof token !== 'string') {
+    return undefined;
+  }
+  try {
+    return JSON.parse(bytesToString(fromBase64Url(token.split('.')[1] ?? '')));
+  } catch {
+    return undefined;
+  }
 }
