@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [34.0.0]
+
 ### Added
 
 - Add resume support to `ServerStrategy` so Relay, Across and M0 intents continue polling after a restart, gated by `confirmations_pay_extended.resume.server` ([#11739](https://github.com/MetaMask/core/pull/11739))
@@ -30,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Atomic max server requests now set `supportsDeferredCalls` when the calls can run as a second leg.
   - A max quote with deferred calls is kept and runs the calls as a second leg, and is only re-quoted non-atomically if the gas station must reserve source-token gas.
 - Bump `@metamask/assets-controller` from `^22.0.1` to `^22.0.2` ([#11912](https://github.com/MetaMask/core/pull/11912))
+- Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.7.0` ([#11926](https://github.com/MetaMask/core/pull/11926))
 
 ## [33.5.0]
 
@@ -2068,7 +2071,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#6820](https://github.com/MetaMask/core/pull/6820))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.5.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@34.0.0...HEAD
+[34.0.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.5.0...@metamask/transaction-pay-controller@34.0.0
 [33.5.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.4.0...@metamask/transaction-pay-controller@33.5.0
 [33.4.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.3.0...@metamask/transaction-pay-controller@33.4.0
 [33.3.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.2.0...@metamask/transaction-pay-controller@33.3.0
