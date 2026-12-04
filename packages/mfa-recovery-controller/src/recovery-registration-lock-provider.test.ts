@@ -235,8 +235,23 @@ describe('RecoveryRegistrationLockProvider', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('renews an expired lease after sleep pauses the monotonic clock', async () => {
+    vi.spyOn(performance, 'now').mockReturnValue(0);
+    const wallClock = vi.spyOn(Date, 'now').mockReturnValue(100_000);
+    const { provider, fetchMock } = setup(Response.json(LEASE_RESPONSE));
+    const lease = await provider.acquire('operation-1');
+
+    wallClock.mockReturnValue(700_000);
+    expect(lease.remainingSeconds()).toBeLessThanOrEqual(0);
+
+    await provider.acquire('operation-1', 0);
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('counts time spent waiting for the lease response', async () => {
     const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+    vi.spyOn(Date, 'now').mockReturnValue(0);
     const { provider, fetchMock } = setup(Response.json(LEASE_RESPONSE));
     fetchMock.mockImplementationOnce(async () => {
       clock.mockReturnValue(2_000);

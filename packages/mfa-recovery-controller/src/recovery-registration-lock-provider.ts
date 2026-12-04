@@ -137,7 +137,8 @@ export class RecoveryRegistrationLockProvider implements RecoveryLockProvider {
       );
     }
     // Start before the POST so time spent in transit counts against the lease.
-    const startedAt = performance.now();
+    const wallStartedAt = Date.now();
+    const monotonicStartedAt = performance.now();
     const response = await this.#request('POST', '', token, {
       lock_id: lockId,
     });
@@ -156,7 +157,12 @@ export class RecoveryRegistrationLockProvider implements RecoveryLockProvider {
             'recovery_lock_unavailable',
           );
         }
-        return expiresIn - (performance.now() - startedAt) / 1000;
+        // Wall time counts sleep; monotonic time guards against clock rollback.
+        const elapsedMs = Math.max(
+          Date.now() - wallStartedAt,
+          performance.now() - monotonicStartedAt,
+        );
+        return expiresIn - elapsedMs / 1000;
       },
     };
     this.#cachedLease = { lockId, lease, signal };
