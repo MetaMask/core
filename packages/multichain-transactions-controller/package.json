@@ -52,14 +52,14 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/accounts-controller": "^40.2.0",
+    "@metamask/accounts-controller": "^40.2.1",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/core-backend": "^15.0.0",
     "@metamask/keyring-api": "^24.3.0",
     "@metamask/keyring-internal-api": "^12.1.2",
     "@metamask/keyring-snap-client": "^10.0.1",
     "@metamask/messenger": "^3.0.0",
-    "@metamask/polling-controller": "^17.0.0",
+    "@metamask/polling-controller": "^17.1.0",
     "@metamask/snaps-controllers": "^19.0.1",
     "@metamask/snaps-sdk": "^11.2.0",
     "@metamask/snaps-utils": "^12.1.2",

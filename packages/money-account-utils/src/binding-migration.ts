@@ -1,3 +1,4 @@
+import type { DerivedIdentityMigration } from '@metamask/chomp-api-service';
 import type { Hex, Json } from '@metamask/utils';
 
 /**
@@ -30,6 +31,13 @@ export type BindingMigrationContext = {
    */
   currentAddress: Hex;
   identityStatus: 'MIGRATING' | 'DONE';
+  /**
+   * The migration CHOMP reported for the identity of the Money Account when
+   * the identities were last fetched, while it is `MIGRATING`. `null` once it
+   * is `DONE`, or before the successor is first linked. It can be stale, so
+   * use it to report a status rather than to decide what to change.
+   */
+  migration: DerivedIdentityMigration | null;
 };
 
 export type BindingMigrationResult =
