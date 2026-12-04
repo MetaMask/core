@@ -17,7 +17,6 @@ export {
 } from './ProfileMetricsController.js';
 export type {
   ProfileAccount,
-  ProfileMetricsBreakerStatus,
   ProfileMetricsServiceActions,
   ProfileMetricsServiceEvents,
   ProfileMetricsServiceMessenger,

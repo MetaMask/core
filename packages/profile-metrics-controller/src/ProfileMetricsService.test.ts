@@ -17,7 +17,6 @@ import type {
 } from './index.js';
 import {
   getAuthUrl,
-  getProfileMetricsErrorBreakerStatus,
   ProfileMetricsFetchError,
 } from './ProfileMetricsService.js';
 
@@ -55,67 +54,13 @@ describe('ProfileMetricsService', () => {
     vi.useRealTimers();
   });
 
-  it.each([
-    {
-      operation: 'fetch_verified',
-      call: (service: ProfileMetricsService): Promise<unknown> =>
-        service.fetchVerifiedAccounts(),
-    },
-    {
-      operation: 'fetch_nonces',
-      call: (service: ProfileMetricsService): Promise<unknown> =>
-        service.fetchNonces({ identifiers: ['account'] }),
-    },
-    {
-      operation: 'submit',
-      call: (service: ProfileMetricsService): Promise<unknown> =>
-        service.submitMetrics(createMockRequest()),
-    },
-  ])(
-    'captures the relevant $operation circuit after rejection without wrapping errors',
-    async ({ call }) => {
-      const { service } = getService({
-        options: {
-          fetch: vi.fn().mockResolvedValue({ ok: false, status: 503 }),
-          policyOptions: { maxRetries: 0, maxConsecutiveFailures: 2 },
-        },
-      });
-
-      const firstError: unknown = await call(service).catch(
-        (error: unknown) => error,
-      );
-      expect(firstError).toBeInstanceOf(HttpError);
-      expect(getProfileMetricsErrorBreakerStatus(firstError)).toBe('closed');
-      const secondError: unknown = await call(service).catch(
-        (error: unknown) => error,
-      );
-      expect(getProfileMetricsErrorBreakerStatus(secondError)).toBe('open');
-      const blockedError: unknown = await call(service).catch(
-        (error: unknown) => error,
-      );
-      expect(getProfileMetricsErrorBreakerStatus(blockedError)).toBe('open');
-      service.resetCircuitBreakers();
-      expect(getProfileMetricsErrorBreakerStatus(secondError)).toBe('open');
-      expect(getProfileMetricsErrorBreakerStatus(firstError)).toBe('closed');
-    },
-  );
-
-  it('does not invent snapshots for unrelated errors or primitive rejections', () => {
-    expect(
-      getProfileMetricsErrorBreakerStatus(new Error('private')),
-    ).toBeUndefined();
-    expect(getProfileMetricsErrorBreakerStatus(null)).toBeUndefined();
-    expect(getProfileMetricsErrorBreakerStatus('private')).toBeUndefined();
-  });
-
-  it('preserves primitive policy rejections without attaching a snapshot', async () => {
+  it('preserves primitive policy rejections', async () => {
     const { service } = getService({
       options: { policyOptions: { maxRetries: 0 } },
       bearerTokenHandler: vi.fn().mockRejectedValue('private'),
     });
 
     await expect(service.fetchVerifiedAccounts()).rejects.toBe('private');
-    expect(getProfileMetricsErrorBreakerStatus('private')).toBeUndefined();
   });
 
   it('keeps endpoint circuits independent and preserves the original rejection', async () => {
@@ -134,7 +79,6 @@ describe('ProfileMetricsService', () => {
     await expect(service.submitMetrics(createMockRequest())).rejects.toBe(
       error,
     );
-    expect(getProfileMetricsErrorBreakerStatus(error)).toBe('open');
     expect(await service.fetchVerifiedAccounts()).toStrictEqual([]);
     expect(mockFetch).toHaveBeenCalledTimes(2);
   });

@@ -31,12 +31,8 @@ import type { ProfileMetricsServiceMethodActions } from './ProfileMetricsService
 import type {
   AccountSource,
   AccountWithScopes,
-  ProfileMetricsBreakerStatus,
 } from './ProfileMetricsService.js';
-import {
-  getProfileMetricsErrorBreakerStatus,
-  ProfileMetricsFetchError,
-} from './ProfileMetricsService.js';
+import { ProfileMetricsFetchError } from './ProfileMetricsService.js';
 import type { ProofOfOwnershipServiceMethodActions } from './ProofOfOwnershipService-method-action-types.js';
 import {
   canonicalizeAddress,
@@ -225,8 +221,8 @@ export type ProfileMetricsFailure = {
   /** Affected accounts, not requests or retries. Groups may overlap across stages. */
   accountCount: number;
   httpStatus?: number;
-  /** Relevant endpoint's circuit immediately after rejection; absent for signing. */
-  breakerStatus?: ProfileMetricsBreakerStatus;
+  /** Present only when a BrokenCircuitError blocked the operation. */
+  breakerStatus?: 'open';
 };
 
 /** Count-only result for one reconciliation batch; unknown counts remain null. */
@@ -953,11 +949,8 @@ function getFailureDiagnostics(
   error: unknown,
   stage: ProfileMetricsFailure['stage'],
 ): Omit<ProfileMetricsFailure, 'namespace' | 'accountCount'> {
-  const breakerStatus =
-    stage === 'sign' ? undefined : getProfileMetricsErrorBreakerStatus(error);
-  const snapshot = breakerStatus === undefined ? {} : { breakerStatus };
   if (error instanceof BrokenCircuitError) {
-    return { stage, errorCategory: 'circuit_breaker', ...snapshot };
+    return { stage, errorCategory: 'circuit_breaker', breakerStatus: 'open' };
   }
   if (
     error !== null &&
@@ -972,16 +965,14 @@ function getFailureDiagnostics(
       stage,
       errorCategory: 'http',
       httpStatus: error.httpStatus,
-      ...snapshot,
     };
   }
   if (error instanceof ProfileMetricsFetchError) {
-    return { stage, errorCategory: 'network', ...snapshot };
+    return { stage, errorCategory: 'network' };
   }
   return {
     stage,
     errorCategory: stage === 'sign' ? 'signing_failed' : 'unknown',
-    ...snapshot,
   };
 }
 

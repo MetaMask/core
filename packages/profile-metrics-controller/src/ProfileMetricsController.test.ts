@@ -26,12 +26,8 @@ import type {
   AccountWithScopes,
   ProfileMetricsFetchNoncesRequest,
   ProfileMetricsSubmitMetricsRequest,
-  ProfileMetricsServiceMessenger,
 } from './ProfileMetricsService.js';
-import {
-  ProfileMetricsFetchError,
-  ProfileMetricsService,
-} from './ProfileMetricsService.js';
+import { ProfileMetricsFetchError } from './ProfileMetricsService.js';
 import type { ProofOfOwnershipSignRequest } from './ProofOfOwnershipService.js';
 import { ProofUnsupportedNamespaceError } from './utils/canonicalize.js';
 import * as canonicalizeUtils from './utils/canonicalize.js';
@@ -88,32 +84,8 @@ describe('ProfileMetricsController', () => {
     const otherAddress = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
     const proof = { nonce: 'nonce', signature: '0xsignature' };
 
-    it('forwards the service circuit snapshot alongside HTTP status', async () => {
-      const serviceRoot = new Messenger<
-        MockAnyNamespace,
-        MessengerActions<ProfileMetricsServiceMessenger>,
-        MessengerEvents<ProfileMetricsServiceMessenger>
-      >({ namespace: MOCK_ANY_NAMESPACE });
-      serviceRoot.registerActionHandler(
-        'AuthenticationController:getBearerToken',
-        async () => 'private-token',
-      );
-      const serviceMessenger: ProfileMetricsServiceMessenger = new Messenger({
-        namespace: 'ProfileMetricsService',
-        parent: serviceRoot,
-      });
-      serviceRoot.delegate({
-        messenger: serviceMessenger,
-        actions: ['AuthenticationController:getBearerToken'],
-      });
-      const service = new ProfileMetricsService({
-        messenger: serviceMessenger,
-        fetch: vi.fn().mockResolvedValue({ ok: false, status: 503 }),
-        policyOptions: { maxRetries: 0, maxConsecutiveFailures: 1 },
-      });
-      const error: unknown = await service
-        .submitMetrics({ metametricsId: 'private', accounts: [] })
-        .catch((cause: unknown) => cause);
+    it('reports HTTP status without inferring circuit state', async () => {
+      const error = new HttpError(503, 'private');
       await withController(
         {
           options: {
@@ -141,7 +113,6 @@ describe('ProfileMetricsController', () => {
                   stage: 'submit',
                   errorCategory: 'http',
                   httpStatus: 503,
-                  breakerStatus: 'open',
                   namespace: 'eip155',
                   accountCount: 1,
                 },
@@ -268,6 +239,7 @@ describe('ProfileMetricsController', () => {
               {
                 stage: 'fetch_nonces',
                 errorCategory: 'circuit_breaker',
+                breakerStatus: 'open',
                 namespace: 'eip155',
                 accountCount: 1,
               },
