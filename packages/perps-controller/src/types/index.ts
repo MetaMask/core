@@ -769,6 +769,23 @@ export type ChaseOrder = {
   repricings: number;
   startedAt: number;
   status: ChaseOrderStatus;
+  /**
+   * Why a Chase whose venue cancels its child on stop (Lighter) stopped, for
+   * example `duration_reached` or `backgrounded`, while `status` stays
+   * `canceled`, `failed` or `filled` because no child rests. Absent where the
+   * status itself carries the reason.
+   */
+  stopReason?: ChaseOrderStatus;
+  /**
+   * Set while a stopped Chase is `termination_pending` with a child not proven
+   * terminal (so `restingOrderId` may still be `null` when the child was never
+   * observed), from its latest cancellation: `rejected` (venue evidence shows
+   * the sent cancel failed or never executed), `not_sent` (no cancel was sent,
+   * or it is recorded as refused before transport) or `unconfirmed` (a cancel
+   * may have reached the venue and its outcome is not known, including a
+   * failure stored before these outcomes were recorded).
+   */
+  cancellationFailure?: 'rejected' | 'unconfirmed' | 'not_sent';
   providerId?: PerpsProviderType;
 };
 
@@ -953,6 +970,13 @@ export type Position = {
    * and when the provider does not report one.
    */
   displayMarginUsed?: string;
+  /**
+   * Collateral the venue allocated to an isolated position, unrealized PnL
+   * excluded (Lighter `allocated_margin`). Absent for cross positions, when
+   * the venue omits it, and for providers whose isolated `marginUsed` is
+   * already the collateral (Hyperliquid).
+   */
+  allocatedMargin?: string;
   leverage: {
     type: 'isolated' | 'cross'; // Margin type
     value?: number; // Leverage multiplier. Undefined when the venue does not report it
@@ -2120,6 +2144,27 @@ export type GetAccountStateParams = {
   throwOnUnavailable?: boolean;
 };
 
+/**
+ * Parameters for the controller's `getAccountState` read: the venue-local
+ * read options plus an optional explicit route. The route is consumed by the
+ * controller and never reaches a provider.
+ */
+export type ControllerGetAccountStateParams = GetAccountStateParams & {
+  /**
+   * Read this registered venue instead of the active provider. The result is
+   * the venue's ordinary account state as a plain result: the active account
+   * snapshot and the home error state are left untouched. An explicit route
+   * selects the venue, preserving standalone and wallet-scope options. Unsupported
+   * scopes reject. Changes to the action context reject with `PROVIDER_LIFECYCLE_STALE`.
+   * A routed read needs an initialized controller — a
+   * cold controller rejects with `CLIENT_NOT_INITIALIZED` without reporting
+   * it to home state. Rejects with `PROVIDER_NOT_FOUND` when the ID is not a
+   * supported venue or is not registered on the ready registry. Omit it to
+   * read the active provider as before.
+   */
+  providerId?: PerpsProviderType;
+};
+
 export type GetUserDataSnapshotParams = {
   userAddress: string;
   identity: {
@@ -2372,10 +2417,12 @@ export type SubscribeChaseOrderListsParams = {
 
 /**
  * USD amount the venue lets the account commit to a new order on one market,
- * per side. It is the venue's own figure (Hyperliquid: `activeAssetData`
- * `availableToTrade`), so it reflects the market's open position, its
- * unrealized PnL, resting orders and leverage. It differs from the
- * account-wide `AccountState.spendableBalance` whenever those apply.
+ * per side. It is the venue's own figure. Hyperliquid reports it per market
+ * (`activeAssetData` `availableToTrade`), so it reflects the market's open
+ * position, its unrealized PnL, resting orders and leverage, and differs from
+ * the account-wide `AccountState.spendableBalance` whenever those apply.
+ * Lighter has no per-market figure: both sides carry the account's cross
+ * collateral (`available_balance`, its `spendableBalance`).
  */
 export type PerpsAvailableToTrade = Readonly<{
   /** Provider that reported the value. */
@@ -2392,9 +2439,10 @@ export type PerpsAvailableToTrade = Readonly<{
  * Subscription to one market's available to trade.
  *
  * The callback receives venue values only. Until the first one arrives the
- * value is unknown and clients should render a placeholder. A provider that
- * cannot read the value from its venue never invokes the callback, so the
- * value stays unknown: no provider computes an estimate.
+ * value is unknown and clients should render a placeholder. When the provider
+ * cannot read the value from its venue, `onError` is called and the callback
+ * never is: clients fall back to the order venue's own `spendableBalance`
+ * (never an aggregate across venues), and no provider computes an estimate.
  */
 export type SubscribeAvailableToTradeParams = {
   /** Provider-specific market identifier, including any routing prefix. */
@@ -4100,8 +4148,8 @@ export type PerpsProvider = {
   subscribeToPublicTrades?(params: SubscribePublicTradesParams): () => void;
   /**
    * Stream one market's per-side available to trade as the venue reports it.
-   * Optional: a provider whose venue has no per-market value omits it, and the
-   * value stays unknown (`undefined`) for clients. Never computed locally.
+   * Optional: when a provider omits it, the controller reports `onError` to
+   * subscribers. Never computed locally.
    */
   subscribeToAvailableToTrade?(
     params: SubscribeAvailableToTradeParams,

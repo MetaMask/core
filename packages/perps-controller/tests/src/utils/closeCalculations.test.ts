@@ -316,7 +316,7 @@ describe('estimateCloseReceive', () => {
     ).toBe(1100);
   });
 
-  it('leaves a Lighter isolated close unknown when required and allocated margin differ', () => {
+  it('estimates a Lighter isolated close from its allocated margin, not the required margin', () => {
     // Entered at 2,000, marked at 2,100, 20% initial margin fraction and 1,000
     // of allocated collateral: the adapter reports the required 420 as
     // `marginUsed`, so 420 + 100 would understate the cash by 580.
@@ -337,9 +337,21 @@ describe('estimateCloseReceive', () => {
     });
 
     expect(position.marginUsed).toBe('420');
+    expect(position.allocatedMargin).toBe('1000');
     expect(
       estimateCloseReceive({
         position,
+        providerId: 'lighter',
+        closeSize: 1,
+        price: 2100,
+        feeRate: 0,
+      }),
+    ).toStrictEqual(estimate(1000, 100, 0, 1100));
+    // A position cached without the field keeps the unknown result.
+    const { allocatedMargin: _allocated, ...cached } = position;
+    expect(
+      estimateCloseReceive({
+        position: cached,
         providerId: 'lighter',
         closeSize: 1,
         price: 2100,

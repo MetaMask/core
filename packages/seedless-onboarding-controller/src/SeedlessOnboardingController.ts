@@ -787,8 +787,10 @@ export class SeedlessOnboardingController<
   /**
    * Fetches all secret data items from the metadata store.
    *
-   * Decrypts the secret data with the keys of the unlocked vault. The vault
-   * and the `envelope` state are not changed.
+   * Decrypts the secret data with the keys of the unlocked vault. The vault is
+   * not changed. If the controller has no `envelope` state and a control
+   * record matches the auth key of the unlocked vault, the `envelope` state is
+   * set, so a device that missed the envelope migration picks it up.
    *
    * @returns A promise that resolves to the secret metadata items.
    */
@@ -799,14 +801,38 @@ export class SeedlessOnboardingController<
 
       return await this.#executeWithTokenRefresh(async () => {
         const keysFromVault = await this.#unlockVaultAndGetVaultData();
-        const { secrets } = await this.#fetchAllSecretDataFromMetadataStore(
-          keysFromVault.toprfEncryptionKey,
-          keysFromVault.toprfAuthKeyPair,
-        );
+        const { secrets, controlRecords } =
+          await this.#fetchAllSecretDataFromMetadataStore(
+            keysFromVault.toprfEncryptionKey,
+            keysFromVault.toprfAuthKeyPair,
+          );
+        this.#reconcileEnvelopeState(keysFromVault, controlRecords);
 
         return secrets;
       }, 'fetchAllSecretData');
     });
+  }
+
+  /**
+   * Sets the `envelope` state when a control record matches the auth key of
+   * the unlocked vault. Does nothing when the `envelope` state is already set
+   * or a seedless operation is in progress.
+   *
+   * @param keysFromVault - The unlocked vault data.
+   * @param controlRecords - The control records read with the vault keys.
+   */
+  #reconcileEnvelopeState(
+    keysFromVault: DeserializedVaultData,
+    controlRecords: ControlRecord[],
+  ): void {
+    if (this.state.envelope || this.state.seedlessOperationLifecycle) {
+      return;
+    }
+    const vaultKeySet = toVaultKeySet(keysFromVault);
+    if (!selectControlRecord(controlRecords, vaultKeySet.authKeyPair.pk)) {
+      return;
+    }
+    this.#setEnvelopeState(vaultKeySet, vaultKeySet.authKeyPair.pk);
   }
 
   /**

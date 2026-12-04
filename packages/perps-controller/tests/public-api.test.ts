@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import {
   LIGHTER_MAX_WIRE_PRICE,
@@ -69,6 +69,9 @@ import type {
   PerpsControllerGetExchangeAccountStatusAction,
   GetExchangeAccountStatusParams,
   ExchangeAccountStatus,
+  GetAccountStateParams,
+  ControllerGetAccountStateParams,
+  AccountState,
   UpdatePositionTPSLParams,
   ReplacePositionTPSLLegParams,
   MarketInfo,
@@ -180,6 +183,18 @@ describe('@metamask/perps-controller public API', () => {
       PerpsController.prototype.getExchangeAccountStatus;
     expect(typeof handler).toBe('function');
     expect(action).toBe('PerpsController:getExchangeAccountStatus');
+  });
+
+  it('exports the routed account-state read and keeps provider options venue-local', () => {
+    const handler: (
+      params?: ControllerGetAccountStateParams,
+    ) => Promise<AccountState> = PerpsController.prototype.getAccountState;
+    expect(typeof handler).toBe('function');
+
+    expectTypeOf<ControllerGetAccountStateParams>().toHaveProperty(
+      'providerId',
+    );
+    expectTypeOf<GetAccountStateParams>().not.toHaveProperty('providerId');
   });
 
   it('exports the withdrawal route resolution method and action', () => {

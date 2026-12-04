@@ -590,7 +590,7 @@ export class KycController extends BaseController<
         this.update((state) => {
           state.sessionStatus = sessionStatus;
         });
-        return this.#refreshAuthorizationsIfNeeded();
+        return await this.#refreshAuthorizationsIfNeeded();
       }
 
       // TODO: Probably move this into it's own method? Feels like startSession is a little overloaded.
@@ -612,7 +612,7 @@ export class KycController extends BaseController<
         partnerIdentityToken: partnerIdentity.partnerIdentityToken,
       });
 
-      return this.#createUkycSession({
+      return await this.#createUkycSession({
         vendor: params.vendor,
         geoCountry,
         aal2Token: params.aal2Token,
@@ -626,7 +626,7 @@ export class KycController extends BaseController<
 
     this.#updateSessionStatusAndTrackAnalytics(sessionStatus);
     // TODO: Should we resume polling here?
-    return this.#refreshAuthorizationsIfNeeded();
+    return await this.#refreshAuthorizationsIfNeeded();
   }
 
   /**
@@ -700,7 +700,9 @@ export class KycController extends BaseController<
       externalUserId = sessionStatus.externalUserId;
     }
 
-    return this.messenger.call('KycService:getDataShares', { externalUserId });
+    return await this.messenger.call('KycService:getDataShares', {
+      externalUserId,
+    });
   }
 
   /**
@@ -1013,7 +1015,7 @@ export class KycController extends BaseController<
       partnerIdentityToken: params.partnerIdentityToken,
     });
 
-    return this.#setAuthorizations({
+    return await this.#setAuthorizations({
       sessionId,
       sessionClientPrivateKey,
       sessionClientPublicKey,
@@ -1104,7 +1106,7 @@ export class KycController extends BaseController<
       sessionClientPublicKey,
     });
 
-    return this.#setAuthorizations({
+    return await this.#setAuthorizations({
       sessionId,
       sessionClientPrivateKey,
       sessionClientPublicKey,
@@ -1132,7 +1134,7 @@ export class KycController extends BaseController<
     if (!needsCapabilityAuthorizationRefresh(sessionStatus)) {
       return sessionStatus;
     }
-    return this.#refreshAuthorizations();
+    return await this.#refreshAuthorizations();
   }
 
   /**
@@ -1167,7 +1169,7 @@ export class KycController extends BaseController<
     }
 
     if (country) {
-      return this.messenger.call(
+      return await this.messenger.call(
         'KycService:fetchSessionDisclaimersByCountry',
         { country },
       );
@@ -1278,7 +1280,10 @@ export class KycController extends BaseController<
     vendor?: KycVendor;
     country: string;
   }): Promise<KycDisclaimer[]> {
-    return this.messenger.call('KycService:fetchVendorDisclaimers', params);
+    return await this.messenger.call(
+      'KycService:fetchVendorDisclaimers',
+      params,
+    );
   }
 
   /**
@@ -1767,7 +1772,7 @@ export class KycController extends BaseController<
     const localUserSecret = await getOrCreateLocalUserSecret(
       this.#localUserSecretStore,
     );
-    return deriveClientMaterial(localUserSecret);
+    return await deriveClientMaterial(localUserSecret);
   }
 
   /**
