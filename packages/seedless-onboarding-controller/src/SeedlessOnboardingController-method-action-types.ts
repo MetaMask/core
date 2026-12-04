@@ -92,8 +92,10 @@ export type SeedlessOnboardingControllerRunMigrationsAction = {
 /**
  * Fetches all secret data items from the metadata store.
  *
- * Decrypts the secret data with the keys of the unlocked vault. The vault
- * and the `envelope` state are not changed.
+ * Decrypts the secret data with the keys of the unlocked vault. The vault is
+ * not changed. If the controller has no `envelope` state and a control
+ * record matches the auth key of the unlocked vault, the `envelope` state is
+ * set, so a device that missed the envelope migration picks it up.
  *
  * @returns A promise that resolves to the secret metadata items.
  */
