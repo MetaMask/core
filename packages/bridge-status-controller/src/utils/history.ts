@@ -400,7 +400,7 @@ export const getMatchingHistoryEntryForApprovalTxMeta = ({
  * @param params.txMeta - The transaction meta
  * @returns The history entry that matches the txMeta
  */
-const getMatchingHistoryItemForDepositTxMeta = ({
+export const getMatchingHistoryEntryForDepositTxMeta = ({
   txHistory,
   txMeta,
 }: {
@@ -428,7 +428,7 @@ const getMatchingHistoryItemForDepositTxMeta = ({
  * @param params.txMeta - The transaction meta
  * @returns The history entry that matches the txMeta
  */
-const getMatchingHistoryItemForWithdrawTxMeta = ({
+export const getMatchingHistoryEntryForWithdrawTxMeta = ({
   txHistory,
   txMeta,
 }: {
@@ -455,8 +455,8 @@ export const resolveHistoryKeyForTxMeta = (
   const params = { txHistory, txMeta };
   const matchedBridge = getMatchingHistoryEntryForTxMeta(params);
   const matchedApproval = getMatchingHistoryEntryForApprovalTxMeta(params);
-  const matchedDeposit = getMatchingHistoryItemForDepositTxMeta(params);
-  const matchedWithdraw = getMatchingHistoryItemForWithdrawTxMeta(params);
+  const matchedDeposit = getMatchingHistoryEntryForDepositTxMeta(params);
+  const matchedWithdraw = getMatchingHistoryEntryForWithdrawTxMeta(params);
 
   return {
     historyKey: (matchedDeposit ??
