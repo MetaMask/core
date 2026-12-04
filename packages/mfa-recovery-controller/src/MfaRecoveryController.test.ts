@@ -239,7 +239,7 @@ describe('MfaRecoveryController', () => {
       );
     });
 
-    it('delegates public lease renewal to the provider', async () => {
+    it('delegates public lease renewal without refreshing Auth directly', async () => {
       await withController(
         async ({ controller, lockProvider, authProvider }) => {
           const refresh = vi.spyOn(authProvider, 'refreshCanonicalProfileId');
