@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [34.0.0]
+
 ### Added
 
 - Add resume support to `ServerStrategy` so Relay, Across and M0 intents continue polling after a restart, gated by `confirmations_pay_extended.resume.server` ([#11739](https://github.com/MetaMask/core/pull/11739))
@@ -22,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BREAKING:** Fail closed in `TransactionPayPublishHook` (throwing `MetaMask Pay: Missing quote` instead of returning `{ transactionHash: undefined }`) when a MetaMask Pay transaction has no executable quote or matching `TransactionPayStrategy.None` no-op quote, skip generating no-op quotes in `QuoteRoutingHelper.shouldSkipNoOpQuote` for post-quote empty token or batch payloads, and skip writing quote updates in `updateQuotes` after a transaction is no longer unapproved ([#11874](https://github.com/MetaMask/core/pull/11874))
   - Clients must ensure an executable quote (or a matching `TransactionPayStrategy.None` direct-route quote) is present before publishing any MetaMask Pay transaction.
+- Clear `isMaxAmount` in `TransactionPayController.updatePaymentToken` when switching to a native payment token in non-post-quote flows ([#11882](https://github.com/MetaMask/core/pull/11882))
 - Bump `immer` from `^11.2.10` to `^11.2.13` ([#11815](https://github.com/MetaMask/core/pull/11815))
 - Bump `@metamask/ramps-controller` from `^31.0.0` to `^31.0.1` ([#11850](https://github.com/MetaMask/core/pull/11850))
 - Bump `@metamask/sentinel-api-service` from `^2.3.0` to `^2.4.0` ([#11869](https://github.com/MetaMask/core/pull/11869))
@@ -29,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Atomic max server requests now set `supportsDeferredCalls` when the calls can run as a second leg.
   - A max quote with deferred calls is kept and runs the calls as a second leg, and is only re-quoted non-atomically if the gas station must reserve source-token gas.
 - Bump `@metamask/assets-controller` from `^22.0.1` to `^22.0.2` ([#11912](https://github.com/MetaMask/core/pull/11912))
+- Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.7.0` ([#11926](https://github.com/MetaMask/core/pull/11926))
 
 ## [33.5.0]
 
@@ -2067,7 +2071,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#6820](https://github.com/MetaMask/core/pull/6820))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.5.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@34.0.0...HEAD
+[34.0.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.5.0...@metamask/transaction-pay-controller@34.0.0
 [33.5.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.4.0...@metamask/transaction-pay-controller@33.5.0
 [33.4.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.3.0...@metamask/transaction-pay-controller@33.4.0
 [33.3.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.2.0...@metamask/transaction-pay-controller@33.3.0

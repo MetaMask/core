@@ -6,6 +6,8 @@ import type {
 import { BaseController } from '@metamask/base-controller';
 import { ChompApiError } from '@metamask/chomp-api-service';
 import type {
+  AddressIdentityResponse,
+  AddressMonitoringRetirement,
   ChompApiServiceGetDerivedIdentitiesAction,
   ChompApiServiceGetDerivedIdentityByAddressAction,
   ChompApiServiceStartFundsTransferAction,
@@ -27,8 +29,6 @@ import type {
   MoneyAccountControllerStateChangeEvent,
 } from '@metamask/money-account-controller';
 import type {
-  MoneyAccountRegistrationStatus,
-  MoneyAccountUpgradeControllerGetRegistrationStatusAction,
   MoneyAccountUpgradeControllerRegisterMigrationIntentsAction,
   MoneyAccountUpgradeControllerUpgradeAccountAction,
   MoneyAccountUpgradeControllerUpgradeSuccessorAccountAction,
@@ -114,6 +114,15 @@ export type MoneyAccountLifecycleControllerState = {
   addressRegistrations: {
     [address: string]: AddressRegistration;
   };
+  /**
+   * The monitoring retirement of each previous address of the Money Account
+   * identity, keyed by lowercased address, including when the migration away
+   * from it completed. An address is absent until CHOMP has scheduled its
+   * retirement.
+   */
+  addressRetirements: {
+    [address: string]: AddressMonitoringRetirement;
+  };
   bindingMigrations: BindingMigrationsState | null;
 };
 
@@ -130,6 +139,12 @@ const moneyAccountLifecycleControllerMetadata = {
     persist: true,
     usedInUi: false,
   },
+  addressRetirements: {
+    includeInDebugSnapshot: false,
+    includeInStateLogs: true,
+    persist: true,
+    usedInUi: true,
+  },
   bindingMigrations: {
     includeInDebugSnapshot: false,
     includeInStateLogs: true,
@@ -142,6 +157,7 @@ export function getDefaultMoneyAccountLifecycleControllerState(): MoneyAccountLi
   return {
     moneyAccounts: {},
     addressRegistrations: {},
+    addressRetirements: {},
     bindingMigrations: null,
   };
 }
@@ -159,7 +175,14 @@ const MESSENGER_EXPOSED_METHODS = [
 export type MoneyAccountIdentity = Pick<
   DerivedIdentity,
   'currentAddress' | 'previousAddresses' | 'status'
->;
+> & {
+  /**
+   * The monitoring retirement of each previous address, keyed by lowercased
+   * address, including when the migration away from it completed. A previous
+   * address is absent until CHOMP has scheduled its retirement.
+   */
+  retirements: Record<Hex, AddressMonitoringRetirement>;
+};
 
 export type MoneyAccountLifecycleControllerGetStateAction =
   ControllerGetStateAction<
@@ -179,7 +202,6 @@ type AllowedActions =
   | MoneyAccountControllerCreateMoneyAccountAction
   | MoneyAccountControllerGetMoneyAccountAction
   | MoneyAccountControllerSetDefaultMoneyAccountAction
-  | MoneyAccountUpgradeControllerGetRegistrationStatusAction
   | MoneyAccountUpgradeControllerRegisterMigrationIntentsAction
   | MoneyAccountUpgradeControllerUpgradeAccountAction
   | MoneyAccountUpgradeControllerUpgradeSuccessorAccountAction
@@ -228,9 +250,9 @@ export class MoneyAccountLifecycleController extends BaseController<
 
   readonly #upgradesInFlight = new Map<string, Promise<void>>();
 
-  readonly #registrationStatusRequests = new Map<
+  readonly #addressDetailsRequests = new Map<
     string,
-    Promise<MoneyAccountRegistrationStatus>
+    Promise<AddressIdentityResponse | null>
   >();
 
   #migrationInFlight?: { promise: Promise<void>; generation: number };
@@ -293,9 +315,11 @@ export class MoneyAccountLifecycleController extends BaseController<
    * successor, or a valid MFA, along with its identity. After each fetch, or
    * when the recorded lifecycle changes, looks up whether the Money Account
    * address, and the identity's current address for a valid MFA, are
-   * registered with CHOMP. For a valid MFA, makes `MoneyAccountController`'s
-   * MPC money account its default once that account exists and matches the
-   * identity's current address; it never creates the MPC money account.
+   * registered with CHOMP, and records the monitoring retirement of each
+   * previous address of the identity. For a valid MFA, makes
+   * `MoneyAccountController`'s MPC money account its default once that
+   * account exists and matches the identity's current address; it never
+   * creates the MPC money account.
    * Never upgrades the Money Account itself; clients do so through
    * `upgradeMoneyAccount`.
    */
@@ -328,8 +352,9 @@ export class MoneyAccountLifecycleController extends BaseController<
    * A Money Account that is not in an identity has not been registered with
    * CHOMP yet, so it is projected as its own identity with status `NONE`.
    *
-   * @returns The identity's current address, previous addresses, and status,
-   * or `undefined` when there is no Money Account or no lifecycle has been
+   * @returns The identity's current address, previous addresses, status, and
+   * the recorded monitoring retirement of each previous address, or
+   * `undefined` when there is no Money Account or no lifecycle has been
    * recorded for it yet.
    */
   getMoneyAccountIdentity(): MoneyAccountIdentity | undefined {
@@ -352,16 +377,25 @@ export class MoneyAccountLifecycleController extends BaseController<
         currentAddress: moneyAccountKey,
         previousAddresses: [],
         status: 'NONE',
+        retirements: {},
       };
     }
 
     const { currentAddress, previousAddresses, status } = lifecycle.identity;
-    return { currentAddress, previousAddresses, status };
+    const retirements: Record<Hex, AddressMonitoringRetirement> = {};
+    for (const previousAddress of previousAddresses) {
+      const addressKey = previousAddress.toLowerCase() as Hex;
+      const retirement = this.state.addressRetirements[addressKey];
+      if (retirement) {
+        retirements[addressKey] = retirement;
+      }
+    }
+    return { currentAddress, previousAddresses, status, retirements };
   }
 
   /**
    * Refetches derived identities from CHOMP and re-records the Money Account
-   * lifecycle and registration statuses. CHOMP cannot push updates, so clients
+   * lifecycle, registration statuses, and previous address retirements. CHOMP cannot push updates, so clients
    * call this to pick up changes made elsewhere, such as another device
    * migrating the Money Account to MFA (for example, when a screen gains focus).
    * Joins a fetch already in flight instead of starting another.
@@ -580,9 +614,10 @@ export class MoneyAccountLifecycleController extends BaseController<
   }
 
   /**
-   * Clears all recorded lifecycles and address registrations, for example
-   * when the wallet is reset. Also discards the derived identities and any
-   * identity or registration status request in flight, so nothing from the
+   * Clears all recorded lifecycles, address registrations, and address
+   * retirements, for example when the wallet is reset. Also discards the
+   * derived identities and any identity, registration status, or retirement
+   * request in flight, so nothing from the
    * previous wallet is recorded afterwards, and the next sync fetches
    * identities again. An upgrade in flight stops without refetching
    * identities, and a migration in flight throws before its next step.
@@ -594,7 +629,7 @@ export class MoneyAccountLifecycleController extends BaseController<
     this.#derivedIdentitiesRequest = undefined;
     this.#isFetchingDerivedIdentities = false;
     this.#derivedIdentities = undefined;
-    this.#registrationStatusRequests.clear();
+    this.#addressDetailsRequests.clear();
     this.#bindingMigrationResults.clear();
 
     this.update(() => getDefaultMoneyAccountLifecycleControllerState());
@@ -1419,14 +1454,18 @@ export class MoneyAccountLifecycleController extends BaseController<
         return;
       }
 
-      this.#fetchRegistrationStatus(moneyAccount.address as Hex).catch(
-        (error: unknown) => this.#reportError(error),
-      );
-      if (lifecycle.type === 'mfa') {
-        this.#fetchRegistrationStatus(lifecycle.identity.currentAddress).catch(
-          (error: unknown) => this.#reportError(error),
-        );
-      }
+      this.#fetchAddressDetails({
+        registrationAddresses: [
+          moneyAccount.address as Hex,
+          ...(lifecycle.type === 'mfa'
+            ? [lifecycle.identity.currentAddress]
+            : []),
+        ],
+        retirementAddresses:
+          lifecycle.type === 'notInIdentity'
+            ? []
+            : lifecycle.identity.previousAddresses,
+      });
     } catch (error) {
       this.#reportError(error);
     }
@@ -1451,24 +1490,152 @@ export class MoneyAccountLifecycleController extends BaseController<
     );
   }
 
-  async #fetchRegistrationStatus(address: Hex): Promise<void> {
+  /**
+   * Looks up each address with CHOMP once, recording whether the address is
+   * registered and, for a previous address of the identity, its monitoring
+   * retirement. CHOMP reports both in the same response. The retirement of an
+   * address that is no longer a previous address is removed, and a lookup in
+   * flight for an address that is no longer looked up is discarded.
+   *
+   * @param args - The addresses to look up.
+   * @param args.registrationAddresses - Addresses whose registration status
+   * is recorded.
+   * @param args.retirementAddresses - Previous addresses whose monitoring
+   * retirement is recorded.
+   */
+  #fetchAddressDetails({
+    registrationAddresses,
+    retirementAddresses,
+  }: {
+    registrationAddresses: Hex[];
+    retirementAddresses: Hex[];
+  }): void {
+    const lookups = new Map<
+      string,
+      { address: Hex; recordRegistration: boolean; recordRetirement: boolean }
+    >();
+    const addLookup = (
+      address: Hex,
+      record: 'recordRegistration' | 'recordRetirement',
+    ): void => {
+      const addressKey = address.toLowerCase();
+      const lookup = lookups.get(addressKey) ?? {
+        address,
+        recordRegistration: false,
+        recordRetirement: false,
+      };
+      lookup[record] = true;
+      lookups.set(addressKey, lookup);
+    };
+    registrationAddresses.forEach((address) =>
+      addLookup(address, 'recordRegistration'),
+    );
+    retirementAddresses.forEach((address) =>
+      addLookup(address, 'recordRetirement'),
+    );
+
+    this.#discardRetirementsExcept(
+      new Set(
+        [...lookups]
+          .filter(([, { recordRetirement }]) => recordRetirement)
+          .map(([addressKey]) => addressKey),
+      ),
+    );
+    for (const addressKey of this.#addressDetailsRequests.keys()) {
+      if (!lookups.has(addressKey)) {
+        this.#addressDetailsRequests.delete(addressKey);
+      }
+    }
+
+    for (const { address, ...record } of lookups.values()) {
+      this.#fetchAddressDetail(address, record).catch((error: unknown) =>
+        this.#reportError(error),
+      );
+    }
+  }
+
+  /**
+   * Removes the recorded retirement of every address that is no longer a
+   * previous address of the Money Account identity, since it is not looked up
+   * again.
+   *
+   * @param retirementKeys - The lowercased previous addresses.
+   */
+  #discardRetirementsExcept(retirementKeys: Set<string>): void {
+    const staleKeys = Object.keys(this.state.addressRetirements).filter(
+      (addressKey) => !retirementKeys.has(addressKey),
+    );
+    if (staleKeys.length === 0) {
+      return;
+    }
+
+    this.update((state) => {
+      for (const addressKey of staleKeys) {
+        delete state.addressRetirements[addressKey];
+      }
+    });
+  }
+
+  /**
+   * Looks up an address with CHOMP and records what was asked for. CHOMP only
+   * reports a retirement once it has scheduled it, so until then nothing is
+   * recorded for the address.
+   *
+   * @param address - The address.
+   * @param options - What to record.
+   * @param options.recordRegistration - Whether to record if the address is
+   * registered.
+   * @param options.recordRetirement - Whether to record the monitoring
+   * retirement of the address.
+   */
+  async #fetchAddressDetail(
+    address: Hex,
+    {
+      recordRegistration,
+      recordRetirement,
+    }: { recordRegistration: boolean; recordRetirement: boolean },
+  ): Promise<void> {
     const addressKey = address.toLowerCase();
     const request = this.messenger.call(
-      'MoneyAccountUpgradeController:getRegistrationStatus',
+      'ChompApiService:getDerivedIdentityByAddress',
       address,
     );
-    this.#registrationStatusRequests.set(addressKey, request);
+    this.#addressDetailsRequests.set(addressKey, request);
 
     try {
-      const { isRegistered } = await request;
-      if (this.#registrationStatusRequests.get(addressKey) === request) {
-        this.update((state) => {
-          state.addressRegistrations[addressKey] = { isRegistered };
-        });
+      const response = await request;
+      if (this.#addressDetailsRequests.get(addressKey) !== request) {
+        return;
       }
+
+      const isRegistered = response !== null;
+      const retirement = response?.address.retirement ?? undefined;
+      const registrationChanged =
+        recordRegistration &&
+        this.state.addressRegistrations[addressKey]?.isRegistered !==
+          isRegistered;
+      const retirementChanged =
+        recordRetirement &&
+        !deepEqual(this.state.addressRetirements[addressKey], retirement);
+      if (!registrationChanged && !retirementChanged) {
+        return;
+      }
+
+      this.update((state) => {
+        if (registrationChanged) {
+          state.addressRegistrations[addressKey] = { isRegistered };
+        }
+        if (retirementChanged) {
+          if (retirement) {
+            state.addressRetirements[addressKey] = retirement;
+          } else {
+            delete state.addressRetirements[addressKey];
+          }
+        }
+      });
     } finally {
-      if (this.#registrationStatusRequests.get(addressKey) === request) {
-        this.#registrationStatusRequests.delete(addressKey);
+      if (this.#addressDetailsRequests.get(addressKey) === request) {
+        this.#addressDetailsRequests.delete(addressKey);
       }
     }
   }

@@ -64,6 +64,22 @@ function getMigrators(
   return controller.state.bindingMigrations?.migrators ?? {};
 }
 
+/**
+ * Lets `startMigration` run until it waits for the migration to finish. Each
+ * identity refresh on the way also looks up the addresses of the Money
+ * Account, so tests count the checks made while waiting from this point.
+ *
+ * @param mocks - The mocks of the controller.
+ * @param mocks.getDerivedIdentityByAddress - The address lookup mock.
+ * @returns The number of address lookups made before waiting.
+ */
+async function waitUntilWaiting(mocks: {
+  getDerivedIdentityByAddress: Mock;
+}): Promise<number> {
+  await vi.advanceTimersByTimeAsync(0);
+  return mocks.getDerivedIdentityByAddress.mock.calls.length;
+}
+
 describe('MoneyAccountLifecycleController binding migrations', () => {
   describe('registerBindingMigrator', () => {
     it('records the status of a migrator for a migrating money account', async () => {
@@ -1057,13 +1073,23 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
     });
 
     it('does not wait for the migration to finish when no afterDone migrator is registered', async () => {
-      await withController(async ({ controller, mocks }) => {
-        controller.registerBindingMigrator(buildBindingMigrator());
+      vi.useFakeTimers();
+      try {
+        await withController(async ({ controller, mocks }) => {
+          controller.registerBindingMigrator(buildBindingMigrator());
 
-        await controller.startMigration();
+          await controller.startMigration();
+          const lookupsWhenResolved =
+            mocks.getDerivedIdentityByAddress.mock.calls.length;
+          await vi.advanceTimersByTimeAsync(60_000);
 
-        expect(mocks.getDerivedIdentityByAddress).not.toHaveBeenCalled();
-      });
+          expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(
+            lookupsWhenResolved,
+          );
+        });
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     describe('when an afterDone migrator is registered', () => {
@@ -1086,21 +1112,24 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
                 identities: [MIGRATING_TO_SUCCESSOR_IDENTITY],
               })
               .mockResolvedValue({ identities: [MIGRATED_IDENTITY] });
-            mocks.getDerivedIdentityByAddress
-              .mockResolvedValueOnce(buildLinkedIdentityResponse())
-              .mockResolvedValue(buildMigratedIdentityResponse());
             const migrator = buildBindingMigrator({ phase: 'afterDone' });
             controller.registerBindingMigrator(migrator);
 
             const migration = controller.startMigration();
+            const lookupsBeforeWaiting = await waitUntilWaiting(mocks);
+            mocks.getDerivedIdentityByAddress
+              .mockResolvedValueOnce(buildLinkedIdentityResponse())
+              .mockResolvedValue(buildMigratedIdentityResponse());
             await vi.advanceTimersByTimeAsync(2000);
-            expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(1);
+            expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(
+              lookupsBeforeWaiting + 1,
+            );
             expect(migrator.reconcile).not.toHaveBeenCalled();
             await vi.advanceTimersByTimeAsync(4000);
 
             expect(await migration).toBeUndefined();
-            expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(2);
-            expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledWith(
+            expect(mocks.getDerivedIdentityByAddress).toHaveBeenNthCalledWith(
+              lookupsBeforeWaiting + 2,
               MONEY_ACCOUNT_ADDRESS,
             );
             expect(migrator.reconcile).toHaveBeenCalledTimes(1);
@@ -1177,12 +1206,17 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
           controller.registerBindingMigrator(migrator);
 
           const migration = controller.startMigration();
+          const lookupsBeforeWaiting = await waitUntilWaiting(mocks);
           await vi.advanceTimersByTimeAsync(59_999);
-          expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(5);
+          expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(
+            lookupsBeforeWaiting + 5,
+          );
           await vi.advanceTimersByTimeAsync(1);
 
           expect(await migration).toBeUndefined();
-          expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(6);
+          expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(
+            lookupsBeforeWaiting + 6,
+          );
           expect(migrator.reconcile).not.toHaveBeenCalled();
         });
       });
@@ -1209,10 +1243,13 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
             controller.registerBindingMigrator(migrator);
 
             const migration = controller.startMigration();
+            const lookupsBeforeWaiting = await waitUntilWaiting(mocks);
             await vi.advanceTimersByTimeAsync(2000);
 
             expect(await migration).toBeUndefined();
-            expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(1);
+            expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(
+              lookupsBeforeWaiting + 1,
+            );
             expect(migrator.reconcile).not.toHaveBeenCalled();
           });
         },
@@ -1227,13 +1264,14 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
               .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
               .mockResolvedValue({ identities: [MIGRATED_IDENTITY] });
             const error = new Error('Network failure');
-            mocks.getDerivedIdentityByAddress
-              .mockRejectedValueOnce(error)
-              .mockResolvedValue(buildMigratedIdentityResponse());
             const migrator = buildBindingMigrator({ phase: 'afterDone' });
             controller.registerBindingMigrator(migrator);
 
             const migration = controller.startMigration();
+            await waitUntilWaiting(mocks);
+            mocks.getDerivedIdentityByAddress
+              .mockRejectedValueOnce(error)
+              .mockResolvedValue(buildMigratedIdentityResponse());
             await vi.advanceTimersByTimeAsync(6000);
 
             expect(await migration).toBeUndefined();
@@ -1249,12 +1287,15 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
           controller.registerBindingMigrator(migrator);
 
           const migration = controller.startMigration();
+          const lookupsBeforeWaiting = await waitUntilWaiting(mocks);
           await vi.advanceTimersByTimeAsync(1000);
           gates.isUnlocked = false;
           await vi.advanceTimersByTimeAsync(1000);
 
           expect(await migration).toBeUndefined();
-          expect(mocks.getDerivedIdentityByAddress).not.toHaveBeenCalled();
+          expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(
+            lookupsBeforeWaiting,
+          );
           expect(migrator.reconcile).not.toHaveBeenCalled();
           expect(mocks.captureException).not.toHaveBeenCalled();
         });
@@ -1266,12 +1307,15 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
           controller.registerBindingMigrator(migrator);
 
           const migration = controller.startMigration();
+          const lookupsBeforeWaiting = await waitUntilWaiting(mocks);
           await vi.advanceTimersByTimeAsync(1000);
           controller.clearState();
           await vi.advanceTimersByTimeAsync(1000);
 
           expect(await migration).toBeUndefined();
-          expect(mocks.getDerivedIdentityByAddress).not.toHaveBeenCalled();
+          expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(
+            lookupsBeforeWaiting,
+          );
           expect(migrator.reconcile).not.toHaveBeenCalled();
           expect(mocks.captureException).not.toHaveBeenCalled();
         });
@@ -1336,12 +1380,15 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
           );
 
           const migration = controller.startMigration();
+          const lookupsBeforeWaiting = await waitUntilWaiting(mocks);
           await vi.advanceTimersByTimeAsync(2000);
           vi.setSystemTime(Date.now() - 24 * 60 * 60 * 1000);
           await vi.advanceTimersByTimeAsync(58_000);
 
           expect(await migration).toBeUndefined();
-          expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(6);
+          expect(mocks.getDerivedIdentityByAddress).toHaveBeenCalledTimes(
+            lookupsBeforeWaiting + 6,
+          );
         });
       });
     });
@@ -1376,7 +1423,12 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
             expect(mocks.createMoneyAccount).not.toHaveBeenCalled();
             expect(mocks.upgradeSuccessorAccount).not.toHaveBeenCalled();
             expect(mocks.startFundsTransfer).not.toHaveBeenCalled();
-            expect(mocks.getDerivedIdentityByAddress).not.toHaveBeenCalled();
+            // Only the identity refresh looks up the addresses of the Money
+            // Account; nothing checks whether the migration has finished.
+            expect(mocks.getDerivedIdentityByAddress.mock.calls).toStrictEqual([
+              [MONEY_ACCOUNT_ADDRESS],
+              [MIGRATED_IDENTITY.currentAddress],
+            ]);
           },
         );
       });

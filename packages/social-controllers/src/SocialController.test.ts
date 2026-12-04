@@ -65,8 +65,6 @@ function getMessenger(rootMessenger: RootMessenger): SocialControllerMessenger {
       'SocialService:follow',
       'SocialService:unfollow',
       'SocialService:fetchFollowing',
-      'SocialService:optOutOfLeaderboard',
-      'SocialService:optInToLeaderboard',
       'SocialService:translateComment',
     ],
     events: [],
@@ -506,104 +504,6 @@ describe('SocialController', () => {
       const result = await messenger.call('SocialController:updateFollowing');
 
       expect(result.following).toStrictEqual([mockProfileSummary]);
-    });
-  });
-
-  describe('optOutOfLeaderboard', () => {
-    it('delegates to the service via messenger and resolves to void', async () => {
-      const rootMessenger = getRootMessenger();
-      const optOut = vi.fn().mockResolvedValue(undefined);
-      mockServiceAction(
-        rootMessenger,
-        'SocialService:optOutOfLeaderboard',
-        optOut,
-      );
-
-      const { controller } = createController({ rootMessenger });
-
-      const result = await controller.optOutOfLeaderboard();
-
-      expect(optOut).toHaveBeenCalledTimes(1);
-      expect(result).toBeUndefined();
-    });
-
-    it('is callable via messenger action', async () => {
-      const rootMessenger = getRootMessenger();
-      mockServiceAction(
-        rootMessenger,
-        'SocialService:optOutOfLeaderboard',
-        vi.fn().mockResolvedValue(undefined),
-      );
-
-      const { messenger } = createController({ rootMessenger });
-
-      expect(
-        await messenger.call('SocialController:optOutOfLeaderboard'),
-      ).toBeUndefined();
-    });
-
-    it('propagates service errors', async () => {
-      const rootMessenger = getRootMessenger();
-      mockServiceAction(
-        rootMessenger,
-        'SocialService:optOutOfLeaderboard',
-        vi.fn().mockRejectedValue(new Error('opt-out failed')),
-      );
-
-      const { controller } = createController({ rootMessenger });
-
-      await expect(controller.optOutOfLeaderboard()).rejects.toThrow(
-        'opt-out failed',
-      );
-    });
-  });
-
-  describe('optInToLeaderboard', () => {
-    it('delegates to the service via messenger and resolves to void', async () => {
-      const rootMessenger = getRootMessenger();
-      const optIn = vi.fn().mockResolvedValue(undefined);
-      mockServiceAction(
-        rootMessenger,
-        'SocialService:optInToLeaderboard',
-        optIn,
-      );
-
-      const { controller } = createController({ rootMessenger });
-
-      const result = await controller.optInToLeaderboard();
-
-      expect(optIn).toHaveBeenCalledTimes(1);
-      expect(result).toBeUndefined();
-    });
-
-    it('is callable via messenger action', async () => {
-      const rootMessenger = getRootMessenger();
-      mockServiceAction(
-        rootMessenger,
-        'SocialService:optInToLeaderboard',
-        vi.fn().mockResolvedValue(undefined),
-      );
-
-      const { messenger } = createController({ rootMessenger });
-
-      expect(
-        await messenger.call('SocialController:optInToLeaderboard'),
-      ).toBeUndefined();
-    });
-
-    it('propagates service errors', async () => {
-      const rootMessenger = getRootMessenger();
-      mockServiceAction(
-        rootMessenger,
-        'SocialService:optInToLeaderboard',
-        vi.fn().mockRejectedValue(new Error('opt-in failed')),
-      );
-
-      const { controller } = createController({ rootMessenger });
-
-      await expect(controller.optInToLeaderboard()).rejects.toThrow(
-        'opt-in failed',
-      );
     });
   });
 
