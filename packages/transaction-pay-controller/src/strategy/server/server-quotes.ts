@@ -89,6 +89,9 @@ const ZERO_FIAT_VALUE = { fiat: '0', usd: '0' };
 /** Provider error code for an amount below the provider minimum. */
 const SERVER_AMOUNT_TOO_LOW_CODE = 'AMOUNT_TOO_LOW';
 
+/** Provider error code for an amount above the provider maximum. */
+const SERVER_AMOUNT_TOO_HIGH_CODE = 'AMOUNT_TOO_HIGH';
+
 type FulfilledServerQuoteResult = ServerQuoteResult & {
   quote: NonNullable<ServerQuoteResult['quote']>;
 };
@@ -264,6 +267,7 @@ async function fetchQuotes(
   );
 
   throwIfAmountTooLow(response, fulfilledResults);
+  throwIfAmountTooHigh(response, fulfilledResults);
 
   const executionAccount = transaction.txParams.from as Hex;
   const normalized = await Promise.all(
@@ -1106,6 +1110,40 @@ function throwIfAmountTooLow(
       reason: 'amount-too-low',
     });
   }
+}
+
+/**
+ * Throws a quote error when no provider returned a quote because the amount is
+ * above a provider maximum, so clients can show the limit and suggest source
+ * assets that support higher amounts.
+ *
+ * @param response - Response from the server quote API.
+ * @param fulfilledResults - Provider results that returned a usable quote.
+ */
+function throwIfAmountTooHigh(
+  response: ServerQuoteResponse,
+  fulfilledResults: FulfilledServerQuoteResult[],
+): void {
+  if (fulfilledResults.length) {
+    return;
+  }
+
+  const amountTooHighError = response.results.find(
+    (result) => result.error?.code === SERVER_AMOUNT_TOO_HIGH_CODE,
+  )?.error;
+
+  if (!amountTooHighError) {
+    return;
+  }
+
+  const { alternativeSourceAssets, maxAmountUsd, message } = amountTooHighError;
+
+  throw new QuoteError({
+    ...(alternativeSourceAssets?.length ? { alternativeSourceAssets } : {}),
+    ...(maxAmountUsd === undefined ? {} : { maxAmountUsd }),
+    message,
+    reason: 'amount-too-high',
+  });
 }
 
 function isFulfilledResult(
