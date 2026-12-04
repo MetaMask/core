@@ -5208,7 +5208,7 @@ __metadata:
     "@types/readable-stream": "npm:^4.0.25"
     "@typescript/native": "npm:typescript@^7.0.2"
     ethereum-cryptography: "npm:^3.2.0"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     lodash-es: "npm:^4.18.1"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
@@ -5511,7 +5511,7 @@ __metadata:
     async-mutex: "npm:^0.5.0"
     bitcoin-address-validation: "npm:^4.0.0"
     bn.js: "npm:^5.2.5"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     jsdom: "npm:^27.0.0"
     lodash-es: "npm:^4.18.1"
     multiformats: "npm:^9.9.0"
@@ -5604,7 +5604,7 @@ __metadata:
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
@@ -5938,7 +5938,7 @@ __metadata:
     "@metamask/json-rpc-engine": "npm:^11.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
@@ -6965,7 +6965,7 @@ __metadata:
     "@typescript/native": "npm:typescript@^7.0.2"
     async-mutex: "npm:^0.5.0"
     ethereumjs-wallet: "npm:^1.0.2"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     lodash-es: "npm:^4.18.1"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
@@ -7240,7 +7240,7 @@ __metadata:
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
@@ -7612,7 +7612,7 @@ __metadata:
     "@metamask/utils": "npm:^12.1.0"
     "@types/lodash-es": "npm:^4.17.12"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     lodash-es: "npm:^4.18.1"
     nock: "npm:^15.0.7"
     rimraf: "npm:^6.1.4"
@@ -7643,7 +7643,7 @@ __metadata:
     "@metamask/snaps-utils": "npm:^12.1.2"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
@@ -7730,7 +7730,7 @@ __metadata:
     deep-freeze-strict: "npm:^1.1.1"
     deepmerge: "npm:^4.3.1"
     fast-deep-equal: "npm:^3.1.3"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     lodash-es: "npm:^4.18.1"
     loglevel: "npm:^1.9.2"
     nock: "npm:^15.0.7"
@@ -8005,7 +8005,7 @@ __metadata:
     "@typescript/native": "npm:typescript@^7.0.2"
     deep-freeze-strict: "npm:^1.1.1"
     fast-deep-equal: "npm:^3.1.3"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     nanoid: "npm:^6.0.2"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
@@ -8265,7 +8265,7 @@ __metadata:
     "@signinwithethereum/siwe": "npm:^4.2.1"
     "@typescript/native": "npm:typescript@^7.0.2"
     ethers: "npm:^6.17.0"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     jsdom: "npm:^27.0.0"
     loglevel: "npm:^1.9.2"
     nock: "npm:^15.0.7"
@@ -8499,7 +8499,7 @@ __metadata:
     "@metamask/swappable-obj-proxy": "npm:^2.3.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     jsdom: "npm:^27.0.0"
     lodash-es: "npm:^4.18.1"
     nock: "npm:^15.0.7"
@@ -8992,7 +8992,7 @@ __metadata:
     eth-method-registry: "npm:^4.0.0"
     ethereum-cryptography: "npm:^3.2.0"
     fast-json-patch: "npm:^3.1.2"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     jsdom: "npm:^27.0.0"
     lodash-es: "npm:^4.18.1"
     nock: "npm:^15.0.7"
@@ -9035,7 +9035,7 @@ __metadata:
     "@typescript/native": "npm:typescript@^7.0.2"
     bignumber.js: "npm:^9.1.2"
     bn.js: "npm:^5.2.5"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     lodash-es: "npm:^4.18.1"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
@@ -18642,10 +18642,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"immer@npm:^11.2.13":
-  version: 11.2.13
-  resolution: "immer@npm:11.2.13"
-  checksum: 10/fd860750291def3974d996554108708c098b71561edfe7c8f946cd2471191fbb4cc1ad7825f86b40fa9c20e9df235686401cc1524ab657ccc3735aac56177de6
+"immer@npm:^11.2.14":
+  version: 11.2.14
+  resolution: "immer@npm:11.2.14"
+  checksum: 10/9f6f47ddc16bff6b2e227525844a317642b792d41c561e841198e892d57d000efac96e9da143e4ae2eae2d9ac1acb86923e5faa91fb7b943c043857bd3e88098
   languageName: node
   linkType: hard
 
