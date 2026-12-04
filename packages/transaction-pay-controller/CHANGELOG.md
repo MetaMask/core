@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `@metamask/perps-controller` as a dependency ([#11730](https://github.com/MetaMask/core/pull/11730))
 - Send the Lighter transfer for the account that owns the Lighter balance, which is the payer of the quote, instead of the sender of the transaction ([#11779](https://github.com/MetaMask/core/pull/11779))
   - They are the same account for a withdrawal.
+- Price `perpsLighterDepositAndOrder` transactions as `EXACT_OUTPUT` on the target amount in `getQuotePricing` ([#11927](https://github.com/MetaMask/core/pull/11927))
 
 ## [34.0.0]
 

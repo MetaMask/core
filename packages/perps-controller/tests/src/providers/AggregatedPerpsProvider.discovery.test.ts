@@ -298,11 +298,11 @@ describe('aggregated account and destructive-operation discovery', () => {
     },
     {
       route: 'aggregated',
-      count: 2,
+      count: 1,
       closeAll: ({
         aggregate,
       }: ReturnType<typeof setup>): Promise<ClosePositionsResult> =>
-        aggregate.closePositions({ closeAll: true }),
+        aggregate.closePositions({ closeAll: true, providerId: 'lighter' }),
     },
   ])(
     'discovers a Lighter close when $route display margin is unavailable',
@@ -326,10 +326,8 @@ describe('aggregated account and destructive-operation discovery', () => {
       const result = await closeAll(fixture);
 
       expect(result.successCount).toBe(count);
-      expect(close).toHaveBeenCalledExactlyOnceWith({
-        symbol: 'BTC',
-        expectedAccountId: await provider.getCurrentAccountId(),
-      });
+      expect(close).not.toHaveBeenCalled();
+      expect(clientInstance.sendTxBatch).toHaveBeenCalledTimes(1);
       await expect(provider.getPositions()).rejects.toThrow(
         'initial margin fraction',
       );
@@ -361,7 +359,12 @@ describe('aggregated account and destructive-operation discovery', () => {
     const close = vi
       .spyOn(provider, 'closePosition')
       .mockResolvedValue({ success: true });
-    const result = await aggregate.closePositions({ closeAll: true });
+    const result = await aggregate.closePositions({
+      targets: [
+        { symbol: 'ETH', providerId: 'hyperliquid' },
+        { symbol: 'BTC', providerId: 'lighter' },
+      ],
+    });
 
     expect(close).not.toHaveBeenCalled();
     expect(result).toMatchObject({
@@ -382,9 +385,16 @@ describe('aggregated account and destructive-operation discovery', () => {
     );
     const close = vi.spyOn(provider, 'closePosition');
 
-    const result = await aggregate.closePositions({ closeAll: true });
+    const result = await aggregate.closePositions({
+      targets: [
+        { symbol: 'ETH', providerId: 'hyperliquid' },
+        { symbol: 'BTC', providerId: 'lighter' },
+      ],
+    });
 
-    expect(hyperliquid.closePositions).toHaveBeenCalledWith({ closeAll: true });
+    expect(hyperliquid.closePositions).toHaveBeenCalledWith({
+      symbols: ['ETH'],
+    });
     expect(result).toMatchObject({ success: true, successCount: 1 });
     expect(result.error).toBe('BATCH_INCOMPLETE');
     expect(result).toMatchObject({
@@ -400,7 +410,12 @@ describe('aggregated account and destructive-operation discovery', () => {
       code: 200,
       accounts: [],
     });
-    const result = await aggregate.closePositions({ closeAll: true });
+    const result = await aggregate.closePositions({
+      targets: [
+        { symbol: 'ETH', providerId: 'hyperliquid' },
+        { symbol: 'BTC', providerId: 'lighter' },
+      ],
+    });
     expect(result.error).toBe('BATCH_INCOMPLETE');
     expect(result).toMatchObject({
       failures: [
@@ -434,7 +449,12 @@ describe('aggregated account and destructive-operation discovery', () => {
       accounts: [{ ...ACCOUNT, positions: [] }],
     });
 
-    const result = await aggregate.closePositions({ closeAll: true });
+    const result = await aggregate.closePositions({
+      targets: [
+        { symbol: 'ETH', providerId: 'hyperliquid' },
+        { symbol: 'BTC', providerId: 'lighter' },
+      ],
+    });
 
     expect(result).toMatchObject({
       success: true,
@@ -455,7 +475,6 @@ describe('aggregated account and destructive-operation discovery', () => {
         ],
       },
     },
-    { kind: 'all', params: { cancelAll: true }, unresolvedOrderIds: undefined },
   ] satisfies {
     kind: string;
     params: CancelOrdersParams;
@@ -775,7 +794,15 @@ describe('aggregated account and destructive-operation discovery', () => {
 
     const result = await service.cancelOrders({
       provider: aggregate,
-      params: { cancelAll: true },
+      params: {
+        orders: [
+          { providerId: 'hyperliquid', orderId: 'missing' },
+          ...orders.map((order) => ({
+            providerId: 'lighter' as const,
+            orderId: order.orderId,
+          })),
+        ],
+      },
       context: createMockServiceContext({
         getOpenOrders: (params?: GetOrdersParams) =>
           aggregate.getOpenOrders(params),
@@ -789,6 +816,7 @@ describe('aggregated account and destructive-operation discovery', () => {
     expect(result.discoveryFailures).toContainEqual({
       providerId: 'hyperliquid',
       error: 'HL down',
+      orderIds: ['missing'],
     });
   });
 });

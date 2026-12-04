@@ -16,10 +16,12 @@ import { validate } from '@metamask/superstruct';
 import type { QueryClientConfig } from '@tanstack/query-core';
 
 import {
+  APY_HISTORY_STALE_TIME_MS,
   DEFAULT_STALE_TIME_MS,
   Env,
   MONEY_ACCOUNT_API_URL_MAP,
   RATE_HISTORY_STALE_TIME_MS,
+  VAULT_COMPOSITION_STALE_TIME_MS,
   VAULT_RATE_STALE_TIME_MS,
   VAULT_SHARE_VALUATIONS_COMPLETE_STALE_TIME_MS,
   VAULT_SHARE_VALUATIONS_MAX_TX_HASHES,
@@ -33,10 +35,13 @@ import {
 import { projectLogger, createModuleLogger } from './logger.js';
 import type { MoneyAccountApiDataServiceMethodActions } from './money-account-api-data-service-method-action-types.js';
 import type {
+  ApyHistoryResponse,
   HistoryResponse,
+  InterestHistoryResponse,
   InterestResponse,
   PositionResponse,
   RateHistoryResponse,
+  VaultCompositionResponse,
   VaultRateResponse,
   VaultShareValuationsResponse,
   VaultsResponse,
@@ -49,10 +54,13 @@ import {
   validateSiweChallengeMessage,
 } from './siwe-message.js';
 import {
+  ApyHistoryResponseStruct,
   HistoryResponseStruct,
+  InterestHistoryResponseStruct,
   InterestResponseStruct,
   PositionResponseStruct,
   RateHistoryResponseStruct,
+  VaultCompositionResponseStruct,
   VaultRateResponseStruct,
   VaultShareValuationsResponseStruct,
   VaultsResponseStruct,
@@ -61,10 +69,13 @@ import {
   VbaTransfersResponseStruct,
 } from './structs.js';
 import type {
+  ApyHistoryOptions,
   HistoryOptions,
+  InterestHistoryOptions,
   InterestOptions,
   RateHistoryOptions,
   FetchPositionsOptions,
+  VaultCompositionOptions,
   VaultRateOptions,
   VaultShareValuationsOptions,
   FetchVbaTransfersOptions,
@@ -92,9 +103,12 @@ export const TRACES = {
   POSITIONS_API: 'Money Account API Fetch Positions',
   INTEREST_API: 'Money Account API Fetch Interest',
   HISTORY_API: 'Money Account API Fetch History',
+  INTEREST_HISTORY_API: 'Money Account API Fetch Interest History',
   RATE_HISTORY_API: 'Money Account API Fetch Rate History',
   VAULT_RATE_API: 'Money Account API Fetch Vault Rate',
+  VAULT_COMPOSITION_API: 'Money Account API Fetch Vault Composition',
   VAULTS_API: 'Money Account API Fetch Vaults',
+  APY_HISTORY_API: 'Money Account API Fetch Apy History',
   VAULT_SHARE_VALUATIONS_API: 'Money Account API Fetch Vault Share Valuations',
 } as const;
 
@@ -119,10 +133,13 @@ export type MoneyAccountApiDataServiceTraceCallback = <ReturnType>(
 const MESSENGER_EXPOSED_METHODS = [
   'fetchPositions',
   'fetchInterest',
+  'fetchInterestHistory',
   'fetchHistory',
   'fetchRateHistory',
   'fetchVaultRate',
+  'fetchVaultComposition',
   'fetchVaults',
+  'fetchApyHistory',
   'fetchVaultShareValuations',
   'fetchVbaTransfers',
 ] as const;
@@ -468,6 +485,48 @@ export class MoneyAccountApiDataService extends BaseDataService<
   }
 
   /**
+   * Fetches bucketed interest history for a given address across all supported
+   * time ranges.
+   *
+   * @param address - The user's Ethereum address.
+   * @param options - Options containing the required chain ID.
+   * @returns The interest-history response.
+   */
+  async fetchInterestHistory(
+    address: string,
+    options: InterestHistoryOptions,
+  ): Promise<InterestHistoryResponse> {
+    const normalizedAddress = address.toLowerCase();
+    const url = new URL(
+      `/v1/positions/${normalizedAddress}/interest-history`,
+      this.#baseUrl,
+    );
+    url.searchParams.append('chain_id', String(options.chainId));
+
+    return this.fetchQuery({
+      queryKey: [
+        `${this.name}:fetchInterestHistory`,
+        normalizedAddress,
+        options.chainId,
+      ],
+      staleTime: DEFAULT_STALE_TIME_MS,
+      queryFn: async () =>
+        this.#traceNetworkRequest(
+          {
+            name: TRACES.INTEREST_HISTORY_API,
+            data: { operation: 'fetchInterestHistory' },
+          },
+          async () =>
+            this.#fetchValidated(
+              url,
+              InterestHistoryResponseStruct,
+              'interest history',
+            ),
+        ),
+    });
+  }
+
+  /**
    * Fetches cursor-paginated cash-flow history for a given address.
    * Uses `fetchInfiniteQuery` for proper TanStack Query pagination semantics.
    *
@@ -627,6 +686,56 @@ export class MoneyAccountApiDataService extends BaseDataService<
   }
 
   /**
+   * Fetches the latest published composition snapshot for a vault.
+   *
+   * The response may be degraded when the latest daily boundary is not yet
+   * published. A degraded snapshot is still valid and should be surfaced to
+   * consumers with its freshness metadata.
+   *
+   * @param vaultAddress - The vault's Ethereum address.
+   * @param options - Optional chain ID filter. Omitted requests use the API default.
+   * @returns The latest vault composition response.
+   * @throws {MoneyAccountApiHttpError} When the API returns a non-2xx status.
+   * @throws {MoneyAccountApiResponseValidationError} When the response fails struct validation.
+   */
+  async fetchVaultComposition(
+    vaultAddress: string,
+    options?: VaultCompositionOptions,
+  ): Promise<VaultCompositionResponse> {
+    const normalizedVaultAddress = vaultAddress.toLowerCase();
+    const url = new URL(
+      `/v1/vaults/${normalizedVaultAddress}/composition`,
+      this.#baseUrl,
+    );
+    if (options?.chainId !== undefined) {
+      url.searchParams.append('chain_id', String(options.chainId));
+    }
+
+    return this.fetchQuery({
+      queryKey: [
+        `${this.name}:fetchVaultComposition`,
+        normalizedVaultAddress,
+        options?.chainId ?? null,
+      ],
+      staleTime: VAULT_COMPOSITION_STALE_TIME_MS,
+      queryFn: async () => {
+        return await this.#traceNetworkRequest(
+          {
+            name: TRACES.VAULT_COMPOSITION_API,
+            data: { operation: 'fetchVaultComposition' },
+          },
+          async () =>
+            await this.#fetchValidated(
+              url,
+              VaultCompositionResponseStruct,
+              'vault composition',
+            ),
+        );
+      },
+    });
+  }
+
+  /**
    * Fetches the environment's vault catalog, including each vault's current
    * APY.
    *
@@ -645,6 +754,56 @@ export class MoneyAccountApiDataService extends BaseDataService<
             data: { operation: 'fetchVaults' },
           },
           async () => this.#fetchValidated(url, VaultsResponseStruct, 'vaults'),
+        );
+      },
+    });
+  }
+
+  /**
+   * Fetches APY history for the configured vaults on the given chain.
+   *
+   * Returns, per vault, the full strict trailing-7-day realized daily APY
+   * series since vault inception and fixed-window analytics for the 7-day,
+   * 30-day, 90-day, and 180-day periods.
+   *
+   * @param options - Optional chain ID and vault address filters. When omitted,
+   * all configured vaults on the API's default chain are returned.
+   * @returns The APY history response.
+   * @throws {MoneyAccountApiHttpError} When the API returns a non-2xx status.
+   * @throws {MoneyAccountApiResponseValidationError} When the response fails struct validation.
+   */
+  async fetchApyHistory(
+    options?: ApyHistoryOptions,
+  ): Promise<ApyHistoryResponse> {
+    const chainId = options?.chainId;
+    const normalizedVault = options?.vaultAddress?.toLowerCase();
+    const url = new URL('/v1/vaults/apy-history', this.#baseUrl);
+    if (chainId !== undefined) {
+      url.searchParams.append('chain_id', String(chainId));
+    }
+    if (normalizedVault) {
+      url.searchParams.append('vault_address', normalizedVault);
+    }
+
+    return this.fetchQuery({
+      queryKey: [
+        `${this.name}:fetchApyHistory`,
+        chainId ?? null,
+        normalizedVault ?? null,
+      ],
+      staleTime: APY_HISTORY_STALE_TIME_MS,
+      queryFn: async () => {
+        return await this.#traceNetworkRequest(
+          {
+            name: TRACES.APY_HISTORY_API,
+            data: { operation: 'fetchApyHistory' },
+          },
+          async () =>
+            await this.#fetchValidated(
+              url,
+              ApyHistoryResponseStruct,
+              'apy history',
+            ),
         );
       },
     });

@@ -41,5 +41,7 @@ jobs:
           ref: ${{ github.sha }}
           skip-install: true
       - uses: MetaMask/action-publish-release@v3
+        with:
+          release-packages: ${{ needs.publish-npm.outputs.packages }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

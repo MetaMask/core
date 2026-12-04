@@ -3958,7 +3958,7 @@
   },
   "packages/money-account-api-data-service/src/money-account-api-data-service.ts": {
     "typescript/return-await": {
-      "count": 23
+      "count": 28
     }
   },
   "packages/money-account-balance-service/src/constants.ts": {

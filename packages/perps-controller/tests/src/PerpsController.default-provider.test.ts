@@ -1638,6 +1638,85 @@ describe('PerpsController default provider', () => {
       },
     );
 
+    it.each(['cancelOrders', 'closePositions'] as const)(
+      'refuses unscoped %s before any write in multi-venue mode',
+      async (method) => {
+        const result = await controller[method]({
+          cancelAll: true,
+          closeAll: true,
+        });
+        expect(result).toMatchObject({
+          status: 'none',
+          error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
+          results: [],
+        });
+        expect(mockTradingServiceInstance[method]).not.toHaveBeenCalled();
+        aggregatedProvider.removeProvider('lighter');
+        await expect(
+          controller[method]({ providerId: 'lighter' }),
+        ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+      },
+    );
+
+    it.each(['lighter', 'hyperliquid'] as const)(
+      'closes all positions on %s without submitting to the other venue',
+      async (providerId) => {
+        const { TradingService } = await vi.importActual<
+          typeof import('../../src/services/TradingService.js')
+        >('../../src/services/TradingService.js');
+        const service = new TradingService(mockInfrastructure as never);
+        mockTradingServiceInstance.closePositions.mockImplementation(
+          (options: never) => service.closePositions(options),
+        );
+        const receipt = {
+          success: true,
+          successCount: 1,
+          failureCount: 0,
+          results: [{ symbol: 'BTC', success: true }],
+        };
+        mockProvider.closePositions.mockResolvedValue(receipt);
+        const lighterClose = vi.fn().mockResolvedValue(receipt);
+        Object.assign(lighterProvider, { closePositions: lighterClose });
+        const result = await controller.closePositions({
+          closeAll: true,
+          providerId,
+        });
+        expect(result).toMatchObject({
+          status: 'all',
+          results: [{ symbol: 'BTC', providerId }],
+        });
+        expect(lighterClose).toHaveBeenCalledTimes(
+          Number(providerId === 'lighter'),
+        );
+        expect(mockProvider.closePositions).toHaveBeenCalledTimes(
+          Number(providerId === 'hyperliquid'),
+        );
+      },
+    );
+
+    it('refuses per-item targets that contradict the selected exchange', async () => {
+      await expect(
+        controller.closePositions({
+          providerId: 'lighter',
+          targets: [{ symbol: 'BTC', providerId: 'hyperliquid' }],
+        }),
+      ).resolves.toMatchObject({
+        status: 'none',
+        error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
+      });
+      await expect(
+        controller.cancelOrders({
+          providerId: 'lighter',
+          orders: [{ orderId: '1', providerId: 'hyperliquid' }],
+        }),
+      ).resolves.toMatchObject({
+        status: 'none',
+        error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
+      });
+      expect(mockTradingServiceInstance.cancelOrders).not.toHaveBeenCalled();
+      expect(mockTradingServiceInstance.closePositions).not.toHaveBeenCalled();
+    });
+
     it('sends a mixed-venue cancel batch to each venue that holds its orders', async () => {
       // Real aggregation and real trading service; venue boundaries are fakes.
       const { TradingService: RealTradingService } = await vi.importActual<
@@ -1683,7 +1762,12 @@ describe('PerpsController default provider', () => {
         ],
       });
 
-      const result = await controller.cancelOrders({ cancelAll: true });
+      const result = await controller.cancelOrders({
+        orders: [
+          { orderId: 'hl-1', providerId: 'hyperliquid' },
+          { orderId: 'lt-1', providerId: 'lighter' },
+        ],
+      });
 
       // Each venue received only its own order, same symbol on both venues.
       expect(mockProvider.cancelOrders).toHaveBeenCalledWith([
@@ -1746,12 +1830,17 @@ describe('PerpsController default provider', () => {
       });
 
       await expect(
-        controller.cancelOrders({ cancelAll: true }),
+        controller.cancelOrders({
+          orders: [
+            { orderId: 'hl-1', providerId: 'hyperliquid' },
+            { orderId: 'lt-1', providerId: 'lighter' },
+          ],
+        }),
       ).resolves.toMatchObject({
         status: 'partial',
         successCount: 1,
         failureCount: 1,
-        discoveryFailures,
+        discoveryFailures: [{ ...discoveryFailures[0], orderIds: ['lt-1'] }],
         error: PERPS_ERROR_CODES.BATCH_INCOMPLETE,
       });
     });

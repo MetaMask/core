@@ -380,6 +380,41 @@ describe('server-quotes', () => {
     expect(result[0].request.recipient).toBe(FROM_MOCK);
   });
 
+  it('requests an exact output Lighter quote on the target amount for perpsLighterDepositAndOrder', async () => {
+    vi.mocked(processLighterRequest).mockResolvedValue({
+      recipient: '770167',
+    });
+
+    const result = await getServerQuotes({
+      accountSupports7702: true,
+      from: FROM_MOCK,
+      messenger,
+      requests: [
+        {
+          ...QUOTE_REQUEST_MOCK,
+          paymentOverride: PaymentOverride.PerpsLighter,
+        },
+      ],
+      transaction: {
+        ...TRANSACTION_META_MOCK,
+        type: TransactionType.perpsLighterDepositAndOrder,
+      },
+    });
+
+    expect(fetchServerQuoteMock).toHaveBeenCalledWith(
+      messenger,
+      expect.objectContaining({
+        amount: QUOTE_REQUEST_MOCK.targetAmountMinimum,
+        recipient: '770167',
+        sourceAsset: SOURCE_ASSET_MOCK,
+        targetAsset: SERVER_LIGHTER_PERPS_USDC_ASSET,
+        tradeType: TradeType.ExactOutput,
+      }),
+      undefined,
+    );
+    expect(result[0].isInputBased).toBe(false);
+  });
+
   it('requests the Lighter perps asset when the target asset is Lighter, leaving the payment override free', async () => {
     vi.mocked(processLighterRequest).mockResolvedValue({
       recipient: '770167',
