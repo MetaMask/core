@@ -58,7 +58,10 @@ import type {
   KycVendorDisclaimersAccepted,
   KycVendorSigning,
 } from './types.js';
-import { UKYC_SESSION_OPERATIONS } from './ukyc/constants.js';
+import {
+  UKYC_DELETION_OPERATIONS,
+  UKYC_SESSION_OPERATIONS,
+} from './ukyc/constants.js';
 import { deriveClientMaterial } from './ukyc/deriveClientMaterial.js';
 import type { UkycClientMaterial } from './ukyc/deriveClientMaterial.js';
 import { assertValidIdosRelayInserterId } from './ukyc/idosActionToken.js';
@@ -1405,7 +1408,7 @@ export class KycController extends BaseController<
       sessionClientPrivateKey,
       relayPublicKeyX: capabilityTokenSchema.serverPublicKey.x,
       inserterId: this.#idosRelayInserterId,
-      operations: ['delete'],
+      operations: UKYC_DELETION_OPERATIONS,
       ttlMs: UKYC_DELETE_CAPABILITY_TOKEN_TTL_MS,
     });
 

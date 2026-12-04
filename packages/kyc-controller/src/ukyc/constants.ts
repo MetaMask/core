@@ -68,10 +68,11 @@ export const UKYC_STORAGE_ACCESS_TOKEN_AUDIENCES = [
 ] as const;
 
 export const UKYC_SESSION_OPERATIONS = ['read', 'write'] as const;
+export const UKYC_DELETION_OPERATIONS = ['delete'] as const;
 
 export const UKYC_TOKEN_OPERATIONS: readonly string[] = [
   ...UKYC_SESSION_OPERATIONS,
-  'delete',
+  ...UKYC_DELETION_OPERATIONS,
 ];
 
 /**
