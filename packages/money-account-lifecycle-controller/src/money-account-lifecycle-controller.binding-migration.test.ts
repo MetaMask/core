@@ -99,6 +99,7 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
         expect(migrator.getStatus).toHaveBeenCalledWith({
           ...MIGRATION_CONTEXT,
           identityStatus: 'MIGRATING',
+          migration: MIGRATING_IDENTITY.migration,
         });
         expect(migrator.reconcile).not.toHaveBeenCalled();
         expect(controller.state.bindingMigrations).toStrictEqual({
@@ -131,6 +132,7 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
           expect(migrator.getStatus).toHaveBeenCalledWith({
             ...MIGRATION_CONTEXT,
             identityStatus: 'DONE',
+            migration: null,
           });
         },
       );
@@ -512,7 +514,7 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
   });
 
   describe('startMigration', () => {
-    it('runs the afterLink migrators once the successor is linked, before moving the subscription', async () => {
+    it('runs the afterLink migrators once the successor is linked, before registering the migration intents', async () => {
       await withController(async ({ controller, mocks }) => {
         const migrator = buildBindingMigrator({ phase: 'afterLink' });
         controller.registerBindingMigrator(migrator);
@@ -523,15 +525,37 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
         expect(migrator.reconcile).toHaveBeenCalledWith({
           ...SUCCESSOR_CONTEXT,
           identityStatus: 'MIGRATING',
+          migration: null,
         });
         const [reconcileOrder] = migrator.reconcile.mock.invocationCallOrder;
         expect(reconcileOrder).toBeGreaterThan(
           mocks.upgradeSuccessorAccount.mock.invocationCallOrder[0],
         );
         expect(reconcileOrder).toBeLessThan(
-          mocks.getSubscriptions.mock.invocationCallOrder[0],
+          mocks.registerMigrationIntents.mock.invocationCallOrder[0],
         );
       });
+    });
+
+    it('gives the migrators the recorded migration when the migration resumes', async () => {
+      await withController(
+        { mpcAccountAddress: MFA_ACCOUNT_ADDRESS },
+        async ({ controller, mocks }) => {
+          mocks.getDerivedIdentities.mockResolvedValue({
+            identities: [MIGRATING_TO_SUCCESSOR_IDENTITY],
+          });
+          const migrator = buildBindingMigrator();
+          controller.registerBindingMigrator(migrator);
+
+          await controller.startMigration();
+
+          expect(migrator.reconcile).toHaveBeenCalledWith({
+            ...SUCCESSOR_CONTEXT,
+            identityStatus: 'MIGRATING',
+            migration: MIGRATION_TO_SUCCESSOR,
+          });
+        },
+      );
     });
 
     it('runs the beforeFundsTransfer migrators once the migration intents are registered, before starting the funds transfer', async () => {
@@ -546,6 +570,7 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
         expect(migrator.reconcile).toHaveBeenCalledWith({
           ...SUCCESSOR_CONTEXT,
           identityStatus: 'MIGRATING',
+          migration: null,
         });
         const [reconcileOrder] = migrator.reconcile.mock.invocationCallOrder;
         expect(reconcileOrder).toBeGreaterThan(
@@ -685,7 +710,6 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
           ]),
         );
         expect(completed.reconcile).toHaveBeenCalledTimes(1);
-        expect(mocks.getSubscriptions).not.toHaveBeenCalled();
         expect(mocks.registerMigrationIntents).not.toHaveBeenCalled();
         expect(getLifecycle(controller)?.type).toBe('migrating');
         expect(getMigrators(controller).blocked?.lastResult).toStrictEqual({
@@ -1112,6 +1136,7 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
             expect(migrator.reconcile).toHaveBeenCalledWith({
               ...SUCCESSOR_CONTEXT,
               identityStatus: 'DONE',
+              migration: null,
             });
             expect(getLifecycle(controller)).toStrictEqual({
               type: 'mfa',
@@ -1316,6 +1341,7 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
             expect(migrator.reconcile).toHaveBeenCalledWith({
               ...SUCCESSOR_CONTEXT,
               identityStatus: 'DONE',
+              migration: null,
             });
           },
         );
@@ -1391,6 +1417,7 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
             expect(afterDone.reconcile).toHaveBeenCalledWith({
               ...SUCCESSOR_CONTEXT,
               identityStatus: 'DONE',
+              migration: null,
             });
             expect(afterLink.reconcile).not.toHaveBeenCalled();
             expect(mocks.createMoneyAccount).not.toHaveBeenCalled();

@@ -1278,6 +1278,64 @@ describe('LighterClientService', () => {
     });
   });
 
+  describe('sendTxBatch', () => {
+    it('posts parallel form-encoded arrays without altering signed payloads', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({ code: 200, tx_hash: ['a', 'b'] }),
+      );
+      const infos = ['{"sig":"+&="}', '{"Nonce":43}'];
+      expect(await buildService().sendTxBatch([14, 15], infos)).toStrictEqual([
+        'a',
+        'b',
+      ]);
+      const [url, init] = fetchMock.mock.calls[0] as [
+        string,
+        { method: string; headers: Record<string, string>; body: string },
+      ];
+      expect(url).toBe('https://api.testnet.lighter.xyz/api/v1/sendTxBatch');
+      expect(init.method).toBe('POST');
+      expect(init.headers['content-type']).toBe(
+        'application/x-www-form-urlencoded',
+      );
+      expect(Object.fromEntries(new URLSearchParams(init.body))).toStrictEqual({
+        tx_types: '[14,15]',
+        tx_infos: JSON.stringify(infos),
+      });
+    });
+
+    it.each([
+      {},
+      { code: 200 },
+      { code: 200, tx_hash: 'one' },
+      { code: 200, tx_hash: [4] },
+      { code: 400, message: 'rejected' },
+    ])('rejects invalid success body %j', async (payload) => {
+      fetchMock.mockResolvedValue(mockJsonResponse(payload));
+      await expect(buildService().sendTxBatch([14], ['{}'])).rejects.toThrow(
+        LighterApiError,
+      );
+    });
+
+    it('rejects unpaired types and payloads before dispatch', async () => {
+      await expect(buildService().sendTxBatch([14], [])).rejects.toThrow(
+        'equal lengths',
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('preserves the application code on a batch HTTP rejection', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({ code: 21100, message: 'Bad nonce' }, false, 400),
+      );
+      await expect(
+        buildService().sendTxBatch([14], ['{}']),
+      ).rejects.toMatchObject({
+        code: 21100,
+        message: 'Bad nonce',
+      });
+    });
+  });
+
   describe('sendTx', () => {
     it('posts form-encoded tx_type and tx_info', async () => {
       fetchMock.mockResolvedValue(

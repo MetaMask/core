@@ -1,3 +1,4 @@
+import type { DerivedIdentityMigration } from '@metamask/chomp-api-service';
 import type {
   BindingMigrationCheckResult,
   BindingMigrationContext,
@@ -233,11 +234,13 @@ export function buildBindingMigrationContext(
   previousAddress: string,
   currentAddress: string,
   identityStatus: BindingMigrationContext['identityStatus'],
+  migration: DerivedIdentityMigration | null = null,
 ): BindingMigrationContext {
   return {
     migrationId: getBindingMigrationId(previousAddress, currentAddress),
     previousAddress: previousAddress.toLowerCase() as Hex,
     currentAddress: currentAddress.toLowerCase() as Hex,
     identityStatus,
+    migration,
   };
 }

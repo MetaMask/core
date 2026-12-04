@@ -72,6 +72,11 @@ export type OnboardingVendorState = {
    */
   status: KycStepStatus | null;
   /**
+   * Codes from the last step answer, for any status. An answer that omits
+   * the field is stored as `[]`.
+   */
+  reasons: string[];
+  /**
    * Whether the user finished MetaMask's MFA on this device. It comes before
    * any session exists, so kyc-api cannot see it yet. Sent with every step
    * read as `mfaCompleted`.
@@ -123,6 +128,7 @@ function getDefaultVendorState(): OnboardingVendorState {
   return {
     step: null,
     status: null,
+    reasons: [],
     mfaCompleted: false,
     acceptedDisclaimerIds: undefined,
     country: undefined,
@@ -1175,7 +1181,7 @@ export class VendorOnboardingController extends BaseController<
     let read!: Promise<KycStepInfo>;
     read = (async (): Promise<KycStepInfo> => {
       try {
-        const info = await this.messenger.call(
+        const answer = await this.messenger.call(
           'KycService:getStep',
           vendor,
           this.#clientContext(vendor),
@@ -1183,11 +1189,12 @@ export class VendorOnboardingController extends BaseController<
         // A later read, or a reset, has taken this slot.
         if (this.#readStepPromises[vendor] === read) {
           this.#write(vendor, {
-            step: info.step,
-            status: info.status,
+            step: answer.step,
+            status: answer.status,
+            reasons: answer.reasons,
           });
         }
-        return info;
+        return answer;
       } finally {
         if (this.#readStepPromises[vendor] === read) {
           delete this.#readStepPromises[vendor];

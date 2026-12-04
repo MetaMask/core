@@ -1137,6 +1137,7 @@ describe('KycService', () => {
         step: 'mfa',
         status: 'none',
         sessionId: null,
+        reasons: [],
       });
     });
 
@@ -1157,7 +1158,12 @@ describe('KycService', () => {
         await service.getStep('kalshi', {
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
         }),
-      ).toStrictEqual({ step: 'mfa', status: 'none', sessionId: null });
+      ).toStrictEqual({
+        step: 'mfa',
+        status: 'none',
+        sessionId: null,
+        reasons: [],
+      });
     });
 
     it("returns the vendor's relay session id", async () => {
@@ -1173,7 +1179,70 @@ describe('KycService', () => {
         step: 'sumsub',
         status: 'none',
         sessionId: 'relay-session-1',
+        reasons: [],
       });
+    });
+
+    it('returns the retry reasons kyc-api sends', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: 'sumsub',
+          status: 'retry',
+          sessionId: 'relay-session-1',
+          reasons: ['invalid_address', 'poa_required'],
+        });
+      const { service } = getService();
+
+      expect(await service.getStep('kalshi')).toStrictEqual({
+        step: 'sumsub',
+        status: 'retry',
+        sessionId: 'relay-session-1',
+        reasons: ['invalid_address', 'poa_required'],
+      });
+    });
+
+    it.each(['none', 'pending', 'approved', 'rejected', 'unrecognised'])(
+      'returns the reasons kyc-api sends for the %s status',
+      async (status) => {
+        nock(MOCK_API_URL)
+          .get('/vendors/kalshi/step')
+          .reply(200, {
+            vendor: 'kalshi',
+            step: 'sumsub',
+            status,
+            sessionId: 'relay-session-1',
+            reasons: ['invalid_address'],
+          });
+        const { service } = getService();
+
+        expect((await service.getStep('kalshi')).reasons)
+          .toMatchInlineSnapshot(`
+          [
+            "invalid_address",
+          ]
+        `);
+      },
+    );
+
+    it('returns no reasons for a retry answer that omits them', async () => {
+      nock(MOCK_API_URL).get('/vendors/kalshi/step').reply(200, {
+        vendor: 'kalshi',
+        step: 'sumsub',
+        status: 'retry',
+        sessionId: 'relay-session-1',
+      });
+      const { service } = getService();
+
+      expect(await service.getStep('kalshi')).toMatchInlineSnapshot(`
+        {
+          "reasons": [],
+          "sessionId": "relay-session-1",
+          "status": "retry",
+          "step": "sumsub",
+        }
+      `);
     });
 
     it('returns a null session id when kyc-api omits it', async () => {
@@ -1265,10 +1334,20 @@ describe('KycService', () => {
 
       expect(
         await service.getStep('kalshi', { mfaCompleted: true }),
-      ).toStrictEqual({ step: 'terms', status: 'none', sessionId: null });
+      ).toStrictEqual({
+        step: 'terms',
+        status: 'none',
+        sessionId: null,
+        reasons: [],
+      });
       expect(
         await service.getStep('iron', { vendorTermsAcceptedLocally: true }),
-      ).toStrictEqual({ step: 'mfa', status: 'none', sessionId: null });
+      ).toStrictEqual({
+        step: 'mfa',
+        status: 'none',
+        sessionId: null,
+        reasons: [],
+      });
     });
 
     it('ignores a field kyc-api adds that this version does not know', async () => {
@@ -1284,6 +1363,7 @@ describe('KycService', () => {
         step: 'kalshi_email_link',
         status: 'pending',
         sessionId: null,
+        reasons: [],
       });
     });
 

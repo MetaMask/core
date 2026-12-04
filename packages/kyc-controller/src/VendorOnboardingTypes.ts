@@ -182,6 +182,11 @@ export type KycStepInfo = {
   status: KycStepStatus;
   /** The vendor's session id from the relay, or `null` when there is none. */
   sessionId: string | null;
+  /**
+   * Codes from the step answer, for any status. An answer that omits the
+   * field reads as `[]`.
+   */
+  reasons: string[];
 };
 
 /**
