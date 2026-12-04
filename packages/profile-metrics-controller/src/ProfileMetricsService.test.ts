@@ -76,6 +76,20 @@ describe('ProfileMetricsService', () => {
   });
 
   describe('ProfileMetricsService:fetchVerifiedAccounts', () => {
+    it('accepts scope strings that are not CAIP chain IDs', async () => {
+      const accounts = [
+        { account: '0x123', scopes: ['invalid'], verified: true },
+      ];
+      const { service } = getService({
+        options: {
+          fetch: vi
+            .fn()
+            .mockResolvedValue({ ok: true, json: async () => accounts }),
+        },
+      });
+
+      expect(await service.fetchVerifiedAccounts()).toStrictEqual(accounts);
+    });
     it('fetches verified accounts using the entropy source token and omits credentials', async () => {
       const accounts = [
         { account: '0x123', scopes: ['eip155:0'], verified: true },
@@ -229,7 +243,6 @@ describe('ProfileMetricsService', () => {
       [{}],
       [{ account: '0x123', scopes: null, verified: true }],
       [{ account: '0x123', scopes: [123], verified: true }],
-      [{ account: '0x123', scopes: ['invalid'], verified: true }],
       [{ account: '0x123', scopes: ['eip155:0'] }],
       [{ account: '0x123', scopes: ['eip155:0'], verified: 'true' }],
     ])('rejects malformed responses: %j', async (body) => {

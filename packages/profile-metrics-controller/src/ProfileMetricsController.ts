@@ -18,7 +18,12 @@ import type { InternalAccount } from '@metamask/keyring-internal-api';
 import type { Messenger } from '@metamask/messenger';
 import { StaticIntervalPollingController } from '@metamask/polling-controller';
 import { TransactionControllerTransactionSubmittedEvent } from '@metamask/transaction-controller';
-import { Duration, inMilliseconds, parseCaipChainId } from '@metamask/utils';
+import {
+  Duration,
+  inMilliseconds,
+  isCaipChainId,
+  parseCaipChainId,
+} from '@metamask/utils';
 import { Mutex } from 'async-mutex';
 
 import type { ProfileMetricsControllerMethodActions } from './ProfileMetricsController-method-action-types.js';
@@ -478,8 +483,8 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
         const verifiedAddresses = new Set(
           verified.flatMap(({ account, scopes }) => {
             const [scope] = scopes;
-            if (!scope) {
-              // Accounts without scopes cannot be matched by namespace.
+            if (!isCaipChainId(scope)) {
+              // Missing or malformed scopes cannot be matched by namespace.
               return [];
             }
 

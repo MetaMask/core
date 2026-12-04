@@ -20,7 +20,6 @@ import {
   string,
   type as structType,
 } from '@metamask/superstruct';
-import { CaipChainIdStruct } from '@metamask/utils';
 import type { IDisposable } from 'cockatiel';
 
 import type { ProfileMetricsServiceMethodActions } from './ProfileMetricsService-method-action-types.js';
@@ -44,7 +43,7 @@ const NonceBatchResponseStruct = array(
 const VerifiedAccountsResponseStruct = array(
   structType({
     account: string(),
-    scopes: defaulted(array(CaipChainIdStruct), []),
+    scopes: defaulted(array(string()), []),
     verified: boolean(),
   }),
 );

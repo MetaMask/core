@@ -28,6 +28,7 @@ import type {
 } from './ProfileMetricsService.js';
 import type { ProofOfOwnershipSignRequest } from './ProofOfOwnershipService.js';
 import { ProofUnsupportedNamespaceError } from './utils/canonicalize.js';
+import * as canonicalizeUtils from './utils/canonicalize.js';
 
 /**
  * Creates a mock InternalAccount object for testing purposes.
@@ -252,6 +253,45 @@ describe('ProfileMetricsController', () => {
       },
     );
 
+    it('logs unexpected errors while canonicalizing verified accounts', async () => {
+      await withController(
+        { options: { state: { initialDelayEndTimestamp: 0 } } },
+        async ({
+          controller,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockSubmitMetrics,
+        }) => {
+          const error = new Error('Unexpected canonicalization failure');
+          const consoleErrorSpy = vi
+            .spyOn(console, 'error')
+            .mockImplementation(() => undefined);
+          const original = canonicalizeUtils.canonicalizeAddress;
+          const spy = vi
+            .spyOn(canonicalizeUtils, 'canonicalizeAddress')
+            .mockImplementation(original)
+            .mockImplementationOnce(original)
+            .mockImplementationOnce(original)
+            .mockImplementationOnce(() => {
+              throw error;
+            });
+          registerAccounts([createMockAccount(address)]);
+          mockFetchVerifiedAccounts.mockResolvedValue([
+            { account: 'broken-address', scopes: ['eip155:0'] },
+          ]);
+
+          await controller._executePoll();
+
+          expect(consoleErrorSpy).toHaveBeenCalledWith(
+            expect.stringContaining('Failed to reconcile profile proofs'),
+            error,
+          );
+          expect(mockSubmitMetrics).not.toHaveBeenCalled();
+          spy.mockRestore();
+        },
+      );
+    });
+
     it('allows reconciliation again after clearing state', async () => {
       await withController(
         { options: { state: { initialDelayEndTimestamp: 0 } } },
@@ -370,8 +410,8 @@ describe('ProfileMetricsController', () => {
       },
     );
 
-    it.each([{ scopes: ['invalid' as `${string}:${string}`] }])(
-      'does not submit when a verified account has invalid scopes: $scopes',
+    it.each([{ scopes: ['invalid'] }])(
+      'skips invalid verified account scopes and continues recovery: $scopes',
       async ({ scopes }) => {
         await withController(
           { options: { state: { initialDelayEndTimestamp: 0 } } },
@@ -379,6 +419,8 @@ describe('ProfileMetricsController', () => {
             controller,
             registerAccounts,
             mockFetchVerifiedAccounts,
+            mockFetchNonces,
+            mockSignProof,
             mockSubmitMetrics,
           }) => {
             vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -386,10 +428,23 @@ describe('ProfileMetricsController', () => {
             mockFetchVerifiedAccounts.mockResolvedValue([
               { account: address, scopes },
             ]);
+            mockFetchNonces.mockResolvedValue({ [address]: 'nonce' });
+            mockSignProof.mockResolvedValue(proof);
 
             await controller._executePoll();
 
-            expect(mockSubmitMetrics).not.toHaveBeenCalled();
+            expect(mockSubmitMetrics).toHaveBeenCalledExactlyOnceWith({
+              metametricsId: 'test-metrics-id',
+              entropySourceId: `entropy-${address}`,
+              accounts: [
+                {
+                  address,
+                  scopes: ['eip155:1'],
+                  accountSource: 'mnemonic',
+                  proof,
+                },
+              ],
+            });
           },
         );
       },
@@ -2509,7 +2564,7 @@ type WithControllerCallback<ReturnValue> = (payload: {
   mockFetchVerifiedAccounts: Mock<
     (
       entropySourceId: string,
-    ) => Promise<{ account: string; scopes: `${string}:${string}`[] }[]>
+    ) => Promise<{ account: string; scopes: string[] }[]>
   >;
   mockSignProof: Mock<
     (request: ProofOfOwnershipSignRequest) => Promise<AccountOwnershipProof>
