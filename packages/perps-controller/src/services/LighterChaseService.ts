@@ -76,6 +76,10 @@ const DispatchStruct = type({
   txHash: optional(string()),
   expiresAt: optional(number()),
   acknowledged: optional(boolean()),
+  /** Venue evidence proved this sent transaction failed or never executed. */
+  rejected: optional(boolean()),
+  /** Failed before transport. Journals written before this flag carry neither. */
+  unsent: optional(boolean()),
 });
 const ObservationStruct = type({
   orderId: string(),
@@ -161,6 +165,8 @@ export type LighterChaseIo = {
 };
 /** Accepted dispatches may precede their exact order snapshot. */
 export class LighterChaseObservationPendingError extends Error {}
+/** A quote moved beyond the Chase's maximum distance from arrival. */
+export class LighterChaseMaxDistanceError extends Error {}
 
 const queues = new Map<string, Promise<unknown>>();
 
@@ -705,6 +711,7 @@ export class LighterChaseService {
           );
         }
         dispatch.phase = 'failed';
+        dispatch.unsent = true;
         await this.#write(record.intent.owner, journal, io);
       },
       accepted: () => {
@@ -734,6 +741,7 @@ export class LighterChaseService {
       }
       if (dispatch.phase === 'prepared' || dispatch.phase === 'signed') {
         dispatch.phase = 'failed';
+        dispatch.unsent = true;
         await this.#write(record.intent.owner, journal, io);
       }
       throw error;
@@ -753,7 +761,9 @@ export class LighterChaseService {
         .times(BASIS_POINTS_DIVISOR)
         .gt(original.times(record.intent.maxDistanceBps))
     ) {
-      throw new Error('Lighter Chase maximum distance reached');
+      throw new LighterChaseMaxDistanceError(
+        'Lighter Chase maximum distance reached',
+      );
     }
     const notional = quote.times(size);
     if (
@@ -951,6 +961,20 @@ export class LighterChaseService {
     }
   }
 
+  /**
+   * The child is cancelled on every stop, so only filled, failed or canceled
+   * apply; the specific cause stays in `stopReason`.
+   *
+   * @param record - Settled record whose stop was requested.
+   * @returns Terminal status of a Chase with no resting child.
+   */
+  #terminalStatus(record: LighterChaseRecord): ChaseOrderStatus {
+    if (amount(record.executedSize).eq(record.intent.originalSize)) {
+      return 'filled';
+    }
+    return record.stopReason === 'failed' ? 'failed' : 'canceled';
+  }
+
   #requestStop(record: LighterChaseRecord, reason: ChaseOrderStatus): boolean {
     this.#active.delete(record.intent.handle);
     if (
@@ -981,10 +1005,7 @@ export class LighterChaseService {
     try {
       await this.#cancel(record, journal, io);
       if (this.#settled(record)) {
-        record.status = record.stopReason === 'failed' ? 'failed' : 'canceled';
-        if (amount(record.executedSize).eq(record.intent.originalSize)) {
-          record.status = 'filled';
-        }
+        record.status = this.#terminalStatus(record);
       }
     } catch (error) {
       io.assertCurrent();
@@ -1172,12 +1193,13 @@ export class LighterChaseService {
         ) {
           await this.#write(owner, journal, io);
         } else {
-          await this.#stop(
-            record,
-            journal,
-            io,
-            expired() ? 'duration_reached' : 'failed',
-          );
+          let reason: ChaseOrderStatus = 'failed';
+          if (expired()) {
+            reason = 'duration_reached';
+          } else if (error instanceof LighterChaseMaxDistanceError) {
+            reason = 'max_distance_reached';
+          }
+          await this.#stop(record, journal, io, reason);
         }
       }
       return record;
@@ -1269,12 +1291,7 @@ export class LighterChaseService {
       try {
         await this.#awaitCancellationSettlement(record, journal, child, io);
         if (this.#settled(record)) {
-          if (amount(record.executedSize).eq(record.intent.originalSize)) {
-            record.status = 'filled';
-          } else {
-            record.status =
-              record.stopReason === 'failed' ? 'failed' : 'canceled';
-          }
+          record.status = this.#terminalStatus(record);
         }
       } catch (error) {
         io.assertCurrent();
@@ -1432,6 +1449,7 @@ export class LighterChaseService {
               // Account lock excludes in-flight dispatch; attempted is durable
               // before transport, so these persisted phases are provably unsent.
               dispatch.phase = 'failed';
+              dispatch.unsent = true;
               changed = true;
               recordChanged = true;
             }
@@ -1466,6 +1484,31 @@ export function toLighterChaseOrder(record: LighterChaseRecord): ChaseOrder {
   const adverse = intent.isBuy
     ? amount(price).minus(arrival)
     : arrival.minus(amount(price));
+  // Derived from the durable dispatch, never from the free-form error.
+  const cancellation = child?.cancellations.at(-1);
+  let cancellationFailure: ChaseOrder['cancellationFailure'];
+  if (
+    record.status === 'termination_pending' &&
+    record.stopReason !== undefined &&
+    child &&
+    child.placement.phase !== 'failed' &&
+    !child.observation?.terminal
+  ) {
+    if (cancellation?.rejected) {
+      cancellationFailure = 'rejected';
+    } else if (
+      !cancellation ||
+      cancellation.phase === 'prepared' ||
+      cancellation.phase === 'signed' ||
+      cancellation.unsent
+    ) {
+      cancellationFailure = 'not_sent';
+    } else {
+      // Attempted, acknowledged, or failed in a journal that predates the
+      // rejected/unsent flags: it may have reached the venue.
+      cancellationFailure = 'unconfirmed';
+    }
+  }
   return {
     handle: intent.handle,
     symbol: intent.symbol,
@@ -1489,6 +1532,8 @@ export function toLighterChaseOrder(record: LighterChaseRecord): ChaseOrder {
     repricings: record.repricings,
     startedAt: intent.startedAt,
     status: record.status,
+    ...(record.stopReason ? { stopReason: record.stopReason } : {}),
+    ...(cancellationFailure ? { cancellationFailure } : {}),
     providerId: 'lighter',
   };
 }

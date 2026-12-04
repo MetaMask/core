@@ -104,6 +104,7 @@ import {
   createTpslLegReplaceUnsupportedError,
   PerpsControllerError,
 } from '../errors.js';
+import { createAvailableToTradeUnavailableError } from '../internal/availableToTrade.js';
 import type { PerpsControllerMessenger } from '../PerpsController.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import { hasErrorInCauseChain } from '../services/causeChain.js';
@@ -216,6 +217,7 @@ import type {
   RawLedgerUpdate,
   ReadyToTradeResult,
   SubscribeAccountParams,
+  SubscribeAvailableToTradeParams,
   SubscribeCandlesParams,
   SubscribeChaseOrderChangesParams,
   SubscribeMarketChangesParams,
@@ -10341,8 +10343,13 @@ export class LighterProvider implements PerpsProvider {
           ]),
       );
       await this.#ensureMarketMargins();
+      const symbols = params?.symbols?.map((symbol) => symbol.toUpperCase());
       return markets
-        .filter((market) => market.marketType === 'perp')
+        .filter(
+          (market) =>
+            market.marketType === 'perp' &&
+            (!symbols?.length || symbols.includes(market.symbol.toUpperCase())),
+        )
         .flatMap((market) => {
           const margins = this.#marginBySymbol.get(market.symbol);
           if (!margins) {
@@ -12943,6 +12950,7 @@ export class LighterProvider implements PerpsProvider {
           new BigNumber(exact.orders[0].remainingBaseAmount).lte(child.size)
         ) {
           dispatch.phase = 'failed';
+          dispatch.rejected = true;
         }
         return;
       }
@@ -12960,6 +12968,7 @@ export class LighterProvider implements PerpsProvider {
       if (getLighterTransactionOutcome(transaction.status) === 'failed') {
         assertCurrent();
         dispatch.phase = 'failed';
+        dispatch.rejected = true;
       } else {
         // Exact venue evidence survives later indexer loss, including restart.
         await recordEvidence(dispatch, true);
@@ -18903,6 +18912,45 @@ export class LighterProvider implements PerpsProvider {
     };
   }
 
+  /**
+   * Stream available to trade from Lighter's own account data. Lighter has
+   * no per-market figure: its cross collateral (`available_balance`, the
+   * account's `spendableBalance`) backs a new order on either side of any
+   * market, so both sides carry it.
+   *
+   * @param params - Market, optional account, callback and error handler.
+   * @returns A cleanup function to unsubscribe.
+   */
+  subscribeToAvailableToTrade(
+    params: SubscribeAvailableToTradeParams,
+  ): () => void {
+    const { symbol, accountId, callback, onError } = params;
+    if (!this.#webSocketCtor) {
+      // Without a socket the account stream never delivers.
+      onError?.(createAvailableToTradeUnavailableError());
+      return NOOP_UNSUBSCRIBE;
+    }
+    return this.subscribeToAccount({
+      accountId,
+      onError,
+      callback: (account) => {
+        if (account) {
+          callback({
+            providerId: this.protocolId,
+            symbol,
+            long: account.spendableBalance,
+            short: account.spendableBalance,
+          });
+          return;
+        }
+        // A wallet switch or deselection: the shown value is another wallet's.
+        onError?.(
+          new Error('Lighter wallet changed; available to trade is unknown'),
+        );
+      },
+    });
+  }
+
   subscribeToPositions(params: SubscribePositionsParams): () => void {
     if (this.#isDisconnected) {
       return NOOP_UNSUBSCRIBE;
@@ -19834,11 +19882,33 @@ export class LighterProvider implements PerpsProvider {
     }
     if (
       type.includes('user_stats') &&
-      message.stats &&
+      (message.stats || type.startsWith('subscribed')) &&
       this.#accountIndex !== null
     ) {
+      if (!message.stats) {
+        if (this.#lastStreamAccount === null) {
+          const error = new Error('Lighter user_stats snapshot has no stats');
+          this.#notifySubscriptionError(error, ['account']);
+          throw error;
+        }
+        return;
+      }
+      let stats: ReturnType<typeof adaptAccountStateFromLighterUserStats>;
+      try {
+        stats = adaptAccountStateFromLighterUserStats(message.stats);
+      } catch (error) {
+        // With no account value yet, a dropped frame would leave readers
+        // waiting; a later frame still recovers the stream.
+        if (this.#lastStreamAccount === null) {
+          this.#notifySubscriptionError(
+            ensureError(error, 'LighterProvider.user_stats'),
+            ['account'],
+          );
+        }
+        throw error;
+      }
       const accountState: AccountState = {
-        ...adaptAccountStateFromLighterUserStats(message.stats),
+        ...stats,
         exchangeAccountStatus: {
           registered: true,
           accountIndex: this.#accountIndex,

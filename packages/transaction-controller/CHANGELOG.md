@@ -10,6 +10,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add optional `assetId` (CAIP-19 asset type) to `RequiredAsset` to identify an asset that `address` alone does not, such as a balance held off-chain ([#11730](https://github.com/MetaMask/core/pull/11730))
+- Add optional `provider` and `requestId` properties to `MetamaskPayMetadata` so the pay controller can resume server strategy requests after a restart ([#11739](https://github.com/MetaMask/core/pull/11739))
+- Add optional `paymentOverride`, `requiresSecondLeg` and `secondLegTransactionId` properties to `MetamaskPayMetadata` so the pay controller can resume server strategy second legs after a restart ([#11852](https://github.com/MetaMask/core/pull/11852))
+
+### Changed
+
+- Bump `fast-json-patch` from `^3.1.1` to `^3.1.2` ([#11815](https://github.com/MetaMask/core/pull/11815))
+- Bump `@metamask/sentinel-api-service` from `^2.3.0` to `^2.4.0` ([#11869](https://github.com/MetaMask/core/pull/11869))
+- Bump `@ethereumjs/util` from `^9.1.0` to `^10.1.3` ([#11659](https://github.com/MetaMask/core/pull/11659))
+
+## [74.6.0]
+
+### Added
+
+- Add `predictKalshiDeposit` and `predictKalshiWithdraw` to `TransactionType` for Predict deposits and withdrawals that use Kalshi ([#11832](https://github.com/MetaMask/core/pull/11832))
 
 ### Changed
 
@@ -2986,7 +3000,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
     All changes listed after this point were applied to this package following the monorepo conversion.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.5.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.6.0...HEAD
+[74.6.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.5.1...@metamask/transaction-controller@74.6.0
 [74.5.1]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.5.0...@metamask/transaction-controller@74.5.1
 [74.5.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.4.1...@metamask/transaction-controller@74.5.0
 [74.4.1]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.4.0...@metamask/transaction-controller@74.4.1

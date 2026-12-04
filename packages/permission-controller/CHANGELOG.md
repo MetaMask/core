@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [16.0.0]
+
+### Changed
+
+- **BREAKING:** `getCaveat` no longer throws `PermissionDoesNotExistError` when the permission is not granted, and returns `undefined` instead ([#11883](https://github.com/MetaMask/core/pull/11883))
+- **BREAKING:** `hasCaveat` no longer throws `PermissionDoesNotExistError` when the permission is not granted, and returns `false` instead ([#11883](https://github.com/MetaMask/core/pull/11883))
+- Bump `immer` from `^11.2.10` to `^11.2.13` ([#11815](https://github.com/MetaMask/core/pull/11815))
+
 ## [15.0.0]
 
 ### Added
@@ -551,7 +559,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
     All changes listed after this point were applied to this package following the monorepo conversion.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/permission-controller@15.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/permission-controller@16.0.0...HEAD
+[16.0.0]: https://github.com/MetaMask/core/compare/@metamask/permission-controller@15.0.0...@metamask/permission-controller@16.0.0
 [15.0.0]: https://github.com/MetaMask/core/compare/@metamask/permission-controller@14.1.0...@metamask/permission-controller@15.0.0
 [14.1.0]: https://github.com/MetaMask/core/compare/@metamask/permission-controller@14.0.0...@metamask/permission-controller@14.1.0
 [14.0.0]: https://github.com/MetaMask/core/compare/@metamask/permission-controller@13.1.1...@metamask/permission-controller@14.0.0

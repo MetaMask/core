@@ -8,6 +8,7 @@ import { generateEIP7702BatchTransaction } from '@metamask/transaction-controlle
 import type {
   AuthorizationList,
   BatchTransactionParams,
+  MetamaskPayMetadata,
   TransactionMeta,
   TransactionParams,
   TransactionType,
@@ -16,10 +17,12 @@ import type { Hex } from '@metamask/utils';
 import { createModuleLogger, parseCaipAssetType } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
+import type { PaymentOverride } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type {
   GetDelegationTransactionCallback,
   PayStrategyExecuteRequest,
+  TransactionData,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../../types.js';
@@ -75,9 +78,29 @@ const log = createModuleLogger(projectLogger, 'server-strategy');
  * target-chain transaction hash, so there is no settlement to read amounts
  * from.
  */
-const MISSING_TARGET_HASH = '0x' as Hex;
+export const MISSING_TARGET_HASH = '0x' as Hex;
 
 const RETRYABLE_CLIENT_ERROR_STATUSES = [408, 429];
+
+export type SecondLeg = {
+  /** Chain the funds settle on and the second leg is submitted on. */
+  chainId: Hex;
+  /** Decimals of the settled token, needed by a post-quote second leg. */
+  decimals?: number;
+  /** Account that receives the settled funds and submits the second leg. */
+  from: Hex;
+  /** Address of the settled token. */
+  tokenAddress: Hex;
+};
+
+export type ServerRequest = {
+  /** ID to poll. */
+  id: string;
+  /** Provider the request was submitted to. */
+  provider: string;
+  /** Whether the intent has no on-chain source transaction hash to poll with. */
+  skipSourceHash?: boolean;
+};
 
 const DOMAIN_FIELD_MAP: Record<string, { name: string; type: string }> = {
   name: { name: 'name', type: 'string' },
@@ -102,7 +125,7 @@ type StepTransaction = {
 };
 
 /** Terminal outcome of a server intent. */
-type ServerCompletion = {
+export type ServerCompletion = {
   lastStatus?: ServerStatus;
   status:
     | ServerStatus.Confirmed
@@ -139,11 +162,16 @@ export async function submitServerQuotes(
 
   let transactionHash: Hex | undefined;
 
+  // Only a single quote is resumable, as the persisted request covers one
+  // quote.
+  const isSingleQuote = quotes.length === 1;
+
   for (const quote of quotes) {
     ({ transactionHash } = await executeSingleServerQuote(
       quote,
       messenger,
       transaction,
+      isSingleQuote,
     ));
   }
 
@@ -263,6 +291,7 @@ async function executeSingleServerQuote(
   quote: TransactionPayQuote<ServerQuote>,
   messenger: TransactionPayControllerMessenger,
   transaction: TransactionMeta,
+  isSingleQuote: boolean,
 ): Promise<{ transactionHash?: Hex }> {
   log('Executing single server quote', quote);
 
@@ -278,6 +307,30 @@ async function executeSingleServerQuote(
   );
 
   const isDepositWallet = Boolean(quote.request.isPolymarketDepositWallet);
+  const isResumable = isSingleQuote && !isDepositWallet;
+  const secondLeg = quote.requiresSecondLeg ? getSecondLeg(quote) : undefined;
+
+  let serverRequest: ServerRequest = {
+    id: quote.original.id,
+    provider: quote.original.provider,
+    ...(quote.original.steps.some(isLighterTransferStep)
+      ? { skipSourceHash: true }
+      : {}),
+  };
+
+  // Persist the request before submitting so it can resume after a restart.
+  // Deposit wallet sweeps need in-memory state, so those quotes are not
+  // resumable.
+  if (isResumable) {
+    const { paymentOverride } = quote.request;
+
+    persistResumeData(transaction.id, messenger, {
+      ...(paymentOverride ? { paymentOverride } : {}),
+      provider: serverRequest.provider,
+      requestId: serverRequest.id,
+      ...(quote.requiresSecondLeg ? { requiresSecondLeg: true } : {}),
+    });
+  }
 
   // Phase 1: off-chain signature steps (e.g. Relay authorize, HyperLiquid deposit).
   // Use quote.request.from (resolved accountOverride) not transaction.txParams.from.
@@ -310,12 +363,20 @@ async function executeSingleServerQuote(
     statusId = await submitTransactionSteps(quote, messenger, transaction);
   }
 
+  // The server submit can return a different ID to poll with.
+  if (statusId) {
+    serverRequest = { ...serverRequest, id: statusId };
+
+    if (isResumable) {
+      persistResumeData(transaction.id, messenger, { requestId: statusId });
+    }
+  }
+
   // Phase 3: poll until the intent settles on the target chain.
   const completion = await waitForServerCompletion(
-    quote.original,
+    serverRequest,
     messenger,
     transaction.id,
-    statusId,
   );
 
   log('Server request completed', completion);
@@ -331,15 +392,7 @@ async function executeSingleServerQuote(
     });
   }
 
-  if (completion.status === ServerStatus.Timeout) {
-    const { lastStatus } = completion;
-    const statusDetail = lastStatus ? ` (last status: ${lastStatus})` : '';
-    throw new Error(`Server intent timed out${statusDetail}`);
-  }
-
-  if (completion.status !== ServerStatus.Confirmed) {
-    throw new Error(`Server intent ${completion.status.toLowerCase()}`);
-  }
+  throwIfNotConfirmed(completion);
 
   // True exact output recipients reconcile the settlement by its hash.
   if (quote.request.isTrueExactOutput && !completion.targetHash) {
@@ -350,15 +403,94 @@ async function executeSingleServerQuote(
 
   // Phase 4: submit the calls the quote could not execute itself, now that the
   // funds have settled on the target chain.
-  const secondLegHash = quote.requiresSecondLeg
-    ? await submitServerSecondLeg(quote, messenger, transaction, targetHash)
+  const secondLegHash = secondLeg
+    ? await submitServerSecondLeg({
+        isPostQuote: Boolean(quote.request.isPostQuote),
+        messenger,
+        secondLeg,
+        targetHash,
+        transaction,
+      })
     : undefined;
 
   // Only complete once every leg has landed, so a failed second leg does not
   // leave the parent transaction flagged as achieved.
+  markIntentComplete(transaction.id, messenger);
+
+  return { transactionHash: secondLegHash ?? targetHash };
+}
+
+/**
+ * Persist the data needed to resume a server request after a restart on the
+ * parent transaction.
+ *
+ * @param transactionId - ID of the parent transaction.
+ * @param messenger - Controller messenger.
+ * @param data - Resume data to merge into `metamaskPay`.
+ */
+function persistResumeData(
+  transactionId: string,
+  messenger: TransactionPayControllerMessenger,
+  data: Pick<
+    MetamaskPayMetadata,
+    'paymentOverride' | 'provider' | 'requestId' | 'requiresSecondLeg'
+  >,
+): void {
+  updateTransaction(
+    { transactionId, messenger, note: 'Add server request for resume' },
+    (tx) => {
+      tx.metamaskPay = { ...tx.metamaskPay, ...data };
+    },
+  );
+}
+
+/**
+ * Get the second leg a server quote requires once its funds settle.
+ *
+ * @param quote - Server quote.
+ * @returns The second leg.
+ */
+function getSecondLeg(quote: TransactionPayQuote<ServerQuote>): SecondLeg {
+  const { from, recipient, targetChainId, targetTokenAddress } = quote.request;
+
+  return {
+    chainId: targetChainId,
+    decimals: quote.original.output.decimals,
+    from: recipient ?? from,
+    tokenAddress: targetTokenAddress,
+  };
+}
+
+/**
+ * Throw if a server intent did not confirm.
+ *
+ * @param completion - Terminal outcome of the intent.
+ */
+export function throwIfNotConfirmed(completion: ServerCompletion): void {
+  if (completion.status === ServerStatus.Timeout) {
+    const { lastStatus } = completion;
+    const statusDetail = lastStatus ? ` (last status: ${lastStatus})` : '';
+    throw new Error(`Server intent timed out${statusDetail}`);
+  }
+
+  if (completion.status !== ServerStatus.Confirmed) {
+    throw new Error(`Server intent ${completion.status.toLowerCase()}`);
+  }
+}
+
+/**
+ * Flag the parent transaction as complete once the intent has settled.
+ *
+ * @param transactionId - ID of the parent transaction.
+ * @param messenger - Controller messenger.
+ */
+export function markIntentComplete(
+  transactionId: string,
+  messenger: TransactionPayControllerMessenger,
+): void {
   updateTransaction(
     {
-      transactionId: transaction.id,
+      transactionId,
       messenger,
       note: 'Intent complete after Server completion',
     },
@@ -366,46 +498,53 @@ async function executeSingleServerQuote(
       tx.isIntentComplete = true;
     },
   );
-
-  return { transactionHash: secondLegHash ?? targetHash };
 }
 
 /**
  * Submit the calls a server quote could not execute itself, from the account
  * the funds settled on.
  *
- * @param quote - Server quote.
- * @param messenger - Controller messenger.
- * @param transaction - Original transaction meta.
- * @param targetHash - Hash of the settlement on the target chain.
+ * @param options - Submit options.
+ * @param options.isPostQuote - Whether the transaction is a post-quote flow.
+ * @param options.messenger - Controller messenger.
+ * @param options.secondLeg - Second leg to submit.
+ * @param options.targetHash - Hash of the settlement on the target chain.
+ * @param options.transaction - Original transaction meta.
  * @returns Hash of the second-leg transaction, if available.
  */
-async function submitServerSecondLeg(
-  quote: TransactionPayQuote<ServerQuote>,
-  messenger: TransactionPayControllerMessenger,
-  transaction: TransactionMeta,
-  targetHash: Hex | undefined,
-): Promise<Hex | undefined> {
-  const { from, isPostQuote, recipient, targetChainId, targetTokenAddress } =
-    quote.request;
+export async function submitServerSecondLeg({
+  isPostQuote,
+  messenger,
+  secondLeg,
+  targetHash,
+  transaction,
+}: {
+  isPostQuote: boolean;
+  messenger: TransactionPayControllerMessenger;
+  secondLeg: SecondLeg;
+  targetHash: Hex | undefined;
+  transaction: TransactionMeta;
+}): Promise<Hex | undefined> {
+  const { chainId, from, tokenAddress } = secondLeg;
 
   const { transactionHash } = await submitSecondLeg({
-    chainId: targetChainId,
-    from: recipient ?? from,
+    chainId,
+    from,
     // Post-quote flows carry no calls of their own, so the payment override
     // builds the batch for the settled amount.
     getCalls: isPostQuote
       ? async (sourceAmountRaw): Promise<BatchTransactionParams[]> =>
           await buildPaymentOverrideCalls({
+            // Always set for a post-quote second leg.
+            decimals: secondLeg.decimals as number,
             messenger,
-            quote,
             sourceAmountRaw,
             transaction,
           })
       : undefined,
     messenger,
     settlementHash: targetHash === MISSING_TARGET_HASH ? undefined : targetHash,
-    tokenAddress: targetTokenAddress,
+    tokenAddress,
     transaction,
   });
 
@@ -416,41 +555,72 @@ async function submitServerSecondLeg(
  * Build the second-leg batch from the payment override for the settled amount.
  *
  * @param options - Build options.
+ * @param options.decimals - Decimals of the settled token.
  * @param options.messenger - Controller messenger.
- * @param options.quote - Server quote that settled.
  * @param options.sourceAmountRaw - Settled amount in raw units.
  * @param options.transaction - Original transaction meta.
  * @returns The batch calls.
  */
 async function buildPaymentOverrideCalls({
+  decimals,
   messenger,
-  quote,
   sourceAmountRaw,
   transaction,
 }: {
+  decimals: number;
   messenger: TransactionPayControllerMessenger;
-  quote: TransactionPayQuote<ServerQuote>;
   sourceAmountRaw: string;
   transaction: TransactionMeta;
 }): Promise<BatchTransactionParams[]> {
-  const { transactionData } = messenger.call(
-    'TransactionPayController:getState',
-  );
-
-  const amount = new BigNumber(sourceAmountRaw)
-    .shiftedBy(-quote.original.output.decimals)
-    .toFixed();
+  const amount = new BigNumber(sourceAmountRaw).shiftedBy(-decimals).toFixed();
 
   const { calls } = await messenger.call(
     'TransactionPayController:getPaymentOverrideData',
     {
       amount,
       transaction,
-      transactionData: transactionData[transaction.id],
+      transactionData: getPaymentOverrideTransactionData(
+        transaction,
+        messenger,
+      ),
     },
   );
 
   return calls;
+}
+
+/**
+ * Get the pay controller data passed to the payment override of a post-quote
+ * second leg.
+ *
+ * The pay controller does not persist its transaction data, so after a
+ * restart it is rebuilt from the persisted payment override. The override
+ * only reads `atomic`, `isPostQuote` and `paymentOverride`, and a post-quote
+ * second leg is only required when the flow is not atomic.
+ *
+ * @param transaction - Original transaction meta.
+ * @param messenger - Controller messenger.
+ * @returns The transaction data.
+ */
+export function getPaymentOverrideTransactionData(
+  transaction: TransactionMeta,
+  messenger: TransactionPayControllerMessenger,
+): TransactionData {
+  const { transactionData } = messenger.call(
+    'TransactionPayController:getState',
+  );
+
+  return (
+    transactionData[transaction.id] ?? {
+      atomic: false,
+      isLoading: false,
+      isPostQuote: true,
+      paymentOverride: transaction.metamaskPay?.paymentOverride as
+        | PaymentOverride
+        | undefined,
+      tokens: [],
+    }
+  );
 }
 
 /**
@@ -1368,23 +1538,28 @@ function deriveEIP712DomainType(
  * The server owns the provider-specific timeout and reports it as a `TIMEOUT`
  * status, so there is no local polling timeout.
  *
- * @param quote - Server quote being polled.
+ * Elapsed time is measured from the parent transaction's `submittedTime`, set
+ * when the pay publish hook starts, so it carries over a restart.
+ *
+ * @param serverRequest - Server request being polled.
+ * @param serverRequest.id - ID to poll, either the quote ID or the ID returned by
+ * the server submit.
+ * @param serverRequest.provider - Provider the request was submitted to.
  * @param messenger - Controller messenger.
  * @param transactionId - ID of the parent transaction.
- * @param statusId - ID returned by the server submit, used instead of the quote ID when set.
  * @returns The terminal status and the target-chain hash when reported.
  */
-async function waitForServerCompletion(
-  quote: ServerQuote,
+export async function waitForServerCompletion(
+  serverRequest: ServerRequest,
   messenger: TransactionPayControllerMessenger,
   transactionId: string,
-  statusId?: string,
 ): Promise<ServerCompletion> {
   const pollingInterval = getServerPollingInterval(messenger);
 
   log('Server polling config', { pollingInterval });
 
-  const startTime = Date.now();
+  const startTime =
+    getTransaction(transactionId, messenger)?.submittedTime ?? Date.now();
 
   let lastStatus: ServerStatus | undefined;
   let sourceHashEmitted = false;
@@ -1398,7 +1573,7 @@ async function waitForServerCompletion(
       // A Lighter withdrawal has no on-chain source transaction. The hash the
       // status endpoint reports for it is the Lighter transfer hash, which the
       // endpoint rejects as a `hash` input, so the quote ID alone tracks it.
-      const hash = quote.steps.some(isLighterTransferStep)
+      const hash = serverRequest.skipSourceHash
         ? undefined
         : (tx?.metamaskPay?.sourceHash ?? tx?.hash);
 
@@ -1407,9 +1582,9 @@ async function waitForServerCompletion(
       statusResponse = await getServerStatus(messenger, {
         elapsedMs: Date.now() - startTime,
         hash,
-        id: statusId ?? quote.id,
+        id: serverRequest.id,
         logs: sourceLogs,
-        provider: quote.provider,
+        provider: serverRequest.provider,
       });
     } catch (error) {
       if (isClientError(error)) {

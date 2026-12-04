@@ -17,6 +17,9 @@
       "path": "../claims-controller"
     },
     {
+      "path": "../chain-agnostic-permission"
+    },
+    {
       "path": "../client-controller"
     },
     {
@@ -81,6 +84,9 @@
     },
     {
       "path": "../geolocation-controller"
+    },
+    {
+      "path": "../json-rpc-engine"
     },
     {
       "path": "../signature-controller"

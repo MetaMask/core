@@ -49,7 +49,7 @@ import { processLighterRequest } from './lighter.js';
 import { fetchServerQuote } from './server-api.js';
 import { getServerQuotes } from './server-quotes.js';
 import { validateServerQuotes } from './server-validation.js';
-import type { ServerQuote, ServerStep } from './types.js';
+import type { ServerQuote } from './types.js';
 
 vi.mock(import('./lighter.js'), async (importOriginal) => ({
   ...(await importOriginal()),
@@ -530,7 +530,7 @@ describe('server-quotes', () => {
     );
   });
 
-  describe('Lighter transfer fee', () => {
+  describe('Lighter transfer step', () => {
     const LIGHTER_STEP_MOCK = {
       type: 'lighterTransfer',
       toAccountIndex: 731033,
@@ -542,9 +542,7 @@ describe('server-quotes', () => {
       memo: `0x${'ab'.repeat(32)}`,
     } as const;
 
-    async function getQuoteFees(
-      steps: ServerStep[],
-    ): Promise<TransactionPayFees> {
+    async function getQuoteFees(): Promise<TransactionPayFees> {
       vi.mocked(processLighterRequest).mockResolvedValue({
         sender: '770167',
       });
@@ -552,7 +550,10 @@ describe('server-quotes', () => {
         results: [
           {
             ...FULFILLED_RESULT_MOCK,
-            quote: { ...FULFILLED_RESULT_MOCK.quote, steps },
+            quote: {
+              ...FULFILLED_RESULT_MOCK.quote,
+              steps: [LIGHTER_STEP_MOCK],
+            },
           },
         ],
       });
@@ -575,14 +576,14 @@ describe('server-quotes', () => {
       return quotes[0].fees;
     }
 
-    it('adds the transfer fee to the provider fee', async () => {
-      const fees = await getQuoteFees([LIGHTER_STEP_MOCK]);
+    it('uses the server provider fee without adding the transfer step fee', async () => {
+      const fees = await getQuoteFees();
 
-      expect(fees.provider.usd).toBe('1.25');
+      expect(fees.provider.usd).toBe('0.25');
     });
 
     it('has no source network fee', async () => {
-      const fees = await getQuoteFees([LIGHTER_STEP_MOCK]);
+      const fees = await getQuoteFees();
 
       expect(fees.sourceNetwork.estimate.raw).toBe('0');
     });
@@ -619,12 +620,6 @@ describe('server-quotes', () => {
       });
 
       expect(quotes[0].original.sender).toBe('770167');
-    });
-
-    it('leaves the provider fee unchanged when there is no transfer step', async () => {
-      const fees = await getQuoteFees([DEPOSIT_STEP_MOCK]);
-
-      expect(fees.provider.usd).toBe('0.25');
     });
   });
 
@@ -3006,7 +3001,7 @@ describe('server-quotes', () => {
         isEIP7702ChainMock.mockReturnValue(true);
       });
 
-      it('embeds calls as an exact output quote if atomic max is supported', async () => {
+      it('embeds calls as an exact output quote supporting deferred calls if atomic max is supported', async () => {
         isAtomicMaxSupportedMock.mockReturnValue(true);
 
         await getServerQuotes({
@@ -3022,7 +3017,7 @@ describe('server-quotes', () => {
         expect(body.calls).toHaveLength(2);
         expect(body.amount).toBe(QUOTE_REQUEST_MOCK.targetAmountMinimum);
         expect(body.tradeType).toBe(TradeType.ExactOutput);
-        expect(body.supportsDeferredCalls).toBeUndefined();
+        expect(body.supportsDeferredCalls).toBe(true);
         expect(isAtomicMaxSupportedMock).toHaveBeenCalledWith({
           messenger,
           request: expect.objectContaining({ isMaxAmount: true }),

@@ -1,6 +1,6 @@
 {
   "name": "@metamask/wallet",
-  "version": "24.0.0",
+  "version": "24.1.0",
   "description": "Provides a shared framework for building MetaMask wallets",
   "keywords": [
     "Ethereum",
@@ -58,6 +58,7 @@
     "@metamask/approval-controller": "^10.0.0",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/browser-passworder": "^6.0.0",
+    "@metamask/chain-agnostic-permission": "^3.0.1",
     "@metamask/claims-controller": "^1.1.0",
     "@metamask/client-controller": "^2.0.0",
     "@metamask/config-registry-controller": "^6.0.0",
@@ -66,23 +67,26 @@
     "@metamask/core-backend": "^15.0.0",
     "@metamask/gas-fee-controller": "^27.1.1",
     "@metamask/geolocation-controller": "^2.0.0",
+    "@metamask/json-rpc-engine": "^11.0.0",
     "@metamask/keyring-controller": "^28.2.2",
     "@metamask/logging-controller": "^10.0.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/network-controller": "^38.0.1",
     "@metamask/network-enablement-controller": "^7.1.4",
     "@metamask/passkey-controller": "^4.1.0",
-    "@metamask/permission-controller": "^15.0.0",
+    "@metamask/permission-controller": "^16.0.0",
     "@metamask/remote-feature-flag-controller": "^7.0.0",
+    "@metamask/rpc-errors": "^7.0.3",
     "@metamask/scure-bip39": "^2.1.1",
     "@metamask/seedless-onboarding-controller": "^13.0.0",
-    "@metamask/selected-network-controller": "^27.1.1",
+    "@metamask/selected-network-controller": "^27.1.2",
     "@metamask/shield-controller": "^7.1.2",
     "@metamask/signature-controller": "^40.1.1",
     "@metamask/storage-service": "^2.0.0",
     "@metamask/subscription-controller": "^16.0.1",
-    "@metamask/transaction-controller": "^74.5.1",
-    "@metamask/utils": "^12.1.0"
+    "@metamask/transaction-controller": "^74.6.0",
+    "@metamask/utils": "^12.1.0",
+    "readable-stream": "^4.8.0"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
@@ -91,8 +95,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.3.8",
-    "vitest": "5.1.1"
+    "vite": "^8.4.0",
+    "vitest": "5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

@@ -7,6 +7,7 @@ import { createModuleLogger } from '@metamask/utils';
 import { TransactionPayStrategy } from '../constants.js';
 import { projectLogger } from '../logger.js';
 import type {
+  TransactionData,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../types.js';
@@ -66,18 +67,22 @@ export class TransactionPayPublishHook {
 
     const transactionData = controllerState.transactionData?.[transactionId];
 
-    // No-op quotes mark direct routes and cannot be executed by any strategy.
-    const quotes = (
-      (transactionData?.quotes as TransactionPayQuote<unknown>[]) ?? []
-    ).filter((quote) => quote.strategy !== TransactionPayStrategy.None);
+    const rawQuotes =
+      (transactionData?.quotes as TransactionPayQuote<unknown>[]) ?? [];
 
-    const isFiatSelected = Boolean(
-      transactionData?.fiatPayment?.selectedPaymentMethodId,
+    // No-op quotes mark direct routes and cannot be executed by any strategy.
+    const quotes = rawQuotes.filter(
+      (quote) => quote.strategy !== TransactionPayStrategy.None,
     );
 
     if (!quotes.length) {
-      if (isFiatSelected) {
-        throw new Error('Fiat: Missing quote');
+      const missingQuoteError = this.#getMissingQuoteError(
+        transactionData,
+        rawQuotes,
+      );
+
+      if (missingQuoteError) {
+        throw new Error(missingQuoteError);
       }
 
       log('Skipping as no executable quotes found', { transactionId });
@@ -106,5 +111,54 @@ export class TransactionPayPublishHook {
       messenger: this.#messenger,
       transaction: transactionMeta,
     });
+  }
+
+  #getMissingQuoteError(
+    transactionData: TransactionData | undefined,
+    rawQuotes: TransactionPayQuote<unknown>[],
+  ): string | undefined {
+    if (!transactionData) {
+      return undefined;
+    }
+
+    const {
+      fiatPayment,
+      isHyperliquidSource,
+      isPolymarketDepositWallet,
+      isQuoteRequired,
+      paymentOverride,
+      paymentToken,
+      sourceAmounts,
+    } = transactionData;
+
+    if (fiatPayment?.selectedPaymentMethodId) {
+      return 'Fiat: Missing quote';
+    }
+
+    if (
+      isHyperliquidSource ||
+      isPolymarketDepositWallet ||
+      isQuoteRequired ||
+      Boolean(paymentOverride) ||
+      Boolean(sourceAmounts?.length)
+    ) {
+      return 'Missing quote';
+    }
+
+    if (!paymentToken) {
+      return undefined;
+    }
+
+    const noOpQuote = rawQuotes.find(
+      (quote) => quote.strategy === TransactionPayStrategy.None,
+    );
+
+    const noOpAssetId = noOpQuote?.request?.sourceAssetId?.toLowerCase();
+
+    if (!noOpAssetId || noOpAssetId !== paymentToken.assetId.toLowerCase()) {
+      return 'Missing quote';
+    }
+
+    return undefined;
   }
 }

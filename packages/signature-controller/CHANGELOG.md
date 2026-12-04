@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `uuid` from `^14.0.2` to `^14.0.3` ([#11645](https://github.com/MetaMask/core/pull/11645))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 
+### Fixed
+
+- `newUnsignedTypedMessage` now rejects `Delegation` typed signature requests from external origins if `delegator` is not a string, or is declared as an `address` and is not a `0x`-prefixed, 20-byte hex string, so the internal-account check always compares the signed address ([#11802](https://github.com/MetaMask/core/pull/11802), [#11811](https://github.com/MetaMask/core/pull/11811))
+
 ## [40.1.1]
 
 ### Changed

@@ -905,6 +905,16 @@ export enum TransactionType {
   predictDepositAndOrder = 'predictDepositAndOrder',
 
   /**
+   * Deposit funds for predictions on Kalshi via Predict.
+   */
+  predictKalshiDeposit = 'predictKalshiDeposit',
+
+  /**
+   * Withdraw funds from Predict to Kalshi.
+   */
+  predictKalshiWithdraw = 'predictKalshiWithdraw',
+
+  /**
    * Sell a position via Predict.
    *
    * @deprecated Not used.
@@ -2253,12 +2263,47 @@ export type MetamaskPayMetadata = {
   networkFeeFiat?: string;
 
   /**
+   * Payment override selected for the transaction (e.g. "moneyAccount"),
+   * persisted so the payment override data can be rebuilt after a restart.
+   * TC does not read this field.
+   */
+  paymentOverride?: string;
+
+  /**
+   * Provider the pay controller submitted the request to (e.g. "relay",
+   * "m0"), persisted so its status can be polled again after a restart.
+   * TC does not read this field.
+   */
+  provider?: string;
+
+  /**
+   * ID of the request submitted to `provider`, persisted so its status can be
+   * polled again after a restart.
+   * TC does not read this field.
+   */
+  requestId?: string;
+
+  /**
+   * Whether the pay controller must submit a second leg once the funds
+   * settle, persisted so it can still be submitted after a restart.
+   * TC does not read this field.
+   */
+  requiresSecondLeg?: boolean;
+
+  /**
    * Timestamp (ms since epoch) set by the pay controller when it first starts
    * resuming this transaction after a restart. Later restarts keep resuming
    * until the pay controller's resume timeout has passed since this time.
    * TC does not read this field.
    */
   resumeAttemptedAt?: number;
+
+  /**
+   * ID of the transaction submitted as the second leg, persisted so a resume
+   * after a restart does not submit it again.
+   * TC does not read this field.
+   */
+  secondLegTransactionId?: string;
 
   /** Source chain transaction hash if no local transaction. */
   sourceHash?: Hex;

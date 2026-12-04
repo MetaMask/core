@@ -59,7 +59,6 @@ import {
 } from './constants.js';
 import { hasServerDepositStep } from './deposit-step.js';
 import {
-  getLighterTransferFee,
   isLighterAsset,
   isLighterSourceRequest,
   LighterNormalizer,
@@ -466,10 +465,8 @@ async function buildServerQuoteRequest(
     // Prefer atomic execution, but let providers that cannot run the calls
     // still quote for the funds. The response determines whether execution is
     // deferred. Post-quote flows submit their own calls and must not opt in.
-    // Atomic max quotes are only valid when the calls are executed by the
-    // provider, so they must not opt in either.
+    // Max quotes whose calls are deferred run the calls as a second leg.
     if (
-      !isMaxAmount &&
       canDeferCalls({
         accountSupports7702,
         messenger,
@@ -769,12 +766,11 @@ async function normalizeQuote(
   );
 
   // Any reserved HyperLiquid activation fee is withheld from the source send,
-  // and Lighter debits its transfer fee on top of the amount sent. Both are
-  // surfaced in the provider fee, as they come out of what the user receives.
+  // so it is surfaced in the provider fee as it reduces what the user receives.
   const provider = getFiatValueFromUsd(
-    new BigNumber(quote.fees.provider)
-      .plus(quoteRequest.hyperliquidActivationFeeUsd ?? '0')
-      .plus(getLighterTransferFee(quote.steps)),
+    new BigNumber(quote.fees.provider).plus(
+      quoteRequest.hyperliquidActivationFeeUsd ?? '0',
+    ),
     usdToFiatRate,
   );
 

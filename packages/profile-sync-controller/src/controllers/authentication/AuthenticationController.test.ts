@@ -24,6 +24,7 @@ import {
 } from '../../sdk/index.js';
 import {
   MOCK_ACCESS_JWT,
+  MOCK_MFA_APPROVALS_URL,
   MOCK_MFA_CREDENTIALS_RESPONSE,
   MOCK_VERIFICATION_ACCESS_TOKEN_RESPONSE,
   MOCK_MFA_ENROLL_COMPLETE_RESPONSE,
@@ -4731,6 +4732,114 @@ describe('MFA while the wallet is locked', () => {
     });
   });
 
+  describe('requestSocialLoginMfaApproval', () => {
+    const request = {
+      requestHash: `0x${'a'.repeat(64)}`,
+      audiences: ['escrow'],
+      reason: { operation: 'recovery.approve' },
+    };
+    const approvalResponse = { approval: 'approval-jwt', expires_in: 300 };
+
+    /**
+     * Builds a token as `completeSocialLoginVerification` returns it.
+     *
+     * @param obtainedAt - When the token was obtained.
+     * @returns The verification token.
+     */
+    function buildVerificationToken(
+      obtainedAt = Date.now(),
+    ): VerificationToken {
+      return {
+        accessToken: 'verification-access-token',
+        expiresIn: 300,
+        obtainedAt,
+        claims: { sub: 'profile-id', amr: ['passkey'], exp: 4102444800 },
+      };
+    }
+
+    it('requests an approval with the social login token, without a sign-in or cached state', async () => {
+      mockSocialLoginExchange();
+      const approvals = nock(MOCK_MFA_APPROVALS_URL, {
+        reqheaders: { authorization: socialBearer },
+      })
+        .post('', {
+          request_hash: request.requestHash,
+          audiences: ['escrow'],
+          include_identifiers: false,
+        })
+        .reply(200, approvalResponse);
+      const { controller } = createController();
+      const stateBefore = controller.state;
+
+      expect(
+        await controller.requestSocialLoginMfaApproval({
+          ...request,
+          includeIdentifiers: false,
+        }),
+      ).toStrictEqual({ approval: 'approval-jwt', expiresIn: 300 });
+      expect(approvals.isDone()).toBe(true);
+      expect(controller.state).toBe(stateBefore);
+    });
+
+    it('proves the verification with its token, without the social login', async () => {
+      const mockSocialLoginUrl = handleMockSocialLogin();
+      const approvals = nock(MOCK_MFA_APPROVALS_URL, {
+        reqheaders: { authorization: 'Bearer verification-access-token' },
+      })
+        .post('', { request_hash: request.requestHash, audiences: ['escrow'] })
+        .reply(200, approvalResponse);
+      const { controller } = createController({ vault: null });
+
+      await controller.requestSocialLoginMfaApproval({
+        ...request,
+        verificationToken: buildVerificationToken(),
+      });
+
+      expect(approvals.isDone()).toBe(true);
+      expect(mockSocialLoginUrl.isDone()).toBe(false);
+    });
+
+    it('asks to verify again when the verification token has expired', async () => {
+      const approvals = nock(MOCK_MFA_APPROVALS_URL)
+        .post('')
+        .reply(200, approvalResponse);
+      const { controller } = createController();
+
+      await expect(
+        controller.requestSocialLoginMfaApproval({
+          ...request,
+          verificationToken: buildVerificationToken(Date.now() - 300_000),
+        }),
+      ).rejects.toMatchObject({ mfaCode: 'aal2_required' });
+      expect(approvals.isDone()).toBe(false);
+    });
+
+    it('rejects an invalid request without calling the server', async () => {
+      const mockSocialLoginUrl = handleMockSocialLogin();
+      const { controller } = createController();
+
+      await expect(
+        controller.requestSocialLoginMfaApproval({
+          ...request,
+          requestHash: '0x1234',
+        }),
+      ).rejects.toThrow('requestHash');
+      expect(mockSocialLoginUrl.isDone()).toBe(false);
+    });
+
+    it('is exposed via the messenger registry', async () => {
+      nock(MOCK_MFA_APPROVALS_URL).post('').reply(200, approvalResponse);
+      const { baseMessenger } = createController();
+
+      expect(
+        await baseMessenger.call(
+          'AuthenticationController:requestSocialLoginMfaApproval',
+          { ...request, verificationToken: buildVerificationToken() },
+        ),
+      ).toStrictEqual({ approval: 'approval-jwt', expiresIn: 300 });
+    });
+  });
+
   describe('when the wallet is unlocked', () => {
     const reason = { operation: 'recovery.verifyFirstFactor' };
     const calls: [
@@ -4756,6 +4865,15 @@ describe('MFA while the wallet is locked', () => {
           await controller.completeSocialLoginVerification({
             flowId: 'flow-id',
             proof: passkeyProof,
+            reason,
+          }),
+      ],
+      [
+        'requestSocialLoginMfaApproval',
+        async (controller): Promise<unknown> =>
+          await controller.requestSocialLoginMfaApproval({
+            requestHash: `0x${'a'.repeat(64)}`,
+            audiences: ['escrow'],
             reason,
           }),
       ],

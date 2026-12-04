@@ -248,6 +248,22 @@ describe('createChartWidget', () => {
     expect(disabled).not.toContain('left_toolbar');
   });
 
+  it('disables edit_buttons_in_legend when the legend overlay is enabled', () => {
+    const config: ChartConfig = {
+      ...baseConfig,
+      legendOverlay: { enabled: true },
+    };
+    createChartWidget(config, defaultOptions);
+    const args = ctor.mock.calls[0][0] as Record<string, unknown>;
+    expect(args.disabled_features).toContain('edit_buttons_in_legend');
+  });
+
+  it('keeps edit_buttons_in_legend when the legend overlay is disabled', () => {
+    createChartWidget(baseConfig, defaultOptions);
+    const args = ctor.mock.calls[0][0] as Record<string, unknown>;
+    expect(args.disabled_features).not.toContain('edit_buttons_in_legend');
+  });
+
   it('includes custom_themes with palette shades for success/error', () => {
     createChartWidget(baseConfig, defaultOptions);
     const args = ctor.mock.calls[0][0] as Record<string, unknown>;

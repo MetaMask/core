@@ -6,7 +6,6 @@ import { PaymentOverride } from '../../constants.js';
 import type { QuoteRequest } from '../../types.js';
 import {
   getLighterAccountIndex,
-  getLighterTransferFee,
   isLighterAsset,
   isLighterSourceRequest,
   isLighterTransferStep,
@@ -118,24 +117,6 @@ describe('Lighter transfer steps', () => {
 
     it('is false for another step', () => {
       expect(isLighterTransferStep(SIGNATURE_STEP_MOCK)).toBe(false);
-    });
-  });
-
-  describe('getLighterTransferFee', () => {
-    it('sums the fees of the transfer steps in USDC', () => {
-      const fee = getLighterTransferFee([
-        TRANSFER_STEP_MOCK,
-        { ...TRANSFER_STEP_MOCK, usdcFee: 500000 },
-        SIGNATURE_STEP_MOCK,
-      ]);
-
-      expect(fee.toString(10)).toBe('3.5');
-    });
-
-    it('is zero without transfer steps', () => {
-      expect(getLighterTransferFee([SIGNATURE_STEP_MOCK]).toString(10)).toBe(
-        '0',
-      );
     });
   });
 });
