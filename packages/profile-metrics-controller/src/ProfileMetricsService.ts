@@ -20,6 +20,7 @@ import {
   string,
   type as structType,
 } from '@metamask/superstruct';
+import { CircuitState } from 'cockatiel';
 import type { IDisposable } from 'cockatiel';
 
 import type { ProfileMetricsServiceMethodActions } from './ProfileMetricsService-method-action-types.js';
@@ -55,6 +56,63 @@ const VerifiedAccountsResponseStruct = array(
  * service's actions and events.
  */
 export const serviceName = 'ProfileMetricsService';
+
+/** State of the relevant service circuit when an operation rejected. */
+export type ProfileMetricsBreakerStatus =
+  | 'closed'
+  | 'open'
+  | 'half_open'
+  | 'isolated';
+
+// Keep snapshots out of raw errors and preserve their identities and retry types.
+const errorCircuitSnapshots = new WeakMap<
+  object,
+  ProfileMetricsBreakerStatus
+>();
+
+/**
+ * Read the circuit snapshot captured when a service operation failed.
+ *
+ * @param error - The original rejected value.
+ * @returns The breaker status, or undefined for errors outside service policies.
+ */
+export function getProfileMetricsErrorBreakerStatus(
+  error: unknown,
+): ProfileMetricsBreakerStatus | undefined {
+  if (error !== null && typeof error === 'object') {
+    return errorCircuitSnapshots.get(error);
+  }
+  return undefined;
+}
+
+/**
+ * Execute a policy without changing its error or retry behavior, recording the
+ * relevant circuit's state immediately after rejection. Parallel nonce chunks
+ * share a breaker, so this is a snapshot, not attribution of a state transition.
+ *
+ * @param policy - The policy for this endpoint.
+ * @param operation - The request to execute.
+ * @returns The request result.
+ */
+async function executeWithCircuitSnapshot<Result>(
+  policy: ServicePolicy,
+  operation: () => Promise<Result>,
+): Promise<Result> {
+  try {
+    return await policy.execute(operation);
+  } catch (error) {
+    if (error !== null && typeof error === 'object') {
+      const statuses: Record<CircuitState, ProfileMetricsBreakerStatus> = {
+        [CircuitState.Closed]: 'closed',
+        [CircuitState.Open]: 'open',
+        [CircuitState.HalfOpen]: 'half_open',
+        [CircuitState.Isolated]: 'isolated',
+      };
+      errorCircuitSnapshots.set(error, statuses[policy.getCircuitState()]);
+    }
+    throw error;
+  }
+}
 
 /**
  * A failure from the nonce request's fetch call, not its authentication or parsing.
@@ -443,53 +501,58 @@ export class ProfileMetricsService {
     identifiers: string[],
     entropySourceId: string | null | undefined,
   ): Promise<Record<string, string>> {
-    return await this.#fetchNoncesPolicy.execute(async () => {
-      const authToken = await this.#messenger.call(
-        'AuthenticationController:getBearerToken',
-        entropySourceId ?? undefined,
-      );
-      const url = new URL(`${this.#baseURL}/nonce/batch`);
-      const requestOptions: RequestInit = {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ identifiers }),
-        credentials: 'omit',
-      };
-      let localResponse: Response;
-      try {
-        localResponse = await this.#fetch(url, requestOptions);
-      } catch (cause) {
-        throw new ProfileMetricsFetchError(cause);
-      }
-      if (!localResponse.ok) {
-        throw new HttpError(
-          localResponse.status,
-          `Fetching '${url.toString()}' failed with status '${localResponse.status}'`,
+    return await executeWithCircuitSnapshot(
+      this.#fetchNoncesPolicy,
+      async () => {
+        const authToken = await this.#messenger.call(
+          'AuthenticationController:getBearerToken',
+          entropySourceId ?? undefined,
         );
-      }
-      const body: unknown = await localResponse.json();
-      if (!NonceBatchResponseStruct.is(body)) {
-        throw new Error(`Malformed response received from '${url.toString()}'`);
-      }
-      const result: Record<string, string> = {};
-      for (const entry of body) {
-        result[entry.identifier] = entry.nonce;
-      }
-      const echoesRequest =
-        body.length === identifiers.length &&
-        identifiers.every((id) =>
-          Object.prototype.hasOwnProperty.call(result, id),
-        );
-      if (!echoesRequest) {
-        throw new Error(
-          `Fetching '${url.toString()}' returned a response whose identifier set does not match the request`,
-        );
-      }
-      return result;
-    });
+        const url = new URL(`${this.#baseURL}/nonce/batch`);
+        const requestOptions: RequestInit = {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ identifiers }),
+          credentials: 'omit',
+        };
+        let localResponse: Response;
+        try {
+          localResponse = await this.#fetch(url, requestOptions);
+        } catch (cause) {
+          throw new ProfileMetricsFetchError(cause);
+        }
+        if (!localResponse.ok) {
+          throw new HttpError(
+            localResponse.status,
+            `Fetching '${url.toString()}' failed with status '${localResponse.status}'`,
+          );
+        }
+        const body: unknown = await localResponse.json();
+        if (!NonceBatchResponseStruct.is(body)) {
+          throw new Error(
+            `Malformed response received from '${url.toString()}'`,
+          );
+        }
+        const result: Record<string, string> = {};
+        for (const entry of body) {
+          result[entry.identifier] = entry.nonce;
+        }
+        const echoesRequest =
+          body.length === identifiers.length &&
+          identifiers.every((id) =>
+            Object.prototype.hasOwnProperty.call(result, id),
+          );
+        if (!echoesRequest) {
+          throw new Error(
+            `Fetching '${url.toString()}' returned a response whose identifier set does not match the request`,
+          );
+        }
+        return result;
+      },
+    );
   }
 
   /**
@@ -511,35 +574,40 @@ export class ProfileMetricsService {
   async fetchVerifiedAccounts(
     entropySourceId?: string | null,
   ): Promise<ProfileAccount[]> {
-    return await this.#fetchVerifiedAccountsPolicy.execute(async () => {
-      const authToken = await this.#messenger.call(
-        'AuthenticationController:getBearerToken',
-        entropySourceId ?? undefined,
-      );
-      const url = new URL(
-        `${this.#baseURL}/profile/accounts?verified_only=true`,
-      );
-      const response = await this.#fetch(url, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${authToken}` },
-        credentials: 'omit',
-      });
-      if (!response.ok) {
-        throw new HttpError(
-          response.status,
-          `Fetching '${url.toString()}' failed with status '${response.status}'`,
+    return await executeWithCircuitSnapshot(
+      this.#fetchVerifiedAccountsPolicy,
+      async () => {
+        const authToken = await this.#messenger.call(
+          'AuthenticationController:getBearerToken',
+          entropySourceId ?? undefined,
         );
-      }
-      const body: unknown = await response.json();
-      let accounts: ProfileAccount[];
-      try {
-        accounts = create(body, VerifiedAccountsResponseStruct);
-      } catch {
-        throw new Error(`Malformed response received from '${url.toString()}'`);
-      }
-      // The backend may return unverified entries despite verified_only=true.
-      return accounts.filter(({ verified }) => verified);
-    });
+        const url = new URL(
+          `${this.#baseURL}/profile/accounts?verified_only=true`,
+        );
+        const response = await this.#fetch(url, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${authToken}` },
+          credentials: 'omit',
+        });
+        if (!response.ok) {
+          throw new HttpError(
+            response.status,
+            `Fetching '${url.toString()}' failed with status '${response.status}'`,
+          );
+        }
+        const body: unknown = await response.json();
+        let accounts: ProfileAccount[];
+        try {
+          accounts = create(body, VerifiedAccountsResponseStruct);
+        } catch {
+          throw new Error(
+            `Malformed response received from '${url.toString()}'`,
+          );
+        }
+        // The backend may return unverified entries despite verified_only=true.
+        return accounts.filter(({ verified }) => verified);
+      },
+    );
   }
 
   /**
@@ -549,7 +617,7 @@ export class ProfileMetricsService {
    * @returns The response from the API.
    */
   async submitMetrics(data: ProfileMetricsSubmitMetricsRequest): Promise<void> {
-    await this.#submitMetricsPolicy.execute(async () => {
+    await executeWithCircuitSnapshot(this.#submitMetricsPolicy, async () => {
       const authToken = await this.#messenger.call(
         'AuthenticationController:getBearerToken',
         data.entropySourceId ?? undefined,

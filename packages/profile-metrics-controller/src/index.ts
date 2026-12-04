@@ -3,6 +3,11 @@ export type {
   ProfileMetricsControllerEvents,
   ProfileMetricsControllerGetStateAction,
   ProfileMetricsControllerMessenger,
+  ProfileMetricsControllerProofReconciliationCompletedEvent,
+  ProfileMetricsControllerSyncQueueProcessedEvent,
+  ProfileMetricsSyncQueueResult,
+  ProfileMetricsFailure,
+  ProofReconciliationResult,
   ProfileMetricsControllerState,
   ProfileMetricsControllerStateChangeEvent,
 } from './ProfileMetricsController.js';
@@ -12,6 +17,7 @@ export {
 } from './ProfileMetricsController.js';
 export type {
   ProfileAccount,
+  ProfileMetricsBreakerStatus,
   ProfileMetricsServiceActions,
   ProfileMetricsServiceEvents,
   ProfileMetricsServiceMessenger,

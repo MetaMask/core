@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Publish `ProfileMetricsController:proofReconciliationCompleted` with per-batch recovery counts and `ProfileMetricsController:syncQueueProcessed` with per-tick queue submission and proof counts ([#????](https://github.com/MetaMask/core/pull/????))
+  - Both events aggregate failures by stage, error category, optional HTTP status, bounded namespace, and optional circuit-breaker snapshot without account identifiers.
+
 ## [6.0.0]
 
 ### Added
