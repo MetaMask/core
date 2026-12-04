@@ -8,6 +8,7 @@ import type {
   NetworkControllerGetStateAction,
 } from '@metamask/network-controller';
 import type { PreferencesControllerGetStateAction } from '@metamask/preferences-controller';
+import type { SentinelApiServiceGetNetworksAction } from '@metamask/sentinel-api-service';
 import type { Infer } from '@metamask/superstruct';
 import {
   array,
@@ -30,7 +31,8 @@ type Actions =
   | NetworkControllerGetNetworkClientByIdAction
   | TransactionControllerGetStateAction
   | PreferencesControllerGetStateAction
-  | NetworkControllerGetStateAction;
+  | NetworkControllerGetStateAction
+  | SentinelApiServiceGetNetworksAction;
 
 export type EIP5792Messenger = Messenger<'EIP5792', Actions>;
 

@@ -7,11 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Return `gasSponsorship: { supported: true }` capability in `getCapabilities` when gas sponsorship is enabled in Sentinel and supported for the account and chain ([#11903](https://github.com/MetaMask/core/pull/11903))
+
 ### Changed
 
+- **BREAKING:** Require `SentinelApiService:getNetworks` (`SentinelApiServiceGetNetworksAction`) on `EIP5792Messenger` ([#11903](https://github.com/MetaMask/core/pull/11903))
+  - Clients must register and delegate `SentinelApiService:getNetworks` on the messenger passed to `getCapabilities`.
 - Bump `@metamask/transaction-controller` from `^74.0.0` to `^74.7.0` ([#11579](https://github.com/MetaMask/core/pull/11579), [#11605](https://github.com/MetaMask/core/pull/11605), [#11669](https://github.com/MetaMask/core/pull/11669), [#11732](https://github.com/MetaMask/core/pull/11732), [#11761](https://github.com/MetaMask/core/pull/11761), [#11784](https://github.com/MetaMask/core/pull/11784), [#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840), [#11926](https://github.com/MetaMask/core/pull/11926))
 - Bump `@metamask/utils` from `^12.0.1` to `^12.1.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `uuid` from `^14.0.2` to `^14.0.3` ([#11645](https://github.com/MetaMask/core/pull/11645))
+
+### Deprecated
+
+- Deprecate `isRelaySupported` on `GetCapabilitiesHooks` in favor of `SentinelApiService:getNetworks` ([#11903](https://github.com/MetaMask/core/pull/11903))
 
 ## [4.1.1]
 
