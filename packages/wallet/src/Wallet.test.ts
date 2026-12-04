@@ -328,16 +328,29 @@ describe('Wallet', () => {
       });
     });
 
-    it('responds to JSON-RPC requests sent over the CAIP API', async () => {
+    it('creates a session and responds to JSON-RPC requests sent over the CAIP API', async () => {
       const wallet = await setupWallet();
       await wallet.init();
 
+      const origin = 'https://example.com';
       const [clientStream, walletStream] = createStreamPair();
 
       wallet.connectProviderRpc({
-        origin: 'https://example.com',
+        origin,
         stream: walletStream,
         subjectType: SubjectType.Website,
+      });
+
+      // Approve the permission request as soon as it is created.
+      wallet.messenger.subscribe('ApprovalController:stateChange', (state) => {
+        for (const { id, requestData } of Object.values(
+          state.pendingApprovals,
+        )) {
+          wallet.messenger.call('ApprovalController:acceptRequest', id, {
+            metadata: requestData?.metadata,
+            permissions: requestData?.permissions,
+          });
+        }
       });
 
       const clientMux = new ObjectMultiplex();
@@ -346,13 +359,47 @@ describe('Wallet', () => {
         'metamask-multichain-provider',
       );
 
-      const response = new Promise((resolve) => {
+      const createSessionResponse = new Promise((resolve) => {
         providerChannel.once('data', resolve);
       });
 
       providerChannel.write({
         jsonrpc: '2.0',
         id: 1,
+        method: 'wallet_createSession',
+        params: {
+          optionalScopes: {
+            'eip155:1': {
+              methods: ['eth_chainId'],
+              notifications: [],
+            },
+          },
+        },
+      });
+
+      expect(await createSessionResponse).toStrictEqual({
+        jsonrpc: '2.0',
+        id: 1,
+        result: {
+          sessionProperties: expect.any(Object),
+          sessionScopes: {
+            'eip155:1': expect.objectContaining({
+              methods: expect.arrayContaining(['eth_chainId']),
+            }),
+          },
+        },
+      });
+      expect(
+        wallet.messenger.call('PermissionController:hasPermissions', origin),
+      ).toBe(true);
+
+      const invokeMethodResponse = new Promise((resolve) => {
+        providerChannel.once('data', resolve);
+      });
+
+      providerChannel.write({
+        jsonrpc: '2.0',
+        id: 2,
         method: 'wallet_invokeMethod',
         params: {
           scope: 'eip155:1',
@@ -362,9 +409,9 @@ describe('Wallet', () => {
         },
       });
 
-      expect(await response).toStrictEqual({
+      expect(await invokeMethodResponse).toStrictEqual({
         jsonrpc: '2.0',
-        id: 1,
+        id: 2,
         result: expect.stringMatching(/^0x[0-9a-f]+$/u),
       });
     });
