@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - It throws when the wallet is unlocked: unlocked features keep using `requestMfaApproval`
   - Exports the `AuthenticationControllerRequestSocialLoginMfaApprovalAction` and `RequestSocialLoginMfaApprovalRequest` types
 
+### Changed
+
+- Bump `immer` from `^11.2.13` to `^11.2.14` ([#11906](https://github.com/MetaMask/core/pull/11906))
+
 ## [36.2.0]
 
 ### Added

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.7.0` ([#11926](https://github.com/MetaMask/core/pull/11926))
+- Bump `immer` from `^11.2.13` to `^11.2.14` ([#11906](https://github.com/MetaMask/core/pull/11906))
 
 ## [113.3.6]
 
