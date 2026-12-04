@@ -10,6 +10,7 @@ import {
   methodHandlers as multichainMethodHandlers,
 } from '@metamask/multichain-api-middleware';
 import { createPermissionMiddleware } from '@metamask/permission-controller';
+import { rpcErrors } from '@metamask/rpc-errors';
 import type { Json, JsonRpcRequest } from '@metamask/utils';
 
 import { createDefaultApi } from '../default-api.js';
@@ -47,7 +48,58 @@ export function createCaipEngine({
   engine.push(
     createMethodMiddleware({
       handlers: multichainMethodHandlers,
-      hooks: {},
+      // TODO: Rewrite these handlers to use the messenger.
+      hooks: {
+        listAccounts: () => messenger.call('AccountsController:listAccounts'),
+        findNetworkClientIdByChainId: (chainId) =>
+          messenger.call(
+            'NetworkController:findNetworkClientIdByChainId',
+            chainId,
+          ),
+        getSelectedNetworkClientId: () =>
+          messenger.call('NetworkController:getState').selectedNetworkClientId,
+        getCaveatForOrigin: (endowmentPermissionName, caveatType) =>
+          messenger.call(
+            'PermissionController:getCaveat',
+            origin,
+            endowmentPermissionName,
+            caveatType,
+          ),
+        requestPermissionsForOrigin: (requestedPermissions, options = {}) =>
+          messenger.call(
+            'PermissionController:requestPermissions',
+            { origin },
+            requestedPermissions,
+            options,
+          ),
+        revokePermissionForOrigin: (permissionName) =>
+          messenger.call(
+            'PermissionController:revokePermission',
+            origin,
+            permissionName,
+          ),
+        updateCaveat: (target, caveatType, caveatValue) =>
+          messenger.call(
+            'PermissionController:updateCaveat',
+            origin,
+            target,
+            caveatType,
+            caveatValue,
+          ),
+        // TODO: Wire up non-EVM hooks to MultichainRoutingService once it is
+        // available to the wallet. These are inert placeholders until then.
+        getNonEvmSupportedMethods: () => [],
+        isNonEvmScopeSupported: () => false,
+        getNonEvmAccountAddresses: () => [],
+        handleNonEvmRequestForOrigin: async () => {
+          throw rpcErrors.internal('Non-EVM requests are not supported.');
+        },
+        // TODO: Sort by last selected account (see the extension's
+        // `sortAccountIdsByLastSelected`).
+        sortAccountIdsByLastSelected: (accountIds) => accountIds,
+        getCapabilities: async () => ({}),
+        trackSessionCreatedEvent: null,
+      },
     }),
   );
 
