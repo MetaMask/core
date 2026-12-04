@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `kycConsumer` to `KycDisclaimersCatalog` and `KycSessionDisclaimers`, plus the `KycConsumerDocument` type. `KycService.fetchSessionDisclaimersByCountry` and `fetchSessionDisclaimersBySessionId` validate the field as required, so a response without it is rejected as malformed ([#11918](https://github.com/MetaMask/core/pull/11918))
+- `KycService.submitSessionDisclaimers` takes an optional `kycConsumer` list and posts it with the idOS and identity provider consents. An empty list is sent as `[]` ([#11918](https://github.com/MetaMask/core/pull/11918))
+- `VendorOnboardingController` state gains `country` per vendor (the country the terms page loaded, not the residence country), and `acceptedDisclaimerIds` is now `string[] | undefined`: `undefined` means the user has not agreed and `[]` means they agreed to a catalog with no documents. The step read sends `acceptedDisclaimerIds` whenever it is defined, as an empty value for `[]` (`acceptedDisclaimerIds=`), and omits it when it is undefined. Saved state with accepted terms but no `country` is reset to undefined when the controller starts ([#11918](https://github.com/MetaMask/core/pull/11918))
+- `KycClientContext` and `KycService.getStep` accept an optional `country`, sent as the `country` query parameter. The step read sends the country given to `submitTerms`, which kyc-api needs before it finishes the terms step ([#11918](https://github.com/MetaMask/core/pull/11918))
+
+### Changed
+
+- **BREAKING:** `VendorOnboardingController.submitTerms` for Kalshi takes `kycConsumer` (the accepted documents' `key` and `version`) instead of `disclaimerIds`. The records are kept with the pending idOS and identity provider consents and posted to the session as `kycConsumer`, and their keys are sent as `acceptedDisclaimerIds` on every step read, including as an empty value when the list is empty. `country` is required: it is the same ISO 3166-1 alpha-3 string passed to `fetchSessionDisclaimersByCountry`, kept in the new persisted `country` vendor state and sent with every step read. An empty `kycConsumer` list is valid and means the user agreed ([#11918](https://github.com/MetaMask/core/pull/11918))
+
+## [1.2.0]
+
+### Changed
+
+- `VendorOnboardingController.startSession` sends `kycLevel: 0` when it creates a Kalshi session. Sessions for other vendors omit `kycLevel` ([#11894](https://github.com/MetaMask/core/pull/11894))
+- `KycService.createUkycSession` accepts an optional `kycLevel` and sends it on `POST /sessions`. The field is omitted from the body when it is not provided, and `0` is sent when it is ([#11894](https://github.com/MetaMask/core/pull/11894))
+
 ## [1.1.0]
 
 ### Added
@@ -327,7 +345,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial Release ([#10145](https://github.com/MetaMask/core/pull/10145))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.2.0...HEAD
+[1.2.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.1.0...@metamask/kyc-controller@1.2.0
 [1.1.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.0.0...@metamask/kyc-controller@1.1.0
 [1.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.16.0...@metamask/kyc-controller@1.0.0
 [0.16.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.15.0...@metamask/kyc-controller@0.16.0

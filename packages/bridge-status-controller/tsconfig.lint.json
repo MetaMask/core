@@ -54,6 +54,9 @@
       "path": "../money-account-utils/tsconfig.lint.json"
     },
     {
+      "path": "../multichain-transactions-controller/tsconfig.lint.json"
+    },
+    {
       "path": "../transaction-pay-controller/tsconfig.lint.json"
     },
     {

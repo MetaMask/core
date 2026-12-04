@@ -320,11 +320,6 @@
       "count": 2
     }
   },
-  "packages/advanced-chart-core/src/features/indicators/__tests__/legend.test.ts": {
-    "typescript/no-unnecessary-type-assertion": {
-      "count": 56
-    }
-  },
   "packages/advanced-chart-core/src/features/indicators/__tests__/subPane.test.ts": {
     "typescript/no-unsafe-member-access": {
       "count": 1
@@ -341,9 +336,6 @@
   "packages/advanced-chart-core/src/features/indicators/legend.ts": {
     "no-shadow": {
       "count": 10
-    },
-    "unicorn/no-useless-undefined": {
-      "count": 1
     }
   },
   "packages/advanced-chart-core/src/features/indicators/studies.ts": {
@@ -3613,7 +3605,7 @@
       "count": 10
     },
     "vitest/no-conditional-in-test": {
-      "count": 4
+      "count": 5
     }
   },
   "packages/keyring-controller/src/KeyringController.ts": {
@@ -3630,7 +3622,7 @@
       "count": 7
     },
     "typescript/return-await": {
-      "count": 22
+      "count": 21
     }
   },
   "packages/keyring-controller/tests/mocks/mockEncryptor.ts": {
@@ -6513,7 +6505,7 @@
       "count": 1
     },
     "typescript/explicit-function-return-type": {
-      "count": 6
+      "count": 5
     },
     "typescript/no-base-to-string": {
       "count": 1

@@ -7,6 +7,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0]
+
+### Added
+
+- Add `valueFormat`, `negativeColor` and `negativeColorPlot` options to legend overlay indicator config ([#11818](https://github.com/MetaMask/core/pull/11818))
+  - `valueFormat: 'compact'` shows K/M/B abbreviated values (e.g. Volume); the default `'tv'` shows values exactly as TradingView formats them
+  - `negativeColor` is applied to the plot whose `tvTitle` equals `negativeColorPlot` when its value is negative (e.g. MACD histogram)
+
+### Changed
+
+- Disable TradingView's `edit_buttons_in_legend` feature when the legend overlay is enabled ([#11818](https://github.com/MetaMask/core/pull/11818))
+
+### Removed
+
+- **BREAKING:** Remove `useIndex` from legend overlay indicator config ([#11818](https://github.com/MetaMask/core/pull/11818))
+  - Plots are always matched to TradingView export and crosshair values by `tvTitle`; hosts that set `useIndex` must ensure `tvTitle` matches the TradingView v30.1.0 plot title (e.g. `Volume`, not `Vol`)
+
+### Fixed
+
+- Fix technical indicator legend showing values under the wrong label (e.g. MACD, Signal and Histogram, and Bollinger Bands Upper, Median and Lower, were swapped) ([#11818](https://github.com/MetaMask/core/pull/11818))
+- Fix technical indicator legend not following the crosshair or live price updates ([#11818](https://github.com/MetaMask/core/pull/11818))
+  - While scrubbing, the legend shows the hovered bar's values (at most once per animation frame) and reverts to the last bar when the crosshair is dismissed
+  - Realtime ticks refresh the legend at most once per second without emitting `LEGEND_RENDERED`, keeping the last rendered values when an export fails or is empty
+- Reduce legend refresh cost by exporting only the last bar, falling back to a full export when the slice is empty ([#11818](https://github.com/MetaMask/core/pull/11818))
+- Fix legend refresh retrying indefinitely or blocking layout settle ([#11818](https://github.com/MetaMask/core/pull/11818))
+  - Studies that fire `onStudyError`, and moving averages longer than the loaded history, no longer trigger retries for empty values
+  - Layout settle ownership is only claimed when the legend overlay is enabled, since only the overlay releases it
+- Fix legend crashing when a study is removed while it is rendering, as TradingView v30.1.0 `getStudyById` throws for unknown ids ([#11818](https://github.com/MetaMask/core/pull/11818))
+- Fix sub-pane legend pills overlapping the price scale by deriving its width from the time scale width ([#11818](https://github.com/MetaMask/core/pull/11818))
+- Fix indicator study presets that TradingView v30.1.0 silently ignored ([#11818](https://github.com/MetaMask/core/pull/11818))
+  - MACD histogram colors all four palette slots, so bars above zero but falling are no longer painted with the negative color
+  - RSI sets its length through the `length` input instead of `in_0`
+  - Bollinger Bands middle line is themed through `Median.color` instead of `Basis.color`
+  - MA200 uses the same themed preset as the other moving averages
+- Reject `createIndicatorStudy` when TradingView's `createStudy` resolves `null`, instead of tracking a `null` study id ([#11818](https://github.com/MetaMask/core/pull/11818))
+
 ## [2.1.0]
 
 ### Fixed
@@ -78,7 +114,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release: platform-agnostic TradingView Advanced Charts WebView engine copied verbatim from `metamask-mobile`'s `AdvancedChart/webview/src` ([#9762](https://github.com/MetaMask/core/pull/9762), [#10521](https://github.com/MetaMask/core/pull/10521))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/advanced-chart-core@2.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/advanced-chart-core@3.0.0...HEAD
+[3.0.0]: https://github.com/MetaMask/core/compare/@metamask/advanced-chart-core@2.1.0...@metamask/advanced-chart-core@3.0.0
 [2.1.0]: https://github.com/MetaMask/core/compare/@metamask/advanced-chart-core@2.0.0...@metamask/advanced-chart-core@2.1.0
 [2.0.0]: https://github.com/MetaMask/core/compare/@metamask/advanced-chart-core@1.2.0...@metamask/advanced-chart-core@2.0.0
 [1.2.0]: https://github.com/MetaMask/core/compare/@metamask/advanced-chart-core@1.1.2...@metamask/advanced-chart-core@1.2.0

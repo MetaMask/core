@@ -30,6 +30,9 @@
       "path": "../claims-controller/tsconfig.lint.json"
     },
     {
+      "path": "../chain-agnostic-permission/tsconfig.lint.json"
+    },
+    {
       "path": "../client-controller/tsconfig.lint.json"
     },
     {

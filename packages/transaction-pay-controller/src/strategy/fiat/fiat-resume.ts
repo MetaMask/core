@@ -10,6 +10,7 @@ import type {
   TransactionPayControllerMessenger,
 } from '../../types.js';
 import { waitForKeyringUnlock } from '../../utils/keyring.js';
+import { failUnpublishedTransactions } from '../../utils/resume.js';
 import {
   getTransaction,
   waitForTransactionConfirmed,
@@ -51,7 +52,12 @@ export async function resumeFiatDirectMusd(
 
   const children = getSecondLegChildren(transaction, messenger);
 
-  failUnpublishedChildren(id, children, messenger);
+  failUnpublishedTransactions(
+    id,
+    children,
+    messenger,
+    'Second leg not published before restart',
+  );
 
   const child = children.find((tx) =>
     [TransactionStatus.confirmed, TransactionStatus.submitted].includes(
@@ -130,39 +136,4 @@ function getSecondLegChildren(
         child?.chainId === CHAIN_ID_MONAD &&
         child.txParams.from?.toLowerCase() === from,
     );
-}
-
-/**
- * Fails every second-leg child that was never published, so it cannot be
- * published later alongside the resubmitted deposit.
- *
- * @param parentId - Parent transaction ID, for logging.
- * @param children - Second-leg child transactions.
- * @param messenger - Controller messenger.
- */
-function failUnpublishedChildren(
-  parentId: string,
-  children: TransactionMeta[],
-  messenger: TransactionPayControllerMessenger,
-): void {
-  for (const child of children) {
-    if (
-      child.status !== TransactionStatus.approved &&
-      child.status !== TransactionStatus.signed
-    ) {
-      continue;
-    }
-
-    log('Failing unpublished second-leg child', {
-      childId: child.id,
-      parentId,
-      status: child.status,
-    });
-
-    messenger.call(
-      'TransactionController:failTransaction',
-      child.id,
-      new Error('Second leg not published before restart'),
-    );
-  }
 }
