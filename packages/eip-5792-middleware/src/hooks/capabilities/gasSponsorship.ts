@@ -3,7 +3,6 @@ import { hexToBigInt } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 
 import type { EIP5792Messenger } from '../../types.js';
-import { isAlternateGasFeesSupported } from './utils.js';
 
 /**
  * Fetches the Sentinel network registry when the account and preferences allow gas sponsorship.
@@ -35,44 +34,23 @@ export async function getSentinelNetworksForSponsorship({
  *
  * @param options - Options bag.
  * @param options.accountSupported - Whether the account keyring supports EIP-7702.
+ * @param options.alternateGasFeesSupported - Whether alternate gas fees are supported on the chain.
  * @param options.chainId - The hex chain ID to check.
- * @param options.isBatchSupported - Whether atomic batching is supported on the chain.
- * @param options.isRelaySupported - Whether transaction relay is supported on the chain.
- * @param options.isSendBundleSupported - Whether sendBundle is supported on the chain.
- * @param options.isSmartTransaction - Whether smart transactions are enabled on the chain.
  * @param options.sentinelNetworks - The Sentinel network registry, if fetched.
- * @param options.simulationEnabled - Whether transaction simulations are enabled.
  * @returns The `gasSponsorship` capability object, or `undefined`.
  */
 export function getGasSponsorshipCapability({
   accountSupported,
+  alternateGasFeesSupported,
   chainId,
-  isBatchSupported,
-  isRelaySupported,
-  isSendBundleSupported,
-  isSmartTransaction,
   sentinelNetworks,
-  simulationEnabled,
 }: {
   accountSupported: boolean;
+  alternateGasFeesSupported: boolean;
   chainId: Hex;
-  isBatchSupported: boolean;
-  isRelaySupported: boolean;
-  isSendBundleSupported: boolean;
-  isSmartTransaction: boolean;
   sentinelNetworks: SentinelNetworkRegistry | undefined;
-  simulationEnabled: boolean;
 }): { supported: true } | undefined {
-  if (
-    !accountSupported ||
-    !isAlternateGasFeesSupported({
-      isBatchSupported,
-      isRelaySupported,
-      isSendBundleSupported,
-      isSmartTransaction,
-      simulationEnabled,
-    })
-  ) {
+  if (!accountSupported || !alternateGasFeesSupported) {
     return undefined;
   }
 

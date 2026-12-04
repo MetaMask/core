@@ -29,11 +29,7 @@ const FROM_MOCK_SIMPLE = '0x789abc';
 const DELEGATION_ADDRESS_MOCK = '0x1234567890abcdef1234567890abcdef12345678';
 
 const SENTINEL_NETWORK_BASE_MOCK: SentinelNetwork = {
-  chainID: Number(CHAIN_ID_DECIMAL_MOCK),
-  confirmations: true,
   network: 'test-chain',
-  sendBundle: true,
-  smartTransactions: true,
 };
 
 type AllActions = MessengerActions<EIP5792Messenger>;
@@ -840,12 +836,10 @@ describe('EIP-5792', () => {
       getSentinelNetworksMock.mockResolvedValueOnce({
         '1': {
           ...SENTINEL_NETWORK_BASE_MOCK,
-          chainID: 1,
           sponsorship: { enabled: true },
         },
         '137': {
           ...SENTINEL_NETWORK_BASE_MOCK,
-          chainID: 137,
           sponsorship: { enabled: false },
         },
       });

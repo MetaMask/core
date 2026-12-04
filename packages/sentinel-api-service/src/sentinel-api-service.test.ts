@@ -598,16 +598,10 @@ describe('SentinelApiService', () => {
     it('returns the network configuration from the network subdomain', async () => {
       const { service } = createService();
       mockNetworks();
-      const networkWithSponsorship = {
-        ...MOCK_NETWORK,
-        sponsorship: {
-          enabled: true,
-        },
-      };
-      nock(OPTIMISM_URL).get('/network').reply(200, networkWithSponsorship);
+      nock(OPTIMISM_URL).get('/network').reply(200, MOCK_NETWORK);
 
       const result = await service.getNetwork(CHAIN_ID_OPTIMISM);
-      expect(result).toStrictEqual(networkWithSponsorship);
+      expect(result).toStrictEqual(MOCK_NETWORK);
       service.destroy();
     });
 

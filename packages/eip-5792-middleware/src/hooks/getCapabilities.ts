@@ -2,14 +2,11 @@ import type { TransactionController } from '@metamask/transaction-controller';
 import type { Hex, Json } from '@metamask/utils';
 
 import type { EIP5792Messenger, GetCapabilitiesResult } from '../types.js';
+import { isAlternateGasFeesSupported, isSupportedAccount } from '../utils.js';
 import {
   getGasSponsorshipCapability,
   getSentinelNetworksForSponsorship,
 } from './capabilities/gasSponsorship.js';
-import {
-  isAlternateGasFeesSupported,
-  isSupportedAccount,
-} from './capabilities/utils.js';
 
 /**
  * Type definition for required controller hooks and utilities of {@link getCapabilities}
@@ -123,13 +120,9 @@ export async function getCapabilities(
 
     const gasSponsorshipCapability = getGasSponsorshipCapability({
       accountSupported,
+      alternateGasFeesSupported,
       chainId,
-      isBatchSupported: isSupported,
-      isRelaySupported: relaySupportedForChain,
-      isSendBundleSupported,
-      isSmartTransaction,
       sentinelNetworks,
-      simulationEnabled,
     });
 
     const canUpgrade =
