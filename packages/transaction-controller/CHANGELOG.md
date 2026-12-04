@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add optional `provider` and `requestId` properties to `MetamaskPayMetadata` so the pay controller can resume server strategy requests after a restart ([#11739](https://github.com/MetaMask/core/pull/11739))
 - Add optional `paymentOverride`, `requiresSecondLeg` and `secondLegTransactionId` properties to `MetamaskPayMetadata` so the pay controller can resume server strategy second legs after a restart ([#11852](https://github.com/MetaMask/core/pull/11852))
+- Add `RevokeApproval` to `TransactionContainerType` ([#NNNNN](https://github.com/MetaMask/core/pull/NNNNN))
 
 ### Changed
 

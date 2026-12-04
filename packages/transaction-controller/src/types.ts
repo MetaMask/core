@@ -1050,6 +1050,9 @@ export enum TransactionType {
 export enum TransactionContainerType {
   /** Transaction has been converted to a delegation including caveats to validate the simulated balance changes. */
   EnforcedSimulations = 'enforcedSimulations',
+
+  /** Transaction has calls appended that reset any token approvals granted and spent by the transaction. */
+  RevokeApproval = 'revokeApproval',
 }
 
 /**
