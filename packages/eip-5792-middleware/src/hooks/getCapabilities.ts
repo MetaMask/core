@@ -18,7 +18,11 @@ export type GetCapabilitiesHooks = {
   getIsSmartTransaction: (chainId: Hex) => boolean;
   /** Function to check if atomic batching is supported */
   isAtomicBatchSupported: TransactionController['isAtomicBatchSupported'];
-  /** Function to check if relay is supported on a chain */
+  /**
+   * Function to check if relay is supported on a chain.
+   *
+   * @deprecated Use `SentinelApiService:getNetworks` via the messenger instead.
+   */
   isRelaySupported: (chainId: Hex) => Promise<boolean>;
   /** Function to get chains that support send bundle */
   getSendBundleSupportedChains: (
