@@ -93,6 +93,24 @@ export type MoneyAccountApiDataServiceFetchVaultRateAction = {
 };
 
 /**
+ * Fetches the latest published composition snapshot for a vault.
+ *
+ * The response may be degraded when the latest daily boundary is not yet
+ * published. A degraded snapshot is still valid and should be surfaced to
+ * consumers with its freshness metadata.
+ *
+ * @param vaultAddress - The vault's Ethereum address.
+ * @param options - Optional chain ID filter. Omitted requests use the API default.
+ * @returns The latest vault composition response.
+ * @throws {MoneyAccountApiHttpError} When the API returns a non-2xx status.
+ * @throws {MoneyAccountApiResponseValidationError} When the response fails struct validation.
+ */
+export type MoneyAccountApiDataServiceFetchVaultCompositionAction = {
+  type: `MoneyAccountApiDataService:fetchVaultComposition`;
+  handler: MoneyAccountApiDataService['fetchVaultComposition'];
+};
+
+/**
  * Fetches the environment's vault catalog, including each vault's current
  * APY.
  *
@@ -163,6 +181,7 @@ export type MoneyAccountApiDataServiceMethodActions =
   | MoneyAccountApiDataServiceFetchHistoryAction
   | MoneyAccountApiDataServiceFetchRateHistoryAction
   | MoneyAccountApiDataServiceFetchVaultRateAction
+  | MoneyAccountApiDataServiceFetchVaultCompositionAction
   | MoneyAccountApiDataServiceFetchVaultsAction
   | MoneyAccountApiDataServiceFetchApyHistoryAction
   | MoneyAccountApiDataServiceFetchVaultShareValuationsAction

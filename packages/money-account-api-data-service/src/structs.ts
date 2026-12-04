@@ -1,6 +1,7 @@
 import {
   array,
   boolean,
+  define,
   enums,
   literal,
   nullable,
@@ -10,6 +11,7 @@ import {
   type,
   union,
 } from '@metamask/superstruct';
+import type { Struct } from '@metamask/superstruct';
 
 // Every schema here uses `type()` rather than `object()` so that fields the
 // Money Account API adds later pass validation instead of throwing. Additive
@@ -248,6 +250,146 @@ export const VaultRateResponseStruct = type({
   as_of_timestamp: string(),
   data_freshness: DataFreshnessStruct,
   indexer_lag_seconds: number(),
+});
+
+// Known values stay available for completion without closing the set of keys.
+// eslint-disable-next-line @typescript-eslint/ban-types
+type OpenString<Known extends string> = Known | (string & {});
+
+const openString = <Known extends string>(
+  name: string,
+): Struct<OpenString<Known>, null> =>
+  define<OpenString<Known>>(name, (value) => typeof value === 'string');
+
+const VaultCompositionComponentKeyStruct = openString<
+  | 'direct_idle_musd'
+  | 'direct_idle_usdc'
+  | 'aave_v3_musd'
+  | 'morpho_v2_musd'
+  | 'morpho_v2_usdc'
+>('vault composition component key');
+
+const VaultCompositionProtocolKeyStruct = openString<
+  'liquidity_buffer' | 'aave_v3' | 'morpho_v2'
+>('vault composition protocol key');
+
+const VaultCompositionParentComponentKeyStruct = openString<
+  'morpho_v2_musd' | 'morpho_v2_usdc'
+>('vault composition parent component key');
+
+const VaultCompositionVaultKeyStruct = openString<'standard' | 'premium'>(
+  'vault composition vault key',
+);
+
+const VaultCompositionAssetIdentityStruct = type({
+  asset_symbol: string(),
+  asset_id: string(),
+});
+
+const VaultCompositionSourceLinkStruct = type({
+  kind: enums(['contract', 'market']),
+  label: string(),
+  url: string(),
+});
+
+const VaultCompositionPriceStruct = type({
+  ...VaultCompositionAssetIdentityStruct.schema,
+  price_usd: string(),
+  price_as_of: string(),
+  source: string(),
+  read_at: string(),
+});
+
+const VaultCompositionComponentStruct = type({
+  component_key: VaultCompositionComponentKeyStruct,
+  label: string(),
+  protocol: VaultCompositionProtocolKeyStruct,
+  assets: array(
+    type({
+      ...VaultCompositionAssetIdentityStruct.schema,
+      amount: string(),
+      value_usd: string(),
+    }),
+  ),
+  position_asset: VaultCompositionAssetIdentityStruct,
+  allocation_value_usd: string(),
+  allocation_fraction: string(),
+  organic_supply_apy: string(),
+  incentive_apr: nullable(string()),
+  estimated_total_annual_rate: nullable(string()),
+  weighted_organic_apy_contribution: string(),
+  weighted_incentive_apr_contribution: nullable(string()),
+  campaign_ends_at: nullable(string()),
+  source_links: array(VaultCompositionSourceLinkStruct),
+});
+
+const VaultCompositionProtocolStruct = type({
+  protocol_key: VaultCompositionProtocolKeyStruct,
+  allocation_value_usd: string(),
+  allocation_fraction: string(),
+  organic_supply_apy: string(),
+  incentive_apr: nullable(string()),
+  estimated_total_annual_rate: nullable(string()),
+});
+
+const VaultCompositionMarketStruct = type({
+  row_kind: openString<'morpho_market' | 'parent_idle'>(
+    'vault composition market row kind',
+  ),
+  market_key: string(),
+  parent_component_key: VaultCompositionParentComponentKeyStruct,
+  label: string(),
+  collateral_symbol: nullable(string()),
+  collateral_asset_id: nullable(string()),
+  loan_symbol: string(),
+  loan_asset_id: string(),
+  lltv: nullable(string()),
+  maturity: nullable(string()),
+  allocation_assets: string(),
+  allocation_value_usd: string(),
+  allocation_fraction_of_parent: string(),
+  allocation_fraction_of_vault: string(),
+  organic_supply_apy: string(),
+  weighted_organic_apy_contribution: string(),
+  market_url: nullable(string()),
+  source_links: array(VaultCompositionSourceLinkStruct),
+});
+
+const VaultCompositionReconciliationStruct = type({
+  allocation_delta_usd: string(),
+  accountant_implied_aum_usd: string(),
+  accountant_aum_delta_usd: string(),
+  accountant_aum_delta_fraction: string(),
+  weighted_gross_organic_apy: string(),
+  weighted_incentive_apr: nullable(string()),
+  warning: nullable(string()),
+});
+
+export const VaultCompositionResponseStruct = type({
+  chain_id: number(),
+  vault_address: string(),
+  vault_key: VaultCompositionVaultKeyStruct,
+  boundary_at: string(),
+  as_of_block: number(),
+  as_of_timestamp: string(),
+  snapshot_id: string(),
+  snapshot_published_at: string(),
+  incentive_data_status: enums(['available', 'unavailable']),
+  incentives_fetched_at: nullable(string()),
+  incentive_unavailable_reason: nullable(string()),
+  data_freshness: DataFreshnessStruct,
+  snapshot_lag_seconds: number(),
+  stale_reason: nullable(string()),
+  nav_usd: string(),
+  fees: type({
+    platform_fee_bps: number(),
+    performance_fee_bps: number(),
+  }),
+  prices: array(VaultCompositionPriceStruct),
+  components: array(VaultCompositionComponentStruct),
+  protocols: array(VaultCompositionProtocolStruct),
+  markets: array(VaultCompositionMarketStruct),
+  reconciliation: VaultCompositionReconciliationStruct,
 });
 
 const ApyDirectionStruct = enums(['increase', 'decrease', 'unchanged']);

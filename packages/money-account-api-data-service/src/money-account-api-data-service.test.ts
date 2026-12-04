@@ -253,6 +253,118 @@ const MOCK_VAULT_RATE_RESPONSE = {
   indexer_lag_seconds: 4,
 };
 
+const MOCK_VAULT_COMPOSITION_RESPONSE = {
+  chain_id: 143,
+  vault_address: MOCK_VAULT_ADDRESS,
+  vault_key: 'standard' as const,
+  boundary_at: '2026-12-03T00:00:00Z',
+  as_of_block: 127429425,
+  as_of_timestamp: '2026-12-02T23:59:57Z',
+  snapshot_id: 'f9c9e576-12f9-44f3-83a1-79a0e7f71f53',
+  snapshot_published_at: '2026-12-03T00:20:01Z',
+  incentive_data_status: 'available' as const,
+  incentives_fetched_at: '2026-12-03T00:20:00Z',
+  incentive_unavailable_reason: null,
+  data_freshness: 'live' as const,
+  snapshot_lag_seconds: 0,
+  stale_reason: null,
+  nav_usd: '67642756.745158201599174602',
+  fees: {
+    platform_fee_bps: 50,
+    performance_fee_bps: 1111,
+  },
+  prices: [
+    {
+      asset_symbol: 'mUSD',
+      asset_id: 'eip155:143/erc20:0xaca92e438df0b2401ff60da7e4337b687a2435da',
+      price_usd: '0.999839258089',
+      price_as_of: '2026-12-02T00:00:00Z',
+      source: 'metamask_price_api',
+      read_at: '2026-12-03T00:05:00Z',
+    },
+  ],
+  components: [
+    {
+      component_key: 'aave_v3_musd' as const,
+      label: 'Aave V3 mUSD',
+      protocol: 'aave_v3' as const,
+      assets: [
+        {
+          asset_symbol: 'mUSD',
+          asset_id:
+            'eip155:143/erc20:0xaca92e438df0b2401ff60da7e4337b687a2435da',
+          amount: '61565355.070716',
+          value_usd: '61555458.937890539570021724',
+        },
+      ],
+      position_asset: {
+        asset_symbol: 'aMonmUSD',
+        asset_id: 'eip155:143/erc20:0xdbb2e1b6bc94328df2662a1796ab6a23fcde3199',
+      },
+      allocation_value_usd: '61555458.937890539570021724',
+      allocation_fraction: '0.910008135383935479',
+      organic_supply_apy: '0.03387759543055165',
+      incentive_apr: '0.015253660010027428',
+      estimated_total_annual_rate: '0.049131255440579078',
+      weighted_organic_apy_contribution: '0.030828887449047639',
+      weighted_incentive_apr_contribution: '0.013880954703505562',
+      campaign_ends_at: '2026-12-03T14:00:00Z',
+      source_links: [
+        {
+          kind: 'market' as const,
+          label: 'Aave Monad V3 market',
+          url: 'https://app.aave.com/reserve-overview/',
+        },
+      ],
+      additive_component_field: 'preserved',
+    },
+  ],
+  protocols: [
+    {
+      protocol_key: 'aave_v3' as const,
+      allocation_value_usd: '61555458.937890539570021724',
+      allocation_fraction: '0.910008135383935479',
+      organic_supply_apy: '0.033877595430551649',
+      incentive_apr: '0.015253660010027427',
+      estimated_total_annual_rate: '0.049131255440579076',
+    },
+  ],
+  markets: [
+    {
+      row_kind: 'morpho_market' as const,
+      market_key:
+        '0x1ff3cfc2e85ef3defab68c3311c43b0380460361e4092f8ab8004ceffd8cb4b9',
+      parent_component_key: 'morpho_v2_usdc' as const,
+      label: 'Morpho market',
+      collateral_symbol: 'wstETH',
+      collateral_asset_id:
+        'eip155:143/erc20:0x10aeaf63194db8d453d4d85a06e5efe1dd0b5417',
+      loan_symbol: 'USDC',
+      loan_asset_id:
+        'eip155:143/erc20:0x754704bc059f8c67012fed69bc8a327a5aafb603',
+      lltv: '0.86',
+      maturity: null,
+      allocation_assets: '53895.093665',
+      allocation_value_usd: '53885.37686520699442165',
+      allocation_fraction_of_parent: '0.159325132515737227',
+      allocation_fraction_of_vault: '0.000796617102230447',
+      organic_supply_apy: '0.01736464728304537',
+      weighted_organic_apy_contribution: '0.000013832974999873',
+      market_url: 'https://app.morpho.org/monad/variable/market',
+      source_links: [],
+    },
+  ],
+  reconciliation: {
+    allocation_delta_usd: '0',
+    accountant_implied_aum_usd: '67630195.389367215034064327',
+    accountant_aum_delta_usd: '12561.355790986565110275',
+    accountant_aum_delta_fraction: '0.000185735908622873',
+    weighted_gross_organic_apy: '0.030843252588943112',
+    weighted_incentive_apr: '0.013880954703505562',
+    warning: null,
+  },
+};
+
 const MOCK_VAULTS_RESPONSE = {
   vaults: [
     {
@@ -612,6 +724,12 @@ describe('MoneyAccountApiDataService', () => {
       )
         .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/rate`)
         .reply(200, MOCK_VAULT_RATE_RESPONSE);
+      const vaultCompositionScope = nock(
+        MONEY_ACCOUNT_API_URL_MAP[Env.DEV],
+        requestHeaders,
+      )
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .reply(200, MOCK_VAULT_COMPOSITION_RESPONSE);
       const vaultsScope = nock(
         MONEY_ACCOUNT_API_URL_MAP[Env.DEV],
         requestHeaders,
@@ -640,18 +758,20 @@ describe('MoneyAccountApiDataService', () => {
       await service.fetchHistory(MOCK_ADDRESS);
       await service.fetchRateHistory(MOCK_VAULT_ADDRESS);
       await service.fetchVaultRate(MOCK_VAULT_ADDRESS);
+      await service.fetchVaultComposition(MOCK_VAULT_ADDRESS);
       await service.fetchVaults();
       await service.fetchApyHistory();
       await service.fetchVaultShareValuations(MOCK_ADDRESS, {
         txHashes: [MOCK_TX_HASH],
       });
 
-      expect(getBearerToken).toHaveBeenCalledTimes(8);
+      expect(getBearerToken).toHaveBeenCalledTimes(9);
       positionsScope.done();
       interestScope.done();
       historyScope.done();
       rateHistoryScope.done();
       vaultRateScope.done();
+      vaultCompositionScope.done();
       vaultsScope.done();
       apyHistoryScope.done();
       vaultShareValuationsScope.done();
@@ -1625,6 +1745,296 @@ describe('MoneyAccountApiDataService', () => {
         { chainId: 143 },
       );
       expect(result).toStrictEqual(MOCK_VAULT_RATE_RESPONSE);
+      service.destroy();
+    });
+  });
+
+  describe('fetchVaultComposition', () => {
+    const mixedCaseVaultAddress = '0xAbCd222222222222222222222222222222222222';
+
+    it('returns the composition and lowercases the vault address', async () => {
+      const { service } = createService(Env.DEV);
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/vaults/${mixedCaseVaultAddress.toLowerCase()}/composition`)
+        .reply(200, {
+          ...MOCK_VAULT_COMPOSITION_RESPONSE,
+          vault_address: mixedCaseVaultAddress.toLowerCase(),
+        });
+
+      const result = await service.fetchVaultComposition(mixedCaseVaultAddress);
+
+      expect(result).toStrictEqual({
+        ...MOCK_VAULT_COMPOSITION_RESPONSE,
+        vault_address: mixedCaseVaultAddress.toLowerCase(),
+      });
+      service.destroy();
+    });
+
+    it('sends chain_id only when provided', async () => {
+      const { service } = createService(Env.DEV);
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .query({ chain_id: '1' })
+        .reply(200, {
+          ...MOCK_VAULT_COMPOSITION_RESPONSE,
+          chain_id: 1,
+        });
+
+      const result = await service.fetchVaultComposition(MOCK_VAULT_ADDRESS, {
+        chainId: 1,
+      });
+
+      expect(result.chain_id).toBe(1);
+      service.destroy();
+    });
+
+    it('attaches the optional profile bearer token', async () => {
+      const getBearerToken = vi.fn().mockResolvedValue('jwt-token');
+      const { service } = createService(Env.DEV, { getBearerToken });
+
+      const scope = nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV], {
+        reqheaders: { authorization: 'Bearer jwt-token' },
+      })
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .reply(200, MOCK_VAULT_COMPOSITION_RESPONSE);
+
+      const result = await service.fetchVaultComposition(MOCK_VAULT_ADDRESS);
+
+      expect(result).toStrictEqual(MOCK_VAULT_COMPOSITION_RESPONSE);
+      expect(getBearerToken).toHaveBeenCalledTimes(1);
+      scope.done();
+      service.destroy();
+    });
+
+    it('proceeds without authorization when token retrieval fails', async () => {
+      const { service } = createService(Env.DEV, {
+        getBearerToken: async () => {
+          throw new Error('wallet is locked');
+        },
+      });
+
+      const scope = nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV], {
+        badheaders: ['authorization'],
+      })
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .reply(200, MOCK_VAULT_COMPOSITION_RESPONSE);
+
+      const result = await service.fetchVaultComposition(MOCK_VAULT_ADDRESS);
+
+      expect(result).toStrictEqual(MOCK_VAULT_COMPOSITION_RESPONSE);
+      scope.done();
+      service.destroy();
+    });
+
+    it('caches and deduplicates requests, keyed by normalized address and chain id', async () => {
+      const { service } = createService(Env.DEV);
+      const otherChainResponse = {
+        ...MOCK_VAULT_COMPOSITION_RESPONSE,
+        chain_id: 1,
+      };
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .query({})
+        .once()
+        .reply(200, MOCK_VAULT_COMPOSITION_RESPONSE);
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .query({ chain_id: '1' })
+        .once()
+        .reply(200, otherChainResponse);
+
+      const [first, second] = await Promise.all([
+        service.fetchVaultComposition(MOCK_VAULT_ADDRESS.toUpperCase()),
+        service.fetchVaultComposition(MOCK_VAULT_ADDRESS),
+      ]);
+      const cached = await service.fetchVaultComposition(MOCK_VAULT_ADDRESS);
+      const otherChain = await service.fetchVaultComposition(
+        MOCK_VAULT_ADDRESS,
+        {
+          chainId: 1,
+        },
+      );
+      const cachedOtherChain = await service.fetchVaultComposition(
+        MOCK_VAULT_ADDRESS,
+        { chainId: 1 },
+      );
+
+      expect(first).toStrictEqual(MOCK_VAULT_COMPOSITION_RESPONSE);
+      expect(second).toStrictEqual(MOCK_VAULT_COMPOSITION_RESPONSE);
+      expect(cached).toStrictEqual(MOCK_VAULT_COMPOSITION_RESPONSE);
+      expect(otherChain).toStrictEqual(otherChainResponse);
+      expect(cachedOtherChain).toStrictEqual(otherChainResponse);
+      expect(nock.isDone()).toBe(true);
+      service.destroy();
+    });
+
+    it('refetches after the 15-minute stale time', async () => {
+      const { service } = createService(Env.DEV);
+      const now = Date.parse('2026-12-03T12:00:00Z');
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(now);
+
+      const scope = nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .twice()
+        .reply(200, MOCK_VAULT_COMPOSITION_RESPONSE);
+
+      await service.fetchVaultComposition(MOCK_VAULT_ADDRESS);
+      nowSpy.mockReturnValue(now + 15 * 60 * 1000 + 1);
+      await service.fetchVaultComposition(MOCK_VAULT_ADDRESS);
+
+      expect(scope.isDone()).toBe(true);
+      nowSpy.mockRestore();
+      service.destroy();
+    });
+
+    it('preserves degraded snapshots, null incentives, and additive fields', async () => {
+      const { service } = createService(Env.DEV);
+      const response = {
+        ...MOCK_VAULT_COMPOSITION_RESPONSE,
+        data_freshness: 'degraded' as const,
+        stale_reason: 'required_boundary_not_published',
+        incentive_data_status: 'unavailable' as const,
+        incentives_fetched_at: null,
+        incentive_unavailable_reason: 'merkl_unavailable',
+        components: [
+          {
+            ...MOCK_VAULT_COMPOSITION_RESPONSE.components[0],
+            incentive_apr: null,
+            estimated_total_annual_rate: null,
+            weighted_incentive_apr_contribution: null,
+            additive_component_field: 'preserved',
+          },
+        ],
+        additive_response_field: { source: 'api' },
+      };
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .reply(200, response);
+
+      expect(
+        await service.fetchVaultComposition(MOCK_VAULT_ADDRESS),
+      ).toStrictEqual(response);
+      service.destroy();
+    });
+
+    it('preserves new vault composition keys', async () => {
+      const { service } = createService(Env.DEV);
+      const response = {
+        ...MOCK_VAULT_COMPOSITION_RESPONSE,
+        vault_key: 'future_vault',
+        components: [
+          {
+            ...MOCK_VAULT_COMPOSITION_RESPONSE.components[0],
+            component_key: 'future_component',
+            protocol: 'future_protocol',
+          },
+        ],
+        protocols: [
+          {
+            ...MOCK_VAULT_COMPOSITION_RESPONSE.protocols[0],
+            protocol_key: 'future_protocol',
+          },
+        ],
+        markets: [
+          {
+            ...MOCK_VAULT_COMPOSITION_RESPONSE.markets[0],
+            parent_component_key: 'future_component',
+          },
+        ],
+      };
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .reply(200, response);
+
+      expect(
+        await service.fetchVaultComposition(MOCK_VAULT_ADDRESS),
+      ).toStrictEqual(response);
+      service.destroy();
+    });
+
+    it('rejects a non-string composition key without retrying', async () => {
+      const { service } = createService(Env.DEV);
+      const scope = nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .once()
+        .reply(200, {
+          ...MOCK_VAULT_COMPOSITION_RESPONSE,
+          components: [
+            {
+              ...MOCK_VAULT_COMPOSITION_RESPONSE.components[0],
+              component_key: 123,
+            },
+          ],
+        });
+
+      await expect(
+        service.fetchVaultComposition(MOCK_VAULT_ADDRESS),
+      ).rejects.toThrow(MoneyAccountApiResponseValidationError);
+      scope.done();
+      service.destroy();
+    });
+
+    it('retries a temporary 503 response and returns the recovered snapshot', async () => {
+      const { service } = createService(Env.DEV);
+      const scope = nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .reply(503, { message: 'temporarily unavailable' })
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .reply(200, MOCK_VAULT_COMPOSITION_RESPONSE);
+
+      expect(
+        await service.fetchVaultComposition(MOCK_VAULT_ADDRESS),
+      ).toStrictEqual(MOCK_VAULT_COMPOSITION_RESPONSE);
+      scope.done();
+      service.destroy();
+    });
+
+    it('preserves a terminal 404 under the existing retry policy', async () => {
+      const { service } = createService(Env.DEV);
+      const scope = nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .times(DEFAULT_MAX_RETRIES + 1)
+        .reply(404, { message: 'vault not tracked' });
+
+      await expect(
+        service.fetchVaultComposition(MOCK_VAULT_ADDRESS),
+      ).rejects.toMatchObject({ httpStatus: 404 });
+      scope.done();
+      service.destroy();
+    });
+
+    it('is callable via messenger action and emits the composition trace', async () => {
+      const trace = vi.fn(
+        async <Result>(
+          _request: MoneyAccountApiDataServiceTraceRequest,
+          fn?: (context?: TraceContext) => Result,
+        ): Promise<Result> => await Promise.resolve(fn?.() as Result),
+      );
+      const { rootMessenger, service } = createService(Env.DEV, { trace });
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .reply(200, MOCK_VAULT_COMPOSITION_RESPONSE);
+
+      const result = await rootMessenger.call(
+        'MoneyAccountApiDataService:fetchVaultComposition',
+        MOCK_VAULT_ADDRESS,
+      );
+
+      expect(result).toStrictEqual(MOCK_VAULT_COMPOSITION_RESPONSE);
+      expect(trace).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: TRACES.VAULT_COMPOSITION_API,
+          data: expect.objectContaining({
+            operation: 'fetchVaultComposition',
+          }),
+        }),
+        expect.any(Function),
+      );
       service.destroy();
     });
   });

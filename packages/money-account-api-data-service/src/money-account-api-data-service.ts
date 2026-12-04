@@ -21,6 +21,7 @@ import {
   Env,
   MONEY_ACCOUNT_API_URL_MAP,
   RATE_HISTORY_STALE_TIME_MS,
+  VAULT_COMPOSITION_STALE_TIME_MS,
   VAULT_RATE_STALE_TIME_MS,
   VAULT_SHARE_VALUATIONS_COMPLETE_STALE_TIME_MS,
   VAULT_SHARE_VALUATIONS_MAX_TX_HASHES,
@@ -40,6 +41,7 @@ import type {
   InterestResponse,
   PositionResponse,
   RateHistoryResponse,
+  VaultCompositionResponse,
   VaultRateResponse,
   VaultShareValuationsResponse,
   VaultsResponse,
@@ -58,6 +60,7 @@ import {
   InterestResponseStruct,
   PositionResponseStruct,
   RateHistoryResponseStruct,
+  VaultCompositionResponseStruct,
   VaultRateResponseStruct,
   VaultShareValuationsResponseStruct,
   VaultsResponseStruct,
@@ -72,6 +75,7 @@ import type {
   InterestOptions,
   RateHistoryOptions,
   FetchPositionsOptions,
+  VaultCompositionOptions,
   VaultRateOptions,
   VaultShareValuationsOptions,
   FetchVbaTransfersOptions,
@@ -102,6 +106,7 @@ export const TRACES = {
   INTEREST_HISTORY_API: 'Money Account API Fetch Interest History',
   RATE_HISTORY_API: 'Money Account API Fetch Rate History',
   VAULT_RATE_API: 'Money Account API Fetch Vault Rate',
+  VAULT_COMPOSITION_API: 'Money Account API Fetch Vault Composition',
   VAULTS_API: 'Money Account API Fetch Vaults',
   APY_HISTORY_API: 'Money Account API Fetch Apy History',
   VAULT_SHARE_VALUATIONS_API: 'Money Account API Fetch Vault Share Valuations',
@@ -132,6 +137,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'fetchHistory',
   'fetchRateHistory',
   'fetchVaultRate',
+  'fetchVaultComposition',
   'fetchVaults',
   'fetchApyHistory',
   'fetchVaultShareValuations',
@@ -680,6 +686,56 @@ export class MoneyAccountApiDataService extends BaseDataService<
   }
 
   /**
+   * Fetches the latest published composition snapshot for a vault.
+   *
+   * The response may be degraded when the latest daily boundary is not yet
+   * published. A degraded snapshot is still valid and should be surfaced to
+   * consumers with its freshness metadata.
+   *
+   * @param vaultAddress - The vault's Ethereum address.
+   * @param options - Optional chain ID filter. Omitted requests use the API default.
+   * @returns The latest vault composition response.
+   * @throws {MoneyAccountApiHttpError} When the API returns a non-2xx status.
+   * @throws {MoneyAccountApiResponseValidationError} When the response fails struct validation.
+   */
+  async fetchVaultComposition(
+    vaultAddress: string,
+    options?: VaultCompositionOptions,
+  ): Promise<VaultCompositionResponse> {
+    const normalizedVaultAddress = vaultAddress.toLowerCase();
+    const url = new URL(
+      `/v1/vaults/${normalizedVaultAddress}/composition`,
+      this.#baseUrl,
+    );
+    if (options?.chainId !== undefined) {
+      url.searchParams.append('chain_id', String(options.chainId));
+    }
+
+    return this.fetchQuery({
+      queryKey: [
+        `${this.name}:fetchVaultComposition`,
+        normalizedVaultAddress,
+        options?.chainId ?? null,
+      ],
+      staleTime: VAULT_COMPOSITION_STALE_TIME_MS,
+      queryFn: async () => {
+        return await this.#traceNetworkRequest(
+          {
+            name: TRACES.VAULT_COMPOSITION_API,
+            data: { operation: 'fetchVaultComposition' },
+          },
+          async () =>
+            await this.#fetchValidated(
+              url,
+              VaultCompositionResponseStruct,
+              'vault composition',
+            ),
+        );
+      },
+    });
+  }
+
+  /**
    * Fetches the environment's vault catalog, including each vault's current
    * APY.
    *
@@ -729,7 +785,7 @@ export class MoneyAccountApiDataService extends BaseDataService<
       url.searchParams.append('vault_address', normalizedVault);
     }
 
-    return await this.fetchQuery({
+    return this.fetchQuery({
       queryKey: [
         `${this.name}:fetchApyHistory`,
         chainId ?? null,
