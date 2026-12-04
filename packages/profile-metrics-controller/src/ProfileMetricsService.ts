@@ -249,8 +249,8 @@ export class ProfileMetricsService {
    * @param args.policyOptions - Options to pass to `createServicePolicy`, which
    * is used to wrap each request. `submitMetrics` defaults to no retries because
    * proof nonces are single-use. Later polls fetch new nonces before retrying.
-   * `fetchNonces` uses the default retry policy. After transient failures,
-   * normal submissions stay queued. `fetchVerifiedAccounts` never retries.
+   * `fetchNonces` and `fetchVerifiedAccounts` use the default retry policy.
+   * After transient nonce failures, normal submissions stay queued.
    * @param args.env - The environment to determine the correct API endpoints.
    */
   constructor({
@@ -283,8 +283,8 @@ export class ProfileMetricsService {
         policyOptions.maxConsecutiveFailures ?? (1 + submitMaxRetries) * 3,
     });
     this.#fetchVerifiedAccountsPolicy = createServicePolicy({
+      retryFilterPolicy: DO_NOT_RETRY_CLIENT_ERRORS,
       ...policyOptions,
-      maxRetries: 0,
     });
     this.#baseURL = getAuthUrl(env);
 
@@ -482,7 +482,7 @@ export class ProfileMetricsService {
   }
 
   /**
-   * Fetch verified accounts for an entropy source. Do not retry failures.
+   * Fetch verified accounts for an entropy source using the configured retry policy.
    *
    * @param entropySourceId - The entropy source ID used to resolve the bearer token.
    * Omit or pass `null` to use the primary SRP.

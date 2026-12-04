@@ -166,19 +166,62 @@ describe('ProfileMetricsService', () => {
       },
     );
 
-    it.each([400, 503])('does not retry HTTP %s responses', async (status) => {
-      const mockFetch = vi.fn().mockResolvedValue({ ok: false, status });
-      const { rootMessenger } = getService({
-        options: { fetch: mockFetch, policyOptions: RETRY_POLICY },
+    it.each([400, 401, 429])(
+      'does not retry HTTP %s responses',
+      async (status) => {
+        const mockFetch = vi.fn().mockResolvedValue({ ok: false, status });
+        const { rootMessenger } = getService({
+          options: { fetch: mockFetch, policyOptions: RETRY_POLICY },
+        });
+
+        await expect(
+          rootMessenger.call(
+            'ProfileMetricsService:fetchVerifiedAccounts',
+            'srp',
+          ),
+        ).rejects.toThrow(HttpError);
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([
+      { maxRetries: undefined, attempts: 4 },
+      { maxRetries: 1, attempts: 2 },
+      { maxRetries: 0, attempts: 1 },
+    ])(
+      'uses $attempts attempts when maxRetries is $maxRetries',
+      async ({ maxRetries, attempts }) => {
+        const mockFetch = vi.fn().mockResolvedValue({ ok: false, status: 503 });
+        const { service } = getService({
+          options: { fetch: mockFetch, policyOptions: { maxRetries } },
+        });
+        service.onRetry(({ delay }) => {
+          vi.advanceTimersByTime(delay);
+        });
+
+        await expect(service.fetchVerifiedAccounts()).rejects.toThrow(
+          HttpError,
+        );
+
+        expect(mockFetch).toHaveBeenCalledTimes(attempts);
+      },
+    );
+
+    it('retries network failures by default', async () => {
+      const mockFetch = vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError('Network failure'))
+        .mockResolvedValue({
+          ok: true,
+          json: async () => [],
+        });
+      const { service } = getService({ options: { fetch: mockFetch } });
+      service.onRetry(({ delay }) => {
+        vi.advanceTimersByTime(delay);
       });
 
-      await expect(
-        rootMessenger.call(
-          'ProfileMetricsService:fetchVerifiedAccounts',
-          'srp',
-        ),
-      ).rejects.toThrow(HttpError);
-      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(await service.fetchVerifiedAccounts()).toStrictEqual([]);
+      expect(mockFetch).toHaveBeenCalledTimes(2);
     });
 
     it.each([
@@ -190,12 +233,15 @@ describe('ProfileMetricsService', () => {
       [{ account: '0x123', scopes: ['eip155:0'] }],
       [{ account: '0x123', scopes: ['eip155:0'], verified: 'true' }],
     ])('rejects malformed responses: %j', async (body) => {
-      const { rootMessenger } = getService({
+      const { rootMessenger, service } = getService({
         options: {
           fetch: vi
             .fn()
             .mockResolvedValue({ ok: true, json: async () => body }),
         },
+      });
+      service.onRetry(({ delay }) => {
+        vi.advanceTimersByTime(delay);
       });
 
       await expect(
