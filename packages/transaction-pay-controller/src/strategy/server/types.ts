@@ -97,7 +97,17 @@ export type ServerQuoteRequest = {
 
 /** Error detail from a rejected quote result. */
 export type ServerQuoteError = {
+  /**
+   * Source assets that support a higher amount into the same target. Only set
+   * for `AMOUNT_TOO_HIGH` errors.
+   */
+  alternativeSourceAssets?: CaipAssetType[];
+
   code?: string;
+
+  /** Maximum USD value of a single quote. Only set for `AMOUNT_TOO_HIGH` errors. */
+  maxAmountUsd?: number;
+
   message: string;
 };
 
