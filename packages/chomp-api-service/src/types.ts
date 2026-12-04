@@ -361,6 +361,35 @@ export type DerivedIdentityAddressRole =
   | 'PENDING_SUCCESSOR';
 
 /**
+ * Where monitoring of a migrated predecessor stands:
+ *
+ * - `SCHEDULED`: the address is still monitored until `retiresAt`, so funds
+ * that arrive before then are still moved to the current address.
+ * - `RETIRED`: monitoring stopped at `retiredAt`, so funds that arrive later
+ * are not moved.
+ * - `RESTORED`: an admin restored monitoring, so `retiresAt` is no longer a
+ * countdown.
+ */
+export type AddressMonitoringRetirementState =
+  | 'SCHEDULED'
+  | 'RETIRED'
+  | 'RESTORED';
+
+/**
+ * The monitoring retention of a migrated predecessor. Each address in a chain
+ * has its own. Timestamps are ISO-8601.
+ */
+export type AddressMonitoringRetirement = {
+  state: AddressMonitoringRetirementState;
+  /** When the migration away from this address completed. */
+  migratedAt: string | null;
+  /** When monitoring of this address is due to be retired. */
+  retiresAt: string;
+  retiredAt: string | null;
+  restoredAt: string | null;
+};
+
+/**
  * Returned by GET /v1/money-account/identities/address/:address. Addresses
  * are lowercased.
  */
@@ -371,6 +400,11 @@ export type AddressIdentityResponse = {
     role: DerivedIdentityAddressRole;
     predecessor: Hex | null;
     successor: Hex | null;
+    /**
+     * Set only for a predecessor (role `PREVIOUS`) once CHOMP has scheduled
+     * the retirement of its monitoring; `null` otherwise.
+     */
+    retirement: AddressMonitoringRetirement | null;
   };
 };
 
