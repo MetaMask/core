@@ -789,25 +789,51 @@ describe('MoneyAccountLifecycleController', () => {
           });
         });
 
-        it.each<{ description: string; subscriptions: Subscription[] }>([
-          { description: 'there is no subscription', subscriptions: [] },
+        it.each<{
+          description: string;
+          subscriptions: Subscription[];
+          recurringInterval: string;
+        }>([
+          {
+            description: 'there is no subscription',
+            subscriptions: [],
+            recurringInterval: 'month',
+          },
           {
             description: 'the subscription is past due',
             subscriptions: [
-              { ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION, status: 'past_due' },
+              {
+                ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+                status: 'past_due',
+                interval: 'year',
+              },
             ],
+            recurringInterval: 'year',
+          },
+          {
+            description: 'the subscription is canceled',
+            subscriptions: [
+              {
+                ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+                status: 'canceled',
+                interval: 'year',
+              },
+            ],
+            recurringInterval: 'year',
           },
           {
             description: 'the subscription is paid by card',
             subscriptions: [
               {
                 ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+                interval: 'year',
                 paymentMethod: {
                   type: 'card',
                   card: { brand: 'visa', last4: '4242' },
                 },
               },
             ],
+            recurringInterval: 'year',
           },
           {
             description: 'another address pays for the subscription',
@@ -816,25 +842,97 @@ describe('MoneyAccountLifecycleController', () => {
                 '0x00000000000000000000000000000000000000ee',
               ),
             ],
+            recurringInterval: 'month',
+          },
+          {
+            description: 'only another product has a subscription',
+            subscriptions: [
+              {
+                ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+                interval: 'year',
+                products: [
+                  {
+                    name: 'shield',
+                    currency: 'usd',
+                    unitAmount: 999,
+                    unitDecimals: 2,
+                  },
+                ],
+              },
+            ],
+            recurringInterval: 'month',
           },
         ])(
-          'throws before registering the migration intents when $description',
-          async ({ subscriptions }) => {
+          'prepares the subscription delegation of the successor, without updating the payment method, when $description',
+          async ({ subscriptions, recurringInterval }) => {
             await withController(async ({ controller, mocks }) => {
               mocks.getDerivedIdentityByAddress.mockResolvedValue(
                 SUBSCRIPTION_INTENT_MISSING,
               );
               mocks.getSubscriptions.mockResolvedValue(subscriptions);
 
-              await expect(controller.startMigration()).rejects.toThrow(
-                `The premium migration of Money Account ${MONEY_ACCOUNT_ADDRESS} needs an active Money Account Plus subscription paid in crypto by it or by ${MFA_ACCOUNT_ADDRESS}`,
+              await controller.startMigration();
+
+              expect(mocks.prepareDelegation).toHaveBeenCalledTimes(1);
+              expect(mocks.prepareDelegation).toHaveBeenCalledWith({
+                product: 'money_account_plus',
+                recurringInterval,
+                payerAddress: MFA_ACCOUNT_ADDRESS,
+                isTrialRequested: false,
+              });
+              expect(mocks.updatePaymentMethod).not.toHaveBeenCalled();
+              expect(
+                mocks.registerMigrationIntents.mock.invocationCallOrder[0],
+              ).toBeGreaterThan(
+                mocks.prepareDelegation.mock.invocationCallOrder[0],
               );
-              expect(mocks.prepareDelegation).not.toHaveBeenCalled();
-              expect(mocks.registerMigrationIntents).not.toHaveBeenCalled();
-              expect(mocks.getDerivedIdentities).toHaveBeenCalledTimes(3);
             });
           },
         );
+
+        it('uses the interval of the latest Money Account Plus subscription when none is active', async () => {
+          await withController(async ({ controller, mocks }) => {
+            mocks.getDerivedIdentityByAddress.mockResolvedValue(
+              SUBSCRIPTION_INTENT_MISSING,
+            );
+            mocks.getSubscriptions.mockResolvedValue([
+              {
+                ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+                id: 'older-subscription-id',
+                status: 'canceled',
+                interval: 'month',
+                currentPeriodStart: '2026-01-01T00:00:00Z',
+              },
+              {
+                ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+                id: 'latest-subscription-id',
+                status: 'canceled',
+                interval: 'year',
+                currentPeriodStart: '2026-06-01T00:00:00Z',
+              },
+            ]);
+
+            await controller.startMigration();
+
+            expect(mocks.prepareDelegation).toHaveBeenCalledWith(
+              expect.objectContaining({ recurringInterval: 'year' }),
+            );
+          });
+        });
+
+        it('throws before registering the migration intents when preparing the subscription delegation fails', async () => {
+          await withController(async ({ controller, mocks }) => {
+            mocks.getDerivedIdentityByAddress.mockResolvedValue(
+              SUBSCRIPTION_INTENT_MISSING,
+            );
+            mocks.getSubscriptions.mockResolvedValue([]);
+            const error = new Error('Failed to prepare the delegation');
+            mocks.prepareDelegation.mockRejectedValueOnce(error);
+
+            await expect(controller.startMigration()).rejects.toThrow(error);
+            expect(mocks.registerMigrationIntents).not.toHaveBeenCalled();
+          });
+        });
 
         it.each([
           { description: 'no identity', response: null },

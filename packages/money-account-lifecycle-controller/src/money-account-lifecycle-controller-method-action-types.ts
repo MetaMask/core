@@ -111,14 +111,16 @@ export type MoneyAccountLifecycleControllerUpgradeMoneyAccountAction = {
  *
  * Before registering those intents, an active Money Account Plus
  * subscription paid by the Money Account is moved to the MFA address,
- * because CHOMP only accepts the intents of a premium migration once the
- * successor holds the premium eligibility. The MFA address signs a new
- * subscription delegation, which also registers its subscription intent,
- * and becomes the payer of the subscription. If CHOMP still reports the
- * subscription intent of the MFA address missing once the MFA address pays,
- * its subscription delegation is prepared again to register the intent,
- * and if no active Money Account Plus subscription is paid by either
- * address, the migration cannot complete, so this throws.
+ * because a premium migration also needs the subscription intent of the
+ * MFA address. The MFA address signs a new subscription delegation, which
+ * also registers its subscription intent, and becomes the payer of the
+ * subscription. Otherwise, if CHOMP reports the subscription intent of the
+ * MFA address missing, the MFA address signs a subscription delegation
+ * anyway, even when the user no longer has an active Money Account Plus
+ * subscription paid in crypto: CHOMP keeps a premium migration premium,
+ * and the subscription service downgrades the MFA address afterwards. The
+ * delegation uses the interval of the latest Money Account Plus
+ * subscription, or monthly when there is none.
  *
  * Finally, asks CHOMP to start moving the funds of the Money Account to the
  * MFA address. From then on, the migration can no longer be cancelled.
