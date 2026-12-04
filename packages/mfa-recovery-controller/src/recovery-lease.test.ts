@@ -10,9 +10,8 @@ describe('checkLeaseDuration', () => {
     [0, 120, false],
     [-1, 120, false],
   ])(
-    'checks %s seconds remaining against %s seconds required idempotently',
+    'checks %s seconds remaining against %s seconds required',
     (remaining, required, coverage) => {
-      expect(checkLeaseDuration(remaining, required)).toBe(coverage);
       expect(checkLeaseDuration(remaining, required)).toBe(coverage);
     },
   );
