@@ -23,7 +23,6 @@ import {
   toCaipChainId,
 } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
-import { BigNumber as BigNumberJS } from 'bignumber.js';
 
 import type { AssetsControllerMessenger } from '../AssetsController.js';
 import { projectLogger, createModuleLogger } from '../logger.js';
@@ -39,6 +38,7 @@ import type {
 } from '../types.js';
 import type { GetAssetVisibility } from '../utils/assetVisibility.js';
 import { ZERO_ADDRESS } from '../utils/constants.js';
+import { formatDecimal, parseDecimal, shiftDecimal } from '../utils/decimal.js';
 import { filterFailedChainBalances } from '../utils/filterFailedChainBalances.js';
 import { normalizeAssetId } from '../utils/index.js';
 import { AbstractDataSource } from './AbstractDataSource.js';
@@ -360,14 +360,14 @@ export class RpcDataSource extends AbstractDataSource<
       return '0';
     }
 
-    const rawAmount = new BigNumberJS(rawBalance);
-    if (!rawAmount.isFinite()) {
+    const rawAmount = parseDecimal(rawBalance);
+    const humanReadable = rawAmount && shiftDecimal(rawAmount, -decimals);
+    if (!humanReadable) {
       log('Invalid raw balance — defaulting to "0"', { rawBalance, decimals });
       return '0';
     }
 
-    const divisor = new BigNumberJS(10).pow(decimals);
-    return rawAmount.dividedBy(divisor).toFixed();
+    return formatDecimal(humanReadable);
   }
 
   /**

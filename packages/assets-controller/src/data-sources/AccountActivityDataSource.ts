@@ -5,7 +5,6 @@ import type {
 } from '@metamask/core-backend';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import { isCaipChainId } from '@metamask/utils';
-import { BigNumber as BigNumberJS } from 'bignumber.js';
 
 import type { AssetsControllerMessenger } from '../AssetsController.js';
 import { projectLogger, createModuleLogger } from '../logger.js';
@@ -16,6 +15,7 @@ import type {
   DataRequest,
   DataResponse,
 } from '../types.js';
+import { formatDecimal, parseDecimal, shiftDecimal } from '../utils/decimal.js';
 import { safeNormalizeAssetId } from '../utils/index.js';
 import { AbstractDataSource } from './AbstractDataSource.js';
 import type {
@@ -77,9 +77,11 @@ function processAccountActivityBalanceUpdates(
       ? BigInt(postBalance.amount).toString()
       : postBalance.amount;
 
-    const humanReadableAmount = new BigNumberJS(rawBalanceStr)
-      .dividedBy(new BigNumberJS(10).pow(asset.decimals))
-      .toFixed();
+    const rawAmount = parseDecimal(rawBalanceStr);
+    const humanReadable = rawAmount && shiftDecimal(rawAmount, -asset.decimals);
+    const humanReadableAmount = humanReadable
+      ? formatDecimal(humanReadable)
+      : '0';
 
     assetsBalance[accountId][assetId] = {
       amount: humanReadableAmount,
