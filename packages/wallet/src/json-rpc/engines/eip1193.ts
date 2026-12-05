@@ -1,0 +1,85 @@
+import {
+  createOriginMiddleware,
+  JsonRpcEngine,
+} from '@metamask/json-rpc-engine';
+import { asLegacyMiddleware } from '@metamask/json-rpc-engine/v2';
+import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
+import { createPermissionMiddleware } from '@metamask/permission-controller';
+import { createSelectedNetworkMiddleware } from '@metamask/selected-network-controller';
+import type { Json, JsonRpcRequest } from '@metamask/utils';
+
+import { createDefaultApi } from '../default-api.js';
+import {
+  createFilterMiddleware,
+  createSubscriptionManager,
+} from '../filters.js';
+import { createNetworkClientMiddleware } from '../middleware/network-client.js';
+import { createUnsupportedMethodMiddleware } from '../middleware/unsupported-methods.js';
+import { ConnectProviderRpcOptions } from '../rpc.js';
+
+export type CreateJsonRpcEngineOptions = Pick<
+  ConnectProviderRpcOptions,
+  'messenger' | 'origin' | 'rpcOptions'
+>;
+
+export function createEip1193Engine({
+  messenger,
+  origin,
+  rpcOptions,
+}: CreateJsonRpcEngineOptions): { engine: JsonRpcEngine; destroy: () => void } {
+  const engine = new JsonRpcEngine();
+
+  engine.push(createOriginMiddleware(origin));
+
+  engine.push(createSelectedNetworkMiddleware(messenger));
+
+  // Inject pre-permissions here.
+
+  engine.push(createUnsupportedMethodMiddleware());
+
+  // In extension this is gated with a SubjectType check, verify if still used.
+  engine.push(createPermissionMiddleware({ messenger, origin }));
+
+  // Inject post-permissions here.
+
+  const proxyClient = messenger.call(
+    'SelectedNetworkController:getProviderAndBlockTracker',
+    origin,
+  );
+
+  engine.push(createFilterMiddleware(proxyClient));
+  const subscriptionManager = createSubscriptionManager(proxyClient);
+  engine.push(subscriptionManager.middleware);
+
+  // TODO: Determine how to port this to v2.
+  subscriptionManager.events.on('notification', (message) =>
+    engine.emit('notification', message),
+  );
+
+  // TODO: Remove this cast. The default API expects `origin` and
+  // `networkClientId` in its context, which the legacy engine cannot guarantee
+  // statically. They are populated by the origin and selected network
+  // middleware above.
+  engine.push(
+    asLegacyMiddleware(
+      ...(createDefaultApi({
+        messenger,
+        methodHandlers: rpcOptions?.methodHandlers,
+      }) as unknown as JsonRpcMiddleware<JsonRpcRequest, Json>[]),
+    ),
+  );
+
+  engine.push(
+    asLegacyMiddleware(
+      createNetworkClientMiddleware(
+        messenger,
+      ) as unknown as JsonRpcMiddleware<JsonRpcRequest, Json>,
+    ),
+  );
+
+  const destroy = (): void => {
+    engine.destroy();
+  };
+
+  return { engine, destroy };
+}

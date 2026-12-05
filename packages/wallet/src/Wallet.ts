@@ -10,7 +10,10 @@ import type {
   RootMessenger,
 } from './initialization/defaults.js';
 import { initialize } from './initialization/initialization.js';
-import { WalletOptions } from './types.js';
+import { connectProviderRpc } from './json-rpc/rpc.js';
+import type { ConnectProviderRpcOptions } from './json-rpc/rpc.js';
+import type { RpcOptions } from './json-rpc/types.js';
+import type { WalletOptions } from './types.js';
 
 export class Wallet {
   // TODO: Expand default types when passing additionalConfigurations.
@@ -21,6 +24,8 @@ export class Wallet {
   readonly #controllerMetadata: Readonly<
     Record<string, Readonly<StateMetadataConstraint>>
   >;
+
+  readonly #rpcOptions: RpcOptions | undefined;
 
   #isDestroyed = false;
 
@@ -34,6 +39,8 @@ export class Wallet {
    * required beyond the ones included by default.
    * @param options.instanceOptions - An optional object containing options that should be passed
    * to specific instances for additional customization.
+   * @param options.rpcOptions - An optional object containing options for the JSON-RPC API,
+   * such as additional method handlers.
    */
   constructor(options: WalletOptions) {
     this.#messenger =
@@ -46,6 +53,8 @@ export class Wallet {
       ...options,
       messenger: this.#messenger,
     });
+
+    this.#rpcOptions = options.rpcOptions;
 
     this.#controllerMetadata = Object.fromEntries(
       Object.entries(this.#instances)
@@ -139,6 +148,16 @@ export class Wallet {
         )
         .map(async (instance) => instance.init()),
     );
+  }
+
+  connectProviderRpc(
+    options: Omit<ConnectProviderRpcOptions, 'messenger' | 'rpcOptions'>,
+  ): void {
+    return connectProviderRpc({
+      ...options,
+      messenger: this.#messenger,
+      rpcOptions: this.#rpcOptions,
+    });
   }
 
   /**
