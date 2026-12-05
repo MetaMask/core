@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/transaction-controller` from `^74.3.0` to `^74.7.0` ([#11732](https://github.com/MetaMask/core/pull/11732), [#11761](https://github.com/MetaMask/core/pull/11761), [#11784](https://github.com/MetaMask/core/pull/11784), [#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840), [#11926](https://github.com/MetaMask/core/pull/11926))
 
+### Fixed
+
+- Remove empty path segments (trailing or repeated slashes) from the `url` parameter that `scanUrl` sends to the dapp-scanning API for path-based hosts (e.g. `sites.google.com`, IPFS gateways), so `example/path/`, `example//path//` and `example/path` are all scanned as `example/path` ([#11846](https://github.com/MetaMask/core/pull/11846))
+  - This matches the normalization already applied to the local `blocklistPaths` trie.
+
 ## [18.3.2]
 
 ### Changed

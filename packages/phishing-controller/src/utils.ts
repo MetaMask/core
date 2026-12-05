@@ -403,7 +403,8 @@ export function isPhishingDetectionPathBasedHostname(
 /**
  * Builds the `url` query parameter for {@link PhishingController.scanUrl}. For hosts in
  * {@link PHISHING_DETECTION_PATH_BASED_ROOT_DOMAINS} (and their subdomains), the value is hostname
- * plus pathname, without protocol, query, or fragment. For all other hosts, only hostname is used.
+ * plus pathname, without protocol, query, or fragment, and with empty path segments (trailing or
+ * repeated slashes) removed. For all other hosts, only hostname is used.
  *
  * @param url - A web URL string (must use `http:` or `https:` — same rules as {@link getHostnameFromWebUrl}).
  * @returns A tuple of `[scanUrlParam, ok]` where `ok` is false when the URL is not a valid web URL.
@@ -422,8 +423,16 @@ export const getPhishingDetectionScanUrlParam = (
 
   // `getHostnameFromWebUrl` already required a successful `new URL(url)` parse.
   const { pathname } = new URL(url);
-  const pathSuffix = pathname === '/' ? '' : pathname;
-  const scanUrlParam = pathSuffix ? `${hostname}${pathSuffix}` : hostname;
+  // Drop empty path segments (e.g. trailing or repeated slashes) so that
+  // equivalent spellings of the same path, such as `/a/b`, `/a/b/` and
+  // `/a//b//`, produce the same scan parameter. This matches the
+  // normalization in `getHostnameAndPathComponents` used by the local
+  // blocklist path trie.
+  const pathSegments = pathname.split('/').filter(Boolean);
+  const scanUrlParam =
+    pathSegments.length > 0
+      ? `${hostname}/${pathSegments.join('/')}`
+      : hostname;
 
   return [scanUrlParam, true];
 };
