@@ -25,6 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BREAKING:** Remove `getUnroutedCancelOrdersRefusal` from `@metamask/perps-controller/utils/cancelOrders`; it had no production caller. Batch venue routing is resolved with `resolveBatchRoute` from `@metamask/perps-controller/utils/batchRoute`. ([#11900](https://github.com/MetaMask/core/pull/11900))
 
+### Changed
+
+- `LighterProvider.previewPositionModify` now projects isolated and Cross positions instead of returning `unsupported`. Margin and liquidation are independently unavailable when their inputs are missing or Lighter's isolated margin release is unknown. ([#11865](https://github.com/MetaMask/core/pull/11865))
+
 ### Fixed
 
 - Fix `getExchangeAccountStatus` rejecting a registered venue that is not active: the named venue is now resolved from the provider registry instead of the active provider, so a caller can read Lighter registration and account index while Hyperliquid is selected. A cold status read still rejects with `CLIENT_NOT_INITIALIZED` but leaves `lastError` and `lastUpdateTimestamp` unchanged. Unknown venues and known but unregistered venues still reject with `PROVIDER_NOT_FOUND`, and provider errors still propagate instead of reporting the wallet as unregistered. ([#11862](https://github.com/MetaMask/core/pull/11862))

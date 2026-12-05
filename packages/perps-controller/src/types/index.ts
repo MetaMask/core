@@ -2738,12 +2738,10 @@ export type PositionModifyPreviewSource = Pick<
 /**
  * Proposed order plus the live position it would modify.
  *
- * Isolated-margin previews model `updateLeverage` before placement: the venue
- * keeps the existing margin and the order margins its own size at
- * `leverage`. Hyperliquid Cross previews margin the whole resulting position
- * at `leverage` and price liquidation against the account's Cross collateral
- * and the maintenance of every Cross position, starting from the position the
- * account holds when it can be read.
+ * Isolated previews apply the venue's allocation rules; Lighter withholds
+ * resulting margin on reductions and flips. Cross previews price liquidation
+ * against the account's Cross equity and maintenance, starting from the
+ * position the account holds when a matching open row can be read.
  */
 export type PositionModifyPreviewParams = {
   position: PositionModifyPreviewSource;
@@ -2759,19 +2757,18 @@ export type PositionModifyPreviewParams = {
    */
   price: string;
   /**
-   * Leverage the provider will set on the asset before placing. Isolated:
-   * the order is margined at this leverage and the existing margin is kept.
-   * Below the leverage the existing margin can cover, the venue rejects the
-   * change and the resulting margin and liquidation price are unavailable.
-   * Cross: the whole resulting position is margined at this leverage.
+   * Leverage the provider will set before placing. On Hyperliquid isolated,
+   * the order margins its own size; a leverage change the existing margin
+   * cannot cover withholds margin and liquidation. On Lighter the initial
+   * fraction is at least the market minimum. Cross margins the whole result.
    */
   leverage: number;
   reduceOnly?: boolean;
   /**
-   * Estimated trading fees in USD. Deducted from isolated margin, or from
-   * Cross collateral, on increases and flips. Omit when unknown: the resulting margin and
-   * liquidation price of an increase or flip are then unavailable. Pass 0
-   * only for a known zero fee.
+   * Estimated trading fees in USD on an increase or flip. Deducted from
+   * isolated margin or Cross equity, not the Cross margin requirement.
+   * An omitted fee is unknown: fee-dependent values are unavailable.
+   * Pass an explicit zero for a zero-fee quote. Reductions ignore the fee.
    */
   feeAmountUsd?: number;
   /**
@@ -2793,7 +2790,8 @@ export type PositionPreviewUnavailableReason =
 /**
  * Independently available numeric projection. Margin can be known when
  * liquidation cannot (missing maintenance-tier data, or no liquidation risk).
- * Hyperliquid Cross liquidation previews set `reason`; other previews omit it.
+ * Lighter resulting values and Hyperliquid Cross liquidation set `reason`
+ * when unavailable. Current values and Hyperliquid isolated previews omit it.
  */
 export type PositionPreviewValue =
   | { available: true; value: number }
@@ -2838,8 +2836,7 @@ export type PositionModifyPreviewUnsupported = {
   status: 'unsupported';
   /**
    * `cross_margin` comes only from `previewHyperLiquidIsolatedPositionModify`
-   * given a Cross position; `previewPositionModify` projects Cross on
-   * Hyperliquid.
+   * given a Cross position; both providers project Cross via `previewPositionModify`.
    */
   reason: 'cross_margin' | 'provider';
 };
