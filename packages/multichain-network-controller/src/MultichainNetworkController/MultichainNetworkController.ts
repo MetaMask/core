@@ -6,16 +6,10 @@ import { isCaipChainId } from '@metamask/utils';
 import type { CaipChainId } from '@metamask/utils';
 
 import {
-  toAllowedCaipAccountIds,
-  toActiveNetworksByAddress,
-} from '../api/accounts-api.js';
-import type { ActiveNetworksByAddress } from '../api/accounts-api.js';
-import {
   AVAILABLE_MULTICHAIN_NETWORK_CONFIGURATIONS,
   MULTICHAIN_NETWORK_CONTROLLER_METADATA,
   getDefaultMultichainNetworkControllerState,
 } from '../constants.js';
-import type { AbstractMultichainNetworkService } from '../MultichainNetworkService/AbstractMultichainNetworkService.js';
 import { MULTICHAIN_NETWORK_CONTROLLER_NAME } from '../types.js';
 import type {
   MultichainNetworkControllerState,
@@ -31,7 +25,6 @@ import {
 
 const MESSENGER_EXPOSED_METHODS = [
   'setActiveNetwork',
-  'getNetworksWithTransactionActivityByAccounts',
   'removeNetwork',
 ] as const;
 
@@ -44,19 +37,15 @@ export class MultichainNetworkController extends BaseController<
   MultichainNetworkControllerState,
   MultichainNetworkControllerMessenger
 > {
-  readonly #networkService: AbstractMultichainNetworkService;
-
   constructor({
     messenger,
     state,
-    networkService,
   }: {
     messenger: MultichainNetworkControllerMessenger;
     state?: Omit<
       Partial<MultichainNetworkControllerState>,
       'multichainNetworkConfigurationsByChainId'
     >;
-    networkService: AbstractMultichainNetworkService;
   }) {
     super({
       messenger,
@@ -72,7 +61,6 @@ export class MultichainNetworkController extends BaseController<
       },
     });
 
-    this.#networkService = networkService;
     this.#subscribeToMessageEvents();
     this.#registerMessageHandlers();
   }
@@ -157,38 +145,6 @@ export class MultichainNetworkController extends BaseController<
     }
 
     return await this.#setActiveEvmNetwork(id);
-  }
-
-  /**
-   * Returns the active networks for the available EVM addresses (non-EVM networks will be supported in the future).
-   * Fetches the data from the API and caches it in state.
-   *
-   * @returns A promise that resolves to the active networks for the available addresses
-   */
-  async getNetworksWithTransactionActivityByAccounts(): Promise<ActiveNetworksByAddress> {
-    // TODO: We are filtering out non-EVN accounts for now
-    // Support for non-EVM networks will be added in the coming weeks
-    const evmAccounts = this.messenger
-      .call('AccountsController:listMultichainAccounts')
-      .filter((account) => isEvmAccountType(account.type));
-
-    if (!evmAccounts || evmAccounts.length === 0) {
-      return this.state.networksWithTransactionActivity;
-    }
-
-    const formattedAccounts = evmAccounts
-      .map((account: InternalAccount) => toAllowedCaipAccountIds(account))
-      .flat();
-
-    const activeNetworks =
-      await this.#networkService.fetchNetworkActivity(formattedAccounts);
-    const formattedNetworks = toActiveNetworksByAddress(activeNetworks);
-
-    this.update((state) => {
-      state.networksWithTransactionActivity = formattedNetworks;
-    });
-
-    return this.state.networksWithTransactionActivity;
   }
 
   /**
