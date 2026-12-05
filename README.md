@@ -95,6 +95,7 @@ Each package has its own `README` where you can find installation and usage inst
 - [`@metamask/network-connection-banner-controller`](packages/network-connection-banner-controller)
 - [`@metamask/network-controller`](packages/network-controller)
 - [`@metamask/network-enablement-controller`](packages/network-enablement-controller)
+- [`@metamask/networks`](packages/networks)
 - [`@metamask/node-utils`](packages/node-utils)
 - [`@metamask/notification-services-controller`](packages/notification-services-controller)
 - [`@metamask/passkey-controller`](packages/passkey-controller)

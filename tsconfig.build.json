@@ -131,6 +131,9 @@
       "path": "./packages/eth-json-rpc-provider/tsconfig.build.json"
     },
     {
+      "path": "./packages/eth-sig-util/tsconfig.build.json"
+    },
+    {
       "path": "./packages/foundryup/tsconfig.build.json"
     },
     {
@@ -225,6 +228,9 @@
     },
     {
       "path": "./packages/network-enablement-controller/tsconfig.build.json"
+    },
+    {
+      "path": "./packages/networks/tsconfig.build.json"
     },
     {
       "path": "./packages/node-utils/tsconfig.build.json"
@@ -342,9 +348,6 @@
     },
     {
       "path": "./packages/watch-only-account-service/tsconfig.build.json"
-    },
-    {
-      "path": "./packages/eth-sig-util/tsconfig.build.json"
     }
   ],
   "files": [],

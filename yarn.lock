@@ -7772,6 +7772,28 @@ __metadata:
   languageName: unknown
   linkType: soft
 
+"@metamask/networks@workspace:packages/networks":
+  version: 0.0.0-use.local
+  resolution: "@metamask/networks@workspace:packages/networks"
+  dependencies:
+    "@metamask/account-tree-controller": "npm:^11.2.0"
+    "@metamask/auto-changelog": "npm:^7.1.0"
+    "@metamask/config-registry-controller": "npm:^6.0.0"
+    "@metamask/messenger": "npm:^3.0.0"
+    "@metamask/multichain-network-controller": "npm:^4.1.1"
+    "@metamask/network-controller": "npm:^38.0.1"
+    "@metamask/network-enablement-controller": "npm:^7.1.4"
+    "@metamask/utils": "npm:^12.1.0"
+    "@typescript/native": "npm:typescript@^7.0.2"
+    rimraf: "npm:^6.1.4"
+    typedoc: "npm:^0.28.20"
+    typedoc-plugin-missing-exports: "npm:^4.1.4"
+    typescript: "npm:@typescript/typescript6@^6.0.2"
+    vite: "npm:^8.4.0"
+    vitest: "npm:5.1.2"
+  languageName: unknown
+  linkType: soft
+
 "@metamask/node-utils@npm:^0.1.0, @metamask/node-utils@workspace:packages/node-utils":
   version: 0.0.0-use.local
   resolution: "@metamask/node-utils@workspace:packages/node-utils"
