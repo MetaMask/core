@@ -55,6 +55,7 @@
     "@metamask/chain-agnostic-permission": "^3.0.1",
     "@metamask/controller-utils": "^13.0.0",
     "@metamask/json-rpc-engine": "^11.0.0",
+    "@metamask/messenger": "^3.0.0",
     "@metamask/network-controller": "^38.0.1",
     "@metamask/permission-controller": "^16.0.0",
     "@metamask/rpc-errors": "^7.0.3",
