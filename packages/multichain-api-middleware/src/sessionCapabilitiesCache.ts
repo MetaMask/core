@@ -30,6 +30,12 @@ export type SessionCapabilitiesCacheOptions = {
   freshMs?: number;
   /** Returns the current time in ms. */
   now?: () => number;
+  /**
+   * Whether a cold cache waits for the first computation. When `false`, a cold
+   * call resolves to an empty object right away while the computation runs in
+   * the background, so the next call is served from the cache.
+   */
+  waitOnCold?: boolean;
 };
 
 export type SessionCapabilitiesCache = {
@@ -48,8 +54,9 @@ export const SESSION_CAPABILITIES_FRESH_MS = 5 * 60 * 1000;
  *
  * Computing capabilities takes one RPC call per chain. Values are cached with
  * stale while revalidate semantics: a cached value is returned right away and
- * refreshed in the background once stale. Concurrent computations are shared,
- * and a cold cache waits for the first one.
+ * refreshed in the background once stale. Concurrent computations are shared.
+ * A cold cache either waits for the first computation or, by default, resolves
+ * to an empty object while it runs in the background (see `waitOnCold`).
  *
  * Cached values can lag wallet state by up to `freshMs`. A direct
  * `wallet_getCapabilities` request stays authoritative. Entries are keyed by
@@ -62,6 +69,8 @@ export const SESSION_CAPABILITIES_FRESH_MS = 5 * 60 * 1000;
  * @param options.freshMs - How long a cached value is served before a
  * background refresh.
  * @param options.now - Returns the current time in ms.
+ * @param options.waitOnCold - Whether a cold cache waits for the first
+ * computation. Defaults to `false`.
  * @returns The cached `getCapabilities` hook and a `clear` function.
  */
 export function createSessionCapabilitiesCache({
@@ -69,6 +78,7 @@ export function createSessionCapabilitiesCache({
   messenger,
   freshMs = SESSION_CAPABILITIES_FRESH_MS,
   now = Date.now,
+  waitOnCold = false,
 }: SessionCapabilitiesCacheOptions): SessionCapabilitiesCache {
   const computeCapabilities = (
     params: GetCapabilitiesParams,
@@ -137,13 +147,17 @@ export function createSessionCapabilitiesCache({
       return Promise.resolve(entry.value);
     }
 
-    // Cold cache: wait for the shared computation.
-    if (entry?.pending) {
-      return entry.pending;
+    // Cold cache: share one computation across callers.
+    let pending = entry?.pending;
+    if (!pending) {
+      pending = computeAndCache(key, params);
+      cache.set(key, { timestamp: 0, pending });
     }
-    const pending = computeAndCache(key, params);
-    cache.set(key, { timestamp: 0, pending });
-    return pending;
+    if (waitOnCold) {
+      return pending;
+    }
+    pending.catch(() => undefined);
+    return Promise.resolve({});
   };
 
   return {

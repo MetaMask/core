@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `createSessionCapabilitiesCache` to cache the `getCapabilities` results that hydrate `sessionProperties.eip155Capabilities` ([#11885](https://github.com/MetaMask/core/pull/11885))
+- Add `createSessionCapabilitiesCache` to cache the `getCapabilities` results that hydrate `sessionProperties.eip155Capabilities`, with a `waitOnCold` option to choose whether a cold cache waits for the first computation ([#11885](https://github.com/MetaMask/core/pull/11885))
 
 ### Changed
 
