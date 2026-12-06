@@ -37,9 +37,10 @@ export function startDownload(
   redirects: number = 0,
 ) {
   const MAX_REDIRECTS = options.maxRedirects ?? 5;
+  const { streamHighWaterMark, ...requestOptions } = options;
   const request = url.protocol === 'http:' ? httpRequest : httpsRequest;
-  const stream = new DownloadStream();
-  request(url, options, (response) => {
+  const stream = new DownloadStream({ highWaterMark: streamHighWaterMark });
+  request(url, requestOptions, (response) => {
     stream.once('close', () => {
       response.destroy();
     });
