@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/profile-sync-controller` from `^36.2.0` to `^36.3.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
+
 ## [3.2.0]
 
 ### Added

@@ -14,9 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `jsonschema` from `^1.4.1` to `^1.5.0` ([#11645](https://github.com/MetaMask/core/pull/11645))
 - Bump `uuid` from `^14.0.2` to `^14.0.3` ([#11645](https://github.com/MetaMask/core/pull/11645))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
+- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
 
 ### Fixed
 
+- `newUnsignedPersonalMessage` now detects Sign-In With Ethereum messages on the normalized message data, so plain text messages are detected the same as hex-encoded messages ([#11820](https://github.com/MetaMask/core/pull/11820))
 - `newUnsignedTypedMessage` now rejects `Delegation` typed signature requests from external origins if `delegator` is not a string, or is declared as an `address` and is not a `0x`-prefixed, 20-byte hex string, so the internal-account check always compares the signed address ([#11802](https://github.com/MetaMask/core/pull/11802), [#11811](https://github.com/MetaMask/core/pull/11811))
 
 ## [40.1.1]
