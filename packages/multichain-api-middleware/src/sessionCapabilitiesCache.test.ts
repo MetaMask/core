@@ -24,6 +24,8 @@ const CAPABILITIES = { '0x1': { atomic: { status: 'supported' } } };
  * Creates a cache with a controllable clock.
  *
  * @param computeCapabilities - The compute function.
+ * @param options - The options.
+ * @param options.waitOnCold - Whether a cold cache waits for the computation.
  * @returns The cache, the compute mock and the clock.
  */
 function setup(
