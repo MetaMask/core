@@ -26,7 +26,10 @@ const CAPABILITIES = { '0x1': { atomic: { status: 'supported' } } };
  * @param computeCapabilities - The compute function.
  * @returns The cache, the compute mock and the clock.
  */
-function setup(computeCapabilities = vi.fn().mockResolvedValue(CAPABILITIES)): {
+function setup(
+  computeCapabilities = vi.fn().mockResolvedValue(CAPABILITIES),
+  { waitOnCold = true }: { waitOnCold?: boolean } = {},
+): {
   cache: SessionCapabilitiesCache;
   computeCapabilities: typeof computeCapabilities;
   clock: { time: number };
@@ -37,6 +40,7 @@ function setup(computeCapabilities = vi.fn().mockResolvedValue(CAPABILITIES)): {
     getHooks: () => ({}) as GetCapabilitiesHooks,
     messenger: {} as EIP5792Messenger,
     now: () => clock.time,
+    waitOnCold,
   });
   return { cache, computeCapabilities, clock };
 }
@@ -73,6 +77,44 @@ describe('createSessionCapabilitiesCache', () => {
     resolve(CAPABILITIES);
 
     expect(await result).toStrictEqual(CAPABILITIES);
+  });
+
+  describe('when waitOnCold is false', () => {
+    it('resolves to an empty object while computing in the background', async () => {
+      const { promise, resolve } = createDeferredPromise<typeof CAPABILITIES>();
+      const { cache, computeCapabilities } = setup(
+        vi.fn().mockReturnValue(promise),
+        { waitOnCold: false },
+      );
+      const params = { address: ADDRESS, chainIds: ['0x1' as const] };
+
+      expect(await cache.getCapabilities(params)).toStrictEqual({});
+      expect(await cache.getCapabilities(params)).toStrictEqual({});
+      expect(computeCapabilities).toHaveBeenCalledTimes(1);
+
+      resolve(CAPABILITIES);
+      await flushPromises();
+
+      expect(await cache.getCapabilities(params)).toStrictEqual(CAPABILITIES);
+      expect(computeCapabilities).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not reject or cache a failed background computation', async () => {
+      const computeCapabilities = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('rpc down'))
+        .mockResolvedValueOnce(CAPABILITIES);
+      const { cache } = setup(computeCapabilities, { waitOnCold: false });
+      const params = { address: ADDRESS, chainIds: ['0x1' as const] };
+
+      expect(await cache.getCapabilities(params)).toStrictEqual({});
+      await flushPromises();
+      expect(await cache.getCapabilities(params)).toStrictEqual({});
+      await flushPromises();
+
+      expect(await cache.getCapabilities(params)).toStrictEqual(CAPABILITIES);
+      expect(computeCapabilities).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('serves the cached value on the next call', async () => {
