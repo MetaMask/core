@@ -11,6 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@scure/base` from `^1.2.6` to `^2.4.0` ([#10596](https://github.com/MetaMask/core/pull/10596))
 
+### Fixed
+
+- `SLIP10Node.fromExtendedKey` now keeps the network of a BIP-32 serialised testnet key (`tprv`/`tpub`) ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+  - Previously the node and every node derived from it were set to `mainnet`, so `extendedKey` returned `xprv`/`xpub` instead.
+
 ## [11.0.0]
 
 ### Changed
