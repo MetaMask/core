@@ -241,6 +241,33 @@ export type KeyringControllerSignEip7702AuthorizationAction = {
 };
 
 /**
+ * Get the public key that verifies an account's EIP-8141 frame transaction
+ * signatures.
+ *
+ * @param params - Parameters.
+ * @param params.from - Account address.
+ * @returns Promise resolving to the public key.
+ * @throws Will throw UnsupportedGetFramePublicKey if the keyring does not support frame transactions.
+ */
+export type KeyringControllerGetFramePublicKeyAction = {
+  type: `KeyringController:getFramePublicKey`;
+  handler: KeyringController['getFramePublicKey'];
+};
+
+/**
+ * Signs an EIP-8141 frame transaction signature hash by calling down into a
+ * specific keyring.
+ *
+ * @param params - FrameTransactionHashParams object to sign.
+ * @returns Promise resolving to the signature.
+ * @throws Will throw UnsupportedSignFrameTransactionHash if the keyring does not support frame transactions.
+ */
+export type KeyringControllerSignFrameTransactionHashAction = {
+  type: `KeyringController:signFrameTransactionHash`;
+  handler: KeyringController['signFrameTransactionHash'];
+};
+
+/**
  * Signs personal message by calling down into a specific keyring.
  *
  * @param messageParams - PersonalMessageParams object to sign.
@@ -550,6 +577,8 @@ export type KeyringControllerMethodActions =
   | KeyringControllerSetLockedAction
   | KeyringControllerSignMessageAction
   | KeyringControllerSignEip7702AuthorizationAction
+  | KeyringControllerGetFramePublicKeyAction
+  | KeyringControllerSignFrameTransactionHashAction
   | KeyringControllerSignPersonalMessageAction
   | KeyringControllerSignTypedMessageAction
   | KeyringControllerSignTransactionAction

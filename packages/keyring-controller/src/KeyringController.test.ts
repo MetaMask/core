@@ -22,8 +22,9 @@ import type {
   MockAnyNamespace,
 } from '@metamask/messenger';
 import { wordlist } from '@metamask/scure-bip39/dist/wordlists/english';
-import { bytesToHex, isValidHexAddress } from '@metamask/utils';
+import { bytesToHex, hexToBytes, isValidHexAddress } from '@metamask/utils';
 import type { Hex, Json } from '@metamask/utils';
+import { ml_dsa44 as mlDsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { Mutex } from 'async-mutex';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mocked } from 'vitest';
@@ -61,6 +62,11 @@ import {
   isCustodyKeyring,
   keyringBuilderFactory,
 } from './KeyringController.js';
+import {
+  PQKeyring,
+  PQ_KEYRING_TYPE,
+  getPQKeyringRoot,
+} from './pq-keyring/index.js';
 
 type AllKeyringControllerActions = MessengerActions<KeyringControllerMessenger>;
 
@@ -2211,6 +2217,110 @@ describe('KeyringController', () => {
             origin: 'https://metamask.github.io',
           }),
         ).rejects.toThrow(KeyringControllerErrorMessage.ControllerLocked);
+      });
+    });
+  });
+
+  describe('frame transactions', () => {
+    const hash =
+      '0x1111111111111111111111111111111111111111111111111111111111111111';
+
+    const getAddress = (): Hex => '0x00000000000000000000000000000000000000AA';
+
+    /**
+     * Run a callback with a controller containing one PQ account.
+     *
+     * @param fn - Callback.
+     * @returns Callback result.
+     */
+    const withPQAccount = async (
+      fn: (args: {
+        address: Hex;
+        controller: KeyringController;
+      }) => Promise<void>,
+    ): Promise<void> =>
+      await withController(
+        {
+          keyringBuilders: [
+            keyringBuilderFactory(
+              class extends PQKeyring {
+                constructor() {
+                  super({ getAddress });
+                }
+              },
+            ),
+          ],
+        },
+        async ({ controller }) => {
+          await controller.addNewKeyring(PQ_KEYRING_TYPE, {
+            indices: [0],
+            root: getPQKeyringRoot(new Uint8Array(64)),
+          });
+
+          await fn({
+            address: '0x00000000000000000000000000000000000000aa',
+            controller,
+          });
+        },
+      );
+
+    describe('getFramePublicKey', () => {
+      it('returns the public key from the keyring', async () => {
+        await withPQAccount(async ({ address, controller }) => {
+          const publicKey = await controller.getFramePublicKey({
+            from: address,
+          });
+
+          expect(hexToBytes(publicKey)).toHaveLength(1312);
+        });
+      });
+
+      it('throws if the keyring does not support it', async () => {
+        await withController(async ({ controller, initialState }) => {
+          await expect(
+            controller.getFramePublicKey({
+              from: initialState.keyrings[0].accounts[0],
+            }),
+          ).rejects.toThrow(
+            KeyringControllerErrorMessage.UnsupportedGetFramePublicKey,
+          );
+        });
+      });
+    });
+
+    describe('signFrameTransactionHash', () => {
+      it('signs the hash with the keyring', async () => {
+        await withPQAccount(async ({ address, controller }) => {
+          const publicKey = await controller.getFramePublicKey({
+            from: address,
+          });
+
+          const signature = await controller.signFrameTransactionHash({
+            from: address,
+            hash,
+          });
+
+          expect(
+            mlDsa44.verify(
+              hexToBytes(signature),
+              hexToBytes(hash),
+              hexToBytes(publicKey),
+            ),
+          ).toBe(true);
+        });
+      });
+
+      it('throws if the keyring does not support it', async () => {
+        await withController(async ({ controller, initialState }) => {
+          await expect(
+            controller.signFrameTransactionHash({
+              from: initialState.keyrings[0].accounts[0],
+              hash,
+            }),
+          ).rejects.toThrow(
+            KeyringControllerErrorMessage.UnsupportedSignFrameTransactionHash,
+          );
+        });
       });
     });
   });

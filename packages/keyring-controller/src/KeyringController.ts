@@ -47,6 +47,8 @@ import { KeyringControllerError } from './errors.js';
 import type { KeyringControllerMethodActions } from './KeyringController-method-action-types.js';
 import type {
   Eip7702AuthorizationParams,
+  FrameTransactionHashParams,
+  FrameTransactionKeyring,
   Credentials,
   PersonalMessageParams,
   TypedMessageParams,
@@ -98,6 +100,8 @@ const name = 'KeyringController';
 const MESSENGER_EXPOSED_METHODS = [
   'signMessage',
   'signEip7702Authorization',
+  'getFramePublicKey',
+  'signFrameTransactionHash',
   'signPersonalMessage',
   'signTransaction',
   'signTypedMessage',
@@ -1599,6 +1603,55 @@ export class KeyringController<
       contractAddress,
       nonce,
     ]);
+  }
+
+  /**
+   * Get the public key that verifies an account's EIP-8141 frame transaction
+   * signatures.
+   *
+   * @param params - Parameters.
+   * @param params.from - Account address.
+   * @returns Promise resolving to the public key.
+   * @throws Will throw UnsupportedGetFramePublicKey if the keyring does not support frame transactions.
+   */
+  async getFramePublicKey({ from }: { from: string }): Promise<Hex> {
+    const address = ethNormalize(from) as Hex;
+    const keyring = (await this.getKeyringForAccount(
+      address,
+    )) as FrameTransactionKeyring;
+
+    if (!keyring.getFramePublicKey) {
+      throw new KeyringControllerError(
+        KeyringControllerErrorMessage.UnsupportedGetFramePublicKey,
+      );
+    }
+
+    return await keyring.getFramePublicKey(address);
+  }
+
+  /**
+   * Signs an EIP-8141 frame transaction signature hash by calling down into a
+   * specific keyring.
+   *
+   * @param params - FrameTransactionHashParams object to sign.
+   * @returns Promise resolving to the signature.
+   * @throws Will throw UnsupportedSignFrameTransactionHash if the keyring does not support frame transactions.
+   */
+  async signFrameTransactionHash(
+    params: FrameTransactionHashParams,
+  ): Promise<Hex> {
+    const address = ethNormalize(params.from) as Hex;
+    const keyring = (await this.getKeyringForAccount(
+      address,
+    )) as FrameTransactionKeyring;
+
+    if (!keyring.signFrameTransactionHash) {
+      throw new KeyringControllerError(
+        KeyringControllerErrorMessage.UnsupportedSignFrameTransactionHash,
+      );
+    }
+
+    return await keyring.signFrameTransactionHash(address, params.hash);
   }
 
   /**

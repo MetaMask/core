@@ -14,6 +14,8 @@ export type {
   KeyringControllerRemoveAccountAction,
   KeyringControllerSignMessageAction,
   KeyringControllerSignEip7702AuthorizationAction,
+  KeyringControllerGetFramePublicKeyAction,
+  KeyringControllerSignFrameTransactionHashAction,
   KeyringControllerSignPersonalMessageAction,
   KeyringControllerSignTransactionAction,
   KeyringControllerSignTypedMessageAction,
@@ -37,6 +39,7 @@ export type {
   KeyringControllerGetAccountKeyringTypeAction,
 } from './KeyringController-method-action-types.js';
 export type * from './types.js';
+export * from './pq-keyring/index.js';
 export * from './errors.js';
 export { KeyringControllerErrorMessage } from './constants.js';
 export {

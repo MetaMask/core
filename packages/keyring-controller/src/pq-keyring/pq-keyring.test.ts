@@ -1,0 +1,198 @@
+import { bytesToHex, hexToBytes } from '@metamask/utils';
+import type { Hex } from '@metamask/utils';
+import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
+import { ml_dsa44 as mlDsa44 } from '@noble/post-quantum/ml-dsa.js';
+import { describe, expect, it } from 'vitest';
+
+import { ML_DSA_44 } from './algorithm.js';
+import type { PQSignatureAlgorithm } from './algorithm.js';
+import { PQ_KEYRING_TYPE, PQKeyring, getPQKeyringRoot } from './pq-keyring.js';
+
+const HASH_MOCK =
+  '0x1111111111111111111111111111111111111111111111111111111111111111';
+
+const ROOT_MOCK = getPQKeyringRoot(new Uint8Array(64).fill(7));
+
+/**
+ * Derive a mock address from a public key.
+ *
+ * @param publicKey - Public key.
+ * @returns Address.
+ */
+function getAddress(publicKey: Hex): Hex {
+  const address = bytesToHex(keccak256(hexToBytes(publicKey)).slice(12));
+  return `0x${address.slice(2).toUpperCase()}`;
+}
+
+/**
+ * Create a keyring with the mock root.
+ *
+ * @returns Keyring.
+ */
+async function createKeyring(): Promise<PQKeyring> {
+  const keyring = new PQKeyring({ getAddress });
+  await keyring.deserialize({ indices: [], root: ROOT_MOCK });
+  return keyring;
+}
+
+describe('PQKeyring', () => {
+  it('has the keyring type', () => {
+    expect(PQKeyring.type).toBe(PQ_KEYRING_TYPE);
+    expect(new PQKeyring({ getAddress }).type).toBe(PQ_KEYRING_TYPE);
+  });
+
+  it('derives the same accounts from the same root', async () => {
+    const first = await createKeyring();
+    const second = await createKeyring();
+
+    const firstAccounts = await first.addAccounts(2);
+
+    expect(await second.addAccounts(2)).toStrictEqual(firstAccounts);
+    expect(firstAccounts[0]).not.toBe(firstAccounts[1]);
+    expect(firstAccounts[0]).toBe(firstAccounts[0].toLowerCase());
+  });
+
+  it('derives different accounts from different roots', async () => {
+    const first = await createKeyring();
+    const second = new PQKeyring({ getAddress });
+    await second.deserialize({
+      indices: [],
+      root: getPQKeyringRoot(new Uint8Array(64).fill(8)),
+    });
+
+    expect(await second.addAccounts(1)).not.toStrictEqual(
+      await first.addAccounts(1),
+    );
+  });
+
+  it('reuses removed indices', async () => {
+    const keyring = await createKeyring();
+    const [first, second] = await keyring.addAccounts(2);
+
+    keyring.removeAccount(`0x${first.slice(2).toUpperCase()}`);
+
+    expect(await keyring.getAccounts()).toStrictEqual([second]);
+    expect(await keyring.addAccounts(1)).toStrictEqual([first]);
+  });
+
+  it('restores accounts from serialized state', async () => {
+    const keyring = await createKeyring();
+    const accounts = await keyring.addAccounts(2);
+    const state = await keyring.serialize();
+
+    const restored = new PQKeyring({ getAddress });
+    await restored.deserialize(state);
+
+    expect(state).toStrictEqual({ indices: [0, 1], root: ROOT_MOCK });
+    expect(await restored.getAccounts()).toStrictEqual(accounts);
+  });
+
+  it('serializes to empty state without a root', async () => {
+    const keyring = new PQKeyring({ getAddress });
+    await keyring.deserialize();
+
+    expect(await keyring.serialize()).toStrictEqual({});
+    expect(await keyring.getAccounts()).toStrictEqual([]);
+  });
+
+  it('ignores invalid serialized state', async () => {
+    const keyring = await createKeyring();
+    await keyring.deserialize(null);
+
+    expect(await keyring.serialize()).toStrictEqual({});
+  });
+
+  it('throws when adding accounts without a root', async () => {
+    const keyring = new PQKeyring({ getAddress });
+
+    await expect(keyring.addAccounts(1)).rejects.toThrow(
+      'PQ keyring has no root; create it from the SRP',
+    );
+  });
+
+  it('returns a public key matching the address', async () => {
+    const keyring = await createKeyring();
+    const [address] = await keyring.addAccounts(1);
+
+    const publicKey = await keyring.getFramePublicKey(address);
+
+    expect(hexToBytes(publicKey)).toHaveLength(1312);
+    expect(getAddress(publicKey).toLowerCase()).toBe(address);
+  });
+
+  it('signs a hash that verifies with the public key', async () => {
+    const keyring = await createKeyring();
+    const [address] = await keyring.addAccounts(1);
+    const publicKey = await keyring.getFramePublicKey(address);
+
+    const signature = await keyring.signFrameTransactionHash(
+      address,
+      HASH_MOCK,
+    );
+
+    expect(
+      mlDsa44.verify(
+        hexToBytes(signature),
+        hexToBytes(HASH_MOCK),
+        hexToBytes(publicKey),
+      ),
+    ).toBe(true);
+  });
+
+  it('uses a custom algorithm', async () => {
+    const algorithm: PQSignatureAlgorithm = {
+      keygen: () => ({
+        publicKey: new Uint8Array([1]),
+        secretKey: new Uint8Array([2]),
+      }),
+      name: 'Test',
+      sign: (message, secretKey) => new Uint8Array([...secretKey, ...message]),
+    };
+
+    const keyring = new PQKeyring({
+      algorithm,
+      getAddress: (): Hex => '0x00000000000000000000000000000000000000AA',
+    });
+    await keyring.deserialize({ indices: [0], root: ROOT_MOCK });
+
+    const [address] = await keyring.getAccounts();
+
+    expect(address).toBe('0x00000000000000000000000000000000000000aa');
+    expect(await keyring.getFramePublicKey(address)).toBe('0x01');
+    expect(await keyring.signFrameTransactionHash(address, '0x03')).toBe(
+      '0x0203',
+    );
+  });
+
+  it('throws for an unknown account', async () => {
+    const keyring = await createKeyring();
+
+    await expect(
+      keyring.signFrameTransactionHash(
+        '0x0000000000000000000000000000000000000001',
+        HASH_MOCK,
+      ),
+    ).rejects.toThrow(
+      'PQ account not found: 0x0000000000000000000000000000000000000001',
+    );
+  });
+});
+
+describe('ML_DSA_44', () => {
+  it('is ML-DSA-44', () => {
+    const { publicKey, secretKey } = ML_DSA_44.keygen(new Uint8Array(32));
+    const message = new Uint8Array([1, 2, 3]);
+
+    expect(ML_DSA_44.name).toBe('ML-DSA-44');
+    expect(
+      mlDsa44.verify(ML_DSA_44.sign(message, secretKey), message, publicKey),
+    ).toBe(true);
+  });
+});
+
+describe('getPQKeyringRoot', () => {
+  it('derives a 32-byte root', () => {
+    expect(hexToBytes(ROOT_MOCK)).toHaveLength(32);
+    expect(getPQKeyringRoot(new Uint8Array(64).fill(7))).toBe(ROOT_MOCK);
+  });
+});

@@ -1,4 +1,5 @@
 import type { SIWEMessage } from '@metamask/controller-utils';
+import type { Hex } from '@metamask/utils';
 
 /**
  * AbstractMessageParams
@@ -31,6 +32,42 @@ export type Eip7702AuthorizationParams = {
   contractAddress: string;
   nonce: number;
 } & AbstractMessageParams;
+
+/**
+ * FrameTransactionHashParams
+ *
+ * Represents the parameters for EIP-8141 frame transaction hash signing requests.
+ *
+ * hash - The 32-byte frame transaction signature hash
+ */
+export type FrameTransactionHashParams = {
+  hash: Hex;
+} & AbstractMessageParams;
+
+/**
+ * Optional keyring methods to sign EIP-8141 frame transactions.
+ *
+ * The keyring only signs the frame transaction signature hash; building and
+ * encoding the transaction is the responsibility of the caller.
+ */
+export type FrameTransactionKeyring = {
+  /**
+   * Get the public key that verifies the account's frame transaction signatures.
+   *
+   * @param address - Account address.
+   * @returns Public key.
+   */
+  getFramePublicKey?(address: Hex): Promise<Hex>;
+
+  /**
+   * Sign an EIP-8141 frame transaction signature hash.
+   *
+   * @param address - Account address.
+   * @param hash - 32-byte signature hash.
+   * @returns Signature.
+   */
+  signFrameTransactionHash?(address: Hex, hash: Hex): Promise<Hex>;
+};
 
 /**
  * PersonalMessageParams

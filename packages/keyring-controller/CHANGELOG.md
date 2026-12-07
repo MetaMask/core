@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add experimental support for EIP-8141 frame transaction signing
+  - Add `getFramePublicKey` and `signFrameTransactionHash` methods and messenger actions, which call the optional keyring methods of the same name.
+  - Add experimental post-quantum `PQKeyring`, with ML-DSA-44 accounts derived from the SRP.
+
 ### Changed
 
 - Changed `withKeyring` and `withKeyringV2` transactions to snapshot and diff only the operated keyring, instead of every keyring ([#10407](https://github.com/MetaMask/core/pull/10407)), ([#11119](https://github.com/MetaMask/core/pull/11119)), ([#11127](https://github.com/MetaMask/core/pull/11127)), ([#11139](https://github.com/MetaMask/core/pull/11139)), ([#11164](https://github.com/MetaMask/core/pull/11164))
