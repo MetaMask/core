@@ -45,6 +45,7 @@ import { ulid } from 'ulid';
 import { KeyringControllerErrorMessage } from './constants.js';
 import { KeyringControllerError } from './errors.js';
 import type { KeyringControllerMethodActions } from './KeyringController-method-action-types.js';
+import { getFrameTransactionKeyring } from './pq-keyring/hd-frame-keyring.js';
 import type {
   Eip7702AuthorizationParams,
   FrameTransactionHashParams,
@@ -1616,9 +1617,9 @@ export class KeyringController<
    */
   async getFramePublicKey({ from }: { from: string }): Promise<Hex> {
     const address = ethNormalize(from) as Hex;
-    const keyring = (await this.getKeyringForAccount(
-      address,
-    )) as FrameTransactionKeyring;
+    const keyring = getFrameTransactionKeyring(
+      (await this.getKeyringForAccount(address)) as FrameTransactionKeyring,
+    );
 
     if (!keyring.getFramePublicKey) {
       throw new KeyringControllerError(
@@ -1641,9 +1642,9 @@ export class KeyringController<
     params: FrameTransactionHashParams,
   ): Promise<Hex> {
     const address = ethNormalize(params.from) as Hex;
-    const keyring = (await this.getKeyringForAccount(
-      address,
-    )) as FrameTransactionKeyring;
+    const keyring = getFrameTransactionKeyring(
+      (await this.getKeyringForAccount(address)) as FrameTransactionKeyring,
+    );
 
     if (!keyring.signFrameTransactionHash) {
       throw new KeyringControllerError(

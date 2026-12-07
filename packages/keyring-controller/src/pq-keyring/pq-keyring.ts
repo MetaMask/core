@@ -1,19 +1,16 @@
 import type { Keyring } from '@metamask/keyring-utils';
 import { bytesToHex, hexToBytes, isObject } from '@metamask/utils';
 import type { Hex, Json } from '@metamask/utils';
-import { hmac } from '@noble/hashes/hmac';
-import { sha256 } from '@noble/hashes/sha2';
 
 import type { FrameTransactionKeyring } from '../types.js';
 import { ML_DSA_44 } from './algorithm.js';
 import type { PQSignatureAlgorithm } from './algorithm.js';
+import { derivePQKeyPair, derivePQRoot } from './derivation.js';
 
 /** Keyring type. */
 export const PQ_KEYRING_TYPE = 'PQ Keyring';
 
-const ROOT_DOMAIN = new TextEncoder().encode(
-  'MetaMask PQ Keyring v1 ML-DSA-44',
-);
+const ROOT_DOMAIN = 'MetaMask PQ Keyring v1 ML-DSA-44';
 
 export type PQKeyringOptions = {
   /** Signature algorithm. Defaults to ML-DSA-44. */
@@ -138,11 +135,11 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
       throw new Error('PQ keyring has no root; create it from the SRP');
     }
 
-    const indexBytes = new Uint8Array(4);
-    new DataView(indexBytes.buffer).setUint32(0, index);
-
-    const seed = hmac(sha256, this.#root, indexBytes);
-    const { publicKey, secretKey } = this.#algorithm.keygen(seed);
+    const { publicKey, secretKey } = derivePQKeyPair(
+      this.#algorithm,
+      this.#root,
+      index,
+    );
     const publicKeyHex = bytesToHex(publicKey);
 
     return {
@@ -184,5 +181,5 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
  * @returns 32-byte root.
  */
 export function getPQKeyringRoot(bip39Seed: Uint8Array): Hex {
-  return bytesToHex(hmac(sha256, ROOT_DOMAIN, bip39Seed));
+  return bytesToHex(derivePQRoot(ROOT_DOMAIN, bip39Seed));
 }

@@ -2264,7 +2264,34 @@ describe('KeyringController', () => {
         },
       );
 
+    const importedPrivateKey =
+      '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318';
+
     describe('getFramePublicKey', () => {
+      it('derives a deterministic public key for HD accounts', async () => {
+        await withController(async ({ controller, initialState }) => {
+          const from = initialState.keyrings[0].accounts[0];
+          const publicKey = await controller.getFramePublicKey({ from });
+
+          expect(hexToBytes(publicKey)).toHaveLength(1312);
+          expect(await controller.getFramePublicKey({ from })).toBe(publicKey);
+        });
+      });
+
+      it('derives a different public key for each HD account', async () => {
+        await withController(async ({ controller, initialState }) => {
+          const secondAddress = await controller.addNewAccount();
+
+          expect(
+            await controller.getFramePublicKey({ from: secondAddress }),
+          ).not.toBe(
+            await controller.getFramePublicKey({
+              from: initialState.keyrings[0].accounts[0],
+            }),
+          );
+        });
+      });
+
       it('returns the public key from the keyring', async () => {
         await withPQAccount(async ({ address, controller }) => {
           const publicKey = await controller.getFramePublicKey({
@@ -2276,10 +2303,15 @@ describe('KeyringController', () => {
       });
 
       it('throws if the keyring does not support it', async () => {
-        await withController(async ({ controller, initialState }) => {
+        await withController(async ({ controller }) => {
+          const address = await controller.importAccountWithStrategy(
+            AccountImportStrategy.privateKey,
+            [importedPrivateKey],
+          );
+
           await expect(
             controller.getFramePublicKey({
-              from: initialState.keyrings[0].accounts[0],
+              from: address,
             }),
           ).rejects.toThrow(
             KeyringControllerErrorMessage.UnsupportedGetFramePublicKey,
@@ -2289,6 +2321,26 @@ describe('KeyringController', () => {
     });
 
     describe('signFrameTransactionHash', () => {
+      it('signs the hash with the derived key for HD accounts', async () => {
+        await withController(async ({ controller, initialState }) => {
+          const from = initialState.keyrings[0].accounts[0];
+          const publicKey = await controller.getFramePublicKey({ from });
+
+          const signature = await controller.signFrameTransactionHash({
+            from,
+            hash,
+          });
+
+          expect(
+            mlDsa44.verify(
+              hexToBytes(signature),
+              hexToBytes(hash),
+              hexToBytes(publicKey),
+            ),
+          ).toBe(true);
+        });
+      });
+
       it('signs the hash with the keyring', async () => {
         await withPQAccount(async ({ address, controller }) => {
           const publicKey = await controller.getFramePublicKey({
@@ -2311,10 +2363,15 @@ describe('KeyringController', () => {
       });
 
       it('throws if the keyring does not support it', async () => {
-        await withController(async ({ controller, initialState }) => {
+        await withController(async ({ controller }) => {
+          const address = await controller.importAccountWithStrategy(
+            AccountImportStrategy.privateKey,
+            [importedPrivateKey],
+          );
+
           await expect(
             controller.signFrameTransactionHash({
-              from: initialState.keyrings[0].accounts[0],
+              from: address,
               hash,
             }),
           ).rejects.toThrow(
