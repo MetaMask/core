@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStreamPair, setupWallet } from '../test-utils.js';
 import type { Wallet } from '../Wallet.js';
 import { connectProviderRpc } from './rpc.js';
+import type { RpcOptions, WalletMiddleware } from './types.js';
 
 const ORIGIN = 'https://example.com';
 
@@ -45,10 +46,12 @@ describe('connectProviderRpc', () => {
   /**
    * Connect the RPC to a stream pair.
    *
+   * @param rpcOptions - Options for customizing the JSON-RPC APIs of the
+   * connection, such as injected middleware.
    * @returns The wallet-side stream, the client-side EIP-1193 and CAIP
    * channels, and functions for making requests over each of them.
    */
-  function connect(): {
+  function connect(rpcOptions?: RpcOptions): {
     walletStream: Duplex;
     eip1193Channel: Duplex;
     caipChannel: Duplex;
@@ -62,6 +65,7 @@ describe('connectProviderRpc', () => {
       origin: ORIGIN,
       subjectType: SubjectType.Website,
       stream: walletStream,
+      rpcOptions,
     });
 
     const clientMux = new ObjectMultiplex();
@@ -105,6 +109,89 @@ describe('connectProviderRpc', () => {
       jsonrpc: '2.0',
       id: 1,
       result: { sessionScopes: {}, sessionProperties: {} },
+    });
+  });
+
+  describe('injected middleware', () => {
+    /**
+     * Create a middleware that responds to the given method, and passes on
+     * all other requests.
+     *
+     * @param method - The method to respond to.
+     * @param result - The result to respond with.
+     * @returns The middleware.
+     */
+    function createRespondingMiddleware(
+      method: string,
+      result: string,
+    ): WalletMiddleware {
+      return ({ request, next }) =>
+        request.method === method ? result : next();
+    }
+
+    it('calls `createMiddleware` for each API with the connection details', () => {
+      const createMiddleware = vi.fn().mockReturnValue({});
+
+      connect({ createMiddleware });
+
+      expect(createMiddleware).toHaveBeenCalledTimes(2);
+      expect(createMiddleware).toHaveBeenCalledWith({
+        origin: ORIGIN,
+        subjectType: SubjectType.Website,
+        api: 'eip1193',
+      });
+      expect(createMiddleware).toHaveBeenCalledWith({
+        origin: ORIGIN,
+        subjectType: SubjectType.Website,
+        api: 'caip',
+      });
+    });
+
+    it('runs pre-permission middleware before the permission check', async () => {
+      const { requestEip1193, requestCaip } = connect({
+        createMiddleware: () => ({
+          prePermissions: [createRespondingMiddleware('test_method', 'pre')],
+        }),
+      });
+
+      expect(await requestEip1193({ method: 'test_method' })).toStrictEqual({
+        jsonrpc: '2.0',
+        id: 1,
+        result: 'pre',
+      });
+      expect(await requestCaip({ method: 'test_method' })).toStrictEqual({
+        jsonrpc: '2.0',
+        id: 1,
+        result: 'pre',
+      });
+    });
+
+    it('runs post-permission middleware for permitted requests', async () => {
+      const { requestEip1193 } = connect({
+        createMiddleware: () => ({
+          postPermissions: [createRespondingMiddleware('eth_chainId', 'post')],
+        }),
+      });
+
+      expect(await requestEip1193({ method: 'eth_chainId' })).toStrictEqual({
+        jsonrpc: '2.0',
+        id: 1,
+        result: 'post',
+      });
+    });
+
+    it('does not run post-permission middleware for unpermitted requests', async () => {
+      const middleware = vi.fn();
+      const { requestEip1193 } = connect({
+        createMiddleware: () => ({ postPermissions: [middleware] }),
+      });
+
+      expect(await requestEip1193({ method: 'test_method' })).toStrictEqual({
+        jsonrpc: '2.0',
+        id: 1,
+        error: expect.any(Object),
+      });
+      expect(middleware).not.toHaveBeenCalled();
     });
   });
 
