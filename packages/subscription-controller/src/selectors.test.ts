@@ -494,6 +494,17 @@ describe('subscription selectors', () => {
       ).toBe(true);
     });
 
+    it('returns false for a paused subscription without crypto payment details', () => {
+      expect(
+        selectIsChargeRetryPending(
+          stateWith({
+            ...MOCK_MONEY_ACCOUNT_SUBSCRIPTION,
+            paymentMethod: { type: PAYMENT_TYPES.byCrypto },
+          }),
+        ),
+      ).toBe(false);
+    });
+
     it('returns false once the charge is processing', () => {
       expect(
         selectIsChargeRetryPending(
