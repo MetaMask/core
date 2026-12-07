@@ -55,9 +55,10 @@ import type {
 } from '../types/index.js';
 
 import {
-  getUnroutedCancelOrdersRefusal,
   resolveCancelSelection,
 } from '../utils/cancelOrders.js';
+import { batchRouteRefusal, resolveBatchRoute } from '../utils/batchRoute.js';
+import type { ResolvedBatchRoute } from '../utils/batchRoute.js';
 import { resolveCloseSelection } from '../utils/closePositions.js';
 import type { CloseSelection } from '../utils/closePositions.js';
 import {
@@ -2743,7 +2744,7 @@ export class TradingService {
         }
         type CancelCandidate = Pick<
           Order,
-          'symbol' | 'orderId' | 'providerId' | 'detailedOrderType'
+          'symbol' | 'orderId' | 'providerId' | 'detailedOrderType' | 'orderType'
         > & { restingOrderId?: string | null };
         const failures = new Map<PerpsProviderType, string>();
         const recordDiscoveryError = (
@@ -2815,12 +2816,15 @@ export class TradingService {
           options.assertCurrent?.();
         }
         const handles = chases.map(
-          ({ handle, symbol, restingOrderId, providerId }) => ({
-            orderId: handle,
-            symbol,
-            restingOrderId,
-            ...(providerId !== undefined && { providerId }),
-          }),
+          ({ handle, symbol, restingOrderId, providerId }) =>
+            ({
+              orderId: handle,
+              symbol,
+              restingOrderId,
+              detailedOrderType: undefined,
+              orderType: undefined,
+              providerId,
+            } as unknown as CancelCandidate),
         );
         orders = [...orders, ...handles];
         for (const [providerId, error] of failures) {
