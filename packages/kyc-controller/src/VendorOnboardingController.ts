@@ -72,6 +72,11 @@ export type OnboardingVendorState = {
    */
   status: KycStepStatus | null;
   /**
+   * Codes from the last step answer, for any status. An answer that omits
+   * the field is stored as `[]`.
+   */
+  reasons: string[];
+  /**
    * Whether the user finished MetaMask's MFA on this device. It comes before
    * any session exists, so kyc-api cannot see it yet. Sent with every step
    * read as `mfaCompleted`.
@@ -123,6 +128,7 @@ function getDefaultVendorState(): OnboardingVendorState {
   return {
     step: null,
     status: null,
+    reasons: [],
     mfaCompleted: false,
     acceptedDisclaimerIds: undefined,
     country: undefined,
@@ -491,8 +497,8 @@ export class VendorOnboardingController extends BaseController<
    * then cleared from the phone. An existing session gets fresh
    * authorizations every time, because the step does not say whether its
    * capability authorization is still valid, and any consents still waiting
-   * on the phone are posted to it. A Kalshi email given while resuming sends
-   * a code to that address.
+   * on the phone are posted to it. A resumed session sends no email code: the
+   * caller asks for one with `sendEmailOtp`.
    *
    * The MFA flag is cleared once the session exists, because kyc-api reads
    * MFA from the session from then on.
@@ -505,12 +511,6 @@ export class VendorOnboardingController extends BaseController<
    * @param params.aal2Token - AAL2 token from MFA. Required only when a new
    * session has to be created. Omit it to pick up an existing session. Held
    * in memory by the caller and never saved here.
-   * @param params.email - The Kalshi email the phone signs into `users/link`.
-   * Required when creating a Kalshi session, and when resuming one to send a
-   * code. kyc-api does not receive it: the relay is given the verified email
-   * from the partner identity token, so this must be that address. Any other
-   * is refused with `kalshi_signed_request_email_mismatch` before anything is
-   * signed.
    * @param params.intentOpen - Whether the user already has an open Kalshi
    * enrollment intent. The phone then signs `users/link` alone, where a new
    * session signs `enrollment/intents` first.
@@ -519,7 +519,6 @@ export class VendorOnboardingController extends BaseController<
   async startSession(params: {
     vendor: OnboardingVendor;
     aal2Token?: string;
-    email?: string;
     intentOpen?: boolean;
   }): Promise<KycStep> {
     const { vendor } = params;
@@ -543,10 +542,6 @@ export class VendorOnboardingController extends BaseController<
           'VendorOnboardingController.startSession: aal2Token is required to create a KYC session.',
         );
       }
-      const typedEmail =
-        vendor === 'kalshi'
-          ? this.#requireKalshiEmail(params.email?.trim())
-          : undefined;
       const residenceCountry = await this.messenger.call(
         'KycService:getGeoCountry',
       );
@@ -555,9 +550,9 @@ export class VendorOnboardingController extends BaseController<
       // beside the signed calls.
       const partnerIdentityToken = await this.#mintPartnerIdentityToken(vendor);
       const email =
-        typedEmail === undefined
-          ? undefined
-          : this.#matchVerifiedEmail(typedEmail, partnerIdentityToken);
+        vendor === 'kalshi'
+          ? this.#getVerifiedEmail(partnerIdentityToken)
+          : undefined;
       // A signature lasts 60 seconds, so this is the last thing before the
       // call that carries it.
       const signedRequests =
@@ -590,18 +585,6 @@ export class VendorOnboardingController extends BaseController<
     // Consents are posted here and nowhere else in the start path, so a new
     // session and a resumed one get the same handling.
     await this.#postPendingConsents(vendor, sessionId);
-    // A resumed session gets a code sent to the address the user gave. A new
-    // session's email code is sent by kyc-api when the link is forwarded.
-    if (
-      existingSessionId &&
-      vendor === 'kalshi' &&
-      params.email !== undefined
-    ) {
-      await this.messenger.call('KycService:sendEmailOtp', {
-        sessionId,
-        signedRequest: await this.#signKalshiLink(vendor, params.email),
-      });
-    }
     const { step } = await this.#readStepInfo(vendor, { supersede: true });
     return step;
   }
@@ -638,26 +621,20 @@ export class VendorOnboardingController extends BaseController<
   }
 
   /**
-   * Signs `users/link` for the Kalshi email, after checking it is the
-   * verified MetaMask email the relay will compare it with.
+   * Signs `users/link` for the Kalshi email the user typed, trimmed. The
+   * relay checks it against the verified email in the partner identity token,
+   * which this does not read.
    *
-   * @param vendor - The vendor whose partner identity token holds the email.
-   * @param email - The address the user gave.
+   * @param email - The address the user typed.
    * @returns The signed call.
    */
-  async #signKalshiLink(
-    vendor: OnboardingVendor,
-    email: string | undefined,
-  ): Promise<KycSignedRequest> {
-    const typed = this.#requireKalshiEmail(email?.trim());
-    const verified = this.#matchVerifiedEmail(
-      typed,
-      await this.#mintPartnerIdentityToken(vendor),
-    );
+  async #signKalshiLink(email: string | undefined): Promise<KycSignedRequest> {
+    const trimmedEmail = email?.trim();
+    this.#requireKalshiEmail(trimmedEmail);
     // A signature lasts 60 seconds, so this is the last thing before the
     // call that carries it.
     const [signedRequest] = await this.#signKalshiRequests([
-      { operation: 'users/link', email: verified },
+      { operation: 'users/link', email: trimmedEmail },
     ]);
     return signedRequest;
   }
@@ -944,7 +921,8 @@ export class VendorOnboardingController extends BaseController<
    * @param params - The parameters.
    * @param params.vendor - The vendor.
    * @param params.email - The Kalshi email to sign into the new `users/link`.
-   * Required for Kalshi, including when the user corrects the address.
+   * Required for Kalshi, including when the user corrects the address. Other
+   * vendors do not yet exist that can also take it.
    * @returns The next step.
    */
   async sendEmailOtp(params: {
@@ -961,7 +939,7 @@ export class VendorOnboardingController extends BaseController<
     }
     await this.messenger.call('KycService:sendEmailOtp', {
       sessionId,
-      signedRequest: await this.#signKalshiLink(params.vendor, params.email),
+      signedRequest: await this.#signKalshiLink(params.email),
     });
     const { step } = await this.#readStepInfo(params.vendor, {
       supersede: true,
@@ -1023,33 +1001,23 @@ export class VendorOnboardingController extends BaseController<
   /**
    * The relay creates the Kalshi account from the verified email in the
    * partner identity token and rejects a signed `users/link` for any other
-   * address (`kalshi_signed_request_email_mismatch`). The address signed to
-   * open a session is therefore the token's, matched to what the user typed
-   * without regard to letter case, and a different address is refused here
-   * with the relay's code, before anything is signed. The error does not name
-   * the address, so it can be logged. A token without a verified email is
-   * refused the same way, before anything is signed.
+   * address (`kalshi_signed_request_email_mismatch`). The address signed is
+   * therefore always the token's, whether or not it matches what the user
+   * typed. A token without a verified email is refused before anything is
+   * signed.
    *
-   * @param typed - The address the user typed.
    * @param partnerIdentityToken - The token the session is created with.
    * @returns The address to sign.
    */
-  #matchVerifiedEmail(typed: string, partnerIdentityToken: string): string {
-    let verified: string;
+  #getVerifiedEmail(partnerIdentityToken: string): string {
     try {
-      verified = getEmailFromPartnerIdentityToken(partnerIdentityToken);
+      return getEmailFromPartnerIdentityToken(partnerIdentityToken);
     } catch (error) {
       throw new Error(
         'VendorOnboardingController: the partner identity token has no verified MetaMask email.',
         { cause: error },
       );
     }
-    if (verified.toLowerCase() !== typed.toLowerCase()) {
-      throw new Error(
-        'VendorOnboardingController: the Kalshi email has to be the verified MetaMask email (kalshi_signed_request_email_mismatch).',
-      );
-    }
-    return verified;
   }
 
   /**
@@ -1175,7 +1143,7 @@ export class VendorOnboardingController extends BaseController<
     let read!: Promise<KycStepInfo>;
     read = (async (): Promise<KycStepInfo> => {
       try {
-        const info = await this.messenger.call(
+        const answer = await this.messenger.call(
           'KycService:getStep',
           vendor,
           this.#clientContext(vendor),
@@ -1183,11 +1151,12 @@ export class VendorOnboardingController extends BaseController<
         // A later read, or a reset, has taken this slot.
         if (this.#readStepPromises[vendor] === read) {
           this.#write(vendor, {
-            step: info.step,
-            status: info.status,
+            step: answer.step,
+            status: answer.status,
+            reasons: answer.reasons,
           });
         }
-        return info;
+        return answer;
       } finally {
         if (this.#readStepPromises[vendor] === read) {
           delete this.#readStepPromises[vendor];

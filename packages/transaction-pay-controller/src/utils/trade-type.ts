@@ -14,6 +14,7 @@ import type { QuoteRequest } from '../types.js';
  */
 const EXACT_OUTPUT_TRANSACTION_TYPES: TransactionType[] = [
   TransactionType.perpsDepositAndOrder,
+  TransactionType.perpsLighterDepositAndOrder,
   TransactionType.predictDepositAndOrder,
 ];
 

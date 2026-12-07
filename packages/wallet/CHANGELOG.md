@@ -27,6 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `NftDetectionController` no longer ignores a persisted `useNftDetection: false`. Unless `instanceOptions.nftDetectionController.disabled` is set, `init` sets `disabled` to `!PreferencesController:getState().useNftDetection`, and `detectNfts` reads that preference again if `init` could not ([#11315](https://github.com/MetaMask/core/pull/11315))
 - `NftController` and `AssetsContractController` apply persisted IPFS gateway and NFT media preferences during `init`, instead of waiting for `PreferencesController:stateChange` ([#11315](https://github.com/MetaMask/core/pull/11315))
 
+## [24.2.0]
+
+### Changed
+
+- `SubscriptionController` messenger now delegates `SubscriptionService:replacePaymentMethod` ([#11866](https://github.com/MetaMask/core/pull/11866))
+- Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.7.0` ([#11926](https://github.com/MetaMask/core/pull/11926))
+- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/subscription-controller` from `^16.0.1` to `^17.0.0` ([#11941](https://github.com/MetaMask/core/pull/11941))
+
 ## [24.1.0]
 
 ### Added
@@ -575,7 +584,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#8838](https://github.com/MetaMask/core/pull/8838))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.2.0...HEAD
+[24.2.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.1.0...@metamask/wallet@24.2.0
 [24.1.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.0.0...@metamask/wallet@24.1.0
 [24.0.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@23.0.0...@metamask/wallet@24.0.0
 [23.0.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@22.0.0...@metamask/wallet@23.0.0

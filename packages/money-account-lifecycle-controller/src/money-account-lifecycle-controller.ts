@@ -6,6 +6,8 @@ import type {
 import { BaseController } from '@metamask/base-controller';
 import { ChompApiError } from '@metamask/chomp-api-service';
 import type {
+  AddressIdentityResponse,
+  AddressMonitoringRetirement,
   ChompApiServiceGetDerivedIdentitiesAction,
   ChompApiServiceGetDerivedIdentityByAddressAction,
   ChompApiServiceStartFundsTransferAction,
@@ -27,8 +29,6 @@ import type {
   MoneyAccountControllerStateChangeEvent,
 } from '@metamask/money-account-controller';
 import type {
-  MoneyAccountRegistrationStatus,
-  MoneyAccountUpgradeControllerGetRegistrationStatusAction,
   MoneyAccountUpgradeControllerRegisterMigrationIntentsAction,
   MoneyAccountUpgradeControllerUpgradeAccountAction,
   MoneyAccountUpgradeControllerUpgradeSuccessorAccountAction,
@@ -45,20 +45,6 @@ import type {
   RemoteFeatureFlagControllerGetStateAction,
   RemoteFeatureFlagControllerStateChangeEvent,
 } from '@metamask/remote-feature-flag-controller';
-import {
-  CRYPTO_AUTH_METHODS,
-  PAYMENT_TYPES,
-  PRODUCT_TYPES,
-  SUBSCRIPTION_STATUSES,
-} from '@metamask/subscription-controller';
-import type {
-  RecurringInterval,
-  Subscription,
-  SubscriptionControllerGetPricingAction,
-  SubscriptionControllerGetSubscriptionsAction,
-  SubscriptionControllerUpdatePaymentMethodAction,
-  SubscriptionDelegationServicePrepareDelegationAction,
-} from '@metamask/subscription-controller';
 import { getErrorMessage } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import deepEqual from 'fast-deep-equal';
@@ -117,12 +103,6 @@ const RETRYABLE_FUNDS_TRANSFER_ERROR_CODES = [
   'MIGRATION_TRANSFER_CONFLICT',
 ];
 
-const ACTIVE_SUBSCRIPTION_STATUSES: string[] = [
-  SUBSCRIPTION_STATUSES.active,
-  SUBSCRIPTION_STATUSES.trialing,
-  SUBSCRIPTION_STATUSES.provisional,
-];
-
 export type AddressRegistration = {
   isRegistered: boolean;
 };
@@ -133,6 +113,15 @@ export type MoneyAccountLifecycleControllerState = {
   };
   addressRegistrations: {
     [address: string]: AddressRegistration;
+  };
+  /**
+   * The monitoring retirement of each previous address of the Money Account
+   * identity, keyed by lowercased address, including when the migration away
+   * from it completed. An address is absent until CHOMP has scheduled its
+   * retirement.
+   */
+  addressRetirements: {
+    [address: string]: AddressMonitoringRetirement;
   };
   bindingMigrations: BindingMigrationsState | null;
 };
@@ -150,6 +139,12 @@ const moneyAccountLifecycleControllerMetadata = {
     persist: true,
     usedInUi: false,
   },
+  addressRetirements: {
+    includeInDebugSnapshot: false,
+    includeInStateLogs: true,
+    persist: true,
+    usedInUi: true,
+  },
   bindingMigrations: {
     includeInDebugSnapshot: false,
     includeInStateLogs: true,
@@ -162,6 +157,7 @@ export function getDefaultMoneyAccountLifecycleControllerState(): MoneyAccountLi
   return {
     moneyAccounts: {},
     addressRegistrations: {},
+    addressRetirements: {},
     bindingMigrations: null,
   };
 }
@@ -179,7 +175,14 @@ const MESSENGER_EXPOSED_METHODS = [
 export type MoneyAccountIdentity = Pick<
   DerivedIdentity,
   'currentAddress' | 'previousAddresses' | 'status'
->;
+> & {
+  /**
+   * The monitoring retirement of each previous address, keyed by lowercased
+   * address, including when the migration away from it completed. A previous
+   * address is absent until CHOMP has scheduled its retirement.
+   */
+  retirements: Record<Hex, AddressMonitoringRetirement>;
+};
 
 export type MoneyAccountLifecycleControllerGetStateAction =
   ControllerGetStateAction<
@@ -199,15 +202,10 @@ type AllowedActions =
   | MoneyAccountControllerCreateMoneyAccountAction
   | MoneyAccountControllerGetMoneyAccountAction
   | MoneyAccountControllerSetDefaultMoneyAccountAction
-  | MoneyAccountUpgradeControllerGetRegistrationStatusAction
   | MoneyAccountUpgradeControllerRegisterMigrationIntentsAction
   | MoneyAccountUpgradeControllerUpgradeAccountAction
   | MoneyAccountUpgradeControllerUpgradeSuccessorAccountAction
-  | RemoteFeatureFlagControllerGetStateAction
-  | SubscriptionControllerGetPricingAction
-  | SubscriptionControllerGetSubscriptionsAction
-  | SubscriptionControllerUpdatePaymentMethodAction
-  | SubscriptionDelegationServicePrepareDelegationAction;
+  | RemoteFeatureFlagControllerGetStateAction;
 
 export type MoneyAccountLifecycleControllerStateChangedEvent =
   ControllerStateChangedEvent<
@@ -252,9 +250,9 @@ export class MoneyAccountLifecycleController extends BaseController<
 
   readonly #upgradesInFlight = new Map<string, Promise<void>>();
 
-  readonly #registrationStatusRequests = new Map<
+  readonly #addressDetailsRequests = new Map<
     string,
-    Promise<MoneyAccountRegistrationStatus>
+    Promise<AddressIdentityResponse | null>
   >();
 
   #migrationInFlight?: { promise: Promise<void>; generation: number };
@@ -317,9 +315,11 @@ export class MoneyAccountLifecycleController extends BaseController<
    * successor, or a valid MFA, along with its identity. After each fetch, or
    * when the recorded lifecycle changes, looks up whether the Money Account
    * address, and the identity's current address for a valid MFA, are
-   * registered with CHOMP. For a valid MFA, makes `MoneyAccountController`'s
-   * MPC money account its default once that account exists and matches the
-   * identity's current address; it never creates the MPC money account.
+   * registered with CHOMP, and records the monitoring retirement of each
+   * previous address of the identity. For a valid MFA, makes
+   * `MoneyAccountController`'s MPC money account its default once that
+   * account exists and matches the identity's current address; it never
+   * creates the MPC money account.
    * Never upgrades the Money Account itself; clients do so through
    * `upgradeMoneyAccount`.
    */
@@ -352,8 +352,9 @@ export class MoneyAccountLifecycleController extends BaseController<
    * A Money Account that is not in an identity has not been registered with
    * CHOMP yet, so it is projected as its own identity with status `NONE`.
    *
-   * @returns The identity's current address, previous addresses, and status,
-   * or `undefined` when there is no Money Account or no lifecycle has been
+   * @returns The identity's current address, previous addresses, status, and
+   * the recorded monitoring retirement of each previous address, or
+   * `undefined` when there is no Money Account or no lifecycle has been
    * recorded for it yet.
    */
   getMoneyAccountIdentity(): MoneyAccountIdentity | undefined {
@@ -376,16 +377,25 @@ export class MoneyAccountLifecycleController extends BaseController<
         currentAddress: moneyAccountKey,
         previousAddresses: [],
         status: 'NONE',
+        retirements: {},
       };
     }
 
     const { currentAddress, previousAddresses, status } = lifecycle.identity;
-    return { currentAddress, previousAddresses, status };
+    const retirements: Record<Hex, AddressMonitoringRetirement> = {};
+    for (const previousAddress of previousAddresses) {
+      const addressKey = previousAddress.toLowerCase() as Hex;
+      const retirement = this.state.addressRetirements[addressKey];
+      if (retirement) {
+        retirements[addressKey] = retirement;
+      }
+    }
+    return { currentAddress, previousAddresses, status, retirements };
   }
 
   /**
    * Refetches derived identities from CHOMP and re-records the Money Account
-   * lifecycle and registration statuses. CHOMP cannot push updates, so clients
+   * lifecycle, registration statuses, and previous address retirements. CHOMP cannot push updates, so clients
    * call this to pick up changes made elsewhere, such as another device
    * migrating the Money Account to MFA (for example, when a screen gains focus).
    * Joins a fetch already in flight instead of starting another.
@@ -540,17 +550,6 @@ export class MoneyAccountLifecycleController extends BaseController<
    * registers the intents the Money Account signs for the migration. Both
    * only do the work CHOMP reports missing.
    *
-   * Before registering those intents, an active Money Account Plus
-   * subscription paid by the Money Account is moved to the MFA address,
-   * because CHOMP only accepts the intents of a premium migration once the
-   * successor holds the premium eligibility. The MFA address signs a new
-   * subscription delegation, which also registers its subscription intent,
-   * and becomes the payer of the subscription. If CHOMP still reports the
-   * subscription intent of the MFA address missing once the MFA address pays,
-   * its subscription delegation is prepared again to register the intent,
-   * and if no active Money Account Plus subscription is paid by either
-   * address, the migration cannot complete, so this throws.
-   *
    * Finally, asks CHOMP to start moving the funds of the Money Account to the
    * MFA address. From then on, the migration can no longer be cancelled.
    * CHOMP refuses while a step is missing, for example while the MFA address
@@ -584,11 +583,11 @@ export class MoneyAccountLifecycleController extends BaseController<
    * @returns A promise that resolves once the migration run, started by this
    * call or joined by it, completes.
    * @throws If a Money Account upgrade is in flight, the checks fail, the
-   * wallet stops being ready part way, or linking the successor, moving the
-   * subscription, registering the intents or starting the funds transfer
-   * fails. A `BindingMigrationRefusedError`, before anything is created or
-   * linked, if a binding migrator's `checkBeforeLink` refuses a migration this
-   * call would start. A `BindingMigrationIncompleteError` once every binding
+   * wallet stops being ready part way, or linking the successor, registering
+   * the intents or starting the funds transfer fails. A
+   * `BindingMigrationRefusedError`, before anything is created or linked, if
+   * a binding migrator's `checkBeforeLink` refuses a migration this call
+   * would start. A `BindingMigrationIncompleteError` once every binding
    * migrator of a phase has run, if any of them is pending or blocked, except
    * for the `afterDone` migrators run after this call started the funds
    * transfer.
@@ -615,9 +614,10 @@ export class MoneyAccountLifecycleController extends BaseController<
   }
 
   /**
-   * Clears all recorded lifecycles and address registrations, for example
-   * when the wallet is reset. Also discards the derived identities and any
-   * identity or registration status request in flight, so nothing from the
+   * Clears all recorded lifecycles, address registrations, and address
+   * retirements, for example when the wallet is reset. Also discards the
+   * derived identities and any identity, registration status, or retirement
+   * request in flight, so nothing from the
    * previous wallet is recorded afterwards, and the next sync fetches
    * identities again. An upgrade in flight stops without refetching
    * identities, and a migration in flight throws before its next step.
@@ -629,7 +629,7 @@ export class MoneyAccountLifecycleController extends BaseController<
     this.#derivedIdentitiesRequest = undefined;
     this.#isFetchingDerivedIdentities = false;
     this.#derivedIdentities = undefined;
-    this.#registrationStatusRequests.clear();
+    this.#addressDetailsRequests.clear();
     this.#bindingMigrationResults.clear();
 
     this.update(() => getDefaultMoneyAccountLifecycleControllerState());
@@ -777,6 +777,7 @@ export class MoneyAccountLifecycleController extends BaseController<
         migration.from,
         migration.to,
         'MIGRATING',
+        migration,
       );
     }
     if (mpcAddress !== lifecycle.identity.currentAddress.toLowerCase()) {
@@ -822,6 +823,7 @@ export class MoneyAccountLifecycleController extends BaseController<
       moneyAccountAddress,
       successorAddress,
       'MIGRATING',
+      migration,
     );
     const runnablePhases = getRunnableBindingMigrationPhases(lifecycle);
 
@@ -836,13 +838,6 @@ export class MoneyAccountLifecycleController extends BaseController<
         context,
         runnablePhases,
       );
-      // TODO: move to a `money-account-plus-payer` binding migrator in
-      // @metamask/subscription-controller.
-      await this.#moveSubscriptionToSuccessor(
-        moneyAccountAddress,
-        successorAddress,
-      );
-      this.#assertReadyToMigrate();
       await this.messenger.call(
         'MoneyAccountUpgradeController:registerMigrationIntents',
         moneyAccountAddress,
@@ -1269,111 +1264,6 @@ export class MoneyAccountLifecycleController extends BaseController<
     return generation === this.#generation && this.#isReady();
   }
 
-  async #moveSubscriptionToSuccessor(
-    moneyAccountAddress: Hex,
-    successorAddress: Hex,
-  ): Promise<void> {
-    const subscriptions = await this.messenger.call(
-      'SubscriptionController:getSubscriptions',
-    );
-    const subscription = subscriptions.find(
-      isActiveMoneyAccountPlusSubscription,
-    );
-    const cryptoPayment =
-      subscription?.paymentMethod.type === PAYMENT_TYPES.byCrypto
-        ? subscription.paymentMethod.crypto
-        : undefined;
-    const payerAddress = cryptoPayment?.payerAddress.toLowerCase();
-
-    if (
-      subscription &&
-      cryptoPayment &&
-      payerAddress === moneyAccountAddress.toLowerCase()
-    ) {
-      const recurringInterval = subscription.interval;
-      const billingCycles =
-        await this.#getMoneyAccountPlusBillingCycles(recurringInterval);
-      const delegationHash = await this.#prepareSubscriptionDelegation(
-        successorAddress,
-        recurringInterval,
-      );
-      await this.messenger.call('SubscriptionController:updatePaymentMethod', {
-        paymentType: PAYMENT_TYPES.byCrypto,
-        subscriptionId: subscription.id,
-        chainId: cryptoPayment.chainId,
-        payerAddress: successorAddress,
-        tokenSymbol: cryptoPayment.tokenSymbol,
-        recurringInterval,
-        billingCycles,
-        cryptoAuthMethod: CRYPTO_AUTH_METHODS.DELEGATION,
-        delegationHash,
-      });
-      return;
-    }
-
-    if (!(await this.#isSubscriptionIntentMissing(moneyAccountAddress))) {
-      return;
-    }
-
-    if (subscription && payerAddress === successorAddress.toLowerCase()) {
-      await this.#prepareSubscriptionDelegation(
-        successorAddress,
-        subscription.interval,
-      );
-      return;
-    }
-
-    throw new Error(
-      `The premium migration of Money Account ${moneyAccountAddress} needs an active Money Account Plus subscription paid in crypto by it or by ${successorAddress}`,
-    );
-  }
-
-  async #prepareSubscriptionDelegation(
-    payerAddress: Hex,
-    recurringInterval: RecurringInterval,
-  ): Promise<Hex> {
-    const { delegationHash } = await this.messenger.call(
-      'SubscriptionDelegationService:prepareDelegation',
-      {
-        product: PRODUCT_TYPES.MONEY_ACCOUNT_PLUS,
-        recurringInterval,
-        payerAddress,
-        isTrialRequested: false,
-      },
-    );
-    return delegationHash;
-  }
-
-  async #isSubscriptionIntentMissing(
-    moneyAccountAddress: Hex,
-  ): Promise<boolean> {
-    const response = await this.messenger.call(
-      'ChompApiService:getDerivedIdentityByAddress',
-      moneyAccountAddress,
-    );
-    return (
-      response?.identity.migration?.steps.some(
-        ({ step, completed }) =>
-          step === 'SUCCESSOR_SUBSCRIPTION_INTENT' && !completed,
-      ) ?? false
-    );
-  }
-
-  async #getMoneyAccountPlusBillingCycles(
-    recurringInterval: RecurringInterval,
-  ): Promise<number> {
-    const pricing = await this.messenger.call(
-      'SubscriptionController:getPricing',
-    );
-    const price = pricing.products
-      .find((product) => product.name === PRODUCT_TYPES.MONEY_ACCOUNT_PLUS)
-      ?.prices.find((entry) => entry.interval === recurringInterval);
-    if (!price) {
-      throw new Error(`Money Account Plus has no '${recurringInterval}' price`);
-    }
-    return price.minBillingCycles;
-  }
-
   async #fetchMigratableIdentities(moneyAccountAddress: Hex): Promise<{
     identities: DerivedIdentity[];
     lifecycle: MoneyAccountLifecycle;
@@ -1564,14 +1454,18 @@ export class MoneyAccountLifecycleController extends BaseController<
         return;
       }
 
-      this.#fetchRegistrationStatus(moneyAccount.address as Hex).catch(
-        (error: unknown) => this.#reportError(error),
-      );
-      if (lifecycle.type === 'mfa') {
-        this.#fetchRegistrationStatus(lifecycle.identity.currentAddress).catch(
-          (error: unknown) => this.#reportError(error),
-        );
-      }
+      this.#fetchAddressDetails({
+        registrationAddresses: [
+          moneyAccount.address as Hex,
+          ...(lifecycle.type === 'mfa'
+            ? [lifecycle.identity.currentAddress]
+            : []),
+        ],
+        retirementAddresses:
+          lifecycle.type === 'notInIdentity'
+            ? []
+            : lifecycle.identity.previousAddresses,
+      });
     } catch (error) {
       this.#reportError(error);
     }
@@ -1596,24 +1490,152 @@ export class MoneyAccountLifecycleController extends BaseController<
     );
   }
 
-  async #fetchRegistrationStatus(address: Hex): Promise<void> {
+  /**
+   * Looks up each address with CHOMP once, recording whether the address is
+   * registered and, for a previous address of the identity, its monitoring
+   * retirement. CHOMP reports both in the same response. The retirement of an
+   * address that is no longer a previous address is removed, and a lookup in
+   * flight for an address that is no longer looked up is discarded.
+   *
+   * @param args - The addresses to look up.
+   * @param args.registrationAddresses - Addresses whose registration status
+   * is recorded.
+   * @param args.retirementAddresses - Previous addresses whose monitoring
+   * retirement is recorded.
+   */
+  #fetchAddressDetails({
+    registrationAddresses,
+    retirementAddresses,
+  }: {
+    registrationAddresses: Hex[];
+    retirementAddresses: Hex[];
+  }): void {
+    const lookups = new Map<
+      string,
+      { address: Hex; recordRegistration: boolean; recordRetirement: boolean }
+    >();
+    const addLookup = (
+      address: Hex,
+      record: 'recordRegistration' | 'recordRetirement',
+    ): void => {
+      const addressKey = address.toLowerCase();
+      const lookup = lookups.get(addressKey) ?? {
+        address,
+        recordRegistration: false,
+        recordRetirement: false,
+      };
+      lookup[record] = true;
+      lookups.set(addressKey, lookup);
+    };
+    registrationAddresses.forEach((address) =>
+      addLookup(address, 'recordRegistration'),
+    );
+    retirementAddresses.forEach((address) =>
+      addLookup(address, 'recordRetirement'),
+    );
+
+    this.#discardRetirementsExcept(
+      new Set(
+        [...lookups]
+          .filter(([, { recordRetirement }]) => recordRetirement)
+          .map(([addressKey]) => addressKey),
+      ),
+    );
+    for (const addressKey of this.#addressDetailsRequests.keys()) {
+      if (!lookups.has(addressKey)) {
+        this.#addressDetailsRequests.delete(addressKey);
+      }
+    }
+
+    for (const { address, ...record } of lookups.values()) {
+      this.#fetchAddressDetail(address, record).catch((error: unknown) =>
+        this.#reportError(error),
+      );
+    }
+  }
+
+  /**
+   * Removes the recorded retirement of every address that is no longer a
+   * previous address of the Money Account identity, since it is not looked up
+   * again.
+   *
+   * @param retirementKeys - The lowercased previous addresses.
+   */
+  #discardRetirementsExcept(retirementKeys: Set<string>): void {
+    const staleKeys = Object.keys(this.state.addressRetirements).filter(
+      (addressKey) => !retirementKeys.has(addressKey),
+    );
+    if (staleKeys.length === 0) {
+      return;
+    }
+
+    this.update((state) => {
+      for (const addressKey of staleKeys) {
+        delete state.addressRetirements[addressKey];
+      }
+    });
+  }
+
+  /**
+   * Looks up an address with CHOMP and records what was asked for. CHOMP only
+   * reports a retirement once it has scheduled it, so until then nothing is
+   * recorded for the address.
+   *
+   * @param address - The address.
+   * @param options - What to record.
+   * @param options.recordRegistration - Whether to record if the address is
+   * registered.
+   * @param options.recordRetirement - Whether to record the monitoring
+   * retirement of the address.
+   */
+  async #fetchAddressDetail(
+    address: Hex,
+    {
+      recordRegistration,
+      recordRetirement,
+    }: { recordRegistration: boolean; recordRetirement: boolean },
+  ): Promise<void> {
     const addressKey = address.toLowerCase();
     const request = this.messenger.call(
-      'MoneyAccountUpgradeController:getRegistrationStatus',
+      'ChompApiService:getDerivedIdentityByAddress',
       address,
     );
-    this.#registrationStatusRequests.set(addressKey, request);
+    this.#addressDetailsRequests.set(addressKey, request);
 
     try {
-      const { isRegistered } = await request;
-      if (this.#registrationStatusRequests.get(addressKey) === request) {
-        this.update((state) => {
-          state.addressRegistrations[addressKey] = { isRegistered };
-        });
+      const response = await request;
+      if (this.#addressDetailsRequests.get(addressKey) !== request) {
+        return;
       }
+
+      const isRegistered = response !== null;
+      const retirement = response?.address.retirement ?? undefined;
+      const registrationChanged =
+        recordRegistration &&
+        this.state.addressRegistrations[addressKey]?.isRegistered !==
+          isRegistered;
+      const retirementChanged =
+        recordRetirement &&
+        !deepEqual(this.state.addressRetirements[addressKey], retirement);
+      if (!registrationChanged && !retirementChanged) {
+        return;
+      }
+
+      this.update((state) => {
+        if (registrationChanged) {
+          state.addressRegistrations[addressKey] = { isRegistered };
+        }
+        if (retirementChanged) {
+          if (retirement) {
+            state.addressRetirements[addressKey] = retirement;
+          } else {
+            delete state.addressRetirements[addressKey];
+          }
+        }
+      });
     } finally {
-      if (this.#registrationStatusRequests.get(addressKey) === request) {
-        this.#registrationStatusRequests.delete(addressKey);
+      if (this.#addressDetailsRequests.get(addressKey) === request) {
+        this.#addressDetailsRequests.delete(addressKey);
       }
     }
   }
@@ -1700,16 +1722,5 @@ function isWalletReady({
 }: KeyringControllerState): boolean {
   return (
     isUnlocked && keyrings.some((keyring) => keyring.type === KeyringTypes.hd)
-  );
-}
-
-function isActiveMoneyAccountPlusSubscription(
-  subscription: Subscription,
-): boolean {
-  return (
-    ACTIVE_SUBSCRIPTION_STATUSES.includes(subscription.status) &&
-    subscription.products.some(
-      (product) => product.name === PRODUCT_TYPES.MONEY_ACCOUNT_PLUS,
-    )
   );
 }

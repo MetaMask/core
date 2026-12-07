@@ -15,7 +15,10 @@ import type {
   ProfileMetricsSubmitMetricsRequest,
   ProfileMetricsServiceMessenger,
 } from './index.js';
-import { getAuthUrl } from './ProfileMetricsService.js';
+import {
+  getAuthUrl,
+  ProfileMetricsFetchError,
+} from './ProfileMetricsService.js';
 
 const defaultBaseEndpoint = getAuthUrl(SDK.Env.DEV);
 
@@ -72,6 +75,197 @@ describe('ProfileMetricsService', () => {
         service.onBreak(() => undefined).dispose();
         service.onDegraded(() => undefined).dispose();
       }).not.toThrow();
+    });
+  });
+
+  describe('ProfileMetricsService:fetchVerifiedAccounts', () => {
+    it('accepts scope strings that are not CAIP chain IDs', async () => {
+      const accounts = [
+        { account: '0x123', scopes: ['invalid'], verified: true },
+      ];
+      const { service } = getService({
+        options: {
+          fetch: vi
+            .fn()
+            .mockResolvedValue({ ok: true, json: async () => accounts }),
+        },
+      });
+
+      expect(await service.fetchVerifiedAccounts()).toStrictEqual(accounts);
+    });
+    it('fetches verified accounts using the entropy source token and omits credentials', async () => {
+      const accounts = [
+        { account: '0x123', scopes: ['eip155:0'], verified: true },
+      ];
+      const mockFetch = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => accounts,
+      });
+      const mockGetBearerToken = vi.fn().mockResolvedValue('mock-bearer-token');
+      const { rootMessenger } = getService({
+        options: { fetch: mockFetch },
+        bearerTokenHandler: mockGetBearerToken,
+      });
+
+      expect(
+        await rootMessenger.call(
+          'ProfileMetricsService:fetchVerifiedAccounts',
+          'srp',
+        ),
+      ).toStrictEqual(accounts);
+      expect(mockGetBearerToken).toHaveBeenCalledWith('srp');
+      expect(mockFetch).toHaveBeenCalledWith(
+        new URL(`${defaultBaseEndpoint}/profile/accounts?verified_only=true`),
+        {
+          method: 'GET',
+          headers: { Authorization: 'Bearer mock-bearer-token' },
+          credentials: 'omit',
+        },
+      );
+    });
+
+    it('defaults omitted scopes to an empty array', async () => {
+      const { service } = getService({
+        options: {
+          fetch: vi.fn().mockResolvedValue({
+            ok: true,
+            json: async () => [{ account: '0x123', verified: true }],
+          }),
+        },
+      });
+
+      expect(await service.fetchVerifiedAccounts()).toStrictEqual([
+        { account: '0x123', scopes: [], verified: true },
+      ]);
+    });
+
+    it('excludes unverified accounts even when the backend returns them', async () => {
+      const verified = {
+        account: '0x123',
+        scopes: ['eip155:0'],
+        verified: true,
+      };
+      const unverified = {
+        account: '0x456',
+        scopes: ['eip155:0'],
+        verified: false,
+      };
+      const { service } = getService({
+        options: {
+          fetch: vi.fn().mockResolvedValue({
+            ok: true,
+            json: async () => [verified, unverified],
+          }),
+        },
+      });
+
+      expect(await service.fetchVerifiedAccounts()).toStrictEqual([verified]);
+    });
+
+    it.each([undefined, null])(
+      'uses the primary SRP token when entropySourceId is %s',
+      async (entropySourceId) => {
+        const mockGetBearerToken = vi
+          .fn()
+          .mockResolvedValue('mock-bearer-token');
+        const { service } = getService({
+          options: {
+            fetch: vi
+              .fn()
+              .mockResolvedValue({ ok: true, json: async () => [] }),
+          },
+          bearerTokenHandler: mockGetBearerToken,
+        });
+
+        await service.fetchVerifiedAccounts(entropySourceId);
+
+        expect(mockGetBearerToken).toHaveBeenCalledExactlyOnceWith(undefined);
+      },
+    );
+
+    it.each([400, 401, 429])(
+      'does not retry HTTP %s responses',
+      async (status) => {
+        const mockFetch = vi.fn().mockResolvedValue({ ok: false, status });
+        const { rootMessenger } = getService({
+          options: { fetch: mockFetch, policyOptions: RETRY_POLICY },
+        });
+
+        await expect(
+          rootMessenger.call(
+            'ProfileMetricsService:fetchVerifiedAccounts',
+            'srp',
+          ),
+        ).rejects.toThrow(HttpError);
+        expect(mockFetch).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it.each([
+      { maxRetries: undefined, attempts: 4 },
+      { maxRetries: 1, attempts: 2 },
+      { maxRetries: 0, attempts: 1 },
+    ])(
+      'uses $attempts attempts when maxRetries is $maxRetries',
+      async ({ maxRetries, attempts }) => {
+        const mockFetch = vi.fn().mockResolvedValue({ ok: false, status: 503 });
+        const { service } = getService({
+          options: { fetch: mockFetch, policyOptions: { maxRetries } },
+        });
+        service.onRetry(({ delay }) => {
+          vi.advanceTimersByTime(delay);
+        });
+
+        await expect(service.fetchVerifiedAccounts()).rejects.toThrow(
+          HttpError,
+        );
+
+        expect(mockFetch).toHaveBeenCalledTimes(attempts);
+      },
+    );
+
+    it('retries network failures by default', async () => {
+      const mockFetch = vi
+        .fn()
+        .mockRejectedValueOnce(new TypeError('Network failure'))
+        .mockResolvedValue({
+          ok: true,
+          json: async () => [],
+        });
+      const { service } = getService({ options: { fetch: mockFetch } });
+      service.onRetry(({ delay }) => {
+        vi.advanceTimersByTime(delay);
+      });
+
+      expect(await service.fetchVerifiedAccounts()).toStrictEqual([]);
+      expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([
+      {},
+      [{}],
+      [{ account: '0x123', scopes: null, verified: true }],
+      [{ account: '0x123', scopes: [123], verified: true }],
+      [{ account: '0x123', scopes: ['eip155:0'] }],
+      [{ account: '0x123', scopes: ['eip155:0'], verified: 'true' }],
+    ])('rejects malformed responses: %j', async (body) => {
+      const { rootMessenger, service } = getService({
+        options: {
+          fetch: vi
+            .fn()
+            .mockResolvedValue({ ok: true, json: async () => body }),
+        },
+      });
+      service.onRetry(({ delay }) => {
+        vi.advanceTimersByTime(delay);
+      });
+
+      await expect(
+        rootMessenger.call(
+          'ProfileMetricsService:fetchVerifiedAccounts',
+          'srp',
+        ),
+      ).rejects.toThrow('Malformed response');
     });
   });
 
@@ -579,6 +773,52 @@ describe('ProfileMetricsService', () => {
       });
 
       expect(bearerTokenHandler).toHaveBeenCalledWith(undefined);
+    });
+
+    it('wraps rejected nonce fetch calls and preserves the cause', async () => {
+      const cause = new TypeError('Failed to fetch');
+      const { service } = getService({
+        options: {
+          fetch: vi.fn().mockRejectedValue(cause),
+          policyOptions: { maxRetries: 0 },
+        },
+      });
+
+      await expect(
+        service.fetchNonces({ identifiers: ['0xAddress'] }),
+      ).rejects.toMatchObject({
+        constructor: ProfileMetricsFetchError,
+        cause,
+      });
+    });
+
+    it('does not wrap nonce authentication failures', async () => {
+      const error = new TypeError('Authentication bug');
+      const { service } = getService({
+        options: { policyOptions: { maxRetries: 0 } },
+        bearerTokenHandler: vi.fn().mockRejectedValue(error),
+      });
+
+      await expect(
+        service.fetchNonces({ identifiers: ['0xAddress'] }),
+      ).rejects.toBe(error);
+    });
+
+    it('does not wrap nonce response parsing failures', async () => {
+      const error = new TypeError('Response parsing bug');
+      const { service } = getService({
+        options: {
+          fetch: vi.fn().mockResolvedValue({
+            ok: true,
+            json: vi.fn().mockRejectedValue(error),
+          }),
+          policyOptions: { maxRetries: 0 },
+        },
+      });
+
+      await expect(
+        service.fetchNonces({ identifiers: ['0xAddress'] }),
+      ).rejects.toBe(error);
     });
 
     it('throws a RangeError when no identifiers are provided', async () => {

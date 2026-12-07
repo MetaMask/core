@@ -83,8 +83,8 @@ export type VendorOnboardingControllerSubmitTermsAction = {
  * then cleared from the phone. An existing session gets fresh
  * authorizations every time, because the step does not say whether its
  * capability authorization is still valid, and any consents still waiting
- * on the phone are posted to it. A Kalshi email given while resuming sends
- * a code to that address.
+ * on the phone are posted to it. A resumed session sends no email code: the
+ * caller asks for one with `sendEmailOtp`.
  *
  * The MFA flag is cleared once the session exists, because kyc-api reads
  * MFA from the session from then on.
@@ -97,12 +97,6 @@ export type VendorOnboardingControllerSubmitTermsAction = {
  * @param params.aal2Token - AAL2 token from MFA. Required only when a new
  * session has to be created. Omit it to pick up an existing session. Held
  * in memory by the caller and never saved here.
- * @param params.email - The Kalshi email the phone signs into `users/link`.
- * Required when creating a Kalshi session, and when resuming one to send a
- * code. kyc-api does not receive it: the relay is given the verified email
- * from the partner identity token, so this must be that address. Any other
- * is refused with `kalshi_signed_request_email_mismatch` before anything is
- * signed.
  * @param params.intentOpen - Whether the user already has an open Kalshi
  * enrollment intent. The phone then signs `users/link` alone, where a new
  * session signs `enrollment/intents` first.
@@ -231,7 +225,8 @@ export type VendorOnboardingControllerVerifyEmailOtpAction = {
  * @param params - The parameters.
  * @param params.vendor - The vendor.
  * @param params.email - The Kalshi email to sign into the new `users/link`.
- * Required for Kalshi, including when the user corrects the address.
+ * Required for Kalshi, including when the user corrects the address. Other
+ * vendors do not yet exist that can also take it.
  * @returns The next step.
  */
 export type VendorOnboardingControllerSendEmailOtpAction = {

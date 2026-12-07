@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.7.0` ([#11926](https://github.com/MetaMask/core/pull/11926))
+
+## [3.5.0]
+
 ### Added
 
 - Add `NumberFormatPresets`, ready-made `Intl.NumberFormat` options to pass to `formatCurrency`, `formatToken` and `formatNumber` ([#11863](https://github.com/MetaMask/core/pull/11863))
@@ -300,7 +306,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/transaction-controller` from `^68.2.2` to `^68.3.0` ([#9421](https://github.com/MetaMask/core/pull/9421))
 - Bump `@metamask/keyring-api` from `^23.3.0` to `^23.5.0` ([#9390](https://github.com/MetaMask/core/pull/9390))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.4.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.5.0...HEAD
+[3.5.0]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.4.1...@metamask/client-utils@3.5.0
 [3.4.1]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.4.0...@metamask/client-utils@3.4.1
 [3.4.0]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.3.1...@metamask/client-utils@3.4.0
 [3.3.1]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.3.0...@metamask/client-utils@3.3.1

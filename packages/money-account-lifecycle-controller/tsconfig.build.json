@@ -31,9 +31,6 @@
     },
     {
       "path": "../money-account-utils/tsconfig.build.json"
-    },
-    {
-      "path": "../subscription-controller/tsconfig.build.json"
     }
   ],
   "include": ["../../types", "./src"]

@@ -17,8 +17,6 @@ import { StrictHexStruct, CaipAccountIdStruct } from '@metamask/utils';
 import {
   CANCEL_TYPES,
   CRYPTO_AUTH_METHODS,
-  CRYPTO_PAYMENT_ERRORS,
-  CRYPTO_PAYMENT_METHOD_ERRORS,
   INVOICE_PAYMENT_STATUSES,
   PAYMENT_TYPES,
   PRODUCT_TYPES,
@@ -60,10 +58,8 @@ const InvoicePaymentStatusStruct = enums(
   Object.values(INVOICE_PAYMENT_STATUSES),
 );
 const CancelTypeStruct = enums(Object.values(CANCEL_TYPES));
-const CryptoPaymentMethodErrorStruct = enums(
-  Object.values(CRYPTO_PAYMENT_METHOD_ERRORS),
-);
-const CryptoPaymentErrorStruct = enums(Object.values(CRYPTO_PAYMENT_ERRORS));
+const CryptoPaymentMethodErrorStruct = string();
+const CryptoPaymentErrorStruct = string();
 
 const ProductStruct = type({
   name: ProductTypeStruct,

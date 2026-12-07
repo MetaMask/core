@@ -538,11 +538,10 @@ describe('formatNumberWithHermesFallbacks', () => {
         currencyDisplay: 'narrowSymbol',
       });
       const compactCurrency: Intl.NumberFormatOptions = {
+        ...compact,
         style: 'currency',
         currency: 'CAD',
         currencyDisplay: 'narrowSymbol',
-        notation: 'compact',
-        maximumFractionDigits: 2,
       };
 
       expect(

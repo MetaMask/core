@@ -76,6 +76,17 @@ export type SubscriptionServiceStartSubscriptionWithCryptoAction = {
 };
 
 /**
+ * Replaces a subscription's crypto payment method.
+ *
+ * @param request - The replace payment method request.
+ * @returns The updated subscription.
+ */
+export type SubscriptionServiceReplacePaymentMethodAction = {
+  type: `SubscriptionService:replacePaymentMethod`;
+  handler: SubscriptionService['replacePaymentMethod'];
+};
+
+/**
  * Updates a subscription's card payment method.
  *
  * @param request - The update payment method request.
@@ -211,6 +222,7 @@ export type SubscriptionServiceMethodActions =
   | SubscriptionServiceUnCancelSubscriptionAction
   | SubscriptionServiceStartSubscriptionWithCardAction
   | SubscriptionServiceStartSubscriptionWithCryptoAction
+  | SubscriptionServiceReplacePaymentMethodAction
   | SubscriptionServiceUpdatePaymentMethodCardAction
   | SubscriptionServiceUpdatePaymentMethodCryptoAction
   | SubscriptionServicePayLastInvoiceAction

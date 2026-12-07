@@ -20,6 +20,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `lodash-es` from `^4.17.21` to `^4.18.1` ([#10447](https://github.com/MetaMask/core/pull/10447))
 - Bump `@ethersproject/abi` from `^5.7.0` to `^5.8.0` ([#11645](https://github.com/MetaMask/core/pull/11645))
 
+### Fixed
+
+- `detectSIWE` now parses `data` that is not valid, even-length hex as plain text ([#11820](https://github.com/MetaMask/core/pull/11820))
+  - Previously, plain text Sign-In With Ethereum messages were decoded as hex and were not detected.
+  - Hex data with an odd length or trailing non-hex characters is no longer partially decoded and detected as a Sign-In With Ethereum message.
+
 ## [13.0.0]
 
 ### Added
