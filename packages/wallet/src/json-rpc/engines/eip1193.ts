@@ -16,7 +16,7 @@ import {
 import { createNetworkClientMiddleware } from '../middleware/network-client.js';
 import { createUnsupportedMethodMiddleware } from '../middleware/unsupported-methods.js';
 import type { ConnectProviderRpcOptions } from '../rpc.js';
-import { pushMiddleware } from './utils.js';
+import { injectEngine } from './utils.js';
 
 export type CreateJsonRpcEngineOptions = Pick<
   ConnectProviderRpcOptions,
@@ -31,7 +31,7 @@ export function createEip1193Engine({
 }: CreateJsonRpcEngineOptions): { engine: JsonRpcEngine; destroy: () => void } {
   const engine = new JsonRpcEngine();
   const { prePermissions, postPermissions } =
-    rpcOptions?.createMiddleware?.({
+    rpcOptions?.createEngines?.({
       origin,
       subjectType,
       api: 'eip1193',
@@ -41,14 +41,14 @@ export function createEip1193Engine({
 
   engine.push(createSelectedNetworkMiddleware(messenger));
 
-  pushMiddleware(engine, prePermissions);
+  injectEngine(engine, prePermissions);
 
   engine.push(createUnsupportedMethodMiddleware());
 
   // In extension this is gated with a SubjectType check, verify if still used.
   engine.push(createPermissionMiddleware({ messenger, origin }));
 
-  pushMiddleware(engine, postPermissions);
+  injectEngine(engine, postPermissions);
 
   const proxyClient = messenger.call(
     'SelectedNetworkController:getProviderAndBlockTracker',
@@ -87,7 +87,11 @@ export function createEip1193Engine({
   );
 
   const destroy = (): void => {
-    engine.destroy();
+    Promise.all([
+      Promise.resolve(engine.destroy()),
+      prePermissions?.destroy(),
+      postPermissions?.destroy(),
+    ]).catch(console.error);
   };
 
   return { engine, destroy };

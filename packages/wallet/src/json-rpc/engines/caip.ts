@@ -20,7 +20,7 @@ import {
   UNSUPPORTED_RPC_METHODS,
 } from '../middleware/unsupported-methods.js';
 import type { ConnectProviderRpcOptions } from '../rpc.js';
-import { pushMiddleware } from './utils.js';
+import { injectEngine } from './utils.js';
 
 export type CreateJsonRpcEngineOptions = Pick<
   ConnectProviderRpcOptions,
@@ -41,7 +41,7 @@ export function createCaipEngine({
 }: CreateJsonRpcEngineOptions): { engine: JsonRpcEngine; destroy: () => void } {
   const engine = new JsonRpcEngine();
   const { prePermissions, postPermissions } =
-    rpcOptions?.createMiddleware?.({
+    rpcOptions?.createEngines?.({
       origin,
       subjectType,
       api: 'caip',
@@ -49,7 +49,7 @@ export function createCaipEngine({
 
   engine.push(createOriginMiddleware(origin));
 
-  pushMiddleware(engine, prePermissions);
+  injectEngine(engine, prePermissions);
 
   engine.push(multichainMethodCallValidatorMiddleware);
 
@@ -117,7 +117,7 @@ export function createCaipEngine({
   // This is not used in extension, but it probably should be?
   engine.push(createPermissionMiddleware({ messenger, origin }));
 
-  pushMiddleware(engine, postPermissions);
+  injectEngine(engine, postPermissions);
 
   // TODO: Subscriptions
 
@@ -144,7 +144,11 @@ export function createCaipEngine({
   );
 
   const destroy = (): void => {
-    engine.destroy();
+    Promise.all([
+      Promise.resolve(engine.destroy()),
+      prePermissions?.destroy(),
+      postPermissions?.destroy(),
+    ]).catch(console.error);
   };
 
   return { engine, destroy };

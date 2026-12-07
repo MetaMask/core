@@ -1,21 +1,26 @@
 import type { JsonRpcEngine } from '@metamask/json-rpc-engine';
 import { asLegacyMiddleware } from '@metamask/json-rpc-engine/v2';
-import type { JsonRpcMiddleware } from '@metamask/json-rpc-engine/v2';
-import type { Json, JsonRpcRequest } from '@metamask/utils';
+import type { JsonRpcEngineV2 } from '@metamask/json-rpc-engine/v2';
+import type { JsonRpcRequest } from '@metamask/utils';
 
-import type { WalletMiddleware } from '../types.js';
+import type { InjectedEngine } from '../types.js';
 
 /**
- * Push v2 middleware onto a legacy engine.
+ * Inject an engine onto a legacy engine, as a middleware.
  *
- * @param engine - The engine.
- * @param middleware - The middleware to push, in order.
+ * @param engine - The engine to inject into.
+ * @param injectedEngine - The legacy or v2 engine to push.
  */
-export function pushMiddleware(
+export function injectEngine(
   engine: JsonRpcEngine,
-  middleware: WalletMiddleware[] = [],
+  injectedEngine?: InjectedEngine,
 ): void {
-  if (middleware.length === 0) {
+  if (!injectedEngine) {
+    return;
+  }
+
+  if ('push' in injectedEngine) {
+    engine.push(injectedEngine.asMiddleware());
     return;
   }
 
@@ -23,7 +28,7 @@ export function pushMiddleware(
   // that wallet middleware expects statically.
   engine.push(
     asLegacyMiddleware(
-      ...(middleware as unknown as JsonRpcMiddleware<JsonRpcRequest, Json>[]),
+      injectedEngine as unknown as JsonRpcEngineV2<JsonRpcRequest>,
     ),
   );
 }
