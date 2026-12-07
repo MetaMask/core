@@ -69,6 +69,8 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
   let deps: ReturnType<typeof createMockInfrastructure>;
   let client: { [Method in keyof FakeClient]: Mock<FakeClient[Method]> };
   let epoch: number;
+  let streamUser: Hex;
+  let getInfoClient: Mock<HyperLiquidClientService['getInfoClient']>;
   let openOrdersListeners: Map<string, (data: OpenOrdersWsEvent) => void>;
   let orderUpdatesListeners: ((data: OrderUpdatesWsEvent) => void)[];
   let orderUpdatesSubscriptions: { unsubscribe: Mock<() => Promise<void>> }[];
@@ -142,6 +144,8 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     vi.useFakeTimers();
     deps = createMockInfrastructure();
     epoch = 1;
+    streamUser = USER;
+    getInfoClient = vi.fn<HyperLiquidClientService['getInfoClient']>();
     openOrdersListeners = new Map();
     orderUpdatesListeners = [];
     orderUpdatesSubscriptions = [];
@@ -170,13 +174,14 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
       getSubscriptionClient: () => fakeClient as LiveClient,
       ensureTransportReady: async () => undefined,
       getConnectionEpoch: () => epoch,
+      getInfoClient,
       isConnectionTerminated: () => false,
       isTestnetMode: () => false,
     };
     const walletService: Partial<HyperLiquidWalletService> = {
       createWalletAdapter: vi.fn().mockReturnValue({}),
-      getUserAddressWithDefault: async () => USER,
-      getAccountStreamAddress: () => USER,
+      getUserAddressWithDefault: async () => streamUser,
+      getAccountStreamAddress: () => streamUser,
     };
     service = new HyperLiquidSubscriptionService(
       clientService as HyperLiquidClientService,
@@ -263,6 +268,64 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     updates([{ order: row(3), status: 'open', statusTimestamp: 400 }]);
     snapshot('', [row(3)]);
     expect(listedIds()).toStrictEqual([]);
+  });
+
+  it('keeps a streamed partial-fill size over a stale snapshot', async () => {
+    await subscribeOrders([row(3)]);
+
+    updates([
+      { order: row(3, { sz: '0.4' }), status: 'open', statusTimestamp: 200 },
+    ]);
+    snapshot('', [row(3)]);
+
+    expect(listed()).toStrictEqual([{ id: '3', symbol: 'BTC', size: '0.4' }]);
+  });
+
+  it('applies a partial fill streamed before the resting ACK', async () => {
+    await subscribeOrders();
+
+    updates([
+      { order: row(31, { sz: '0.4' }), status: 'open', statusTimestamp: 100 },
+    ]);
+    service.reconcileRestingOrderAck(USER, row(31));
+
+    expect(listed()).toStrictEqual([{ id: '31', symbol: 'BTC', size: '0.4' }]);
+  });
+
+  it('keeps a final order out of a stale snapshot after ORDER_RECONCILIATION_TTL_MS', async () => {
+    await subscribeOrders([row(2), row(20)]);
+    updates([{ order: row(2), status: 'canceled', statusTimestamp: 100 }]);
+
+    vi.setSystemTime(Date.now() + ORDER_RECONCILIATION_TTL_MS + 1);
+    snapshot('', [row(2), row(20)]);
+
+    expect(listedIds()).toStrictEqual(['20']);
+  });
+
+  it('drops an expired ACK on the next stream update while snapshots are withheld', async () => {
+    await subscribeOrders([row(81)]);
+    service.reconcileRestingOrderAck(USER, row(8));
+    expect(listedIds()).toStrictEqual(['81', '8']);
+
+    vi.setSystemTime(Date.now() + ORDER_RECONCILIATION_TTL_MS + 1);
+    updates([
+      { order: row(81, { sz: '0.5' }), status: 'open', statusTimestamp: 100 },
+    ]);
+
+    expect(listed()).toStrictEqual([{ id: '81', symbol: 'BTC', size: '0.5' }]);
+  });
+
+  it('publishes the venue row that confirms an otherwise identical ACK row', async () => {
+    await subscribeOrders();
+    service.reconcileRestingOrderAck(USER, row(1, { timestamp: 5 }));
+    const deliveries = published.length;
+
+    snapshot('', [row(1, { timestamp: 9 })]);
+
+    expect(published).toHaveLength(deliveries + 1);
+    expect(published.at(-1)).toStrictEqual([
+      expect.objectContaining({ orderId: '1', timestamp: 9 }),
+    ]);
   });
 
   it('ignores an ACK for an order already reported filled', async () => {
@@ -354,6 +417,7 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
 
   it('unsubscribes an orderUpdates subscription that opens after the last subscriber left', async () => {
     const late = subscription();
+    late.unsubscribe.mockRejectedValue(new Error('late unsubscribe failed'));
     let finishOpen = (): void => undefined;
     client.orderUpdates.mockImplementationOnce(async () => {
       await new Promise<void>((resolve) => {
@@ -372,7 +436,60 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     await flush();
 
     expect(late.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(deps.logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'late unsubscribe failed' }),
+      expect.anything(),
+    );
     await subscribeOrders();
+    expect(client.orderUpdates).toHaveBeenCalledTimes(2);
+  });
+
+  it('moves the single orderUpdates subscription to the new wallet on an account switch', async () => {
+    const unsubscribe = await subscribeOrders([row(1)]);
+    service.reconcileRestingOrderAck(USER, row(2));
+    const previousListener = orderUpdatesListeners[0];
+
+    unsubscribe();
+    streamUser = OTHER_USER;
+    published = [];
+    await subscribeOrders([row(9)]);
+    previousListener(
+      frames([{ order: row(9), status: 'canceled', statusTimestamp: 100 }]),
+    );
+    service.reconcileRestingOrderAck(USER, row(3));
+
+    expect(orderUpdatesSubscriptions[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(client.orderUpdates).toHaveBeenCalledTimes(2);
+    expect(client.orderUpdates).toHaveBeenLastCalledWith(
+      { user: OTHER_USER },
+      expect.any(Function),
+      expect.any(Object),
+    );
+    expect(listedIds()).toStrictEqual(['9']);
+  });
+
+  it('makes no HTTP request for a single order, a burst, cancels or an account switch', async () => {
+    const unsubscribe = await subscribeOrders();
+    service.reconcileRestingOrderAck(USER, row(1));
+    for (const oid of [2, 3, 4, 5, 6]) {
+      service.reconcileRestingOrderAck(USER, row(oid));
+    }
+    expect(listedIds()).toStrictEqual(['1', '2', '3', '4', '5', '6']);
+    updates(
+      [1, 2, 3, 4, 5, 6].map((oid) => ({
+        order: row(oid),
+        status: 'canceled' as const,
+        statusTimestamp: 100,
+      })),
+    );
+    expect(listedIds()).toStrictEqual([]);
+
+    unsubscribe();
+    streamUser = OTHER_USER;
+    await subscribeOrders([row(7)]);
+
+    expect(getInfoClient).not.toHaveBeenCalled();
+    expect(client.openOrders).toHaveBeenCalledTimes(4);
     expect(client.orderUpdates).toHaveBeenCalledTimes(2);
   });
 

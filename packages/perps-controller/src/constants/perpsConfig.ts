@@ -927,10 +927,10 @@ export const PERPS_DISK_CACHE_THROTTLE_MS = 30_000;
 export const ABSTRACTION_MODE_REFRESH_THROTTLE_MS = 60_000;
 
 /**
- * How long HL `orderUpdates` statuses and ACK-reconciled resting orders are
- * kept to correct `openOrders` snapshots. HL throttles those snapshots by up
- * to ~5 s; past this window a snapshot is trusted as is, so a missed final
- * status cannot leave a ghost order behind.
+ * How long an ACK-reconciled resting order is listed without a confirming HL
+ * `openOrders` snapshot, and the minimum age of an `orderUpdates` status before
+ * a snapshot that no longer lists the order releases it. HL throttles those
+ * snapshots by up to ~5 s.
  */
 export const ORDER_RECONCILIATION_TTL_MS = 30_000;
 

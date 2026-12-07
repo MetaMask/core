@@ -132,13 +132,17 @@ receive `(positions, true)` and order callbacks receive
 delivery and callback signatures.
 
 Throttled `openOrders` snapshots stay the authoritative order list. Two
-faster sources correct it between snapshots. A resting limit order is listed
-from the exchange acknowledgement until a snapshot carries it. The single
-user-wide `orderUpdates` subscription removes an order as soon as it is
-filled or cancelled, and updates the remaining size of a partial fill.
-Statuses are applied per order id in `statusTimestamp` order, and a final
-status is never undone, so a late snapshot cannot bring back a closed order.
-An acknowledged order that no snapshot confirms is dropped after
-`ORDER_RECONCILIATION_TTL_MS` or on a new connection.
+faster sources correct the last snapshot of each DEX. A resting limit order is
+listed from the exchange acknowledgement, once that DEX has delivered its
+snapshot on the current connection, until a snapshot carries it. The single
+user-wide `orderUpdates` subscription removes an order as soon as it is filled
+or cancelled, and sets the remaining size of a partial fill. Statuses and sizes
+are applied per order id in `statusTimestamp` order. A final status is kept
+until a snapshot received `ORDER_RECONCILIATION_TTL_MS` or more after it no
+longer lists the order, so a delayed snapshot cannot bring the order back, and
+a streamed size wins over the size in a delayed snapshot. An acknowledged
+order that no snapshot confirms is dropped at the first snapshot or
+`orderUpdates` frame for its DEX after `ORDER_RECONCILIATION_TTL_MS`, or on a
+new connection.
 
 Code: `src/services/HyperLiquidSubscriptionService.ts` `#ensureClearinghouseStateSubscription`, `#ensureOpenOrdersSubscription`, `#ensureOrderUpdatesSubscription`, `reconcileRestingOrderAck`, `#ensureGlobalAllMidsSubscription`, `#createDexAllMidsSubscription`, `#createAssetCtxsSubscription`, `#ensureGlobalFastAssetCtxsSubscription`.

@@ -544,13 +544,26 @@ export class HyperLiquidSubscriptionService {
 
   #orderUpdatesSubscriptionPromise?: Promise<void>;
 
-  // Latest orderUpdates status per order id. A frame older than the recorded
-  // statusTimestamp, or any frame after a final status, is ignored, and a
-  // snapshot row whose order is final here is dropped.
+  // Latest orderUpdates status and remaining size per order id. A frame older
+  // than the recorded statusTimestamp, or any frame after a final status, is
+  // ignored. Snapshot rows are dropped while final here and take the streamed
+  // size while open. An entry is released only when a snapshot of its DEX,
+  // received ORDER_RECONCILIATION_TTL_MS or more after the status, no longer
+  // lists the order.
   readonly #orderStatusLedger = new Map<
     number,
-    { status: string; statusTimestamp: number; recordedAt: number }
+    {
+      dex: string;
+      status: string;
+      statusTimestamp: number;
+      sz: string;
+      recordedAt: number;
+    }
   >();
+
+  // The last openOrders snapshot per DEX as the venue sent it. Corrections are
+  // always applied to this list, never to an already corrected one.
+  readonly #dexVenueOrders = new Map<string, FrontendOpenOrdersResponse>();
 
   // Resting orders this client placed, inserted from the exchange ACK and kept
   // until a snapshot carries them, they turn final, the connection changes or
@@ -1069,6 +1082,7 @@ export class HyperLiquidSubscriptionService {
           this.#dexPositionsCache.delete(dex);
           this.#dexOrdersCache.delete(dex);
           this.#dexRawOrdersCache.delete(dex);
+          this.#dexVenueOrders.delete(dex);
           this.#dexPositionsEpoch.delete(dex);
           this.#dexOrdersEpoch.delete(dex);
           this.#expectedDexs.delete(dex);
@@ -2918,8 +2932,9 @@ export class HyperLiquidSubscriptionService {
 
           const epoch = this.#clientService.getConnectionEpoch();
           const latestRawOrders =
-            this.#dexOrdersEpoch.get(cacheKey) === epoch
-              ? this.#dexRawOrdersCache.get(cacheKey)
+            this.#dexOrdersEpoch.get(cacheKey) === epoch &&
+            this.#dexVenueOrders.has(cacheKey)
+              ? this.#reconcileDexOpenOrders(cacheKey, false)
               : undefined;
           const cachedOrders = this.#dexOrdersCache.get(cacheKey) ?? [];
           let positionsWithTPSL: Position[] = positions.map((position) => ({
@@ -3123,9 +3138,10 @@ export class HyperLiquidSubscriptionService {
             this.#orderSubscriberCount > 0 ||
             this.#positionSubscriberCount > 0
           ) {
+            this.#dexVenueOrders.set(cacheKey, data.orders);
             this.#publishDexOpenOrders(
               cacheKey,
-              this.#reconcileDexOpenOrders(cacheKey, data.orders, true),
+              this.#reconcileDexOpenOrders(cacheKey, true),
             );
           }
         },
@@ -3226,32 +3242,44 @@ export class HyperLiquidSubscriptionService {
   }
 
   /**
-   * Correct a DEX's open orders with what `orderUpdates` and exchange ACKs
-   * reported ahead of the throttled `openOrders` snapshot: drop orders that are
-   * final (a late snapshot cannot resurrect them), keep ACK-reconciled resting
-   * orders the snapshot does not list yet, and list each order id once.
+   * Correct a DEX's last venue snapshot with what `orderUpdates` and exchange
+   * ACKs reported since: drop orders that are final (a late snapshot cannot
+   * resurrect them), use the streamed remaining size of open orders, add
+   * ACK-reconciled resting orders the snapshot does not list yet, and list
+   * each order id once.
    *
    * @param dex - The DEX identifier (empty string for main DEX).
-   * @param orders - The DEX's open orders: a fresh snapshot or the cached list.
-   * @param fromSnapshot - True for an `openOrders` snapshot, which confirms the
-   * reconciled orders it lists.
+   * @param fromSnapshot - True when the venue snapshot just arrived; it
+   * confirms the reconciled orders it lists and releases ledger entries it no
+   * longer lists.
    * @returns The reconciled open orders.
    */
   #reconcileDexOpenOrders(
     dex: string,
-    orders: FrontendOpenOrdersResponse,
     fromSnapshot: boolean,
   ): FrontendOpenOrdersResponse {
+    const orders = this.#dexVenueOrders.get(dex) ?? [];
     const now = Date.now();
     const epoch = this.#clientService.getConnectionEpoch();
-    for (const [oid, entry] of this.#orderStatusLedger) {
-      if (now - entry.recordedAt > ORDER_RECONCILIATION_TTL_MS) {
-        this.#orderStatusLedger.delete(oid);
+    const inSnapshot = new Set(orders.map((order) => order.oid));
+    if (fromSnapshot) {
+      for (const [oid, entry] of this.#orderStatusLedger) {
+        if (
+          entry.dex === dex &&
+          !inSnapshot.has(oid) &&
+          now - entry.recordedAt >= ORDER_RECONCILIATION_TTL_MS
+        ) {
+          this.#orderStatusLedger.delete(oid);
+        }
       }
     }
     const isFinal = (oid: number): boolean => {
       const entry = this.#orderStatusLedger.get(oid);
       return entry !== undefined && isTerminalOrderStatus(entry.status);
+    };
+    const withStreamedSize = (order: FrontendOrder): FrontendOrder => {
+      const sz = this.#orderStatusLedger.get(order.oid)?.sz;
+      return sz === undefined || sz === order.sz ? order : { ...order, sz };
     };
 
     const listed = new Set<number>();
@@ -3261,15 +3289,21 @@ export class HyperLiquidSubscriptionService {
         continue;
       }
       listed.add(order.oid);
-      reconciled.push(order);
+      reconciled.push(withStreamedSize(order));
     }
 
     for (const [oid, entry] of this.#reconciledRestingOrders) {
       if (entry.dex !== dex) {
         continue;
       }
+      if (fromSnapshot && inSnapshot.has(oid)) {
+        // The venue row replaces the ACK row. The display hash would miss a
+        // difference in time or TP/SL, so publish it unconditionally.
+        this.#cachedOrdersHash = '';
+        this.#reconciledRestingOrders.delete(oid);
+        continue;
+      }
       if (
-        (fromSnapshot && listed.has(oid)) ||
         isFinal(oid) ||
         entry.epoch !== epoch ||
         now - entry.recordedAt > ORDER_RECONCILIATION_TTL_MS
@@ -3279,57 +3313,49 @@ export class HyperLiquidSubscriptionService {
       }
       if (!listed.has(oid)) {
         listed.add(oid);
-        reconciled.push(entry.order);
+        reconciled.push(withStreamedSize(entry.order));
       }
     }
     return reconciled;
   }
 
   /**
-   * Republish a DEX's cached open orders after a correction, provided this
+   * Republish a DEX's open orders after a correction, provided this
    * connection has already delivered its snapshot. Before that, the
    * correction is applied when the snapshot arrives.
    *
    * @param dex - The DEX identifier (empty string for main DEX).
-   * @param patch - Optional change to the cached rows before reconciling.
    */
-  #republishReconciledDexOrders(
-    dex: string,
-    patch?: (order: FrontendOrder) => FrontendOrder,
-  ): void {
-    const cached = this.#dexRawOrdersCache.get(dex);
+  #republishReconciledDexOrders(dex: string): void {
     if (
-      !cached ||
+      !this.#dexVenueOrders.has(dex) ||
       this.#dexOrdersEpoch.get(dex) !==
         this.#clientService.getConnectionEpoch() ||
       (this.#orderSubscriberCount === 0 && this.#positionSubscriberCount === 0)
     ) {
       return;
     }
-    this.#publishDexOpenOrders(
-      dex,
-      this.#reconcileDexOpenOrders(
-        dex,
-        patch ? cached.map(patch) : cached,
-        false,
-      ),
-    );
+    this.#publishDexOpenOrders(dex, this.#reconcileDexOpenOrders(dex, false));
   }
 
   /**
-   * Apply one `orderUpdates` frame. Statuses are kept per order id in
-   * `statusTimestamp` order; a final status removes the order at once, and an
-   * `open` status updates the remaining size of a known order (partial fill).
-   * An unknown `open` order is left to the snapshot, because `orderUpdates`
-   * carries no trigger or TP/SL details to build its row from.
+   * Apply one `orderUpdates` frame. Statuses and remaining sizes are kept per
+   * order id in `statusTimestamp` order; a final status removes the order at
+   * once, and an `open` status sets the remaining size of a known order
+   * (partial fill), also for an ACK that arrives later. An unknown `open`
+   * order is left to the snapshot, because `orderUpdates` carries no trigger
+   * or TP/SL details to build its row from.
    *
    * @param updates - The frame's order statuses.
    */
   #handleOrderUpdates(updates: OrderUpdatesWsEvent): void {
     const now = Date.now();
-    const remaining = new Map<number, string>();
     const touchedDexs = new Set<string>();
     for (const { order, status, statusTimestamp } of updates) {
+      const dex = parseAssetName(order.coin).dex ?? '';
+      if (!this.#userDataDexBindings.has(dex)) {
+        continue;
+      }
       const previous = this.#orderStatusLedger.get(order.oid);
       if (
         previous &&
@@ -3339,28 +3365,16 @@ export class HyperLiquidSubscriptionService {
         continue;
       }
       this.#orderStatusLedger.set(order.oid, {
+        dex,
         status,
         statusTimestamp,
+        sz: order.sz,
         recordedAt: now,
       });
-      const dex = parseAssetName(order.coin).dex ?? '';
-      if (!this.#userDataDexBindings.has(dex)) {
-        continue;
-      }
-      if (status === 'open') {
-        remaining.set(order.oid, order.sz);
-        const reconciled = this.#reconciledRestingOrders.get(order.oid);
-        if (reconciled) {
-          reconciled.order = { ...reconciled.order, sz: order.sz };
-        }
-      }
       touchedDexs.add(dex);
     }
     for (const dex of touchedDexs) {
-      this.#republishReconciledDexOrders(dex, (order) => {
-        const sz = remaining.get(order.oid);
-        return sz === undefined || sz === order.sz ? order : { ...order, sz };
-      });
+      this.#republishReconciledDexOrders(dex);
     }
   }
 
@@ -3438,7 +3452,17 @@ export class HyperLiquidSubscriptionService {
           ),
         );
         if (!this.#isCurrentUserDataStream(binding, subscriptionClient)) {
-          await subscription.unsubscribe().catch(() => undefined);
+          await subscription.unsubscribe().catch((error: Error) => {
+            this.#logErrorUnlessClearing(
+              ensureError(
+                error,
+                'HyperLiquidSubscriptionService.ensureOrderUpdatesSubscription',
+              ),
+              this.#getErrorContext(
+                'ensureOrderUpdatesSubscription.retireLateSubscription',
+              ),
+            );
+          });
           return;
         }
         this.#orderUpdatesSubscription = subscription;
@@ -3472,6 +3496,7 @@ export class HyperLiquidSubscriptionService {
     this.#orderUpdatesSubscriptionPromise = undefined;
     this.#orderStatusLedger.clear();
     this.#reconciledRestingOrders.clear();
+    this.#dexVenueOrders.clear();
     subscription?.unsubscribe().catch((error: Error) => {
       this.#logErrorUnlessClearing(
         ensureError(error, `HyperLiquidSubscriptionService.${context}`),
