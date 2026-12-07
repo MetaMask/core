@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `detectSIWE` now parses `data` that is not valid, even-length hex as plain text ([#11820](https://github.com/MetaMask/core/pull/11820))
   - Previously, plain text Sign-In With Ethereum messages were decoded as hex and were not detected.
   - Hex data with an odd length or trailing non-hex characters is no longer partially decoded and detected as a Sign-In With Ethereum message.
+- `normalizeEnsName` now accepts ENS names with non-ASCII characters, such as `🦊🦊🦊.eth` or `café.eth` ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+  - Previously, these names were normalized but then rejected by an ASCII-only pattern, so the function returned `null`.
 
 ## [13.0.0]
 

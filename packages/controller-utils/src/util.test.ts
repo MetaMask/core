@@ -649,6 +649,19 @@ describe('util', () => {
       const invalid = util.normalizeEnsName('');
       expect(invalid).toBeNull();
     });
+
+    it('should normalize names with non-ASCII characters', async () => {
+      expect(util.normalizeEnsName('🦊🦊🦊.eth')).toBe('🦊🦊🦊.eth');
+      expect(util.normalizeEnsName('café.eth')).toBe('café.eth');
+      expect(util.normalizeEnsName('CAFÉ.eth')).toBe('café.eth');
+      expect(util.normalizeEnsName('中文域名.eth')).toBe('中文域名.eth');
+      expect(util.normalizeEnsName('💎.metamask.eth')).toBe('💎.metamask.eth');
+    });
+
+    it('should return null with a non-ASCII 2LD shorter than 3 characters', async () => {
+      expect(util.normalizeEnsName('💎.eth')).toBeNull();
+      expect(util.normalizeEnsName('éé.eth')).toBeNull();
+    });
   });
 
   describe('query', () => {
