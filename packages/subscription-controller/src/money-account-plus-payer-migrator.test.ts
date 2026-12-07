@@ -691,6 +691,18 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       },
       {
         description:
+          'the crypto payer is missing while the subscription intent is missing',
+        subscriptions: [
+          {
+            ...buildCryptoSubscription(OTHER_ADDRESS),
+            paymentMethod: { type: 'crypto' as const },
+          },
+        ],
+        context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
+        status: 'unknown',
+      },
+      {
+        description:
           'another address pays while CHOMP reports the subscription intent missing',
         subscriptions: [buildCryptoSubscription(OTHER_ADDRESS)],
         context: { ...CONTEXT, migration: PREMIUM_MIGRATION },

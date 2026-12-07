@@ -1,18 +1,21 @@
 import {
   array,
   boolean,
+  coerce,
   enums,
+  is,
   lazy,
   never,
   nullable,
   number,
+  object,
   optional,
   string,
   type,
   union,
 } from '@metamask/superstruct';
 import type { Struct } from '@metamask/superstruct';
-import { StrictHexStruct, CaipAccountIdStruct } from '@metamask/utils';
+import { StrictHexStruct } from '@metamask/utils';
 
 import {
   CANCEL_TYPES,
@@ -63,7 +66,7 @@ const CryptoPaymentErrorStruct = string();
 
 const ProductStruct = type({
   name: ProductTypeStruct,
-  currency: enums(['usd']),
+  currency: string(),
   unitAmount: number(),
   unitDecimals: number(),
 });
@@ -87,10 +90,17 @@ const SubscriptionCryptoPaymentMethodStruct = type({
   }),
 });
 
-const SubscriptionPaymentMethodStruct = union([
+const CompletePaymentMethodStruct = union([
   SubscriptionCardPaymentMethodStruct,
   SubscriptionCryptoPaymentMethodStruct,
 ]);
+const paymentMethodType = { type: enums(Object.values(PAYMENT_TYPES)) };
+const SubscriptionPaymentMethodStruct = coerce(
+  union([CompletePaymentMethodStruct, object(paymentMethodType)]),
+  type(paymentMethodType),
+  (method) =>
+    is(method, CompletePaymentMethodStruct) ? method : { type: method.type },
+);
 
 export const SubscriptionStruct = type({
   id: string(),
@@ -126,7 +136,7 @@ export const GetSubscriptionsResponseStruct = type({
   trialedProducts: array(ProductTypeStruct),
   productEntitlements: optional(ProductEntitlementsStruct),
   lastSubscription: optional(SubscriptionStruct),
-  rewardAccountId: optional(CaipAccountIdStruct),
+  rewardAccountId: optional(string()),
 });
 
 const SwapsBenefitUsageStruct = type({
