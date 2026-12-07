@@ -444,6 +444,8 @@ describe('HyperLiquidProvider', () => {
       getCachedOpenOrdersForDex: vi.fn().mockReturnValue(null),
       getCachedActiveTwapOrders: vi.fn().mockReturnValue(null),
       getCachedActiveAssetLeverage: vi.fn().mockReturnValue(null),
+      getLiveActiveAssetLeverage: vi.fn().mockReturnValue(null),
+      expectActiveAssetLeverage: vi.fn(),
       updateFeatureFlags: vi.fn().mockResolvedValue(undefined),
       // Cache methods used by buildAssetMapping optimization
       setDexMetaCache: vi.fn(),

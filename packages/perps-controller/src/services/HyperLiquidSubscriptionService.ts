@@ -285,6 +285,14 @@ export class HyperLiquidSubscriptionService {
   // Per-caller activeAssetData streams (available to trade). The service owns
   // them so restoreSubscriptions() can reopen them on a replacement transport
   // and clearAll() can retire pending and open ones.
+  // Leverage settings this client has just sent per `user|coin`. Until a frame
+  // reports the sent setting, earlier frames may predate the write, so the
+  // live reader serves no leverage for that market.
+  readonly #pendingActiveAssetLeverage = new Map<
+    string,
+    Pick<ActiveAssetDataWsEvent['leverage'], 'type' | 'value'>
+  >();
+
   readonly #activeAssetDataStreams = new Set<{
     reopen: () => void;
     retire: () => void;
@@ -4798,7 +4806,7 @@ export class HyperLiquidSubscriptionService {
    * Get a market's leverage setting (type and value) from a live
    * `activeAssetData` stream for that wallet, such as an order form's
    * available-to-trade subscription, or null when no such stream has
-   * delivered a frame on the current connection or the stream was dropped.
+   * delivered a frame on the current connection.
    *
    * @param symbol - Market symbol, including any DEX prefix.
    * @param userAddress - Wallet the frame must belong to.
@@ -4808,8 +4816,62 @@ export class HyperLiquidSubscriptionService {
     symbol: string,
     userAddress: string,
   ): ActiveAssetDataWsEvent['leverage'] | null {
+    const epoch = this.#clientService.getConnectionEpoch();
+    const user = userAddress.toLowerCase();
+    for (const stream of this.#activeAssetDataStreams) {
+      const latest = stream.getLatest();
+      if (
+        latest?.coin === symbol &&
+        latest.user === user &&
+        latest.epoch === epoch
+      ) {
+        return latest.leverage;
+      }
+    }
+    return null;
+  }
+
+  /**
+   * Get a market's leverage setting only when it is known to be current: the
+   * frame comes from a stream that is still delivering on this connection,
+   * and no leverage write sent since then is still awaiting its frame.
+   *
+   * @param symbol - Market symbol, including any DEX prefix.
+   * @param userAddress - Wallet the frame must belong to.
+   * @returns The venue's current leverage setting for the market, or null.
+   */
+  public getLiveActiveAssetLeverage(
+    symbol: string,
+    userAddress: string,
+  ): ActiveAssetDataWsEvent['leverage'] | null {
+    if (
+      this.#pendingActiveAssetLeverage.has(
+        `${userAddress.toLowerCase()}|${symbol}`,
+      )
+    ) {
+      return null;
+    }
     return (
       this.#findLiveActiveAssetFrame(symbol, userAddress)?.leverage ?? null
+    );
+  }
+
+  /**
+   * Record a leverage setting about to be sent for a market. Frames do not
+   * count as current for `getLiveActiveAssetLeverage` until one reports it.
+   *
+   * @param symbol - Market symbol, including any DEX prefix.
+   * @param userAddress - Wallet the write is for.
+   * @param leverage - The margin mode and leverage being sent.
+   */
+  public expectActiveAssetLeverage(
+    symbol: string,
+    userAddress: string,
+    leverage: Pick<ActiveAssetDataWsEvent['leverage'], 'type' | 'value'>,
+  ): void {
+    this.#pendingActiveAssetLeverage.set(
+      `${userAddress.toLowerCase()}|${symbol}`,
+      leverage,
     );
   }
 
@@ -6503,6 +6565,14 @@ export class HyperLiquidSubscriptionService {
               epoch: this.#clientService.getConnectionEpoch(),
               data,
             };
+            const pendingKey = `${latest.user}|${symbol}`;
+            const pending = this.#pendingActiveAssetLeverage.get(pendingKey);
+            if (
+              pending?.type === data.leverage.type &&
+              pending.value === data.leverage.value
+            ) {
+              this.#pendingActiveAssetLeverage.delete(pendingKey);
+            }
             callback(data);
           },
           {
@@ -7110,6 +7180,7 @@ export class HyperLiquidSubscriptionService {
     // Retire activeAssetData streams: pending opens drop their subscription
     // and open ones stop delivering frames.
     this.#activeAssetDataStreams.forEach((stream) => stream.retire());
+    this.#pendingActiveAssetLeverage.clear();
 
     // Clear order fill subscriptions; generations were bumped above.
     this.#orderFillSubscriptions.forEach((subscription) => {

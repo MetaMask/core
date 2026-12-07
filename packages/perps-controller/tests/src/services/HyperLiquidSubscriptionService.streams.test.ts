@@ -1259,12 +1259,13 @@ describe('HyperLiquidSubscriptionService', () => {
 
       emit({ ...frame, leverage: { type: 'cross', value: 7 } });
 
-      expect(
-        service.getCachedActiveAssetLeverage('BTC', '0x123'),
-      ).toStrictEqual({ type: 'cross', value: 7 });
+      expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toStrictEqual({
+        type: 'cross',
+        value: 7,
+      });
     });
 
-    it('serves no leverage from a stream that failed after its frame', async () => {
+    it('keeps the cached leverage of a dropped stream but serves no live leverage', async () => {
       const { emit, fail } = captureListener();
       service.subscribeToActiveAssetData({
         symbol: 'BTC',
@@ -1276,10 +1277,15 @@ describe('HyperLiquidSubscriptionService', () => {
 
       fail(new Error('resubscribe rejected'));
 
-      expect(service.getCachedActiveAssetLeverage('BTC', '0x123')).toBeNull();
+      // The margin-mode lock keeps reading the last frame on this connection
+      // without a venue request; the leverage-write skip does not trust it.
+      expect(
+        service.getCachedActiveAssetLeverage('BTC', '0x123'),
+      ).toStrictEqual(frame.leverage);
+      expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
     });
 
-    it('serves no leverage after a transport replacement until a fresh frame arrives', async () => {
+    it('serves no live leverage after a transport replacement until a fresh frame arrives', async () => {
       const previous = captureListener();
       service.subscribeToActiveAssetData({
         symbol: 'BTC',
@@ -1292,11 +1298,65 @@ describe('HyperLiquidSubscriptionService', () => {
       await service.restoreSubscriptions();
       await vi.advanceTimersByTimeAsync(0);
 
-      expect(service.getCachedActiveAssetLeverage('BTC', '0x123')).toBeNull();
+      expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
       replacement.emit(frame);
+      expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toStrictEqual(
+        frame.leverage,
+      );
+    });
+
+    it('serves no live leverage after a local write until a frame reports the sent setting', async () => {
+      const { emit } = captureListener();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      emit(frame);
+
+      service.expectActiveAssetLeverage('BTC', '0x123', {
+        type: 'isolated',
+        value: 10,
+      });
+
+      // The write was acknowledged but its frame is withheld: the earlier 2x
+      // frame, and any other pre-write frame, must not count as current.
+      expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+      emit(frame);
+      expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+      // The margin-mode lock reader keeps serving the latest frame.
       expect(
         service.getCachedActiveAssetLeverage('BTC', '0x123'),
       ).toStrictEqual(frame.leverage);
+      emit({
+        ...frame,
+        leverage: { type: 'isolated', value: 10, rawUsd: '0' },
+      });
+      expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toStrictEqual({
+        type: 'isolated',
+        value: 10,
+        rawUsd: '0',
+      });
+    });
+
+    it('drops pending leverage writes on clearAll', async () => {
+      const { emit } = captureListener();
+      service.expectActiveAssetLeverage('BTC', '0x123', {
+        type: 'cross',
+        value: 3,
+      });
+      service.clearAll();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+
+      emit(frame);
+
+      expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toStrictEqual(
+        frame.leverage,
+      );
     });
 
     it('stops streaming and unsubscribes on cleanup', async () => {

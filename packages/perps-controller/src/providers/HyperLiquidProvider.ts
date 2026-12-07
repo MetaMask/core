@@ -7524,7 +7524,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     // the venue's setting is unknown, so it is always sent.
     const liveLeverage =
       accountContext.network === this.#clientService.getNetwork()
-        ? this.#subscriptionService.getCachedActiveAssetLeverage(
+        ? this.#subscriptionService.getLiveActiveAssetLeverage(
             symbol,
             accountContext.userAddress,
           )
@@ -7553,6 +7553,13 @@ export class HyperLiquidProvider implements PerpsProvider {
       const exchangeClient = this.#getAccountGuardedExchangeClient(
         accountContext,
         'Leverage update dispatch',
+      );
+      // Frames received before this write may predate it; stop trusting them
+      // until one reports the setting sent here.
+      this.#subscriptionService.expectActiveAssetLeverage(
+        symbol,
+        accountContext.userAddress,
+        { type: marginMode, value: leverage },
       );
       const leverageResult = await exchangeClient.updateLeverage({
         asset: assetId,

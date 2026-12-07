@@ -456,6 +456,8 @@ describe('HyperLiquidProvider', () => {
       getFreshPositionsForAllDexs: vi.fn().mockReturnValue(null),
       getCachedPositionsForDex: vi.fn().mockReturnValue(null),
       getCachedActiveAssetLeverage: vi.fn().mockReturnValue(null),
+      getLiveActiveAssetLeverage: vi.fn().mockReturnValue(null),
+      expectActiveAssetLeverage: vi.fn(),
       updateFeatureFlags: vi.fn().mockResolvedValue(undefined),
       // Cache methods used by buildAssetMapping optimization
       setDexMetaCache: vi.fn(),
@@ -546,7 +548,7 @@ describe('HyperLiquidProvider', () => {
     };
 
     it('sends only the order when the live stream reports the requested setting', async () => {
-      mockSubscriptionService.getCachedActiveAssetLeverage.mockReturnValue({
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
         type: 'cross',
         value: 5,
       });
@@ -555,7 +557,7 @@ describe('HyperLiquidProvider', () => {
 
       expect(result).toMatchObject({ success: true });
       expect(
-        mockSubscriptionService.getCachedActiveAssetLeverage,
+        mockSubscriptionService.getLiveActiveAssetLeverage,
       ).toHaveBeenCalledWith('BTC', user);
       expect(
         mockClientService.getExchangeClient().updateLeverage,
@@ -567,7 +569,7 @@ describe('HyperLiquidProvider', () => {
 
     it('skips the update for the open position mode when the stream reports it', async () => {
       // The default venue mock holds a cross BTC position.
-      mockSubscriptionService.getCachedActiveAssetLeverage.mockReturnValue({
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
         type: 'cross',
         value: 5,
       });
@@ -589,7 +591,7 @@ describe('HyperLiquidProvider', () => {
     ] as const)(
       'updates leverage when the live %s differs',
       async (_difference, liveLeverage) => {
-        mockSubscriptionService.getCachedActiveAssetLeverage.mockReturnValue(
+        mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue(
           liveLeverage,
         );
 
@@ -602,9 +604,7 @@ describe('HyperLiquidProvider', () => {
     );
 
     it('updates leverage when no live stream has a frame on this connection', async () => {
-      mockSubscriptionService.getCachedActiveAssetLeverage.mockReturnValue(
-        null,
-      );
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue(null);
 
       await provider.placeOrder(order);
 
@@ -614,13 +614,13 @@ describe('HyperLiquidProvider', () => {
     });
 
     it('updates leverage again after another client changes it', async () => {
-      mockSubscriptionService.getCachedActiveAssetLeverage.mockReturnValue({
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
         type: 'cross',
         value: 5,
       });
       await provider.placeOrder(order);
       // The venue pushed a frame with the other client's setting.
-      mockSubscriptionService.getCachedActiveAssetLeverage.mockReturnValue({
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
         type: 'cross',
         value: 10,
       });
@@ -636,7 +636,7 @@ describe('HyperLiquidProvider', () => {
     });
 
     it('updates leverage when the live frame belongs to another account', async () => {
-      mockSubscriptionService.getCachedActiveAssetLeverage.mockImplementation(
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockImplementation(
         (_symbol, userAddress) =>
           userAddress === user ? null : { type: 'cross', value: 5 },
       );
@@ -649,7 +649,7 @@ describe('HyperLiquidProvider', () => {
     });
 
     it('updates leverage without reading the stream when the network changed', async () => {
-      mockSubscriptionService.getCachedActiveAssetLeverage.mockReturnValue({
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
         type: 'cross',
         value: 5,
       });
@@ -659,11 +659,33 @@ describe('HyperLiquidProvider', () => {
       await provider.placeOrder(order);
 
       expect(
-        mockSubscriptionService.getCachedActiveAssetLeverage,
+        mockSubscriptionService.getLiveActiveAssetLeverage,
       ).not.toHaveBeenCalledWith('BTC', user);
       expect(
         mockClientService.getExchangeClient().updateLeverage,
       ).toHaveBeenCalledTimes(1);
+    });
+
+    it('marks earlier frames as not current before sending the update', async () => {
+      // The stream still reports 5x when this order asks for 10x.
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+      const { updateLeverage } = vi.mocked(
+        mockClientService.getExchangeClient(),
+      );
+
+      await provider.placeOrder({ ...order, leverage: 10 });
+
+      const { expectActiveAssetLeverage } = mockSubscriptionService;
+      expect(expectActiveAssetLeverage).toHaveBeenCalledWith('BTC', user, {
+        type: 'cross',
+        value: 10,
+      });
+      expect(
+        expectActiveAssetLeverage.mock.invocationCallOrder[0],
+      ).toBeLessThan(updateLeverage.mock.invocationCallOrder[0]);
     });
   });
 
