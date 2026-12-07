@@ -898,16 +898,32 @@ describe('VendorOnboardingController', () => {
   });
 
   describe('Kalshi signed requests', () => {
-    it('requires an email before it creates a Kalshi session', async () => {
+    it('opens a Kalshi session without a typed email', async () => {
       await withController(async ({ controller, handlers }) => {
-        await expect(
-          controller.startSession({
-            vendor: 'kalshi',
-            aal2Token: AAL2_TOKEN,
-          }),
-        ).rejects.toThrow('Kalshi email is required');
-        expect(handlers.createUkycSession).not.toHaveBeenCalled();
+        await controller.startSession({
+          vendor: 'kalshi',
+          aal2Token: AAL2_TOKEN,
+        });
+
+        expect(handlers.createUkycSession).toHaveBeenCalledTimes(1);
       });
+    });
+
+    it('requires an email to send a Kalshi code, and signs and sends nothing', async () => {
+      const signer: KalshiRequestSigner = vi.fn();
+      await withController(
+        { options: { kalshiRequestSigner: signer } },
+        async ({ controller, handlers }) => {
+          handlers.getStep.mockResolvedValue(KALSHI_SESSION_STEP);
+
+          await expect(
+            controller.sendEmailOtp({ vendor: 'kalshi' }),
+          ).rejects.toThrow('a Kalshi email is required');
+
+          expect(signer).not.toHaveBeenCalled();
+          expect(handlers.sendEmailOtp).not.toHaveBeenCalled();
+        },
+      );
     });
 
     it('does not open the session when signing fails', async () => {
@@ -921,7 +937,6 @@ describe('VendorOnboardingController', () => {
             controller.startSession({
               vendor: 'kalshi',
               aal2Token: AAL2_TOKEN,
-              email: KALSHI_EMAIL,
             }),
           ).rejects.toThrow('sign failed');
 
@@ -1039,7 +1054,6 @@ describe('VendorOnboardingController', () => {
             controller.startSession({
               vendor: 'kalshi',
               aal2Token: AAL2_TOKEN,
-              email: KALSHI_EMAIL,
             }),
           ).rejects.toThrow('no Kalshi request signer');
           expect(handlers.createUkycSession).not.toHaveBeenCalled();
@@ -1283,7 +1297,6 @@ describe('VendorOnboardingController', () => {
         const step = await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
-          email: KALSHI_EMAIL,
         });
 
         expect(step).toBe('sumsub');
@@ -1310,12 +1323,11 @@ describe('VendorOnboardingController', () => {
       });
     });
 
-    it('signs the trimmed Kalshi email into users/link and does not send it beside the session', async () => {
+    it('signs the verified email into users/link and does not send it beside the session', async () => {
       await withController(async ({ controller, handlers }) => {
         await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
-          email: `  ${KALSHI_EMAIL} `,
         });
 
         const [params] = handlers.createUkycSession.mock.calls[0] as [
@@ -1334,7 +1346,6 @@ describe('VendorOnboardingController', () => {
         await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
-          email: KALSHI_EMAIL,
           intentOpen: true,
         });
 
@@ -1358,14 +1369,13 @@ describe('VendorOnboardingController', () => {
         await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
-          email: KALSHI_EMAIL,
         });
 
         expect(controller.state.vendors.kalshi?.mfaCompleted).toBe(false);
       });
     });
 
-    it('signs the identity token address when the user typed it in another letter case', async () => {
+    it('signs the verified address exactly as the token gives it', async () => {
       const signer: KalshiRequestSigner = vi
         .fn()
         .mockResolvedValue([SIGNED_INTENT, SIGNED_LINK]);
@@ -1379,7 +1389,6 @@ describe('VendorOnboardingController', () => {
           await controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
-            email: 'ann+kalshi@example.com',
           });
 
           expect(signer).toHaveBeenCalledWith({
@@ -1387,36 +1396,6 @@ describe('VendorOnboardingController', () => {
               { operation: 'enrollment/intents' },
               { operation: 'users/link', email: 'Ann+Kalshi@Example.com' },
             ],
-          });
-        },
-      );
-    });
-
-    it('refuses an address other than the verified one with the relay code, without naming it, and signs nothing', async () => {
-      const signer: KalshiRequestSigner = vi.fn();
-      await withController(
-        { options: { kalshiRequestSigner: signer } },
-        async ({ controller, handlers }) => {
-          handlers.getPartnerIdentityToken.mockResolvedValue(
-            partnerTokenFor('ann@example.com'),
-          );
-
-          await expect(
-            controller.startSession({
-              vendor: 'kalshi',
-              aal2Token: AAL2_TOKEN,
-              email: 'other@example.com',
-            }),
-          ).rejects.toThrow(
-            'VendorOnboardingController: the Kalshi email has to be the verified MetaMask email (kalshi_signed_request_email_mismatch).',
-          );
-
-          expect(signer).not.toHaveBeenCalled();
-          expect(handlers.createUkycSession).not.toHaveBeenCalled();
-          expect(controller.state.vendors.kalshi).toStrictEqual({
-            ...VENDOR_DEFAULTS,
-            step: 'terms',
-            status: 'none',
           });
         },
       );
@@ -1442,7 +1421,6 @@ describe('VendorOnboardingController', () => {
               controller.startSession({
                 vendor: 'kalshi',
                 aal2Token: AAL2_TOKEN,
-                email: KALSHI_EMAIL,
               }),
             ).rejects.toThrow(
               'VendorOnboardingController: the partner identity token has no verified MetaMask email.',
@@ -1455,22 +1433,30 @@ describe('VendorOnboardingController', () => {
       },
     );
 
-    it('refuses to send a code when the token has no verified email, and signs nothing', async () => {
-      const signer: KalshiRequestSigner = vi.fn();
+    it('signs the address the user typed for the code, not the token address', async () => {
+      const signer: KalshiRequestSigner = vi
+        .fn()
+        .mockResolvedValue([SIGNED_LINK]);
       await withController(
         { options: { kalshiRequestSigner: signer } },
         async ({ controller, handlers }) => {
           handlers.getStep.mockResolvedValue(KALSHI_SESSION_STEP);
           handlers.getPartnerIdentityToken.mockResolvedValue(
-            partnerTokenFor(KALSHI_EMAIL, false),
+            partnerTokenFor('ann@example.com'),
           );
 
-          await expect(
-            controller.sendEmailOtp({ vendor: 'kalshi', email: KALSHI_EMAIL }),
-          ).rejects.toThrow('has no verified MetaMask email');
+          await controller.sendEmailOtp({
+            vendor: 'kalshi',
+            email: 'other@example.com',
+          });
 
-          expect(signer).not.toHaveBeenCalled();
-          expect(handlers.sendEmailOtp).not.toHaveBeenCalled();
+          expect(signer).toHaveBeenCalledWith({
+            requests: [{ operation: 'users/link', email: 'other@example.com' }],
+          });
+          expect(handlers.sendEmailOtp).toHaveBeenCalledWith({
+            sessionId: 'sid-1',
+            signedRequest: SIGNED_LINK,
+          });
         },
       );
     });
@@ -1496,7 +1482,6 @@ describe('VendorOnboardingController', () => {
           await controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
-            email: KALSHI_EMAIL,
           });
 
           expect(order).toStrictEqual(['geo', 'sign', 'create']);
@@ -1509,7 +1494,6 @@ describe('VendorOnboardingController', () => {
         await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
-          email: KALSHI_EMAIL,
         });
 
         expect(handlers.fetchIdosEnclaveJwks).toHaveBeenCalledOnce();
@@ -1523,7 +1507,6 @@ describe('VendorOnboardingController', () => {
         await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
-          email: KALSHI_EMAIL,
         });
 
         expect(handlers.performGetStorage).toHaveBeenCalled();
@@ -1536,7 +1519,6 @@ describe('VendorOnboardingController', () => {
         await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
-          email: KALSHI_EMAIL,
         });
 
         expect(handlers.putIdentitySharingConsent).toHaveBeenCalledWith({
@@ -1664,7 +1646,6 @@ describe('VendorOnboardingController', () => {
           controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
-            email: KALSHI_EMAIL,
           }),
         ).rejects.toThrow('Failed to verify the wrapping keys');
 
@@ -1680,7 +1661,6 @@ describe('VendorOnboardingController', () => {
           controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
-            email: KALSHI_EMAIL,
           }),
         ).rejects.toThrow('Unable to fetch JWKS');
 
@@ -1768,7 +1748,6 @@ describe('VendorOnboardingController', () => {
         await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
-          email: KALSHI_EMAIL,
         });
 
         expect(handlers.submitSessionDisclaimers).toHaveBeenCalledWith({
@@ -1812,7 +1791,6 @@ describe('VendorOnboardingController', () => {
           controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
-            email: KALSHI_EMAIL,
           }),
         ).rejects.toThrow('offline');
 
@@ -1830,29 +1808,30 @@ describe('VendorOnboardingController', () => {
       });
     });
 
-    it('sends a code to a new address when it resumes a session with an email', async () => {
-      await withController(async ({ controller, handlers }) => {
-        handlers.getStep.mockResolvedValue({
-          step: 'kalshi_email_link',
-          status: 'none',
-          sessionId: 'sid-1',
-          reasons: [],
-        });
+    it('sends no code and signs nothing when it resumes a session', async () => {
+      const signer: KalshiRequestSigner = vi.fn();
+      await withController(
+        { options: { kalshiRequestSigner: signer } },
+        async ({ controller, handlers }) => {
+          handlers.getStep.mockResolvedValue({
+            step: 'kalshi_email_link',
+            status: 'none',
+            sessionId: 'sid-1',
+            reasons: [],
+          });
 
-        await controller.startSession({
-          vendor: 'kalshi',
-          email: `  ${KALSHI_EMAIL} `,
-        });
+          await controller.startSession({
+            vendor: 'kalshi',
+          });
 
-        expect(handlers.createUkycSession).not.toHaveBeenCalled();
-        expect(handlers.sendEmailOtp).toHaveBeenCalledWith({
-          sessionId: 'sid-1',
-          signedRequest: SIGNED_LINK,
-        });
-      });
+          expect(handlers.createUkycSession).not.toHaveBeenCalled();
+          expect(signer).not.toHaveBeenCalled();
+          expect(handlers.sendEmailOtp).not.toHaveBeenCalled();
+        },
+      );
     });
 
-    it('posts the waiting consents and still sends the code when it resumes with an email', async () => {
+    it('posts the waiting consents and sends no code when it resumes a session', async () => {
       await withController(async ({ controller, handlers }) => {
         await controller.submitTerms(KALSHI_TERMS);
         handlers.getStep.mockResolvedValue({
@@ -1865,36 +1844,9 @@ describe('VendorOnboardingController', () => {
 
         await controller.startSession({
           vendor: 'kalshi',
-          email: KALSHI_EMAIL,
         });
 
         expect(handlers.submitSessionDisclaimers).toHaveBeenCalledTimes(1);
-        expect(handlers.sendEmailOtp).toHaveBeenCalledWith({
-          sessionId: 'sid-1',
-          signedRequest: SIGNED_LINK,
-        });
-      });
-    });
-
-    it('refuses to resume with an address other than the verified one', async () => {
-      await withController(async ({ controller, handlers }) => {
-        handlers.getStep.mockResolvedValue({
-          step: 'kalshi_email_link',
-          status: 'none',
-          sessionId: 'sid-1',
-          reasons: [],
-        });
-        handlers.getPartnerIdentityToken.mockResolvedValue(
-          partnerTokenFor('ann@example.com'),
-        );
-
-        await expect(
-          controller.startSession({
-            vendor: 'kalshi',
-            email: 'other@example.com',
-          }),
-        ).rejects.toThrow('kalshi_signed_request_email_mismatch');
-
         expect(handlers.sendEmailOtp).not.toHaveBeenCalled();
       });
     });
@@ -1946,7 +1898,6 @@ describe('VendorOnboardingController', () => {
           controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
-            email: KALSHI_EMAIL,
           }),
         ).rejects.toThrow('offline');
 
@@ -2008,7 +1959,6 @@ describe('VendorOnboardingController', () => {
             controller.startSession({
               vendor: 'kalshi',
               aal2Token: AAL2_TOKEN,
-              email: KALSHI_EMAIL,
             }),
           ).rejects.toBe(rejection);
 
@@ -2039,7 +1989,6 @@ describe('VendorOnboardingController', () => {
           controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
-            email: KALSHI_EMAIL,
           }),
         ).rejects.toBe(rejection);
 
@@ -2058,7 +2007,6 @@ describe('VendorOnboardingController', () => {
           controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
-            email: KALSHI_EMAIL,
           }),
         ).rejects.toThrow('relay down');
 

@@ -3072,9 +3072,6 @@
     "id-length": {
       "count": 2
     },
-    "no-useless-return": {
-      "count": 1
-    },
     "typescript/explicit-function-return-type": {
       "count": 4
     },
