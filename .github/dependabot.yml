@@ -21,6 +21,10 @@ updates:
         update-types:
           - 'minor'
           - 'patch'
+      ethereumjs:
+        applies-to: 'version-updates'
+        patterns:
+          - '@ethereumjs/*'
       external-non-major:
         applies-to: 'version-updates'
         patterns:
