@@ -1047,6 +1047,159 @@ describe('HyperLiquidProvider', () => {
         exchange.order.mock.invocationCallOrder[1],
       );
     });
+
+    it('blocks order dispatch when the active account switches while a beforeDispatch leverage fallback is pending', async () => {
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+
+      const baseExchange = createMockExchangeClient();
+      const orderPausedBeforeDispatch = createDeferred<void>();
+      const releaseOrderIntoDispatch = createDeferred<void>();
+      const fallbackUpdateHeld = createDeferred<void>();
+      const releaseFallbackUpdate = createDeferred<{
+        status: 'ok';
+        response: { type: 'default' };
+      }>();
+
+      vi.mocked(baseExchange.updateLeverage).mockImplementation(async () => {
+        fallbackUpdateHeld.resolve();
+        return await releaseFallbackUpdate.promise;
+      });
+
+      mockClientService.getExchangeClient.mockImplementation(
+        (beforeDispatch, hooks) => {
+          const guardedExchange: Partial<ExchangeClient> = {
+            ...baseExchange,
+            order: vi.fn(async (params) => {
+              await hooks?.beforeSign?.();
+              orderPausedBeforeDispatch.resolve();
+              await releaseOrderIntoDispatch.promise;
+              await beforeDispatch?.();
+              return await baseExchange.order(params);
+            }),
+          };
+          return guardedExchange as ExchangeClient;
+        },
+      );
+
+      // Order matches live 5x during preparation and signing, then pauses right
+      // before beforeDispatch runs.
+      const orderPromise = provider.placeOrder({ ...order, leverage: 5 });
+      await orderPausedBeforeDispatch.promise;
+      expect(baseExchange.updateLeverage).not.toHaveBeenCalled();
+
+      // Drop the live leverage confirmation so beforeDispatch must fall back to
+      // updateLeverage, then release the order into beforeDispatch.
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue(null);
+      releaseOrderIntoDispatch.resolve();
+      await fallbackUpdateHeld.promise;
+
+      expect(baseExchange.updateLeverage).toHaveBeenCalledTimes(1);
+      expect(baseExchange.updateLeverage).toHaveBeenCalledWith({
+        asset: 0,
+        isCross: true,
+        leverage: 5,
+      });
+      expect(baseExchange.order).not.toHaveBeenCalled();
+
+      // Switch the active account while the fallback updateLeverage response is
+      // still pending, then let updateLeverage resolve.
+      mockWalletService.getUserAddressWithDefault.mockResolvedValue(
+        '0x9999999999999999999999999999999999999999',
+      );
+      releaseFallbackUpdate.resolve({
+        status: 'ok',
+        response: { type: 'default' },
+      });
+
+      const result = await orderPromise;
+      expect(result).toMatchObject({
+        success: false,
+        error: PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
+      });
+      expect(baseExchange.order).not.toHaveBeenCalled();
+    });
+
+    it('re-applies leverage before dispatch when a competing write runs during signing after a pre-sign fallback', async () => {
+      // Live frame matches 5x during #prepareAssetForTrading, then drops so
+      // pre-sign verification falls back to updateLeverage(5x) before signing.
+      mockSubscriptionService.getLiveActiveAssetLeverage
+        .mockReturnValueOnce({
+          type: 'cross',
+          value: 5,
+        })
+        .mockReturnValue(null);
+
+      const baseExchange = createMockExchangeClient();
+      const firstOrderSigningHeld = createDeferred<void>();
+      const releaseFirstOrderSigning = createDeferred<void>();
+      let heldFirstOrder = false;
+
+      mockClientService.getExchangeClient.mockImplementation(
+        (beforeDispatch, hooks) => {
+          const guardedExchange: Partial<ExchangeClient> = {
+            ...baseExchange,
+            order: vi.fn(async (params) => {
+              await hooks?.beforeSign?.();
+              if (!heldFirstOrder) {
+                heldFirstOrder = true;
+                firstOrderSigningHeld.resolve();
+                await releaseFirstOrderSigning.promise;
+              }
+              await beforeDispatch?.();
+              return await baseExchange.order(params);
+            }),
+          };
+          return guardedExchange as ExchangeClient;
+        },
+      );
+
+      // First 5x order skips leverage in #prepareAssetForTrading, falls back to
+      // updateLeverage(5x) before exchangeClient.order, then pauses during signing.
+      const firstOrderPromise = provider.placeOrder({ ...order, leverage: 5 });
+      await firstOrderSigningHeld.promise;
+
+      expect(baseExchange.updateLeverage).toHaveBeenCalledTimes(1);
+      expect(baseExchange.updateLeverage).toHaveBeenNthCalledWith(1, {
+        asset: 0,
+        isCross: true,
+        leverage: 5,
+      });
+      expect(baseExchange.order).not.toHaveBeenCalled();
+
+      // Competing 10x order runs while the 5x order is paused during signing.
+      const secondResult = await provider.placeOrder({
+        ...order,
+        leverage: 10,
+      });
+      expect(secondResult).toMatchObject({ success: true });
+      expect(baseExchange.updateLeverage).toHaveBeenCalledTimes(2);
+      expect(baseExchange.updateLeverage).toHaveBeenNthCalledWith(2, {
+        asset: 0,
+        isCross: true,
+        leverage: 10,
+      });
+      expect(baseExchange.order).toHaveBeenCalledTimes(1);
+
+      // Resume the 5x order into beforeDispatch: it must detect the newer write
+      // generation and re-apply 5x before dispatching its order.
+      releaseFirstOrderSigning.resolve();
+      const firstResult = await firstOrderPromise;
+
+      expect(firstResult).toMatchObject({ success: true });
+      expect(baseExchange.updateLeverage).toHaveBeenCalledTimes(3);
+      expect(baseExchange.updateLeverage).toHaveBeenNthCalledWith(3, {
+        asset: 0,
+        isCross: true,
+        leverage: 5,
+      });
+      expect(baseExchange.order).toHaveBeenCalledTimes(2);
+      expect(
+        vi.mocked(baseExchange.updateLeverage).mock.invocationCallOrder[2],
+      ).toBeLessThan(vi.mocked(baseExchange.order).mock.invocationCallOrder[1]);
+    });
   });
 
   describe('explicit margin mode', () => {

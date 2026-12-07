@@ -1137,7 +1137,7 @@ type SkippedLeverageGuard = {
   marginMode: MarginMode;
   accountContext: AccountSupportContext;
   writeGeneration: number;
-  resolved: boolean;
+  appliedByFallback: boolean;
 };
 
 type SubmitOrderWithRollbackParams = {
@@ -3974,6 +3974,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       ? async (): Promise<void> => {
           await assertWritable();
           await beforeDispatchExtra();
+          await assertWritable();
         }
       : assertWritable;
     return this.#clientService.getExchangeClient(beforeDispatch, {
@@ -7546,6 +7547,7 @@ export class HyperLiquidProvider implements PerpsProvider {
    * @param params.leverage - Requested leverage value.
    * @param params.marginMode - Requested margin mode.
    * @param params.accountContext - Captured account context.
+   * @returns The local write generation assigned to this update.
    */
   async #sendLeverageUpdate(params: {
     symbol: string;
@@ -7553,13 +7555,11 @@ export class HyperLiquidProvider implements PerpsProvider {
     leverage: number;
     marginMode: MarginMode;
     accountContext: AccountSupportContext;
-  }): Promise<void> {
+  }): Promise<number> {
     const { symbol, assetId, leverage, marginMode, accountContext } = params;
     const key = this.#getLeverageWriteKey(accountContext, symbol);
-    this.#leverageWriteGenerations.set(
-      key,
-      (this.#leverageWriteGenerations.get(key) ?? 0) + 1,
-    );
+    const writeGeneration = (this.#leverageWriteGenerations.get(key) ?? 0) + 1;
+    this.#leverageWriteGenerations.set(key, writeGeneration);
 
     this.#deps.debugLogger.log('Updating leverage before order:', {
       symbol,
@@ -7622,59 +7622,82 @@ export class HyperLiquidProvider implements PerpsProvider {
       symbol,
       leverage,
     });
+
+    return writeGeneration;
   }
 
   /**
    * Re-verify a skipped leverage update immediately before order dispatch.
    * If a concurrent local leverage write started or the live stream no longer
-   * confirms the requested setting, fall back to sending `updateLeverage`.
+   * confirms the requested setting, fall back to sending `updateLeverage` and
+   * keep tracking the fallback's write generation for later dispatch checks.
    *
    * @param guard - Skip state captured by `#prepareAssetForTrading`, if any.
    */
   async #verifySkippedLeverageBeforeDispatch(
     guard: SkippedLeverageGuard | undefined,
   ): Promise<void> {
-    if (!guard || guard.resolved) {
+    if (!guard) {
       return;
     }
 
     const { symbol, assetId, leverage, marginMode, accountContext } = guard;
     const key = this.#getLeverageWriteKey(accountContext, symbol);
-    const currentGeneration = this.#leverageWriteGenerations.get(key) ?? 0;
-    const liveLeverage =
-      accountContext.network === this.#clientService.getNetwork()
-        ? this.#subscriptionService.getLiveActiveAssetLeverage(
-            symbol,
-            accountContext.userAddress,
-          )
-        : null;
+    const maxFallbackAttempts = 3;
 
-    if (
-      currentGeneration === guard.writeGeneration &&
-      liveLeverage?.type === marginMode &&
-      liveLeverage.value === leverage
-    ) {
-      return;
-    }
+    for (let attempt = 1; attempt <= maxFallbackAttempts; attempt += 1) {
+      const currentGeneration = this.#leverageWriteGenerations.get(key) ?? 0;
+      const liveLeverage =
+        accountContext.network === this.#clientService.getNetwork()
+          ? this.#subscriptionService.getLiveActiveAssetLeverage(
+              symbol,
+              accountContext.userAddress,
+            )
+          : null;
 
-    this.#deps.debugLogger.log(
-      'Skipped leverage invalidated before order dispatch; sending updateLeverage:',
-      {
+      const isStillValid = guard.appliedByFallback
+        ? currentGeneration === guard.writeGeneration &&
+          (liveLeverage === null ||
+            (liveLeverage.type === marginMode &&
+              liveLeverage.value === leverage))
+        : currentGeneration === guard.writeGeneration &&
+          liveLeverage?.type === marginMode &&
+          liveLeverage.value === leverage;
+
+      if (isStillValid) {
+        return;
+      }
+
+      this.#deps.debugLogger.log(
+        'Skipped leverage invalidated before order dispatch; sending updateLeverage:',
+        {
+          symbol,
+          assetId,
+          requestedLeverage: leverage,
+          leverageType: marginMode,
+        },
+      );
+
+      const fallbackGeneration = await this.#sendLeverageUpdate({
         symbol,
         assetId,
-        requestedLeverage: leverage,
-        leverageType: marginMode,
-      },
-    );
+        leverage,
+        marginMode,
+        accountContext,
+      });
+      guard.writeGeneration = fallbackGeneration;
+      guard.appliedByFallback = true;
 
-    await this.#sendLeverageUpdate({
-      symbol,
-      assetId,
-      leverage,
-      marginMode,
-      accountContext,
-    });
-    guard.resolved = true;
+      if (
+        (this.#leverageWriteGenerations.get(key) ?? 0) === fallbackGeneration
+      ) {
+        return;
+      }
+    }
+
+    throw new Error(
+      `Failed to confirm leverage before order dispatch for ${symbol}`,
+    );
   }
 
   /**
@@ -7712,11 +7735,6 @@ export class HyperLiquidProvider implements PerpsProvider {
           )
         : null;
     if (liveLeverage?.type === marginMode && liveLeverage.value === leverage) {
-      this.#deps.debugLogger.log('Leverage already set on venue:', {
-        symbol,
-        leverage,
-        leverageType: marginMode,
-      });
       return {
         symbol,
         assetId,
@@ -7724,7 +7742,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         marginMode,
         accountContext,
         writeGeneration,
-        resolved: false,
+        appliedByFallback: false,
       };
     }
 
