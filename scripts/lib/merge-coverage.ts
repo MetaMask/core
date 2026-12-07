@@ -4,9 +4,10 @@ import type {
   CoverageMapData,
   CoverageSummaryData,
 } from '@vitest/istanbul-lib-coverage';
-import { parse } from 'flatted';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir } from 'node:fs/promises';
+import { availableParallelism } from 'node:os';
 import path from 'node:path';
+import { Worker } from 'node:worker_threads';
 
 import {
   getTestedPackages,
@@ -56,6 +57,10 @@ export async function getCoverageThresholds(
  * blobs already contain Istanbul coverage, so merging is a matter of adding
  * the counters of the files together.
  *
+ * Parsing the blobs is slow and blocks the thread, so it is spread over worker
+ * threads. Each worker merges the coverage of its share of the blobs, and the
+ * partial results are merged here.
+ *
  * @param directory - The directory with the blob reports.
  * @returns The merged coverage.
  */
@@ -65,25 +70,36 @@ export async function readCoverage(directory: string): Promise<CoverageMap> {
     throw new Error(`No blob reports found in "${directory}".`);
   }
 
-  const coverageMap = createCoverageMap({});
+  const workerCount = Math.min(filenames.length, availableParallelism());
+  const shares: string[][] = Array.from({ length: workerCount }, () => []);
+  for (const [index, filename] of filenames.entries()) {
+    shares[index % workerCount].push(path.join(directory, filename));
+  }
 
-  await Promise.all(
-    filenames.map(async (filename) => {
-      const content = await readFile(path.join(directory, filename), 'utf8');
+  const partials = await Promise.all(
+    shares.map(
+      async (share) =>
+        await new Promise<CoverageMapData>((resolve, reject) => {
+          const worker = new Worker(
+            new URL('./merge-coverage-worker.ts', import.meta.url),
+            { workerData: share },
+          );
 
-      // The blob is `[version, files, errors, coverage, ...]`.
-      const [, , , coverage] = parse(content) as [
-        unknown,
-        unknown,
-        unknown,
-        CoverageMapData | undefined,
-      ];
-
-      if (coverage) {
-        coverageMap.merge(coverage);
-      }
-    }),
+          worker.once('message', resolve);
+          worker.once('error', reject);
+          worker.once('exit', (code) => {
+            if (code !== 0) {
+              reject(new Error(`Coverage worker exited with code ${code}.`));
+            }
+          });
+        }),
+    ),
   );
+
+  const coverageMap = createCoverageMap({});
+  for (const partial of partials) {
+    coverageMap.merge(partial);
+  }
 
   return coverageMap;
 }
