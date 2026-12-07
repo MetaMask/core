@@ -5473,6 +5473,7 @@ describe('TradingService', () => {
         {
           status: 'executed',
           asset: 'BTC',
+          margin_type: 'isolated',
           action: 'remove_margin',
           margin_used: 25.5,
           completion_duration: expect.any(Number),
@@ -5480,6 +5481,7 @@ describe('TradingService', () => {
         {
           status: 'failed',
           asset: 'ETH',
+          margin_type: 'isolated',
           action: 'add_margin',
           margin_used: 100,
           completion_duration: expect.any(Number),
@@ -5488,6 +5490,7 @@ describe('TradingService', () => {
         {
           status: 'failed',
           asset: 'SOL',
+          margin_type: 'isolated',
           action: 'add_margin',
           margin_used: 7,
           completion_duration: expect.any(Number),
@@ -6371,6 +6374,226 @@ describe('TradingService', () => {
         expect(
           findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
         ).not.toHaveProperty('hl_fee_rate');
+      });
+    });
+
+    describe('margin_type and cross margin context', () => {
+      const isolatedClosePosition: Position = {
+        ...mockClosePosition,
+        leverage: { type: 'isolated', value: 10 },
+      };
+
+      const callsFor = (event: PerpsAnalyticsEvent) =>
+        (mockDeps.metrics.trackPerpsEvent as Mock).mock.calls
+          .filter(([calledEvent]) => calledEvent === event)
+          .map(([, props]) => props);
+
+      const placeBtcOrder = async (
+        overrides: Partial<OrderParams> = {},
+      ): Promise<void> => {
+        mockProvider.placeOrder.mockResolvedValue({
+          success: true,
+          orderId: 'order-1',
+          filledSize: '0.1',
+          averagePrice: '50000',
+        });
+        await tradingService.placeOrder({
+          provider: mockProvider,
+          params: {
+            symbol: 'BTC',
+            isBuy: true,
+            size: '0.1',
+            orderType: 'market',
+            ...overrides,
+          },
+          context: mockContext,
+          reportOrderToDataLake: mockReportOrderToDataLake,
+        });
+      };
+
+      it('stamps the order margin mode on the submitted and executed trade events', async () => {
+        await placeBtcOrder({ marginMode: 'cross' });
+
+        expect(
+          callsFor(PerpsAnalyticsEvent.TradeTransaction).map(
+            (props) => props[PERPS_EVENT_PROPERTY.MARGIN_TYPE],
+          ),
+        ).toStrictEqual(['cross', 'cross']);
+      });
+
+      it('lets the order margin mode win over the tracking data fallback', async () => {
+        await placeBtcOrder({
+          marginMode: 'isolated',
+          trackingData: { marginType: 'cross' },
+        });
+
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'isolated' }));
+      });
+
+      it('falls back to the tracking data margin type when the order names none', async () => {
+        await placeBtcOrder({ trackingData: { marginType: 'cross' } });
+
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'cross' }));
+      });
+
+      it('omits margin_type and the account context when none is known', async () => {
+        await placeBtcOrder();
+
+        for (const props of callsFor(PerpsAnalyticsEvent.TradeTransaction)) {
+          expect(props).not.toHaveProperty('margin_type');
+          expect(props).not.toHaveProperty('margin_ratio');
+          expect(props).not.toHaveProperty('account_leverage');
+          expect(props).not.toHaveProperty('cross_notional_usd');
+          expect(props).not.toHaveProperty('isolated_notional_usd');
+        }
+      });
+
+      it('passes the account context through from tracking data', async () => {
+        await placeBtcOrder({
+          marginMode: 'cross',
+          trackingData: {
+            marginRatio: 0.12,
+            accountLeverage: 0.3,
+            crossNotionalUsd: 5000,
+            isolatedNotionalUsd: 1200,
+          },
+        });
+
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(
+          expect.objectContaining({
+            margin_type: 'cross',
+            margin_ratio: 0.12,
+            account_leverage: 0.3,
+            cross_notional_usd: 5000,
+            isolated_notional_usd: 1200,
+          }),
+        );
+      });
+
+      it('stamps the order margin mode on the edit order events', async () => {
+        mockProvider.editOrder.mockResolvedValue({
+          success: true,
+          orderId: 'order-123',
+        });
+
+        await tradingService.editOrder({
+          provider: mockProvider,
+          params: {
+            orderId: 'order-123',
+            newOrder: {
+              symbol: 'BTC',
+              isBuy: true,
+              size: '0.2',
+              orderType: 'limit',
+              price: '51000',
+              marginMode: 'cross',
+            },
+          },
+          context: mockContext,
+        });
+
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'cross' }));
+      });
+
+      it.each([
+        ['cross', mockClosePosition],
+        ['isolated', isolatedClosePosition],
+      ] as const)(
+        'stamps the live %s position margin type on the close events',
+        async (marginType, position) => {
+          mockGetPositions.mockResolvedValue([position]);
+          mockProvider.closePosition.mockResolvedValue({
+            success: true,
+            orderId: 'close-1',
+          });
+
+          await tradingService.closePosition({
+            provider: mockProvider,
+            // The position is the venue's truth, so a conflicting fallback loses.
+            params: {
+              symbol: 'BTC',
+              trackingData: {
+                marginType: marginType === 'cross' ? 'isolated' : 'cross',
+              },
+            },
+            context: { ...mockContext, getPositions: mockGetPositions },
+            reportOrderToDataLake: mockReportOrderToDataLake,
+          });
+
+          expect(
+            callsFor(PerpsAnalyticsEvent.PositionCloseTransaction).map(
+              (props) => props[PERPS_EVENT_PROPERTY.MARGIN_TYPE],
+            ),
+          ).toStrictEqual([marginType, marginType]);
+        },
+      );
+
+      it('stamps the tracking data margin type on the cancel events', async () => {
+        mockProvider.cancelOrder.mockResolvedValue({
+          success: true,
+          orderId: 'order-123',
+        });
+
+        await tradingService.cancelOrder({
+          provider: mockProvider,
+          params: {
+            orderId: 'order-123',
+            symbol: 'BTC',
+            trackingData: { marginType: 'cross' },
+          },
+          context: mockContext,
+        });
+
+        expect(
+          callsFor(PerpsAnalyticsEvent.OrderCancelTransaction).map(
+            (props) => props[PERPS_EVENT_PROPERTY.MARGIN_TYPE],
+          ),
+        ).toStrictEqual(['cross', 'cross']);
+      });
+
+      it('stamps the position margin type on the TP/SL risk events', async () => {
+        mockGetPositions.mockResolvedValue([mockClosePosition]);
+        mockProvider.updatePositionTPSL.mockResolvedValue({ success: true });
+
+        await tradingService.updatePositionTPSL({
+          provider: mockProvider,
+          params: {
+            symbol: 'BTC',
+            takeProfitPrice: '55000',
+            position: mockClosePosition,
+          },
+          context: { ...mockContext, getPositions: mockGetPositions },
+        });
+
+        expect(
+          callsFor(PerpsAnalyticsEvent.RiskManagement).map(
+            (props) => props[PERPS_EVENT_PROPERTY.MARGIN_TYPE],
+          ),
+        ).toStrictEqual(['cross', 'cross']);
+      });
+
+      it('stamps the position margin type on the flip events', async () => {
+        mockProvider.placeOrder.mockResolvedValue({ success: true });
+
+        await tradingService.flipPosition({
+          provider: mockProvider,
+          position: isolatedClosePosition,
+          context: mockContext,
+        });
+
+        expect(
+          callsFor(PerpsAnalyticsEvent.TradeTransaction).map(
+            (props) => props[PERPS_EVENT_PROPERTY.MARGIN_TYPE],
+          ),
+        ).toStrictEqual(['isolated', 'isolated']);
       });
     });
 

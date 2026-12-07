@@ -40,6 +40,8 @@ import type {
   ClosePositionsParams,
   ClosePositionsResult,
   Position,
+  CrossMarginTrackingData,
+  MarginMode,
   TrackingData,
   UpdatePositionTPSLParams,
   ReplacePositionTPSLLegParams,
@@ -87,8 +89,9 @@ export type TradingServiceControllerDeps = {
 
 /**
  * Subset of tracking data carrying discovery attribution, hl_fee_rate, and the
- * optional UI surface shared across trade/close/cancel/risk events. Both
- * {@link TrackingData} and {@link TPSLTrackingData} satisfy this shape.
+ * optional UI surface shared across trade/close/cancel/risk events, plus the
+ * cross margin context. Both {@link TrackingData} and {@link TPSLTrackingData}
+ * satisfy this shape.
  */
 type AttributionTrackingData = Pick<
   TrackingData,
@@ -97,7 +100,8 @@ type AttributionTrackingData = Pick<
   | 'perpDiscoverySource'
   | 'hlFeeRate'
   | 'environmentType'
->;
+> &
+  CrossMarginTrackingData;
 
 /** A close selection that reaches at least one venue or position. */
 type NonEmptyCloseSelection = Exclude<CloseSelection, { kind: 'none' }>;
@@ -212,17 +216,61 @@ export class TradingService {
   }
 
   /**
-   * Build discovery/attribution properties shared across trade/close/cancel/risk
-   * events. Each property is only included when present so
-   * that, in particular, hl_fee_rate is omitted entirely when unavailable.
+   * Build the cross margin properties: `margin_type` plus the optional account
+   * context the caller measured. Each property is only included when known, so
+   * an unknown margin type is omitted rather than guessed.
    *
    * @param trackingData - Optional tracking data carried on the operation params.
+   * @param marginType - Margin type the service itself knows (the order's
+   * `marginMode` or the live position's `leverage.type`). It wins over
+   * `trackingData.marginType`, which is only a caller-supplied fallback.
+   * @returns The cross margin properties to merge into an analytics event.
+   */
+  #buildMarginProperties(
+    trackingData?: CrossMarginTrackingData,
+    marginType?: MarginMode,
+  ): PerpsAnalyticsProperties {
+    const properties: PerpsAnalyticsProperties = {};
+    const resolvedMarginType = marginType ?? trackingData?.marginType;
+    if (resolvedMarginType !== undefined) {
+      properties[PERPS_EVENT_PROPERTY.MARGIN_TYPE] = resolvedMarginType;
+    }
+    if (trackingData?.marginRatio !== undefined) {
+      properties[PERPS_EVENT_PROPERTY.MARGIN_RATIO] = trackingData.marginRatio;
+    }
+    if (trackingData?.accountLeverage !== undefined) {
+      properties[PERPS_EVENT_PROPERTY.ACCOUNT_LEVERAGE] =
+        trackingData.accountLeverage;
+    }
+    if (trackingData?.crossNotionalUsd !== undefined) {
+      properties[PERPS_EVENT_PROPERTY.CROSS_NOTIONAL_USD] =
+        trackingData.crossNotionalUsd;
+    }
+    if (trackingData?.isolatedNotionalUsd !== undefined) {
+      properties[PERPS_EVENT_PROPERTY.ISOLATED_NOTIONAL_USD] =
+        trackingData.isolatedNotionalUsd;
+    }
+    return properties;
+  }
+
+  /**
+   * Build discovery/attribution properties shared across trade/close/cancel/risk
+   * events, plus the cross margin properties. Each property is only included
+   * when present so that, in particular, hl_fee_rate is omitted entirely when
+   * unavailable.
+   *
+   * @param trackingData - Optional tracking data carried on the operation params.
+   * @param marginType - Margin type the service itself knows; it wins over
+   * `trackingData.marginType`.
    * @returns The attribution properties to merge into an analytics event.
    */
   #buildAttributionProperties(
     trackingData?: AttributionTrackingData,
+    marginType?: MarginMode,
   ): PerpsAnalyticsProperties {
-    const properties: PerpsAnalyticsProperties = {};
+    const properties: PerpsAnalyticsProperties = {
+      ...this.#buildMarginProperties(trackingData, marginType),
+    };
     if (trackingData?.entryPoint !== undefined) {
       properties[PERPS_EVENT_PROPERTY.ENTRY_POINT] = trackingData.entryPoint;
     }
@@ -489,10 +537,10 @@ export class TradingService {
       properties[PERPS_EVENT_PROPERTY.AB_TESTS] = params.trackingData.abTests;
     }
 
-    // Propagate discovery attribution + hl_fee_rate
+    // Propagate discovery attribution + hl_fee_rate + margin type
     Object.assign(
       properties,
-      this.#buildAttributionProperties(params.trackingData),
+      this.#buildAttributionProperties(params.trackingData, params.marginMode),
     );
 
     // Emit an additional partially filled trade event when the fill is partial,
@@ -842,7 +890,10 @@ export class TradingService {
           String(params.leverage ?? 1),
         ),
         ...this.#buildSlippageProperties(params.trackingData),
-        ...this.#buildAttributionProperties(params.trackingData),
+        ...this.#buildAttributionProperties(
+          params.trackingData,
+          params.marginMode,
+        ),
       });
 
       // Observational threshold: when the provider round-trip exceeds
@@ -1211,8 +1262,11 @@ export class TradingService {
       ...(effectiveLeverage !== undefined && {
         [PERPS_EVENT_PROPERTY.LEVERAGE]: effectiveLeverage,
       }),
-      // Discovery attribution + hl_fee_rate
-      ...this.#buildAttributionProperties(params.trackingData),
+      // Discovery attribution + hl_fee_rate + margin type of the live position
+      ...this.#buildAttributionProperties(
+        params.trackingData,
+        position.leverage?.type,
+      ),
     };
 
     // Calculate and add order value in USD (size * price)
@@ -1799,6 +1853,10 @@ export class TradingService {
     const { provider, params, context } = options;
     const traceId = uuidv4();
     const startTime = this.#deps.performance.now();
+    const editMarginProperties = this.#buildMarginProperties(
+      params.newOrder.trackingData,
+      params.newOrder.marginMode,
+    );
     let traceData:
       | { success: boolean; error?: string; orderId?: string }
       | undefined;
@@ -1855,6 +1913,7 @@ export class TradingService {
           [PERPS_EVENT_PROPERTY.LEVERAGE]: params.newOrder.leverage ?? 1,
           [PERPS_EVENT_PROPERTY.ORDER_SIZE]: params.newOrder.size,
           [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: completionDuration,
+          ...editMarginProperties,
           ...environmentTypeProperty(
             params.newOrder.trackingData?.environmentType,
           ),
@@ -1886,6 +1945,7 @@ export class TradingService {
             [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: completionDuration,
             [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]:
               result.error ?? 'Unknown error',
+            ...editMarginProperties,
             ...environmentTypeProperty(
               params.newOrder.trackingData?.environmentType,
             ),
@@ -1912,6 +1972,7 @@ export class TradingService {
         [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: completionDuration,
         [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]:
           error instanceof Error ? error.message : 'Unknown error',
+        ...editMarginProperties,
         ...environmentTypeProperty(
           params.newOrder.trackingData?.environmentType,
         ),
@@ -2533,7 +2594,10 @@ export class TradingService {
         [PERPS_EVENT_PROPERTY.ORDER_TYPE]:
           params.orderType ?? PERPS_EVENT_VALUE.ORDER_TYPE.MARKET,
         ...this.#buildSlippageProperties(params.trackingData),
-        ...this.#buildAttributionProperties(params.trackingData),
+        ...this.#buildAttributionProperties(
+          params.trackingData,
+          position?.leverage?.type,
+        ),
         ...(bulkActionId && {
           [PERPS_EVENT_PROPERTY.BULK_ACTION_ID]: bulkActionId,
         }),
@@ -3138,7 +3202,10 @@ export class TradingService {
       this.#trackSubmitted(PerpsAnalyticsEvent.RiskManagement, {
         [PERPS_EVENT_PROPERTY.ASSET]: params.symbol,
         [PERPS_EVENT_PROPERTY.SOURCE]: source,
-        ...this.#buildAttributionProperties(params.trackingData),
+        ...this.#buildAttributionProperties(
+          params.trackingData,
+          params.position?.leverage?.type,
+        ),
       });
 
       // The batch shares one builder fee. Price each included trigger at its
@@ -3301,8 +3368,11 @@ export class TradingService {
         ...(errorMessage && {
           [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: errorMessage,
         }),
-        // Discovery attribution
-        ...this.#buildAttributionProperties(params.trackingData),
+        // Discovery attribution + margin type
+        ...this.#buildAttributionProperties(
+          params.trackingData,
+          params.position?.leverage?.type,
+        ),
       };
 
       // Track event once with all properties
@@ -3341,9 +3411,13 @@ export class TradingService {
     const { provider, symbol, amount, providerId, context } = options;
     const traceId = uuidv4();
     const startTime = this.#deps.performance.now();
-    // Shared by the executed and failed Risk Management events below.
+    // Shared by the executed and failed Risk Management events below. Margin
+    // can only be added to or removed from an isolated position, so the margin
+    // type is always isolated here.
     const marginProperties = {
       [PERPS_EVENT_PROPERTY.ASSET]: symbol,
+      [PERPS_EVENT_PROPERTY.MARGIN_TYPE]:
+        PERPS_EVENT_VALUE.MARGIN_TYPE.ISOLATED,
       [PERPS_EVENT_PROPERTY.ACTION]:
         parseFloat(amount) > 0
           ? PERPS_EVENT_VALUE.ACTION.ADD_MARGIN
@@ -3538,7 +3612,10 @@ export class TradingService {
         }),
         [PERPS_EVENT_PROPERTY.ORDER_SIZE]: positionSize,
         [PERPS_EVENT_PROPERTY.ACTION]: flipAction,
-        ...this.#buildAttributionProperties(trackingData),
+        ...this.#buildAttributionProperties(
+          trackingData,
+          position.leverage?.type,
+        ),
       });
 
       // The flip order is 2x the position: one leg closes it, one opens the
@@ -3601,7 +3678,10 @@ export class TradingService {
             ...(trackingData?.vipDiscount !== undefined && {
               [PERPS_EVENT_PROPERTY.VIP_DISCOUNT]: trackingData.vipDiscount,
             }),
-            ...this.#buildAttributionProperties(trackingData),
+            ...this.#buildAttributionProperties(
+              trackingData,
+              position.leverage?.type,
+            ),
           },
         );
 
@@ -3627,7 +3707,10 @@ export class TradingService {
             ...(trackingData?.vipDiscount !== undefined && {
               [PERPS_EVENT_PROPERTY.VIP_DISCOUNT]: trackingData.vipDiscount,
             }),
-            ...this.#buildAttributionProperties(trackingData),
+            ...this.#buildAttributionProperties(
+              trackingData,
+              position.leverage?.type,
+            ),
           },
         );
 
@@ -3699,7 +3782,10 @@ export class TradingService {
         ...(trackingData?.vipDiscount !== undefined && {
           [PERPS_EVENT_PROPERTY.VIP_DISCOUNT]: trackingData.vipDiscount,
         }),
-        ...this.#buildAttributionProperties(trackingData),
+        ...this.#buildAttributionProperties(
+          trackingData,
+          position.leverage?.type,
+        ),
       });
 
       this.#deps.tracer.endTrace({

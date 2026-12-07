@@ -238,6 +238,7 @@ export type {
   MarketTypeFilter,
   InputMethod,
   TradeAction,
+  CrossMarginTrackingData,
   TrackingData,
   TPSLTrackingData,
   OrderParams,

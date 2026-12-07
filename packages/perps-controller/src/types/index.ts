@@ -211,6 +211,23 @@ export type TradeAction =
   | 'flip_long_to_short'
   | 'flip_short_to_long';
 
+/**
+ * Cross margin context carried on analytics tracking data. Emitted as
+ * `margin_type`, `margin_ratio`, `account_leverage`, `cross_notional_usd` and
+ * `isolated_notional_usd` on trade, close, cancel and risk events when
+ * present, and omitted when unset.
+ *
+ * `marginType` is only a fallback: the order's `marginMode` or the live
+ * position's `leverage.type` take precedence where the service has them.
+ */
+export type CrossMarginTrackingData = {
+  marginType?: MarginMode; // Collateral mode of the position or order
+  marginRatio?: number; // Cross account margin ratio, 0 to 1
+  accountLeverage?: number; // Cross account leverage (notional / account value)
+  crossNotionalUsd?: number; // Total cross position notional in USD
+  isolatedNotionalUsd?: number; // Total isolated position notional in USD
+};
+
 // Unified tracking data interface for analytics events (never persisted in state)
 // Note: Numeric values are already parsed by hooks (usePerpsOrderFees, etc.) from API responses
 export type TrackingData = {
@@ -265,7 +282,7 @@ export type TrackingData = {
 
   // A/B test context to attribute trade events to specific experiments
   abTests?: Record<string, string>;
-};
+} & CrossMarginTrackingData;
 
 // TP/SL-specific tracking data for analytics events
 export type TPSLTrackingData = {
@@ -289,7 +306,7 @@ export type TPSLTrackingData = {
 
   // UI surface that started the action. Omitted from the event when unset.
   environmentType?: string;
-};
+} & CrossMarginTrackingData;
 
 /** Collateral mode requested for a new order. */
 export type MarginMode = 'isolated' | 'cross';
