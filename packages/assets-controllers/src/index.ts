@@ -1,19 +1,23 @@
 export type {
   AccountInformation,
-  AccountTrackerControllerMessenger,
   AccountTrackerControllerState,
-  AccountTrackerControllerActions,
   AccountTrackerControllerGetStateAction,
-  AccountTrackerControllerStateChangeEvent,
-  AccountTrackerControllerEvents,
-} from './AccountTrackerController.js';
-export { AccountTrackerController } from './AccountTrackerController.js';
-export type {
-  AccountTrackerControllerUpdateNativeBalancesAction,
-  AccountTrackerControllerUpdateStakedBalancesAction,
-  AccountTrackerControllerRefreshAction,
-  AccountTrackerControllerSyncBalanceWithAddressesAction,
-} from './AccountTrackerController-method-action-types.js';
+  ContractExchangeRates,
+  ContractMarketData,
+  CurrencyRateState,
+  CurrencyRateControllerActions,
+  CurrencyRateControllerGetStateAction,
+  MarketDataDetails,
+  MultichainAssetsRatesControllerState,
+  MultichainBalancesControllerState,
+  Token,
+  TokenBalancesControllerState,
+  TokenListMap,
+  TokenListState,
+  TokenListToken,
+  TokenRatesControllerState,
+  TokensControllerState,
+} from './legacy-state-types.js';
 export type {
   AssetsContractControllerActions,
   AssetsContractControllerEvents,
@@ -43,13 +47,6 @@ export {
   SINGLE_CALL_BALANCES_ADDRESS_BY_CHAINID,
   AssetsContractController,
 } from './AssetsContractController.js';
-export * from './CurrencyRateController.js';
-export type {
-  CurrencyRateControllerSetCurrentCurrencyAction,
-  CurrencyRateControllerUpdateExchangeRateAction,
-  CurrencyRateControllerStartPollingAction,
-  CurrencyRateControllerStopPollingByPollingTokenAction,
-} from './CurrencyRateController-method-action-types.js';
 export type {
   NftControllerState,
   NftControllerMessenger,
@@ -100,88 +97,6 @@ export type {
 } from './NftDetectionController.js';
 export type { NftDetectionControllerDetectNftsAction } from './NftDetectionController-method-action-types.js';
 export { NftDetectionController } from './NftDetectionController.js';
-export type {
-  TokenBalancesControllerActions,
-  TokenBalancesControllerGetStateAction,
-  TokenBalancesControllerEvents,
-  TokenBalancesControllerMessenger,
-  TokenBalancesControllerOptions,
-  TokenBalancesControllerStateChangeEvent,
-  TokenBalancesControllerState,
-} from './TokenBalancesController.js';
-export { TokenBalancesController } from './TokenBalancesController.js';
-export type {
-  TokenBalancesControllerUpdateChainPollingConfigsAction,
-  TokenBalancesControllerGetChainPollingConfigAction,
-  TokenBalancesControllerUpdateBalancesAction,
-  TokenBalancesControllerResetStateAction,
-} from './TokenBalancesController-method-action-types.js';
-export type {
-  TokenDetectionControllerMessenger,
-  TokenDetectionControllerActions,
-  TokenDetectionControllerGetStateAction,
-  TokenDetectionControllerEvents,
-  TokenDetectionControllerStateChangeEvent,
-} from './TokenDetectionController.js';
-export type {
-  TokenDetectionControllerEnableAction,
-  TokenDetectionControllerDisableAction,
-  TokenDetectionControllerStartAction,
-  TokenDetectionControllerStopAction,
-  TokenDetectionControllerDetectTokensAction,
-  TokenDetectionControllerAddDetectedTokensViaWsAction,
-  TokenDetectionControllerAddDetectedTokensViaPollingAction,
-  TokenDetectionControllerStartPollingAction,
-  TokenDetectionControllerStopPollingByPollingTokenAction,
-} from './TokenDetectionController-method-action-types.js';
-export { TokenDetectionController } from './TokenDetectionController.js';
-export type {
-  TokenListState,
-  TokenListToken,
-  TokenListMap,
-  TokenListStateChange,
-  TokenListControllerEvents,
-  GetTokenListState,
-  TokenListControllerActions,
-  TokenListControllerMessenger,
-} from './TokenListController.js';
-export { TokenListController } from './TokenListController.js';
-export { TokenListService, buildTokenListMap } from './TokenListService.js';
-export type {
-  ContractExchangeRates,
-  ContractMarketData,
-  Token,
-  TokenRatesControllerActions,
-  TokenRatesControllerEvents,
-  TokenRatesControllerGetStateAction,
-  TokenRatesControllerMessenger,
-  TokenRatesControllerState,
-  TokenRatesControllerStateChangeEvent,
-  MarketDataDetails,
-} from './TokenRatesController.js';
-export {
-  getDefaultTokenRatesControllerState,
-  TokenRatesController,
-} from './TokenRatesController.js';
-export type {
-  TokensControllerState,
-  TokensControllerActions,
-  TokensControllerGetStateAction,
-  TokensControllerEvents,
-  TokensControllerStateChangeEvent,
-  TokensControllerMessenger,
-} from './TokensController.js';
-export type {
-  TokensControllerAddTokenAction,
-  TokensControllerAddTokensAction,
-  TokensControllerIgnoreTokensAction,
-  TokensControllerAddDetectedTokensAction,
-  TokensControllerUpdateTokenTypeAction,
-  TokensControllerWatchAssetAction,
-  TokensControllerClearIgnoredTokensAction,
-  TokensControllerResetStateAction,
-} from './TokensController-method-action-types.js';
-export { TokensController } from './TokensController.js';
 export {
   isTokenDetectionSupportedForNetwork,
   formatIconUrlWithProxy,
@@ -213,15 +128,6 @@ export type {
   RatesControllerPollingStartedEvent,
   RatesControllerPollingStoppedEvent,
 } from './RatesController/index.js';
-export { MultichainBalancesController } from './MultichainBalancesController/index.js';
-export type {
-  MultichainBalancesControllerState,
-  MultichainBalancesControllerGetStateAction,
-  MultichainBalancesControllerStateChange,
-  MultichainBalancesControllerActions,
-  MultichainBalancesControllerEvents,
-  MultichainBalancesControllerMessenger,
-} from './MultichainBalancesController/index.js';
 
 export {
   MultichainAssetsController,
@@ -243,25 +149,7 @@ export type {
   MultichainAssetsControllerAddAssetsAction,
 } from './MultichainAssetsController/MultichainAssetsController-method-action-types.js';
 
-export {
-  MultichainAssetsRatesController,
-  getDefaultMultichainAssetsRatesControllerState,
-} from './MultichainAssetsRatesController/index.js';
-export { MAP_CAIP_CURRENCIES } from './MultichainAssetsRatesController/index.js';
-
-export type {
-  MultichainAssetsRatesControllerState,
-  MultichainAssetsRatesControllerActions,
-  MultichainAssetsRatesControllerEvents,
-  MultichainAssetsRatesControllerGetStateAction,
-  MultichainAssetsRatesControllerStateChange,
-  MultichainAssetsRatesControllerMessenger,
-} from './MultichainAssetsRatesController/index.js';
-
-export type {
-  MultichainAssetsRatesControllerUpdateAssetsRatesAction,
-  MultichainAssetsRatesControllerFetchHistoricalPricesForAssetAction,
-} from './MultichainAssetsRatesController/MultichainAssetsRatesController-method-action-types.js';
+export { MAP_CAIP_CURRENCIES } from './constants.js';
 
 export { TokenSearchDiscoveryDataController } from './TokenSearchDiscoveryDataController/index.js';
 export type {
@@ -338,7 +226,6 @@ export {
   selectAssetsBySelectedAccountGroup,
   selectAllAssets,
 } from './selectors/token-selectors.js';
-export { createFormatters } from './utils/formatters.js';
 export type {
   SortTrendingBy,
   TrendingAsset,

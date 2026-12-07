@@ -884,22 +884,6 @@
       "count": 2
     }
   },
-  "packages/assets-controllers/src/AccountTrackerController.test.ts": {
-    "no-unused-vars": {
-      "count": 1
-    },
-    "no-useless-return": {
-      "count": 2
-    },
-    "typescript/explicit-function-return-type": {
-      "count": 3
-    }
-  },
-  "packages/assets-controllers/src/AccountTrackerController.ts": {
-    "typescript/no-unsafe-assignment": {
-      "count": 1
-    }
-  },
   "packages/assets-controllers/src/AssetsContractController.test.ts": {
     "id-length": {
       "count": 1
@@ -945,16 +929,6 @@
       "count": 8
     }
   },
-  "packages/assets-controllers/src/CurrencyRateController.test.ts": {
-    "vitest/no-conditional-in-test": {
-      "count": 7
-    }
-  },
-  "packages/assets-controllers/src/CurrencyRateController.ts": {
-    "typescript/explicit-function-return-type": {
-      "count": 1
-    }
-  },
   "packages/assets-controllers/src/DeFiPositionsController/DeFiPositionsController.test.ts": {
     "typescript/explicit-function-return-type": {
       "count": 1
@@ -992,32 +966,6 @@
   "packages/assets-controllers/src/MultichainAssetsController/MultichainAssetsController.ts": {
     "typescript/return-await": {
       "count": 6
-    }
-  },
-  "packages/assets-controllers/src/MultichainAssetsRatesController/MultichainAssetsRatesController.test.ts": {
-    "typescript/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
-  "packages/assets-controllers/src/MultichainAssetsRatesController/MultichainAssetsRatesController.ts": {
-    "id-length": {
-      "count": 1
-    },
-    "typescript/return-await": {
-      "count": 6
-    }
-  },
-  "packages/assets-controllers/src/MultichainBalancesController/MultichainBalancesController.test.ts": {
-    "typescript/explicit-function-return-type": {
-      "count": 1
-    }
-  },
-  "packages/assets-controllers/src/MultichainBalancesController/MultichainBalancesController.ts": {
-    "typescript/no-misused-promises": {
-      "count": 1
-    },
-    "typescript/return-await": {
-      "count": 1
     }
   },
   "packages/assets-controllers/src/NftController.test.ts": {
@@ -1171,75 +1119,6 @@
       "count": 3
     }
   },
-  "packages/assets-controllers/src/TokenBalancesController.test.ts": {
-    "no-useless-return": {
-      "count": 3
-    },
-    "typescript/consistent-type-imports": {
-      "count": 2
-    }
-  },
-  "packages/assets-controllers/src/TokenBalancesController.ts": {
-    "typescript/no-unsafe-assignment": {
-      "count": 2
-    },
-    "typescript/no-unsafe-member-access": {
-      "count": 1
-    }
-  },
-  "packages/assets-controllers/src/TokenDetectionController.ts": {
-    "id-length": {
-      "count": 1
-    },
-    "typescript/no-unsafe-argument": {
-      "count": 1
-    }
-  },
-  "packages/assets-controllers/src/TokenListController.test.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 1
-    },
-    "vitest/no-conditional-in-test": {
-      "count": 9
-    }
-  },
-  "packages/assets-controllers/src/TokenListController.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 1
-    }
-  },
-  "packages/assets-controllers/src/TokenListService.test.ts": {
-    "vitest/no-conditional-in-test": {
-      "count": 1
-    }
-  },
-  "packages/assets-controllers/src/TokenListService.ts": {
-    "typescript/return-await": {
-      "count": 1
-    }
-  },
-  "packages/assets-controllers/src/TokenRatesController.test.ts": {
-    "typescript/explicit-function-return-type": {
-      "count": 2
-    }
-  },
-  "packages/assets-controllers/src/TokenRatesController.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 1
-    },
-    "typescript/explicit-function-return-type": {
-      "count": 7
-    },
-    "typescript/no-unsafe-argument": {
-      "count": 2
-    },
-    "typescript/no-unsafe-assignment": {
-      "count": 2
-    },
-    "typescript/no-unsafe-member-access": {
-      "count": 2
-    }
-  },
   "packages/assets-controllers/src/TokenSearchDiscoveryDataController/TokenSearchDiscoveryDataController.test.ts": {
     "n/no-callback-literal": {
       "count": 1
@@ -1250,71 +1129,6 @@
   },
   "packages/assets-controllers/src/TokenSearchDiscoveryDataController/TokenSearchDiscoveryDataController.ts": {
     "typescript/explicit-function-return-type": {
-      "count": 1
-    }
-  },
-  "packages/assets-controllers/src/TokensController.test.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 2
-    },
-    "typescript/explicit-function-return-type": {
-      "count": 6
-    },
-    "typescript/no-unsafe-argument": {
-      "count": 5
-    },
-    "typescript/no-unsafe-member-access": {
-      "count": 10
-    },
-    "vitest/no-conditional-in-test": {
-      "count": 2
-    }
-  },
-  "packages/assets-controllers/src/TokensController.ts": {
-    "id-length": {
-      "count": 1
-    },
-    "no-param-reassign": {
-      "count": 1
-    },
-    "no-unused-vars": {
-      "count": 1
-    },
-    "typescript/consistent-type-imports": {
-      "count": 1
-    },
-    "typescript/explicit-function-return-type": {
-      "count": 13
-    },
-    "typescript/no-unsafe-argument": {
-      "count": 1
-    },
-    "typescript/no-unsafe-assignment": {
-      "count": 4
-    },
-    "typescript/no-unsafe-call": {
-      "count": 1
-    },
-    "typescript/no-unsafe-member-access": {
-      "count": 2
-    },
-    "typescript/no-unsafe-return": {
-      "count": 1
-    },
-    "typescript/prefer-optional-chain": {
-      "count": 3
-    },
-    "typescript/return-await": {
-      "count": 4
-    }
-  },
-  "packages/assets-controllers/src/__fixtures__/account-api-v4-mocks.ts": {
-    "typescript/explicit-function-return-type": {
-      "count": 2
-    }
-  },
-  "packages/assets-controllers/src/__fixtures__/test-utils.ts": {
-    "typescript/return-await": {
       "count": 1
     }
   },
@@ -1379,44 +1193,6 @@
       "count": 4
     }
   },
-  "packages/assets-controllers/src/multi-chain-accounts-service/api-balance-fetcher.test.ts": {
-    "no-import-assign": {
-      "count": 2
-    },
-    "no-useless-return": {
-      "count": 1
-    },
-    "typescript/no-unsafe-call": {
-      "count": 13
-    },
-    "typescript/no-unsafe-member-access": {
-      "count": 14
-    },
-    "typescript/no-unsafe-return": {
-      "count": 2
-    }
-  },
-  "packages/assets-controllers/src/multi-chain-accounts-service/api-balance-fetcher.ts": {
-    "typescript/no-unsafe-call": {
-      "count": 2
-    },
-    "typescript/no-unsafe-return": {
-      "count": 2
-    }
-  },
-  "packages/assets-controllers/src/multi-chain-accounts-service/multi-chain-accounts.test.ts": {
-    "typescript/explicit-function-return-type": {
-      "count": 3
-    }
-  },
-  "packages/assets-controllers/src/multi-chain-accounts-service/multi-chain-accounts.ts": {
-    "typescript/explicit-function-return-type": {
-      "count": 4
-    },
-    "typescript/no-unsafe-assignment": {
-      "count": 3
-    }
-  },
   "packages/assets-controllers/src/multicall.test.ts": {
     "typescript/explicit-function-return-type": {
       "count": 1
@@ -1448,17 +1224,6 @@
       "count": 3
     },
     "typescript/return-await": {
-      "count": 1
-    }
-  },
-  "packages/assets-controllers/src/rpc-service/rpc-balance-fetcher.test.ts": {
-    "id-length": {
-      "count": 17
-    },
-    "no-useless-return": {
-      "count": 1
-    },
-    "typescript/consistent-type-imports": {
       "count": 1
     }
   },
@@ -1548,16 +1313,6 @@
   "packages/assets-controllers/src/types/vendor/multiformats.d.ts": {
     "import/unambiguous": {
       "count": 1
-    }
-  },
-  "packages/assets-controllers/src/utils/create-batch-handler.test.ts": {
-    "id-length": {
-      "count": 2
-    }
-  },
-  "packages/assets-controllers/src/utils/formatters.ts": {
-    "typescript/explicit-function-return-type": {
-      "count": 9
     }
   },
   "packages/assets-controllers/src/utils/timeout-with-retry.test.ts": {
