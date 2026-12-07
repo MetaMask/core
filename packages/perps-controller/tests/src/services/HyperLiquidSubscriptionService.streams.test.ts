@@ -1438,6 +1438,34 @@ describe('HyperLiquidSubscriptionService', () => {
           service.getLiveActiveAssetLeverage('BTC', '0x123'),
         ).toStrictEqual(frame.leverage);
       });
+
+      it('ignores a late answer from a write retired by clearAll', async () => {
+        const finishRetired = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          { type: 'cross', value: 3 },
+        );
+        service.clearAll();
+        const emit = await openStream();
+        const finishCurrent = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          sent,
+        );
+
+        // The retired write's refusal arrives after the new write registered.
+        finishRetired('rejected');
+
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        finishCurrent('applied');
+        // The 2x frame predates the current write.
+        emit(frame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(sentFrame);
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(sentFrame.leverage);
+      });
     });
 
     it('stops streaming and unsubscribes on cleanup', async () => {

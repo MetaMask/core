@@ -4909,6 +4909,10 @@ export class HyperLiquidSubscriptionService {
         return;
       }
       finished = true;
+      // clearAll() retired this registration; a newer one may own the key.
+      if (this.#activeAssetLeverageWrites.get(key) !== writes) {
+        return;
+      }
       writes.inFlight -= 1;
       if (writes.overlapped) {
         writes.awaiting = {
