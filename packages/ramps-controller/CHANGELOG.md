@@ -7,9 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add an optional `clientBuild` option to `RampsService` and `TransakService`, sent as the `clientBuild` query param on on-ramp API requests so the API can tell release-candidate builds from other builds of the same version ([#11726](https://github.com/MetaMask/core/pull/11726))
+  - Add the `RampsClientBuild` enum (`rc`), the `isRampsClientBuild` type guard and the `RAMPS_CLIENT_BUILD_PARAM` constant.
+  - Only `rc` is sent. Other builds pass nothing, and a missing or unknown value is left out, so the API evaluates the request as it does for clients that do not send the param.
+
 ### Changed
 
 - Bump `@metamask/profile-sync-controller` from `^36.1.3` to `^36.3.0` ([#11851](https://github.com/MetaMask/core/pull/11851), [#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 
 ## [31.0.1]
 
