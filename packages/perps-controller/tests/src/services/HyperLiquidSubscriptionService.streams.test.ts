@@ -1248,6 +1248,57 @@ describe('HyperLiquidSubscriptionService', () => {
       expect(service.getCachedActiveAssetLeverage('BTC', '0x123')).toBeNull();
     });
 
+    it('serves the leverage from the latest frame', async () => {
+      const { emit } = captureListener();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      emit(frame);
+
+      emit({ ...frame, leverage: { type: 'cross', value: 7 } });
+
+      expect(
+        service.getCachedActiveAssetLeverage('BTC', '0x123'),
+      ).toStrictEqual({ type: 'cross', value: 7 });
+    });
+
+    it('serves no leverage from a stream that failed after its frame', async () => {
+      const { emit, fail } = captureListener();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      emit(frame);
+
+      fail(new Error('resubscribe rejected'));
+
+      expect(service.getCachedActiveAssetLeverage('BTC', '0x123')).toBeNull();
+    });
+
+    it('serves no leverage after a transport replacement until a fresh frame arrives', async () => {
+      const previous = captureListener();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      previous.emit(frame);
+      const replacement = captureListener();
+
+      await service.restoreSubscriptions();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(service.getCachedActiveAssetLeverage('BTC', '0x123')).toBeNull();
+      replacement.emit(frame);
+      expect(
+        service.getCachedActiveAssetLeverage('BTC', '0x123'),
+      ).toStrictEqual(frame.leverage);
+    });
+
     it('stops streaming and unsubscribes on cleanup', async () => {
       const { emit, subscription } = captureListener();
       const callback = vi.fn();

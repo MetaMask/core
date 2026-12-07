@@ -533,6 +533,140 @@ describe('HyperLiquidProvider', () => {
     });
   });
 
+  describe('leverage already set on the venue', () => {
+    const user = '0x1234567890123456789012345678901234567890';
+    const order: OrderParams = {
+      symbol: 'BTC',
+      isBuy: true,
+      size: '0.1',
+      orderType: 'market',
+      currentPrice: 50000,
+      leverage: 5,
+      marginMode: 'cross',
+    };
+
+    it('sends only the order when the live stream reports the requested setting', async () => {
+      mockSubscriptionService.getCachedActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+
+      const result = await provider.placeOrder(order);
+
+      expect(result).toMatchObject({ success: true });
+      expect(
+        mockSubscriptionService.getCachedActiveAssetLeverage,
+      ).toHaveBeenCalledWith('BTC', user);
+      expect(
+        mockClientService.getExchangeClient().updateLeverage,
+      ).not.toHaveBeenCalled();
+      expect(mockClientService.getExchangeClient().order).toHaveBeenCalledTimes(
+        1,
+      );
+    });
+
+    it('skips the update for the open position mode when the stream reports it', async () => {
+      // The default venue mock holds a cross BTC position.
+      mockSubscriptionService.getCachedActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+
+      const result = await provider.placeOrder({
+        ...order,
+        marginMode: undefined,
+      });
+
+      expect(result).toMatchObject({ success: true });
+      expect(
+        mockClientService.getExchangeClient().updateLeverage,
+      ).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['leverage value', { type: 'cross', value: 3 }],
+      ['margin mode', { type: 'isolated', value: 5, rawUsd: '0.0' }],
+    ] as const)(
+      'updates leverage when the live %s differs',
+      async (_difference, liveLeverage) => {
+        mockSubscriptionService.getCachedActiveAssetLeverage.mockReturnValue(
+          liveLeverage,
+        );
+
+        await provider.placeOrder(order);
+
+        expect(
+          mockClientService.getExchangeClient().updateLeverage,
+        ).toHaveBeenCalledWith({ asset: 0, isCross: true, leverage: 5 });
+      },
+    );
+
+    it('updates leverage when no live stream has a frame on this connection', async () => {
+      mockSubscriptionService.getCachedActiveAssetLeverage.mockReturnValue(
+        null,
+      );
+
+      await provider.placeOrder(order);
+
+      expect(
+        mockClientService.getExchangeClient().updateLeverage,
+      ).toHaveBeenCalledWith({ asset: 0, isCross: true, leverage: 5 });
+    });
+
+    it('updates leverage again after another client changes it', async () => {
+      mockSubscriptionService.getCachedActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+      await provider.placeOrder(order);
+      // The venue pushed a frame with the other client's setting.
+      mockSubscriptionService.getCachedActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 10,
+      });
+
+      await provider.placeOrder(order);
+
+      expect(
+        mockClientService.getExchangeClient().updateLeverage,
+      ).toHaveBeenCalledTimes(1);
+      expect(mockClientService.getExchangeClient().order).toHaveBeenCalledTimes(
+        2,
+      );
+    });
+
+    it('updates leverage when the live frame belongs to another account', async () => {
+      mockSubscriptionService.getCachedActiveAssetLeverage.mockImplementation(
+        (_symbol, userAddress) =>
+          userAddress === user ? null : { type: 'cross', value: 5 },
+      );
+
+      await provider.placeOrder(order);
+
+      expect(
+        mockClientService.getExchangeClient().updateLeverage,
+      ).toHaveBeenCalledTimes(1);
+    });
+
+    it('updates leverage without reading the stream when the network changed', async () => {
+      mockSubscriptionService.getCachedActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+      // The order's account context is mainnet; the client is now on testnet.
+      mockClientService.getNetwork.mockReturnValue('testnet');
+
+      await provider.placeOrder(order);
+
+      expect(
+        mockSubscriptionService.getCachedActiveAssetLeverage,
+      ).not.toHaveBeenCalledWith('BTC', user);
+      expect(
+        mockClientService.getExchangeClient().updateLeverage,
+      ).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('explicit margin mode', () => {
     const order: OrderParams = {
       symbol: 'BTC',

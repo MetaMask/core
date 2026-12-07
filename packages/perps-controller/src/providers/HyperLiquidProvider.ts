@@ -7519,6 +7519,25 @@ export class HyperLiquidProvider implements PerpsProvider {
     const marginMode =
       params.marginMode ?? (await this.#resolveDefaultMarginMode(symbol));
 
+    // Skip the write only when a live activeAssetData stream for this account,
+    // market and network already reports the requested setting. Without one,
+    // the venue's setting is unknown, so it is always sent.
+    const liveLeverage =
+      accountContext.network === this.#clientService.getNetwork()
+        ? this.#subscriptionService.getCachedActiveAssetLeverage(
+            symbol,
+            accountContext.userAddress,
+          )
+        : null;
+    if (liveLeverage?.type === marginMode && liveLeverage.value === leverage) {
+      this.#deps.debugLogger.log('Leverage already set on venue:', {
+        symbol,
+        leverage,
+        leverageType: marginMode,
+      });
+      return;
+    }
+
     this.#deps.debugLogger.log('Updating leverage before order:', {
       symbol,
       assetId,

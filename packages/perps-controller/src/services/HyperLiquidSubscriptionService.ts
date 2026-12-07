@@ -4798,7 +4798,7 @@ export class HyperLiquidSubscriptionService {
    * Get a market's leverage setting (type and value) from a live
    * `activeAssetData` stream for that wallet, such as an order form's
    * available-to-trade subscription, or null when no such stream has
-   * delivered a frame on the current connection.
+   * delivered a frame on the current connection or the stream was dropped.
    *
    * @param symbol - Market symbol, including any DEX prefix.
    * @param userAddress - Wallet the frame must belong to.
@@ -4808,19 +4808,9 @@ export class HyperLiquidSubscriptionService {
     symbol: string,
     userAddress: string,
   ): ActiveAssetDataWsEvent['leverage'] | null {
-    const epoch = this.#clientService.getConnectionEpoch();
-    const user = userAddress.toLowerCase();
-    for (const stream of this.#activeAssetDataStreams) {
-      const latest = stream.getLatest();
-      if (
-        latest?.coin === symbol &&
-        latest.user === user &&
-        latest.epoch === epoch
-      ) {
-        return latest.leverage;
-      }
-    }
-    return null;
+    return (
+      this.#findLiveActiveAssetFrame(symbol, userAddress)?.leverage ?? null
+    );
   }
 
   #findLiveActiveAssetFrame(
