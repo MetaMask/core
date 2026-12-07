@@ -102,7 +102,7 @@ describe('ProfileMetricsController', () => {
           reconciliation: [],
         });
         expect(controller.state.initialDelayEndTimestamp).toBe(Date.now());
-        expect(controller.state.syncStatus).toBe('idle');
+        expect(controller.state.profileMetricsSyncStatus).toBe('idle');
         expect(startPolling).not.toHaveBeenCalled();
         expect(vi.getTimerCount()).toBe(0);
       });
@@ -204,7 +204,7 @@ describe('ProfileMetricsController', () => {
           });
           expect(JSON.stringify(result)).not.toContain('private-token');
           expect(JSON.stringify(result)).not.toContain(address);
-          expect(controller.state.syncStatus).toBe('idle');
+          expect(controller.state.profileMetricsSyncStatus).toBe('idle');
         },
       );
     });
@@ -252,7 +252,7 @@ describe('ProfileMetricsController', () => {
             });
             expect(controller.state.initialDelayEndTimestamp).toBeUndefined();
             expect(controller.state.initialEnqueueCompleted).toBe(false);
-            expect(controller.state.syncStatus).toBe('idle');
+            expect(controller.state.profileMetricsSyncStatus).toBe('idle');
             expect(mockSubmitMetrics).not.toHaveBeenCalled();
             expect(mockFetchVerifiedAccounts).not.toHaveBeenCalled();
           },
@@ -268,14 +268,14 @@ describe('ProfileMetricsController', () => {
         async ({ controller, registerAccounts, mockFetchVerifiedAccounts }) => {
           registerAccounts([createMockAccount(address)]);
           mockFetchVerifiedAccounts.mockImplementation(async () => {
-            expect(controller.state.syncStatus).toBe('syncing');
+            expect(controller.state.profileMetricsSyncStatus).toBe('syncing');
             return [{ account: address, scopes: ['eip155:1'] }];
           });
 
           await controller._executePoll();
-          expect(controller.state.syncStatus).toBe('idle');
+          expect(controller.state.profileMetricsSyncStatus).toBe('idle');
           await controller.syncNow();
-          expect(controller.state.syncStatus).toBe('idle');
+          expect(controller.state.profileMetricsSyncStatus).toBe('idle');
           expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(2);
         },
       );
@@ -294,7 +294,7 @@ describe('ProfileMetricsController', () => {
 
         await expect(controller.syncNow()).rejects.toThrow(error);
 
-        expect(controller.state.syncStatus).toBe('idle');
+        expect(controller.state.profileMetricsSyncStatus).toBe('idle');
       });
     });
 
@@ -323,7 +323,7 @@ describe('ProfileMetricsController', () => {
             },
           });
           expect(controller.state.syncQueue.null).toHaveLength(1);
-          expect(controller.state.syncStatus).toBe('idle');
+          expect(controller.state.profileMetricsSyncStatus).toBe('idle');
         },
       );
     });
@@ -361,7 +361,7 @@ describe('ProfileMetricsController', () => {
             reason: 'locked',
           });
           expect(mockFetchVerifiedAccounts).toHaveBeenCalledOnce();
-          expect(controller.state.syncStatus).toBe('idle');
+          expect(controller.state.profileMetricsSyncStatus).toBe('idle');
         },
       );
     });
@@ -2300,7 +2300,7 @@ describe('ProfileMetricsController', () => {
 
   describe('clearState', () => {
     const populatedState: ProfileMetricsControllerState = {
-      syncStatus: 'idle',
+      profileMetricsSyncStatus: 'idle',
       initialDelayEndTimestamp: 0,
       initialEnqueueCompleted: true,
       proofBackfillEnqueued: true,
@@ -3547,7 +3547,7 @@ describe('ProfileMetricsController', () => {
           ),
         ).toMatchInlineSnapshot(`
           {
-            "syncStatus": "idle",
+            "profileMetricsSyncStatus": "idle",
           }
         `);
       });

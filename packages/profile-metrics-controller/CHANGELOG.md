@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add `ProfileMetricsController:syncNow` to immediately process pending accounts and retry proof reconciliation, returning sanitized queue and reconciliation outcomes ([#11978](https://github.com/MetaMask/core/pull/11978))
-- Expose non-persisted `syncStatus` for scheduled and explicit syncs ([#11978](https://github.com/MetaMask/core/pull/11978))
+- Expose non-persisted `profileMetricsSyncStatus` for scheduled and explicit syncs ([#11978](https://github.com/MetaMask/core/pull/11978))
 - Publish `ProfileMetricsController:proofReconciliationCompleted` with per-batch recovery counts and `ProfileMetricsController:syncQueueProcessed` with per-tick queue submission and proof counts ([#11942](https://github.com/MetaMask/core/pull/11942))
   - Both events aggregate failures by stage, error category, optional HTTP status, and bounded namespace without account identifiers. Circuit-breaker rejections report `breakerStatus: 'open'`.
 

@@ -69,7 +69,7 @@ const NON_MNEMONIC_QUEUE_KEY = 'null';
  */
 export type ProfileMetricsControllerState = {
   /** Whether a scheduled or explicitly requested sync is executing. */
-  syncStatus: SyncStatus;
+  profileMetricsSyncStatus: SyncStatus;
   /**
    * Whether existing accounts have been added
    * to the queue.
@@ -112,7 +112,7 @@ export type ProfileMetricsControllerState = {
  * The metadata for each property in {@link ProfileMetricsControllerState}.
  */
 const profileMetricsControllerMetadata = {
-  syncStatus: {
+  profileMetricsSyncStatus: {
     persist: false,
     includeInDebugSnapshot: false,
     includeInStateLogs: false,
@@ -166,7 +166,7 @@ const profileMetricsControllerMetadata = {
  */
 export function getDefaultProfileMetricsControllerState(): ProfileMetricsControllerState {
   return {
-    syncStatus: 'idle',
+    profileMetricsSyncStatus: 'idle',
     initialEnqueueCompleted: false,
     syncQueue: {},
     proofBackfillEnqueued: false,
@@ -384,7 +384,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
         ...getDefaultProfileMetricsControllerState(),
         ...state,
         // Execution status is never restored from a previous session.
-        syncStatus: 'idle',
+        profileMetricsSyncStatus: 'idle',
       },
     });
 
@@ -505,7 +505,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
         return { status: 'skipped', reason: 'initial_delay' };
       }
       this.update((state) => {
-        state.syncStatus = 'syncing';
+        state.profileMetricsSyncStatus = 'syncing';
       });
       try {
         if (immediate) {
@@ -514,7 +514,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
         return await this.#processSync(immediate);
       } finally {
         this.update((state) => {
-          state.syncStatus = 'idle';
+          state.profileMetricsSyncStatus = 'idle';
         });
       }
     });

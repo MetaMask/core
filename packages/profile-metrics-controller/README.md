@@ -26,7 +26,7 @@ reconciliation outcomes, including sanitized failures. Completion does not mean
 every operation succeeded or that backend verification is already visible.
 Unexpected errors reject the promise.
 
-The non-persisted `syncStatus` state is `syncing` while either kind of sync executes
+The non-persisted `profileMetricsSyncStatus` state is `syncing` while either kind of sync executes
 and returns to `idle` afterward, including on error. Waiting for the mutex does
 not itself set the status. Automatic reconciliation remains once per unlock;
 explicit syncs can retry it in the same session. Accounts still queued use the
