@@ -301,6 +301,7 @@ describe('subscription selectors', () => {
 
     it.each([
       SUBSCRIPTION_STATUSES.canceled,
+      SUBSCRIPTION_STATUSES.awaitingFunds,
       SUBSCRIPTION_STATUSES.paused,
       SUBSCRIPTION_STATUSES.pastDue,
       SUBSCRIPTION_STATUSES.unpaid,
