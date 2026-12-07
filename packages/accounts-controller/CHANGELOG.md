@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- Release 1486.0.0 ([#11966](https://github.com/MetaMask/core/pull/11966))
-
 ## [40.2.1]
 
 ### Changed
