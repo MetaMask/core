@@ -22,9 +22,6 @@ To publish preview builds:
    - `dry-run`: optionally perform a dry run without publishing.
 3. After a few minutes, you will see a new comment on the pull request that lists the newly published packages along with their versions.
 
-> [!NOTE]
-> Commenting `@metamaskbot publish-previews` on a pull request is no longer supported. It only posts a reply pointing you to the workflow above.
-
 <details><summary><b>Publishing preview builds as an independent contributor</b></summary>
 <br/>
 Note that the steps above will only work if you are a member of the MetaMask engineering team on GitHub. If you are not, you'll need to follow some different steps:
