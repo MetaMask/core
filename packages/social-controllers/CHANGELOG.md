@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `SocialService.fetchFeedItemByCommentId` and its messenger action to fetch a single feed item by author comment ID, preserving the HTTP status when the post is unavailable ([#0000](https://github.com/MetaMask/core/pull/0000))
+- Add `SocialService.fetchFeedItemByCommentId` and its messenger action to fetch a single feed item by author comment ID, preserving the HTTP status when the post is unavailable ([#11984](https://github.com/MetaMask/core/pull/11984))
 
 ### Changed
 
