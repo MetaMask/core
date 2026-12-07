@@ -8,6 +8,8 @@ export type {
   ProfileMetricsSyncQueueResult,
   ProfileMetricsFailure,
   ProofReconciliationResult,
+  ProfileMetricsSyncResult,
+  ProfileMetricsSyncStatus,
   ProfileMetricsControllerState,
   ProfileMetricsControllerStateChangeEvent,
 } from './ProfileMetricsController.js';
@@ -45,4 +47,5 @@ export type {
   ProfileMetricsControllerClearStateAction,
   ProfileMetricsControllerMethodActions,
   ProfileMetricsControllerSkipInitialDelayAction,
+  ProfileMetricsControllerSyncNowAction,
 } from './ProfileMetricsController-method-action-types.js';
