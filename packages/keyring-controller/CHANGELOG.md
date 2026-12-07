@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Uncategorized
+
+- chore(deps): bump the metamask-non-major group across 1 directory with 4 updates ([#11884](https://github.com/MetaMask/core/pull/11884))
+- chore: add vite as a devDependency to packages using vitest ([#11661](https://github.com/MetaMask/core/pull/11661))
+- chore: bump vitest stack to 5.1.1 ([#11607](https://github.com/MetaMask/core/pull/11607))
+
 ### Added
 
 - Add support for atomic keyring builders ([#11241](https://github.com/MetaMask/core/pull/11241))
@@ -19,10 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Changed `withKeyring` and `withKeyringV2` transactions to snapshot and diff only the operated keyring, instead of every keyring ([#10407](https://github.com/MetaMask/core/pull/10407)), ([#11119](https://github.com/MetaMask/core/pull/11119)), ([#11127](https://github.com/MetaMask/core/pull/11127)), ([#11139](https://github.com/MetaMask/core/pull/11139)), ([#11164](https://github.com/MetaMask/core/pull/11164))
+- Changed `withKeyring` and `withKeyringV2` transactions to snapshot and diff only the operated keyring, instead of every keyring ([#10407](https://github.com/MetaMask/core/pull/10407), [#11119](https://github.com/MetaMask/core/pull/11119), [#11127](https://github.com/MetaMask/core/pull/11127), [#11139](https://github.com/MetaMask/core/pull/11139), [#11164](https://github.com/MetaMask/core/pull/11164))
   - Untouched keyrings are no longer serialized during these operations, and keep their in-memory instances even when the operation fails.
   - Operations passed to `withKeyring` and `withKeyringV2` must only mutate the keyring they are given: changes to other keyrings (e.g. through references obtained from deprecated direct-access methods) are neither persisted nor rolled back.
-- Changed `KeyringController` rollback to restore only the keyrings affected by a failed operation, instead of re-creating every keyring ([#10407](https://github.com/MetaMask/core/pull/10407)), ([#11119](https://github.com/MetaMask/core/pull/11119)), ([#11127](https://github.com/MetaMask/core/pull/11127)), ([#11139](https://github.com/MetaMask/core/pull/11139)), ([#11164](https://github.com/MetaMask/core/pull/11164))
+- Changed `KeyringController` rollback to restore only the keyrings affected by a failed operation, instead of re-creating every keyring ([#10407](https://github.com/MetaMask/core/pull/10407), [#11119](https://github.com/MetaMask/core/pull/11119), [#11127](https://github.com/MetaMask/core/pull/11127), [#11139](https://github.com/MetaMask/core/pull/11139), [#11164](https://github.com/MetaMask/core/pull/11164))
   - Keyrings that a failed operation did not touch now keep their in-memory instances: `destroy()` is no longer invoked on them, and references previously obtained (e.g. via `getKeyringsByType` or `getKeyringForAccount`) remain valid after a rollback.
   - Unsupported keyrings are no longer re-attempted when an operation rolls back.
   - A keyring that fails to destroy during a rollback no longer aborts it: the failure is logged, the rollback completes, and the error of the failed operation is still the one thrown.
