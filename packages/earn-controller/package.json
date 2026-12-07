@@ -56,7 +56,7 @@
     "@ethersproject/providers": "^5.8.0",
     "@metamask/account-tree-controller": "^11.2.0",
     "@metamask/base-controller": "^10.1.0",
-    "@metamask/controller-utils": "^13.0.0",
+    "@metamask/controller-utils": "^13.1.0",
     "@metamask/keyring-api": "^24.3.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/network-controller": "^38.0.1",
@@ -71,7 +71,7 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
+    "vite": "^8.4.1",
     "vitest": "5.1.2"
   },
   "engines": {

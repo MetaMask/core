@@ -205,7 +205,34 @@ export class SubscriptionService extends BaseDataService<
       errorMessage: SubscriptionServiceErrorMessage.FailedToGetSubscriptions,
     });
 
-    return create(jsonResponse, GetSubscriptionsResponseStruct);
+    let response: GetSubscriptionsResponse;
+    try {
+      response = create(jsonResponse, GetSubscriptionsResponseStruct);
+    } catch (error) {
+      // A StructError can contain the full response, including payment details.
+      this.#captureException?.(new Error('Invalid getSubscriptions response'));
+      throw error;
+    }
+
+    for (const subscription of [
+      ...response.subscriptions,
+      response.lastSubscription,
+    ]) {
+      if (
+        subscription &&
+        !(
+          'card' in subscription.paymentMethod ||
+          'crypto' in subscription.paymentMethod
+        )
+      ) {
+        this.#captureException?.(
+          new Error(
+            `Missing ${subscription.paymentMethod.type} payment details for subscription ${subscription.id}`,
+          ),
+        );
+      }
+    }
+    return response;
   }
 
   /**

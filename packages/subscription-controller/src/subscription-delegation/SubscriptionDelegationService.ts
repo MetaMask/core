@@ -38,7 +38,7 @@ import { add0x, Duration, hexToNumber, inMilliseconds } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 
 import {
-  ACTIVE_SUBSCRIPTION_STATUSES,
+  EXISTING_SUBSCRIPTION_STATUSES,
   SubscriptionControllerErrorMessage,
   SubscriptionDelegationServiceErrorMessage,
 } from '../constants.js';
@@ -527,9 +527,9 @@ export class SubscriptionDelegationService {
   /**
    * Runs the complete Money Account subscription checkout authorization flow.
    *
-   * Subscriptions are refreshed first. An active subscription for the product
-   * is rejected before Money Account upgrade, delegation signing, persistence,
-   * or CHOMP registration.
+   * Subscriptions are refreshed before Money Account upgrade, delegation signing,
+   * persistence, or CHOMP registration. Only `canceled`, `incomplete`, and
+   * `incomplete_expired` subscriptions for the product allow a fresh start.
    *
    * The caller must obtain user consent and initiate funding before calling.
    * `MoneyAccountUpgradeController` ensures the Money Account vault
@@ -611,8 +611,7 @@ export class SubscriptionDelegationService {
   }
 
   /**
-   * Rejects when the refreshed list already contains an active subscription
-   * for the product. Active includes `active`, `trialing`, and `provisional`.
+   * Rejects when any live subscription for the product remains after refresh.
    *
    * @param subscriptions - Subscriptions returned by the latest refresh.
    * @param product - Product the caller is trying to start.
@@ -623,7 +622,7 @@ export class SubscriptionDelegationService {
   ): void {
     const alreadySubscribed = subscriptions.some(
       (subscription) =>
-        ACTIVE_SUBSCRIPTION_STATUSES.includes(subscription.status) &&
+        EXISTING_SUBSCRIPTION_STATUSES.includes(subscription.status) &&
         subscription.products.some((entry) => entry.name === product),
     );
     if (alreadySubscribed) {

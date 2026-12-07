@@ -9,14 +9,14 @@ import { StaticIntervalPollingController } from '@metamask/polling-controller';
 import type { AuthenticationController } from '@metamask/profile-sync-controller';
 import type { SeedlessOnboardingControllerGetIsUserAuthenticatedAction } from '@metamask/seedless-onboarding-controller';
 import { TransactionType } from '@metamask/transaction-controller';
-import type { CaipAccountId, Hex } from '@metamask/utils';
+import type { Hex } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 import deepEqual from 'fast-deep-equal';
 
 import {
-  ACTIVE_SUBSCRIPTION_STATUSES,
   controllerName,
   DEFAULT_POLLING_INTERVAL,
+  EXISTING_SUBSCRIPTION_STATUSES,
   REFUND_ELIGIBLE_COUNTRIES,
   SubscriptionControllerErrorMessage,
   SubscriptionDelegationServiceErrorMessage,
@@ -76,7 +76,6 @@ import type {
   CacheLastSelectedPaymentMethodRequest,
   SubmitSponsorshipIntentsMethodParams,
   RecurringInterval,
-  SubscriptionStatus,
   LinkRewardsRequest,
   StartCryptoSubscriptionResponse,
   StartSubscriptionResponse,
@@ -99,11 +98,11 @@ const log = createModuleLogger(projectLogger, controllerName);
  * Gets a comparable key of the crypto payment details of a subscription.
  *
  * @param subscription - The subscription.
- * @returns The key, or undefined if the payment method is not crypto.
+ * @returns The key, or undefined if no crypto payment details are available.
  */
 function getCryptoPaymentKey(subscription: Subscription): string | undefined {
   const { paymentMethod } = subscription;
-  if (paymentMethod.type !== PAYMENT_TYPES.byCrypto) {
+  if (paymentMethod.type !== PAYMENT_TYPES.byCrypto || !paymentMethod.crypto) {
     return undefined;
   }
   const { payerAddress, chainId, tokenSymbol } = paymentMethod.crypto;
@@ -172,7 +171,7 @@ export type SubscriptionControllerState = {
   /** The last subscription that user has subscribed to if any. */
   lastSubscription?: Subscription;
   /** The reward account ID if user has linked rewards to the subscription. */
-  rewardAccountId?: CaipAccountId;
+  rewardAccountId?: string;
   /**
    * The last selected payment method for the user.
    * This is used to display the last selected payment method in the UI.
@@ -1427,17 +1426,7 @@ export class SubscriptionController extends StaticIntervalPollingController()<
 
     const isValid =
       !subscription ||
-      (
-        [
-          SUBSCRIPTION_STATUSES.awaitingFunds,
-          SUBSCRIPTION_STATUSES.pastDue,
-          SUBSCRIPTION_STATUSES.unpaid,
-          SUBSCRIPTION_STATUSES.paused,
-          SUBSCRIPTION_STATUSES.provisional,
-          SUBSCRIPTION_STATUSES.active,
-          SUBSCRIPTION_STATUSES.trialing,
-        ] as SubscriptionStatus[]
-      ).includes(subscription.status);
+      EXISTING_SUBSCRIPTION_STATUSES.includes(subscription.status);
     if (!isValid) {
       throw new Error(
         SubscriptionControllerErrorMessage.SubscriptionNotValidForCryptoApproval,
@@ -1446,14 +1435,13 @@ export class SubscriptionController extends StaticIntervalPollingController()<
   }
 
   #assertIsUserNotSubscribed({ products }: { products: ProductType[] }): void {
-    const subscription = this.state.subscriptions.find((sub) =>
-      sub.products.some((product) => products.includes(product.name)),
+    const alreadySubscribed = this.state.subscriptions.some(
+      (sub) =>
+        EXISTING_SUBSCRIPTION_STATUSES.includes(sub.status) &&
+        sub.products.some((product) => products.includes(product.name)),
     );
 
-    if (
-      subscription &&
-      ACTIVE_SUBSCRIPTION_STATUSES.includes(subscription.status)
-    ) {
+    if (alreadySubscribed) {
       throw new Error(SubscriptionControllerErrorMessage.UserAlreadySubscribed);
     }
   }
