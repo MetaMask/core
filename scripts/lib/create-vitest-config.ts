@@ -187,7 +187,11 @@ export async function createRootConfig(
       slowTestThreshold: 10_000,
       coverage: {
         provider: 'istanbul',
-        include,
+        // With `include`, Vitest instruments every matching file, also the ones
+        // that no test loads. The test shards and the merge skip that, because
+        // one separate job reports those files (see the `COVERAGE_LOADED_ONLY`
+        // environment variable in the workflow).
+        include: process.env.COVERAGE_LOADED_ONLY ? undefined : include,
         exclude,
         reporter: checkThresholds ? ['text-summary'] : [],
         thresholds,
