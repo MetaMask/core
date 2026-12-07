@@ -5193,6 +5193,29 @@ describe('TradingService', () => {
       },
     );
 
+    it('stamps the live position margin type on the risk events, since no position is forwarded', async () => {
+      mockProvider.replacePositionTPSLLeg = vi
+        .fn()
+        .mockResolvedValue({ success: true });
+      mockGetPositions.mockResolvedValue([legPosition]);
+
+      await tradingService.replacePositionTPSLLeg({
+        provider: mockProvider,
+        params: { symbol: 'BTC', leg: 'tp', triggerPrice: '60000' },
+        context: { ...mockContext, getPositions: mockGetPositions },
+      });
+
+      const riskEvents = (
+        mockDeps.metrics.trackPerpsEvent as Mock
+      ).mock.calls.filter(
+        ([event]) => event === PerpsAnalyticsEvent.RiskManagement,
+      );
+      expect(riskEvents.map(([, props]) => props.margin_type)).toStrictEqual([
+        'cross',
+        'cross',
+      ]);
+    });
+
     it('prices the fee from the replaced trigger over the whole position', async () => {
       mockProvider.replacePositionTPSLLeg = vi
         .fn()
