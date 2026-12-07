@@ -24,11 +24,10 @@ import {
   CRYPTO_AUTH_METHODS,
   PAYMENT_TYPES,
   PRODUCT_TYPES,
+  RECURRING_INTERVALS,
   SUBSCRIPTION_STATUSES,
 } from './types.js';
 import type {
-  PricingResponse,
-  ProductPrice,
   RecurringInterval,
   Subscription,
   SubscriptionCryptoPaymentMethod,
@@ -41,9 +40,6 @@ export const MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_ID = 'money-account-plus-payer';
 // `@metamask/money-account-mfa-whitelist`, so this leaves the user time to
 // approve it.
 const MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_TIMEOUT_MS = 5 * 60_000;
-
-const NO_ELIGIBLE_SUBSCRIPTION_REASON =
-  'The premium migration needs a Money Account Plus subscription that has not ended, paid in crypto by the Money Account or the MPC Money Account';
 
 type AllowedActions =
   | ChompApiServiceGetDerivedIdentityByAddressAction
@@ -70,18 +66,22 @@ type MoneyAccountPlusCryptoPayment = {
 /**
  * Creates the binding migrator that moves a Money Account Plus subscription
  * that has not ended and was not canceled, paid by the Money Account, to the
- * MPC Money Account, in the `afterLink` phase, before the migration intents
- * are registered, because CHOMP only accepts the intents of a premium
- * migration once the successor holds the premium eligibility. The MPC Money Account signs a new
- * subscription delegation, which also registers its subscription intent, and
- * becomes the payer of the subscription.
+ * MPC Money Account, in the `afterLink` phase. The MPC Money Account signs a
+ * new subscription delegation, which also registers its subscription intent,
+ * and becomes the payer of the subscription.
+ *
+ * A premium migration needs the subscription intent of the MPC Money Account
+ * even when the user no longer pays for Money Account Plus: CHOMP keeps a
+ * migration premium once linked, and the subscription service downgrades the
+ * MPC Money Account afterwards. So when no subscription is moved, the MPC
+ * Money Account signs a subscription delegation anyway.
  *
  * `SubscriptionController:replacePaymentMethod` takes no idempotency key, so
  * instead of one, `reconcile` reads the payer fresh first and only moves a
  * subscription the Money Account still pays.
  *
- * Before the Money Account is linked, `checkBeforeLink` refuses a premium
- * migration the migrator could not complete, so the Money Account is not
+ * Before the Money Account is linked, `checkBeforeLink` refuses a migration
+ * whose subscription the migrator could not move, so the Money Account is not
  * frozen.
  *
  * Register it with `MoneyAccountLifecycleController:registerBindingMigrator`
@@ -108,17 +108,10 @@ export function createMoneyAccountPlusPayerMigrator({
 }
 
 /**
- * CHOMP makes a migration premium when the Money Account has premium
- * eligibility, which any Money Account Plus subscription that has not ended
- * gives, whoever pays for it, except one awaiting funds. A premium migration
- * can only complete once the MPC Money Account pays for a subscription that
- * gives the eligibility, so it is refused unless the Money Account pays for
- * one in crypto. The payer of a canceled subscription cannot be changed, so a
- * premium migration is refused while only a canceled subscription gives the
- * eligibility. Whenever `reconcile` would move a subscription, premium or
- * not, the migration is also refused while Money Account Plus has no price
- * for its interval, as `reconcile` would be blocked once the Money Account
- * is frozen.
+ * Refuses a migration when the Money Account pays in crypto for a
+ * subscription, which `reconcile` would move, whose interval Money Account
+ * Plus has no price for, even one awaiting funds, as `reconcile` would be
+ * blocked once the Money Account is frozen.
  *
  * @param messenger - The messenger of the migrator.
  * @param context - The check context.
@@ -135,41 +128,25 @@ async function checkBeforeLink(
     subscriptions,
     context.previousAddress,
   );
-  const isPremium = subscriptions.some(givesPremiumEligibility);
-  if (
-    isPremium &&
-    !(payment && givesPremiumEligibility(payment.subscription))
-  ) {
-    return {
-      status: 'refused',
-      reason: getPremiumRefusalReason(subscriptions),
-    };
-  }
   if (!payment) {
     return { status: 'allowed' };
   }
 
   const recurringInterval = payment.subscription.interval;
-  const price = findMoneyAccountPlusPrice(
-    await messenger.call('SubscriptionController:getPricing'),
-    recurringInterval,
-  );
-  return price
+  return (await hasMoneyAccountPlusPrice(messenger, recurringInterval))
     ? { status: 'allowed' }
-    : {
-        status: 'refused',
-        reason: `Money Account Plus has no '${recurringInterval}' price`,
-      };
+    : { status: 'refused', reason: getNoPriceReason(recurringInterval) };
 }
 
 /**
  * Moves the subscription when the Money Account pays for it. If CHOMP still
  * reports the subscription intent of the MPC Money Account missing once that
  * account pays, its subscription delegation is prepared again to register the
- * intent. If CHOMP reports it missing and neither account pays, the
- * migration waits for an eligible subscription, as the user can subscribe
- * again. A missing price for the subscription interval needs a fix, so it is
- * blocked.
+ * intent. If CHOMP reports it missing and neither account pays, the MPC Money
+ * Account signs a subscription delegation anyway, with the interval of the
+ * Money Account Plus subscription with the latest period, whatever its
+ * status, else monthly. A missing price for the interval of a subscription
+ * that is moved, or of that delegation, needs a fix, so it is blocked.
  *
  * @param messenger - The messenger of the migrator.
  * @param context - The binding migration context.
@@ -191,20 +168,16 @@ async function reconcile(
   if (payment) {
     const { subscription, cryptoPayment } = payment;
     const recurringInterval = subscription.interval;
-    const price = findMoneyAccountPlusPrice(
-      await messenger.call('SubscriptionController:getPricing'),
-      recurringInterval,
-    );
-    if (!price) {
-      return {
-        status: 'blocked',
-        reason: `Money Account Plus has no '${recurringInterval}' price`,
-      };
+    if (!(await hasMoneyAccountPlusPrice(messenger, recurringInterval))) {
+      return { status: 'blocked', reason: getNoPriceReason(recurringInterval) };
     }
     const delegationHash = await prepareSubscriptionDelegation(
       messenger,
       currentAddress,
-      subscription,
+      {
+        recurringInterval,
+        isTrialRequested: hasTrialPeriod(subscription),
+      },
     );
     await messenger.call('SubscriptionController:replacePaymentMethod', {
       subscriptionId: subscription.id,
@@ -233,33 +206,39 @@ async function reconcile(
     subscriptions,
     currentAddress,
   );
+  if (!isIntentMissing) {
+    return { status: currentPayment ? 'completed' : 'not_required' };
+  }
+
   if (currentPayment) {
-    if (isIntentMissing) {
-      await prepareSubscriptionDelegation(
-        messenger,
-        currentAddress,
-        currentPayment.subscription,
-      );
-    }
+    await prepareSubscriptionDelegation(messenger, currentAddress, {
+      recurringInterval: currentPayment.subscription.interval,
+      isTrialRequested: hasTrialPeriod(currentPayment.subscription),
+    });
     return { status: 'completed' };
   }
 
-  return isIntentMissing
-    ? { status: 'pending', reason: NO_ELIGIBLE_SUBSCRIPTION_REASON }
-    : { status: 'not_required' };
+  const recurringInterval =
+    findLatest(subscriptions)?.interval ?? RECURRING_INTERVALS.month;
+  if (!(await hasMoneyAccountPlusPrice(messenger, recurringInterval))) {
+    return { status: 'blocked', reason: getNoPriceReason(recurringInterval) };
+  }
+  await prepareSubscriptionDelegation(messenger, currentAddress, {
+    recurringInterval,
+    isTrialRequested: false,
+  });
+  return { status: 'completed' };
 }
 
 /**
  * Reads the status from `SubscriptionController`'s state and the migration
- * recorded in the context, without calling any backend. The migrator is
- * only completed once the MPC Money Account pays and CHOMP no longer reports
- * its subscription intent missing. While the Money Account pays, it is
- * pending, even after the migration, as only `reconcile` reads the pricing
- * fresh to tell whether it is blocked. When CHOMP reports the intent missing
- * and neither account pays, the status is `unknown`, as the cached
- * subscriptions may not have been fetched yet. It is also `unknown` while the
- * Money Account migrates without a recorded migration, as whether the
- * migration is premium is not known yet.
+ * recorded in the context, without calling any backend. While the Money
+ * Account pays, it is pending, even after the migration, as only `reconcile`
+ * reads the pricing fresh to tell whether it is blocked. Otherwise it is
+ * pending while CHOMP reports the subscription intent of the MPC Money
+ * Account missing, as `reconcile` registers it whoever pays. It is `unknown`
+ * while the Money Account migrates without a recorded migration, as whether
+ * the migration is premium is not known yet.
  *
  * @param messenger - The messenger of the migrator.
  * @param context - The binding migration context.
@@ -279,11 +258,14 @@ function getStatus(
   if (identityStatus === 'MIGRATING' && !migration) {
     return { status: 'unknown' };
   }
-  const isIntentMissing = isSubscriptionIntentMissing(migration);
-  if (findMoneyAccountPlusCryptoPayment(subscriptions, currentAddress)) {
-    return { status: isIntentMissing ? 'pending' : 'completed' };
+  if (isSubscriptionIntentMissing(migration)) {
+    return { status: 'pending' };
   }
-  return { status: isIntentMissing ? 'unknown' : 'not_required' };
+  return {
+    status: findMoneyAccountPlusCryptoPayment(subscriptions, currentAddress)
+      ? 'completed'
+      : 'not_required',
+  };
 }
 
 /**
@@ -312,29 +294,6 @@ function findMoneyAccountPlusCryptoPayment(
       givesPremiumEligibility(subscription),
     ) ?? payments[0]
   );
-}
-
-/**
- * Explains why a premium migration is refused when the Money Account pays
- * in crypto for no subscription that gives premium eligibility.
- *
- * @param subscriptions - The subscriptions.
- * @returns The reason.
- */
-function getPremiumRefusalReason(subscriptions: Subscription[]): string {
-  const subscription = subscriptions.find(
-    (entry) =>
-      givesPremiumEligibility(entry) &&
-      isMovableMoneyAccountPlusSubscription(entry),
-  );
-  if (!subscription) {
-    return 'Money Account Plus was canceled, and the payer of a canceled subscription cannot be changed until its paid period is over';
-  }
-  const payer =
-    subscription.paymentMethod.type === PAYMENT_TYPES.byCrypto
-      ? 'another account'
-      : 'card';
-  return `Money Account Plus is paid by ${payer}, and the migration can only move a payment in crypto from the Money Account`;
 }
 
 /**
@@ -400,28 +359,63 @@ function isSubscriptionIntentMissing(
   );
 }
 
+function hasTrialPeriod(subscription: Subscription): boolean {
+  return (subscription.trialPeriodDays ?? 0) > 0;
+}
+
+/**
+ * Finds the Money Account Plus subscription with the latest period, whatever
+ * its status.
+ *
+ * @param subscriptions - The subscriptions.
+ * @returns The subscription, if any.
+ */
+function findLatest(subscriptions: Subscription[]): Subscription | undefined {
+  const [latest] = subscriptions
+    .filter(({ products }) =>
+      products.some(
+        (product) => product.name === PRODUCT_TYPES.MONEY_ACCOUNT_PLUS,
+      ),
+    )
+    .sort(
+      (a, b) =>
+        Date.parse(b.currentPeriodStart) - Date.parse(a.currentPeriodStart),
+    );
+  return latest;
+}
+
 async function prepareSubscriptionDelegation(
   messenger: MoneyAccountPlusPayerMigratorMessenger,
   payerAddress: Hex,
-  subscription: Subscription,
+  {
+    recurringInterval,
+    isTrialRequested,
+  }: { recurringInterval: RecurringInterval; isTrialRequested: boolean },
 ): Promise<Hex> {
   const { delegationHash } = await messenger.call(
     'SubscriptionDelegationService:prepareDelegation',
     {
       product: PRODUCT_TYPES.MONEY_ACCOUNT_PLUS,
-      recurringInterval: subscription.interval,
+      recurringInterval,
       payerAddress,
-      isTrialRequested: (subscription.trialPeriodDays ?? 0) > 0,
+      isTrialRequested,
     },
   );
   return delegationHash;
 }
 
-function findMoneyAccountPlusPrice(
-  pricing: PricingResponse,
+async function hasMoneyAccountPlusPrice(
+  messenger: MoneyAccountPlusPayerMigratorMessenger,
   recurringInterval: RecurringInterval,
-): ProductPrice | undefined {
-  return pricing.products
-    .find((product) => product.name === PRODUCT_TYPES.MONEY_ACCOUNT_PLUS)
-    ?.prices.find((entry) => entry.interval === recurringInterval);
+): Promise<boolean> {
+  const pricing = await messenger.call('SubscriptionController:getPricing');
+  return (
+    pricing.products
+      .find((product) => product.name === PRODUCT_TYPES.MONEY_ACCOUNT_PLUS)
+      ?.prices.some((entry) => entry.interval === recurringInterval) ?? false
+  );
+}
+
+function getNoPriceReason(recurringInterval: RecurringInterval): string {
+  return `Money Account Plus has no '${recurringInterval}' price`;
 }

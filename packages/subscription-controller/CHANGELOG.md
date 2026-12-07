@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `getSubscriptions` updates subscription state even when a known payment method has missing or invalid details. ([#11967](https://github.com/MetaMask/core/pull/11967))
 - Reject subscription starts with `UserAlreadySubscribed` before checkout side effects when the same product already has an `awaiting_funds`, `paused`, `past_due`, or `unpaid` subscription ([#11950](https://github.com/MetaMask/core/pull/11950))
 
+### Fixed
+
+- The `money-account-plus-payer` migrator no longer refuses or waits on a premium migration the Money Account doesn't pay for in crypto; the MPC Money Account signs its subscription delegation anyway, with the interval of the latest Money Account Plus subscription or monthly ([#11930](https://github.com/MetaMask/core/pull/11930))
+
 ## [17.0.0]
 
 ### Added
