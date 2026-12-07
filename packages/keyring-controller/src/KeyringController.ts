@@ -1703,16 +1703,7 @@ export class KeyringController<
       );
     }
 
-    // `@metamask/eth-hd-keyring` and `@metamask/eth-simple-keyring` still type
-    // transactions with `@ethereumjs/tx` v5. The transaction is only used
-    // through its `sign` method, which is unchanged in v10.
-    return await keyring.signTransaction(
-      address,
-      transaction as unknown as Parameters<
-        NonNullable<EthKeyring['signTransaction']>
-      >[1],
-      opts,
-    );
+    return await keyring.signTransaction(address, transaction, opts);
   }
 
   /**
