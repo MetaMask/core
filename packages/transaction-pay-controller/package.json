@@ -1,6 +1,6 @@
 {
   "name": "@metamask/transaction-pay-controller",
-  "version": "34.0.0",
+  "version": "34.1.0",
   "description": "Manages alternate payment strategies to provide required funds for transactions in MetaMask",
   "keywords": [
     "Ethereum",
@@ -60,7 +60,7 @@
     "@metamask/accounts-controller": "^40.2.1",
     "@metamask/assets-controller": "^22.0.2",
     "@metamask/base-controller": "^10.1.0",
-    "@metamask/controller-utils": "^13.0.0",
+    "@metamask/controller-utils": "^13.1.0",
     "@metamask/gas-fee-controller": "^27.1.1",
     "@metamask/keyring-controller": "^28.2.2",
     "@metamask/messenger": "^3.0.0",
