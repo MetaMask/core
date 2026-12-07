@@ -6,6 +6,10 @@ import { createModuleLogger, lifecycleLogger } from '../logger.js';
 import type { TransactionMeta } from '../types.js';
 import { TransactionStatus } from '../types.js';
 import { signAuthorizationList } from '../utils/eip7702.js';
+import {
+  isPQAccount,
+  signPQTransaction,
+} from '../utils/frame-transaction/sign.js';
 import { checkGasFeeTokenBeforePublish } from '../utils/gas-fee-tokens.js';
 import { prepareTransaction, serializeTransaction } from '../utils/prepare.js';
 import { getTransaction, getTransactionOrThrow } from '../utils/state.js';
@@ -131,6 +135,33 @@ export async function signTransactionMeta(
 
   const finalTransactionMeta = getTransactionOrThrow(getState(), transactionId);
   const { txParams: finalTxParams } = finalTransactionMeta;
+
+  if (isPQAccount(messenger, from)) {
+    startTransactionApproval(dependencies, transactionId);
+    log('Signing PQ frame transaction', finalTxParams);
+
+    const { rawTx } = await signPQTransaction({
+      messenger,
+      transactionMeta: finalTransactionMeta,
+    });
+
+    const signedTransactionMeta = {
+      ...cloneDeep(finalTransactionMeta),
+      rawTx,
+      status: TransactionStatus.signed as const,
+    };
+
+    persistTransaction(
+      signedTransactionMeta,
+      'TransactionController#approveTransaction - PQ frame transaction signed',
+    );
+
+    messenger.publish('TransactionController:transactionStatusUpdated', {
+      transactionMeta: signedTransactionMeta,
+    });
+
+    return rawTx;
+  }
   const unsignedEthTx = prepareTransaction(chainId, finalTxParams);
 
   startTransactionApproval(dependencies, transactionId);

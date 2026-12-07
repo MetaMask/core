@@ -30,6 +30,9 @@ export const FrameReceiptStatus = {
   Success: 1,
 } as const;
 
+/** Keyring type managing post-quantum (ML-DSA-44) frame accounts. */
+export const PQ_KEYRING_TYPE = 'PQ Keyring';
+
 /** Experimental stateless PQ account factory predeployed on the local devnet. */
 export const PQ_ACCOUNT_FACTORY_ADDRESS: Hex =
   '0x00000000000000000000000000000000008141f0';

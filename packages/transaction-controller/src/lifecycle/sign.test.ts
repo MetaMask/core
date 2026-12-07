@@ -23,6 +23,7 @@ import {
 vi.mock('../utils/prepare.js');
 vi.mock('../utils/provider.js');
 vi.mock('../utils/eip7702.js');
+vi.mock('../utils/frame-transaction/sign.js');
 vi.mock('../utils/gas-fee-tokens.js');
 
 // ---------------------------------------------------------------------------
