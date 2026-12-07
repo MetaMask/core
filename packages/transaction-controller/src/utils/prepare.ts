@@ -1,12 +1,12 @@
 import type { ChainConfig } from '@ethereumjs/common';
-import { Common, Hardfork } from '@ethereumjs/common';
+import { createCustomCommon, Hardfork, Mainnet } from '@ethereumjs/common';
+import type { Common } from '@ethereumjs/common';
 import type { TypedTransaction, TypedTxData } from '@ethereumjs/tx';
-import { TransactionFactory } from '@ethereumjs/tx';
+import { createTx } from '@ethereumjs/tx';
 import { bytesToHex } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
-import { cloneDeep } from 'lodash-es';
 
-import type { AuthorizationList, TransactionParams } from '../types.js';
+import type { TransactionParams } from '../types.js';
 
 export const HARDFORK = Hardfork.Prague;
 
@@ -21,12 +21,10 @@ export function prepareTransaction(
   chainId: Hex,
   txParams: TransactionParams,
 ): TypedTransaction {
-  const normalizedData = normalizeParams(txParams);
-
   // Does not allow `gasPrice` on type 4 transactions.
-  const data = normalizedData as TypedTxData;
+  const data = txParams as TypedTxData;
 
-  return TransactionFactory.fromTxData(data, {
+  return createTx(data, {
     freeze: false,
     common: getCommonConfiguration(chainId),
   });
@@ -41,7 +39,7 @@ export function prepareTransaction(
  */
 export function serializeTransaction(chainId: Hex, txData: TypedTxData): Hex {
   return bytesToHex(
-    TransactionFactory.fromTxData(txData, {
+    createTx(txData, {
       freeze: false,
       common: getCommonConfiguration(chainId),
     }).serialize(),
@@ -60,57 +58,7 @@ function getCommonConfiguration(chainId: Hex): Common {
     defaultHardfork: HARDFORK,
   };
 
-  return Common.custom(customChainParams, {
+  return createCustomCommon(customChainParams, Mainnet, {
     eips: [7702],
   });
-}
-
-/**
- * Normalize the transaction parameters for compatibility with `ethereumjs/tx`.
- *
- * @param params - The transaction parameters to normalize.
- * @returns The normalized transaction parameters.
- */
-function normalizeParams(params: TransactionParams): TransactionParams {
-  const newParams = cloneDeep(params);
-  normalizeAuthorizationList(newParams.authorizationList);
-  return newParams;
-}
-
-/**
- * Normalize the authorization list for `ethereumjs/tx` compatibility.
- *
- * @param authorizationList - The list of authorizations to normalize.
- */
-function normalizeAuthorizationList(
-  authorizationList?: AuthorizationList,
-): void {
-  if (!authorizationList) {
-    return;
-  }
-
-  for (const authorization of authorizationList) {
-    authorization.nonce = removeLeadingZeroes(authorization.nonce);
-    authorization.r = removeLeadingZeroes(authorization.r);
-    authorization.s = removeLeadingZeroes(authorization.s);
-    authorization.yParity = removeLeadingZeroes(authorization.yParity);
-  }
-}
-
-/**
- * Remove leading zeroes from a hexadecimal string.
- *
- * @param value - The hexadecimal string to process.
- * @returns The processed hexadecimal string.
- */
-function removeLeadingZeroes(value: Hex | undefined): Hex | undefined {
-  if (!value) {
-    return value;
-  }
-
-  if (value === '0x0') {
-    return '0x';
-  }
-
-  return (value.replace?.(/^0x(00)+/u, '0x') as Hex) ?? value;
 }

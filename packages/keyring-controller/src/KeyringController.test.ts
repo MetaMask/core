@@ -1,6 +1,6 @@
-import { Chain, Common, Hardfork } from '@ethereumjs/common';
+import { createCustomCommon, Hardfork, Mainnet } from '@ethereumjs/common';
 import type { TypedTxData } from '@ethereumjs/tx';
-import { TransactionFactory } from '@ethereumjs/tx';
+import { createTx } from '@ethereumjs/tx';
 import { deriveStateFromMetadata } from '@metamask/base-controller';
 import { HdKeyring } from '@metamask/eth-hd-keyring';
 import {
@@ -93,7 +93,7 @@ const privateKey =
   '1e4e6a4c0c077f4ae8ddfbf372918e61dd0fb4a4cfa592cb16e7546d505e68fc';
 const password = 'password123';
 
-const commonConfig = { chain: Chain.Goerli, hardfork: Hardfork.Berlin };
+const commonConfig = { chainId: 5 };
 
 const defaultKeyrings: SerializedKeyring[] = [
   {
@@ -2598,8 +2598,10 @@ describe('KeyringController', () => {
             to: '0x51253087e6f8358b5f10c0a94315d69db3357859',
             value: '0x5208',
           };
-          const unsignedEthTx = TransactionFactory.fromTxData(txParams, {
-            common: new Common(commonConfig),
+          const unsignedEthTx = createTx(txParams, {
+            common: createCustomCommon(commonConfig, Mainnet, {
+              hardfork: Hardfork.Berlin,
+            }),
             freeze: false,
           });
           expect(unsignedEthTx.v).toBeUndefined();
@@ -2623,8 +2625,10 @@ describe('KeyringController', () => {
               to: '0x51253087e6f8358b5f10c0a94315d69db3357859',
               value: '0x5208',
             };
-            const unsignedEthTx = TransactionFactory.fromTxData(txParams, {
-              common: new Common(commonConfig),
+            const unsignedEthTx = createTx(txParams, {
+              common: createCustomCommon(commonConfig, Mainnet, {
+                hardfork: Hardfork.Berlin,
+              }),
               freeze: false,
             });
             expect(unsignedEthTx.v).toBeUndefined();
