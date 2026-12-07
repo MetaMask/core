@@ -506,7 +506,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
       }
       if (
         !immediate &&
-        Object.keys(this.state.syncQueue).length === 0 &&
+        !this.#hasQueuedAccounts() &&
         this.#proofReconciliationAttempted
       ) {
         return { status: 'completed', queue: null, reconciliation: [] };
@@ -529,6 +529,15 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
   }
 
   /**
+   * Check whether any account batches are queued for submission.
+   *
+   * @returns Whether the sync queue contains any batches.
+   */
+  #hasQueuedAccounts(): boolean {
+    return Object.keys(this.state.syncQueue).length > 0;
+  }
+
+  /**
    * Process the existing queue and repair missing proofs while holding the mutex.
    *
    * @param forceReconciliation - Whether to allow another reconciliation this session.
@@ -537,7 +546,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
   async #processSync(
     forceReconciliation: boolean,
   ): Promise<ProfileMetricsSyncResult> {
-    if (Object.keys(this.state.syncQueue).length === 0) {
+    if (!this.#hasQueuedAccounts()) {
       // Previously reported accounts may still need proofs, even with no work queued.
       return {
         status: 'completed',
