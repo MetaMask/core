@@ -10,8 +10,8 @@ import type {
   DefaultEvents,
   RootMessenger,
 } from '../initialization/defaults.js';
-import { defaultMethodHandlers } from './default/index.js';
-import type { DefaultApiMiddlewareContext } from './default/types.js';
+import { defaultMethodHandlers } from './handlers/index.js';
+import type { DefaultApiMiddlewareContext } from './handlers/types.js';
 import type { WalletMethodHandlers } from './types.js';
 
 export type CreateDefaultApiOptions = {
