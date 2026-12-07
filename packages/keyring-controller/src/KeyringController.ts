@@ -1040,11 +1040,8 @@ export class KeyringController<
           return existingAccount;
         }
 
-        await keyring.addAccounts(1);
-
-        const addedAccountAddress = (
-          await this.#getAccountsFromKeyrings()
-        ).find((selectedAddress) => !oldAccounts.includes(selectedAddress));
+        const [createdAddress] = await keyring.addAccounts(1);
+        const addedAccountAddress = normalize(createdAddress);
         assertIsStrictHexString(addedAccountAddress);
 
         return addedAccountAddress;

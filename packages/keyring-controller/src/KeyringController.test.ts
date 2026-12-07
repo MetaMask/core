@@ -8200,6 +8200,62 @@ describe('KeyringController atomic keyring support', () => {
     );
   });
 
+  it("returns each concurrent atomic addition's own normalized address", async () => {
+    await withController(
+      {
+        keyringBuilders: [
+          buildFakeAtomicKeyringBuilder(createFakeRemoteService()),
+        ],
+      },
+      async ({ controller }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const [keyring] = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        ) as FakeAtomicKeyring[];
+        const addresses: Hex[] = [
+          FAKE_ATOMIC_ACCOUNT_ADDRESS,
+          '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        ];
+        const accounts: Hex[] = [];
+        const secondStarted = createDeferred<void>();
+        const firstCommitted = createDeferred<void>();
+        const bothCommitted = createDeferred<void>();
+        vi.spyOn(keyring, 'getAccounts').mockImplementation(async () => [
+          ...accounts,
+        ]);
+        vi.spyOn(keyring, 'addAccounts')
+          .mockImplementationOnce(async () => {
+            await secondStarted.promise;
+            await keyring.commit(() => {
+              accounts.push(addresses[0]);
+            });
+            firstCommitted.resolve();
+            await bothCommitted.promise;
+            return [addresses[0]];
+          })
+          .mockImplementationOnce(async () => {
+            secondStarted.resolve();
+            // Model the keyring's write lock: mutations run sequentially.
+            await firstCommitted.promise;
+            await keyring.commit(() => {
+              accounts.push(addresses[1]);
+            });
+            bothCommitted.resolve();
+            return [addresses[1]];
+          });
+
+        const results = await Promise.all([
+          controller.addNewAccountForKeyring(keyring),
+          controller.addNewAccountForKeyring(keyring),
+        ]);
+
+        expect(results).toStrictEqual(
+          addresses.map((address) => address.toLowerCase()),
+        );
+      },
+    );
+  });
+
   it('removes an account through an atomic update and destroys its empty keyring', async () => {
     await withController(
       {
