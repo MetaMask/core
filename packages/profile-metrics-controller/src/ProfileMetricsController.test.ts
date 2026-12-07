@@ -567,7 +567,13 @@ describe('ProfileMetricsController', () => {
       },
     );
 
-    it.each([
+    it.each<{
+      scenario: string;
+      verified: { account: string; scopes: string[] }[];
+      nonces: Record<string, string>;
+      signedProofs: AccountOwnershipProof[];
+      expected: Omit<ProofReconciliationResult, 'candidateCount'>;
+    }>([
       {
         scenario: 'success',
         verified: [],
