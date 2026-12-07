@@ -1,4 +1,4 @@
-import { personalSignHandler } from "./personal-sign.js";
+import { personalSignHandler } from './personal-sign.js';
 
 export const defaultMethodHandlers = {
   personal_sign: personalSignHandler,
