@@ -844,6 +844,27 @@ describe('PerpsController default provider', () => {
     });
   });
 
+  it('routes explorer URLs to the named venue without switching the default', () => {
+    setupAggregatedMode('hyperliquid');
+    mockProvider.getBlockExplorerUrl.mockReturnValue(
+      'https://hl.example/account',
+    );
+    lighterProvider.getBlockExplorerUrl = vi.fn(
+      (address) => `https://lighter.example/address/${address}`,
+    );
+    mockMarketDataServiceInstance.getBlockExplorerUrl.mockImplementation(
+      ({ provider, address }: { provider: PerpsProvider; address?: string }) =>
+        provider.getBlockExplorerUrl(address),
+    );
+
+    expect(controller.getBlockExplorerUrl(selectedAddress, 'lighter')).toBe(
+      `https://lighter.example/address/${selectedAddress}`,
+    );
+    expect(controller.getBlockExplorerUrl(selectedAddress)).toBe(
+      'https://hl.example/account',
+    );
+  });
+
   describe('getExchangeAccountStatus', () => {
     it('routes an aggregated read to the named venue instead of the default', async () => {
       const status = { registered: true, accountIndex: 28 };

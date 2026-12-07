@@ -259,6 +259,7 @@ import {
   formatHyperLiquidPrice,
   formatHyperLiquidSize,
   HYPERLIQUID_SCALE_CLOID_MARKER,
+  HYPERLIQUID_ZERO_HASH,
   parseAssetName,
   readScaleGroupId,
 } from '../utils/hyperLiquidAdapter.js';
@@ -16439,6 +16440,9 @@ export class HyperLiquidProvider implements PerpsProvider {
       return fills;
     } catch (error) {
       this.#deps.debugLogger.log('Error getting user fills:', error);
+      if (params?.throwOnUnavailable) {
+        throw error;
+      }
       return [];
     }
   }
@@ -16893,12 +16897,15 @@ export class HyperLiquidProvider implements PerpsProvider {
         amountUsd: delta.usdc,
         rate: delta.fundingRate,
         timestamp: time,
-        transactionHash: hash,
+        ...(HYPERLIQUID_ZERO_HASH.test(hash) ? {} : { transactionHash: hash }),
       }));
 
       return funding;
     } catch (error) {
       this.#deps.debugLogger.log('Error getting user funding:', error);
+      if (params?.throwOnUnavailable) {
+        throw error;
+      }
       return [];
     }
   }
@@ -16910,12 +16917,14 @@ export class HyperLiquidProvider implements PerpsProvider {
    * @param params.accountId - The CAIP account ID.
    * @param params.startTime - Start timestamp in milliseconds.
    * @param params.endTime - End timestamp in milliseconds.
+   * @param params.throwOnUnavailable - Reject if the history could not be read.
    * @returns The result of the operation.
    */
   async getUserNonFundingLedgerUpdates(params?: {
     accountId?: string;
     startTime?: number;
     endTime?: number;
+    throwOnUnavailable?: boolean;
   }): Promise<RawLedgerUpdate[]> {
     try {
       // Read-only operation: only need client initialization
@@ -16942,6 +16951,9 @@ export class HyperLiquidProvider implements PerpsProvider {
         ),
         this.#getErrorContext('getUserNonFundingLedgerUpdates', params),
       );
+      if (params?.throwOnUnavailable) {
+        throw error;
+      }
       return [];
     }
   }
@@ -16983,12 +16995,14 @@ export class HyperLiquidProvider implements PerpsProvider {
    * @param params.accountId - The CAIP account ID.
    * @param params.startTime - Start timestamp in milliseconds.
    * @param params.endTime - End timestamp in milliseconds.
+   * @param params.throwOnUnavailable - Reject if the history could not be read.
    * @returns The result of the operation.
    */
   async getUserHistory(params?: {
     accountId?: CaipAccountId;
     startTime?: number;
     endTime?: number;
+    throwOnUnavailable?: boolean;
   }): Promise<UserHistoryItem[]> {
     try {
       // Read-only operation: only need client initialization
@@ -17013,6 +17027,9 @@ export class HyperLiquidProvider implements PerpsProvider {
         ensureError(error, 'HyperLiquidProvider.getUserHistory'),
         this.#getErrorContext('getUserHistory'),
       );
+      if (params?.throwOnUnavailable) {
+        throw error;
+      }
       return [];
     }
   }

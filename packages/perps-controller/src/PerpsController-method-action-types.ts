@@ -1580,10 +1580,11 @@ export type PerpsControllerRefreshEligibilityAction = {
 };
 
 /**
- * Get block explorer URL for an address or just the base URL
+ * Get block explorer URL for an address or just the base URL.
  *
- * @param address - Optional address to append to the base URL
- * @returns Block explorer URL
+ * @param address - Optional address to append to the base URL.
+ * @param providerId - Optional venue that owns the activity; defaults to the active route.
+ * @returns Block explorer URL.
  */
 export type PerpsControllerGetBlockExplorerUrlAction = {
   type: `PerpsController:getBlockExplorerUrl`;

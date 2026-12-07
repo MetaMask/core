@@ -1558,8 +1558,11 @@ const LIGHTER_TWAP_CANCEL_UNSUPPORTED =
 
 const LIGHTER_NOT_SUPPORTED_ERROR = 'Lighter operation not yet supported';
 const LIGHTER_SIGNER_UNAVAILABLE_ERROR = 'Lighter signer bridge not configured';
-const LIGHTER_MAINNET_EXPLORER_URL = 'https://scan.lighter.xyz';
-const LIGHTER_TESTNET_EXPLORER_URL = 'https://testnet.zklighter.elliot.ai';
+const LIGHTER_HISTORY_PAGE_CAP = 100;
+const LIGHTER_FUNDING_MAX_PAGE_SIZE = 100;
+const LIGHTER_FUNDING_DEFAULT_LIMIT = 50;
+const LIGHTER_MAINNET_EXPLORER_URL = 'https://app.lighter.xyz/explorer';
+const LIGHTER_TESTNET_EXPLORER_URL = 'https://testnet.app.lighter.xyz/explorer';
 const LIGHTER_TRIGGER_WIRE_TYPES: Readonly<Record<TriggerOrderType, number>> =
   Object.freeze({
     stop_market: LIGHTER_ORDER_TYPE_STOP_LOSS,
@@ -18202,9 +18205,6 @@ export class LighterProvider implements PerpsProvider {
         'Lighter fill history can only query the selected wallet account',
       );
     }
-    if (params?.aggregateByTime) {
-      throw new Error('Lighter fill history does not support aggregateByTime');
-    }
     if (
       params?.startTime !== undefined &&
       params.endTime !== undefined &&
@@ -18233,7 +18233,7 @@ export class LighterProvider implements PerpsProvider {
       const fills: OrderFill[] = [];
       let cursor: string | undefined;
       let reachedStartBoundary = false;
-      for (let page = 0; page < 100; page += 1) {
+      for (let page = 0; page < LIGHTER_HISTORY_PAGE_CAP; page += 1) {
         const { trades, nextCursor } = await this.#clientService.getTrades(
           accountIndex,
           token,
@@ -18299,33 +18299,89 @@ export class LighterProvider implements PerpsProvider {
     );
   }
 
+  /**
+   * Lighter history is read with the selected wallet's venue session.
+   *
+   * @param accountId - Explicit wallet scope, when requested.
+   */
+  #assertHistoryAccount(accountId?: string): void {
+    if (
+      accountId !== undefined &&
+      getCaipAccountAddress(accountId) !==
+        this.#walletService.getUserAddress().toLowerCase()
+    ) {
+      throw new Error(
+        'Lighter history can only query the selected wallet account',
+      );
+    }
+  }
+
   async getFunding(
-    _params?: GetFundingParams,
+    params?: GetFundingParams,
     _options?: PerpsReadOptions,
   ): Promise<Funding[]> {
+    const { startTime, endTime, limit } = params ?? {};
+    const useDefaultPage =
+      startTime === undefined && endTime === undefined && limit === undefined;
+    const requestedLimit =
+      limit ??
+      (startTime === undefined ? LIGHTER_FUNDING_DEFAULT_LIMIT : Infinity);
+    const pageSize = useDefaultPage
+      ? LIGHTER_FUNDING_DEFAULT_LIMIT
+      : LIGHTER_FUNDING_MAX_PAGE_SIZE;
+    if (requestedLimit <= 0) {
+      return [];
+    }
+
     try {
+      this.#assertHistoryAccount(params?.accountId);
       this.#ensureSessionBinding();
       const generation = this.#sessionGeneration;
       const accountIndex = await this.#ensureAccountIndex();
       const token = await this.#getAuthToken();
       await this.#ensureMarkets();
-      const response = await this.#clientService.getPositionFundings(
-        accountIndex,
-        token,
+      const rows: Funding[] = [];
+      let cursor: string | undefined;
+      for (let page = 0; page < LIGHTER_HISTORY_PAGE_CAP; page += 1) {
+        const { positionFundings, nextCursor } =
+          await this.#clientService.getPositionFundings(
+            accountIndex,
+            token,
+            pageSize,
+            cursor,
+          );
+        this.#assertSession(generation);
+        for (const entry of positionFundings) {
+          const timestamp = entry.timestamp * 1000;
+          if (startTime !== undefined && timestamp < startTime) {
+            return rows;
+          }
+          if (endTime !== undefined && timestamp > endTime) {
+            continue;
+          }
+          rows.push({
+            symbol:
+              this.#marketsById.get(entry.marketId)?.symbol ??
+              String(entry.marketId),
+            // `change` is the signed USDC funding flow for the account's side.
+            amountUsd: entry.change,
+            rate: entry.rate,
+            timestamp,
+          });
+          if (rows.length >= requestedLimit) {
+            return rows;
+          }
+        }
+        if (useDefaultPage || !nextCursor || positionFundings.length === 0) {
+          return rows;
+        }
+        cursor = nextCursor;
+      }
+      throw new Error(
+        `${LIGHTER_DATA_INTEGRITY_PREFIX} funding history pagination did not reach the requested boundary`,
       );
-      this.#assertSession(generation);
-      return response.positionFundings.map((entry) => ({
-        symbol:
-          this.#marketsById.get(entry.marketId)?.symbol ??
-          String(entry.marketId),
-        // `change` is the signed USDC funding flow for the account's side.
-        amountUsd: entry.change,
-        rate: entry.rate,
-        timestamp: entry.timestamp * 1000,
-      }));
     } catch (error) {
-      if (this.#mustSurfaceReadError(error)) {
-        // Capability gates must surface, never degrade into empty state.
+      if (params?.throwOnUnavailable || this.#mustSurfaceReadError(error)) {
         throw error;
       }
       this.#deps.debugLogger.log('[LighterProvider] getFunding failed', {
@@ -18339,8 +18395,10 @@ export class LighterProvider implements PerpsProvider {
     accountId?: string;
     startTime?: number;
     endTime?: number;
+    throwOnUnavailable?: boolean;
   }): Promise<RawLedgerUpdate[]> {
     try {
+      this.#assertHistoryAccount(params?.accountId);
       this.#ensureSessionBinding();
       const generation = this.#sessionGeneration;
       const accountIndex = await this.#ensureAccountIndex();
@@ -18380,8 +18438,7 @@ export class LighterProvider implements PerpsProvider {
           (endTime === undefined || update.time <= endTime),
       );
     } catch (error) {
-      if (this.#mustSurfaceReadError(error)) {
-        // Capability gates must surface, never degrade into empty state.
+      if (params?.throwOnUnavailable || this.#mustSurfaceReadError(error)) {
         throw error;
       }
       this.#deps.debugLogger.log(
@@ -18396,8 +18453,10 @@ export class LighterProvider implements PerpsProvider {
     accountId?: CaipAccountId;
     startTime?: number;
     endTime?: number;
+    throwOnUnavailable?: boolean;
   }): Promise<UserHistoryItem[]> {
     try {
+      this.#assertHistoryAccount(params?.accountId);
       this.#ensureSessionBinding();
       const generation = this.#sessionGeneration;
       const accountIndex = await this.#ensureAccountIndex();
@@ -18447,8 +18506,7 @@ export class LighterProvider implements PerpsProvider {
           (endTime === undefined || item.timestamp <= endTime),
       );
     } catch (error) {
-      if (this.#mustSurfaceReadError(error)) {
-        // Capability gates must surface, never degrade into empty state.
+      if (params?.throwOnUnavailable || this.#mustSurfaceReadError(error)) {
         throw error;
       }
       this.#deps.debugLogger.log('[LighterProvider] getUserHistory failed', {
@@ -21633,6 +21691,6 @@ export class LighterProvider implements PerpsProvider {
     const baseUrl = this.#isTestnet
       ? LIGHTER_TESTNET_EXPLORER_URL
       : LIGHTER_MAINNET_EXPLORER_URL;
-    return address ? `${baseUrl}/address/${address}` : baseUrl;
+    return address ? `${baseUrl}/accounts/${address}` : baseUrl;
   }
 }

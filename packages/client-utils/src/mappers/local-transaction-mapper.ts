@@ -363,7 +363,10 @@ export function mapLocalTransaction(
 
     case TransactionType.perpsDeposit:
     case TransactionType.perpsDepositAndOrder:
-    case TransactionType.perpsWithdraw: {
+    case TransactionType.perpsLighterDeposit:
+    case TransactionType.perpsLighterDepositAndOrder:
+    case TransactionType.perpsWithdraw:
+    case TransactionType.perpsLighterWithdraw: {
       const token = to
         ? {
             direction: 'out' as const,
@@ -381,7 +384,8 @@ export function mapLocalTransaction(
 
       return {
         type:
-          transactionType === TransactionType.perpsWithdraw
+          transactionType === TransactionType.perpsWithdraw ||
+          transactionType === TransactionType.perpsLighterWithdraw
             ? 'perpsWithdraw'
             : 'perpsAddFunds',
         ...common,

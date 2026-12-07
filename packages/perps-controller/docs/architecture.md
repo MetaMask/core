@@ -71,6 +71,12 @@ Code: `src/utils/`, `src/constants/`, `src/selectors.ts`, `src/PerpsController.t
 
 `activeProvider` defaults to `hyperliquid`. When the `perpsMultiProviderModeEnabled` remote flag is on, the migration moves a direct venue to `aggregated`, unless the user picked a provider explicitly. On the first migration that venue becomes `defaultProvider` when the user has not saved one. A flag set to disabled restores direct mode. `effectiveProvider` records the venue writes go to and is never restored from a persisted snapshot.
 
+### Activity history
+
+In aggregated mode, fills, cached fills, funding, user history and non-funding ledger reads query all active venues and tag each row with its `providerId`. Non-funding ledger updates are sorted newest first. The default is a best-effort read. Pass `throwOnUnavailable: true` to receive a `HistoryDiscoveryError` with tagged `rows` from healthy venues and `failures` for unavailable venues; direct venue reads reject with the venue error. Strict and lenient funding and fill requests do not share coalesced results.
+
+Lighter history uses the selected wallet's venue session. A request that explicitly names a different wallet cannot return the selected wallet's data. Lighter fills are per execution even when `aggregateByTime` is set. Lighter funding pages within the requested time range without supporting `offset`; without a time range or limit it reads the newest 50 entries. For funding explorer links, pass the account address and the row's `providerId` to `getBlockExplorerUrl`; funding rows may not have a transaction hash.
+
 ### Routing helpers
 
 | Helper                          | Job                                                                                                                                                                                              |

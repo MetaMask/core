@@ -20,6 +20,7 @@ import {
 // the way a client imports it, so a dropped or renamed export fails here.
 import {
   createErrorResult,
+  HistoryDiscoveryError,
   HYPERLIQUID_L1_ACTION_DOMAIN_NAME,
   HYPERLIQUID_L1_ACTION_PRIMARY_TYPE,
   isPerpsErrorCode,
@@ -102,6 +103,12 @@ import {
 import { assertExpectedPosition } from '../src/utils/positionProtection.js';
 
 describe('@metamask/perps-controller public API', () => {
+  it('exports the strict history discovery error from the package', () => {
+    const error = new HistoryDiscoveryError({ rows: [], failures: [] });
+    expect(error).toBeInstanceOf(Error);
+    expect(error.name).toBe('HistoryDiscoveryError');
+  });
+
   it('exports the durable recovery account capacity', () => {
     expect(LIGHTER_RECOVERY_ACCOUNT_INDEX_LIMIT).toBe(64);
   });

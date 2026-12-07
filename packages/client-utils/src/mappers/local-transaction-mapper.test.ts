@@ -423,6 +423,37 @@ describe('mapLocalTransaction', () => {
       },
     });
   });
+  it.each([
+    [
+      TransactionType.perpsLighterDeposit,
+      localTransactionFixtures.mapInputs.mapsAPerpsDepositLocalTransaction,
+      'perpsAddFunds',
+    ],
+    [
+      TransactionType.perpsLighterDepositAndOrder,
+      localTransactionFixtures.mapInputs.mapsAPerpsDepositLocalTransaction,
+      'perpsAddFunds',
+    ],
+    [
+      TransactionType.perpsLighterWithdraw,
+      localTransactionFixtures.mapInputs.mapsAPerpsWithdrawalLocalTransaction,
+      'perpsWithdraw',
+    ],
+  ] as const)(
+    'maps %s with the same activity data as Hyperliquid',
+    (type, fixture, activityType) => {
+      const transaction = { ...fixture.initialTransaction, type };
+      const activity = mapLocal({
+        ...fixture,
+        initialTransaction: transaction,
+        primaryTransaction: transaction,
+        transactions: [transaction],
+      });
+
+      expect(activity.type).toBe(activityType);
+      expect(activity).toStrictEqual(mapLocal(fixture));
+    },
+  );
   it('maps a Perps deposit local transaction to a Perps add funds activity', () => {
     const item = mapLocal(
       localTransactionFixtures.mapInputs.mapsAPerpsDepositLocalTransaction,

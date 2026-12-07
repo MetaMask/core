@@ -5004,7 +5004,7 @@
       "count": 1
     },
     "typescript/return-await": {
-      "count": 30
+      "count": 29
     }
   },
   "packages/perps-controller/src/providers/HyperLiquidProvider.ts": {

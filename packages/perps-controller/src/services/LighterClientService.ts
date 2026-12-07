@@ -503,6 +503,7 @@ const ResponseStructs = {
   }),
   fundings: type({
     ...BaseResponseStruct.schema,
+    nextCursor: optional(string()),
     positionFundings: array(
       type({
         timestamp: NonNegativeIntegerStruct,
@@ -1154,15 +1155,17 @@ export class LighterClientService {
    * @param accountIndex - The Lighter account index.
    * @param authToken - Auth token minted by the signer.
    * @param limit - Max entries.
+   * @param cursor - Opaque next-page cursor from the previous response.
    * @returns Position fundings payload.
    */
   async getPositionFundings(
     accountIndex: number,
     authToken: string,
     limit = 50,
+    cursor?: string,
   ): Promise<LighterPositionFundingsResponse> {
     return await this.#get<LighterPositionFundingsResponse>(
-      `/api/v1/positionFunding?account_index=${accountIndex}&market_id=255&limit=${limit}&sort_by=timestamp&side=all`,
+      `/api/v1/positionFunding?account_index=${accountIndex}&market_id=255&limit=${limit}&sort_by=timestamp&side=all${cursor === undefined ? '' : `&cursor=${encodeURIComponent(cursor)}`}`,
       ResponseStructs.fundings,
       { authorization: authToken },
     );

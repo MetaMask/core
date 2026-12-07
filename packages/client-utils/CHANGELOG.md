@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 - Bump `eth-chainlist` from `^0.0.888` to `^0.0.892` ([#11965](https://github.com/MetaMask/core/pull/11965))
 
+### Fixed
+
+- Classify local `perpsLighterDeposit` and `perpsLighterDepositAndOrder` transactions as Perps add-funds activity and `perpsLighterWithdraw` as Perps withdrawal activity, with the same data as their Hyperliquid counterparts. (PR pending)
+
 ## [3.5.0]
 
 ### Added

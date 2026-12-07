@@ -20,6 +20,7 @@ import { SubscriptionMultiplexer } from '../aggregation/SubscriptionMultiplexer.
 import { PERPS_CONSTANTS } from '../constants/perpsConfig.js';
 import {
   createTpslLegReplaceUnsupportedError,
+  HistoryDiscoveryError,
   OrderDiscoveryError,
 } from '../errors.js';
 import { createAvailableToTradeUnavailableError } from '../internal/availableToTrade.js';
@@ -514,6 +515,53 @@ export class AggregatedPerpsProvider implements PerpsProvider {
       }
     });
     return successful;
+  }
+
+  /**
+   * Collect attributed history, preserving successful rows if a strict read fails.
+   *
+   * @param options - History read settings.
+   * @param options.method - The history method being read.
+   * @param options.readVenue - The read to run on each venue.
+   * @param options.throwOnUnavailable - Whether failed venues reject the merged read.
+   * @param options.compareRows - Optional ordering for merged rows, including partial results.
+   * @returns History from successful venues.
+   */
+  async #readHistory<TRow extends { providerId?: PerpsProviderType }>(options: {
+    method: string;
+    readVenue: (provider: PerpsProvider) => Promise<TRow[]>;
+    throwOnUnavailable?: boolean;
+    compareRows?: (first: TRow, second: TRow) => number;
+  }): Promise<TRow[]> {
+    const providers = this.#getActiveProviders();
+    const results = await Promise.allSettled(
+      providers.map(async ([providerId, provider]) =>
+        (await options.readVenue(provider)).map((row) => ({
+          ...row,
+          providerId,
+        })),
+      ),
+    );
+    const rows = this.#extractSuccessfulResults(results, options.method).flat();
+    if (options.compareRows) {
+      rows.sort(options.compareRows);
+    }
+    if (options.throwOnUnavailable) {
+      const failures = results.flatMap((result, index) =>
+        result.status === 'rejected'
+          ? [
+              {
+                providerId: providers[index][0],
+                error: ensureError(result.reason).message,
+              },
+            ]
+          : [],
+      );
+      if (failures.length > 0) {
+        throw new HistoryDiscoveryError<TRow>({ rows, failures });
+      }
+    }
+    return rows;
   }
 
   /**
@@ -1021,25 +1069,19 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     params?: GetOrderFillsParams,
     options?: PerpsReadOptions,
   ): Promise<OrderFill[]> {
-    const results = await Promise.allSettled(
-      this.#getActiveProviders().map(async ([id, provider]) => {
-        const fills = await provider.getOrderFills(params, options);
-        return fills.map((fill) => ({ ...fill, providerId: id }));
-      }),
-    );
-
-    return this.#extractSuccessfulResults(results, 'getOrderFills').flat();
+    return await this.#readHistory({
+      method: 'getOrderFills',
+      readVenue: (provider) => provider.getOrderFills(params, options),
+      throwOnUnavailable: params?.throwOnUnavailable,
+    });
   }
 
   async getOrFetchFills(params?: GetOrFetchFillsParams): Promise<OrderFill[]> {
-    const results = await Promise.allSettled(
-      this.#getActiveProviders().map(async ([id, provider]) => {
-        const fills = await provider.getOrFetchFills(params);
-        return fills.map((fill) => ({ ...fill, providerId: id }));
-      }),
-    );
-
-    return this.#extractSuccessfulResults(results, 'getOrFetchFills').flat();
+    return await this.#readHistory({
+      method: 'getOrFetchFills',
+      readVenue: (provider) => provider.getOrFetchFills(params),
+      throwOnUnavailable: params?.throwOnUnavailable,
+    });
   }
 
   async getOrders(
@@ -1106,15 +1148,11 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     params?: GetFundingParams,
     options?: PerpsReadOptions,
   ): Promise<Funding[]> {
-    const results = await Promise.allSettled(
-      this.#getActiveProviders().map(async ([_providerId, provider]) => {
-        const funding = await provider.getFunding(params, options);
-        // Funding type doesn't have providerId - we could add it if needed
-        return funding;
-      }),
-    );
-
-    return this.#extractSuccessfulResults(results, 'getFunding').flat();
+    return await this.#readHistory({
+      method: 'getFunding',
+      readVenue: (provider) => provider.getFunding(params, options),
+      throwOnUnavailable: params?.throwOnUnavailable,
+    });
   }
 
   async getHistoricalPortfolio(
@@ -1125,21 +1163,27 @@ export class AggregatedPerpsProvider implements PerpsProvider {
   }
 
   /**
-   * Get user non-funding ledger updates from default provider.
+   * Get user non-funding ledger updates from all providers, newest first.
    *
    * @param params - Optional parameters
    * @param params.accountId - Account ID to filter by
    * @param params.startTime - Start time filter
    * @param params.endTime - End time filter
+   * @param params.throwOnUnavailable - Reject if any venue could not be read.
    * @returns Raw ledger updates
    */
   async getUserNonFundingLedgerUpdates(params?: {
     accountId?: string;
     startTime?: number;
     endTime?: number;
+    throwOnUnavailable?: boolean;
   }): Promise<RawLedgerUpdate[]> {
-    // Delegate to default provider (protocol-specific)
-    return this.#getDefaultProvider().getUserNonFundingLedgerUpdates(params);
+    return await this.#readHistory({
+      method: 'getUserNonFundingLedgerUpdates',
+      readVenue: (provider) => provider.getUserNonFundingLedgerUpdates(params),
+      throwOnUnavailable: params?.throwOnUnavailable,
+      compareRows: (first, second) => second.time - first.time,
+    });
   }
 
   /**
@@ -1160,21 +1204,20 @@ export class AggregatedPerpsProvider implements PerpsProvider {
    * @param params.accountId - Account ID to filter by
    * @param params.startTime - Start time filter
    * @param params.endTime - End time filter
+   * @param params.throwOnUnavailable - Reject if any venue could not be read.
    * @returns Aggregated user history with providerId
    */
   async getUserHistory(params?: {
     accountId?: CaipAccountId;
     startTime?: number;
     endTime?: number;
+    throwOnUnavailable?: boolean;
   }): Promise<UserHistoryItem[]> {
-    const results = await Promise.allSettled(
-      this.#getActiveProviders().map(async ([id, provider]) => {
-        const history = await provider.getUserHistory(params);
-        return history.map((item) => ({ ...item, providerId: id }));
-      }),
-    );
-
-    return this.#extractSuccessfulResults(results, 'getUserHistory').flat();
+    return await this.#readHistory({
+      method: 'getUserHistory',
+      readVenue: (provider) => provider.getUserHistory(params),
+      throwOnUnavailable: params?.throwOnUnavailable,
+    });
   }
 
   // ============================================================================
@@ -2923,8 +2966,12 @@ export class AggregatedPerpsProvider implements PerpsProvider {
   // Block Explorer
   // ============================================================================
 
-  getBlockExplorerUrl(address?: string): string {
-    return this.#getDefaultProvider().getBlockExplorerUrl(address);
+  getBlockExplorerUrl(
+    address?: string,
+    providerId?: PerpsProviderType,
+  ): string {
+    const [, provider] = this.#getProviderOrDefault(providerId);
+    return provider.getBlockExplorerUrl(address);
   }
 
   // ============================================================================

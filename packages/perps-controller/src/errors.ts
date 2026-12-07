@@ -156,3 +156,24 @@ export class OrderDiscoveryError extends Error {
     this.failures = options.failures;
   }
 }
+
+/** A strict history read was incomplete; successfully fetched rows remain usable. */
+export class HistoryDiscoveryError<TRow> extends Error {
+  readonly rows: TRow[];
+
+  readonly failures: OrderDiscoveryError['failures'];
+
+  constructor(options: {
+    rows: TRow[];
+    failures: OrderDiscoveryError['failures'];
+  }) {
+    super(
+      options.failures
+        .map(({ providerId, error }) => `${providerId}: ${error}`)
+        .join('; '),
+    );
+    this.name = 'HistoryDiscoveryError';
+    this.rows = options.rows;
+    this.failures = options.failures;
+  }
+}

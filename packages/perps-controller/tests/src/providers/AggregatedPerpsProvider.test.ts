@@ -6,6 +6,7 @@ import {
   PERPS_CONSTANTS,
   PROVIDER_CONFIG,
 } from '../../../src/constants/perpsConfig.js';
+import { HistoryDiscoveryError } from '../../../src/errors.js';
 import {
   PERPS_ERROR_CODES,
   isPerpsErrorCode,
@@ -1011,9 +1012,14 @@ describe('AggregatedPerpsProvider', () => {
         },
       ]);
 
-      const result = await aggregatedProvider.getOrderFills();
+      const result = await aggregatedProvider.getOrderFills({
+        aggregateByTime: true,
+      });
 
       expect(result).toHaveLength(2);
+      expect(result).toContainEqual(
+        expect.objectContaining({ orderId: '2', providerId: 'lighter' }),
+      );
       expect(result).toContainEqual(
         expect.objectContaining({ orderId: '1', providerId: 'hyperliquid' }),
       );
@@ -1067,19 +1073,175 @@ describe('AggregatedPerpsProvider', () => {
     });
   });
 
-  describe('Read Operations - getFunding', () => {
-    it('aggregates funding data from all providers', async () => {
-      mockHLProvider.getFunding.mockResolvedValue([
-        { symbol: 'BTC', amountUsd: '10', rate: '0.01', timestamp: Date.now() },
-      ]);
-      mockLighterProvider.getFunding.mockResolvedValue([
-        { symbol: 'ETH', amountUsd: '5', rate: '0.02', timestamp: Date.now() },
-      ]);
+  describe('History reads', () => {
+    it('keeps funding for the same symbol and timestamp from both venues', async () => {
+      const row = {
+        symbol: 'BTC',
+        amountUsd: '10',
+        rate: '0.01',
+        timestamp: 1000,
+      };
+      mockHLProvider.getFunding.mockResolvedValue([row]);
+      mockLighterProvider.getFunding.mockResolvedValue([row]);
 
-      const result = await aggregatedProvider.getFunding();
-
-      expect(result).toHaveLength(2);
+      expect(await aggregatedProvider.getFunding()).toStrictEqual([
+        { ...row, providerId: 'hyperliquid' },
+        { ...row, providerId: 'lighter' },
+      ]);
     });
+
+    it.each(['hyperliquid', 'lighter'] as const)(
+      'merges ledger updates newest first with %s as the default',
+      async (defaultProvider) => {
+        aggregatedProvider.setDefaultProvider(defaultProvider);
+        const older = { hash: 'older', time: 1, delta: { type: 'deposit' } };
+        const newer = { hash: 'newer', time: 2, delta: { type: 'withdraw' } };
+        const params = { accountId: 'account', startTime: 1, endTime: 2 };
+        mockHLProvider.getUserNonFundingLedgerUpdates.mockResolvedValue([
+          older,
+        ]);
+        mockLighterProvider.getUserNonFundingLedgerUpdates.mockResolvedValue([
+          newer,
+        ]);
+
+        expect(
+          await aggregatedProvider.getUserNonFundingLedgerUpdates(params),
+        ).toStrictEqual([
+          { ...newer, providerId: 'lighter' },
+          { ...older, providerId: 'hyperliquid' },
+        ]);
+        expect(
+          mockHLProvider.getUserNonFundingLedgerUpdates,
+        ).toHaveBeenCalledWith(params);
+        expect(
+          mockLighterProvider.getUserNonFundingLedgerUpdates,
+        ).toHaveBeenCalledWith(params);
+      },
+    );
+
+    describe.each([
+      'getOrderFills',
+      'getOrFetchFills',
+      'getFunding',
+      'getUserHistory',
+      'getUserNonFundingLedgerUpdates',
+    ] as const)('%s strict reads', (method) => {
+      const row = {
+        timestamp: 1000,
+        time: 1000,
+        symbol: 'BTC',
+        orderId: '1',
+        size: '0.1',
+        price: '50000',
+        side: 'buy',
+        direction: 'Open Long',
+        fee: '1',
+        feeToken: 'USDC',
+        amountUsd: '10',
+        hash: '0x1',
+        delta: { type: 'deposit' },
+        id: 'deposit-1',
+        type: 'deposit' as const,
+        amount: '10',
+        asset: 'USDC',
+        txHash: '0x1',
+        status: 'completed' as const,
+        details: { source: 'venue' },
+      };
+      const strict = { throwOnUnavailable: true };
+
+      beforeEach(() => {
+        mockHLProvider[method].mockResolvedValue([row]);
+        mockLighterProvider[method].mockResolvedValue([row]);
+      });
+
+      it('returns rows when both venues succeed and forwards strictness', async () => {
+        expect(await aggregatedProvider[method](strict)).toStrictEqual([
+          { ...row, providerId: 'hyperliquid' },
+          { ...row, providerId: 'lighter' },
+        ]);
+        const expectedArgs =
+          method === 'getFunding' || method === 'getOrderFills'
+            ? [strict, undefined]
+            : [strict];
+        expect(mockHLProvider[method]).toHaveBeenCalledWith(...expectedArgs);
+        expect(mockLighterProvider[method]).toHaveBeenCalledWith(
+          ...expectedArgs,
+        );
+      });
+
+      it('exposes successful rows and failed venues in strict mode only', async () => {
+        mockLighterProvider[method].mockRejectedValue(new Error('down'));
+        const rows = [{ ...row, providerId: 'hyperliquid' }];
+        const failure = aggregatedProvider[method](strict);
+
+        await expect(failure).rejects.toBeInstanceOf(HistoryDiscoveryError);
+        await expect(failure).rejects.toMatchObject({
+          name: 'HistoryDiscoveryError',
+          message: 'lighter: down',
+          rows,
+          failures: [{ providerId: 'lighter', error: 'down' }],
+        });
+        expect(await aggregatedProvider[method]()).toStrictEqual(rows);
+      });
+    });
+
+    it('reports every failed venue', async () => {
+      mockHLProvider.getFunding.mockRejectedValue(new Error('timeout'));
+      mockLighterProvider.getFunding.mockRejectedValue(new Error('down'));
+
+      await expect(
+        aggregatedProvider.getFunding({ throwOnUnavailable: true }),
+      ).rejects.toMatchObject({
+        message: 'hyperliquid: timeout; lighter: down',
+        rows: [],
+        failures: [
+          { providerId: 'hyperliquid', error: 'timeout' },
+          { providerId: 'lighter', error: 'down' },
+        ],
+      });
+    });
+
+    it('uses the same strict error shape with only one active venue', async () => {
+      const single = new AggregatedPerpsProvider({
+        providers: new Map([['hyperliquid', mockHLProvider]]),
+        defaultProvider: 'hyperliquid',
+        infrastructure: mockInfrastructure,
+      });
+      mockHLProvider.getFunding.mockRejectedValue(new Error('down'));
+
+      const failure = single.getFunding({ throwOnUnavailable: true });
+      await expect(failure).rejects.toBeInstanceOf(HistoryDiscoveryError);
+      await expect(failure).rejects.toMatchObject({
+        rows: [],
+        failures: [{ providerId: 'hyperliquid', error: 'down' }],
+      });
+    });
+  });
+
+  it('uses the named venue for explorer links without changing the default', () => {
+    const address = '0x123';
+    mockHLProvider.getBlockExplorerUrl.mockReturnValue(
+      'https://hl.example/account',
+    );
+    mockLighterProvider.getBlockExplorerUrl.mockImplementation(
+      (account) => `https://lighter.example/address/${account}`,
+    );
+
+    expect(aggregatedProvider.getBlockExplorerUrl(address, 'lighter')).toBe(
+      'https://lighter.example/address/0x123',
+    );
+    expect(aggregatedProvider.getBlockExplorerUrl(address)).toBe(
+      'https://hl.example/account',
+    );
+    expect(() => {
+      const single = new AggregatedPerpsProvider({
+        providers: new Map([['hyperliquid', mockHLProvider]]),
+        defaultProvider: 'hyperliquid',
+        infrastructure: mockInfrastructure,
+      });
+      single.getBlockExplorerUrl(address, 'lighter');
+    }).toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
   });
 
   describe('TWAP lifecycle operations', () => {

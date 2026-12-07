@@ -11051,13 +11051,20 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * Get block explorer URL for an address or just the base URL
+   * Get block explorer URL for an address or just the base URL.
    *
-   * @param address - Optional address to append to the base URL
-   * @returns Block explorer URL
+   * @param address - Optional address to append to the base URL.
+   * @param providerId - Optional venue that owns the activity; defaults to the active route.
+   * @returns Block explorer URL.
    */
-  getBlockExplorerUrl(address?: string): string {
-    const provider = this.getActiveProvider();
+  getBlockExplorerUrl(
+    address?: string,
+    providerId?: PerpsProviderType,
+  ): string {
+    const provider =
+      providerId === undefined
+        ? this.getActiveProvider()
+        : this.#selectRegisteredProvider(providerId);
     return this.#marketDataService.getBlockExplorerUrl({ provider, address });
   }
 

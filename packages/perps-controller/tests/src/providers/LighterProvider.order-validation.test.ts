@@ -3503,6 +3503,203 @@ describe('LighterProvider', () => {
       );
     });
 
+    it.each([
+      ['getFunding', 'getPositionFundings'],
+      ['getUserNonFundingLedgerUpdates', 'getDepositHistory'],
+      ['getUserHistory', 'getWithdrawHistory'],
+    ] as const)(
+      'rejects a failed %s only when strict',
+      async (method, clientMethod) => {
+        const { provider, clientInstance } = buildProvider();
+        const error = new Error('venue unavailable');
+        clientInstance[clientMethod].mockRejectedValue(error);
+
+        await expect(
+          provider[method]({ throwOnUnavailable: true }),
+        ).rejects.toBe(error);
+        expect(await provider[method]()).toStrictEqual([]);
+      },
+    );
+
+    it.each([
+      'getFunding',
+      'getUserNonFundingLedgerUpdates',
+      'getUserHistory',
+    ] as const)(
+      '%s never returns the selected wallet’s history for a different account',
+      async (method) => {
+        const { provider } = buildProvider();
+        const accountId = 'eip155:1:0x0000000000000000000000000000000000000001';
+
+        await expect(
+          provider[method]({ accountId, throwOnUnavailable: true }),
+        ).rejects.toThrow('selected wallet account');
+        expect(await provider[method]({ accountId })).toStrictEqual([]);
+      },
+    );
+
+    it.each(['getOrderFills', 'getOrFetchFills'] as const)(
+      '%s still rejects trade endpoint failures even when lenient',
+      async (method) => {
+        const { provider, clientInstance } = buildProvider();
+        const error = new Error('venue unavailable');
+        clientInstance.getTrades.mockRejectedValue(error);
+
+        await expect(
+          provider[method]({ throwOnUnavailable: true }),
+        ).rejects.toBe(error);
+        await expect(provider[method]()).rejects.toBe(error);
+      },
+    );
+
+    const fundingEntry = {
+      marketId: 1,
+      fundingId: 1,
+      change: '-0.1',
+      rate: '0.01',
+      positionSize: '1',
+      positionSide: 'long',
+    };
+
+    it('pages past newer funding and stops after crossing the inclusive start boundary', async () => {
+      const { provider, clientInstance } = buildProvider();
+      clientInstance.getPositionFundings
+        .mockResolvedValueOnce({
+          code: 200,
+          nextCursor: 'page-2',
+          positionFundings: [5, 4, 3].map((timestamp) => ({
+            ...fundingEntry,
+            timestamp,
+          })),
+        })
+        .mockResolvedValueOnce({
+          code: 200,
+          nextCursor: 'past-start',
+          positionFundings: [3, 2].map((timestamp) => ({
+            ...fundingEntry,
+            timestamp,
+          })),
+        })
+        .mockRejectedValue(new Error('queried past start boundary'));
+
+      const rows = await provider.getFunding({
+        startTime: 3000,
+        endTime: 4000,
+        throwOnUnavailable: true,
+      });
+      expect(rows).toStrictEqual(
+        [4000, 3000, 3000].map((timestamp) => ({
+          timestamp,
+          symbol: 'BTC',
+          amountUsd: '-0.1',
+          rate: '0.01',
+        })),
+      );
+      expect(clientInstance.getPositionFundings).toHaveBeenCalledWith(
+        28,
+        expect.any(String),
+        100,
+        'page-2',
+      );
+    });
+
+    it('returns only the requested count of matching rows and stops at the limit', async () => {
+      const { provider, clientInstance } = buildProvider();
+      clientInstance.getPositionFundings
+        .mockResolvedValueOnce({
+          code: 200,
+          nextCursor: 'unused',
+          positionFundings: [5, 4, 3].map((timestamp) => ({
+            ...fundingEntry,
+            timestamp,
+          })),
+        })
+        .mockRejectedValue(new Error('queried past result limit'));
+
+      const rows = await provider.getFunding({
+        endTime: 4000,
+        limit: 1,
+        throwOnUnavailable: true,
+      });
+      expect(rows.map(({ timestamp }) => timestamp)).toStrictEqual([4000]);
+    });
+
+    it('keeps the newest 50 rows by default and does not follow their cursor', async () => {
+      const { provider, clientInstance } = buildProvider();
+      clientInstance.getPositionFundings
+        .mockResolvedValueOnce({
+          code: 200,
+          nextCursor: 'unused',
+          positionFundings: Array.from({ length: 50 }, (_, index) => ({
+            ...fundingEntry,
+            timestamp: 100 - index,
+          })),
+        })
+        .mockRejectedValue(new Error('queried past default page'));
+
+      const rows = await provider.getFunding();
+      expect(rows.map(({ timestamp }) => timestamp)).toStrictEqual(
+        Array.from({ length: 50 }, (_, index) => (100 - index) * 1000),
+      );
+    });
+
+    it('stops on an empty page even if it has a cursor', async () => {
+      const { provider, clientInstance } = buildProvider();
+      clientInstance.getPositionFundings
+        .mockResolvedValueOnce({
+          code: 200,
+          nextCursor: 'unused',
+          positionFundings: [],
+        })
+        .mockRejectedValue(new Error('queried past empty page'));
+
+      expect(
+        await provider.getFunding({
+          startTime: 1000,
+          throwOnUnavailable: true,
+        }),
+      ).toStrictEqual([]);
+    });
+
+    it('returns available funding if the venue exhausts its cursor before the limit', async () => {
+      const { provider, clientInstance } = buildProvider();
+      clientInstance.getPositionFundings
+        .mockResolvedValueOnce({
+          code: 200,
+          positionFundings: [{ ...fundingEntry, timestamp: 4 }],
+        })
+        .mockRejectedValue(new Error('queried with no cursor'));
+
+      const rows = await provider.getFunding({
+        limit: 2,
+        throwOnUnavailable: true,
+      });
+      expect(rows.map(({ timestamp }) => timestamp)).toStrictEqual([4000]);
+    });
+
+    it('returns no funding for an explicit zero limit', async () => {
+      const { provider } = buildProvider();
+      expect(await provider.getFunding({ limit: 0 })).toStrictEqual([]);
+    });
+
+    it('rejects at the funding page cap instead of returning truncated rows', async () => {
+      const { provider, clientInstance } = buildProvider();
+      let page = 0;
+      clientInstance.getPositionFundings.mockImplementation(async () => {
+        page += 1;
+        return {
+          code: 200,
+          nextCursor: String(page),
+          positionFundings: [{ ...fundingEntry, timestamp: 1000 - page }],
+        };
+      });
+
+      await expect(provider.getFunding({ startTime: 1000 })).rejects.toThrow(
+        'Invalid Lighter venue data: funding history pagination did not reach the requested boundary',
+      );
+      expect(page).toBe(100);
+    });
+
     it('honors fill limit, time range, symbol, and selected-account contracts', async () => {
       const { provider, clientInstance } = buildProvider();
       const matchingTrade = {
@@ -3558,9 +3755,19 @@ describe('LighterProvider', () => {
           user: '0x0000000000000000000000000000000000000001',
         }),
       ).rejects.toThrow('selected wallet');
-      await expect(
-        provider.getOrderFills({ aggregateByTime: true }),
-      ).rejects.toThrow('aggregateByTime');
+      clientInstance.getTrades.mockResolvedValueOnce({
+        code: 200,
+        trades: [matchingTrade, { ...matchingTrade, tradeId: 2 }],
+      });
+      const executions = await provider.getOrderFills({
+        aggregateByTime: true,
+      });
+      expect(executions.map(({ orderId }) => orderId)).toStrictEqual([
+        '11',
+        '11',
+      ]);
+      expect(executions[0]?.fillId).toBeDefined();
+      expect(executions[1]?.fillId).not.toBe(executions[0]?.fillId);
     });
 
     it('continues fill pagination across pages sharing the start-time boundary', async () => {
@@ -3810,10 +4017,18 @@ describe('LighterProvider', () => {
       expect(() => provider.setLiveDataConfig({})).not.toThrow();
     });
 
-    it('returns an explorer URL', () => {
-      const { provider } = buildProvider();
-      expect(provider.getBlockExplorerUrl('0xabc')).toContain('/address/0xabc');
-      expect(provider.getBlockExplorerUrl()).toMatch(/^https:/u);
-    });
+    it.each([
+      [false, 'https://app.lighter.xyz/explorer'],
+      [true, 'https://testnet.app.lighter.xyz/explorer'],
+    ])(
+      'returns the explorer and account page (testnet: %s)',
+      (isTestnet, baseUrl) => {
+        const { provider } = buildProvider({ isTestnet });
+        expect(provider.getBlockExplorerUrl('0xabc')).toBe(
+          `${baseUrl}/accounts/0xabc`,
+        );
+        expect(provider.getBlockExplorerUrl()).toBe(baseUrl);
+      },
+    );
   });
 });
