@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
 - Bump `@ethereumjs/rlp` from `^5.0.2` to `^10.1.3` ([#11907](https://github.com/MetaMask/core/pull/11907))
+- Bump `@ethereumjs/common` from `^4.4.0` to `^10.1.3` ([#11908](https://github.com/MetaMask/core/pull/11908))
 
 ## [74.7.0]
 
