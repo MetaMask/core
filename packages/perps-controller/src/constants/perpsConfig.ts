@@ -927,6 +927,14 @@ export const PERPS_DISK_CACHE_THROTTLE_MS = 30_000;
 export const ABSTRACTION_MODE_REFRESH_THROTTLE_MS = 60_000;
 
 /**
+ * How long HL `orderUpdates` statuses and ACK-reconciled resting orders are
+ * kept to correct `openOrders` snapshots. HL throttles those snapshots by up
+ * to ~5 s; past this window a snapshot is trusted as is, so a missed final
+ * status cannot leave a ghost order behind.
+ */
+export const ORDER_RECONCILIATION_TTL_MS = 30_000;
+
+/**
  * Build the standard provider:network cache key from controller state.
  *
  * @param state - Controller state containing provider and network info.

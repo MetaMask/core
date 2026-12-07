@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add optional `orderType` to each `BatchCancelOrdersParams` target to preserve strategy-specific cancellation. ([#11900](https://github.com/MetaMask/core/pull/11900))
 - Add optional `providerId` to `CancelOrdersParams` and `ClosePositionsParams` to restrict target selection and submission to one exchange. ([#11900](https://github.com/MetaMask/core/pull/11900))
 - Export `LIGHTER_REST_BATCH_SIZE` and `LIGHTER_NONCE_LEDGER_LIMIT` from `@metamask/perps-controller/constants/lighterConfig`. ([#11900](https://github.com/MetaMask/core/pull/11900))
+- Export `ORDER_RECONCILIATION_TTL_MS` from `@metamask/perps-controller/constants/perpsConfig`: how long Hyperliquid `orderUpdates` statuses and acknowledged resting orders correct `openOrders` snapshots. ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 - Lighter submits ordinary cancellations and reduce-only market closes in chunks of up to 15 transactions. `BATCH_SUBMISSION_UNCONFIRMED` identifies submitted items whose acceptance could not be confirmed. ([#11900](https://github.com/MetaMask/core/pull/11900))
 
 ### Changed

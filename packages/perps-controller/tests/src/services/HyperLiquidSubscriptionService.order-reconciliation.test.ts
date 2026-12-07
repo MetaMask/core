@@ -11,11 +11,9 @@ import type {
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
+import { ORDER_RECONCILIATION_TTL_MS } from '../../../src/constants/perpsConfig.js';
 import type { HyperLiquidClientService } from '../../../src/services/HyperLiquidClientService.js';
-import {
-  HyperLiquidSubscriptionService,
-  ORDER_RECONCILIATION_TTL_MS,
-} from '../../../src/services/HyperLiquidSubscriptionService.js';
+import { HyperLiquidSubscriptionService } from '../../../src/services/HyperLiquidSubscriptionService.js';
 import type { HyperLiquidWalletService } from '../../../src/services/HyperLiquidWalletService.js';
 import type { FrontendOrder } from '../../../src/types/hyperliquid-types.js';
 import type { Order } from '../../../src/types/index.js';

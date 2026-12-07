@@ -26,6 +26,7 @@ import { HYPERLIQUID_CONFIG } from '../constants/hyperLiquidConfig.js';
 import {
   TP_SL_CONFIG,
   ABSTRACTION_MODE_REFRESH_THROTTLE_MS,
+  ORDER_RECONCILIATION_TTL_MS,
 } from '../constants/perpsConfig.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type {
@@ -164,14 +165,6 @@ type PositionTriggerOrderMap = Map<
     stopLossOrders: PositionTriggerOrder[];
   }
 >;
-
-/**
- * How long `orderUpdates` statuses and ACK-reconciled resting orders are kept
- * to correct `openOrders` snapshots. Hyperliquid throttles those snapshots by
- * up to ~5 s; past this window a snapshot is trusted as is, so a missed
- * terminal frame cannot leave a ghost order behind.
- */
-export const ORDER_RECONCILIATION_TTL_MS = 30_000;
 
 /**
  * Whether an `orderUpdates` status is final: the order no longer rests.
