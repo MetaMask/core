@@ -2082,10 +2082,20 @@ describe('HyperLiquidClientService', () => {
 
         expect(epochs).toStrictEqual([]);
 
+        vi.mocked(mockDeps.logger.error).mockClear();
         fireSocketClose();
         const afterClose = service.getConnectionEpoch();
         expect(epochs).toStrictEqual([afterClose]);
         expect(throwing).toHaveBeenCalledTimes(1);
+        expect(mockDeps.logger.error).toHaveBeenCalledWith(
+          expect.objectContaining({ message: 'listener boom' }),
+          expect.objectContaining({
+            context: expect.objectContaining({
+              name: 'HyperLiquidClientService.notifyConnectionEpochListeners',
+              data: { connectionEpoch: afterClose },
+            }),
+          }),
+        );
 
         await service.disconnect();
         const afterDisconnect = service.getConnectionEpoch();

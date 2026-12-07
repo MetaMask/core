@@ -200,6 +200,20 @@ function hasSameOriginalSize(left: string, right: string): boolean {
 }
 
 /**
+ * Internal option symbol used by stream owners (such as `PerpsController`) to
+ * clear shared replay state for `includeSnapshotStatus` order channels when an
+ * epoch change retires prior-epoch ACK-only rows, without invoking
+ * complete-only subscriber callbacks with `completeSnapshot=false`.
+ */
+export const ON_COMPLETE_ORDERS_REPLAY_INVALIDATED = Symbol(
+  'ON_COMPLETE_ORDERS_REPLAY_INVALIDATED',
+);
+
+export type InternalSubscribeOrdersParams = SubscribeOrdersParams & {
+  [ON_COMPLETE_ORDERS_REPLAY_INVALIDATED]?: () => void;
+};
+
+/**
  * Service for managing HyperLiquid WebSocket subscriptions
  * Implements singleton subscription architecture with reference counting
  */
@@ -626,12 +640,16 @@ export class HyperLiquidSubscriptionService {
     { epoch: number; oids: Set<number> }
   >();
 
-  // Per-DEX connection epoch in which `orderUpdates` reported a full or partial
-  // fill and `clearinghouseState` has not yet delivered a subsequent frame.
+  // Per-DEX connection epoch and newest fill venue timestamp in which
+  // `orderUpdates` reported a full or partial fill and `clearinghouseState`
+  // has not yet delivered a frame at or after that fill timestamp.
   // While set for the live epoch, `getCachedPositionsForDex` returns null so
   // callers such as `#readMarginModeLock` do not combine a stale flat position
   // slice with an order list that already dropped the filled order.
-  readonly #dexPendingFillPositionSync = new Map<string, number>();
+  readonly #dexPendingFillPositionSync = new Map<
+    string,
+    { epoch: number; fillTimestamp: number }
+  >();
 
   // Meta cache per DEX - populated by metaAndAssetCtxs, used by createAssetCtxsSubscription
   // This avoids redundant meta() API calls since metaAndAssetCtxs already returns meta data
@@ -744,10 +762,21 @@ export class HyperLiquidSubscriptionService {
     this.#priceDeviationLimit =
       priceDeviationLimit ?? HYPERLIQUID_CONFIG.OraclePriceDeviationLimit;
     this.#discoverEnabledDexs = discoverEnabledDexs;
+  }
+
+  #ensureConnectionEpochWatch(): void {
+    if (this.#stopConnectionEpochWatch) {
+      return;
+    }
     this.#stopConnectionEpochWatch =
       this.#clientService.subscribeToConnectionEpoch?.((epoch) => {
         this.#handleConnectionEpochChange(epoch);
       });
+  }
+
+  #clearConnectionEpochWatch(): void {
+    this.#stopConnectionEpochWatch?.();
+    this.#stopConnectionEpochWatch = undefined;
   }
 
   /**
@@ -1356,9 +1385,8 @@ export class HyperLiquidSubscriptionService {
   readonly #completePositionSubscribers = new Set<
     (positions: Position[]) => void
   >();
-  readonly #completeOrderSubscribers = new Set<
-    (orders: Order[], completeSnapshot: boolean) => void
-  >();
+  readonly #completeOrderSubscribers = new Set<(orders: Order[]) => void>();
+  readonly #completeOrderReplayInvalidators = new Set<() => void>();
   #completePositionsHash = '';
   #completeOrdersHash = '';
 
@@ -2543,6 +2571,7 @@ export class HyperLiquidSubscriptionService {
   async #ensureSharedWebData3Subscription(
     accountId?: CaipAccountId,
   ): Promise<void> {
+    this.#ensureConnectionEpochWatch();
     // Establish webData3 subscription (if not exists)
     if (!this.#webData3Subscriptions.has('')) {
       if (this.#webData3SubscriptionPromise) {
@@ -3084,7 +3113,19 @@ export class HyperLiquidSubscriptionService {
             cacheKey,
             this.#clientService.getConnectionEpoch(),
           );
-          this.#dexPendingFillPositionSync.delete(cacheKey);
+          const pendingFillSync =
+            this.#dexPendingFillPositionSync.get(cacheKey);
+          const snapshotTime = data.clearinghouseState.time;
+          if (
+            pendingFillSync !== undefined &&
+            (pendingFillSync.epoch !== epoch ||
+              pendingFillSync.fillTimestamp <= 0 ||
+              !Number.isFinite(snapshotTime) ||
+              snapshotTime <= 0 ||
+              snapshotTime >= pendingFillSync.fillTimestamp)
+          ) {
+            this.#dexPendingFillPositionSync.delete(cacheKey);
+          }
 
           if (
             this.#positionSubscriberCount > 0 ||
@@ -3416,8 +3457,8 @@ export class HyperLiquidSubscriptionService {
         this.#reconciledRestingOrders.delete(oid);
       }
     }
-    for (const [dex, entryEpoch] of this.#dexPendingFillPositionSync) {
-      if (entryEpoch !== epoch) {
+    for (const [dex, pending] of this.#dexPendingFillPositionSync) {
+      if (pending.epoch !== epoch) {
         this.#dexPendingFillPositionSync.delete(dex);
       }
     }
@@ -3466,32 +3507,19 @@ export class HyperLiquidSubscriptionService {
    * React to a WebSocket connection epoch change (including SDK-internal
    * automatic reconnects where only the raw socket closes). If any prior-epoch
    * ACK-only order rows were materialized into cached order slices, push the
-   * pruned order list to legacy and complete-snapshot order subscribers
-   * immediately so shared replay layers (such as `StreamChannelManager`) drop
-   * the retired provisional row before another reader joins and before the
-   * first new-epoch snapshot arrives.
+   * pruned order list to legacy order subscribers and notify internal
+   * complete-stream replay invalidators immediately so shared replay layers
+   * (such as `StreamChannelManager`) drop the retired provisional row before
+   * another reader joins, without invoking complete-only subscriber callbacks
+   * with incomplete snapshots.
    *
    * @param epoch - The newly active connection epoch.
    */
   #handleConnectionEpochChange(epoch: number): void {
-    if (this.#isClearing) {
+    const binding = this.#userDataBinding;
+    if (!binding) {
       return;
     }
-    const binding = this.#userDataBinding;
-    const hadCompleteOrders =
-      this.#completeOrderSubscribers.size > 0 &&
-      (this.#completeOrdersHash !== '' ||
-        (this.#dexDiscoveryComplete &&
-          this.#accountSnapshotDexs.size > 0 &&
-          Array.from(this.#dexMaterializedAckOrders.values()).some(
-            ({ epoch: ackEpoch }) =>
-              ackEpoch !== epoch &&
-              Array.from(this.#accountSnapshotDexs).every(
-                (dex) =>
-                  this.#dexOrdersCache.has(dex) &&
-                  this.#dexOrdersEpoch.get(dex) === ackEpoch,
-              ),
-          )));
     const retiredMaterializedAck = this.#pruneStaleEpochReconciliation(epoch);
     if (!retiredMaterializedAck || binding !== this.#userDataBinding) {
       return;
@@ -3508,18 +3536,12 @@ export class HyperLiquidSubscriptionService {
         }
       }
     }
-    if (hadCompleteOrders && binding === this.#userDataBinding) {
-      const completeOrders = this.getOrdersCacheIfInitialized(true);
-      const orders =
-        completeOrders ?? this.#cachedOrders ?? this.#collectAggregatedOrders();
-      const isComplete = completeOrders !== null;
-      for (const callback of [...this.#completeOrderSubscribers]) {
-        if (binding !== this.#userDataBinding) {
-          return;
-        }
-        if (this.#completeOrderSubscribers.has(callback)) {
-          callback(orders, isComplete);
-        }
+    for (const invalidateReplay of [...this.#completeOrderReplayInvalidators]) {
+      if (binding !== this.#userDataBinding) {
+        return;
+      }
+      if (this.#completeOrderReplayInvalidators.has(invalidateReplay)) {
+        invalidateReplay();
       }
     }
   }
@@ -3806,7 +3828,16 @@ export class HyperLiquidSubscriptionService {
         status === 'liquidatedCanceled' ||
         shrankSize;
       if (bound && mayChangePosition) {
-        this.#dexPendingFillPositionSync.set(dex, epoch);
+        const nextFillTimestamp =
+          Number.isFinite(statusTimestamp) && statusTimestamp > 0
+            ? statusTimestamp
+            : 0;
+        const existingPending = this.#dexPendingFillPositionSync.get(dex);
+        const fillTimestamp =
+          existingPending?.epoch === epoch
+            ? Math.max(existingPending.fillTimestamp, nextFillTimestamp)
+            : nextFillTimestamp;
+        this.#dexPendingFillPositionSync.set(dex, { epoch, fillTimestamp });
       }
       if (final) {
         this.#finalOrderIds.set(order.oid, epoch);
@@ -3881,6 +3912,7 @@ export class HyperLiquidSubscriptionService {
     ) {
       return;
     }
+    this.#ensureConnectionEpochWatch();
     const dex = parseAssetName(order.coin).dex ?? '';
     const epoch = this.#clientService.getConnectionEpoch();
     this.#pruneStaleEpochReconciliation(epoch);
@@ -4191,7 +4223,7 @@ export class HyperLiquidSubscriptionService {
         if (binding !== this.#userDataBinding) {
           return;
         }
-        callback(orders, true);
+        callback(orders);
       }
     }
   }
@@ -4286,6 +4318,7 @@ export class HyperLiquidSubscriptionService {
       this.#oiCapSubscriberCount;
 
     if (totalSubscribers <= 0) {
+      this.#clearConnectionEpochWatch();
       this.#userDataBinding = undefined;
       this.#webData3SubscriptionPromise = undefined;
       this.#finishDexDiscoveryWait();
@@ -5298,31 +5331,35 @@ export class HyperLiquidSubscriptionService {
    * @param params - The subscription parameters including callback and account ID.
    * @returns A cleanup function to unsubscribe from order updates.
    */
-  public subscribeToOrders(params: SubscribeOrdersParams): () => void {
+  public subscribeToOrders(params: InternalSubscribeOrdersParams): () => void {
     const { callback, accountId, includeSnapshotStatus, onError } = params;
     this.#assertUserDataWallet(accountId);
+    this.#ensureConnectionEpochWatch();
     const scopedUserAddress = includeSnapshotStatus
       ? this.#walletService.getAccountStreamAddress(accountId)
       : undefined;
     const removeListener = includeSnapshotStatus
-      ? this.#createSubscription(
-          this.#completeOrderSubscribers,
-          (orders, completeSnapshot) => {
-            if (
-              scopedUserAddress &&
-              this.#hasUserDataWallet(scopedUserAddress)
-            ) {
-              callback(orders, undefined, completeSnapshot);
-            }
-          },
-        )
+      ? this.#createSubscription(this.#completeOrderSubscribers, (orders) => {
+          if (scopedUserAddress && this.#hasUserDataWallet(scopedUserAddress)) {
+            callback(orders, undefined, true);
+          }
+        })
       : this.#createSubscription(this.#orderSubscribers, callback);
+    const onReplayInvalidated = includeSnapshotStatus
+      ? params[ON_COMPLETE_ORDERS_REPLAY_INVALIDATED]
+      : undefined;
+    if (onReplayInvalidated) {
+      this.#completeOrderReplayInvalidators.add(onReplayInvalidated);
+    }
     // Increment order subscriber count
     this.#orderSubscriberCount += 1;
     const stopErrors = this.#listenForErrors('userData', onError);
     const unsubscribe = (): void => {
       stopErrors();
       removeListener();
+      if (onReplayInvalidated) {
+        this.#completeOrderReplayInvalidators.delete(onReplayInvalidated);
+      }
       // See subscribeToPositions: keep the dedup hash from going stale.
       if (this.#completeOrderSubscribers.size === 0) {
         this.#completeOrdersHash = '';
@@ -5619,7 +5656,7 @@ export class HyperLiquidSubscriptionService {
     if (
       (userAddress !== undefined && !this.#hasUserDataWallet(userAddress)) ||
       !this.#isPositionDexFresh(dexName) ||
-      this.#dexPendingFillPositionSync.get(dexName) === epoch
+      this.#dexPendingFillPositionSync.get(dexName)?.epoch === epoch
     ) {
       return null;
     }
@@ -8006,8 +8043,7 @@ export class HyperLiquidSubscriptionService {
     // The WebSocket will be closed after this, causing pending unsubscribe promises to reject
     // with WebSocketRequestError - these are expected and should not be logged to Sentry.
     this.#isClearing = true;
-    this.#stopConnectionEpochWatch?.();
-    this.#stopConnectionEpochWatch = undefined;
+    this.#clearConnectionEpochWatch();
     this.#userDataBinding = undefined;
     this.#finishDexDiscoveryWait();
     this.#pendingClearinghouseSubscriptions.clear();
@@ -8043,6 +8079,7 @@ export class HyperLiquidSubscriptionService {
     this.#twapOrderAdapters.clear();
     this.#orderSubscribers.clear();
     this.#completeOrderSubscribers.clear();
+    this.#completeOrderReplayInvalidators.clear();
     this.#accountSubscribers.clear();
     this.#marketDataSubscribers.clear();
     this.#orderBookSubscribers.clear();
@@ -8104,6 +8141,9 @@ export class HyperLiquidSubscriptionService {
     this.#orderBookCache.clear();
     this.#symbolSubscriberCounts.clear();
     this.#dexSubscriberCounts.clear();
+    this.#positionSubscriberCount = 0;
+    this.#orderSubscriberCount = 0;
+    this.#oiCapSubscriberCount = 0;
 
     // Clear hash caches
     this.#cachedPositionsHash = '';

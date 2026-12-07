@@ -1346,16 +1346,21 @@ describe('PerpsController stream subscriptions', () => {
 
       // Raw socket close (SDK automatic reconnect) advances the epoch while
       // the first epoch-2 openOrders snapshot is still held.
+      const firstCallsBeforeClose = first.mock.calls.length;
       epoch = 2;
       for (const listener of [...epochListeners]) {
         listener(epoch);
       }
 
-      // First complete reader drops ACK row 11 and sees completeSnapshot=false.
+      // Already-subscribed complete-only reader must NOT receive a
+      // completeSnapshot=false delivery; replay invalidation stays internal.
+      expect(first).toHaveBeenCalledTimes(firstCallsBeforeClose);
       expect(
-        first.mock.calls.at(-1)?.[0].map((order) => order.orderId),
-      ).toStrictEqual(['10']);
-      expect(first.mock.calls.at(-1)?.[2]).toBe(false);
+        first.mock.calls.every(([, , complete]) => complete === true),
+      ).toBe(true);
+      expect(
+        controller.getStreamSnapshot('orders', { includeSnapshotStatus: true }),
+      ).toBeUndefined();
 
       const second =
         vi.fn<
@@ -1376,16 +1381,21 @@ describe('PerpsController stream subscriptions', () => {
       expect(provider.subscribeToOrders).toHaveBeenCalledTimes(1);
       expect(second).not.toHaveBeenCalled();
 
-      // When the fresh epoch-2 snapshot arrives, both complete readers receive it.
+      // When the fresh epoch-2 snapshot arrives, both complete readers receive it
+      // with completeSnapshot=true.
       openOrdersListener?.({
         dex: '',
         user,
         orders: [orderRow(10), orderRow(12)],
       });
+      expect(first).toHaveBeenCalledTimes(firstCallsBeforeClose + 1);
       expect(
         first.mock.calls.at(-1)?.[0].map((order) => order.orderId),
       ).toStrictEqual(['10', '12']);
       expect(first.mock.calls.at(-1)?.[2]).toBe(true);
+      expect(
+        first.mock.calls.every(([, , complete]) => complete === true),
+      ).toBe(true);
       expect(
         second.mock.calls.at(-1)?.[0].map((order) => order.orderId),
       ).toStrictEqual(['10', '12']);

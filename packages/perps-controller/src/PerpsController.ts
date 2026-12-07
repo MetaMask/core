@@ -70,6 +70,8 @@ import { DataLakeService } from './services/DataLakeService.js';
 import { DepositService } from './services/DepositService.js';
 import { EligibilityService } from './services/EligibilityService.js';
 import { FeatureFlagConfigurationService } from './services/FeatureFlagConfigurationService.js';
+import { ON_COMPLETE_ORDERS_REPLAY_INVALIDATED } from './services/HyperLiquidSubscriptionService.js';
+import type { InternalSubscribeOrdersParams } from './services/HyperLiquidSubscriptionService.js';
 import { LighterNotificationEnrollmentService } from './services/LighterNotificationEnrollmentService.js';
 import { MarketDataService } from './services/MarketDataService.js';
 import { isMissingActionHandlerError } from './services/missingActionHandler.js';
@@ -8558,7 +8560,7 @@ export class PerpsController extends BaseController<
   >(
     stream: PerpsStreamName,
     params: Params,
-    open: (params: Params) => () => void,
+    open: (params: Params, clearReplay: () => void) => () => void,
     source: Omit<
       StreamChannelSource<Parameters<Params['callback']>>,
       'open' | 'read'
@@ -8579,28 +8581,31 @@ export class PerpsController extends BaseController<
                 ? undefined
                 : await read()
           : undefined,
-        open: (emit, fail, key, report) => {
+        open: (emit, fail, key, report, clearReplay) => {
           // A pending channel opens when `#rebindStreams` finds a provider.
           if (key.providerId === PENDING_PROVIDER_CHANNEL_ID) {
             return () => undefined;
           }
           this.#openingChannelSources += 1;
           try {
-            return open({
-              ...params,
-              throttleMs: undefined,
-              onReset: undefined,
-              callback: emit,
-              // Every reader of the channel hears its failures, not only the
-              // reader that opened it. A list retries its own reads, and the
-              // aggregated provider reopens one failed venue by itself.
-              onError:
-                reportsOnly ||
-                (ALL_VENUE_STREAMS.has(stream) &&
-                  this.getActiveProviderOrNull()?.protocolId === 'aggregated')
-                  ? report
-                  : fail,
-            });
+            return open(
+              {
+                ...params,
+                throttleMs: undefined,
+                onReset: undefined,
+                callback: emit,
+                // Every reader of the channel hears its failures, not only the
+                // reader that opened it. A list retries its own reads, and the
+                // aggregated provider reopens one failed venue by itself.
+                onError:
+                  reportsOnly ||
+                  (ALL_VENUE_STREAMS.has(stream) &&
+                    this.getActiveProviderOrNull()?.protocolId === 'aggregated')
+                    ? report
+                    : fail,
+              },
+              clearReplay,
+            );
           } finally {
             this.#openingChannelSources -= 1;
           }
@@ -9181,12 +9186,17 @@ export class PerpsController extends BaseController<
     return this.#subscribeToChannel(
       'orders',
       params,
-      (channelParams) => this.#openOrders(channelParams),
+      (channelParams, clearReplay) =>
+        this.#openOrders(
+          channelParams.includeSnapshotStatus
+            ? {
+                ...channelParams,
+                [ON_COMPLETE_ORDERS_REPLAY_INVALIDATED]: clearReplay,
+              }
+            : channelParams,
+        ),
       {
         shouldRetry: (error) => !isOrdersStreamPaused(error),
-        reduce: params.includeSnapshotStatus
-          ? (_held, next) => (next[2] === false ? undefined : next)
-          : undefined,
         getSnapshotAfterError: (error, snapshot, providerId) => {
           if (!isOrdersStreamPaused(error)) {
             return;
@@ -9222,7 +9232,7 @@ export class PerpsController extends BaseController<
    * @param params - The channel's parameters.
    * @returns A cleanup function to remove the subscription.
    */
-  #openOrders(params: SubscribeOrdersParams): () => void {
+  #openOrders(params: InternalSubscribeOrdersParams): () => void {
     const provider = this.getActiveProviderOrNull();
     if (!provider) {
       return () => {

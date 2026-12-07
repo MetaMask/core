@@ -1547,8 +1547,20 @@ export class HyperLiquidClientService {
     for (const listener of [...this.#connectionEpochListeners]) {
       try {
         listener(this.#connectionEpoch);
-      } catch {
-        // Ignore errors in listeners to prevent breaking other listeners
+      } catch (error) {
+        this.#deps.logger.error(
+          ensureError(
+            error,
+            'HyperLiquidClientService.notifyConnectionEpochListeners',
+          ),
+          {
+            tags: { feature: PERPS_CONSTANTS.FeatureName },
+            context: {
+              name: 'HyperLiquidClientService.notifyConnectionEpochListeners',
+              data: { connectionEpoch: this.#connectionEpoch },
+            },
+          },
+        );
       }
     }
   }

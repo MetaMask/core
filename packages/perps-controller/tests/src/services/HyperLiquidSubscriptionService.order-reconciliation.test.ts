@@ -14,7 +14,10 @@ import type { Mock } from 'vitest';
 
 import { ORDER_RECONCILIATION_TTL_MS } from '../../../src/constants/perpsConfig.js';
 import type { HyperLiquidClientService } from '../../../src/services/HyperLiquidClientService.js';
-import { HyperLiquidSubscriptionService } from '../../../src/services/HyperLiquidSubscriptionService.js';
+import {
+  HyperLiquidSubscriptionService,
+  ON_COMPLETE_ORDERS_REPLAY_INVALIDATED,
+} from '../../../src/services/HyperLiquidSubscriptionService.js';
 import type { HyperLiquidWalletService } from '../../../src/services/HyperLiquidWalletService.js';
 import type { FrontendOrder } from '../../../src/types/hyperliquid-types.js';
 import type { Order, Position } from '../../../src/types/index.js';
@@ -130,7 +133,7 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
 
   const listedIds = (): string[] => listed().map((order) => order.id);
 
-  const flatAccount = (dex: string): void => {
+  const flatAccount = (dex: string, time = 1): void => {
     const summary = {
       accountValue: '100',
       totalNtlPos: '0',
@@ -146,12 +149,12 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
         crossMaintenanceMarginUsed: '0',
         withdrawable: '100',
         assetPositions: [],
-        time: 1,
+        time,
       },
     });
   };
 
-  const openLongBtcPosition = (dex: string): void => {
+  const openLongBtcPosition = (dex: string, time = 1): void => {
     const summary = {
       accountValue: '10000',
       totalNtlPos: '40000',
@@ -184,7 +187,7 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
             },
           },
         ],
-        time: 1,
+        time,
       },
     });
   };
@@ -1607,7 +1610,7 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(service.getCachedPositionsForDex(HIP3_DEX, USER)).toStrictEqual([]);
 
     // Catch-up clearinghouseState frame restores cached position reads.
-    openLongBtcPosition('');
+    openLongBtcPosition('', 100);
     expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
     expect(service.getCachedPositionsForDex('', USER)?.[0]?.symbol).toBe('BTC');
 
@@ -1632,7 +1635,7 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
     expect(service.getCachedPositionsForDex('', USER)).toBeNull();
 
-    openLongBtcPosition('');
+    openLongBtcPosition('', 210);
     expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
 
     unsubPositions();
@@ -1716,13 +1719,13 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(service.getCachedPositionsForDex(HIP3_DEX, USER)).toStrictEqual([]);
 
     // Catch-up clearinghouseState clears the pending sync gate.
-    openLongBtcPosition('');
+    openLongBtcPosition('', 200);
     expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
 
     // Also verify the smaller-snapshot -> open(0.4) -> canceled(0.4) sequence
     // with clearinghouseState held, and that canceling a previously-synced
     // partial fill after clearinghouseState catches up does not re-invalidate.
-    flatAccount('');
+    flatAccount('', 250);
     snapshot('', [row(31, { sz: '0.4', origSz: '1' })]);
     updates([
       {
@@ -1733,7 +1736,7 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     ]);
     expect(service.getCachedPositionsForDex('', USER)).toBeNull();
 
-    openLongBtcPosition('');
+    openLongBtcPosition('', 300);
     expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
 
     // Canceling the already-synced remainder must not poison position cache.
@@ -1777,11 +1780,94 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(published).toHaveLength(deliveriesAfterFirstClose);
   });
 
-  it('notifies complete order subscribers with completeSnapshot=false on epoch-change ACK retirement and delivers the confirming new-epoch snapshot', async () => {
+  it('keeps cached DEX positions invalidated when a pre-fill clearinghouseState frame arrives after a fill until a post-fill snapshot arrives', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubPositions = service.subscribeToPositions({
+      callback: (positions) => publishedPositions.push(positions),
+    });
+    await flush();
+
+    flatAccount('', 1000);
+    flatAccount(HIP3_DEX, 1000);
+    snapshot('', [row(50)]);
+    snapshot(HIP3_DEX, []);
+    expect(service.getCachedPositionsForDex('', USER)).toStrictEqual([]);
+
+    // Order fills at venue time 2000.
+    updates([{ order: row(50), status: 'filled', statusTimestamp: 2000 }]);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+
+    // A throttled pre-fill clearinghouseState frame generated before 2000
+    // arrives next: it must NOT clear the pending fill sync guard.
+    flatAccount('', 1500);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+
+    flatAccount('', 1999);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+
+    // Once a clearinghouseState frame at or after 2000 arrives, cached position
+    // reads resume with the fresh snapshot.
+    openLongBtcPosition('', 2000);
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+    expect(service.getCachedPositionsForDex('', USER)?.[0]?.symbol).toBe('BTC');
+
+    unsubPositions();
+    unsubOrders();
+  });
+
+  it('reattaches the connection epoch watch when reused after clearAll() so resting ACKs are pruned on automatic socket close', async () => {
+    await subscribeOrders([row(1)]);
+    expect(epochListeners.size).toBe(1);
+
+    // Simulate disconnect() during toggleTestnet() clearing the service.
+    service.clearAll();
+    expect(epochListeners.size).toBe(0);
+
+    // Reusing the same service instance starts a fresh user-data session and
+    // reattaches the connection epoch watch.
+    const unsub = await subscribeOrders([row(10)]);
+    expect(epochListeners.size).toBe(1);
+
+    service.reconcileRestingOrderAck(USER, row(11));
+    expect(listedIds()).toStrictEqual(['10', '11']);
+    const deliveriesBeforeClose = published.length;
+
+    // Automatic socket close advances the epoch while the next snapshot is held.
+    epoch = 2;
+    for (const listener of [...epochListeners]) {
+      listener(epoch);
+    }
+
+    expect(published).toHaveLength(deliveriesBeforeClose + 1);
+    expect(listedIds()).toStrictEqual(['10']);
+    expect(
+      service.getCachedOrders()?.map(({ orderId }) => orderId),
+    ).toStrictEqual(['10']);
+
+    // A legacy reader joining during the gap must not see the retired ACK.
+    const lateOrders: Order[][] = [];
+    const unsubLate = service.subscribeToOrders({
+      callback: (orders) => lateOrders.push(orders),
+    });
+    expect(lateOrders.at(-1)?.map(({ orderId }) => orderId)).toStrictEqual([
+      '10',
+    ]);
+
+    unsubLate();
+    unsub();
+    expect(epochListeners.size).toBe(0);
+  });
+
+  it('preserves the complete-only callback contract on epoch-change ACK retirement while notifying internal replay invalidators and delivering the confirming new-epoch snapshot', async () => {
     const completePublished: [Order[], unknown, boolean | undefined][] = [];
+    const onReplayInvalidated = vi.fn();
     await subscribeOrders([row(10)]);
     const unsubComplete = service.subscribeToOrders({
       includeSnapshotStatus: true,
+      [ON_COMPLETE_ORDERS_REPLAY_INVALIDATED]: onReplayInvalidated,
       callback: (orders, providerId, completeSnapshot) =>
         completePublished.push([orders, providerId, completeSnapshot]),
     });
@@ -1798,17 +1884,19 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
       listener(epoch);
     }
 
-    expect(completePublished).toHaveLength(completeBeforeClose + 1);
-    expect(
-      completePublished.at(-1)?.[0].map(({ orderId }) => orderId),
-    ).toStrictEqual(['10']);
-    expect(completePublished.at(-1)?.[2]).toBe(false);
+    // Complete-only callers must NEVER receive a completeSnapshot=false delivery;
+    // replay invalidation stays internal to the stream owner.
+    expect(completePublished).toHaveLength(completeBeforeClose);
+    expect(completePublished.every(([, , complete]) => complete === true)).toBe(
+      true,
+    );
+    expect(onReplayInvalidated).toHaveBeenCalledTimes(1);
 
     // Fresh epoch-2 snapshots with the exact same order list must still emit
     // with completeSnapshot=true.
     snapshot('', [row(10)]);
     snapshot(HIP3_DEX, []);
-    expect(completePublished).toHaveLength(completeBeforeClose + 2);
+    expect(completePublished).toHaveLength(completeBeforeClose + 1);
     expect(
       completePublished.at(-1)?.[0].map(({ orderId }) => orderId),
     ).toStrictEqual(['10']);
