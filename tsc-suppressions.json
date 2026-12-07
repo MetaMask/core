@@ -167,11 +167,8 @@
     }
   },
   "packages/bridge-controller/src/bridge-controller.sse.batch.test.ts": {
-    "TS2322": {
-      "count": 1
-    },
     "TS2345": {
-      "count": 2
+      "count": 1
     },
     "TS2769": {
       "count": 1
@@ -181,22 +178,16 @@
     }
   },
   "packages/bridge-controller/src/bridge-controller.sse.test.ts": {
-    "TS2322": {
-      "count": 1
-    },
     "TS2345": {
-      "count": 3
+      "count": 2
     },
     "TS6305": {
       "count": 1
     }
   },
   "packages/bridge-controller/src/bridge-controller.test.ts": {
-    "TS2322": {
-      "count": 1
-    },
     "TS2345": {
-      "count": 2
+      "count": 1
     },
     "TS6305": {
       "count": 1

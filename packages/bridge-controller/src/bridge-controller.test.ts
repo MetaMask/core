@@ -128,9 +128,6 @@ type RootMessenger = Messenger<
 const BRIDGE_CONTROLLER_ALLOWED_EXTERNAL_ACTIONS = [
   'AccountsController:getAccountByAddress',
   'AuthenticationController:getBearerToken',
-  'CurrencyRateController:getState',
-  'TokenRatesController:getState',
-  'MultichainAssetsRatesController:getState',
   'SnapController:handleRequest',
   'NetworkController:findNetworkClientIdByChainId',
   'NetworkController:getNetworkClientById',
@@ -864,7 +861,7 @@ describe('BridgeController', function () {
             ): ReturnType<BridgeControllerMessenger['call']> => {
               const [actionType, params] = args;
 
-              if (actionType === 'CurrencyRateController:getState') {
+              if (actionType === 'AssetsController:getExchangeRatesForBridge') {
                 throw new Error('Currency rate error');
               }
 
