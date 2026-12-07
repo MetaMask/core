@@ -313,8 +313,6 @@ jobs:
           yarn vitest "${ARGS[@]}"
         env:
           CHANGED_PATHS: ${{ needs.prepare.outputs.changed-paths }}
-          # Only report the files that the tests load. The files that no test
-          # loads are reported by the `test-unloaded` job.
           VITEST_COVERAGE_ONLY_LOADED_FILES: true
           SHARD: ${{ matrix.shard }}
           SHARD_COUNT: ${{ needs.prepare.outputs.shard-count }}
@@ -351,10 +349,6 @@ jobs:
           persist-credentials: false
           node-version: ${{ needs.prepare-environment.outputs.latest-version }}
       - name: Report coverage of all files
-        # Run no tests, so that Vitest only reports the (zero) coverage of every
-        # file that is included in the coverage. This way, the test shards do
-        # not have to do this, and files that no test loads still count as
-        # uncovered.
         run: |
           ARGS=(--silent --coverage --reporter blob --passWithNoTests __no_tests__)
 
