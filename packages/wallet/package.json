@@ -72,7 +72,7 @@
     "@metamask/logging-controller": "^10.0.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/network-controller": "^38.0.1",
-    "@metamask/network-enablement-controller": "^7.1.4",
+    "@metamask/network-enablement-controller": "^7.1.5",
     "@metamask/passkey-controller": "^4.1.0",
     "@metamask/permission-controller": "^16.0.0",
     "@metamask/remote-feature-flag-controller": "^7.0.0",
