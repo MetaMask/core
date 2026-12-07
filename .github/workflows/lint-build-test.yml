@@ -315,7 +315,7 @@ jobs:
           CHANGED_PATHS: ${{ needs.prepare.outputs.changed-paths }}
           # Only report the files that the tests load. The files that no test
           # loads are reported by the `test-unloaded` job.
-          COVERAGE_LOADED_ONLY: true
+          VITEST_COVERAGE_ONLY_LOADED_FILES: true
           SHARD: ${{ matrix.shard }}
           SHARD_COUNT: ${{ needs.prepare.outputs.shard-count }}
           VITEST_BLOB_LABEL: ${{ matrix.node-version }}
@@ -424,7 +424,7 @@ jobs:
         env:
           CHANGED_PATHS: ${{ needs.prepare.outputs.changed-paths }}
           # The blobs already contain the coverage of all files.
-          COVERAGE_LOADED_ONLY: true
+          VITEST_COVERAGE_ONLY_LOADED_FILES: true
 
   build-platform-api-docs:
     name: Build Platform API docs
