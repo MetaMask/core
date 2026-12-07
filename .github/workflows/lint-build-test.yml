@@ -300,7 +300,7 @@ jobs:
           node-version: ${{ matrix.node-version }}
       - name: Test
         run: |
-          ARGS=(--silent --coverage --reporter blob --reporter default --shard "$SHARD/$SHARD_COUNT" --passWithNoTests)
+          ARGS=(--silent --coverage --coverage.reporter=json --coverage.reportsDirectory=.vitest/coverage --shard "$SHARD/$SHARD_COUNT" --passWithNoTests)
 
           # Unless a root file changed, only run the changed packages and their
           # dependants, using a temporary config that lists just those packages.
@@ -316,13 +316,16 @@ jobs:
           VITEST_COVERAGE_ONLY_LOADED_FILES: true
           SHARD: ${{ matrix.shard }}
           SHARD_COUNT: ${{ needs.prepare.outputs.shard-count }}
-          VITEST_BLOB_LABEL: ${{ matrix.node-version }}
-      - name: Upload blob report
-        if: ${{ !cancelled() }}
+      - name: Extract coverage
+        run: yarn extract-coverage .vitest/coverage/coverage-final.json ".vitest/shard-coverage/coverage-$NODE_VERSION-$SHARD.json"
+        env:
+          NODE_VERSION: ${{ matrix.node-version }}
+          SHARD: ${{ matrix.shard }}
+      - name: Upload coverage
         uses: actions/upload-artifact@v7
         with:
-          name: blob-report-${{ matrix.node-version }}-${{ matrix.shard }}
-          path: .vitest/blob/
+          name: shard-coverage-${{ matrix.node-version }}-${{ matrix.shard }}
+          path: .vitest/shard-coverage/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
@@ -350,7 +353,7 @@ jobs:
           node-version: ${{ needs.prepare-environment.outputs.latest-version }}
       - name: Report coverage of all files
         run: |
-          ARGS=(--silent --coverage --reporter blob --passWithNoTests __no_tests__)
+          ARGS=(--silent --coverage --coverage.reporter=json --coverage.reportsDirectory=.vitest/shard-coverage --passWithNoTests __no_tests__)
 
           if [[ "$CHANGED_PATHS" != "full" ]]; then
             mkdir -p .vitest
@@ -361,12 +364,11 @@ jobs:
           yarn vitest "${ARGS[@]}"
         env:
           CHANGED_PATHS: ${{ needs.prepare.outputs.changed-paths }}
-      - name: Upload blob report
-        if: ${{ !cancelled() }}
+      - name: Upload coverage
         uses: actions/upload-artifact@v7
         with:
-          name: blob-report-unloaded
-          path: .vitest/blob/
+          name: shard-coverage-unloaded
+          path: .vitest/shard-coverage/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
@@ -378,15 +380,17 @@ jobs:
             exit 1
           fi
 
-  merge-test-reports:
-    name: Merge test reports
+  check-coverage:
+    name: Check coverage
     runs-on: ubuntu-latest
     needs:
       - prepare
       - prepare-environment
       - test
       - test-unloaded
-    if: ${{ !cancelled() && needs.test.result != 'skipped' }}
+    # The coverage of failed or cancelled shards is not uploaded, so the merged
+    # coverage would be incomplete.
+    if: ${{ needs.test.result == 'success' && needs.test-unloaded.result == 'success' }}
     steps:
       - name: Checkout and setup environment
         uses: MetaMask/action-checkout-and-setup@v3
@@ -394,31 +398,18 @@ jobs:
           is-high-risk-environment: false
           persist-credentials: false
           node-version: ${{ needs.prepare-environment.outputs.latest-version }}
-      - name: Download blob reports
+      - name: Download coverage
         uses: actions/download-artifact@v8
         with:
-          pattern: blob-report-*
-          path: .vitest/blob/
+          pattern: shard-coverage-*
+          path: .vitest/shard-coverage/
           merge-multiple: true
-      - name: Merge reports
-        # This also checks the coverage thresholds of each package, which can
-        # only be done on the merged data, because a package's files are split
-        # over shards.
-        run: |
-          ARGS=(--merge-reports --coverage --reporter ./scripts/vitest/sorted-reporter.ts --reporter github-actions --silent)
-
-          # Use the same packages as the test shards.
-          if [[ "$CHANGED_PATHS" != "full" ]]; then
-            mkdir -p .vitest
-            echo "import { createRootConfig } from '../scripts/lib/create-vitest-config.js'; export default await createRootConfig($CHANGED_PATHS);" > .vitest/vitest.config.changed.ts
-            ARGS+=(--config .vitest/vitest.config.changed.ts)
-          fi
-
-          yarn vitest "${ARGS[@]}"
+      - name: Merge and check coverage
+        # The coverage thresholds of each package can only be checked on the
+        # merged data, because a package's files are split over shards.
+        run: yarn merge-coverage .vitest/shard-coverage
         env:
           CHANGED_PATHS: ${{ needs.prepare.outputs.changed-paths }}
-          # The blobs already contain the coverage of all files.
-          VITEST_COVERAGE_ONLY_LOADED_FILES: true
 
   build-platform-api-docs:
     name: Build Platform API docs
