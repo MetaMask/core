@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/money-account-balance-service` from `^3.2.2` to `^3.2.3` ([#11943](https://github.com/MetaMask/core/pull/11943))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+
+### Fixed
+
+- Reject subscription starts with `UserAlreadySubscribed` before checkout side effects when the same product already has an `awaiting_funds`, `paused`, `past_due`, or `unpaid` subscription ([#11950](https://github.com/MetaMask/core/pull/11950))
+
+## [17.0.0]
+
 ### Added
 
 - Add `ACCOUNT_MIGRATING` to `CRYPTO_PAYMENT_METHOD_ERRORS` and `CRYPTO_PAYMENT_ERRORS` ([#11866](https://github.com/MetaMask/core/pull/11866))
@@ -815,7 +826,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/controller-utils` from `^11.12.0` to `^11.14.0` ([#6620](https://github.com/MetaMask/core/pull/6620), [#6629](https://github.com/MetaMask/core/pull/6629))
 - Bump `@metamask/utils` from `^11.4.2` to `^11.8.0` ([#6588](https://github.com/MetaMask/core/pull/6588))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@16.0.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@17.0.0...HEAD
+[17.0.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@16.0.1...@metamask/subscription-controller@17.0.0
 [16.0.1]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@16.0.0...@metamask/subscription-controller@16.0.1
 [16.0.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@15.4.0...@metamask/subscription-controller@16.0.0
 [15.4.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@15.3.0...@metamask/subscription-controller@15.4.0

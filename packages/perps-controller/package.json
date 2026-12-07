@@ -79,7 +79,7 @@
   "dependencies": {
     "@metamask/abi-utils": "^3.0.0",
     "@metamask/base-controller": "^10.1.0",
-    "@metamask/controller-utils": "^13.0.0",
+    "@metamask/controller-utils": "^13.1.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/superstruct": "^3.4.1",
     "@metamask/utils": "^12.1.0",
@@ -99,7 +99,7 @@
     "@metamask/network-controller": "^38.0.1",
     "@metamask/profile-sync-controller": "^36.3.0",
     "@metamask/remote-feature-flag-controller": "^7.0.0",
-    "@metamask/subscription-controller": "^16.0.1",
+    "@metamask/subscription-controller": "^17.0.0",
     "@metamask/transaction-controller": "^74.7.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "rimraf": "^6.1.4",

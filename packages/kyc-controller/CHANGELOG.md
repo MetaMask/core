@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+
+## [3.0.0]
+
+### Changed
+
+- **BREAKING: `VendorOnboardingController.startSession` no longer accepts email or sends an OTP when resuming an existing Kalshi session. To send a code after resuming, call sendEmailOtp({ vendor: 'kalshi', email }) explicitly. New sessions use the verified MetaMask email. ([#11899](https://github.com/MetaMask/core/pull/11899))
+- `VendorOnboardingController.sendEmailOtp` requires the Kalshi `email` and signs the address the user typed, which is no longer refused when it differs from the verified email in the partner identity token. A new Kalshi session signs the token's verified email. `kalshi_signed_request_email_mismatch` is no longer thrown by the client, and a token with no verified email is still refused before a new session is signed ([#11899](https://github.com/MetaMask/core/pull/11899))
+
+## [2.0.0]
+
 ### Added
 
 - `KycService.getStep` returns `reasons` from `GET /vendors/{vendor}/step`. An older kyc-api that omits the field reads as `[]` ([#11914](https://github.com/MetaMask/core/pull/11914))
@@ -349,7 +362,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial Release ([#10145](https://github.com/MetaMask/core/pull/10145))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.2.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@3.0.0...HEAD
+[3.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@2.0.0...@metamask/kyc-controller@3.0.0
+[2.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.2.0...@metamask/kyc-controller@2.0.0
 [1.2.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.1.0...@metamask/kyc-controller@1.2.0
 [1.1.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.0.0...@metamask/kyc-controller@1.1.0
 [1.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@0.16.0...@metamask/kyc-controller@1.0.0
