@@ -1,4 +1,6 @@
+import type { JsonRpcEngine } from '@metamask/json-rpc-engine';
 import type {
+  JsonRpcEngineV2,
   JsonRpcMiddleware,
   MethodHandler,
 } from '@metamask/json-rpc-engine/v2';
@@ -27,7 +29,7 @@ export type WalletMethodHandler = MethodHandler<
 export type WalletMethodHandlers = Record<string, WalletMethodHandler>;
 
 /**
- * A middleware that can be injected into the wallet's JSON-RPC engines.
+ * A middleware that can be used in an injected v2 engine.
  */
 export type WalletMiddleware = JsonRpcMiddleware<
   JsonRpcRequest,
@@ -36,7 +38,21 @@ export type WalletMiddleware = JsonRpcMiddleware<
 >;
 
 /**
- * Describes a single connection for which middleware is being created.
+ * A v2 engine that can be injected into the wallet's JSON-RPC engines.
+ */
+export type WalletEngineV2 = JsonRpcEngineV2<
+  JsonRpcRequest,
+  DefaultApiMiddlewareContext
+>;
+
+/**
+ * An engine that can be injected into the wallet's JSON-RPC engines, either a
+ * legacy (v1) or a v2 engine.
+ */
+export type InjectedEngine = JsonRpcEngine | WalletEngineV2;
+
+/**
+ * Describes a single connection for which engines are being created.
  */
 export type RpcConnection = {
   /**
@@ -50,26 +66,27 @@ export type RpcConnection = {
   subjectType: SubjectType;
 
   /**
-   * The API that the middleware will be added to.
+   * The API that the engines will be added to.
    */
   api: 'eip1193' | 'caip';
 };
 
 /**
- * Middleware to inject into the engine of a connection.
+ * Engines to inject into the engine of a connection. They are destroyed when
+ * the connection closes.
  */
-export type InjectedMiddleware = {
+export type InjectedEngines = {
   /**
-   * Middleware that runs before the permission check, and so sees requests
-   * that may be rejected as unauthorized.
+   * An engine that runs before the permission check, and so sees requests that
+   * may be rejected as unauthorized.
    */
-  prePermissions?: WalletMiddleware[];
+  prePermissions?: InjectedEngine;
 
   /**
-   * Middleware that runs after the permission check, and so only sees
-   * permitted requests.
+   * An engine that runs after the permission check, and so only sees permitted
+   * requests.
    */
-  postPermissions?: WalletMiddleware[];
+  postPermissions?: InjectedEngine;
 };
 
 export type RpcOptions = {
@@ -79,9 +96,11 @@ export type RpcOptions = {
   methodHandlers?: WalletMethodHandlers;
 
   /**
-   * A function that creates additional middleware for a connection. It is
-   * called once per API (EIP-1193 and CAIP) for every connection, and the
-   * returned middleware is injected into that API's engine.
+   * A function that creates additional engines for a connection. It is called
+   * once per API (EIP-1193 and CAIP) for every connection, and the returned
+   * engines are injected into that API's engine. Both legacy (v1) and v2
+   * engines are supported. Notifications emitted by injected engines are not
+   * forwarded.
    */
-  createMiddleware?: (connection: RpcConnection) => InjectedMiddleware;
+  createEngines?: (connection: RpcConnection) => InjectedEngines;
 };

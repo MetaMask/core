@@ -1,4 +1,5 @@
 import { JsonRpcEngine } from '@metamask/json-rpc-engine';
+import { JsonRpcEngineV2 } from '@metamask/json-rpc-engine/v2';
 import ObjectMultiplex from '@metamask/object-multiplex';
 import { SubjectType } from '@metamask/permission-controller';
 import { assertIsJsonRpcSuccess } from '@metamask/utils';
@@ -9,7 +10,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createStreamPair, setupWallet } from '../../tests/test-utils.js';
 import type { Wallet } from '../Wallet.js';
-import type { RpcOptions, WalletMiddleware } from './types.js';
+import type { RpcOptions, WalletEngineV2, WalletMiddleware } from './types.js';
 
 const ORIGIN = 'https://example.com';
 
@@ -118,45 +119,67 @@ describe('connectProviderRpc', () => {
     });
   });
 
-  describe('injected middleware', () => {
+  describe('injected engines', () => {
     /**
-     * Create a middleware that responds to the given method, and passes on
+     * Create a v2 engine that responds to the given method, and passes on all
+     * other requests.
+     *
+     * @param method - The method to respond to.
+     * @param getResult - A function that returns the result to respond with.
+     * @returns The engine.
+     */
+    function createEngineV2(
+      method: string,
+      getResult: (context: Parameters<WalletMiddleware>[0]['context']) => Json,
+    ): WalletEngineV2 {
+      const middleware: WalletMiddleware = ({ request, context, next }) =>
+        request.method === method ? getResult(context) : next();
+
+      return JsonRpcEngineV2.create({ middleware: [middleware] });
+    }
+
+    /**
+     * Create a legacy engine that responds to the given method, and passes on
      * all other requests.
      *
      * @param method - The method to respond to.
      * @param result - The result to respond with.
-     * @returns The middleware.
+     * @returns The engine.
      */
-    function createRespondingMiddleware(
-      method: string,
-      result: string,
-    ): WalletMiddleware {
-      return ({ request, next }) =>
-        request.method === method ? result : next();
+    function createLegacyEngine(method: string, result: string): JsonRpcEngine {
+      const engine = new JsonRpcEngine();
+      engine.push((request, response, next, end) => {
+        if (request.method === method) {
+          response.result = result;
+          return end();
+        }
+        return next();
+      });
+      return engine;
     }
 
-    it('calls `createMiddleware` for each API with the connection details', async () => {
-      const createMiddleware = vi.fn().mockReturnValue({});
+    it('calls `createEngines` for each API with the connection details', async () => {
+      const createEngines = vi.fn().mockReturnValue({});
 
-      await connect({ createMiddleware });
+      await connect({ createEngines });
 
-      expect(createMiddleware).toHaveBeenCalledTimes(2);
-      expect(createMiddleware).toHaveBeenCalledWith({
+      expect(createEngines).toHaveBeenCalledTimes(2);
+      expect(createEngines).toHaveBeenCalledWith({
         origin: ORIGIN,
         subjectType: SubjectType.Website,
         api: 'eip1193',
       });
-      expect(createMiddleware).toHaveBeenCalledWith({
+      expect(createEngines).toHaveBeenCalledWith({
         origin: ORIGIN,
         subjectType: SubjectType.Website,
         api: 'caip',
       });
     });
 
-    it('runs pre-permission middleware before the permission check', async () => {
+    it('runs a legacy pre-permission engine before the permission check', async () => {
       const { requestEip1193, requestCaip } = await connect({
-        createMiddleware: () => ({
-          prePermissions: [createRespondingMiddleware('test_method', 'pre')],
+        createEngines: () => ({
+          prePermissions: createLegacyEngine('test_method', 'pre'),
         }),
       });
 
@@ -172,10 +195,45 @@ describe('connectProviderRpc', () => {
       });
     });
 
-    it('runs post-permission middleware for permitted requests', async () => {
+    it('runs a v2 pre-permission engine before the permission check', async () => {
+      const { requestEip1193, requestCaip } = await connect({
+        createEngines: () => ({
+          prePermissions: createEngineV2('test_method', () => 'pre'),
+        }),
+      });
+
+      expect(await requestEip1193({ method: 'test_method' })).toStrictEqual({
+        jsonrpc: '2.0',
+        id: 1,
+        result: 'pre',
+      });
+      expect(await requestCaip({ method: 'test_method' })).toStrictEqual({
+        jsonrpc: '2.0',
+        id: 1,
+        result: 'pre',
+      });
+    });
+
+    it('gives a v2 engine access to the request context', async () => {
       const { requestEip1193 } = await connect({
-        createMiddleware: () => ({
-          postPermissions: [createRespondingMiddleware('eth_chainId', 'post')],
+        createEngines: () => ({
+          prePermissions: createEngineV2('test_method', (context) =>
+            context.assertGet('origin'),
+          ),
+        }),
+      });
+
+      expect(await requestEip1193({ method: 'test_method' })).toStrictEqual({
+        jsonrpc: '2.0',
+        id: 1,
+        result: ORIGIN,
+      });
+    });
+
+    it('runs post-permission engines for permitted requests', async () => {
+      const { requestEip1193 } = await connect({
+        createEngines: () => ({
+          postPermissions: createEngineV2('eth_chainId', () => 'post'),
         }),
       });
 
@@ -186,10 +244,12 @@ describe('connectProviderRpc', () => {
       });
     });
 
-    it('does not run post-permission middleware for unpermitted requests', async () => {
-      const middleware = vi.fn();
+    it('does not run post-permission engines for unpermitted requests', async () => {
+      const getResult = vi.fn();
       const { requestEip1193 } = await connect({
-        createMiddleware: () => ({ postPermissions: [middleware] }),
+        createEngines: () => ({
+          postPermissions: createEngineV2('test_method', getResult),
+        }),
       });
 
       expect(await requestEip1193({ method: 'test_method' })).toStrictEqual({
@@ -197,7 +257,28 @@ describe('connectProviderRpc', () => {
         id: 1,
         error: expect.any(Object),
       });
-      expect(middleware).not.toHaveBeenCalled();
+      expect(getResult).not.toHaveBeenCalled();
+    });
+
+    it('destroys injected engines when the stream is destroyed', async () => {
+      const legacyEngine = createLegacyEngine('test_method', 'pre');
+      const engineV2 = createEngineV2('test_method', () => 'post');
+      const legacyDestroySpy = vi.spyOn(legacyEngine, 'destroy');
+      const v2DestroySpy = vi.spyOn(engineV2, 'destroy');
+      const engines = {
+        eip1193: { prePermissions: legacyEngine, postPermissions: engineV2 },
+        caip: {},
+      };
+      const { walletStream } = await connect({
+        createEngines: ({ api }) => engines[api],
+      });
+
+      walletStream.destroy();
+
+      await vi.waitFor(() => {
+        expect(legacyDestroySpy).toHaveBeenCalledTimes(1);
+        expect(v2DestroySpy).toHaveBeenCalledTimes(1);
+      });
     });
   });
 

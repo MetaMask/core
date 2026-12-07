@@ -151,12 +151,12 @@ export class Wallet {
   }
 
   connectProviderRpc(
-    options: Omit<ConnectProviderRpcOptions, 'messenger' | 'rpcOptions'>,
+    options: Omit<ConnectProviderRpcOptions, 'messenger'>,
   ): void {
     return connectProviderRpc({
       ...options,
       messenger: this.#messenger,
-      rpcOptions: this.#rpcOptions,
+      rpcOptions: { ...this.#rpcOptions, ...options.rpcOptions },
     });
   }
 
