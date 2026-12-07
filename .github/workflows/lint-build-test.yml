@@ -371,6 +371,12 @@ jobs:
           yarn vitest "${ARGS[@]}"
         env:
           CHANGED_PATHS: ${{ needs.prepare.outputs.changed-paths }}
+      - name: Merge reports (manual)
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: yarn merge-coverage .vitest/blob
+        env:
+          CHANGED_PATHS: ${{ needs.prepare.outputs.changed-paths }}
 
   build-platform-api-docs:
     name: Build Platform API docs

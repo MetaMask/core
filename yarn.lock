@@ -6131,6 +6131,7 @@ __metadata:
     "@types/semver": "npm:^7.8.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     "@vitest/coverage-istanbul": "npm:^5.1.2"
+    "@vitest/istanbul-lib-coverage": "npm:^2.1.1"
     "@yarnpkg/cli": "npm:^4.19.0"
     "@yarnpkg/core": "npm:^4.9.3"
     "@yarnpkg/fslib": "npm:^3.1.5"
@@ -6141,6 +6142,7 @@ __metadata:
     comment-json: "npm:^4.6.2"
     eslint-plugin-n: "npm:^18.6.0"
     execa: "npm:^10.2.1"
+    flatted: "npm:^3.4.4"
     ignore: "npm:^7.0.17"
     knip: "npm:^6.51.1"
     lodash: "npm:^4.18.1"
@@ -17578,6 +17580,13 @@ __metadata:
   bin:
     flat: cli.js
   checksum: 10/72479e651c15eab53e25ce04c31bab18cfaac0556505cac19221dbbe85bbb9686bc76e4d397e89e5bf516ce667dcf818f8b07e585568edba55abc2bf1f698fb5
+  languageName: node
+  linkType: hard
+
+"flatted@npm:^3.4.4":
+  version: 3.6.0
+  resolution: "flatted@npm:3.6.0"
+  checksum: 10/bb7225f079f389fa1b08b0fba1fe69d000c92440b08a30b6ae137cf2fa6974f2d9c1484fa283dcc60bd08350abb43687f16070ff79413146c083600e5ce1ecc7
   languageName: node
   linkType: hard
 
