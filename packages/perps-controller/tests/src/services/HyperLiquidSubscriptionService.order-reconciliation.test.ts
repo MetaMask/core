@@ -73,6 +73,8 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
   let epochListeners: Set<(nextEpoch: number) => void>;
   let streamUser: Hex;
   let getInfoClient: Mock<HyperLiquidClientService['getInfoClient']>;
+  let webData3Listeners: Parameters<FakeClient['webData3']>[1][];
+  let webData3Subscriptions: { unsubscribe: Mock<() => Promise<void>> }[];
   let openOrdersListeners: Map<string, (data: OpenOrdersWsEvent) => void>;
   let clearinghouseListeners: Map<
     string,
@@ -213,7 +215,12 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
    * @returns The client.
    */
   const createClient = (): typeof client => ({
-    webData3: vi.fn<FakeClient['webData3']>(async () => subscription()),
+    webData3: vi.fn<FakeClient['webData3']>(async (_params, listener) => {
+      webData3Listeners.push(listener);
+      const sub = subscription();
+      webData3Subscriptions.push(sub);
+      return sub;
+    }),
     clearinghouseState: vi.fn<FakeClient['clearinghouseState']>(
       async (params, listener) => {
         clearinghouseListeners.set(params.dex ?? '', listener);
@@ -280,6 +287,8 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     epochListeners = new Set();
     streamUser = USER;
     getInfoClient = vi.fn<HyperLiquidClientService['getInfoClient']>();
+    webData3Listeners = [];
+    webData3Subscriptions = [];
     openOrdersListeners = new Map();
     clearinghouseListeners = new Map();
     orderUpdatesListeners = [];
@@ -1838,7 +1847,7 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
   });
 
   it('reattaches the connection epoch watch when reused after clearAll() so resting ACKs are pruned on automatic socket close', async () => {
-    await subscribeOrders([row(1)]);
+    const staleUnsubA = await subscribeOrders([row(1)]);
     expect(epochListeners.size).toBe(1);
 
     // Simulate disconnect() during toggleTestnet() clearing the service.
@@ -1849,6 +1858,20 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     // reattaches the connection epoch watch.
     const unsub = await subscribeOrders([row(10)]);
     expect(epochListeners.size).toBe(1);
+    const liveOrderUpdatesSub = orderUpdatesSubscriptions.at(-1);
+
+    // Disposing the pre-clearAll handle (even twice) must not decrement the
+    // replacement session's count or tear down B's live feeds.
+    staleUnsubA();
+    staleUnsubA();
+    expect(epochListeners.size).toBe(1);
+    expect(liveOrderUpdatesSub?.unsubscribe).not.toHaveBeenCalled();
+
+    // B still receives live frames after the stale handle runs.
+    snapshot('', [row(10), row(12)]);
+    expect(listedIds()).toStrictEqual(['10', '12']);
+    snapshot('', [row(10)]);
+    expect(listedIds()).toStrictEqual(['10']);
 
     service.reconcileRestingOrderAck(USER, row(11));
     expect(listedIds()).toStrictEqual(['10', '11']);
@@ -2016,5 +2039,206 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(
       service.getCachedOpenOrdersForDex('', USER)?.map(({ sz }) => sz),
     ).toStrictEqual(['0']);
+  });
+
+  it('tracks streamed remaining size separately from snapshot display minimum so a cancel after an older stream update re-arms position sync', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubPositions = service.subscribeToPositions({
+      callback: (positions) => publishedPositions.push(positions),
+    });
+    await flush();
+
+    // 1. openOrders snapshot arrives with origSz=1, sz=0.4 (display minimum = 0.4, streamSz = undefined).
+    flatAccount('', 1);
+    flatAccount(HIP3_DEX, 1);
+    snapshot('', [row(60, { sz: '0.4', origSz: '1' })]);
+    snapshot(HIP3_DEX, []);
+    expect(listed()).toStrictEqual([{ id: '60', symbol: 'BTC', size: '0.4' }]);
+    expect(service.getCachedPositionsForDex('', USER)).toStrictEqual([]);
+
+    // 2. Older stream open update arrives with sz=0.8 at t=100:
+    //    0.8 < 1 arms the position guard at t=100, stores streamSz='0.8',
+    //    and preserves the smaller display minimum sz='0.4'.
+    updates([
+      {
+        order: row(60, { sz: '0.8', origSz: '1' }),
+        status: 'open',
+        statusTimestamp: 100,
+      },
+    ]);
+    expect(listed()).toStrictEqual([{ id: '60', symbol: 'BTC', size: '0.4' }]);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+
+    // 3. clearinghouseState at t=100 clears the guard for t=100.
+    flatAccount('', 100);
+    expect(service.getCachedPositionsForDex('', USER)).toStrictEqual([]);
+
+    // 4. Cancel arrives carrying sz=0.4 at t=200:
+    //    0.4 < streamSz ('0.8') re-arms the position guard at t=200 until
+    //    clearinghouseState at t>=200 arrives.
+    updates([
+      {
+        order: row(60, { sz: '0.4', origSz: '1' }),
+        status: 'canceled',
+        statusTimestamp: 200,
+      },
+    ]);
+    expect(listedIds()).toStrictEqual([]);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+
+    // A pre-200 clearinghouseState frame cannot clear the re-armed guard.
+    flatAccount('', 150);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+
+    // Catch-up clearinghouseState at t=200 clears the guard.
+    openLongBtcPosition('', 200);
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+
+    unsubPositions();
+    unsubOrders();
+  });
+
+  it('scopes order, position, and OI cap disposers to their own registration and makes them idempotent across clearAll()', async () => {
+    const sharedOrderCb = vi.fn<(orders: Order[]) => void>();
+    const sharedPositionCb = vi.fn<(positions: Position[]) => void>();
+    const sharedOiCapCb = vi.fn<(caps: string[]) => void>();
+    const completeOrderCb = vi.fn();
+    const completePositionCb = vi.fn();
+
+    // Session A: subscribe with shared callback references.
+    const unsubOrderA = service.subscribeToOrders({ callback: sharedOrderCb });
+    const unsubCompleteOrderA = service.subscribeToOrders({
+      includeSnapshotStatus: true,
+      callback: completeOrderCb,
+    });
+    const unsubPosA = service.subscribeToPositions({
+      callback: sharedPositionCb,
+    });
+    const unsubCompletePosA = service.subscribeToPositions({
+      includeSnapshotStatus: true,
+      callback: completePositionCb,
+    });
+    const unsubOiA = service.subscribeToOICaps({ callback: sharedOiCapCb });
+    await flush();
+
+    // Simulate disconnect() during toggleTestnet() clearing the service.
+    service.clearAll();
+    sharedOrderCb.mockClear();
+    sharedPositionCb.mockClear();
+    sharedOiCapCb.mockClear();
+    completeOrderCb.mockClear();
+    completePositionCb.mockClear();
+
+    // Session B: re-subscribe on the reused service (even with the exact same
+    // callback function references).
+    const unsubOrderB = service.subscribeToOrders({ callback: sharedOrderCb });
+    const unsubCompleteOrderB = service.subscribeToOrders({
+      includeSnapshotStatus: true,
+      callback: completeOrderCb,
+    });
+    const unsubPosB = service.subscribeToPositions({
+      callback: sharedPositionCb,
+    });
+    const unsubCompletePosB = service.subscribeToPositions({
+      includeSnapshotStatus: true,
+      callback: completePositionCb,
+    });
+    const unsubOiB = service.subscribeToOICaps({ callback: sharedOiCapCb });
+    await flush();
+
+    const liveWebData3Sub = webData3Subscriptions.at(-1);
+    const liveOrderUpdatesSub = orderUpdatesSubscriptions.at(-1);
+
+    // Running every stale session-A disposer twice must be a no-op for B.
+    unsubOrderA();
+    unsubOrderA();
+    unsubCompleteOrderA();
+    unsubCompleteOrderA();
+    unsubPosA();
+    unsubPosA();
+    unsubCompletePosA();
+    unsubCompletePosA();
+    unsubOiA();
+    unsubOiA();
+
+    expect(liveWebData3Sub?.unsubscribe).not.toHaveBeenCalled();
+    expect(liveOrderUpdatesSub?.unsubscribe).not.toHaveBeenCalled();
+
+    // Session B still receives orders, positions, and OI cap frames.
+    snapshot('', [row(70)]);
+    snapshot(HIP3_DEX, []);
+    openLongBtcPosition('', 100);
+    flatAccount(HIP3_DEX, 100);
+    webData3Listeners.at(-1)?.({
+      userState: {
+        agentAddress: null,
+        agentValidUntil: null,
+        serverTime: 100,
+        cumLedger: '0',
+        isVault: false,
+        user: USER,
+        dexAbstractionEnabled: false,
+      },
+      perpDexStates: [
+        { totalVaultEquity: '0', perpsAtOpenInterestCap: ['BTC'] },
+      ],
+    });
+
+    expect(sharedOrderCb).toHaveBeenLastCalledWith([
+      expect.objectContaining({ orderId: '70' }),
+    ]);
+    expect(completeOrderCb).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ orderId: '70' })],
+      undefined,
+      true,
+    );
+    expect(sharedPositionCb).toHaveBeenLastCalledWith([
+      expect.objectContaining({ symbol: 'BTC' }),
+    ]);
+    expect(completePositionCb).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ symbol: 'BTC' })],
+      true,
+    );
+    expect(sharedOiCapCb).toHaveBeenCalledTimes(2);
+    expect(sharedOiCapCb).toHaveBeenNthCalledWith(1, []);
+    expect(sharedOiCapCb).toHaveBeenNthCalledWith(2, ['BTC']);
+
+    // Double-disposing a live sibling subscriber must not underflow counts and
+    // tear down the remaining subscriber's shared feeds.
+    unsubCompleteOrderB();
+    unsubCompleteOrderB();
+    unsubCompletePosB();
+    unsubCompletePosB();
+    unsubPosB();
+    unsubPosB();
+    unsubOrderB();
+    unsubOrderB();
+
+    // Only unsubOiB remains active; shared webData3 must stay alive until it disposes.
+    expect(liveWebData3Sub?.unsubscribe).not.toHaveBeenCalled();
+    webData3Listeners.at(-1)?.({
+      userState: {
+        agentAddress: null,
+        agentValidUntil: null,
+        serverTime: 200,
+        cumLedger: '0',
+        isVault: false,
+        user: USER,
+        dexAbstractionEnabled: false,
+      },
+      perpDexStates: [
+        { totalVaultEquity: '0', perpsAtOpenInterestCap: ['ETH'] },
+      ],
+    });
+    expect(sharedOiCapCb).toHaveBeenLastCalledWith(['ETH']);
+
+    // Disposing the last live subscriber cleans up the shared feed.
+    unsubOiB();
+    unsubOiB();
+    expect(liveWebData3Sub?.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(liveOrderUpdatesSub?.unsubscribe).toHaveBeenCalledTimes(1);
   });
 });

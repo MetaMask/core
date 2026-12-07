@@ -3832,13 +3832,12 @@ export class HyperLiquidSubscriptionService {
         parsedPreviousSz !== null &&
         (parsedOrderSz === null || parsedPreviousSz < parsedOrderSz);
       const effectiveSz = keepPrevious ? sameVersionPrevious.sz : order.sz;
-      const parsedEffectiveSz = keepPrevious ? parsedPreviousSz : parsedOrderSz;
       const fillBaseline = sameVersionPrevious?.streamSz ?? order.origSz;
       const parsedFillBaseline = parseFiniteDecimal(fillBaseline);
       const shrankSize =
-        parsedEffectiveSz !== null &&
+        parsedOrderSz !== null &&
         parsedFillBaseline !== null &&
-        parsedEffectiveSz < parsedFillBaseline;
+        parsedOrderSz < parsedFillBaseline;
       const mayChangePosition =
         status === 'filled' ||
         status === 'siblingFilledCanceled' ||
@@ -3876,10 +3875,10 @@ export class HyperLiquidSubscriptionService {
         const nextStreamSz =
           previousStreamSz !== undefined &&
           parsedPreviousStreamSz !== null &&
-          parsedEffectiveSz !== null &&
-          parsedPreviousStreamSz < parsedEffectiveSz
+          parsedOrderSz !== null &&
+          parsedPreviousStreamSz < parsedOrderSz
             ? previousStreamSz
-            : effectiveSz;
+            : order.sz;
         this.#openOrderOverlays.set(order.oid, {
           dex,
           sz: effectiveSz,
@@ -4141,21 +4140,29 @@ export class HyperLiquidSubscriptionService {
   }
 
   /**
-   * Collect complete-snapshot orders across all configured DEXs for
-   * `includeSnapshotStatus: true` subscribers, excluding unconfirmed
-   * provisional ACK-only rows until a venue `openOrders` snapshot confirms
-   * them.
+   * Collect complete-snapshot orders across all configured DEXs for the active
+   * connection epoch.
    *
    * @param options - Scope and sizing requirements.
    * @param options.userAddress - Wallet the orders must belong to, if supplied.
    * @param options.requirePositionSizes - Refuse unresolved whole-position triggers.
-   * @returns Venue-confirmed complete orders, or null until every configured DEX
-   * has delivered its snapshot on the current connection.
+   * @param options.excludeProvisionalAcks - Exclude unconfirmed ACK-only rows
+   * until a venue `openOrders` snapshot confirms them. Defaults to true.
+   * @returns Complete orders across all configured DEXs, or null until every
+   * configured DEX has delivered its snapshot on the current connection.
    */
   #collectCompleteOrders(
-    options: { userAddress?: string; requirePositionSizes?: boolean } = {},
+    options: {
+      userAddress?: string;
+      requirePositionSizes?: boolean;
+      excludeProvisionalAcks?: boolean;
+    } = {},
   ): Order[] | null {
-    const { userAddress, requirePositionSizes } = options;
+    const {
+      userAddress,
+      requirePositionSizes,
+      excludeProvisionalAcks = true,
+    } = options;
     if (userAddress !== undefined && !this.#hasUserDataWallet(userAddress)) {
       return null;
     }
@@ -4170,7 +4177,9 @@ export class HyperLiquidSubscriptionService {
       if (slice === undefined || this.#dexOrdersEpoch.get(dex) !== epoch) {
         return null;
       }
-      const materialized = this.#dexMaterializedAckOrders.get(dex);
+      const materialized = excludeProvisionalAcks
+        ? this.#dexMaterializedAckOrders.get(dex)
+        : undefined;
       const filteredSlice =
         materialized?.epoch === epoch && materialized.orderIds.size > 0
           ? slice.filter((order) => !materialized.orderIds.has(order.orderId))
@@ -4588,26 +4597,31 @@ export class HyperLiquidSubscriptionService {
     const scopedUserAddress = includeSnapshotStatus
       ? this.#walletService.getAccountStreamAddress(accountId)
       : undefined;
-    const removeListener = includeSnapshotStatus
-      ? this.#createSubscription(
-          this.#completePositionSubscribers,
-          (positions) => {
-            if (
-              scopedUserAddress &&
-              this.#hasUserDataWallet(scopedUserAddress)
-            ) {
-              callback(positions, true);
-            }
-          },
-        )
-      : this.#createSubscription(this.#positionSubscribers, (positions) =>
-          callback(positions),
-        );
+    const subscribers = includeSnapshotStatus
+      ? this.#completePositionSubscribers
+      : this.#positionSubscribers;
+    const deliver = includeSnapshotStatus
+      ? (positions: Position[]): void => {
+          if (scopedUserAddress && this.#hasUserDataWallet(scopedUserAddress)) {
+            callback(positions, true);
+          }
+        }
+      : (positions: Position[]): void => {
+          callback(positions);
+        };
+    subscribers.add(deliver);
     this.#positionSubscriberCount += 1;
     const stopErrors = this.#listenForErrors('userData', onError);
+    let disposed = false;
     const unsubscribe = (): void => {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
       stopErrors();
-      removeListener();
+      if (!subscribers.delete(deliver)) {
+        return;
+      }
       // An empty opt-in set stops refreshing the dedup hash, so a stale hash
       // could suppress the next resubscriber's first change.
       if (this.#completePositionSubscribers.size === 0) {
@@ -4654,19 +4668,37 @@ export class HyperLiquidSubscriptionService {
     const { callback, accountId, onError } = params;
     this.#assertUserDataWallet(accountId);
 
-    // Create subscription
-    const unsubscribe = this.#createSubscription(
-      this.#oiCapSubscribers,
-      callback,
-    );
+    // Create subscription (per-registration wrapper scopes cleanup to this handle)
+    const deliver = (caps: string[]): void => {
+      callback(caps);
+    };
+    this.#oiCapSubscribers.add(deliver);
 
     // Increment OI cap subscriber count
     this.#oiCapSubscriberCount += 1;
     const stopErrors = this.#listenForErrors('userData', onError);
+    let disposed = false;
+    const unsubscribe = (): void => {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+      stopErrors();
+      if (!this.#oiCapSubscribers.delete(deliver)) {
+        return;
+      }
+      this.#oiCapSubscriberCount -= 1;
+      this.#cleanupSharedWebData3ISubscription();
+    };
 
-    // Immediately provide cached data if available
-    if (this.#cachedOICaps) {
-      callback(this.#cachedOICaps);
+    // Replay is synchronous. A failed callback has no cleanup handle yet.
+    try {
+      if (this.#cachedOICaps) {
+        callback(this.#cachedOICaps);
+      }
+    } catch (error) {
+      unsubscribe();
+      throw error;
     }
 
     // Ensure webData3 subscription is active (OI caps come from webData3)
@@ -4674,12 +4706,7 @@ export class HyperLiquidSubscriptionService {
       this.#reportSubscriptionError('subscribeToOICaps', error, onError);
     });
 
-    return () => {
-      stopErrors();
-      unsubscribe();
-      this.#oiCapSubscriberCount -= 1;
-      this.#cleanupSharedWebData3ISubscription();
-    };
+    return unsubscribe;
   }
 
   /**
@@ -5417,19 +5444,32 @@ export class HyperLiquidSubscriptionService {
     const scopedUserAddress = includeSnapshotStatus
       ? this.#walletService.getAccountStreamAddress(accountId)
       : undefined;
-    const removeListener = includeSnapshotStatus
-      ? this.#createSubscription(this.#completeOrderSubscribers, (orders) => {
+    const subscribers = includeSnapshotStatus
+      ? this.#completeOrderSubscribers
+      : this.#orderSubscribers;
+    const deliver = includeSnapshotStatus
+      ? (orders: Order[]): void => {
           if (scopedUserAddress && this.#hasUserDataWallet(scopedUserAddress)) {
             callback(orders, undefined, true);
           }
-        })
-      : this.#createSubscription(this.#orderSubscribers, callback);
+        }
+      : (orders: Order[]): void => {
+          callback(orders);
+        };
+    subscribers.add(deliver);
     // Increment order subscriber count
     this.#orderSubscriberCount += 1;
     const stopErrors = this.#listenForErrors('userData', onError);
+    let disposed = false;
     const unsubscribe = (): void => {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
       stopErrors();
-      removeListener();
+      if (!subscribers.delete(deliver)) {
+        return;
+      }
       // See subscribeToPositions: keep the dedup hash from going stale.
       if (this.#completeOrderSubscribers.size === 0) {
         this.#completeOrdersHash = '';
@@ -5898,10 +5938,10 @@ export class HyperLiquidSubscriptionService {
     options: { userAddress?: string; requirePositionSizes?: boolean } = {},
   ): Order[] | null {
     const { userAddress, requirePositionSizes } = options;
-    if (userAddress !== undefined && !this.#hasUserDataWallet(userAddress)) {
-      return null;
-    }
     if (!requireComplete) {
+      if (userAddress !== undefined && !this.#hasUserDataWallet(userAddress)) {
+        return null;
+      }
       this.#pruneStaleEpochReconciliation(
         this.#clientService.getConnectionEpoch(),
       );
@@ -5909,28 +5949,11 @@ export class HyperLiquidSubscriptionService {
         ? [...(this.#cachedOrders ?? [])]
         : null;
     }
-    if (!this.#dexDiscoveryComplete || this.#accountSnapshotDexs.size === 0) {
-      return null;
-    }
-
-    const epoch = this.#clientService.getConnectionEpoch();
-    const orders: Order[] = [];
-    for (const dex of this.#accountSnapshotDexs) {
-      const slice = this.#dexOrdersCache.get(dex);
-      if (slice === undefined || this.#dexOrdersEpoch.get(dex) !== epoch) {
-        return null;
-      }
-      if (
-        requirePositionSizes &&
-        slice.some(
-          (order) => order.isPositionTpsl && Number(order.originalSize) === 0,
-        )
-      ) {
-        return null;
-      }
-      orders.push(...slice);
-    }
-    return orders;
+    return this.#collectCompleteOrders({
+      userAddress,
+      requirePositionSizes,
+      excludeProvisionalAcks: false,
+    });
   }
 
   /**
@@ -8157,6 +8180,7 @@ export class HyperLiquidSubscriptionService {
     this.#orderSubscribers.clear();
     this.#completeOrderSubscribers.clear();
     this.#accountSubscribers.clear();
+    this.#oiCapSubscribers.clear();
     this.#marketDataSubscribers.clear();
     this.#orderBookSubscribers.clear();
     this.#marketChangeSubscribers.clear();
