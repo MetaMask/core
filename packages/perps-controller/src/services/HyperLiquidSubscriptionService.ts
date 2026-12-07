@@ -544,22 +544,26 @@ export class HyperLiquidSubscriptionService {
 
   #orderUpdatesSubscriptionPromise?: Promise<void>;
 
-  // Latest orderUpdates status and remaining size per order id. A frame older
-  // than the recorded statusTimestamp, or any frame after a final status, is
-  // ignored. Snapshot rows are dropped while final here. A final status is
-  // kept for the whole stream session (teardown or DEX retirement clears it),
-  // because no frame proves a delayed snapshot can no longer arrive. An open
-  // entry is released once a snapshot of its DEX, received
-  // ORDER_RECONCILIATION_TTL_MS or more after the status, no longer lists it.
-  readonly #orderStatusLedger = new Map<
+  // Order ids reported final (filled, cancelled, rejected...) by orderUpdates.
+  // A final status is never undone: snapshot rows, ACKs and later frames for
+  // these ids are dropped for the whole stream session (cleared on teardown),
+  // because no frame proves a delayed snapshot can no longer arrive.
+  readonly #finalOrderIds = new Set<number>();
+
+  // Per open order id: the smallest remaining size seen for its order version
+  // (`origSz`) from either the stream or a snapshot, and the latest streamed
+  // statusTimestamp. Fills only shrink an order, so a delayed snapshot or frame
+  // cannot raise the size again. Released once a snapshot of its DEX, received
+  // ORDER_RECONCILIATION_TTL_MS or more after the order was last seen, no
+  // longer lists it, or when its DEX is retired.
+  readonly #openOrderOverlays = new Map<
     number,
     {
       dex: string;
-      status: string;
-      statusTimestamp: number;
       sz: string;
       origSz: string;
-      recordedAt: number;
+      statusTimestamp?: number;
+      seenAt: number;
     }
   >();
 
@@ -3266,36 +3270,50 @@ export class HyperLiquidSubscriptionService {
     const now = Date.now();
     const epoch = this.#clientService.getConnectionEpoch();
     const inSnapshot = new Set(orders.map((order) => order.oid));
+    const isFinal = (oid: number): boolean => this.#finalOrderIds.has(oid);
     if (fromSnapshot) {
-      for (const [oid, entry] of this.#orderStatusLedger) {
+      for (const order of orders) {
+        if (isFinal(order.oid)) {
+          continue;
+        }
+        const overlay = this.#openOrderOverlays.get(order.oid);
+        if (overlay === undefined || overlay.origSz !== order.origSz) {
+          this.#openOrderOverlays.set(order.oid, {
+            dex,
+            sz: order.sz,
+            origSz: order.origSz,
+            statusTimestamp: overlay?.statusTimestamp,
+            seenAt: now,
+          });
+        } else {
+          overlay.seenAt = now;
+          if (Number(order.sz) < Number(overlay.sz)) {
+            overlay.sz = order.sz;
+          }
+        }
+      }
+      for (const [oid, overlay] of this.#openOrderOverlays) {
         if (
-          entry.dex === dex &&
-          !isTerminalOrderStatus(entry.status) &&
+          overlay.dex === dex &&
           !inSnapshot.has(oid) &&
-          now - entry.recordedAt >= ORDER_RECONCILIATION_TTL_MS
+          now - overlay.seenAt >= ORDER_RECONCILIATION_TTL_MS
         ) {
-          this.#orderStatusLedger.delete(oid);
+          this.#openOrderOverlays.delete(oid);
         }
       }
     }
-    const isFinal = (oid: number): boolean => {
-      const entry = this.#orderStatusLedger.get(oid);
-      return entry !== undefined && isTerminalOrderStatus(entry.status);
-    };
-    // Fills only shrink an order, so for the same order version (same
-    // original size) the smaller remaining size is the newer one, whichever
-    // source reported it. A different original size means the order was
-    // modified; the venue row is used until a frame reports the new version.
-    const withStreamedSize = (order: FrontendOrder): FrontendOrder => {
-      const entry = this.#orderStatusLedger.get(order.oid);
+    // A different original size means the order was modified; the venue row
+    // is used for that version.
+    const withRetainedSize = (order: FrontendOrder): FrontendOrder => {
+      const overlay = this.#openOrderOverlays.get(order.oid);
       if (
-        entry === undefined ||
-        entry.origSz !== order.origSz ||
-        Number(entry.sz) >= Number(order.sz)
+        overlay === undefined ||
+        overlay.origSz !== order.origSz ||
+        Number(overlay.sz) >= Number(order.sz)
       ) {
         return order;
       }
-      return { ...order, sz: entry.sz };
+      return { ...order, sz: overlay.sz };
     };
 
     const listed = new Set<number>();
@@ -3305,7 +3323,7 @@ export class HyperLiquidSubscriptionService {
         continue;
       }
       listed.add(order.oid);
-      reconciled.push(withStreamedSize(order));
+      reconciled.push(withRetainedSize(order));
     }
 
     for (const [oid, entry] of this.#reconciledRestingOrders) {
@@ -3329,7 +3347,7 @@ export class HyperLiquidSubscriptionService {
       }
       if (!listed.has(oid)) {
         listed.add(oid);
-        reconciled.push(withStreamedSize(entry.order));
+        reconciled.push(withRetainedSize(entry.order));
       }
     }
     return reconciled;
@@ -3369,25 +3387,35 @@ export class HyperLiquidSubscriptionService {
     const touchedDexs = new Set<string>();
     for (const { order, status, statusTimestamp } of updates) {
       const dex = parseAssetName(order.coin).dex ?? '';
-      if (!this.#userDataDexBindings.has(dex)) {
-        continue;
-      }
-      const previous = this.#orderStatusLedger.get(order.oid);
       if (
-        previous &&
-        (isTerminalOrderStatus(previous.status) ||
-          previous.statusTimestamp > statusTimestamp)
+        !this.#userDataDexBindings.has(dex) ||
+        this.#finalOrderIds.has(order.oid)
       ) {
         continue;
       }
-      this.#orderStatusLedger.set(order.oid, {
-        dex,
-        status,
-        statusTimestamp,
-        sz: order.sz,
-        origSz: order.origSz,
-        recordedAt: now,
-      });
+      const previous = this.#openOrderOverlays.get(order.oid);
+      if (
+        previous?.statusTimestamp !== undefined &&
+        previous.statusTimestamp > statusTimestamp
+      ) {
+        continue;
+      }
+      if (isTerminalOrderStatus(status)) {
+        this.#finalOrderIds.add(order.oid);
+        this.#openOrderOverlays.delete(order.oid);
+      } else {
+        const keepPrevious =
+          previous !== undefined &&
+          previous.origSz === order.origSz &&
+          Number(previous.sz) < Number(order.sz);
+        this.#openOrderOverlays.set(order.oid, {
+          dex,
+          sz: keepPrevious ? previous.sz : order.sz,
+          origSz: order.origSz,
+          statusTimestamp,
+          seenAt: now,
+        });
+      }
       touchedDexs.add(dex);
     }
     for (const dex of touchedDexs) {
@@ -3414,10 +3442,9 @@ export class HyperLiquidSubscriptionService {
       return;
     }
     const dex = parseAssetName(order.coin).dex ?? '';
-    const status = this.#orderStatusLedger.get(order.oid)?.status;
     if (
       !this.#userDataDexBindings.has(dex) ||
-      (status !== undefined && isTerminalOrderStatus(status))
+      this.#finalOrderIds.has(order.oid)
     ) {
       return;
     }
@@ -3503,16 +3530,17 @@ export class HyperLiquidSubscriptionService {
   }
 
   /**
-   * Forget the order statuses and ACK rows of a DEX whose streams are retired.
-   * Its frames are ignored while it is disabled, so what was recorded before
-   * may be outdated when it is enabled again.
+   * Forget the open-order sizes and ACK rows of a DEX whose streams are
+   * retired. Its frames are ignored while it is disabled, so those may be
+   * outdated when it is enabled again. Final order ids are kept: a final
+   * status stays final for the whole stream session.
    *
    * @param dex - The retired DEX identifier.
    */
   #forgetDexReconciliation(dex: string): void {
-    for (const [oid, entry] of this.#orderStatusLedger) {
-      if (entry.dex === dex) {
-        this.#orderStatusLedger.delete(oid);
+    for (const [oid, overlay] of this.#openOrderOverlays) {
+      if (overlay.dex === dex) {
+        this.#openOrderOverlays.delete(oid);
       }
     }
     for (const [oid, entry] of this.#reconciledRestingOrders) {
@@ -3531,7 +3559,8 @@ export class HyperLiquidSubscriptionService {
     const subscription = this.#orderUpdatesSubscription;
     this.#orderUpdatesSubscription = undefined;
     this.#orderUpdatesSubscriptionPromise = undefined;
-    this.#orderStatusLedger.clear();
+    this.#finalOrderIds.clear();
+    this.#openOrderOverlays.clear();
     this.#reconciledRestingOrders.clear();
     this.#dexVenueOrders.clear();
     subscription?.unsubscribe().catch((error: Error) => {

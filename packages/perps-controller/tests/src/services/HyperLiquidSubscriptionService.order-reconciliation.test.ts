@@ -166,42 +166,45 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     return unsubscribe;
   };
 
-  beforeEach(() => {
-    vi.useFakeTimers();
-    deps = createMockInfrastructure();
-    epoch = 1;
-    streamUser = USER;
-    getInfoClient = vi.fn<HyperLiquidClientService['getInfoClient']>();
-    openOrdersListeners = new Map();
-    clearinghouseListeners = new Map();
-    orderUpdatesListeners = [];
-    orderUpdatesSubscriptions = [];
-    published = [];
-    client = {
-      webData3: vi.fn<FakeClient['webData3']>(async () => subscription()),
-      clearinghouseState: vi.fn<FakeClient['clearinghouseState']>(
-        async (params, listener) => {
-          clearinghouseListeners.set(params.dex ?? '', listener);
-          return subscription();
-        },
-      ),
-      openOrders: vi.fn<FakeClient['openOrders']>(async (params, listener) => {
-        openOrdersListeners.set(params.dex ?? '', listener);
+  /**
+   * A fake subscription client that records its listeners and handles.
+   *
+   * @returns The client.
+   */
+  const createClient = (): typeof client => ({
+    webData3: vi.fn<FakeClient['webData3']>(async () => subscription()),
+    clearinghouseState: vi.fn<FakeClient['clearinghouseState']>(
+      async (params, listener) => {
+        clearinghouseListeners.set(params.dex ?? '', listener);
         return subscription();
-      }),
-      orderUpdates: vi.fn<FakeClient['orderUpdates']>(
-        async (_params, listener) => {
-          orderUpdatesListeners.push(listener);
-          const sub = subscription();
-          orderUpdatesSubscriptions.push(sub);
-          return sub;
-        },
-      ),
-    };
-    const fakeClient: FakeClient = client;
+      },
+    ),
+    openOrders: vi.fn<FakeClient['openOrders']>(async (params, listener) => {
+      openOrdersListeners.set(params.dex ?? '', listener);
+      return subscription();
+    }),
+    orderUpdates: vi.fn<FakeClient['orderUpdates']>(
+      async (_params, listener) => {
+        orderUpdatesListeners.push(listener);
+        const sub = subscription();
+        orderUpdatesSubscriptions.push(sub);
+        return sub;
+      },
+    ),
+  });
+
+  /**
+   * A service on the current fake client, epoch and wallet.
+   *
+   * @returns The service.
+   */
+  const createService = (): HyperLiquidSubscriptionService => {
     const clientService: Partial<HyperLiquidClientService> = {
       ensureSubscriptionClient: async () => undefined,
-      getSubscriptionClient: () => fakeClient as LiveClient,
+      getSubscriptionClient: () => {
+        const live: FakeClient = client;
+        return live as LiveClient;
+      },
       ensureTransportReady: async () => undefined,
       getConnectionEpoch: () => epoch,
       getInfoClient,
@@ -213,13 +216,28 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
       getUserAddressWithDefault: async () => streamUser,
       getAccountStreamAddress: () => streamUser,
     };
-    service = new HyperLiquidSubscriptionService(
+    return new HyperLiquidSubscriptionService(
       clientService as HyperLiquidClientService,
       walletService as HyperLiquidWalletService,
       deps,
       true,
       [HIP3_DEX],
     );
+  };
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    deps = createMockInfrastructure();
+    epoch = 1;
+    streamUser = USER;
+    getInfoClient = vi.fn<HyperLiquidClientService['getInfoClient']>();
+    openOrdersListeners = new Map();
+    clearinghouseListeners = new Map();
+    orderUpdatesListeners = [];
+    orderUpdatesSubscriptions = [];
+    published = [];
+    client = createClient();
+    service = createService();
   });
 
   afterEach(() => {
@@ -370,6 +388,19 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(listed()).toStrictEqual([{ id: '3', symbol: 'BTC', size: '2' }]);
   });
 
+  it('keeps the smallest size of an order version when a delayed snapshot repeats a larger one', async () => {
+    await subscribeOrders([row(3)]);
+
+    updates([{ order: row(3), status: 'open', statusTimestamp: 100 }]);
+    snapshot('', [row(3, { sz: '0.4' })]);
+    snapshot('', [row(3)]);
+
+    expect(listed()).toStrictEqual([{ id: '3', symbol: 'BTC', size: '0.4' }]);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map((order) => order.sz),
+    ).toStrictEqual(['0.4']);
+  });
+
   it('keeps a final order out of a delayed snapshot that follows an empty one', async () => {
     await subscribeOrders([row(2)]);
     updates([{ order: row(2), status: 'canceled', statusTimestamp: 100 }]);
@@ -395,7 +426,7 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(listedIds()).toStrictEqual([]);
   });
 
-  it('trusts the first snapshot of a re-enabled DEX over statuses recorded before it was disabled', async () => {
+  it('keeps an order cancelled before its DEX was disabled out of a stale snapshot after re-enable', async () => {
     await subscribeOrders();
     const tsla = row(5, { coin: `${HIP3_DEX}:TSLA` });
     snapshot(HIP3_DEX, [tsla]);
@@ -407,7 +438,28 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     await flush();
     snapshot(HIP3_DEX, [tsla]);
 
-    expect(listedIds()).toStrictEqual(['5']);
+    expect(listedIds()).toStrictEqual([]);
+  });
+
+  it('shows the first snapshot size of a re-enabled DEX over a size streamed before it was disabled', async () => {
+    await subscribeOrders();
+    const tsla = row(5, { coin: `${HIP3_DEX}:TSLA` });
+    snapshot(HIP3_DEX, [tsla]);
+    updates([
+      { order: { ...tsla, sz: '0.4' }, status: 'open', statusTimestamp: 100 },
+    ]);
+    expect(listed()).toStrictEqual([
+      { id: '5', symbol: `${HIP3_DEX}:TSLA`, size: '0.4' },
+    ]);
+
+    await service.updateFeatureFlags(true, [], [], []);
+    await service.updateFeatureFlags(true, [HIP3_DEX], [], []);
+    await flush();
+    snapshot(HIP3_DEX, [{ ...tsla, sz: '0.6' }]);
+
+    expect(listed()).toStrictEqual([
+      { id: '5', symbol: `${HIP3_DEX}:TSLA`, size: '0.6' },
+    ]);
   });
 
   it('ignores an ACK for an order already reported filled', async () => {
@@ -548,6 +600,98 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
       expect.any(Object),
     );
     expect(listedIds()).toStrictEqual(['9']);
+  });
+
+  it('ignores data from the previous wallet streams after an account switch', async () => {
+    const unsubscribe = await subscribeOrders([row(1)]);
+    const retiredSnapshot = openOrdersListeners.get('');
+    const retiredUpdates = orderUpdatesListeners[0];
+
+    unsubscribe();
+    streamUser = OTHER_USER;
+    await subscribeOrders([row(9)]);
+    const deliveries = published.length;
+    retiredSnapshot?.({ dex: '', user: USER, orders: [row(1), row(2)] });
+    retiredUpdates(
+      frames([{ order: row(9), status: 'canceled', statusTimestamp: 100 }]),
+    );
+
+    expect(retiredSnapshot).toBeDefined();
+    expect(published).toHaveLength(deliveries);
+    expect(listedIds()).toStrictEqual(['9']);
+    expect(
+      service.getCachedOpenOrdersForDex('', OTHER_USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([9]);
+    expect(
+      orderUpdatesSubscriptions.map(
+        ({ unsubscribe: close }) => close.mock.calls.length,
+      ),
+    ).toStrictEqual([1, 0]);
+  });
+
+  it('ignores data from the replaced transport after a reconnect', async () => {
+    await subscribeOrders([row(1)]);
+    service.reconcileRestingOrderAck(USER, row(2));
+    const retiredSnapshot = openOrdersListeners.get('');
+    const retiredUpdates = orderUpdatesListeners[0];
+    const retiredClient = client;
+
+    client = createClient();
+    epoch = 2;
+    await service.restoreSubscriptions();
+    await flush();
+    snapshot('', [row(3)]);
+    snapshot(HIP3_DEX, []);
+    const deliveries = published.length;
+    retiredSnapshot?.({ dex: '', user: USER, orders: [row(1)] });
+    retiredUpdates(
+      frames([{ order: row(3), status: 'canceled', statusTimestamp: 100 }]),
+    );
+
+    expect(retiredSnapshot).toBeDefined();
+    expect(published).toHaveLength(deliveries);
+    expect(listedIds()).toStrictEqual(['3']);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([3]);
+    expect(retiredClient.orderUpdates).toHaveBeenCalledTimes(1);
+    expect(client.orderUpdates).toHaveBeenCalledTimes(1);
+    expect(client.orderUpdates).toHaveBeenCalledWith(
+      { user: USER },
+      expect.any(Function),
+      expect.any(Object),
+    );
+  });
+
+  it('ignores data from the previous network after a same-wallet network change', async () => {
+    await subscribeOrders([row(1)]);
+    service.reconcileRestingOrderAck(USER, row(2));
+    const retiredSnapshot = openOrdersListeners.get('');
+    const retiredUpdates = orderUpdatesListeners[0];
+    const retiredService = service;
+    const retiredClient = client;
+
+    // The provider disconnects and is rebuilt for the other network.
+    retiredService.clearAll();
+    client = createClient();
+    service = createService();
+    await subscribeOrders([row(5)]);
+    const deliveries = published.length;
+    retiredSnapshot?.({ dex: '', user: USER, orders: [row(1)] });
+    retiredUpdates(
+      frames([{ order: row(5), status: 'canceled', statusTimestamp: 100 }]),
+    );
+
+    expect(retiredSnapshot).toBeDefined();
+    expect(published).toHaveLength(deliveries);
+    expect(listedIds()).toStrictEqual(['5']);
+    expect(retiredService.getCachedOpenOrdersForDex('', USER)).toBeNull();
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([5]);
+    expect(orderUpdatesSubscriptions[0].unsubscribe).toHaveBeenCalledTimes(1);
+    expect(retiredClient.orderUpdates).toHaveBeenCalledTimes(1);
+    expect(client.orderUpdates).toHaveBeenCalledTimes(1);
   });
 
   it('makes no HTTP request for a single order, a burst, cancels or an account switch', async () => {

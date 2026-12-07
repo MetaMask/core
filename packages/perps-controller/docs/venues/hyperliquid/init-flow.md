@@ -140,16 +140,17 @@ or cancelled, and reports the remaining size of a partial fill. Statuses are
 applied per order id in `statusTimestamp` order.
 
 - A final status is kept until the order streams are torn down (last
-  subscriber, account switch, disconnect) or its DEX is disabled, so a delayed
-  snapshot in the same session cannot bring the order back.
-- For the same order version (same original size) the smaller of the
-  snapshot's and the stream's remaining size is shown, since fills only shrink
-  an order. A modified order (new original size) shows the venue row.
+  subscriber, account switch, disconnect), so a delayed snapshot in the same
+  session cannot bring the order back.
+- For the same order version (same original size) the smallest remaining size
+  seen in any snapshot or stream frame is shown, since fills only shrink an
+  order. A modified order (new original size) shows the venue row.
 - An acknowledged order that no snapshot confirms is dropped by the first
   `openOrders` snapshot, `orderUpdates` frame or `clearinghouseState` frame for
   its DEX after `ORDER_RECONCILIATION_TTL_MS`, or on a new connection. The
   displayed list and the raw list used for order validation change together.
-- Disabling a HIP-3 DEX forgets its recorded statuses and acknowledged
-  orders; its first snapshot after it is enabled again is trusted as is.
+- Disabling a HIP-3 DEX forgets its recorded sizes and acknowledged orders,
+  so its first snapshot after it is enabled again sets the sizes. Final
+  statuses are kept.
 
 Code: `src/services/HyperLiquidSubscriptionService.ts` `#ensureClearinghouseStateSubscription`, `#ensureOpenOrdersSubscription`, `#ensureOrderUpdatesSubscription`, `reconcileRestingOrderAck`, `#ensureGlobalAllMidsSubscription`, `#createDexAllMidsSubscription`, `#createAssetCtxsSubscription`, `#ensureGlobalFastAssetCtxsSubscription`.
