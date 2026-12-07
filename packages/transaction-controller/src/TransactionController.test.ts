@@ -623,6 +623,7 @@ describe('TransactionController', () => {
         'AccountsController:getState',
         'ApprovalController:addRequest',
         'GasFeeController:fetchGasFeeEstimates',
+        'KeyringController:getState',
         'KeyringController:signTransaction',
         'NetworkController:findNetworkClientIdByChainId',
         'NetworkController:getEIP1559Compatibility',
@@ -674,6 +675,11 @@ describe('TransactionController', () => {
       'GasFeeController:fetchGasFeeEstimates',
       async () => ({}) as never,
     );
+
+    rootMessenger.registerActionHandler('KeyringController:getState', () => ({
+      isUnlocked: true,
+      keyrings: [],
+    }));
 
     rootMessenger.registerActionHandler(
       'KeyringController:signTransaction',

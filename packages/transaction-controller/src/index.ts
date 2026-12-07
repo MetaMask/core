@@ -156,8 +156,4 @@ export type {
   AccountAddressRelationshipResult,
 } from './api/accounts-api.js';
 export { generateBatchId } from './utils/batch.js';
-export {
-  PQ_KEYRING_TYPE,
-  getPQAccountAddress,
-} from './utils/frame-transaction/index.js';
-export type { PQKeyring } from './utils/frame-transaction/index.js';
+export { getPQAccountAddress } from './utils/frame-transaction/index.js';

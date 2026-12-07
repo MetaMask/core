@@ -1,3 +1,4 @@
+import { bytesToHex } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 
 import type { TransactionControllerMessenger } from '../../TransactionController.js';
@@ -12,13 +13,6 @@ import {
   buildPQFrameTransaction,
   signPQFrameTransaction,
 } from './pq-account.js';
-
-/** Keyring methods required to sign PQ frame transactions. */
-export type PQKeyring = {
-  getPublicKey: (address: Hex) => Promise<Hex>;
-  signFrameTransactionHash: (address: Hex, hash: Uint8Array) => Promise<Hex>;
-  type: string;
-};
 
 /**
  * Check if an account is managed by the PQ keyring.
@@ -74,39 +68,39 @@ export async function signPQTransaction({
     txParams.maxPriorityFeePerGas ?? maxFeePerGas,
   );
 
-  return (await messenger.call(
-    'KeyringController:withKeyring',
-    { address: from },
-    async ({ keyring }) => {
-      const pqKeyring = keyring as unknown as PQKeyring;
-      const publicKey = await pqKeyring.getPublicKey(from);
+  const publicKey = await messenger.call(
+    'KeyringController:getFramePublicKey',
+    { from },
+  );
 
-      const unsigned = buildPQFrameTransaction({
-        calls: [
-          {
-            data: txParams.data as Hex | undefined,
-            to: txParams.to as Hex,
-            value: BigInt(txParams.value ?? 0),
-          },
-        ],
-        chainId: BigInt(chainId),
-        isDeployed,
-        maxFeePerGas,
-        maxPriorityFeePerGas,
-        nonce: BigInt(txParams.nonce ?? 0),
-        publicKey,
-      });
+  const unsigned = buildPQFrameTransaction({
+    calls: [
+      {
+        data: txParams.data as Hex | undefined,
+        to: txParams.to as Hex,
+        value: BigInt(txParams.value ?? 0),
+      },
+    ],
+    chainId: BigInt(chainId),
+    isDeployed,
+    maxFeePerGas,
+    maxPriorityFeePerGas,
+    nonce: BigInt(txParams.nonce ?? 0),
+    publicKey,
+  });
 
-      const signed = await signPQFrameTransaction(
-        unsigned,
-        publicKey,
-        async (hash) => await pqKeyring.signFrameTransactionHash(from, hash),
-      );
+  const signed = await signPQFrameTransaction(
+    unsigned,
+    publicKey,
+    async (hash) =>
+      await messenger.call('KeyringController:signFrameTransactionHash', {
+        from,
+        hash: bytesToHex(hash),
+      }),
+  );
 
-      return {
-        hash: getFrameTransactionHash(signed),
-        rawTx: serializeFrameTransaction(signed),
-      };
-    },
-  )) as { hash: Hex; rawTx: Hex };
+  return {
+    hash: getFrameTransactionHash(signed),
+    rawTx: serializeFrameTransaction(signed),
+  };
 }

@@ -23,10 +23,11 @@ import type {
   GasFeeState,
 } from '@metamask/gas-fee-controller';
 import type {
+  KeyringControllerGetFramePublicKeyAction,
   KeyringControllerGetStateAction,
   KeyringControllerSignEip7702AuthorizationAction,
+  KeyringControllerSignFrameTransactionHashAction,
   KeyringControllerSignTransactionAction,
-  KeyringControllerWithKeyringAction,
 } from '@metamask/keyring-controller';
 import type { Messenger } from '@metamask/messenger';
 import type {
@@ -474,8 +475,9 @@ export type AllowedActions =
   | GasFeeControllerFetchGasFeeEstimatesAction
   | KeyringControllerGetStateAction
   | KeyringControllerSignEip7702AuthorizationAction
+  | KeyringControllerGetFramePublicKeyAction
+  | KeyringControllerSignFrameTransactionHashAction
   | KeyringControllerSignTransactionAction
-  | KeyringControllerWithKeyringAction
   | NetworkControllerFindNetworkClientIdByChainIdAction
   | NetworkControllerGetEIP1559CompatibilityAction
   | NetworkControllerGetNetworkClientByIdAction
