@@ -558,6 +558,91 @@ describe('SubscriptionService', () => {
   });
 
   describe('getSubscriptions', () => {
+    it.each([
+      { type: 'card', card: {} },
+      { type: 'crypto' },
+      { type: 'crypto', crypto: { chainId: '0x1', tokenSymbol: 'USDC' } },
+    ])(
+      'keeps subscriptions with incomplete details: %j',
+      async (paymentMethod) => {
+        await withMockSubscriptionService(
+          async ({ service, fetchMock, captureExceptionMock }) => {
+            const subscription = {
+              ...MOCK_SUBSCRIPTION,
+              id: 'sub_partial',
+              paymentMethod,
+            };
+            fetchMock.mockResolvedValue(
+              createMockResponse({
+                jsonData: {
+                  subscriptions: [subscription, MOCK_SUBSCRIPTION],
+                  lastSubscription: { ...subscription, id: 'sub_last' },
+                  trialedProducts: [],
+                },
+              }),
+            );
+
+            const result = await service.getSubscriptions();
+
+            expect(result.subscriptions).toStrictEqual([
+              { ...subscription, paymentMethod: { type: paymentMethod.type } },
+              MOCK_SUBSCRIPTION,
+            ]);
+            expect(result.lastSubscription?.paymentMethod).toStrictEqual({
+              type: paymentMethod.type,
+            });
+            expect(captureExceptionMock).toHaveBeenCalledTimes(2);
+            for (const id of ['sub_partial', 'sub_last']) {
+              expect(captureExceptionMock).toHaveBeenCalledWith(
+                new Error(
+                  `Missing ${paymentMethod.type} payment details for subscription ${id}`,
+                ),
+              );
+            }
+          },
+        );
+      },
+    );
+
+    it('reports and rejects an unknown payment method type', async () => {
+      await withMockSubscriptionService(
+        async ({ service, fetchMock, captureExceptionMock }) => {
+          fetchMock.mockResolvedValue(
+            createMockResponse({
+              jsonData: {
+                subscriptions: [
+                  { ...MOCK_SUBSCRIPTION, paymentMethod: { type: 'unknown' } },
+                ],
+                trialedProducts: [],
+              },
+            }),
+          );
+          await expect(service.getSubscriptions()).rejects.toThrow(
+            /subscriptions\.0\.paymentMethod/u,
+          );
+          expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('preserves the reward account ID and product currency returned by the API', async () => {
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
+        const response = {
+          rewardAccountId: 'test-reward-account-id',
+          subscriptions: [
+            {
+              ...MOCK_SUBSCRIPTION,
+              products: [{ ...MOCK_SUBSCRIPTION.products[0], currency: 'eur' }],
+            },
+          ],
+          trialedProducts: [],
+        };
+        fetchMock.mockResolvedValue(createMockResponse({ jsonData: response }));
+
+        expect(await service.getSubscriptions()).toStrictEqual(response);
+      });
+    });
+
     it('accepts the complete payment-error response shape', async () => {
       await withMockSubscriptionService(async ({ service, fetchMock }) => {
         fetchMock.mockResolvedValue(
