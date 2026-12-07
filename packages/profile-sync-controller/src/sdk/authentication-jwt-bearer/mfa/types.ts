@@ -286,6 +286,22 @@ export type RequestMfaApprovalRequest = {
   reason: TokenReason;
 };
 
+export type RequestSocialLoginMfaApprovalRequest = {
+  /** `0x` and 64 lowercase hex characters: the digest of the request. */
+  requestHash: string;
+  /** Services that will accept the approval. */
+  audiences: string[];
+  /**
+   * The token from `completeSocialLoginVerification`, when the approval must
+   * prove a 2-step verification. Without it, the approval proves the social
+   * login only. The server decides whether it is recent enough.
+   */
+  verificationToken?: VerificationToken;
+  /** Whether to return the profile's recovery identifiers. Defaults to true. */
+  includeIdentifiers?: boolean;
+  reason: TokenReason;
+};
+
 export type RemoveCredentialRequest = {
   /** The `id` of the credential to remove. */
   credentialId: string;

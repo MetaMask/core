@@ -7,9 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
+
+## [74.7.0]
+
 ### Added
 
 - Add optional `provider` and `requestId` properties to `MetamaskPayMetadata` so the pay controller can resume server strategy requests after a restart ([#11739](https://github.com/MetaMask/core/pull/11739))
+- Add optional `paymentOverride`, `requiresSecondLeg` and `secondLegTransactionId` properties to `MetamaskPayMetadata` so the pay controller can resume server strategy second legs after a restart ([#11852](https://github.com/MetaMask/core/pull/11852))
 
 ### Changed
 
@@ -2998,7 +3005,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
     All changes listed after this point were applied to this package following the monorepo conversion.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.6.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.7.0...HEAD
+[74.7.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.6.0...@metamask/transaction-controller@74.7.0
 [74.6.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.5.1...@metamask/transaction-controller@74.6.0
 [74.5.1]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.5.0...@metamask/transaction-controller@74.5.1
 [74.5.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.4.1...@metamask/transaction-controller@74.5.0

@@ -80,6 +80,7 @@ const MOCK_SESSION_DISCLAIMERS: KycSessionDisclaimers = {
       consented: false,
     },
   ],
+  kycConsumer: [],
   credentialReusabilityConsentGiven: false,
 };
 
