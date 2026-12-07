@@ -19,6 +19,6 @@ export function createNetworkClientMiddleware(
       'NetworkController:getNetworkClientById',
       context.assertGet('networkClientId'),
     );
-    return provider.request(request);
+    return await provider.request(request);
   };
 }

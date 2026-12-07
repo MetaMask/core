@@ -7716,9 +7716,6 @@
     "no-useless-return": {
       "count": 1
     },
-    "typescript/consistent-type-imports": {
-      "count": 1
-    },
     "typescript/no-unsafe-call": {
       "count": 1
     },
