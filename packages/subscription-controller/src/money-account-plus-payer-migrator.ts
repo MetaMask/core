@@ -81,8 +81,8 @@ type MoneyAccountPlusCryptoPayment = {
  * subscription the Money Account still pays.
  *
  * Before the Money Account is linked, `checkBeforeLink` refuses a migration
- * whose subscription the migrator could not move, so the Money Account is not
- * frozen.
+ * whose subscription delegation the migrator could not sign, so the Money
+ * Account is not frozen.
  *
  * Register it with `MoneyAccountLifecycleController:registerBindingMigrator`
  * before calling `startMigration`. Until then it does nothing.
@@ -108,10 +108,12 @@ export function createMoneyAccountPlusPayerMigrator({
 }
 
 /**
- * Refuses a migration when the Money Account pays in crypto for a
- * subscription, which `reconcile` would move, whose interval Money Account
- * Plus has no price for, even one awaiting funds, as `reconcile` would be
- * blocked once the Money Account is frozen.
+ * Refuses a migration when Money Account Plus has no price for the interval
+ * of the subscription delegation `reconcile` would sign, as it would be
+ * blocked once the Money Account is frozen: that of the subscription the
+ * Money Account pays in crypto, even one awaiting funds, else, when a
+ * subscription gives premium eligibility, the one `reconcile` signs when
+ * neither account pays.
  *
  * @param messenger - The messenger of the migrator.
  * @param context - The check context.
@@ -128,11 +130,15 @@ async function checkBeforeLink(
     subscriptions,
     context.previousAddress,
   );
-  if (!payment) {
+  let recurringInterval: RecurringInterval;
+  if (payment) {
+    recurringInterval = payment.subscription.interval;
+  } else if (subscriptions.some(givesPremiumEligibility)) {
+    recurringInterval = getUnpaidIntentInterval(subscriptions);
+  } else {
     return { status: 'allowed' };
   }
 
-  const recurringInterval = payment.subscription.interval;
   return (await hasMoneyAccountPlusPrice(messenger, recurringInterval))
     ? { status: 'allowed' }
     : { status: 'refused', reason: getNoPriceReason(recurringInterval) };
@@ -218,8 +224,7 @@ async function reconcile(
     return { status: 'completed' };
   }
 
-  const recurringInterval =
-    findLatest(subscriptions)?.interval ?? RECURRING_INTERVALS.month;
+  const recurringInterval = getUnpaidIntentInterval(subscriptions);
   if (!(await hasMoneyAccountPlusPrice(messenger, recurringInterval))) {
     return { status: 'blocked', reason: getNoPriceReason(recurringInterval) };
   }
@@ -364,24 +369,46 @@ function hasTrialPeriod(subscription: Subscription): boolean {
 }
 
 /**
+ * The interval of the subscription delegation signed when neither account
+ * pays: that of the Money Account Plus subscription with the latest period,
+ * whatever its status, else monthly.
+ *
+ * @param subscriptions - The subscriptions.
+ * @returns The interval.
+ */
+function getUnpaidIntentInterval(
+  subscriptions: Subscription[],
+): RecurringInterval {
+  return findLatest(subscriptions)?.interval ?? RECURRING_INTERVALS.month;
+}
+
+/**
  * Finds the Money Account Plus subscription with the latest period, whatever
- * its status.
+ * its status. One whose period start is not a valid date is the earliest.
  *
  * @param subscriptions - The subscriptions.
  * @returns The subscription, if any.
  */
 function findLatest(subscriptions: Subscription[]): Subscription | undefined {
-  const [latest] = subscriptions
+  return subscriptions
     .filter(({ products }) =>
       products.some(
         (product) => product.name === PRODUCT_TYPES.MONEY_ACCOUNT_PLUS,
       ),
     )
-    .sort(
-      (a, b) =>
-        Date.parse(b.currentPeriodStart) - Date.parse(a.currentPeriodStart),
+    .reduce<Subscription | undefined>(
+      (latest, subscription) =>
+        latest === undefined ||
+        getPeriodStart(subscription) > getPeriodStart(latest)
+          ? subscription
+          : latest,
+      undefined,
     );
-  return latest;
+}
+
+function getPeriodStart({ currentPeriodStart }: Subscription): number {
+  const time = Date.parse(currentPeriodStart);
+  return Number.isNaN(time) ? -Infinity : time;
 }
 
 async function prepareSubscriptionDelegation(

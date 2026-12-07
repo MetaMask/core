@@ -677,6 +677,51 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
         );
       });
 
+      const INVALID_PERIOD_SUBSCRIPTION: Subscription = {
+        ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+        id: 'invalid-period-subscription-id',
+        status: 'incomplete_expired',
+        currentPeriodStart: '',
+      };
+      const VALID_PERIOD_SUBSCRIPTION: Subscription = {
+        ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+        id: 'valid-period-subscription-id',
+        status: 'canceled',
+        interval: 'year',
+      };
+
+      it.each([
+        {
+          order: 'before',
+          subscriptions: [
+            INVALID_PERIOD_SUBSCRIPTION,
+            VALID_PERIOD_SUBSCRIPTION,
+          ],
+        },
+        {
+          order: 'after',
+          subscriptions: [
+            VALID_PERIOD_SUBSCRIPTION,
+            INVALID_PERIOD_SUBSCRIPTION,
+          ],
+        },
+      ])(
+        'ignores a Money Account Plus subscription whose period start is not a valid date, listed $order one whose period start is',
+        async ({ subscriptions }) => {
+          const { migrator, mocks } = setup();
+          mocks.getSubscriptions.mockResolvedValue(subscriptions);
+          mocks.getDerivedIdentityByAddress.mockResolvedValue(
+            buildIdentityResponse(PREMIUM_MIGRATION),
+          );
+
+          await migrator.reconcile(CONTEXT);
+
+          expect(mocks.prepareDelegation).toHaveBeenCalledWith(
+            expect.objectContaining({ recurringInterval: 'year' }),
+          );
+        },
+      );
+
       it('is blocked without preparing the subscription delegation when Money Account Plus has no price for the interval', async () => {
         const { migrator, mocks } = setup();
         mocks.getDerivedIdentityByAddress.mockResolvedValue(
@@ -970,17 +1015,48 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
         subscription: buildCryptoSubscription(OTHER_ADDRESS),
       },
     ])(
-      'allows a premium migration when $description, as reconcile registers the subscription intent of the MPC Money Account anyway',
+      'allows a premium migration when $description and Money Account Plus has a price for the interval of the subscription delegation reconcile signs anyway',
       async ({ subscription }) => {
         const { migrator, mocks } = setup();
         mocks.getSubscriptions.mockResolvedValue([subscription]);
-        mocks.getPricing.mockResolvedValue(NO_PRICING);
 
         expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
           status: 'allowed',
         });
+        expect(mocks.getPricing).toHaveBeenCalledTimes(1);
       },
     );
+
+    it('refuses a premium migration the Money Account does not pay for in crypto when Money Account Plus has no price for the interval of the latest subscription, as reconcile would be blocked', async () => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue([
+        {
+          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+          id: 'older-subscription-id',
+          paymentMethod: CARD_PAYMENT,
+          currentPeriodStart: '2026-01-01T00:00:00Z',
+        },
+        {
+          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+          id: 'latest-subscription-id',
+          paymentMethod: CARD_PAYMENT,
+          interval: 'year',
+          currentPeriodStart: '2026-06-01T00:00:00Z',
+        },
+      ]);
+      mocks.getPricing.mockResolvedValue({
+        ...MONEY_ACCOUNT_PLUS_PRICING,
+        products: MONEY_ACCOUNT_PLUS_PRICING.products.map((product) => ({
+          ...product,
+          prices: product.prices.filter(({ interval }) => interval !== 'year'),
+        })),
+      });
+
+      expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
+        status: 'refused',
+        reason: "Money Account Plus has no 'year' price",
+      });
+    });
 
     it('allows a premium migration when the Money Account pays in crypto for a new subscription that replaced a canceled one', async () => {
       const { migrator, mocks } = setup();
