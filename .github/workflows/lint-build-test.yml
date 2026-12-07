@@ -300,7 +300,7 @@ jobs:
           node-version: ${{ matrix.node-version }}
       - name: Test
         run: |
-          ARGS=(--silent --coverage --reporter blob --reporter default --shard "$SHARD/$SHARD_COUNT" --passWithNoTests)
+          ARGS=(--silent --coverage --coverage.reporter=json --coverage.reportsDirectory=.vitest/coverage --shard "$SHARD/$SHARD_COUNT" --passWithNoTests)
 
           # Unless a root file changed, only run the changed packages and their
           # dependants, using a temporary config that lists just those packages.
@@ -315,13 +315,17 @@ jobs:
           CHANGED_PATHS: ${{ needs.prepare.outputs.changed-paths }}
           SHARD: ${{ matrix.shard }}
           SHARD_COUNT: ${{ needs.prepare.outputs.shard-count }}
-          VITEST_BLOB_LABEL: ${{ matrix.node-version }}
-      - name: Upload blob report
-        if: ${{ !cancelled() }}
+      - name: Extract coverage
+        run: yarn extract-coverage .vitest/coverage/coverage-final.json ".vitest/shard-coverage/coverage-$NODE_VERSION-$SHARD.json"
+        env:
+          NODE_VERSION: ${{ matrix.node-version }}
+          SHARD: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ needs.prepare.outputs.shard-count }}
+      - name: Upload coverage
         uses: actions/upload-artifact@v7
         with:
-          name: blob-report-${{ matrix.node-version }}-${{ matrix.shard }}
-          path: .vitest/blob/
+          name: shard-coverage-${{ matrix.node-version }}-${{ matrix.shard }}
+          path: .vitest/shard-coverage/
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 1
@@ -340,7 +344,7 @@ jobs:
       - prepare
       - prepare-environment
       - test
-    if: ${{ !cancelled() && needs.test.result != 'skipped' }}
+    if: ${{ needs.test.result == 'success' }}
     steps:
       - name: Checkout and setup environment
         uses: MetaMask/action-checkout-and-setup@v3
@@ -348,14 +352,14 @@ jobs:
           is-high-risk-environment: false
           persist-credentials: false
           node-version: ${{ needs.prepare-environment.outputs.latest-version }}
-      - name: Download blob reports
+      - name: Download coverage
         uses: actions/download-artifact@v8
         with:
-          pattern: blob-report-*
-          path: .vitest/blob/
+          pattern: shard-coverage-*
+          path: .vitest/shard-coverage/
           merge-multiple: true
       - name: Merge and check coverage
-        run: yarn merge-coverage .vitest/blob
+        run: yarn merge-coverage .vitest/shard-coverage
         env:
           CHANGED_PATHS: ${{ needs.prepare.outputs.changed-paths }}
 

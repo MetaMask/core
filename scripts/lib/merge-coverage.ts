@@ -1,7 +1,6 @@
 import { createCoverageMap } from '@vitest/istanbul-lib-coverage';
 import type {
   CoverageMap,
-  CoverageMapData,
   CoverageSummaryData,
 } from '@vitest/istanbul-lib-coverage';
 import { readdir } from 'node:fs/promises';
@@ -15,6 +14,8 @@ import {
   translateThresholds,
 } from './create-vitest-config.ts';
 import type { Thresholds } from './create-vitest-config.ts';
+import { addCounters, deserialiseCoverage } from './file-coverage.ts';
+import type { WorkerData, WorkerResult } from './merge-coverage-worker.ts';
 
 export const METRICS = [
   'statements',
@@ -53,36 +54,43 @@ export async function getCoverageThresholds(
 }
 
 /**
- * Read the Vitest blob reports in a directory, and merge their coverage. The
- * blobs already contain Istanbul coverage, so merging is a matter of adding
- * the counters of the files together.
+ * Read the coverage files of the test shards in a directory (see
+ * `extractTestedCoverage`), and merge them.
  *
- * Parsing the blobs is slow and blocks the thread, so it is spread over worker
- * threads. Each worker merges the coverage of its share of the blobs, and the
- * partial results are merged here.
+ * The maps of a file (what is counted) are almost always the same in every
+ * shard. For those, only the counters are added up, which is much cheaper than
+ * merging by location. Files with different maps are merged by location.
  *
- * @param directory - The directory with the blob reports.
+ * Parsing the files is slow and blocks the thread, so it is spread over worker
+ * threads, which each post back the merged coverage of their share of the
+ * files.
+ *
+ * @param directory - The directory with the coverage files.
+ * @param workerCount - The maximum number of worker threads.
  * @returns The merged coverage.
  */
-export async function readCoverage(directory: string): Promise<CoverageMap> {
+export async function readCoverage(
+  directory: string,
+  workerCount = availableParallelism(),
+): Promise<CoverageMap> {
   const filenames = await readdir(directory);
   if (filenames.length === 0) {
-    throw new Error(`No blob reports found in "${directory}".`);
+    throw new Error(`No coverage files found in "${directory}".`);
   }
 
-  const workerCount = Math.min(filenames.length, availableParallelism());
-  const shares: string[][] = Array.from({ length: workerCount }, () => []);
+  const count = Math.min(filenames.length, workerCount);
+  const shares: string[][] = Array.from({ length: count }, () => []);
   for (const [index, filename] of filenames.entries()) {
-    shares[index % workerCount].push(path.join(directory, filename));
+    shares[index % count].push(path.join(directory, filename));
   }
 
-  const partials = await Promise.all(
+  const results = await Promise.all(
     shares.map(
-      async (share) =>
-        await new Promise<CoverageMapData>((resolve, reject) => {
+      async (filePaths) =>
+        await new Promise<WorkerResult>((resolve, reject) => {
           const worker = new Worker(
             new URL('./merge-coverage-worker.ts', import.meta.url),
-            { workerData: share },
+            { workerData: { filePaths } satisfies WorkerData },
           );
 
           worker.once('message', resolve);
@@ -96,9 +104,30 @@ export async function readCoverage(directory: string): Promise<CoverageMap> {
     ),
   );
 
+  // Combine the results of the workers, by file and hash of the maps.
+  const merged: WorkerResult = {};
+  for (const result of results) {
+    for (const [file, variants] of Object.entries(result)) {
+      merged[file] ??= {};
+      const fileVariants = merged[file];
+
+      for (const [hash, variant] of Object.entries(variants)) {
+        const existing = fileVariants[hash];
+        if (existing) {
+          addCounters(existing.counters, variant.counters);
+        } else {
+          fileVariants[hash] = variant;
+        }
+      }
+    }
+  }
+
   const coverageMap = createCoverageMap({});
-  for (const partial of partials) {
-    coverageMap.merge(partial);
+  for (const [file, variants] of Object.entries(merged)) {
+    for (const { maps, counters } of Object.values(variants)) {
+      // This merges by location if the file has more than one variant.
+      coverageMap.addFileCoverage(deserialiseCoverage(file, maps, counters));
+    }
   }
 
   return coverageMap;

@@ -1,40 +1,68 @@
-import { createCoverageMap } from '@vitest/istanbul-lib-coverage';
-import type { CoverageMapData } from '@vitest/istanbul-lib-coverage';
-import { parse } from 'flatted';
 import { readFile } from 'node:fs/promises';
 import { parentPort, workerData } from 'node:worker_threads';
 
+import type { FileCoverages } from './coverage-shard.ts';
+import { addCounters, hashMaps, serialiseMaps } from './file-coverage.ts';
+import type { Counters } from './file-coverage.ts';
+
 /**
- * The worker of `readCoverage`. It reads and parses a share of the blob
- * reports, which is the slow part and blocks the thread, and posts back the
- * merged coverage of those blobs.
- *
- * The worker data is the list of blob paths.
+ * The data passed to the worker.
  */
-const coverageMap = createCoverageMap({});
+export type WorkerData = {
+  /** The paths of the coverage files to read. */
+  filePaths: string[];
+};
 
-for (const filePath of workerData as string[]) {
+/**
+ * The coverage of files that have the same maps.
+ */
+export type Variant = {
+  /** The serialised maps. */
+  maps: string;
+
+  /** The summed counters. */
+  counters: Counters;
+};
+
+/**
+ * The message posted back by the worker: the variants of each file, by the hash
+ * of their maps.
+ */
+export type WorkerResult = Record<string, Record<string, Variant>>;
+
+/**
+ * The worker of `readCoverage`. It reads and parses a share of the coverage
+ * files, which is the slow part and blocks the thread, and posts back the
+ * merged coverage.
+ *
+ * The maps of a file are posted back as a serialised string, because copying a
+ * string to the main thread is much cheaper than copying the objects, and the
+ * main thread only has to parse them once for every variant.
+ */
+const { filePaths } = workerData as WorkerData;
+
+const result: WorkerResult = {};
+
+for (const filePath of filePaths) {
   const content = await readFile(filePath, 'utf8');
+  const coverage = JSON.parse(content) as FileCoverages;
 
-  // The blob is `[version, files, errors, coverage, ...]`.
-  const [, , , coverage] = parse(content) as [
-    unknown,
-    unknown,
-    unknown,
-    CoverageMapData | undefined,
-  ];
+  for (const [file, fileCoverage] of Object.entries(coverage)) {
+    const maps = serialiseMaps(fileCoverage);
+    const hash = hashMaps(maps);
 
-  if (coverage) {
-    coverageMap.merge(coverage);
+    result[file] ??= {};
+    const fileVariants = result[file];
+    const existing = fileVariants[hash];
+    if (existing) {
+      addCounters(existing.counters, fileCoverage);
+    } else {
+      fileVariants[hash] = {
+        maps,
+        counters: { s: fileCoverage.s, f: fileCoverage.f, b: fileCoverage.b },
+      };
+    }
   }
 }
 
-// `CoverageMap.toJSON()` returns `FileCoverage` instances, which lose their
-// shape when posted to the main thread, so send the plain data of each file.
-parentPort?.postMessage(
-  Object.fromEntries(
-    coverageMap
-      .files()
-      .map((file) => [file, coverageMap.fileCoverageFor(file).toJSON()]),
-  ),
-);
+parentPort?.postMessage(result);
