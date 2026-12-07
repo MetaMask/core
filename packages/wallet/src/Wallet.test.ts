@@ -23,79 +23,21 @@ import {
   ShieldController,
 } from '@metamask/shield-controller';
 import { SignatureController } from '@metamask/signature-controller';
-import { InMemoryStorageAdapter } from '@metamask/storage-service';
 import { Json } from '@metamask/utils';
-import { Duplex, pipeline } from 'readable-stream';
+import { pipeline } from 'readable-stream';
 import { describe, expect, it, vi } from 'vitest';
 
 import MockEncryptor from '../../keyring-controller/tests/mocks/mockEncryptor.js';
 import * as initializationModule from './initialization/initialization.js';
-import { AlwaysOnlineAdapter } from './initialization/instances/connectivity-controller/always-online-adapter.js';
-import type { WalletOptions } from './types.js';
+import {
+  createStreamPair,
+  getInstanceOptions,
+  setupWallet,
+  TEST_PASSWORD,
+  TEST_SRP,
+} from './test-utils.js';
 import { importSecretRecoveryPhrase } from './utilities.js';
 import { Wallet } from './Wallet.js';
-
-const TEST_SRP = 'test test test test test test test test test test test ball';
-const TEST_PASSWORD = 'testpass';
-
-const REMOTE_FEATURE_FLAG_OPTIONS = {
-  clientConfigApiService: {
-    fetchRemoteFeatureFlags: async (): Promise<{
-      remoteFeatureFlags: Record<string, boolean>;
-      cacheTimestamp: number;
-    }> => ({ remoteFeatureFlags: {}, cacheTimestamp: Date.now() }),
-  },
-};
-
-const TEST_ANALYTICS_ID = '11111111-1111-4111-8111-111111111111';
-
-function getInstanceOptions(): WalletOptions['instanceOptions'] {
-  return {
-    analyticsController: {
-      platformAdapter: {
-        track: vi.fn(),
-        identify: vi.fn(),
-        view: vi.fn(),
-        onSetupCompleted: vi.fn(),
-      },
-      analyticsId: TEST_ANALYTICS_ID,
-    },
-    connectivityController: {
-      connectivityAdapter: new AlwaysOnlineAdapter(),
-    },
-    gasFeeController: {
-      clientId: 'test',
-    },
-    networkController: {
-      infuraProjectId: 'fake-infura-project-id',
-    },
-    selectedNetworkController: {
-      domainProxyMap: new Map(),
-    },
-    storageService: {
-      storage: new InMemoryStorageAdapter(),
-    },
-    remoteFeatureFlagController: REMOTE_FEATURE_FLAG_OPTIONS,
-    claimsService: { baseUrl: 'https://claims.test' },
-    shieldApiService: { baseUrl: 'https://shield.test' },
-    subscriptionService: { baseUrl: 'https://subscription.test' },
-    permissionController: {
-      unrestrictedMethods: ['eth_chainId'],
-    },
-  };
-}
-
-async function setupWallet(
-  instanceOptions: Partial<WalletOptions['instanceOptions']> = {},
-): Promise<Wallet> {
-  const wallet = new Wallet({
-    instanceOptions: { ...getInstanceOptions(), ...instanceOptions },
-  });
-
-  await importSecretRecoveryPhrase(wallet, TEST_PASSWORD, TEST_SRP);
-
-  return wallet;
-}
 
 describe('Wallet', () => {
   it('exposes state', async () => {
@@ -279,24 +221,6 @@ describe('Wallet', () => {
   });
 
   describe('connectProviderRpc', () => {
-    function createStreamPair(): [Duplex, Duplex] {
-      const createEnd = (getReceiver: () => Duplex): Duplex =>
-        new Duplex({
-          objectMode: true,
-          read: (): void => undefined,
-          write(chunk, _encoding, callback): void {
-            getReceiver().push(chunk);
-            callback();
-          },
-        });
-
-      // eslint-disable-next-line no-use-before-define
-      const streamA = createEnd(() => streamB);
-      const streamB = createEnd(() => streamA);
-
-      return [streamA, streamB];
-    }
-
     it('responds to JSON-RPC requests sent over the EIP-1193 API', async () => {
       const wallet = await setupWallet();
       await wallet.init();
