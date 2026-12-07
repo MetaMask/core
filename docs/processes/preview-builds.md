@@ -15,8 +15,15 @@ Generally, when working with preview builds, you will follow this process:
 To publish preview builds:
 
 1. Create a pull request with the changes to your package(s).
-2. Post a comment on the pull request with the text `@metamaskbot publish-previews`. The `publish-preview` GitHub action will kick off to generate and publish preview builds for all packages in the monorepo.
-3. After a few minutes, you will see a new comment that lists the newly published packages along with their versions.
+2. Go to the [Publish a preview build](https://github.com/MetaMask/core/actions/workflows/publish-preview.yml) workflow, click "Run workflow", and fill in the inputs:
+   - `pull-request`: the pull request number (or use `branch` instead; the two are mutually exclusive).
+   - `packages`: optionally, a comma-separated list of packages to publish (e.g., `@metamask/network-controller, permission-controller`). Leave empty to publish all packages.
+   - `only-changed-packages`: enabled by default; publishes only the packages changed compared to the base branch. Mutually exclusive with `packages`.
+   - `dry-run`: optionally perform a dry run without publishing.
+3. After a few minutes, you will see a new comment on the pull request that lists the newly published packages along with their versions.
+
+> [!NOTE]
+> Commenting `@metamaskbot publish-previews` on a pull request is no longer supported. It only posts a reply pointing you to the workflow above.
 
 <details><summary><b>Publishing preview builds as an independent contributor</b></summary>
 <br/>
