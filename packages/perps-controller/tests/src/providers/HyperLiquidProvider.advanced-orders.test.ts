@@ -4,7 +4,7 @@ vi.mock('@nktkas/hyperliquid', () => ({
 }));
 
 import { HyperliquidError } from '@nktkas/hyperliquid';
-import type { MetaResponse } from '@nktkas/hyperliquid';
+import type { ExchangeClient, MetaResponse } from '@nktkas/hyperliquid';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked, MockedClass, MockedFunction } from 'vitest';
 
@@ -420,6 +420,8 @@ describe('HyperLiquidProvider', () => {
       toggleTestnet: vi.fn(),
       setTestnetMode: vi.fn(),
       getNetwork: vi.fn().mockReturnValue('mainnet'),
+      ensureTransportReady: vi.fn().mockResolvedValue(undefined),
+      getConnectionEpoch: vi.fn().mockReturnValue(1),
       ensureSubscriptionClient: vi.fn().mockResolvedValue(undefined),
       getSubscriptionClient: vi.fn(),
       setOnReconnectCallback: vi.fn(),
@@ -539,7 +541,7 @@ describe('HyperLiquidProvider', () => {
   });
 
   describe('leverage already set on the venue', () => {
-    const user = '0x1234567890123456789012345678901234567890';
+    const user = '0x1234567890123456789012345678901234567890' as const;
     const order: OrderParams = {
       symbol: 'BTC',
       isBuy: true,
@@ -732,24 +734,33 @@ describe('HyperLiquidProvider', () => {
           typeof import('../../../src/services/HyperLiquidSubscriptionService.js')
         >('../../../src/services/HyperLiquidSubscriptionService.js');
 
+      type LiveSubscriptionClient = NonNullable<
+        ReturnType<HyperLiquidClientService['getSubscriptionClient']>
+      >;
+      type ActiveAssetDataFn = LiveSubscriptionClient['activeAssetData'];
+      type ActiveAssetDataListener = Parameters<ActiveAssetDataFn>[1];
       let epoch = 1;
-      const listeners: ((data: unknown) => void)[] = [];
-      const realClientService = {
-        ...mockClientService,
-        ensureTransportReady: vi.fn().mockResolvedValue(undefined),
-        getConnectionEpoch: vi.fn(() => epoch),
-        getSubscriptionClient: vi.fn(() => ({
-          activeAssetData: vi.fn(
-            async (_params: unknown, callback: (data: unknown) => void) => {
-              listeners.push(callback);
-              return { unsubscribe: vi.fn().mockResolvedValue(undefined) };
-            },
-          ),
-        })),
-      } as unknown as HyperLiquidClientService;
+      const listeners: ActiveAssetDataListener[] = [];
+      const activeAssetData = vi.fn<ActiveAssetDataFn>(
+        async (_params, callback) => {
+          listeners.push(callback);
+          return {
+            failureSignal: new AbortController().signal,
+            unsubscribe: vi.fn().mockResolvedValue(undefined),
+          };
+        },
+      );
+      const subscriptionClient: Partial<LiveSubscriptionClient> = {
+        activeAssetData,
+      };
+      mockClientService.ensureTransportReady.mockResolvedValue(undefined);
+      mockClientService.getConnectionEpoch.mockImplementation(() => epoch);
+      mockClientService.getSubscriptionClient.mockReturnValue(
+        subscriptionClient as LiveSubscriptionClient,
+      );
 
       const realSubscriptionService = new RealSubscriptionService(
-        realClientService,
+        mockClientService,
         mockWalletService,
         createMockInfrastructure(),
       );
@@ -834,6 +845,207 @@ describe('HyperLiquidProvider', () => {
       expect(updateLeverage).toHaveBeenCalledTimes(2);
 
       cleanup();
+    });
+
+    it('falls back to updateLeverage when a concurrent order writes leverage while a skipped order waits in the guarded dispatch path', async () => {
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+
+      const baseExchange = createMockExchangeClient();
+      const firstOrderHeld = createDeferred<void>();
+      const releaseFirstOrder = createDeferred<void>();
+      let heldFirstOrder = false;
+
+      mockClientService.getExchangeClient.mockImplementation(
+        (beforeDispatch, hooks) => {
+          const guardedExchange: Partial<ExchangeClient> = {
+            ...baseExchange,
+            order: vi.fn(async (params) => {
+              await hooks?.beforeSign?.();
+              if (!heldFirstOrder) {
+                heldFirstOrder = true;
+                firstOrderHeld.resolve();
+                await releaseFirstOrder.promise;
+              }
+              await beforeDispatch?.();
+              return await baseExchange.order(params);
+            }),
+          };
+          return guardedExchange as ExchangeClient;
+        },
+      );
+
+      // First order matches live 5x in #prepareAssetForTrading and skips
+      // updateLeverage, then waits inside the guarded order path.
+      const firstOrderPromise = provider.placeOrder({ ...order, leverage: 5 });
+      await firstOrderHeld.promise;
+      expect(baseExchange.updateLeverage).not.toHaveBeenCalled();
+
+      // Second concurrent order for the same wallet and market applies 10x.
+      const secondResult = await provider.placeOrder({
+        ...order,
+        leverage: 10,
+      });
+      expect(secondResult).toMatchObject({ success: true });
+      expect(baseExchange.updateLeverage).toHaveBeenCalledTimes(1);
+      expect(baseExchange.updateLeverage).toHaveBeenNthCalledWith(1, {
+        asset: 0,
+        isCross: true,
+        leverage: 10,
+      });
+
+      // Release the first order: its skipped 5x decision must be invalidated
+      // and it must send updateLeverage(5x) before dispatching its order.
+      releaseFirstOrder.resolve();
+      const firstResult = await firstOrderPromise;
+
+      expect(firstResult).toMatchObject({ success: true });
+      expect(baseExchange.updateLeverage).toHaveBeenCalledTimes(2);
+      expect(baseExchange.updateLeverage).toHaveBeenNthCalledWith(2, {
+        asset: 0,
+        isCross: true,
+        leverage: 5,
+      });
+      expect(baseExchange.order).toHaveBeenCalledTimes(2);
+      expect(
+        vi.mocked(baseExchange.updateLeverage).mock.invocationCallOrder[1],
+      ).toBeLessThan(vi.mocked(baseExchange.order).mock.invocationCallOrder[1]);
+    });
+
+    it('falls back to updateLeverage when a concurrent order writes leverage while a skipped HIP-3 order waits in pre-order margin handling', async () => {
+      const hip3Symbol = 'xyz:XYZ100';
+      const hip3AssetId = 110000;
+      const hip3Provider = createTestProvider({
+        hip3Enabled: true,
+        allowlistMarkets: ['xyz:*'],
+        useUnifiedAccount: false,
+        initialAssetMapping: [[hip3Symbol, hip3AssetId]],
+      });
+
+      const firstOrderHeld = createDeferred<void>();
+      const releaseFirstOrder = createDeferred<void>();
+      let preparedFirstOrder = false;
+      let heldFirstOrder = false;
+
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockImplementation(
+        () => {
+          preparedFirstOrder = true;
+          return {
+            type: 'isolated',
+            value: 5,
+            rawUsd: '0',
+          };
+        },
+      );
+
+      const info = vi.mocked(mockClientService.getInfoClient());
+      info.allMids.mockResolvedValue({ [hip3Symbol]: '50000' });
+      info.meta.mockResolvedValue({
+        universe: [
+          {
+            name: hip3Symbol,
+            szDecimals: 3,
+            maxLeverage: 20,
+            marginTableId: 1,
+          },
+        ],
+        marginTables: [],
+        collateralToken: 0,
+      });
+      info.perpDexs.mockResolvedValue([
+        null,
+        {
+          name: 'xyz',
+          fullName: 'XYZ',
+          deployer: user,
+          oracleUpdater: null,
+          feeRecipient: null,
+          assetToStreamingOiCap: [],
+          subDeployers: [],
+          deployerFeeScale: '1',
+          lastDeployerFeeScaleChangeTime: '0',
+          assetToFundingMultiplier: [],
+          assetToFundingInterestRate: [],
+        },
+      ]);
+      info.clearinghouseState.mockImplementation(async () => {
+        if (preparedFirstOrder && !heldFirstOrder) {
+          heldFirstOrder = true;
+          firstOrderHeld.resolve();
+          await releaseFirstOrder.promise;
+        }
+        return {
+          assetPositions: [],
+          marginSummary: {
+            accountValue: '10000',
+            totalMarginUsed: '0',
+            totalNtlPos: '0',
+            totalRawUsd: '10000',
+          },
+          crossMarginSummary: {
+            accountValue: '10000',
+            totalMarginUsed: '0',
+            totalNtlPos: '0',
+            totalRawUsd: '10000',
+          },
+          crossMaintenanceMarginUsed: '0',
+          withdrawable: '10000',
+          time: Date.now(),
+        };
+      });
+
+      const exchange = vi.mocked(mockClientService.getExchangeClient());
+      const hip3Order: OrderParams = {
+        ...order,
+        symbol: hip3Symbol,
+        marginMode: 'isolated',
+        leverage: 5,
+      };
+
+      // First order skips updateLeverage in #prepareAssetForTrading, then waits
+      // inside #handleHip3PreOrder (HIP-3 margin calculation).
+      const firstOrderPromise = hip3Provider.placeOrder(hip3Order);
+      await Promise.race([
+        firstOrderHeld.promise,
+        firstOrderPromise.then((result) => {
+          throw new Error(
+            `First order returned before holding: ${JSON.stringify(result)}`,
+          );
+        }),
+      ]);
+      expect(exchange.updateLeverage).not.toHaveBeenCalled();
+
+      // Second concurrent order applies 10x for the same wallet and HIP-3 market.
+      const secondResult = await hip3Provider.placeOrder({
+        ...hip3Order,
+        leverage: 10,
+      });
+      expect(secondResult).toMatchObject({ success: true });
+      expect(exchange.updateLeverage).toHaveBeenCalledTimes(1);
+      expect(exchange.updateLeverage).toHaveBeenNthCalledWith(1, {
+        asset: hip3AssetId,
+        isCross: false,
+        leverage: 10,
+      });
+
+      // Release the first order: it must re-verify and send updateLeverage(5x)
+      // before dispatching its order.
+      releaseFirstOrder.resolve();
+      const firstResult = await firstOrderPromise;
+
+      expect(firstResult).toMatchObject({ success: true });
+      expect(exchange.updateLeverage).toHaveBeenCalledTimes(2);
+      expect(exchange.updateLeverage).toHaveBeenNthCalledWith(2, {
+        asset: hip3AssetId,
+        isCross: false,
+        leverage: 5,
+      });
+      expect(exchange.order).toHaveBeenCalledTimes(2);
+      expect(exchange.updateLeverage.mock.invocationCallOrder[1]).toBeLessThan(
+        exchange.order.mock.invocationCallOrder[1],
+      );
     });
   });
 

@@ -138,11 +138,14 @@ type LeverageWriteState = {
   // A write in the current in-flight batch failed with an unknown outcome
   // (e.g. timeout or transport loss), so the venue may still apply it later.
   hadUnknown: boolean;
+  // An earlier write failed with an unknown outcome and has not yet been
+  // resolved by a later non-overlapping accepted write receiving a matching
+  // post-settlement frame on the same connection.
+  hasUnresolvedUnknown: boolean;
   // The setting the venue may hold after the last answer, and the connection
   // it was answered on. `setting` is null when overlapping writes or an
-  // unknown outcome leave the setting indeterminate. `epoch` is null when an
-  // unknown outcome may still be processed by the venue across a reconnect.
-  awaiting?: { setting: LeverageSetting | null; epoch: number | null };
+  // unknown outcome leave the setting indeterminate.
+  awaiting?: { setting: LeverageSetting | null; epoch: number };
 };
 
 type SubscriptionWallet = Pick<
@@ -4874,14 +4877,15 @@ export class HyperLiquidSubscriptionService {
         return null;
       }
       if (
-        writes.awaiting &&
-        (writes.awaiting.epoch === null ||
+        writes.hasUnresolvedUnknown ||
+        (writes.awaiting &&
           writes.awaiting.epoch === this.#clientService.getConnectionEpoch())
       ) {
         return null;
       }
-      // Answered on an earlier connection: frames on this one were sent
-      // after that answer, so they reflect it.
+      // Answered on an earlier connection with no unresolved unknown write:
+      // frames on this connection postdate every answered write, so they
+      // reflect it.
       this.#activeAssetLeverageWrites.delete(key);
     }
     return (
@@ -4892,7 +4896,8 @@ export class HyperLiquidSubscriptionService {
   /**
    * Register a leverage write about to be sent for a market. Until it is
    * answered, and then until a frame received after the answer reports its
-   * setting on the same connection (or a later confirmed write resolves an
+   * setting on the same connection (or a later non-overlapping accepted write
+   * receives a matching post-settlement frame on the same connection after an
    * unknown outcome), `getLiveActiveAssetLeverage` serves no leverage for that
    * market.
    *
@@ -4914,6 +4919,7 @@ export class HyperLiquidSubscriptionService {
       overlapped: false,
       hadApplied: false,
       hadUnknown: false,
+      hasUnresolvedUnknown: false,
     };
     if (writes.inFlight > 0) {
       writes.overlapped = true;
@@ -4935,11 +4941,12 @@ export class HyperLiquidSubscriptionService {
         writes.hadApplied = true;
       } else if (outcome === 'unknown') {
         writes.hadUnknown = true;
+        writes.hasUnresolvedUnknown = true;
       }
       if (writes.hadUnknown) {
         writes.awaiting = {
           setting: null,
-          epoch: null,
+          epoch: this.#clientService.getConnectionEpoch(),
         };
       } else if (writes.hadApplied) {
         writes.awaiting = {
@@ -4951,7 +4958,7 @@ export class HyperLiquidSubscriptionService {
         writes.overlapped = false;
         writes.hadApplied = false;
         writes.hadUnknown = false;
-        if (!writes.awaiting) {
+        if (!writes.awaiting && !writes.hasUnresolvedUnknown) {
           this.#activeAssetLeverageWrites.delete(key);
         }
       }
@@ -6648,13 +6655,16 @@ export class HyperLiquidSubscriptionService {
               epoch: this.#clientService.getConnectionEpoch(),
               data,
             };
-            // A frame received after every write was answered, reporting the
-            // last answered setting, confirms the venue holds it.
+            // A frame received after every write was answered, on the same
+            // connection epoch and reporting the last answered setting,
+            // confirms the venue holds it (and resolves any prior unknown
+            // outcome).
             const writesKey = `${latest.user}|${symbol}`;
             const writes = this.#activeAssetLeverageWrites.get(writesKey);
             if (
               writes?.inFlight === 0 &&
-              writes.awaiting?.setting?.type === data.leverage.type &&
+              writes.awaiting?.epoch === latest.epoch &&
+              writes.awaiting.setting?.type === data.leverage.type &&
               writes.awaiting.setting.value === data.leverage.value
             ) {
               this.#activeAssetLeverageWrites.delete(writesKey);
