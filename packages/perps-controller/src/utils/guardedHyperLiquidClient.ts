@@ -2,6 +2,12 @@ import { ExchangeClient } from '@nktkas/hyperliquid';
 
 export type GuardedExchangeHooks = {
   beforeSign?: () => Promise<void>;
+  /**
+   * Final synchronous check run in the same turn as `transport.request`
+   * immediately after `beforeDispatch` resolves. Returning `false` retries
+   * `beforeDispatch` up to a bounded limit before refusing dispatch.
+   */
+  beforeRequestSync?: () => boolean;
   onExchangeResult?: (
     outcome: { answer: unknown } | { error: unknown },
   ) => void;
@@ -25,7 +31,7 @@ export function createGuardedHyperLiquidClient(
   hooks?: GuardedExchangeHooks,
 ): ExchangeClient {
   const { transport, wallet } = client.config_;
-  const { beforeSign, onExchangeResult } = hooks ?? {};
+  const { beforeSign, beforeRequestSync, onExchangeResult } = hooks ?? {};
   const guardedWallet = beforeSign
     ? new Proxy(wallet, {
         get(target, property): unknown {
@@ -61,8 +67,21 @@ export function createGuardedHyperLiquidClient(
         payload: unknown,
         signal?: AbortSignal,
       ): Promise<Result> {
+        const maxDispatchAttempts = beforeRequestSync ? 4 : 1;
         try {
-          await beforeDispatch();
+          let confirmed = false;
+          for (let attempt = 1; attempt <= maxDispatchAttempts; attempt += 1) {
+            await beforeDispatch();
+            if (!beforeRequestSync || beforeRequestSync()) {
+              confirmed = true;
+              break;
+            }
+          }
+          if (!confirmed) {
+            throw new Error(
+              'Exchange request precondition invalidated before transport dispatch',
+            );
+          }
         } catch (error) {
           if (endpoint === 'exchange') {
             try {

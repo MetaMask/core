@@ -1,10 +1,14 @@
 /* eslint-disable */
-vi.mock('@nktkas/hyperliquid', () => ({
-  HyperliquidError: class MockHyperliquidError extends Error {},
-}));
+vi.mock('@nktkas/hyperliquid', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@nktkas/hyperliquid')>();
+  return {
+    ...actual,
+    HyperliquidError: class MockHyperliquidError extends Error {},
+  };
+});
 
-import { HyperliquidError } from '@nktkas/hyperliquid';
-import type { ExchangeClient, MetaResponse } from '@nktkas/hyperliquid';
+import { ExchangeClient, HyperliquidError } from '@nktkas/hyperliquid';
+import type { MetaResponse } from '@nktkas/hyperliquid';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked, MockedClass, MockedFunction } from 'vitest';
 
@@ -21,6 +25,7 @@ import type {
   Order,
   OrderParams,
 } from '../../../src/types/index.js';
+import { createGuardedHyperLiquidClient } from '../../../src/utils/guardedHyperLiquidClient.js';
 import * as hyperLiquidAdapterModule from '../../../src/utils/hyperLiquidAdapter.js';
 import {
   validateAssetSupport,
@@ -1489,6 +1494,300 @@ describe('HyperLiquidProvider', () => {
       expect(events.indexOf('updateLeverage:5:end')).toBeLessThan(
         events.indexOf('order:0.1'),
       );
+    });
+
+    it('invalidates and re-applies fallback leverage when a competing write starts after the idle check and settles last', async () => {
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+
+      const baseExchange = createMockExchangeClient();
+      const firstOrderPausedBeforeDispatch = createDeferred<void>();
+      const releaseFirstOrderIntoDispatch = createDeferred<void>();
+      const firstFallbackStarted = createDeferred<void>();
+      const releaseFirstFallback = createDeferred<{
+        status: 'ok';
+        response: { type: 'default' };
+      }>();
+      const competingWriteStarted = createDeferred<void>();
+      const releaseCompetingWrite = createDeferred<{
+        status: 'ok';
+        response: { type: 'default' };
+      }>();
+      const events: string[] = [];
+      let heldFirstOrder = false;
+      let fiveXFallbackCalls = 0;
+
+      vi.mocked(baseExchange.updateLeverage).mockImplementation(
+        async (params) => {
+          if (params.leverage === 5) {
+            fiveXFallbackCalls += 1;
+            const callNum = fiveXFallbackCalls;
+            events.push(`updateLeverage:5:${callNum}:start`);
+            if (callNum === 1) {
+              firstFallbackStarted.resolve();
+              const result = await releaseFirstFallback.promise;
+              events.push('updateLeverage:5:1:end');
+              return result;
+            }
+            events.push(`updateLeverage:5:${callNum}:end`);
+            return {
+              status: 'ok',
+              response: { type: 'default' },
+            };
+          }
+
+          events.push(`updateLeverage:${params.leverage}:start`);
+          competingWriteStarted.resolve();
+          const result = await releaseCompetingWrite.promise;
+          events.push(`updateLeverage:${params.leverage}:end`);
+          return result;
+        },
+      );
+
+      const originalOrder = vi.mocked(baseExchange.order);
+      vi.mocked(baseExchange.order).mockImplementation(async (params) => {
+        events.push(`order:${params.orders[0].s}`);
+        return {
+          status: 'ok',
+          response: {
+            type: 'order',
+            data: {
+              statuses: [
+                { filled: { totalSz: '0.1', avgPx: '50000', oid: 1 } },
+              ],
+            },
+          },
+        };
+      });
+
+      mockClientService.getExchangeClient.mockImplementation(
+        (beforeDispatch, hooks) => {
+          const guardedExchange: Partial<ExchangeClient> = {
+            ...baseExchange,
+            order: vi.fn(async (params) => {
+              await hooks?.beforeSign?.();
+              if (!heldFirstOrder) {
+                heldFirstOrder = true;
+                firstOrderPausedBeforeDispatch.resolve();
+                await releaseFirstOrderIntoDispatch.promise;
+              }
+              await beforeDispatch?.();
+              if (hooks?.beforeRequestSync && !hooks.beforeRequestSync()) {
+                await beforeDispatch?.();
+              }
+              return await originalOrder(params);
+            }),
+          };
+          return guardedExchange as ExchangeClient;
+        },
+      );
+
+      // First 5x order skips leverage in preparation, signs, and pauses right
+      // before beforeDispatch runs.
+      const fiveXOrderPromise = provider.placeOrder({
+        ...order,
+        size: '0.1',
+        leverage: 5,
+      });
+      await firstOrderPausedBeforeDispatch.promise;
+      expect(baseExchange.updateLeverage).not.toHaveBeenCalled();
+
+      // Drop live confirmation and release the 5x order: it sees idle state
+      // synchronously and registers its first 5x fallback write.
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue(null);
+      releaseFirstOrderIntoDispatch.resolve();
+      await firstFallbackStarted.promise;
+
+      expect(baseExchange.updateLeverage).toHaveBeenCalledTimes(1);
+      expect(baseExchange.updateLeverage).toHaveBeenNthCalledWith(1, {
+        asset: 0,
+        isCross: true,
+        leverage: 5,
+      });
+
+      // Start a competing 10x write after the 5x fallback passed the idle check
+      // (overlapping the 5x fallback), and hold it in flight.
+      const tenXOrderPromise = provider.placeOrder({
+        ...order,
+        size: '0.2',
+        leverage: 10,
+      });
+      await competingWriteStarted.promise;
+
+      expect(baseExchange.updateLeverage).toHaveBeenCalledTimes(2);
+      expect(baseExchange.updateLeverage).toHaveBeenNthCalledWith(2, {
+        asset: 0,
+        isCross: true,
+        leverage: 10,
+      });
+
+      // Settle the 5x fallback FIRST while 10x is still pending: 5x must detect
+      // the overlap, invalidate the fallback guard, and wait for 10x to finish
+      // rather than accepting null live leverage or reapplying immediately.
+      releaseFirstFallback.resolve({
+        status: 'ok',
+        response: { type: 'default' },
+      });
+      for (let tick = 0; tick < 10; tick += 1) {
+        await Promise.resolve();
+      }
+      expect(baseExchange.updateLeverage).toHaveBeenCalledTimes(2);
+      expect(baseExchange.order).not.toHaveBeenCalled();
+
+      // Now settle the competing 10x write LAST: 5x must drain 10x, re-apply
+      // updateLeverage(5x) cleanly, and only dispatch after 5x is confirmed.
+      releaseCompetingWrite.resolve({
+        status: 'ok',
+        response: { type: 'default' },
+      });
+
+      const [tenXResult, fiveXResult] = await Promise.all([
+        tenXOrderPromise,
+        fiveXOrderPromise,
+      ]);
+      expect(tenXResult).toMatchObject({ success: true });
+      expect(fiveXResult).toMatchObject({ success: true });
+      expect(baseExchange.updateLeverage).toHaveBeenCalledTimes(3);
+      expect(baseExchange.updateLeverage).toHaveBeenNthCalledWith(3, {
+        asset: 0,
+        isCross: true,
+        leverage: 5,
+      });
+      expect(baseExchange.order).toHaveBeenCalledTimes(2);
+
+      expect(events.indexOf('updateLeverage:5:1:end')).toBeLessThan(
+        events.indexOf('updateLeverage:10:end'),
+      );
+      expect(events.indexOf('updateLeverage:10:end')).toBeLessThan(
+        events.indexOf('updateLeverage:5:2:start'),
+      );
+      expect(events.indexOf('updateLeverage:5:2:end')).toBeLessThan(
+        events.indexOf('order:0.1'),
+      );
+    });
+
+    it('catches microtask leverage invalidation synchronously at the transport dispatch boundary and re-applies leverage before sending the order', async () => {
+      let liveLeverage: { type: 'cross'; value: number } | null = {
+        type: 'cross',
+        value: 5,
+      };
+      const events: string[] = [];
+      let liveCheckCalls = 0;
+      let queuedInvalidation = false;
+
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockImplementation(
+        () => {
+          liveCheckCalls += 1;
+          // Call 1: #prepareAssetForTrading skip check
+          // Call 2: pre-sign #verifySkippedLeverageBeforeDispatch
+          // Call 3: beforeDispatch() inside guardedHyperLiquidClient right
+          //         before beforeDispatch resolves and yields to transport.request.
+          if (liveCheckCalls === 3 && !queuedInvalidation) {
+            queuedInvalidation = true;
+            queueMicrotask(() => {
+              events.push('microtask:stream-invalidated-to-10x');
+              liveLeverage = { type: 'cross', value: 10 };
+            });
+          }
+          return liveLeverage;
+        },
+      );
+
+      mockSubscriptionService.beginActiveAssetLeverageWrite.mockImplementation(
+        () => {
+          liveLeverage = null;
+          return vi.fn();
+        },
+      );
+
+      const transportRequest = vi
+        .fn()
+        .mockImplementation(
+          async (_endpoint: 'info' | 'exchange', payload: unknown) => {
+            const action = (
+              payload as {
+                action?: { type?: string; leverage?: number };
+              }
+            )?.action;
+            if (action?.type === 'updateLeverage') {
+              events.push(`transport:updateLeverage:${action.leverage}`);
+              return { status: 'ok', response: { type: 'default' } };
+            }
+            if (action?.type === 'order') {
+              events.push('transport:order');
+              return {
+                status: 'ok',
+                response: {
+                  type: 'order',
+                  data: {
+                    statuses: [
+                      { filled: { totalSz: '0.1', avgPx: '50000', oid: 1 } },
+                    ],
+                  },
+                },
+              };
+            }
+            return { status: 'ok', response: { type: 'default' } };
+          },
+        );
+
+      const realExchangeClient = new ExchangeClient({
+        wallet: {
+          address: '0x1234567890123456789012345678901234567890',
+          signTypedData: vi.fn(
+            async (_params: unknown) => `0x${'11'.repeat(64)}1b` as const,
+          ),
+        },
+        transport: {
+          isTestnet: false,
+          request: transportRequest,
+        },
+      });
+
+      const onDispatchRefused = vi.fn((payload: unknown) => {
+        const actionType = (payload as { action?: { type?: string } })?.action
+          ?.type;
+        events.push(`refused:${actionType}`);
+      });
+
+      mockClientService.getExchangeClient.mockImplementation(
+        (beforeDispatch, hooks) =>
+          beforeDispatch
+            ? createGuardedHyperLiquidClient(
+                realExchangeClient,
+                beforeDispatch,
+                onDispatchRefused,
+                hooks,
+              )
+            : realExchangeClient,
+      );
+
+      const result = await provider.placeOrder({
+        ...order,
+        size: '0.1',
+        leverage: 5,
+      });
+
+      expect(result).toMatchObject({ success: true });
+      expect(events).toStrictEqual([
+        'microtask:stream-invalidated-to-10x',
+        'refused:order',
+        'transport:updateLeverage:5',
+        'transport:order',
+      ]);
+      expect(onDispatchRefused).toHaveBeenCalledTimes(1);
+      const orderAndLeverageActions = transportRequest.mock.calls
+        .map(
+          ([, payload]) =>
+            (payload as { action?: { type?: string } })?.action?.type,
+        )
+        .filter((type) => type === 'updateLeverage' || type === 'order');
+      expect(orderAndLeverageActions).toStrictEqual([
+        'updateLeverage',
+        'order',
+      ]);
     });
   });
 

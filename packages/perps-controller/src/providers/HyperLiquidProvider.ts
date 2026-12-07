@@ -1141,6 +1141,19 @@ type SkippedLeverageGuard = {
   isStillValidSync: () => boolean;
 };
 
+/**
+ * Internal signal thrown at the transport dispatch boundary when a skipped
+ * leverage guard is invalidated before `transport.request`. Refusing dispatch
+ * releases the SDK's per-wallet execution semaphore so the caller can safely
+ * send `updateLeverage` and re-sign the order outside the lock.
+ */
+class SkippedLeverageInvalidatedError extends Error {
+  constructor(symbol: string) {
+    super(`Skipped leverage invalidated before order dispatch for ${symbol}`);
+    this.name = 'SkippedLeverageInvalidatedError';
+  }
+}
+
 type SubmitOrderWithRollbackParams = {
   orders: SDKOrderParams[];
   grouping: 'na' | 'normalTpsl' | 'positionTpsl';
@@ -1790,6 +1803,11 @@ export class HyperLiquidProvider implements PerpsProvider {
   // `updateLeverage` decision can be invalidated if a concurrent order sends
   // a leverage write before this order dispatches.
   readonly #leverageWriteGenerations = new Map<string, number>();
+
+  // Monotonic per-(network, wallet, symbol) activity counter incremented on
+  // every leverage write start and settlement so a fallback write can detect
+  // whether any competing write overlapped its execution window.
+  readonly #leverageWriteActivityGenerations = new Map<string, number>();
 
   // Active per-(network, wallet, symbol) leverage writes so a skipped order's
   // fallback waits for earlier-started writes to settle before reapplying
@@ -3976,31 +3994,25 @@ export class HyperLiquidProvider implements PerpsProvider {
   ): ExchangeClient {
     const assertWritable = async (): Promise<void> =>
       await this.#assertNoKnownUnsupportedAccount(context, operation);
-    const beforeDispatch = skippedLeverage
+    const assertSkippedLeverageValidSync = skippedLeverage
+      ? (): boolean => {
+          if (!skippedLeverage.isStillValidSync()) {
+            throw new SkippedLeverageInvalidatedError(skippedLeverage.symbol);
+          }
+          return true;
+        }
+      : undefined;
+    const beforeDispatch = assertSkippedLeverageValidSync
       ? async (): Promise<void> => {
           await assertWritable();
-          if (skippedLeverage.isStillValidSync()) {
-            return;
-          }
-          const maxVerificationAttempts = 3;
-          for (
-            let attempt = 1;
-            attempt <= maxVerificationAttempts;
-            attempt += 1
-          ) {
-            await this.#verifySkippedLeverageBeforeDispatch(skippedLeverage);
-            await assertWritable();
-            if (skippedLeverage.isStillValidSync()) {
-              return;
-            }
-          }
-          throw new Error(
-            `Failed to confirm leverage before order dispatch for ${skippedLeverage.symbol}`,
-          );
+          assertSkippedLeverageValidSync();
         }
       : assertWritable;
     return this.#clientService.getExchangeClient(beforeDispatch, {
       beforeSign: assertWritable,
+      ...(assertSkippedLeverageValidSync && {
+        beforeRequestSync: assertSkippedLeverageValidSync,
+      }),
     });
   }
 
@@ -7590,25 +7602,6 @@ export class HyperLiquidProvider implements PerpsProvider {
     return liveLeverage?.type === marginMode && liveLeverage.value === leverage;
   }
 
-  async #drainInFlightLeverageWrites(
-    key: string,
-    symbol: string,
-  ): Promise<void> {
-    const maxDrainRounds = 3;
-    for (let round = 1; round <= maxDrainRounds; round += 1) {
-      const inFlight = this.#inFlightLeverageWrites.get(key);
-      if (!inFlight || inFlight.size === 0) {
-        return;
-      }
-      await Promise.allSettled([...inFlight]);
-    }
-    if ((this.#inFlightLeverageWrites.get(key)?.size ?? 0) > 0) {
-      throw new Error(
-        `Failed to confirm leverage before order dispatch for ${symbol}`,
-      );
-    }
-  }
-
   /**
    * Sends a leverage update to the venue while incrementing the local write
    * generation and registering the write with the subscription service.
@@ -7619,7 +7612,8 @@ export class HyperLiquidProvider implements PerpsProvider {
    * @param params.leverage - Requested leverage value.
    * @param params.marginMode - Requested margin mode.
    * @param params.accountContext - Captured account context.
-   * @returns The local write generation assigned to this update.
+   * @returns The local write generation assigned to this update and whether
+   * any competing leverage write overlapped its execution window.
    */
   async #sendLeverageUpdate(params: {
     symbol: string;
@@ -7627,11 +7621,16 @@ export class HyperLiquidProvider implements PerpsProvider {
     leverage: number;
     marginMode: MarginMode;
     accountContext: AccountSupportContext;
-  }): Promise<number> {
+  }): Promise<{ writeGeneration: number; hadOverlap: boolean }> {
     const { symbol, assetId, leverage, marginMode, accountContext } = params;
     const key = this.#getLeverageWriteKey(accountContext, symbol);
+    const hadConcurrentWritesAtStart =
+      (this.#inFlightLeverageWrites.get(key)?.size ?? 0) > 0;
     const writeGeneration = (this.#leverageWriteGenerations.get(key) ?? 0) + 1;
     this.#leverageWriteGenerations.set(key, writeGeneration);
+    const startActivityGeneration =
+      (this.#leverageWriteActivityGenerations.get(key) ?? 0) + 1;
+    this.#leverageWriteActivityGenerations.set(key, startActivityGeneration);
 
     let resolveInFlight: (() => void) | undefined;
     const inFlightWrite = new Promise<void>((resolve) => {
@@ -7644,6 +7643,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     }
     inFlightSet.add(inFlightWrite);
 
+    let hadOverlap = false;
     try {
       this.#deps.debugLogger.log('Updating leverage before order:', {
         symbol,
@@ -7706,9 +7706,14 @@ export class HyperLiquidProvider implements PerpsProvider {
         symbol,
         leverage,
       });
-
-      return writeGeneration;
     } finally {
+      const activityBeforeFinish =
+        this.#leverageWriteActivityGenerations.get(key) ?? 0;
+      hadOverlap =
+        hadConcurrentWritesAtStart ||
+        activityBeforeFinish !== startActivityGeneration ||
+        inFlightSet.size > 1;
+      this.#leverageWriteActivityGenerations.set(key, activityBeforeFinish + 1);
       inFlightSet.delete(inFlightWrite);
       if (
         inFlightSet.size === 0 &&
@@ -7718,14 +7723,17 @@ export class HyperLiquidProvider implements PerpsProvider {
       }
       resolveInFlight?.();
     }
+
+    return { writeGeneration, hadOverlap };
   }
 
   /**
    * Re-verify a skipped leverage update immediately before order dispatch.
    * If a concurrent local leverage write started or is still in flight, or the
    * live stream no longer confirms the requested setting, wait for competing
-   * writes to settle before falling back to sending `updateLeverage`, and keep
-   * tracking the fallback's write generation for later dispatch checks.
+   * writes to settle before falling back to sending `updateLeverage`, keep the
+   * final idle check synchronous with fallback registration, and reapply if a
+   * competing write still overlapped the fallback.
    *
    * @param guard - Skip state captured by `#prepareAssetForTrading`, if any.
    */
@@ -7739,6 +7747,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     const { symbol, assetId, leverage, marginMode, accountContext } = guard;
     const key = this.#getLeverageWriteKey(accountContext, symbol);
     const maxFallbackAttempts = 3;
+    const maxDrainRounds = 3;
 
     for (let attempt = 1; attempt <= maxFallbackAttempts; attempt += 1) {
       if (guard.isStillValidSync()) {
@@ -7747,8 +7756,22 @@ export class HyperLiquidProvider implements PerpsProvider {
 
       // Wait for earlier-started leverage writes on this market to settle
       // before sending the fallback so an older write cannot land after our
-      // fallback acknowledgement.
-      await this.#drainInFlightLeverageWrites(key, symbol);
+      // fallback acknowledgement. Keep the final idle check synchronous with
+      // `#sendLeverageUpdate` registration so no competing write can slip in
+      // across an async helper boundary.
+      let drainRounds = 0;
+      while ((this.#inFlightLeverageWrites.get(key)?.size ?? 0) > 0) {
+        drainRounds += 1;
+        if (drainRounds > maxDrainRounds) {
+          throw new Error(
+            `Failed to confirm leverage before order dispatch for ${symbol}`,
+          );
+        }
+        const inFlight = this.#inFlightLeverageWrites.get(key);
+        if (inFlight && inFlight.size > 0) {
+          await Promise.allSettled([...inFlight]);
+        }
+      }
 
       if (guard.isStillValidSync()) {
         return;
@@ -7764,13 +7787,19 @@ export class HyperLiquidProvider implements PerpsProvider {
         },
       );
 
-      const fallbackGeneration = await this.#sendLeverageUpdate({
-        symbol,
-        assetId,
-        leverage,
-        marginMode,
-        accountContext,
-      });
+      guard.appliedByFallback = false;
+      const { writeGeneration: fallbackGeneration, hadOverlap } =
+        await this.#sendLeverageUpdate({
+          symbol,
+          assetId,
+          leverage,
+          marginMode,
+          accountContext,
+        });
+      if (hadOverlap) {
+        continue;
+      }
+
       guard.writeGeneration = fallbackGeneration;
       guard.appliedByFallback = true;
 
@@ -7781,6 +7810,47 @@ export class HyperLiquidProvider implements PerpsProvider {
 
     throw new Error(
       `Failed to confirm leverage before order dispatch for ${symbol}`,
+    );
+  }
+
+  /**
+   * Executes an order dispatch guarded by a skipped leverage decision. If the
+   * transport boundary refuses dispatch because leverage was invalidated in a
+   * concurrent turn, the SDK's per-wallet execution lock has already been
+   * released so this helper can safely send `updateLeverage` and retry the
+   * order with a fresh nonce.
+   *
+   * @param guard - Skip state captured by `#prepareAssetForTrading`, if any.
+   * @param execute - Order dispatch invocation using the guarded exchange client.
+   * @returns The order dispatch result.
+   */
+  async #executeWithSkippedLeverageRetry<Result>(
+    guard: SkippedLeverageGuard | undefined,
+    execute: () => Promise<Result>,
+  ): Promise<Result> {
+    if (!guard) {
+      return await execute();
+    }
+
+    const maxDispatchAttempts = 4;
+    for (let attempt = 1; attempt <= maxDispatchAttempts; attempt += 1) {
+      await this.#verifySkippedLeverageBeforeDispatch(guard);
+      try {
+        return await execute();
+      } catch (error) {
+        if (!(error instanceof SkippedLeverageInvalidatedError)) {
+          throw error;
+        }
+        if (attempt === maxDispatchAttempts) {
+          throw new Error(
+            `Failed to confirm leverage before order dispatch for ${guard.symbol}`,
+          );
+        }
+      }
+    }
+
+    throw new Error(
+      `Failed to confirm leverage before order dispatch for ${guard.symbol}`,
     );
   }
 
@@ -8002,12 +8072,16 @@ export class HyperLiquidProvider implements PerpsProvider {
         params.accountContext,
         'Order submission',
       );
-      await this.#verifySkippedLeverageBeforeDispatch(params.skippedLeverage);
-      const result = await exchangeClient.order({
-        orders: this.#applySubscriptionCloid(orders),
-        grouping,
-        ...(builder && { builder }),
-      });
+      const markedOrders = this.#applySubscriptionCloid(orders);
+      const result = await this.#executeWithSkippedLeverageRetry(
+        params.skippedLeverage,
+        async () =>
+          await exchangeClient.order({
+            orders: markedOrders,
+            grouping,
+            ...(builder && { builder }),
+          }),
+      );
 
       if (result.status !== 'ok') {
         throw new Error(`Order failed: ${JSON.stringify(result)}`);
@@ -8920,17 +8994,20 @@ export class HyperLiquidProvider implements PerpsProvider {
       accountContext,
       'TWAP order submission',
     );
-    await this.#verifySkippedLeverageBeforeDispatch(context.skippedLeverage);
-    const result = await exchangeClient.twapOrder({
-      twap: {
-        a: assetId,
-        b: params.isBuy,
-        s: formattedSize,
-        r: params.reduceOnly ?? false,
-        m: durationMinutes,
-        t: params.twapRandomize ?? false,
-      },
-    });
+    const result = await this.#executeWithSkippedLeverageRetry(
+      context.skippedLeverage,
+      async () =>
+        await exchangeClient.twapOrder({
+          twap: {
+            a: assetId,
+            b: params.isBuy,
+            s: formattedSize,
+            r: params.reduceOnly ?? false,
+            m: durationMinutes,
+            t: params.twapRandomize ?? false,
+          },
+        }),
+    );
 
     if (result.status !== 'ok') {
       throw new Error(`TWAP order failed: ${JSON.stringify(result)}`);
@@ -9082,12 +9159,15 @@ export class HyperLiquidProvider implements PerpsProvider {
         accountContext,
         'Scale order submission',
       );
-      await this.#verifySkippedLeverageBeforeDispatch(context.skippedLeverage);
-      result = await exchangeClient.order({
-        orders,
-        grouping: 'na',
-        ...(builder && { builder }),
-      });
+      result = await this.#executeWithSkippedLeverageRetry(
+        context.skippedLeverage,
+        async () =>
+          await exchangeClient.order({
+            orders,
+            grouping: 'na',
+            ...(builder && { builder }),
+          }),
+      );
     } catch (error) {
       const bulkResponse = getScaleBulkOrderResponseFromError(error, count);
       if (!bulkResponse) {
@@ -9645,27 +9725,31 @@ export class HyperLiquidProvider implements PerpsProvider {
     skippedLeverage?: SkippedLeverageGuard;
   }): Promise<string> {
     await this.#assertAccountSupported(params.accountContext);
-    await this.#verifySkippedLeverageBeforeDispatch(params.skippedLeverage);
-    const result = await params.exchangeClient.order({
-      orders: this.#applySubscriptionCloid(
-        [
-          {
-            a: params.assetId,
-            b: params.isBuy,
-            p: params.price,
-            s: params.size,
-            r: params.reduceOnly,
-            // Post-only: a chase adds liquidity at the touch. Crossing would
-            // end the chase on its first tick at a worse price than resting.
-            t: { limit: { tif: 'Alo' as const } },
-          },
-        ],
-        undefined,
-        params.marksSubscriptionCloid,
-      ),
-      grouping: 'na',
-      ...(params.builder && { builder: params.builder }),
-    });
+    const markedOrders = this.#applySubscriptionCloid(
+      [
+        {
+          a: params.assetId,
+          b: params.isBuy,
+          p: params.price,
+          s: params.size,
+          r: params.reduceOnly,
+          // Post-only: a chase adds liquidity at the touch. Crossing would
+          // end the chase on its first tick at a worse price than resting.
+          t: { limit: { tif: 'Alo' as const } },
+        },
+      ],
+      undefined,
+      params.marksSubscriptionCloid,
+    );
+    const result = await this.#executeWithSkippedLeverageRetry(
+      params.skippedLeverage,
+      async () =>
+        await params.exchangeClient.order({
+          orders: markedOrders,
+          grouping: 'na',
+          ...(params.builder && { builder: params.builder }),
+        }),
+    );
 
     if (result.status !== 'ok') {
       throw new Error(`Chase order failed: ${JSON.stringify(result)}`);
