@@ -108,6 +108,7 @@ Code: `src/services/HyperLiquidClientService.ts` `#createAllClients`, `#createHt
 | -------------------- | ------------------ | ----------------------------------- |
 | `clearinghouseState` | Per DEX            | Positions and account               |
 | `openOrders`         | Per DEX            | Orders                              |
+| `orderUpdates`       | User               | Order status changes                |
 | `spotState`          | User               | Spot balances                       |
 | `webData3`           | User               | Account mode and open-interest caps |
 | `allMids`            | Global and per DEX | Mid prices                          |
@@ -130,4 +131,14 @@ receive `(positions, true)` and order callbacks receive
 `(orders, undefined, true)`. Calls that omit the option keep their existing
 delivery and callback signatures.
 
-Code: `src/services/HyperLiquidSubscriptionService.ts` `#ensureClearinghouseStateSubscription`, `#ensureOpenOrdersSubscription`, `#ensureGlobalAllMidsSubscription`, `#createDexAllMidsSubscription`, `#createAssetCtxsSubscription`, `#ensureGlobalFastAssetCtxsSubscription`.
+Throttled `openOrders` snapshots stay the authoritative order list. Two
+faster sources correct it between snapshots. A resting limit order is listed
+from the exchange acknowledgement until a snapshot carries it. The single
+user-wide `orderUpdates` subscription removes an order as soon as it is
+filled or cancelled, and updates the remaining size of a partial fill.
+Statuses are applied per order id in `statusTimestamp` order, and a final
+status is never undone, so a late snapshot cannot bring back a closed order.
+An acknowledged order that no snapshot confirms is dropped after
+`ORDER_RECONCILIATION_TTL_MS` or on a new connection.
+
+Code: `src/services/HyperLiquidSubscriptionService.ts` `#ensureClearinghouseStateSubscription`, `#ensureOpenOrdersSubscription`, `#ensureOrderUpdatesSubscription`, `reconcileRestingOrderAck`, `#ensureGlobalAllMidsSubscription`, `#createDexAllMidsSubscription`, `#createAssetCtxsSubscription`, `#ensureGlobalFastAssetCtxsSubscription`.

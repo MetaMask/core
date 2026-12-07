@@ -7762,7 +7762,7 @@ export class HyperLiquidProvider implements PerpsProvider {
               children: [],
               isPositionTpsl: false,
               reduceOnly: mainOrder.r ?? false,
-              orderType: 'Limit',
+              orderType: DETAILED_ORDER_TYPES.LIMIT,
               tif: mainOrder.t.limit.tif,
               cloid: restingOrder.cloid ?? null,
             },

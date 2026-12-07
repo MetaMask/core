@@ -732,6 +732,40 @@ describe('HyperLiquidProvider', () => {
       ).not.toHaveBeenCalled();
     });
 
+    it('hands off no ACK for a rejected order', async () => {
+      const limitOrder: OrderParams = {
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        price: '51000',
+        orderType: 'limit',
+      };
+      mockClientService.getExchangeClient = vi.fn().mockReturnValue(
+        createMockExchangeClient({
+          order: vi.fn().mockRejectedValue(new Error('order refused')),
+        }),
+      );
+      const thrown = await provider.placeOrder(limitOrder);
+
+      mockClientService.getExchangeClient = vi.fn().mockReturnValue(
+        createMockExchangeClient({
+          order: vi.fn().mockResolvedValue({
+            status: 'ok',
+            response: {
+              data: { statuses: [{ error: 'Insufficient margin' }] },
+            },
+          }),
+        }),
+      );
+      const statusRejected = await provider.placeOrder(limitOrder);
+
+      expect(thrown.success).toBe(false);
+      expect(statusRejected.success).toBe(false);
+      expect(
+        mockSubscriptionService.reconcileRestingOrderAck,
+      ).not.toHaveBeenCalled();
+    });
+
     it('still reports an accepted order when the ACK hand-off throws', async () => {
       mockSubscriptionService.reconcileRestingOrderAck.mockImplementation(
         () => {

@@ -1,6 +1,6 @@
 /**
  * Open orders reconciliation: exchange ACKs and the user-wide `orderUpdates`
- * stream correct the throttled per-DEX `openOrders` snapshots (TAT-4926).
+ * stream correct the throttled per-DEX `openOrders` snapshots.
  * Uses the real adapter so HIP-3 symbols route to their own DEX.
  */
 import type { Hex } from '@metamask/utils';
@@ -350,6 +350,30 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     await subscribeOrders([row(10)]);
     expect(client.orderUpdates).toHaveBeenCalledTimes(2);
     expect(listedIds()).toStrictEqual(['10']);
+  });
+
+  it('unsubscribes an orderUpdates subscription that opens after the last subscriber left', async () => {
+    const late = subscription();
+    let finishOpen = (): void => undefined;
+    client.orderUpdates.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => {
+        finishOpen = resolve;
+      });
+      return late;
+    });
+    const unsubscribe = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    await flush();
+    expect(client.orderUpdates).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    finishOpen();
+    await flush();
+
+    expect(late.unsubscribe).toHaveBeenCalledTimes(1);
+    await subscribeOrders();
+    expect(client.orderUpdates).toHaveBeenCalledTimes(2);
   });
 
   it('keeps publishing snapshots when orderUpdates cannot be opened', async () => {
