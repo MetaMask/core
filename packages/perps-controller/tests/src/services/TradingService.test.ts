@@ -6489,11 +6489,11 @@ describe('TradingService', () => {
       it('opens in isolated when the order names no mode and the market is flat', async () => {
         await placeBtcOrder();
 
+        // The terminal event carries the resolved type; the submitted event
+        // does not wait on the lookup.
         expect(
-          callsFor(PerpsAnalyticsEvent.TradeTransaction).map(
-            (props) => props[PERPS_EVENT_PROPERTY.MARGIN_TYPE],
-          ),
-        ).toStrictEqual(['isolated', 'isolated']);
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'isolated' }));
       });
 
       it("opens in the open position's mode when the order names none", async () => {
@@ -6505,10 +6505,37 @@ describe('TradingService', () => {
         );
 
         expect(
-          callsFor(PerpsAnalyticsEvent.TradeTransaction).map(
-            (props) => props[PERPS_EVENT_PROPERTY.MARGIN_TYPE],
-          ),
-        ).toStrictEqual(['cross', 'cross']);
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'cross' }));
+      });
+
+      it('sends the order without waiting on a pending positions read', async () => {
+        let releasePositions!: (positions: Position[]) => void;
+        mockGetPositions.mockImplementation(
+          () =>
+            new Promise<Position[]>((resolve) => {
+              releasePositions = resolve;
+            }),
+        );
+
+        const placing = placeBtcOrder(
+          {},
+          { ...mockContext, getPositions: mockGetPositions },
+        );
+
+        // The order reaches the provider while the positions read is waiting.
+        await vi.waitFor(() =>
+          expect((mockProvider.placeOrder as Mock).mock.calls.length).toBe(1),
+        );
+        releasePositions([mockClosePosition]);
+        await placing;
+
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'cross' }));
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'submitted')?.[1],
+        ).not.toHaveProperty('margin_type');
       });
 
       it('falls back to isolated when the positions cannot be read', async () => {
@@ -6769,6 +6796,45 @@ describe('TradingService', () => {
           },
           context: mockContext,
         });
+
+        expect(
+          findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'cross' }));
+      });
+
+      it('sends the edit without waiting on a pending margin lock', async () => {
+        let releaseLock!: (lock: ReturnType<typeof lockedTo>) => void;
+        mockProvider.getMarginModeLock = vi.fn(
+          () =>
+            new Promise<ReturnType<typeof lockedTo>>((resolve) => {
+              releaseLock = resolve;
+            }),
+        );
+        mockProvider.editOrder.mockResolvedValue({
+          success: true,
+          orderId: 'order-123',
+        });
+
+        const editing = tradingService.editOrder({
+          provider: mockProvider,
+          params: {
+            orderId: 'order-123',
+            newOrder: {
+              symbol: 'BTC',
+              isBuy: true,
+              size: '0.2',
+              orderType: 'limit',
+              price: '51000',
+            },
+          },
+          context: mockContext,
+        });
+
+        await vi.waitFor(() =>
+          expect(mockProvider.editOrder).toHaveBeenCalled(),
+        );
+        releaseLock(lockedTo('cross'));
+        await editing;
 
         expect(
           findCall(PerpsAnalyticsEvent.TradeTransaction, 'executed')?.[1],

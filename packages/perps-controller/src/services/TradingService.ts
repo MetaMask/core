@@ -850,6 +850,8 @@ export class TradingService {
     // The mode the order will open in, for analytics. It starts as what the
     // order names and is resolved inside the try block.
     let marginType: MarginMode | undefined = params.marginMode;
+    // Resolved alongside the order and awaited for the terminal event.
+    let marginTypePromise: Promise<MarginMode | undefined> | undefined;
 
     try {
       this.#deps.tracer.addBreadcrumb({
@@ -898,8 +900,11 @@ export class TradingService {
 
       // An order that names no mode opens in the open position's mode, and in
       // isolated when the market is flat. Both providers apply that same
-      // default, so mirror it rather than leaving the event without a type.
-      marginType = await this.#resolveMarginType({
+      // default, so mirror it. The lookup runs alongside the order rather than
+      // ahead of it, so a positions read never delays the submission. The
+      // submitted event carries only what the order names or the caller
+      // supplied; the resolved type goes on the terminal event.
+      marginTypePromise = this.#resolveMarginType({
         provider,
         context,
         symbol: params.symbol,
@@ -1021,6 +1026,8 @@ export class TradingService {
       }
 
       // Track analytics (success or failure)
+      marginType =
+        marginTypePromise === undefined ? marginType : await marginTypePromise;
       this.#trackOrderResult({
         result,
         params,
@@ -1034,6 +1041,8 @@ export class TradingService {
       const completionDuration = this.#deps.performance.now() - startTime;
 
       // Track analytics for exception
+      marginType =
+        marginTypePromise === undefined ? marginType : await marginTypePromise;
       this.#trackOrderResult({
         result: null,
         error: error instanceof Error ? error : undefined,
@@ -2114,19 +2123,17 @@ export class TradingService {
       });
 
       // An edited order rests on the book, so a market with no position can
-      // still be locked to a mode by that order. Read the lock for it.
-      editMarginProperties = this.#buildMarginProperties(
-        params.newOrder.trackingData,
-        await this.#resolveMarginType({
-          provider,
-          context,
-          symbol: params.newOrder.symbol,
-          providerId: params.newOrder.providerId,
-          explicit: params.newOrder.marginMode,
-          trackingData: params.newOrder.trackingData,
-          readLock: true,
-        }),
-      );
+      // still be locked to a mode by that order. The lookup runs alongside the
+      // edit, so it never delays the edit; the resolved type goes on the event.
+      const marginTypePromise = this.#resolveMarginType({
+        provider,
+        context,
+        symbol: params.newOrder.symbol,
+        providerId: params.newOrder.providerId,
+        explicit: params.newOrder.marginMode,
+        trackingData: params.newOrder.trackingData,
+        readLock: true,
+      });
 
       // Execute order edit with fee discount management
       const result = await this.#withFeeDiscount({
@@ -2140,6 +2147,10 @@ export class TradingService {
           ),
         operation: () => provider.editOrder(params),
       });
+      editMarginProperties = this.#buildMarginProperties(
+        params.newOrder.trackingData,
+        await marginTypePromise,
+      );
 
       const completionDuration = this.#deps.performance.now() - startTime;
 
@@ -2784,9 +2795,10 @@ export class TradingService {
       throw error;
     } finally {
       const completionDuration = this.#deps.performance.now() - startTime;
-      const batchMarginTypes = batchMarginTypesPromise
-        ? await batchMarginTypesPromise
-        : new Map<string, MarginMode>();
+      const batchMarginTypes =
+        batchMarginTypesPromise === undefined
+          ? new Map<string, MarginMode>()
+          : await batchMarginTypesPromise;
 
       // Track batch cancel event (success or failure)
       const batchCancelProps: PerpsAnalyticsProperties = {
