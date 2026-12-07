@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- Release 1479.0.0 ([#11926](https://github.com/MetaMask/core/pull/11926))
-
 ### Added
 
 - Add the `subscription-delegation` rule, which whitelists the Money Account Plus subscription delegation to the CHOMP delegate, and the optional `subscription` config it is checked against ([#11782](https://github.com/MetaMask/core/pull/11782))

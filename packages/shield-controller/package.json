@@ -54,10 +54,10 @@
   "dependencies": {
     "@metamask/base-controller": "^10.1.0",
     "@metamask/base-data-service": "^2.1.0",
-    "@metamask/controller-utils": "^13.0.0",
+    "@metamask/controller-utils": "^13.1.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/profile-sync-controller": "^36.3.0",
-    "@metamask/signature-controller": "^40.1.1",
+    "@metamask/signature-controller": "^40.1.2",
     "@metamask/transaction-controller": "^74.7.0",
     "@metamask/utils": "^12.1.0",
     "@tanstack/query-core": "^5.108.4",
