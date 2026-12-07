@@ -25,7 +25,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Reject subscription starts with `UserAlreadySubscribed` before checkout side effects when the same product already has an `awaiting_funds`, `paused`, `past_due`, or `unpaid` subscription ([#????](https://github.com/MetaMask/core/pull/????))
+- Reject subscription starts with `UserAlreadySubscribed` before checkout side effects when the same product already has an `awaiting_funds`, `paused`, `past_due`, or `unpaid` subscription ([#11950](https://github.com/MetaMask/core/pull/11950))
 
 ## [16.0.1]
 
