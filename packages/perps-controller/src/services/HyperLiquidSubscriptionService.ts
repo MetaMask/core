@@ -180,13 +180,23 @@ type PositionTriggerOrderMap = Map<
 >;
 
 /**
- * Whether an `orderUpdates` status is final: the order no longer rests.
+ * Whether two order original sizes represent the same numeric value.
+ * Venue payloads may keep trailing fractional zeros (e.g. `'1.0'`), while
+ * formatted ACK rows strip them (`'1'`).
  *
- * @param status - Order processing status from `orderUpdates`.
- * @returns True for every status other than `open` and `triggered`.
+ * @param left - First original-size string.
+ * @param right - Second original-size string.
+ * @returns True when both represent the same order version size.
  */
-function isTerminalOrderStatus(status: string): boolean {
-  return status !== 'open' && status !== 'triggered';
+function hasSameOriginalSize(left: string, right: string): boolean {
+  if (left === right) {
+    return true;
+  }
+  const parsedLeft = parseFiniteDecimal(left);
+  const parsedRight = parseFiniteDecimal(right);
+  return (
+    parsedLeft !== null && parsedRight !== null && parsedLeft === parsedRight
+  );
 }
 
 /**
@@ -1275,7 +1285,7 @@ export class HyperLiquidSubscriptionService {
     return orders
       .map(
         (ord) =>
-          `${ord.orderId}:${ord.symbol}:${ord.side}:${ord.size}:${ord.originalSize ?? ''}:${ord.price}:${ord.orderType}:${ord.detailedOrderType ?? ''}:${ord.status ?? ''}:${ord.triggerPrice ?? ''}:${ord.isTrigger ? '1' : '0'}:${ord.triggerOrderType ?? ''}:${ord.reduceOnly ? '1' : '0'}:${ord.isPositionTpsl ? '1' : '0'}:${ord.isSynthetic ? '1' : '0'}:${ord.parentOrderId ?? ''}:${ord.takeProfitOrderId ?? ''}:${ord.takeProfitPrice ?? ''}:${ord.stopLossOrderId ?? ''}:${ord.stopLossPrice ?? ''}:${ord.strategyGroupId ?? ''}`,
+          `${ord.orderId}:${ord.symbol}:${ord.side}:${ord.size}:${ord.originalSize ?? ''}:${ord.price}:${ord.orderType}:${ord.detailedOrderType ?? ''}:${ord.status ?? ''}:${ord.triggerPrice ?? ''}:${ord.isTrigger ? '1' : '0'}:${ord.triggerOrderType ?? ''}:${ord.reduceOnly ? '1' : '0'}:${ord.isPositionTpsl ? '1' : '0'}:${ord.isSynthetic ? '1' : '0'}:${ord.parentOrderId ?? ''}:${ord.takeProfitOrderId ?? ''}:${ord.takeProfitPrice ?? ''}:${ord.stopLossOrderId ?? ''}:${ord.stopLossPrice ?? ''}:${ord.strategyGroupId ?? ''}:${ord.timestamp ?? ''}`,
       )
       .join('|');
   }
@@ -3387,7 +3397,10 @@ export class HyperLiquidSubscriptionService {
           continue;
         }
         const overlay = this.#openOrderOverlays.get(order.oid);
-        if (overlay === undefined || overlay.origSz !== order.origSz) {
+        if (
+          overlay === undefined ||
+          !hasSameOriginalSize(overlay.origSz, order.origSz)
+        ) {
           this.#openOrderOverlays.set(order.oid, {
             dex,
             sz: order.sz,
@@ -3421,7 +3434,7 @@ export class HyperLiquidSubscriptionService {
       const overlay = this.#openOrderOverlays.get(order.oid);
       if (
         overlay === undefined ||
-        overlay.origSz !== order.origSz ||
+        !hasSameOriginalSize(overlay.origSz, order.origSz) ||
         Number(overlay.sz) >= Number(order.sz)
       ) {
         return order;
@@ -3561,7 +3574,7 @@ export class HyperLiquidSubscriptionService {
     for (const { order, status, statusTimestamp } of updates) {
       const dex = parseAssetName(order.coin).dex ?? '';
       const bound = this.#userDataDexBindings.has(dex);
-      const final = isTerminalOrderStatus(status);
+      const final = status !== 'open' && status !== 'triggered';
       // The stream stays bound to the wallet while a HIP-3 DEX is disabled, so
       // its final statuses are still recorded; a delayed snapshot after the DEX
       // is enabled again must not bring the order back.
@@ -3581,7 +3594,7 @@ export class HyperLiquidSubscriptionService {
       } else {
         const keepPrevious =
           previous !== undefined &&
-          previous.origSz === order.origSz &&
+          hasSameOriginalSize(previous.origSz, order.origSz) &&
           Number(previous.sz) < Number(order.sz);
         this.#openOrderOverlays.set(order.oid, {
           dex,
@@ -4429,6 +4442,13 @@ export class HyperLiquidSubscriptionService {
           return;
         }
         forget();
+        if (feeds.length === 0) {
+          this.#logErrorUnlessClearing(
+            ensureError(error, `HyperLiquidSubscriptionService.${method}`),
+            this.#getErrorContext(method),
+          );
+          return;
+        }
         feeds.forEach((feed) => this.#reportFeedError(feed, method, error));
       },
     };

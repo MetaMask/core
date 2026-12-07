@@ -383,6 +383,49 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(listed()).toStrictEqual([{ id: '31', symbol: 'BTC', size: '0.4' }]);
   });
 
+  it('matches origSz numerically across pre-ACK partial fills, snapshots, and stream updates', async () => {
+    await subscribeOrders();
+
+    // Venue stream includes trailing fractional zeros while formatted ACK strips them.
+    updates([
+      {
+        order: row(32, { origSz: '1.0', sz: '0.4' }),
+        status: 'open',
+        statusTimestamp: 100,
+      },
+    ]);
+    service.reconcileRestingOrderAck(USER, row(32, { origSz: '1', sz: '1' }));
+
+    expect(listed()).toStrictEqual([{ id: '32', symbol: 'BTC', size: '0.4' }]);
+    expect(
+      service
+        .getOrdersCacheIfInitialized()
+        ?.map(({ orderId, size }) => ({ orderId, size })),
+    ).toStrictEqual([{ orderId: '32', size: '0.4' }]);
+    expect(
+      service
+        .getCachedOpenOrdersForDex('', USER)
+        ?.map(({ oid, sz }) => ({ oid, sz })),
+    ).toStrictEqual([{ oid: 32, sz: '0.4' }]);
+
+    // A stale snapshot and a larger stream update with different decimal spellings still keep 0.4.
+    snapshot('', [row(32, { origSz: '1.00', sz: '1.00' })]);
+    updates([
+      {
+        order: row(32, { origSz: '1', sz: '0.8' }),
+        status: 'open',
+        statusTimestamp: 200,
+      },
+    ]);
+
+    expect(listed()).toStrictEqual([{ id: '32', symbol: 'BTC', size: '0.4' }]);
+    expect(
+      service
+        .getCachedOpenOrdersForDex('', USER)
+        ?.map(({ oid, sz }) => ({ oid, sz })),
+    ).toStrictEqual([{ oid: 32, sz: '0.4' }]);
+  });
+
   it('keeps a final order out of a stale snapshot after ORDER_RECONCILIATION_TTL_MS', async () => {
     await subscribeOrders([row(2), row(20)]);
     updates([{ order: row(2), status: 'canceled', statusTimestamp: 100 }]);
@@ -417,6 +460,33 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(published.at(-1)).toStrictEqual([
       expect.objectContaining({ orderId: '1', timestamp: 9 }),
     ]);
+  });
+
+  it('publishes a timestamp-only venue confirmation after an SDK automatic reconnect prunes the ACK entry', async () => {
+    await subscribeOrders();
+    service.reconcileRestingOrderAck(USER, row(1, { timestamp: 5 }));
+    expect(service.getOrdersCacheIfInitialized()).toStrictEqual([
+      expect.objectContaining({ orderId: '1', timestamp: 5 }),
+    ]);
+    const deliveries = published.length;
+
+    // SDK auto-reconnect advances the epoch before the venue confirms OID 1,
+    // so epoch pruning clears the ACK entry before the first epoch-2 snapshot.
+    epoch = 2;
+    snapshot('', [row(1, { timestamp: 9 })]);
+
+    expect(published).toHaveLength(deliveries + 1);
+    expect(published.at(-1)).toStrictEqual([
+      expect.objectContaining({ orderId: '1', timestamp: 9 }),
+    ]);
+    expect(service.getOrdersCacheIfInitialized()).toStrictEqual([
+      expect.objectContaining({ orderId: '1', timestamp: 9 }),
+    ]);
+    expect(
+      service
+        .getCachedOpenOrdersForDex('', USER)
+        ?.map(({ oid, timestamp }) => ({ oid, timestamp })),
+    ).toStrictEqual([{ oid: 1, timestamp: 9 }]);
   });
 
   it('lets a snapshot with a smaller remaining size win over an older streamed size', async () => {
@@ -824,19 +894,36 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
   });
 
   it('reopens orderUpdates on a later subscriber after onError drops it while webData3 stays up', async () => {
-    const first = await subscribeOrders([row(12)]);
+    const onError = vi.fn();
+    const first = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+      onError,
+    });
+    await flush();
+    snapshot('', [row(12)]);
+    snapshot(HIP3_DEX, []);
     expect(client.orderUpdates).toHaveBeenCalledTimes(1);
     expect(listedIds()).toStrictEqual(['12']);
 
     // Simulate stream drop via onError while webData3 remains active.
     orderUpdatesErrorHandlers[0]?.(new Error('orderUpdates dropped'));
 
+    expect(deps.logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'orderUpdates dropped' }),
+      expect.anything(),
+    );
+    expect(onError).not.toHaveBeenCalled();
+
+    // Snapshots keep publishing while orderUpdates is down.
+    snapshot('', [row(12), row(13)]);
+    expect(listedIds()).toStrictEqual(['12', '13']);
+
     const second = service.subscribeToOrders({ callback: vi.fn() });
     await flush();
 
     expect(client.orderUpdates).toHaveBeenCalledTimes(2);
     updates([{ order: row(12), status: 'canceled', statusTimestamp: 200 }]);
-    expect(listedIds()).toStrictEqual([]);
+    expect(listedIds()).toStrictEqual(['13']);
 
     second();
     first();
