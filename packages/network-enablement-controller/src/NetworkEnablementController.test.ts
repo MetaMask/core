@@ -3706,7 +3706,7 @@ describe('NetworkEnablementController', () => {
         blockExplorerUrls: [],
         defaultRpcEndpointIndex: 0,
         name: 'Arc',
-        nativeCurrency: 'ARC',
+        nativeCurrency: 'USDC',
         rpcEndpoints: [
           {
             url: 'https://rpc.arc.network',
@@ -3730,7 +3730,7 @@ describe('NetworkEnablementController', () => {
       ).toBeDefined();
     });
 
-    it('leaves active selection unchanged and adds network disabled when auto-enabled network is added in popular networks mode', async () => {
+    it('enables a popular auto-enabled network when it is added in popular networks mode', async () => {
       const {
         controller,
         rootMessenger,
@@ -3765,7 +3765,7 @@ describe('NetworkEnablementController', () => {
         blockExplorerUrls: [],
         defaultRpcEndpointIndex: 0,
         name: 'Arc',
-        nativeCurrency: 'ARC',
+        nativeCurrency: 'USDC',
         rpcEndpoints: [
           {
             url: 'https://rpc.arc.network',
@@ -3777,12 +3777,68 @@ describe('NetworkEnablementController', () => {
 
       await vi.advanceTimersByTimeAsync(1);
 
-      expect(controller.isNetworkEnabled('0x13b2')).toBe(false);
+      expect(controller.isNetworkEnabled('0x13b2')).toBe(true);
       expect(controller.isNetworkEnabled('0x1')).toBe(true);
       expect(controller.isNetworkEnabled('0xe708')).toBe(true);
       expect(controller.isNetworkEnabled('0x2105')).toBe(true);
       expect(
         controller.state.enabledNetworkMap[KnownCaipNamespace.Eip155]['0x13b2'],
+      ).toBe(true);
+    });
+
+    it('adds a non-popular auto-enabled network disabled in popular networks mode', async () => {
+      const {
+        controller,
+        rootMessenger,
+        configRegistryControllerGetStateMock,
+      } = setupController();
+
+      configRegistryControllerGetStateMock.mockReturnValue({
+        configs: {
+          networks: {
+            'eip155:4242': createMockRegistryNetworkConfig({
+              chainId: 'eip155:4242',
+              config: {
+                isAutoEnabled: true,
+                isActive: true,
+                isDeprecated: false,
+                isFeatured: false,
+              },
+            }),
+          },
+        },
+        version: '1',
+        lastFetched: Date.now(),
+        etag: 'mock-etag',
+      });
+
+      expect(controller.isNetworkEnabled('0x1')).toBe(true);
+      expect(controller.isNetworkEnabled('0xe708')).toBe(true);
+      expect(controller.isNetworkEnabled('0x2105')).toBe(true);
+
+      rootMessenger.publish('NetworkController:networkAdded', {
+        chainId: '0x1092',
+        blockExplorerUrls: [],
+        defaultRpcEndpointIndex: 0,
+        name: 'Test chain',
+        nativeCurrency: 'TEST',
+        rpcEndpoints: [
+          {
+            url: 'https://rpc.arc.network',
+            networkClientId: 'id',
+            type: RpcEndpointType.Custom,
+          },
+        ],
+      });
+
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(controller.isNetworkEnabled('0x1092')).toBe(false);
+      expect(controller.isNetworkEnabled('0x1')).toBe(true);
+      expect(controller.isNetworkEnabled('0xe708')).toBe(true);
+      expect(controller.isNetworkEnabled('0x2105')).toBe(true);
+      expect(
+        controller.state.enabledNetworkMap[KnownCaipNamespace.Eip155]['0x1092'],
       ).toBe(false);
     });
 
@@ -3827,7 +3883,7 @@ describe('NetworkEnablementController', () => {
         blockExplorerUrls: [],
         defaultRpcEndpointIndex: 0,
         name: 'Arc',
-        nativeCurrency: 'ARC',
+        nativeCurrency: 'USDC',
         rpcEndpoints: [
           {
             url: 'https://rpc.arc.network',

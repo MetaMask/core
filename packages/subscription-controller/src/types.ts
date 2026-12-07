@@ -192,7 +192,7 @@ export type Currency = 'usd';
 
 export type Product = {
   name: ProductType;
-  currency: Currency;
+  currency: string;
   unitAmount: number;
   unitDecimals: number;
 };
@@ -235,7 +235,8 @@ export type SubscriptionInvoice = {
 
 export type SubscriptionCardPaymentMethod = {
   type: Extract<PaymentType, 'card'>;
-  card: {
+  /** Omitted when the API returns missing or invalid card details. */
+  card?: {
     brand: string;
     /** display brand account for dual brand card */
     displayBrand?: string;
@@ -245,7 +246,8 @@ export type SubscriptionCardPaymentMethod = {
 
 export type SubscriptionCryptoPaymentMethod = {
   type: Extract<PaymentType, 'crypto'>;
-  crypto: {
+  /** Omitted when the API returns missing or invalid crypto details. */
+  crypto?: {
     payerAddress: Hex;
     chainId: Hex;
     tokenSymbol: string;
@@ -265,7 +267,7 @@ export type GetSubscriptionsResponse = {
   /** The last subscription that user has subscribed to if any. */
   lastSubscription?: Subscription;
   /** The reward account ID if user has linked rewards to the subscription. */
-  rewardAccountId?: CaipAccountId;
+  rewardAccountId?: string;
 };
 
 /**
