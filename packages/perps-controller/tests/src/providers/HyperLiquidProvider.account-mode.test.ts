@@ -2125,7 +2125,10 @@ describe('HyperLiquidProvider', () => {
 
         expect(mockClientService.getExchangeClient).toHaveBeenCalledWith(
           expect.any(Function),
-          { beforeSign: expect.any(Function) },
+          {
+            beforeSign: expect.any(Function),
+            beforeRequestSync: expect.any(Function),
+          },
         );
         expect(exchangeClient.approveBuilderFee).toHaveBeenCalledTimes(1);
         await expect(provider.getAccountSupport()).resolves.toEqual({

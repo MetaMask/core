@@ -1,20 +1,21 @@
 import { ExchangeClient } from '@nktkas/hyperliquid';
 
-import { createGuardedHyperLiquidClient } from '../utils/guardedHyperLiquidClient.js';
-import type { GuardedExchangeHooks } from '../utils/guardedHyperLiquidClient.js';
-
-export type InternalGuardedExchangeHooks = GuardedExchangeHooks & {
+export type InternalGuardedExchangeHooks = {
+  beforeSign?: () => Promise<void>;
   /**
    * Final synchronous check run in the same turn as `transport.request`
-   * immediately after `beforeDispatch` resolves. Returning `false` retries
-   * `beforeDispatch` up to a bounded limit before refusing dispatch.
+   * immediately after `beforeDispatch` resolves. Throwing refuses dispatch
+   * and triggers `onDispatchRefused` without invoking `transport.request`.
    */
-  beforeRequestSync?: () => boolean;
+  beforeRequestSync?: () => void;
   /**
    * Invoked synchronously immediately before `transport.request('exchange', ...)`
    * is called, after signing and all pre-dispatch guards have passed.
    */
   onBeforeTransportDispatch?: () => void;
+  onExchangeResult?: (
+    outcome: { answer: unknown } | { error: unknown },
+  ) => void;
 };
 
 const transportDispatchTrackedClients = new WeakSet<ExchangeClient>();
@@ -56,14 +57,6 @@ export function createInternalGuardedHyperLiquidClient(
     onBeforeTransportDispatch,
     onExchangeResult,
   } = hooks ?? {};
-  if (!beforeRequestSync && !onBeforeTransportDispatch) {
-    return createGuardedHyperLiquidClient(
-      client,
-      beforeDispatch,
-      onDispatchRefused,
-      hooks,
-    );
-  }
   const { transport, wallet } = client.config_;
   const guardedWallet = beforeSign
     ? new Proxy(wallet, {
@@ -100,21 +93,9 @@ export function createInternalGuardedHyperLiquidClient(
         payload: unknown,
         signal?: AbortSignal,
       ): Promise<Result> {
-        const maxDispatchAttempts = beforeRequestSync ? 4 : 1;
         try {
-          let confirmed = false;
-          for (let attempt = 1; attempt <= maxDispatchAttempts; attempt += 1) {
-            await beforeDispatch();
-            if (!beforeRequestSync || beforeRequestSync()) {
-              confirmed = true;
-              break;
-            }
-          }
-          if (!confirmed) {
-            throw new Error(
-              'Exchange request precondition invalidated before transport dispatch',
-            );
-          }
+          await beforeDispatch();
+          beforeRequestSync?.();
         } catch (error) {
           if (endpoint === 'exchange') {
             try {

@@ -1131,13 +1131,24 @@ type HandleHip3PreOrderResult = {
   transferInfo: Hip3TransferInfo | null;
 };
 
+type LeverageWriteLedger = {
+  totalStarts: number;
+  startsBySetting: Map<string, number>;
+};
+
+type InFlightLeverageWrite = {
+  promise: Promise<void>;
+  settingKey: string;
+  hadConflictingOverlap: boolean;
+};
+
 type OrderLeverageGuard = {
   symbol: string;
   assetId: number;
   leverage: number;
   marginMode: MarginMode;
   accountContext: AccountSupportContext;
-  writeGeneration: number;
+  otherSettingWriteCount: number;
   appliedLocally: boolean;
   isStillValidSync: () => boolean;
 };
@@ -1800,20 +1811,20 @@ export class HyperLiquidProvider implements PerpsProvider {
   // Asset mapping
   readonly #symbolToAssetId = new Map<string, number>();
 
-  // Monotonic per-(network, wallet, symbol) write counter so a skipped
-  // `updateLeverage` decision can be invalidated if a concurrent order sends
-  // a leverage write before this order dispatches.
-  readonly #leverageWriteGenerations = new Map<string, number>();
+  // Per-(network, wallet, symbol) write ledger counting total starts and
+  // starts per `(marginMode, leverage)` so a guard detects any write for a
+  // different setting without forcing redundant fallback re-writes when two
+  // concurrent orders apply the same leverage setting.
+  readonly #leverageWriteLedgers = new Map<string, LeverageWriteLedger>();
 
-  // Monotonic per-(network, wallet, symbol) activity counter incremented on
-  // every leverage write start and settlement so a fallback write can detect
-  // whether any competing write overlapped its execution window.
-  readonly #leverageWriteActivityGenerations = new Map<string, number>();
-
-  // Active per-(network, wallet, symbol) leverage writes so an order's
-  // leverage guard waits for earlier-started writes to settle before
-  // reapplying leverage and never dispatches while another write is pending.
-  readonly #inFlightLeverageWrites = new Map<string, Set<Promise<void>>>();
+  // Active per-(network, wallet, symbol) leverage writes with their requested
+  // setting and conflicting-overlap flag so differing-setting overlap drains
+  // and re-applies cleanly while same-setting overlap preserves one write per
+  // order.
+  readonly #inFlightLeverageWrites = new Map<
+    string,
+    Set<InFlightLeverageWrite>
+  >();
 
   // Per-(network, wallet, symbol) serialization chain for fallback leverage
   // re-application + dispatch so concurrent orders with different leverages
@@ -3984,6 +3995,38 @@ export class HyperLiquidProvider implements PerpsProvider {
   }
 
   /**
+   * Synchronously revalidate the captured provider lifecycle, network mode, and
+   * cached account-support refusal state right before `transport.request` so a
+   * disconnect or venue refusal in a microtask after the async account fence
+   * cannot dispatch a signed request on a captured HTTP client.
+   *
+   * @param context - Account, network, and lifecycle authorized for the write.
+   * @param operation - Operation name included in lifecycle diagnostics.
+   */
+  #assertAccountWritableSync(
+    context: AccountSupportContext,
+    operation: string,
+  ): void {
+    this.#assertProviderLifecycleCurrent(
+      context.lifecycleGeneration,
+      operation,
+    );
+    const isTestnet = this.#clientService.isTestnetMode();
+    const currentNetwork = isTestnet ? 'testnet' : 'mainnet';
+    if (
+      currentNetwork !== context.network ||
+      (this.#getCurrentIsTestnet?.() ?? isTestnet) !== isTestnet
+    ) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
+    }
+    const cacheKey = this.#getAccountSupportCacheKey(
+      context.network,
+      context.userAddress,
+    );
+    this.#assertCachedAccountWritable(cacheKey, undefined);
+  }
+
+  /**
    * Create an operation-local exchange client that revalidates its captured
    * account before signing and again immediately before transport dispatch.
    *
@@ -4016,25 +4059,29 @@ export class HyperLiquidProvider implements PerpsProvider {
         throw error;
       }
     };
-    const assertLeverageGuardValidSync = leverageGuard
-      ? (): boolean => {
-          if (!leverageGuard.isStillValidSync()) {
-            throw new OrderLeverageInvalidatedError(leverageGuard.symbol);
-          }
-          return true;
-        }
-      : undefined;
-    const beforeDispatch = assertLeverageGuardValidSync
+    const assertLifecycleSync = (): void => {
+      try {
+        this.#assertAccountWritableSync(context, operation);
+      } catch (error) {
+        options?.onPreDispatchRefusal?.();
+        throw error;
+      }
+    };
+    const beforeRequestSync = (): void => {
+      assertLifecycleSync();
+      if (leverageGuard && !leverageGuard.isStillValidSync()) {
+        throw new OrderLeverageInvalidatedError(leverageGuard.symbol);
+      }
+    };
+    const beforeDispatch = leverageGuard
       ? async (): Promise<void> => {
           await assertWritable();
-          assertLeverageGuardValidSync();
+          beforeRequestSync();
         }
       : assertWritable;
     return this.#clientService.getExchangeClient(beforeDispatch, {
       beforeSign: assertWritable,
-      ...(assertLeverageGuardValidSync && {
-        beforeRequestSync: assertLeverageGuardValidSync,
-      }),
+      beforeRequestSync,
       ...(options?.onBeforeTransportDispatch && {
         onBeforeTransportDispatch: options.onBeforeTransportDispatch,
       }),
@@ -7596,16 +7643,39 @@ export class HyperLiquidProvider implements PerpsProvider {
     return `${accountContext.network}|${accountContext.userAddress.toLowerCase()}|${symbol}`;
   }
 
+  #getLeverageSettingKey(marginMode: MarginMode, leverage: number): string {
+    return `${marginMode}:${leverage}`;
+  }
+
+  #getOtherSettingWriteCount(key: string, settingKey: string): number {
+    const ledger = this.#leverageWriteLedgers.get(key);
+    if (!ledger) {
+      return 0;
+    }
+    return ledger.totalStarts - (ledger.startsBySetting.get(settingKey) ?? 0);
+  }
+
   #isOrderLeverageGuardValidSync(guard: OrderLeverageGuard): boolean {
     const { symbol, leverage, marginMode, accountContext } = guard;
     const key = this.#getLeverageWriteKey(accountContext, symbol);
+    const settingKey = this.#getLeverageSettingKey(marginMode, leverage);
+    const inFlightWrites = this.#inFlightLeverageWrites.get(key);
 
-    if ((this.#inFlightLeverageWrites.get(key)?.size ?? 0) > 0) {
-      return false;
+    if (inFlightWrites && inFlightWrites.size > 0) {
+      if (!guard.appliedLocally) {
+        return false;
+      }
+      for (const write of inFlightWrites) {
+        if (write.settingKey !== settingKey) {
+          return false;
+        }
+      }
     }
 
-    const currentGeneration = this.#leverageWriteGenerations.get(key) ?? 0;
-    if (currentGeneration !== guard.writeGeneration) {
+    if (
+      this.#getOtherSettingWriteCount(key, settingKey) !==
+      guard.otherSettingWriteCount
+    ) {
       return false;
     }
 
@@ -7628,8 +7698,8 @@ export class HyperLiquidProvider implements PerpsProvider {
   }
 
   /**
-   * Sends a leverage update to the venue while incrementing the local write
-   * generation and registering the write with the subscription service.
+   * Sends a leverage update to the venue while updating the per-setting write
+   * ledger and registering the write with the subscription service.
    *
    * @param params - Leverage update parameters.
    * @param params.symbol - Market symbol.
@@ -7637,8 +7707,8 @@ export class HyperLiquidProvider implements PerpsProvider {
    * @param params.leverage - Requested leverage value.
    * @param params.marginMode - Requested margin mode.
    * @param params.accountContext - Captured account context.
-   * @returns The local write generation assigned to this update and whether
-   * any competing leverage write overlapped its execution window.
+   * @returns The conflicting-setting write count at start and whether any
+   * differing-setting leverage write overlapped its execution window.
    */
   async #sendLeverageUpdate(params: {
     symbol: string;
@@ -7646,29 +7716,50 @@ export class HyperLiquidProvider implements PerpsProvider {
     leverage: number;
     marginMode: MarginMode;
     accountContext: AccountSupportContext;
-  }): Promise<{ writeGeneration: number; hadOverlap: boolean }> {
+  }): Promise<{
+    otherSettingWriteCount: number;
+    hadConflictingOverlap: boolean;
+  }> {
     const { symbol, assetId, leverage, marginMode, accountContext } = params;
     const key = this.#getLeverageWriteKey(accountContext, symbol);
-    const hadConcurrentWritesAtStart =
-      (this.#inFlightLeverageWrites.get(key)?.size ?? 0) > 0;
-    const writeGeneration = (this.#leverageWriteGenerations.get(key) ?? 0) + 1;
-    this.#leverageWriteGenerations.set(key, writeGeneration);
-    const startActivityGeneration =
-      (this.#leverageWriteActivityGenerations.get(key) ?? 0) + 1;
-    this.#leverageWriteActivityGenerations.set(key, startActivityGeneration);
+    const settingKey = this.#getLeverageSettingKey(marginMode, leverage);
+    let ledger = this.#leverageWriteLedgers.get(key);
+    if (!ledger) {
+      ledger = { totalStarts: 0, startsBySetting: new Map() };
+      this.#leverageWriteLedgers.set(key, ledger);
+    }
+    ledger.totalStarts += 1;
+    ledger.startsBySetting.set(
+      settingKey,
+      (ledger.startsBySetting.get(settingKey) ?? 0) + 1,
+    );
+    const otherSettingWriteCount = this.#getOtherSettingWriteCount(
+      key,
+      settingKey,
+    );
 
     let resolveInFlight: (() => void) | undefined;
-    const inFlightWrite = new Promise<void>((resolve) => {
+    const inFlightPromise = new Promise<void>((resolve) => {
       resolveInFlight = resolve;
     });
+    const inFlightWrite: InFlightLeverageWrite = {
+      promise: inFlightPromise,
+      settingKey,
+      hadConflictingOverlap: false,
+    };
     let inFlightSet = this.#inFlightLeverageWrites.get(key);
     if (!inFlightSet) {
       inFlightSet = new Set();
       this.#inFlightLeverageWrites.set(key, inFlightSet);
     }
+    for (const existing of inFlightSet) {
+      if (existing.settingKey !== settingKey) {
+        existing.hadConflictingOverlap = true;
+        inFlightWrite.hadConflictingOverlap = true;
+      }
+    }
     inFlightSet.add(inFlightWrite);
 
-    let hadOverlap = false;
     try {
       this.#deps.debugLogger.log('Updating leverage before order:', {
         symbol,
@@ -7748,13 +7839,6 @@ export class HyperLiquidProvider implements PerpsProvider {
         leverage,
       });
     } finally {
-      const activityBeforeFinish =
-        this.#leverageWriteActivityGenerations.get(key) ?? 0;
-      hadOverlap =
-        hadConcurrentWritesAtStart ||
-        activityBeforeFinish !== startActivityGeneration ||
-        inFlightSet.size > 1;
-      this.#leverageWriteActivityGenerations.set(key, activityBeforeFinish + 1);
       inFlightSet.delete(inFlightWrite);
       if (
         inFlightSet.size === 0 &&
@@ -7765,7 +7849,10 @@ export class HyperLiquidProvider implements PerpsProvider {
       resolveInFlight?.();
     }
 
-    return { writeGeneration, hadOverlap };
+    return {
+      otherSettingWriteCount,
+      hadConflictingOverlap: inFlightWrite.hadConflictingOverlap,
+    };
   }
 
   /**
@@ -7810,7 +7897,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         }
         const inFlight = this.#inFlightLeverageWrites.get(key);
         if (inFlight && inFlight.size > 0) {
-          await Promise.allSettled([...inFlight]);
+          await Promise.allSettled([...inFlight].map((entry) => entry.promise));
         }
       }
 
@@ -7829,7 +7916,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       );
 
       guard.appliedLocally = false;
-      const { writeGeneration: fallbackGeneration, hadOverlap } =
+      const { otherSettingWriteCount, hadConflictingOverlap } =
         await this.#sendLeverageUpdate({
           symbol,
           assetId,
@@ -7837,11 +7924,11 @@ export class HyperLiquidProvider implements PerpsProvider {
           marginMode,
           accountContext,
         });
-      if (hadOverlap) {
+      if (hadConflictingOverlap) {
         continue;
       }
 
-      guard.writeGeneration = fallbackGeneration;
+      guard.otherSettingWriteCount = otherSettingWriteCount;
       guard.appliedLocally = true;
 
       if (guard.isStillValidSync()) {
@@ -7966,7 +8053,11 @@ export class HyperLiquidProvider implements PerpsProvider {
     const marginMode =
       params.marginMode ?? (await this.#resolveDefaultMarginMode(symbol));
     const key = this.#getLeverageWriteKey(accountContext, symbol);
-    const writeGeneration = this.#leverageWriteGenerations.get(key) ?? 0;
+    const settingKey = this.#getLeverageSettingKey(marginMode, leverage);
+    const otherSettingWriteCount = this.#getOtherSettingWriteCount(
+      key,
+      settingKey,
+    );
 
     // Skip the write only when a live activeAssetData stream for this account,
     // market and network already reports the requested setting and no leverage
@@ -7990,29 +8081,31 @@ export class HyperLiquidProvider implements PerpsProvider {
         leverage,
         marginMode,
         accountContext,
-        writeGeneration,
+        otherSettingWriteCount,
         appliedLocally: false,
         isStillValidSync: () => this.#isOrderLeverageGuardValidSync(guard),
       };
       return guard;
     }
 
-    const { writeGeneration: appliedGeneration, hadOverlap } =
-      await this.#sendLeverageUpdate({
-        symbol,
-        assetId,
-        leverage,
-        marginMode,
-        accountContext,
-      });
+    const {
+      otherSettingWriteCount: appliedOtherSettingWriteCount,
+      hadConflictingOverlap,
+    } = await this.#sendLeverageUpdate({
+      symbol,
+      assetId,
+      leverage,
+      marginMode,
+      accountContext,
+    });
     const guard: OrderLeverageGuard = {
       symbol,
       assetId,
       leverage,
       marginMode,
       accountContext,
-      writeGeneration: appliedGeneration,
-      appliedLocally: !hadOverlap,
+      otherSettingWriteCount: appliedOtherSettingWriteCount,
+      appliedLocally: !hadConflictingOverlap,
       isStillValidSync: () => this.#isOrderLeverageGuardValidSync(guard),
     };
     return guard;

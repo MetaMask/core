@@ -5113,11 +5113,6 @@
       "count": 1
     }
   },
-  "packages/perps-controller/src/utils/guardedHyperLiquidClient.ts": {
-    "typescript/return-await": {
-      "count": 1
-    }
-  },
   "packages/perps-controller/src/utils/hyperLiquidAdapter.ts": {
     "jsdoc/require-param": {
       "count": 1
