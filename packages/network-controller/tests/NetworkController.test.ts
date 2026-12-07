@@ -3637,12 +3637,12 @@ describe('NetworkController', () => {
         );
       });
 
-      it('returns false', async () => {
+      it('returns true (because Mainnet is EIP-1559 compatible)', async () => {
         await withController(async ({ controller }) => {
           const isEIP1559Compatible =
             await controller.getEIP1559Compatibility();
 
-          expect(isEIP1559Compatible).toBe(false);
+          expect(isEIP1559Compatible).toBe(true);
         });
       });
     });
@@ -3670,10 +3670,11 @@ describe('NetworkController', () => {
           },
         );
       });
-      it('uses the built in false state for networksMetadata', async () => {
+      it('returns true even if the cached status is false for a known chain', async () => {
         await withController(
           {
             state: {
+              selectedNetworkClientId: 'linea-mainnet',
               networksMetadata: {
                 'linea-mainnet': {
                   EIPS: {
@@ -3688,82 +3689,51 @@ describe('NetworkController', () => {
             const isEIP1559Compatible =
               await controller.getEIP1559Compatibility('linea-mainnet');
 
-            expect(isEIP1559Compatible).toBe(false);
-          },
-        );
-      });
-      it('updates network metadata if undefined', async () => {
-        await withController(
-          {
-            infuraProjectId: 'some-infura-project-id',
-          },
-          async ({ controller }) => {
-            await setFakeProvider(controller, {
-              stubs: [
-                {
-                  request: {
-                    method: 'eth_getBlockByNumber',
-                    params: ['latest', false],
-                  },
-                  response: {
-                    result: POST_1559_BLOCK,
-                  },
-                },
-                {
-                  request: {
-                    method: 'eth_getBlockByNumber',
-                    params: ['latest', false],
-                  },
-                  response: {
-                    result: POST_1559_BLOCK,
-                  },
-                },
-              ],
-            });
-            const isEIP1559Compatible =
-              await controller.getEIP1559Compatibility('linea-mainnet');
             expect(isEIP1559Compatible).toBe(true);
           },
         );
       });
-      it('updates network metadata if EIP-1559 compatibility is missing', async () => {
+      it('returns true without making a request if metadata is undefined', async () => {
+        await withController(
+          {
+            infuraProjectId: 'some-infura-project-id',
+            state: { selectedNetworkClientId: 'mainnet' },
+          },
+          async ({ controller }) => {
+            await setFakeProvider(controller, {
+              stubLookupNetworkWhileSetting: true,
+            });
+            const { provider } = controller.getProviderAndBlockTracker();
+            assert(provider);
+            const requestMock = vi.spyOn(provider, 'request');
+
+            const isEIP1559Compatible =
+              await controller.getEIP1559Compatibility('mainnet');
+
+            expect(isEIP1559Compatible).toBe(true);
+            expect(requestMock).not.toHaveBeenCalledWith(
+              expect.objectContaining({ method: 'eth_getBlockByNumber' }),
+            );
+          },
+        );
+      });
+      it('returns true if EIP-1559 compatibility is missing for a known chain', async () => {
         await withController(
           {
             infuraProjectId: 'some-infura-project-id',
             state: {
+              selectedNetworkClientId: 'mainnet',
               networksMetadata: {
-                'linea-mainnet': {
-                  EIPS: {},
-                  status: NetworkStatus.Unknown,
-                },
+                mainnet: { EIPS: {}, status: NetworkStatus.Unknown },
               },
             },
           },
           async ({ controller }) => {
             await setFakeProvider(controller, {
-              stubs: [
-                {
-                  request: {
-                    method: 'eth_getBlockByNumber',
-                    params: ['latest', false],
-                  },
-                  response: {
-                    result: POST_1559_BLOCK,
-                  },
-                },
-                {
-                  request: {
-                    method: 'eth_getBlockByNumber',
-                    params: ['latest', false],
-                  },
-                  response: {
-                    result: POST_1559_BLOCK,
-                  },
-                },
-              ],
+              stubLookupNetworkWhileSetting: true,
             });
             const isEIP1559Compatible =
-              await controller.getEIP1559Compatibility('linea-mainnet');
+              await controller.getEIP1559Compatibility('mainnet');
             expect(isEIP1559Compatible).toBe(true);
           },
         );
@@ -3835,166 +3805,107 @@ describe('NetworkController', () => {
     });
 
     describe('if a provider has been set and networksMetadata[selectedNetworkClientId].EIPS in state does not already have a "1559" property', () => {
-      describe('if the request for the latest block is successful', () => {
-        describe('if the latest block has a "baseFeePerGas" property', () => {
-          it('sets the "1559" property to true', async () => {
-            await withController(async ({ controller }) => {
-              // TODO: Either fix this lint violation or explain why it's necessary to ignore.
-              // eslint-disable-next-line @typescript-eslint/no-floating-promises
-              setFakeProvider(controller, {
-                stubs: [
-                  {
-                    request: {
-                      method: 'eth_getBlockByNumber',
-                      params: ['latest', false],
-                    },
-                    response: {
-                      result: POST_1559_BLOCK,
-                    },
-                  },
-                ],
-                stubLookupNetworkWhileSetting: true,
-              });
-
-              await controller.getEIP1559Compatibility();
-
-              expect(
-                controller.state.networksMetadata[
-                  controller.state.selectedNetworkClientId
-                ].EIPS[1559],
-              ).toBe(true);
-            });
+      it('returns true without requesting a block for a known EIP-1559 chain', async () => {
+        await withController(async ({ controller }) => {
+          // TODO: Either fix this lint violation or explain why it's necessary to ignore.
+          // eslint-disable-next-line @typescript-eslint/no-floating-promises
+          setFakeProvider(controller, {
+            stubLookupNetworkWhileSetting: true,
           });
+          const { provider } = controller.getProviderAndBlockTracker();
+          assert(provider);
+          const requestMock = vi.spyOn(provider, 'request');
 
-          it('returns true', async () => {
-            await withController(async ({ controller }) => {
-              // TODO: Either fix this lint violation or explain why it's necessary to ignore.
-              // eslint-disable-next-line @typescript-eslint/no-floating-promises
-              setFakeProvider(controller, {
-                stubs: [
-                  {
-                    request: {
-                      method: 'eth_getBlockByNumber',
-                      params: ['latest', false],
-                    },
-                    response: {
-                      result: POST_1559_BLOCK,
-                    },
-                  },
-                ],
-                stubLookupNetworkWhileSetting: true,
-              });
+          const isEIP1559Compatible =
+            await controller.getEIP1559Compatibility();
 
-              const isEIP1559Compatible =
-                await controller.getEIP1559Compatibility();
-
-              expect(isEIP1559Compatible).toBe(true);
-            });
-          });
+          expect(isEIP1559Compatible).toBe(true);
+          expect(requestMock).not.toHaveBeenCalledWith(
+            expect.objectContaining({ method: 'eth_getBlockByNumber' }),
+          );
         });
+      });
 
-        describe('if the latest block does not have a "baseFeePerGas" property', () => {
-          it('sets the "1559" property to false', async () => {
-            await withController(async ({ controller }) => {
-              // TODO: Either fix this lint violation or explain why it's necessary to ignore.
-              // eslint-disable-next-line @typescript-eslint/no-floating-promises
-              setFakeProvider(controller, {
-                stubs: [
-                  {
-                    request: {
-                      method: 'eth_getBlockByNumber',
-                      params: ['latest', false],
-                    },
-                    response: {
-                      result: PRE_1559_BLOCK,
-                    },
-                  },
-                ],
-                stubLookupNetworkWhileSetting: true,
-              });
-
-              await controller.getEIP1559Compatibility();
-
-              expect(
-                controller.state.networksMetadata[
-                  controller.state.selectedNetworkClientId
-                ].EIPS[1559],
-              ).toBe(false);
-            });
-          });
-
-          it('returns false', async () => {
-            await withController(async ({ controller }) => {
-              // TODO: Either fix this lint violation or explain why it's necessary to ignore.
-              // eslint-disable-next-line @typescript-eslint/no-floating-promises
-              setFakeProvider(controller, {
-                stubs: [
-                  {
-                    request: {
-                      method: 'eth_getBlockByNumber',
-                      params: ['latest', false],
-                    },
-                    response: {
-                      result: PRE_1559_BLOCK,
-                    },
-                  },
-                ],
-                stubLookupNetworkWhileSetting: true,
-              });
-
-              const isEIP1559Compatible =
-                await controller.getEIP1559Compatibility();
-
-              expect(isEIP1559Compatible).toBe(false);
-            });
-          });
-        });
-
-        describe('if the request for the latest block responds with null', () => {
-          const latestBlockRespondsNull = {
-            request: {
-              method: 'eth_getBlockByNumber',
-              params: ['latest', false],
+      it('checks the latest block for an unlisted chain', async () => {
+        await withController(
+          {
+            state: {
+              selectedNetworkClientId: 'AAAA-AAAA-AAAA-AAAA',
+              networkConfigurationsByChainId: {
+                '0x1337': buildCustomNetworkConfiguration({
+                  chainId: '0x1337',
+                  nativeCurrency: 'TEST',
+                  rpcEndpoints: [
+                    buildCustomRpcEndpoint({
+                      networkClientId: 'AAAA-AAAA-AAAA-AAAA',
+                      url: 'https://test.network',
+                    }),
+                  ],
+                }),
+              },
             },
-            response: {
-              result: null,
-            },
-          };
-          it('keeps the "1559" property as undefined', async () => {
-            await withController(async ({ controller }) => {
-              // TODO: Either fix this lint violation or explain why it's necessary to ignore.
-              // eslint-disable-next-line @typescript-eslint/no-floating-promises
-              setFakeProvider(controller, {
-                stubs: [latestBlockRespondsNull],
-                stubLookupNetworkWhileSetting: true,
-              });
+          },
+          async ({ controller }) => {
+            await setFakeProvider(controller, {
+              stubs: [
+                {
+                  request: {
+                    method: 'eth_getBlockByNumber',
+                    params: ['latest', false],
+                  },
+                  response: { result: POST_1559_BLOCK },
+                },
+              ],
+              stubLookupNetworkWhileSetting: true,
+            });
 
+            const isEIP1559Compatible =
               await controller.getEIP1559Compatibility();
 
-              expect(
-                controller.state.networksMetadata[
-                  controller.state.selectedNetworkClientId
-                ].EIPS[1559],
-              ).toBeUndefined();
+            expect(isEIP1559Compatible).toBe(true);
+          },
+        );
+      });
+
+      it('returns false if an unlisted chain has no base fee in its latest block', async () => {
+        await withController(
+          {
+            state: {
+              selectedNetworkClientId: 'AAAA-AAAA-AAAA-AAAA',
+              networkConfigurationsByChainId: {
+                '0x1337': buildCustomNetworkConfiguration({
+                  chainId: '0x1337',
+                  nativeCurrency: 'TEST',
+                  rpcEndpoints: [
+                    buildCustomRpcEndpoint({
+                      networkClientId: 'AAAA-AAAA-AAAA-AAAA',
+                      url: 'https://test.network',
+                    }),
+                  ],
+                }),
+              },
+            },
+          },
+          async ({ controller }) => {
+            await setFakeProvider(controller, {
+              stubs: [
+                {
+                  request: {
+                    method: 'eth_getBlockByNumber',
+                    params: ['latest', false],
+                  },
+                  response: { result: PRE_1559_BLOCK },
+                },
+              ],
+              stubLookupNetworkWhileSetting: true,
             });
-          });
 
-          it('returns undefined', async () => {
-            await withController(async ({ controller }) => {
-              // TODO: Either fix this lint violation or explain why it's necessary to ignore.
-              // eslint-disable-next-line @typescript-eslint/no-floating-promises
-              setFakeProvider(controller, {
-                stubs: [latestBlockRespondsNull],
-                stubLookupNetworkWhileSetting: true,
-              });
+            const isEIP1559Compatible =
+              await controller.getEIP1559Compatibility();
 
-              const isEIP1559Compatible =
-                await controller.getEIP1559Compatibility();
-
-              expect(isEIP1559Compatible).toBeUndefined();
-            });
-          });
-        });
+            expect(isEIP1559Compatible).toBe(false);
+          },
+        );
       });
 
       describe('if the request for the latest block is unsuccessful', () => {
