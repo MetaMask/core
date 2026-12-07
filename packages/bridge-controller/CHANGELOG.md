@@ -17,6 +17,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
 - Bump `@metamask/polling-controller` from `^17.0.0` to `^17.1.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
 
+### Removed
+
+- **BREAKING:** Remove the `getUseAssetsControllerForRates` constructor option ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+  - `BridgeController` now always reads the current currency from `AssetsController:getExchangeRatesForBridge`.
+  - `CurrencyRateController:getState` is no longer an allowed action on the `BridgeController` messenger.
+
 ## [84.0.1]
 
 ### Changed
