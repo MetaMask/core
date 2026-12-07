@@ -98,6 +98,13 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     openOrdersListeners.get(dex)?.({ dex, user: USER, orders });
   };
 
+  const emitRawOpenOrders = (dex: string, payload: unknown): void => {
+    const listener = openOrdersListeners.get(dex);
+    if (listener) {
+      Reflect.apply(listener, undefined, [payload]);
+    }
+  };
+
   const frames = (
     statuses: {
       order: FrontendOrder;
@@ -1977,12 +1984,25 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     unsubComplete();
   });
 
-  it('ignores blank and malformed orderUpdates remaining sizes while preserving valid sizes and actual zero', async () => {
-    await subscribeOrders([row(40, { sz: '1', origSz: '1' })]);
-    expect(listed()).toStrictEqual([{ id: '40', symbol: 'BTC', size: '1' }]);
+  it('ignores blank, signed-negative, and malformed orderUpdates remaining sizes while preserving valid sizes and actual zero', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubPositions = service.subscribeToPositions({
+      callback: (positions) => publishedPositions.push(positions),
+    });
+    await flush();
 
-    // Blank and malformed sizes must not overwrite the existing valid size or
-    // poison the overlay for future valid snapshots/updates.
+    flatAccount('', 10);
+    flatAccount(HIP3_DEX, 10);
+    snapshot('', [row(40, { sz: '1', origSz: '1' })]);
+    snapshot(HIP3_DEX, []);
+    expect(listed()).toStrictEqual([{ id: '40', symbol: 'BTC', size: '1' }]);
+    expect(service.getCachedPositionsForDex('', USER)).toStrictEqual([]);
+
+    // Blank, malformed, and signed-negative sizes must not overwrite the
+    // existing valid size, arm pending fill sync, or poison the overlay for
+    // future valid snapshots/updates.
     updates([
       {
         order: row(40, { sz: '', origSz: '1' }),
@@ -2006,7 +2026,24 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
         status: 'open',
         statusTimestamp: 120,
       },
+      {
+        order: row(40, { sz: '-0.1', origSz: '1' }),
+        status: 'open',
+        statusTimestamp: 130,
+      },
     ]);
+    // Negative sz must NOT record a fill (cached positions stay fresh) and must
+    // NOT become the retained minimum even after a valid snapshot repeats sz='1'.
+    expect(service.getCachedPositionsForDex('', USER)).toStrictEqual([]);
+    expect(service.getFreshPositionsForAllDexs(false, USER)).toStrictEqual([]);
+    snapshot('', [row(40, { sz: '1', origSz: '1' })]);
+    expect(listed()).toStrictEqual([{ id: '40', symbol: 'BTC', size: '1' }]);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ sz }) => sz),
+    ).toStrictEqual(['1']);
+
+    // A malformed negative snapshot size must not poison the retained overlay either.
+    snapshot('', [row(40, { sz: '-0.1', origSz: '1' })]);
     expect(listed()).toStrictEqual([{ id: '40', symbol: 'BTC', size: '1' }]);
     expect(
       service.getCachedOpenOrdersForDex('', USER)?.map(({ sz }) => sz),
@@ -2039,6 +2076,9 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(
       service.getCachedOpenOrdersForDex('', USER)?.map(({ sz }) => sz),
     ).toStrictEqual(['0']);
+
+    unsubPositions();
+    unsubOrders();
   });
 
   it('tracks streamed remaining size separately from snapshot display minimum so a cancel after an older stream update re-arms position sync', async () => {
@@ -2355,15 +2395,15 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
 
     // 1. Unavailable / non-array orders payload before initialization must NOT
     //    stamp the DEX current or emit a complete empty snapshot.
-    openOrdersListeners.get('')?.({
+    emitRawOpenOrders('', {
       dex: '',
       user: USER,
-      orders: undefined as unknown as FrontendOrder[],
+      orders: undefined,
     });
-    openOrdersListeners.get(HIP3_DEX)?.({
+    emitRawOpenOrders(HIP3_DEX, {
       dex: HIP3_DEX,
       user: USER,
-      orders: null as unknown as FrontendOrder[],
+      orders: null,
     });
     expect(service.getCachedOpenOrdersForDex('', USER)).toBeNull();
     expect(service.getCachedOpenOrdersForDex(HIP3_DEX, USER)).toBeNull();
@@ -2390,10 +2430,10 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     const publishedCount = published.length;
     const completeCount = completePublished.length;
 
-    openOrdersListeners.get('')?.({
+    emitRawOpenOrders('', {
       dex: '',
       user: USER,
-      orders: undefined as unknown as FrontendOrder[],
+      orders: undefined,
     });
     expect(published).toHaveLength(publishedCount);
     expect(completePublished).toHaveLength(completeCount);
@@ -2411,6 +2451,79 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
 
     unsubComplete();
     unsub();
+  });
+
+  it('rejects openOrders arrays with malformed rows or nested children before replacing the cached snapshot so later updates and position frames reconcile cleanly', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubPositions = service.subscribeToPositions({
+      callback: (positions) => publishedPositions.push(positions),
+    });
+    await flush();
+
+    flatAccount('', 100);
+    flatAccount(HIP3_DEX, 100);
+    snapshot('', [row(87), row(88)]);
+    snapshot(HIP3_DEX, []);
+    expect(listedIds()).toStrictEqual(['87', '88']);
+
+    const publishedCount = published.length;
+
+    // Malformed array elements and malformed nested children must be rejected
+    // before replacing the last valid venue snapshot.
+    emitRawOpenOrders('', {
+      dex: '',
+      user: USER,
+      orders: [null],
+    });
+    emitRawOpenOrders('', {
+      dex: '',
+      user: USER,
+      orders: [{ ...row(89), children: [null] }],
+    });
+    emitRawOpenOrders('', {
+      dex: '',
+      user: USER,
+      orders: [{ ...row(89), oid: Number.NaN }],
+    });
+    emitRawOpenOrders('', {
+      dex: '',
+      user: USER,
+      orders: [{ ...row(89), coin: 123 }],
+    });
+
+    expect(published).toHaveLength(publishedCount);
+    expect(listedIds()).toStrictEqual(['87', '88']);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([87, 88]);
+
+    // Without any intervening openOrders snapshot, a valid terminal orderUpdate
+    // AND a valid clearinghouseState frame must both reconcile cleanly against
+    // the preserved prior snapshot.
+    updates([
+      {
+        order: row(87),
+        status: 'filled',
+        statusTimestamp: 200,
+      },
+    ]);
+    expect(listedIds()).toStrictEqual(['88']);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([88]);
+
+    openLongBtcPosition('', 200);
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+    expect(service.getCachedPositionsForDex('', USER)?.[0]?.symbol).toBe('BTC');
+    expect(listedIds()).toStrictEqual(['88']);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([88]);
+
+    unsubPositions();
+    unsubOrders();
   });
 
   it('retires overdue ACK-reconciled orders on a delayed clearinghouseState frame without overwriting newer positions', async () => {

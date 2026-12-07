@@ -100,7 +100,10 @@ import {
   hashTriggerOrders,
   resolvePositionTriggerSummaryPrice,
 } from '../utils/orderTypes.js';
-import { parseFiniteDecimal } from '../utils/stringParseUtils.js';
+import {
+  parseBoundedNonNegativeDecimal,
+  parseFiniteDecimal,
+} from '../utils/stringParseUtils.js';
 import type { HyperLiquidClientService } from './HyperLiquidClientService.js';
 import type { HyperLiquidWalletService } from './HyperLiquidWalletService.js';
 import { MarketChangeDetector } from './MarketChangeDetector.js';
@@ -189,14 +192,44 @@ type PositionTriggerOrderMap = Map<
  * @returns True when both represent the same order version size.
  */
 function hasSameOriginalSize(left: string, right: string): boolean {
-  if (left === right) {
-    return true;
-  }
-  const parsedLeft = parseFiniteDecimal(left);
-  const parsedRight = parseFiniteDecimal(right);
+  const parsedLeft = parseBoundedNonNegativeDecimal(left);
+  const parsedRight = parseBoundedNonNegativeDecimal(right);
   return (
     parsedLeft !== null && parsedRight !== null && parsedLeft === parsedRight
   );
+}
+
+/**
+ * Validate a candidate `openOrders` row (and any nested `children`) before it
+ * replaces the cached venue snapshot.
+ *
+ * @param row - Candidate order row from a wire frame.
+ * @returns True when the row has finite numeric `oid`, string `coin`, and valid nested `children`.
+ */
+function isValidFrontendOrderRow(row: unknown): row is FrontendOrder {
+  if (row === null || typeof row !== 'object' || Array.isArray(row)) {
+    return false;
+  }
+  const candidate = row as {
+    oid?: unknown;
+    coin?: unknown;
+    children?: unknown;
+  };
+  if (
+    typeof candidate.oid !== 'number' ||
+    !Number.isFinite(candidate.oid) ||
+    typeof candidate.coin !== 'string'
+  ) {
+    return false;
+  }
+  if (
+    candidate.children !== undefined &&
+    (!Array.isArray(candidate.children) ||
+      !candidate.children.every((child) => isValidFrontendOrderRow(child)))
+  ) {
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -3327,9 +3360,12 @@ export class HyperLiquidSubscriptionService {
             return;
           }
 
-          if (!Array.isArray(data?.orders)) {
+          if (
+            !Array.isArray(data?.orders) ||
+            !data.orders.every((row) => isValidFrontendOrderRow(row))
+          ) {
             this.#deps.debugLogger.log(
-              'Ignoring malformed openOrders update without orders array',
+              'Ignoring malformed openOrders update without valid orders array',
               { dex: cacheKey || 'main' },
             );
             return;
@@ -3623,7 +3659,7 @@ export class HyperLiquidSubscriptionService {
         if (isFinal(order.oid)) {
           continue;
         }
-        const parsedOrderSz = parseFiniteDecimal(order.sz);
+        const parsedOrderSz = parseBoundedNonNegativeDecimal(order.sz);
         const overlay = this.#openOrderOverlays.get(order.oid);
         if (
           overlay === undefined ||
@@ -3645,7 +3681,7 @@ export class HyperLiquidSubscriptionService {
         } else {
           overlay.seenAt = now;
           overlay.seenInSnapshot = true;
-          const parsedOverlaySz = parseFiniteDecimal(overlay.sz);
+          const parsedOverlaySz = parseBoundedNonNegativeDecimal(overlay.sz);
           if (
             parsedOrderSz !== null &&
             (parsedOverlaySz === null || parsedOrderSz < parsedOverlaySz)
@@ -3674,12 +3710,11 @@ export class HyperLiquidSubscriptionService {
       ) {
         return order;
       }
-      const parsedOverlaySz = parseFiniteDecimal(overlay.sz);
-      const parsedOrderSz = parseFiniteDecimal(order.sz);
+      const parsedOverlaySz = parseBoundedNonNegativeDecimal(overlay.sz);
+      const parsedOrderSz = parseBoundedNonNegativeDecimal(order.sz);
       if (
         parsedOverlaySz === null ||
-        parsedOrderSz === null ||
-        parsedOverlaySz >= parsedOrderSz
+        (parsedOrderSz !== null && parsedOverlaySz >= parsedOrderSz)
       ) {
         return order;
       }
@@ -3903,12 +3938,12 @@ export class HyperLiquidSubscriptionService {
         hasSameOriginalSize(previous.origSz, order.origSz)
           ? previous
           : undefined;
-      const parsedOrderSz = parseFiniteDecimal(order.sz);
+      const parsedOrderSz = parseBoundedNonNegativeDecimal(order.sz);
       if (!final && parsedOrderSz === null) {
         continue;
       }
       const parsedPreviousSz = sameVersionPrevious
-        ? parseFiniteDecimal(sameVersionPrevious.sz)
+        ? parseBoundedNonNegativeDecimal(sameVersionPrevious.sz)
         : null;
       const keepPrevious =
         sameVersionPrevious !== undefined &&
@@ -3916,7 +3951,7 @@ export class HyperLiquidSubscriptionService {
         (parsedOrderSz === null || parsedPreviousSz < parsedOrderSz);
       const effectiveSz = keepPrevious ? sameVersionPrevious.sz : order.sz;
       const fillBaseline = sameVersionPrevious?.streamSz ?? order.origSz;
-      const parsedFillBaseline = parseFiniteDecimal(fillBaseline);
+      const parsedFillBaseline = parseBoundedNonNegativeDecimal(fillBaseline);
       const shrankSize =
         parsedOrderSz !== null &&
         parsedFillBaseline !== null &&
@@ -3962,7 +3997,7 @@ export class HyperLiquidSubscriptionService {
         const parsedPreviousStreamSz =
           previousStreamSz === undefined
             ? null
-            : parseFiniteDecimal(previousStreamSz);
+            : parseBoundedNonNegativeDecimal(previousStreamSz);
         const nextStreamSz =
           previousStreamSz !== undefined &&
           parsedPreviousStreamSz !== null &&
