@@ -1378,4 +1378,78 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
       service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
     ).toStrictEqual([1]);
   });
+
+  it('retires prior-epoch ACK-only rows from legacy replay before the first new snapshot after an SDK automatic reconnect', async () => {
+    await subscribeOrders([row(10)]);
+    service.reconcileRestingOrderAck(USER, row(11));
+    expect(listedIds()).toStrictEqual(['10', '11']);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([10, 11]);
+
+    // SDK automatic reconnect advances the epoch while the next openOrders
+    // snapshot is still held.
+    epoch = 2;
+
+    expect(service.getCachedOpenOrdersForDex('', USER)).toBeNull();
+
+    const replayed: Order[][] = [];
+    const secondUnsub = service.subscribeToOrders({
+      callback: (orders) => replayed.push(orders),
+    });
+
+    // Legacy replay must not deliver the prior-epoch ACK-only row (11),
+    // while retaining the venue-confirmed row (10).
+    expect(replayed).toHaveLength(1);
+    expect(replayed[0]?.map(({ orderId }) => orderId)).toStrictEqual(['10']);
+    expect(
+      service.getCachedOrders()?.map(({ orderId }) => orderId),
+    ).toStrictEqual(['10']);
+    expect(
+      service.getOrdersCacheIfInitialized()?.map(({ orderId }) => orderId),
+    ).toStrictEqual(['10']);
+
+    secondUnsub();
+  });
+
+  it('does not carry forward a prior-epoch ACK-only row during cross-DEX aggregation when another DEX publishes first after an SDK automatic reconnect', async () => {
+    await subscribeOrders([]);
+    service.reconcileRestingOrderAck(USER, row(11));
+    expect(listedIds()).toStrictEqual(['11']);
+
+    // SDK automatic reconnect advances the epoch; main DEX snapshot is held
+    // while the HIP-3 DEX publishes its new-epoch snapshot first.
+    epoch = 2;
+    const tsla = row(20, { coin: `${HIP3_DEX}:TSLA` });
+    snapshot(HIP3_DEX, [tsla]);
+
+    expect(listedIds()).toStrictEqual(['20']);
+    expect(
+      service.getOrdersCacheIfInitialized()?.map(({ orderId }) => orderId),
+    ).toStrictEqual(['20']);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toBeNull();
+    expect(
+      service.getCachedOpenOrdersForDex(HIP3_DEX, USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([20]);
+  });
+
+  it('expires an ACK in both display and raw caches on a skipped-only orderUpdates frame while snapshots are withheld', async () => {
+    await subscribeOrders([row(81)]);
+    updates([{ order: row(81), status: 'canceled', statusTimestamp: 100 }]);
+    service.reconcileRestingOrderAck(USER, row(8));
+    expect(listedIds()).toStrictEqual(['8']);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([8]);
+
+    // Advance past the ACK TTL and send an orderUpdates frame containing only
+    // a repeated final status for another order on the same DEX (skipped by
+    // status filtering) while holding the next openOrders snapshot.
+    vi.setSystemTime(Date.now() + ORDER_RECONCILIATION_TTL_MS + 1);
+    updates([{ order: row(81), status: 'canceled', statusTimestamp: 200 }]);
+
+    expect(listedIds()).toStrictEqual([]);
+    expect(service.getOrdersCacheIfInitialized()).toStrictEqual([]);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+  });
 });

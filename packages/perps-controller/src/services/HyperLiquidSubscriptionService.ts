@@ -568,8 +568,9 @@ export class HyperLiquidSubscriptionService {
   #orderUpdatesSubscriptionPromise?: Promise<void>;
 
   // Connection epoch for which reconciliation maps (#finalOrderIds,
-  // #openOrderOverlays, #reconciledRestingOrders) have already been rotated.
-  // Reset to undefined on teardown so the next connection starts fresh.
+  // #openOrderOverlays, #reconciledRestingOrders, #dexMaterializedAckOrders)
+  // have already been rotated. Reset to undefined on teardown so the next
+  // connection starts fresh.
   #reconciliationEpoch?: number;
 
   // Order ids reported final (filled, cancelled, rejected...) by orderUpdates,
@@ -611,6 +612,14 @@ export class HyperLiquidSubscriptionService {
   readonly #reconciledRestingOrders = new Map<
     number,
     { dex: string; order: FrontendOrder; recordedAt: number; epoch: number }
+  >();
+
+  // Per-DEX ACK-only order ids currently materialized into `#dexOrdersCache` /
+  // `#dexRawOrdersCache` / `#cachedOrders`, tagged with their connection epoch
+  // so epoch rotation strips provisional rows before the next snapshot arrives.
+  readonly #dexMaterializedAckOrders = new Map<
+    string,
+    { epoch: number; oids: Set<number> }
   >();
 
   // Meta cache per DEX - populated by metaAndAssetCtxs, used by createAssetCtxsSubscription
@@ -2983,6 +2992,7 @@ export class HyperLiquidSubscriptionService {
             );
 
           const epoch = this.#clientService.getConnectionEpoch();
+          this.#pruneStaleEpochReconciliation(epoch);
           const latestRawOrders =
             this.#dexOrdersEpoch.get(cacheKey) === epoch &&
             this.#dexVenueOrders.has(cacheKey)
@@ -3365,6 +3375,42 @@ export class HyperLiquidSubscriptionService {
         this.#reconciledRestingOrders.delete(oid);
       }
     }
+    let retiredMaterializedAck = false;
+    for (const [dex, materialized] of this.#dexMaterializedAckOrders) {
+      if (materialized.epoch === epoch) {
+        continue;
+      }
+      this.#dexMaterializedAckOrders.delete(dex);
+      const dexOrderIds = new Set<string>();
+      for (const oid of materialized.oids) {
+        dexOrderIds.add(oid.toString());
+      }
+      const cachedDexOrders = this.#dexOrdersCache.get(dex);
+      if (cachedDexOrders) {
+        const filtered = cachedDexOrders.filter(
+          (order) => !dexOrderIds.has(order.orderId),
+        );
+        if (filtered.length !== cachedDexOrders.length) {
+          this.#dexOrdersCache.set(dex, filtered);
+          retiredMaterializedAck = true;
+        }
+      }
+      const rawDexOrders = this.#dexRawOrdersCache.get(dex);
+      if (rawDexOrders) {
+        const filteredRaw = rawDexOrders.filter(
+          (order) => !materialized.oids.has(order.oid),
+        );
+        if (filteredRaw.length !== rawDexOrders.length) {
+          this.#dexRawOrdersCache.set(dex, filteredRaw);
+        }
+      }
+    }
+    if (retiredMaterializedAck) {
+      if (this.#cachedOrders !== null) {
+        this.#cachedOrders = this.#collectAggregatedOrders();
+      }
+      this.#cachedOrdersHash = '';
+    }
     this.#reconciliationEpoch = epoch;
   }
 
@@ -3510,13 +3556,13 @@ export class HyperLiquidSubscriptionService {
       reconciled.push(reconcileOrderRow(order));
     }
 
+    const materializedAckOids = new Set<number>();
     for (const [oid, entry] of this.#reconciledRestingOrders) {
       if (entry.dex !== dex) {
         continue;
       }
       if (fromSnapshot && inSnapshot.has(oid)) {
-        // The venue row replaces the ACK row. The display hash would miss a
-        // difference in time or TP/SL, so publish it unconditionally.
+        // Always publish venue confirmation even when all displayed fields match.
         this.#cachedOrdersHash = '';
         this.#reconciledRestingOrders.delete(oid);
         continue;
@@ -3531,8 +3577,17 @@ export class HyperLiquidSubscriptionService {
       }
       if (!listed.has(oid)) {
         listed.add(oid);
+        materializedAckOids.add(oid);
         reconciled.push(reconcileOrderRow(entry.order));
       }
+    }
+    if (materializedAckOids.size > 0) {
+      this.#dexMaterializedAckOrders.set(dex, {
+        epoch,
+        oids: materializedAckOids,
+      });
+    } else {
+      this.#dexMaterializedAckOrders.delete(dex);
     }
     return reconciled;
   }
@@ -3574,6 +3629,9 @@ export class HyperLiquidSubscriptionService {
     for (const { order, status, statusTimestamp } of updates) {
       const dex = parseAssetName(order.coin).dex ?? '';
       const bound = this.#userDataDexBindings.has(dex);
+      if (bound) {
+        touchedDexs.add(dex);
+      }
       const final = status !== 'open' && status !== 'triggered';
       // The stream stays bound to the wallet while a HIP-3 DEX is disabled, so
       // its final statuses are still recorded; a delayed snapshot after the DEX
@@ -3605,9 +3663,6 @@ export class HyperLiquidSubscriptionService {
           epoch,
           seenInSnapshot: previous?.seenInSnapshot ?? false,
         });
-      }
-      if (bound) {
-        touchedDexs.add(dex);
       }
     }
     for (const dex of touchedDexs) {
@@ -3798,6 +3853,7 @@ export class HyperLiquidSubscriptionService {
         this.#reconciledRestingOrders.delete(oid);
       }
     }
+    this.#dexMaterializedAckOrders.delete(dex);
   }
 
   /**
@@ -3812,6 +3868,7 @@ export class HyperLiquidSubscriptionService {
     this.#finalOrderIds.clear();
     this.#openOrderOverlays.clear();
     this.#reconciledRestingOrders.clear();
+    this.#dexMaterializedAckOrders.clear();
     this.#dexVenueOrders.clear();
     this.#reconciliationEpoch = undefined;
     subscription?.unsubscribe().catch((error: Error) => {
@@ -3842,6 +3899,14 @@ export class HyperLiquidSubscriptionService {
           this.#isPositionDexFresh(dexName),
       )
     );
+  }
+
+  #collectAggregatedOrders(): Order[] {
+    const mainDexOrders = this.#dexOrdersCache.get('') ?? [];
+    const hip3DexOrders = Array.from(this.#dexOrdersCache.entries())
+      .filter(([key]) => key !== '')
+      .flatMap(([, orders]) => orders);
+    return [...mainDexOrders, ...hip3DexOrders];
   }
 
   /**
@@ -3878,6 +3943,13 @@ export class HyperLiquidSubscriptionService {
       }
     }
 
+    // Retire any prior-epoch ACK-only rows before aggregating across DEXs so
+    // another DEX publishing first cannot carry forward a provisional row from
+    // an older connection.
+    this.#pruneStaleEpochReconciliation(
+      this.#clientService.getConnectionEpoch(),
+    );
+
     // Aggregate data from all DEX caches
     // Order: Main DEX (crypto perps) first, then HIP-3 DEXs
     const mainDexPositions = this.#dexPositionsCache.get('') ?? [];
@@ -3886,11 +3958,7 @@ export class HyperLiquidSubscriptionService {
       .flatMap(([, positions]) => positions);
     const aggregatedPositions = [...mainDexPositions, ...hip3DexPositions];
 
-    const mainDexOrders = this.#dexOrdersCache.get('') ?? [];
-    const hip3DexOrders = Array.from(this.#dexOrdersCache.entries())
-      .filter(([key]) => key !== '')
-      .flatMap(([, orders]) => orders);
-    const aggregatedOrders = [...mainDexOrders, ...hip3DexOrders];
+    const aggregatedOrders = this.#collectAggregatedOrders();
 
     const ordersHash = this.#hashOrders(aggregatedOrders);
     const ordersChanged = ordersHash !== this.#cachedOrdersHash;
@@ -5094,8 +5162,13 @@ export class HyperLiquidSubscriptionService {
         if (orders !== null) {
           callback(orders, undefined, true);
         }
-      } else if (this.#cachedOrders) {
-        callback(this.#cachedOrders);
+      } else {
+        this.#pruneStaleEpochReconciliation(
+          this.#clientService.getConnectionEpoch(),
+        );
+        if (this.#cachedOrders) {
+          callback(this.#cachedOrders);
+        }
       }
     } catch (error) {
       unsubscribe();
@@ -5410,6 +5483,9 @@ export class HyperLiquidSubscriptionService {
    * @returns Cached orders array, or null if not initialized
    */
   public getCachedOrders(): Order[] | null {
+    this.#pruneStaleEpochReconciliation(
+      this.#clientService.getConnectionEpoch(),
+    );
     return this.#cachedOrders;
   }
 
@@ -5532,6 +5608,9 @@ export class HyperLiquidSubscriptionService {
       return null;
     }
     if (!requireComplete) {
+      this.#pruneStaleEpochReconciliation(
+        this.#clientService.getConnectionEpoch(),
+      );
       return this.#ordersCacheInitialized
         ? [...(this.#cachedOrders ?? [])]
         : null;
