@@ -25,7 +25,8 @@ const FRAME_ACCOUNTS_BY_KEYRING_TYPE: Record<string, FrameAccount> = {
  * Accounts of frame-only keyrings always are. EOAs are when delegated to the
  * PQ EIP-7702 DeleGator with a registered key, including EOAs that disabled
  * their ECDSA authority (EIP-7851), except for transactions with
- * an authorization list, which frame transactions cannot carry.
+ * an authorization list, which frame transactions cannot carry, or that force
+ * ECDSA signing.
  *
  * @param request - Request.
  * @param request.messenger - Controller messenger.
@@ -39,7 +40,8 @@ export async function getFrameAccount({
   messenger: TransactionControllerMessenger;
   transactionMeta: TransactionMeta;
 }): Promise<FrameAccount | undefined> {
-  const { chainId, networkClientId, txParams } = transactionMeta;
+  const { chainId, isECDSAForced, networkClientId, txParams } =
+    transactionMeta;
   const from = txParams.from as Hex;
 
   const keyringAccount = getKeyringFrameAccount(messenger, from);
@@ -49,6 +51,7 @@ export async function getFrameAccount({
   }
 
   if (
+    isECDSAForced ||
     !getPQ7702DelegatorAddress(chainId) ||
     txParams.authorizationList?.length
   ) {
@@ -105,6 +108,7 @@ export { getPQAccountAddress } from './pq-account/pq-account.js';
 export {
   getPQ7702DelegatorAddress,
   getPQ7702RegisterKeyData,
+  isPQ7702Delegator,
   isPQ7702DisableECDSAData,
   isPQ7702RegisterKeyData,
 } from './pq-7702-account/pq-7702-account.js';

@@ -150,6 +150,17 @@ describe('Frame accounts', () => {
       ).toBeUndefined();
     });
 
+    it('returns undefined if the transaction forces ECDSA signing', async () => {
+      mockAccount(DELEGATION_CODE_MOCK);
+
+      expect(
+        await getFrameAccount({
+          messenger,
+          transactionMeta: createTransaction({ isECDSAForced: true }),
+        }),
+      ).toBeUndefined();
+    });
+
     it('returns undefined on chains without the PQ EIP-7702 DeleGator', async () => {
       expect(
         await getFrameAccount({

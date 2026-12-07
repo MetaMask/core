@@ -272,6 +272,12 @@ export type TransactionMeta = {
   id: string;
 
   /**
+   * EXPERIMENTAL. Whether to sign with the account's ECDSA key as a standard
+   * transaction, even if the account would otherwise send a frame transaction.
+   */
+  isECDSAForced?: boolean;
+
+  /**
    * Whether the transaction is signed externally.
    * No signing will be performed in the client and the `nonce` will be `undefined`.
    */
