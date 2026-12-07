@@ -42,7 +42,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Fetch derived identities on unlock only after `KeyringController:unlock` listeners have run, so the fetch no longer fails with `getBearerToken - unable to proceed, wallet is locked` and reports an error on every unlock ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+- Fetch derived identities on unlock only after `KeyringController:unlock` listeners have run, so the fetch no longer fails with `getBearerToken - unable to proceed, wallet is locked` and reports an error on every unlock ([#11973](https://github.com/MetaMask/core/pull/11973))
 
 ## [1.1.1]
 
