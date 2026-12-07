@@ -148,8 +148,8 @@ After an atomic operation, the controller does not automatically remove an empty
   instance is still registered. It rejects queued updates for a detached or replaced
   keyring. Adapters must pass the identity of the instance registered with the controller.
 - **Cost:** while holding the mutex, the controller takes a wallet snapshot and runs
-  the mutation action. If state changed, it validates, serializes, and encrypts the
-  wallet. Keep remote work outside the action.
+  the mutation action. After every successful action, it validates, serializes, and
+  encrypts the wallet, even if unchanged. Keep remote work outside the action.
 - **No rollback:** a successful commit remains in place even if the operation later
   fails. If the action throws, any partial changes remain in memory, but that update
   does not write the vault. If writing the vault fails, the changes also remain in

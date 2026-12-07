@@ -3047,7 +3047,8 @@ export class KeyringController<
   }
 
   /**
-   * Run an atomic mutation under the controller lock and persist session changes.
+   * Run an atomic mutation under the controller lock and persist the session,
+   * even if the action leaves it unchanged.
    * Atomic keyrings serialize their own operations outside this lock.
    * If the action fails, its mutations remain in memory but are not persisted
    * by this call. No rollback is attempted.
@@ -3071,9 +3072,7 @@ export class KeyringController<
         );
       }
 
-      const transaction = await this.#beginWalletTransaction(
-        persistWhenSessionChanged,
-      );
+      const transaction = await this.#beginWalletTransaction(() => true);
       await action();
       await transaction.commit();
     });

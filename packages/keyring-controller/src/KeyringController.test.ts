@@ -8332,6 +8332,96 @@ describe('KeyringController atomic keyring support', () => {
     );
   });
 
+  it('persists an identical atomic update after a failed vault write', async () => {
+    const remote = createFakeRemoteService();
+
+    await withController(
+      { keyringBuilders: [buildFakeAtomicKeyringBuilder(remote)] },
+      async ({ controller, encryptor }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const fake = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+        const { vault } = controller.state;
+        const encryptSpy = vi
+          .spyOn(encryptor, 'encryptWithKey')
+          .mockRejectedValueOnce(new Error('vault write failed'));
+
+        await expect(fake.stage()).rejects.toThrow('vault write failed');
+        expect(fake.state.status).toBe('staged');
+        expect(controller.state.vault).toBe(vault);
+
+        // The retry assigns the same state, but must still persist it.
+        await fake.stage();
+        expect(encryptSpy).toHaveBeenCalledTimes(2);
+
+        await controller.setLocked();
+        await controller.submitPassword(password);
+
+        const restored = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+        expect(restored.state.status).toBe('staged');
+      },
+    );
+  });
+
+  it('persists an identical atomic update after an action mutates and throws', async () => {
+    const remote = createFakeRemoteService();
+
+    await withController(
+      { keyringBuilders: [buildFakeAtomicKeyringBuilder(remote)] },
+      async ({ controller, encryptor }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const fake = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+        const { vault } = controller.state;
+        const encryptSpy = vi.spyOn(encryptor, 'encryptWithKey');
+
+        await expect(
+          fake.commit(() => {
+            fake.state.status = 'staged';
+            throw new Error('action failed');
+          }),
+        ).rejects.toThrow('action failed');
+        expect(fake.state.status).toBe('staged');
+        expect(controller.state.vault).toBe(vault);
+        expect(encryptSpy).not.toHaveBeenCalled();
+
+        await fake.stage();
+        expect(encryptSpy).toHaveBeenCalledTimes(1);
+
+        await controller.setLocked();
+        await controller.submitPassword(password);
+
+        const restored = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+        expect(restored.state.status).toBe('staged');
+      },
+    );
+  });
+
+  it('persists a successful atomic update even when its action does nothing', async () => {
+    const remote = createFakeRemoteService();
+
+    await withController(
+      { keyringBuilders: [buildFakeAtomicKeyringBuilder(remote)] },
+      async ({ controller, encryptor }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const fake = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+        const encryptSpy = vi.spyOn(encryptor, 'encryptWithKey');
+
+        await fake.commit(() => undefined);
+
+        expect(encryptSpy).toHaveBeenCalledTimes(1);
+      },
+    );
+  });
+
   it('cleans up an atomic keyring when its registration cannot be persisted', async () => {
     const remote = createFakeRemoteService();
     const destroy = vi.fn(async (): Promise<void> => undefined);
