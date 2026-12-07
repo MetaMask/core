@@ -441,6 +441,24 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(listedIds()).toStrictEqual([]);
   });
 
+  it('keeps an order reported final while its DEX was disabled out of a stale snapshot after re-enable', async () => {
+    await subscribeOrders();
+    const tsla = row(5, { coin: `${HIP3_DEX}:TSLA` });
+    snapshot(HIP3_DEX, [tsla]);
+    expect(listedIds()).toStrictEqual(['5']);
+
+    await service.updateFeatureFlags(true, [], [], []);
+    updates([{ order: tsla, status: 'filled', statusTimestamp: 100 }]);
+    await service.updateFeatureFlags(true, [HIP3_DEX], [], []);
+    await flush();
+    snapshot(HIP3_DEX, [tsla]);
+
+    expect(listedIds()).toStrictEqual([]);
+    expect(service.getCachedOpenOrdersForDex(HIP3_DEX, USER)).toStrictEqual([]);
+    service.reconcileRestingOrderAck(USER, tsla);
+    expect(listedIds()).toStrictEqual([]);
+  });
+
   it('shows the first snapshot size of a re-enabled DEX over a size streamed before it was disabled', async () => {
     await subscribeOrders();
     const tsla = row(5, { coin: `${HIP3_DEX}:TSLA` });

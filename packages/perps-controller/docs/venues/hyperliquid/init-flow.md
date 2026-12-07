@@ -151,6 +151,7 @@ applied per order id in `statusTimestamp` order.
   displayed list and the raw list used for order validation change together.
 - Disabling a HIP-3 DEX forgets its recorded sizes and acknowledged orders,
   so its first snapshot after it is enabled again sets the sizes. Final
-  statuses are kept.
+  statuses are kept, including those `orderUpdates` reports while the DEX is
+  disabled.
 
 Code: `src/services/HyperLiquidSubscriptionService.ts` `#ensureClearinghouseStateSubscription`, `#ensureOpenOrdersSubscription`, `#ensureOrderUpdatesSubscription`, `reconcileRestingOrderAck`, `#ensureGlobalAllMidsSubscription`, `#createDexAllMidsSubscription`, `#createAssetCtxsSubscription`, `#ensureGlobalFastAssetCtxsSubscription`.

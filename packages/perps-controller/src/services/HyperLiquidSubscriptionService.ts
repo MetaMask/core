@@ -3387,10 +3387,12 @@ export class HyperLiquidSubscriptionService {
     const touchedDexs = new Set<string>();
     for (const { order, status, statusTimestamp } of updates) {
       const dex = parseAssetName(order.coin).dex ?? '';
-      if (
-        !this.#userDataDexBindings.has(dex) ||
-        this.#finalOrderIds.has(order.oid)
-      ) {
+      const bound = this.#userDataDexBindings.has(dex);
+      const final = isTerminalOrderStatus(status);
+      // The stream stays bound to the wallet while a HIP-3 DEX is disabled, so
+      // its final statuses are still recorded; a delayed snapshot after the DEX
+      // is enabled again must not bring the order back.
+      if ((!bound && !final) || this.#finalOrderIds.has(order.oid)) {
         continue;
       }
       const previous = this.#openOrderOverlays.get(order.oid);
@@ -3400,7 +3402,7 @@ export class HyperLiquidSubscriptionService {
       ) {
         continue;
       }
-      if (isTerminalOrderStatus(status)) {
+      if (final) {
         this.#finalOrderIds.add(order.oid);
         this.#openOrderOverlays.delete(order.oid);
       } else {
@@ -3416,7 +3418,9 @@ export class HyperLiquidSubscriptionService {
           seenAt: now,
         });
       }
-      touchedDexs.add(dex);
+      if (bound) {
+        touchedDexs.add(dex);
+      }
     }
     for (const dex of touchedDexs) {
       this.#republishReconciledDexOrders(dex);
