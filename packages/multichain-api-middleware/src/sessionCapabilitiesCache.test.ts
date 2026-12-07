@@ -280,5 +280,60 @@ describe('createSessionCapabilitiesCache', () => {
       expect(computeCapabilities).toHaveBeenCalledTimes(2);
       expect(await cache.getCapabilities(params)).toStrictEqual({});
     });
+
+    it('leaves the cache untouched when an in flight computation fails after it was called', async () => {
+      const first = createDeferredPromise<typeof CAPABILITIES>();
+      const computeCapabilities = vi
+        .fn()
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValueOnce(CAPABILITIES);
+      const { cache } = setup(computeCapabilities);
+      const params = { address: ADDRESS, chainIds: ['0x1' as const] };
+      const inFlight = cache.getCapabilities(params);
+
+      cache.clear();
+      first.reject(new Error('rpc down'));
+
+      await expect(inFlight).rejects.toThrow('rpc down');
+      expect(await cache.getCapabilities(params)).toStrictEqual(CAPABILITIES);
+      expect(computeCapabilities).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('options', () => {
+    it('uses the real clock and default freshness when they are not provided', async () => {
+      vi.mocked(getEip5792Capabilities).mockResolvedValue(CAPABILITIES);
+      const cache = createSessionCapabilitiesCache({
+        getHooks: () => ({}) as GetCapabilitiesHooks,
+        messenger: {} as EIP5792Messenger,
+      });
+      const params = { address: ADDRESS, chainIds: ['0x1' as const] };
+
+      expect(await cache.getCapabilities(params)).toStrictEqual({});
+      await flushPromises();
+      expect(await cache.getCapabilities(params)).toStrictEqual(CAPABILITIES);
+      expect(getEip5792Capabilities).toHaveBeenCalledTimes(1);
+    });
+
+    it('honors a custom freshness window', async () => {
+      const computeCapabilities = vi.fn().mockResolvedValue(CAPABILITIES);
+      vi.mocked(getEip5792Capabilities).mockImplementation(computeCapabilities);
+      const clock = { time: 1_000 };
+      const cache = createSessionCapabilitiesCache({
+        getHooks: () => ({}) as GetCapabilitiesHooks,
+        messenger: {} as EIP5792Messenger,
+        now: () => clock.time,
+        freshMs: 10,
+        waitOnCold: true,
+      });
+      const params = { address: ADDRESS, chainIds: ['0x1' as const] };
+      await cache.getCapabilities(params);
+
+      clock.time += 11;
+      await cache.getCapabilities(params);
+      await flushPromises();
+
+      expect(computeCapabilities).toHaveBeenCalledTimes(2);
+    });
   });
 });
