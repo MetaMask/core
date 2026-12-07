@@ -79,6 +79,294 @@ describe('ProfileMetricsController', () => {
     vi.useFakeTimers();
   });
 
+  describe('syncNow', () => {
+    const address = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
+    const preparedState = {
+      initialEnqueueCompleted: true,
+      proofBackfillEnqueued: true,
+      accountSourceBackfillEnqueued: true,
+      reportedAccounts: [address],
+    };
+
+    it('is exposed through the messenger and skips the initial delay', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const startPolling = vi.spyOn(controller, 'startPolling');
+
+        const result = await rootMessenger.call(
+          'ProfileMetricsController:syncNow',
+        );
+
+        expect(result).toStrictEqual({
+          status: 'completed',
+          queue: null,
+          reconciliation: [],
+        });
+        expect(controller.state.initialDelayEndTimestamp).toBe(Date.now());
+        expect(controller.state.syncStatus).toBe('idle');
+        expect(startPolling).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+      });
+    });
+
+    it('prepares outstanding accounts after consent was unavailable on unlock', async () => {
+      await withController(
+        async ({
+          controller,
+          rootMessenger,
+          registerAccounts,
+          assertUserOptedIn,
+          mockSubmitMetrics,
+        }) => {
+          registerAccounts([createMockAccount(address, false)]);
+          assertUserOptedIn.mockReturnValue(false);
+          rootMessenger.publish('KeyringController:unlock');
+          await vi.advanceTimersByTimeAsync(0);
+          expect(controller.state.initialEnqueueCompleted).toBe(false);
+          assertUserOptedIn.mockReturnValue(true);
+
+          const result = await controller.syncNow();
+
+          expect(result).toMatchObject({
+            status: 'completed',
+            queue: { submittedAccountCount: 1, remainingAccountCount: 0 },
+          });
+          expect(mockSubmitMetrics).toHaveBeenCalledOnce();
+          expect(controller.state.initialEnqueueCompleted).toBe(true);
+          expect(controller.state.accountSourceBackfillEnqueued).toBe(true);
+          controller.stopAllPolling();
+        },
+      );
+    });
+
+    it('retries reported accounts after a failed repair without requeueing them', async () => {
+      await withController(
+        {
+          options: { state: { ...preparedState, initialDelayEndTimestamp: 0 } },
+        },
+        async ({
+          controller,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockFetchNonces,
+          mockSignProof,
+          mockSubmitMetrics,
+        }) => {
+          registerAccounts([createMockAccount(address)]);
+          mockFetchVerifiedAccounts.mockRejectedValueOnce(
+            new HttpError(503, 'private'),
+          );
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+          await controller._executePoll();
+          await controller._executePoll();
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledOnce();
+          mockFetchVerifiedAccounts.mockResolvedValue([]);
+          mockFetchNonces.mockResolvedValue({ [address]: 'fresh-nonce' });
+          mockSignProof.mockResolvedValue({
+            nonce: 'fresh-nonce',
+            signature: 'signature',
+          });
+
+          const result = await controller.syncNow();
+
+          expect(result).toMatchObject({
+            status: 'completed',
+            queue: null,
+            reconciliation: [{ outcome: 'success', proofSubmittedCount: 1 }],
+          });
+          expect(mockSubmitMetrics).toHaveBeenCalledOnce();
+          expect(controller.state.syncQueue).toStrictEqual({});
+          await controller._executePoll();
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(2);
+        },
+      );
+    });
+
+    it('returns sanitized failures instead of treating caught repair failures as success', async () => {
+      await withController(
+        { options: { state: preparedState } },
+        async ({ controller, registerAccounts, mockFetchVerifiedAccounts }) => {
+          registerAccounts([createMockAccount(address)]);
+          mockFetchVerifiedAccounts.mockRejectedValue(
+            new HttpError(503, 'private-token'),
+          );
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+          const result = await controller.syncNow();
+
+          expect(result).toMatchObject({
+            status: 'completed',
+            reconciliation: [
+              {
+                outcome: 'failed',
+                failures: [{ stage: 'fetch_verified', httpStatus: 503 }],
+              },
+            ],
+          });
+          expect(JSON.stringify(result)).not.toContain('private-token');
+          expect(JSON.stringify(result)).not.toContain(address);
+          expect(controller.state.syncStatus).toBe('idle');
+        },
+      );
+    });
+
+    it('skips signing and submission for accounts already verified by the backend', async () => {
+      await withController(
+        { options: { state: preparedState } },
+        async ({
+          controller,
+          registerAccounts,
+          mockFetchNonces,
+          mockSignProof,
+          mockSubmitMetrics,
+        }) => {
+          registerAccounts([createMockAccount(address)]);
+
+          expect(await controller.syncNow()).toMatchObject({
+            status: 'completed',
+            reconciliation: [{ outcome: 'no_work' }],
+          });
+          expect(mockFetchNonces).not.toHaveBeenCalled();
+          expect(mockSignProof).not.toHaveBeenCalled();
+          expect(mockSubmitMetrics).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    it.each(['not_opted_in', 'locked'] as const)(
+      'does not bypass %s',
+      async (reason) => {
+        await withController(
+          async ({
+            controller,
+            assertUserOptedIn,
+            mockIsUnlocked,
+            mockSubmitMetrics,
+            mockFetchVerifiedAccounts,
+          }) => {
+            mockIsUnlocked.mockReturnValue(reason !== 'locked');
+            assertUserOptedIn.mockReturnValue(reason !== 'not_opted_in');
+
+            expect(await controller.syncNow()).toStrictEqual({
+              status: 'skipped',
+              reason,
+            });
+            expect(controller.state.initialDelayEndTimestamp).toBeUndefined();
+            expect(controller.state.initialEnqueueCompleted).toBe(false);
+            expect(controller.state.syncStatus).toBe('idle');
+            expect(mockSubmitMetrics).not.toHaveBeenCalled();
+            expect(mockFetchVerifiedAccounts).not.toHaveBeenCalled();
+          },
+        );
+      },
+    );
+
+    it('exposes syncing status during scheduled and explicit runs', async () => {
+      await withController(
+        {
+          options: { state: { ...preparedState, initialDelayEndTimestamp: 0 } },
+        },
+        async ({ controller, registerAccounts, mockFetchVerifiedAccounts }) => {
+          registerAccounts([createMockAccount(address)]);
+          mockFetchVerifiedAccounts.mockImplementation(async () => {
+            expect(controller.state.syncStatus).toBe('syncing');
+            return [{ account: address, scopes: ['eip155:1'] }];
+          });
+
+          await controller._executePoll();
+          expect(controller.state.syncStatus).toBe('idle');
+          await controller.syncNow();
+          expect(controller.state.syncStatus).toBe('idle');
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(2);
+        },
+      );
+    });
+
+    it('restores idle status and rejects unexpected preparation errors', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        const error = new Error('Accounts unavailable');
+        rootMessenger.unregisterActionHandler('AccountsController:getState');
+        rootMessenger.registerActionHandler(
+          'AccountsController:getState',
+          () => {
+            throw error;
+          },
+        );
+
+        await expect(controller.syncNow()).rejects.toThrow(error);
+
+        expect(controller.state.syncStatus).toBe('idle');
+      });
+    });
+
+    it('returns circuit-breaker failures and retains queued accounts for retry', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              ...preparedState,
+              syncQueue: { null: [{ address, scopes: ['eip155:1'] }] },
+            },
+          },
+        },
+        async ({ controller, mockSubmitMetrics }) => {
+          mockSubmitMetrics.mockRejectedValue(new BrokenCircuitError());
+          vi.spyOn(console, 'error').mockImplementation(() => undefined);
+
+          const result = await controller.syncNow();
+
+          expect(result).toMatchObject({
+            status: 'completed',
+            queue: {
+              submittedAccountCount: 0,
+              remainingAccountCount: 1,
+              failures: [{ stage: 'submit', breakerStatus: 'open' }],
+            },
+          });
+          expect(controller.state.syncQueue.null).toHaveLength(1);
+          expect(controller.state.syncStatus).toBe('idle');
+        },
+      );
+    });
+
+    it('serializes explicit runs with a scheduled tick and rechecks lock before queued work', async () => {
+      await withController(
+        {
+          options: { state: { ...preparedState, initialDelayEndTimestamp: 0 } },
+        },
+        async ({
+          controller,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockIsUnlocked,
+        }) => {
+          registerAccounts([createMockAccount(address)]);
+          let release = (): void => undefined;
+          const pending = new Promise<{ account: string; scopes: string[] }[]>(
+            (resolve) => {
+              release = (): void => resolve([]);
+            },
+          );
+          mockFetchVerifiedAccounts.mockReturnValue(pending);
+          const poll = controller._executePoll();
+          await vi.waitFor(() =>
+            expect(mockFetchVerifiedAccounts).toHaveBeenCalledOnce(),
+          );
+          const immediate = controller.syncNow();
+          mockIsUnlocked.mockReturnValue(false);
+          release();
+          await poll;
+
+          expect(await immediate).toStrictEqual({
+            status: 'skipped',
+            reason: 'locked',
+          });
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledOnce();
+          expect(controller.state.syncStatus).toBe('idle');
+        },
+      );
+    });
+  });
+
   describe('proof reconciliation', () => {
     const address = '0x71C7656EC7ab88b098defB751B7401B5f6d8976F';
     const otherAddress = '0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359';
@@ -2190,7 +2478,9 @@ describe('ProfileMetricsController', () => {
               callSpy.mockClear();
               await controller._executePoll();
 
-              expect(callSpy).not.toHaveBeenCalled();
+              expect(callSpy).toHaveBeenCalledExactlyOnceWith(
+                'KeyringController:isUnlocked',
+              );
               expect(mockSubmitMetrics).not.toHaveBeenCalled();
             },
           );
@@ -3254,7 +3544,11 @@ describe('ProfileMetricsController', () => {
             controller.metadata,
             'usedInUi',
           ),
-        ).toMatchInlineSnapshot(`{}`);
+        ).toMatchInlineSnapshot(`
+          {
+            "syncStatus": "idle",
+          }
+        `);
       });
     });
   });
@@ -3279,6 +3573,7 @@ type WithControllerCallback<ReturnValue> = (payload: {
   messenger: ProfileMetricsControllerMessenger;
   assertUserOptedIn: Mock<() => boolean>;
   getMetaMetricsId: Mock<() => string>;
+  mockIsUnlocked: Mock<() => boolean>;
   mockSubmitMetrics: Mock<
     (request: ProfileMetricsSubmitMetricsRequest) => Promise<void>
   >;
@@ -3333,6 +3628,7 @@ function getMessenger(
     messenger,
     actions: [
       'AccountsController:getState',
+      'KeyringController:isUnlocked',
       'ProfileMetricsService:submitMetrics',
       'ProfileMetricsService:fetchNonces',
       'ProfileMetricsService:fetchVerifiedAccounts',
@@ -3374,6 +3670,7 @@ async function withController<ReturnValue>(
     .mockRejectedValue(new Error('mockSignProof not configured for this test'));
   const mockAssertUserOptedIn = vi.fn().mockReturnValue(true);
   const mockGetMetaMetricsId = vi.fn().mockReturnValue('test-metrics-id');
+  const mockIsUnlocked = vi.fn().mockReturnValue(true);
 
   // Default to an empty `AccountsController` state so existing tests that
   // do not exercise the proof-signing path keep the no-proof, submit-raw
@@ -3394,6 +3691,10 @@ async function withController<ReturnValue>(
   );
 
   const rootMessenger = getRootMessenger();
+  rootMessenger.registerActionHandler(
+    'KeyringController:isUnlocked',
+    mockIsUnlocked,
+  );
   rootMessenger.registerActionHandler(
     'ProfileMetricsService:submitMetrics',
     mockSubmitMetrics,
@@ -3436,6 +3737,7 @@ async function withController<ReturnValue>(
     messenger,
     assertUserOptedIn: mockAssertUserOptedIn,
     getMetaMetricsId: mockGetMetaMetricsId,
+    mockIsUnlocked,
     mockSubmitMetrics,
     mockFetchNonces,
     mockSignProof,
