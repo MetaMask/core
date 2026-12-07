@@ -2,7 +2,7 @@ import type { MethodHandler } from '@metamask/json-rpc-engine/v2';
 import type { Json, JsonRpcParams } from '@metamask/utils';
 
 import type { DefaultActions } from '../initialization/defaults.js';
-import type { DefaultApiMiddlewareContext } from './default/types.js';
+import type { DefaultApiMiddlewareContext } from './handlers/types.js';
 
 /**
  * A method handler that can be added to the default API. It may only use
