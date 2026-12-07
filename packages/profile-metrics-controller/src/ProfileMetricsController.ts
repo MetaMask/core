@@ -504,10 +504,14 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
       if (!this.#isInitialDelayComplete()) {
         return { status: 'skipped', reason: 'initial_delay' };
       }
+      const { accounts } = this.messenger.call(
+        'AccountsController:getState',
+      ).internalAccounts;
+      const hasAccounts = Object.keys(accounts).length > 0;
       if (
         !immediate &&
         !this.#hasQueuedAccounts() &&
-        this.#proofReconciliationAttempted
+        (this.#proofReconciliationAttempted || !hasAccounts)
       ) {
         return { status: 'completed', queue: null, reconciliation: [] };
       }

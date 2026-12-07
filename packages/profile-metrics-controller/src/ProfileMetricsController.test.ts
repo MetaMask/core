@@ -313,6 +313,41 @@ describe('ProfileMetricsController', () => {
       );
     });
 
+    it('keeps empty scheduled ticks quiet without consuming reconciliation before accounts load', async () => {
+      await withController(
+        {
+          options: { state: { ...preparedState, initialDelayEndTimestamp: 0 } },
+        },
+        async ({
+          controller,
+          rootMessenger,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockSubmitMetrics,
+        }) => {
+          const onStateChange = vi.fn();
+          rootMessenger.subscribe(
+            'ProfileMetricsController:stateChange',
+            onStateChange,
+          );
+
+          await controller._executePoll();
+          await controller._executePoll();
+
+          expect(onStateChange).not.toHaveBeenCalled();
+          expect(controller.state.profileMetricsSyncStatus).toBe('idle');
+          expect(mockFetchVerifiedAccounts).not.toHaveBeenCalled();
+          expect(mockSubmitMetrics).not.toHaveBeenCalled();
+
+          registerAccounts([createMockAccount(address)]);
+          await controller._executePoll();
+
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(1);
+          expect(controller.state.profileMetricsSyncStatus).toBe('idle');
+        },
+      );
+    });
+
     it('restores idle status and rejects unexpected preparation errors', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         const error = new Error('Accounts unavailable');
@@ -2488,7 +2523,7 @@ describe('ProfileMetricsController', () => {
       });
 
       describe('when the initial delay period has ended', () => {
-        it('does not read accounts again or submit anything after reconciling an empty sync queue', async () => {
+        it('only checks unlock and account state after reconciling an empty sync queue', async () => {
           await withController(
             {
               options: {
@@ -2511,8 +2546,14 @@ describe('ProfileMetricsController', () => {
               callSpy.mockClear();
               await controller._executePoll();
 
-              expect(callSpy).toHaveBeenCalledExactlyOnceWith(
+              expect(callSpy).toHaveBeenCalledTimes(2);
+              expect(callSpy).toHaveBeenNthCalledWith(
+                1,
                 'KeyringController:isUnlocked',
+              );
+              expect(callSpy).toHaveBeenNthCalledWith(
+                2,
+                'AccountsController:getState',
               );
               expect(mockSubmitMetrics).not.toHaveBeenCalled();
             },
