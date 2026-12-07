@@ -491,6 +491,7 @@ export function setUpStrategyProvider(): {
     getOrdersCacheIfInitialized: vi.fn().mockReturnValue(null),
     // Abstraction-mode resolved-mode setter (unified account migration)
     setUserAbstractionMode: vi.fn(),
+    reconcileRestingOrderAck: vi.fn(),
   } as Partial<HyperLiquidSubscriptionService> as Mocked<HyperLiquidSubscriptionService>;
 
   // Mock constructors

@@ -18,6 +18,7 @@ import type {
   FrontendOpenOrdersResponse,
   ClearinghouseStateWsEvent,
   OpenOrdersWsEvent,
+  OrderUpdatesWsEvent,
   SpotStateWsEvent,
 } from '@nktkas/hyperliquid';
 
@@ -28,6 +29,7 @@ import {
 } from '../constants/perpsConfig.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type {
+  FrontendOrder,
   SpotClearinghouseStateResponse,
   HyperLiquidAbstractionMode,
 } from '../types/hyperliquid-types.js';
@@ -162,6 +164,24 @@ type PositionTriggerOrderMap = Map<
     stopLossOrders: PositionTriggerOrder[];
   }
 >;
+
+/**
+ * How long `orderUpdates` statuses and ACK-reconciled resting orders are kept
+ * to correct `openOrders` snapshots. Hyperliquid throttles those snapshots by
+ * up to ~5 s; past this window a snapshot is trusted as is, so a missed
+ * terminal frame cannot leave a ghost order behind.
+ */
+export const ORDER_RECONCILIATION_TTL_MS = 30_000;
+
+/**
+ * Whether an `orderUpdates` status is final: the order no longer rests.
+ *
+ * @param status - Order processing status from `orderUpdates`.
+ * @returns True for every status other than `open` and `triggered`.
+ */
+function isTerminalOrderStatus(status: string): boolean {
+  return status !== 'open' && status !== 'triggered';
+}
 
 /**
  * Service for managing HyperLiquid WebSocket subscriptions
@@ -523,6 +543,29 @@ export class HyperLiquidSubscriptionService {
   >();
 
   readonly #pendingOpenOrdersSubscriptions = new Map<string, Promise<void>>();
+
+  // One user-wide orderUpdates subscription (all DEXs) on the shared
+  // subscription client. Its frames correct the throttled per-DEX openOrders
+  // snapshots, which stay the authoritative order list.
+  #orderUpdatesSubscription?: ISubscription;
+
+  #orderUpdatesSubscriptionPromise?: Promise<void>;
+
+  // Latest orderUpdates status per order id. A frame older than the recorded
+  // statusTimestamp, or any frame after a final status, is ignored, and a
+  // snapshot row whose order is final here is dropped.
+  readonly #orderStatusLedger = new Map<
+    number,
+    { status: string; statusTimestamp: number; recordedAt: number }
+  >();
+
+  // Resting orders this client placed, inserted from the exchange ACK and kept
+  // until a snapshot carries them, they turn final, the connection changes or
+  // ORDER_RECONCILIATION_TTL_MS passes.
+  readonly #reconciledRestingOrders = new Map<
+    number,
+    { dex: string; order: FrontendOrder; recordedAt: number; epoch: number }
+  >();
 
   // Meta cache per DEX - populated by metaAndAssetCtxs, used by createAssetCtxsSubscription
   // This avoids redundant meta() API calls since metaAndAssetCtxs already returns meta data
@@ -2583,6 +2626,12 @@ export class HyperLiquidSubscriptionService {
         );
       }
 
+      // One user-wide orderUpdates subscription covers every DEX. It never
+      // rejects: the openOrders snapshots above work without it.
+      subscriptionPromises.push(
+        this.#ensureOrderUpdatesSubscription(binding, subscriptionClient),
+      );
+
       const handleWebData3 = (data: WebData3WsEvent): void => {
         if (!this.#isCurrentUserDataStream(binding, subscriptionClient)) {
           return;
@@ -3081,47 +3130,10 @@ export class HyperLiquidSubscriptionService {
             this.#orderSubscriberCount > 0 ||
             this.#positionSubscriberCount > 0
           ) {
-            // Retained positions can display whether protection is still active
-            // but can only size new orders after a valid clearinghouse frame.
-            const cachedPositions = this.#dexPositionsCache.get(cacheKey) ?? [];
-
-            // Extract TP/SL and process orders
-            const {
-              tpslMap,
-              tpslCountMap,
-              triggerOrderMap,
-              processedOrders: orders,
-            } = this.#extractTPSLFromOrders(
-              data.orders,
-              cachedPositions,
-              undefined,
-              this.#isPositionDexFresh(cacheKey),
-            );
-
-            // Update orders cache with processed orders
-            this.#dexOrdersCache.set(cacheKey, orders);
-            this.#dexRawOrdersCache.set(cacheKey, data.orders);
-            this.#dexOrdersEpoch.set(
+            this.#publishDexOpenOrders(
               cacheKey,
-              this.#clientService.getConnectionEpoch(),
+              this.#reconcileDexOpenOrders(cacheKey, data.orders, true),
             );
-
-            // Update positions with TP/SL if we have positions
-            if (cachedPositions.length > 0) {
-              const positionsWithTPSL = this.#mergeTPSLIntoPositions(
-                cachedPositions,
-                tpslMap,
-                tpslCountMap,
-                triggerOrderMap,
-              );
-              this.#dexPositionsCache.set(cacheKey, positionsWithTPSL);
-            }
-
-            // Mark this DEX as initialized (has sent first data)
-            this.#initializedDexs.add(cacheKey);
-
-            // Trigger aggregation and notify subscribers
-            this.#aggregateAndNotifySubscribers();
           }
         },
         this.#failureOptions(
@@ -3164,6 +3176,315 @@ export class HyperLiquidSubscriptionService {
       );
       throw error;
     }
+  }
+
+  /**
+   * Cache one DEX's raw open orders, re-derive its orders and TP/SL, and
+   * notify subscribers.
+   *
+   * @param cacheKey - The DEX identifier (empty string for main DEX).
+   * @param rawOrders - The DEX's open orders, already reconciled.
+   */
+  #publishDexOpenOrders(
+    cacheKey: string,
+    rawOrders: FrontendOpenOrdersResponse,
+  ): void {
+    // Retained positions can display whether protection is still active
+    // but can only size new orders after a valid clearinghouse frame.
+    const cachedPositions = this.#dexPositionsCache.get(cacheKey) ?? [];
+
+    // Extract TP/SL and process orders
+    const {
+      tpslMap,
+      tpslCountMap,
+      triggerOrderMap,
+      processedOrders: orders,
+    } = this.#extractTPSLFromOrders(
+      rawOrders,
+      cachedPositions,
+      undefined,
+      this.#isPositionDexFresh(cacheKey),
+    );
+
+    // Update orders cache with processed orders
+    this.#dexOrdersCache.set(cacheKey, orders);
+    this.#dexRawOrdersCache.set(cacheKey, rawOrders);
+    this.#dexOrdersEpoch.set(
+      cacheKey,
+      this.#clientService.getConnectionEpoch(),
+    );
+
+    // Update positions with TP/SL if we have positions
+    if (cachedPositions.length > 0) {
+      const positionsWithTPSL = this.#mergeTPSLIntoPositions(
+        cachedPositions,
+        tpslMap,
+        tpslCountMap,
+        triggerOrderMap,
+      );
+      this.#dexPositionsCache.set(cacheKey, positionsWithTPSL);
+    }
+
+    // Mark this DEX as initialized (has sent first data)
+    this.#initializedDexs.add(cacheKey);
+
+    // Trigger aggregation and notify subscribers
+    this.#aggregateAndNotifySubscribers();
+  }
+
+  /**
+   * Correct a DEX's open orders with what `orderUpdates` and exchange ACKs
+   * reported ahead of the throttled `openOrders` snapshot: drop orders that are
+   * final (a late snapshot cannot resurrect them), keep ACK-reconciled resting
+   * orders the snapshot does not list yet, and list each order id once.
+   *
+   * @param dex - The DEX identifier (empty string for main DEX).
+   * @param orders - The DEX's open orders: a fresh snapshot or the cached list.
+   * @param fromSnapshot - True for an `openOrders` snapshot, which confirms the
+   * reconciled orders it lists.
+   * @returns The reconciled open orders.
+   */
+  #reconcileDexOpenOrders(
+    dex: string,
+    orders: FrontendOpenOrdersResponse,
+    fromSnapshot: boolean,
+  ): FrontendOpenOrdersResponse {
+    const now = Date.now();
+    const epoch = this.#clientService.getConnectionEpoch();
+    for (const [oid, entry] of this.#orderStatusLedger) {
+      if (now - entry.recordedAt > ORDER_RECONCILIATION_TTL_MS) {
+        this.#orderStatusLedger.delete(oid);
+      }
+    }
+    const isFinal = (oid: number): boolean => {
+      const entry = this.#orderStatusLedger.get(oid);
+      return entry !== undefined && isTerminalOrderStatus(entry.status);
+    };
+
+    const listed = new Set<number>();
+    const reconciled: FrontendOpenOrdersResponse = [];
+    for (const order of orders) {
+      if (listed.has(order.oid) || isFinal(order.oid)) {
+        continue;
+      }
+      listed.add(order.oid);
+      reconciled.push(order);
+    }
+
+    for (const [oid, entry] of this.#reconciledRestingOrders) {
+      if (entry.dex !== dex) {
+        continue;
+      }
+      if (
+        (fromSnapshot && listed.has(oid)) ||
+        isFinal(oid) ||
+        entry.epoch !== epoch ||
+        now - entry.recordedAt > ORDER_RECONCILIATION_TTL_MS
+      ) {
+        this.#reconciledRestingOrders.delete(oid);
+        continue;
+      }
+      if (!listed.has(oid)) {
+        listed.add(oid);
+        reconciled.push(entry.order);
+      }
+    }
+    return reconciled;
+  }
+
+  /**
+   * Republish a DEX's cached open orders after a correction, provided this
+   * connection has already delivered its snapshot. Before that, the
+   * correction is applied when the snapshot arrives.
+   *
+   * @param dex - The DEX identifier (empty string for main DEX).
+   * @param patch - Optional change to the cached rows before reconciling.
+   */
+  #republishReconciledDexOrders(
+    dex: string,
+    patch?: (order: FrontendOrder) => FrontendOrder,
+  ): void {
+    const cached = this.#dexRawOrdersCache.get(dex);
+    if (
+      !cached ||
+      this.#dexOrdersEpoch.get(dex) !==
+        this.#clientService.getConnectionEpoch() ||
+      (this.#orderSubscriberCount === 0 && this.#positionSubscriberCount === 0)
+    ) {
+      return;
+    }
+    this.#publishDexOpenOrders(
+      dex,
+      this.#reconcileDexOpenOrders(
+        dex,
+        patch ? cached.map(patch) : cached,
+        false,
+      ),
+    );
+  }
+
+  /**
+   * Apply one `orderUpdates` frame. Statuses are kept per order id in
+   * `statusTimestamp` order; a final status removes the order at once, and an
+   * `open` status updates the remaining size of a known order (partial fill).
+   * An unknown `open` order is left to the snapshot, because `orderUpdates`
+   * carries no trigger or TP/SL details to build its row from.
+   *
+   * @param updates - The frame's order statuses.
+   */
+  #handleOrderUpdates(updates: OrderUpdatesWsEvent): void {
+    const now = Date.now();
+    const remaining = new Map<number, string>();
+    const touchedDexs = new Set<string>();
+    for (const { order, status, statusTimestamp } of updates) {
+      const previous = this.#orderStatusLedger.get(order.oid);
+      if (
+        previous &&
+        (isTerminalOrderStatus(previous.status) ||
+          previous.statusTimestamp > statusTimestamp)
+      ) {
+        continue;
+      }
+      this.#orderStatusLedger.set(order.oid, {
+        status,
+        statusTimestamp,
+        recordedAt: now,
+      });
+      const dex = parseAssetName(order.coin).dex ?? '';
+      if (!this.#userDataDexBindings.has(dex)) {
+        continue;
+      }
+      if (status === 'open') {
+        remaining.set(order.oid, order.sz);
+        const reconciled = this.#reconciledRestingOrders.get(order.oid);
+        if (reconciled) {
+          reconciled.order = { ...reconciled.order, sz: order.sz };
+        }
+      }
+      touchedDexs.add(dex);
+    }
+    for (const dex of touchedDexs) {
+      this.#republishReconciledDexOrders(dex, (order) => {
+        const sz = remaining.get(order.oid);
+        return sz === undefined || sz === order.sz ? order : { ...order, sz };
+      });
+    }
+  }
+
+  /**
+   * Show a resting order the exchange just acknowledged without waiting for
+   * the next throttled `openOrders` snapshot. The order is kept until a
+   * snapshot lists it and is dropped as soon as `orderUpdates` reports it
+   * final, so the snapshot stays the authoritative order list.
+   *
+   * @param userAddress - The wallet that placed the order.
+   * @param order - The acknowledged order, shaped as an `openOrders` row.
+   */
+  public reconcileRestingOrderAck(
+    userAddress: string,
+    order: FrontendOrder,
+  ): void {
+    if (
+      this.#userDataBinding?.address.toLowerCase() !== userAddress.toLowerCase()
+    ) {
+      return;
+    }
+    const dex = parseAssetName(order.coin).dex ?? '';
+    const status = this.#orderStatusLedger.get(order.oid)?.status;
+    if (
+      !this.#userDataDexBindings.has(dex) ||
+      (status !== undefined && isTerminalOrderStatus(status))
+    ) {
+      return;
+    }
+    this.#reconciledRestingOrders.set(order.oid, {
+      dex,
+      order,
+      recordedAt: Date.now(),
+      epoch: this.#clientService.getConnectionEpoch(),
+    });
+    this.#republishReconciledDexOrders(dex);
+  }
+
+  /**
+   * Ensure the single user-wide `orderUpdates` subscription exists on the
+   * shared subscription client. It only speeds up the order list, so a
+   * failure is logged and the `openOrders` snapshots carry on alone.
+   *
+   * @param binding - The user-data binding the subscription belongs to.
+   * @param subscriptionClient - The shared subscription client.
+   */
+  async #ensureOrderUpdatesSubscription(
+    binding: UserDataBinding,
+    subscriptionClient: NonNullable<
+      ReturnType<HyperLiquidClientService['getSubscriptionClient']>
+    >,
+  ): Promise<void> {
+    if (
+      this.#orderUpdatesSubscription ||
+      this.#orderUpdatesSubscriptionPromise
+    ) {
+      return;
+    }
+    const open = async (): Promise<void> => {
+      try {
+        const subscription = await subscriptionClient.orderUpdates(
+          { user: binding.address },
+          (data: OrderUpdatesWsEvent) => {
+            if (this.#isCurrentUserDataStream(binding, subscriptionClient)) {
+              this.#handleOrderUpdates(data);
+            }
+          },
+          this.#failureOptions(
+            subscriptionClient,
+            [],
+            'ensureOrderUpdatesSubscription',
+            () => {
+              this.#orderUpdatesSubscription = undefined;
+            },
+          ),
+        );
+        if (!this.#isCurrentUserDataStream(binding, subscriptionClient)) {
+          await subscription.unsubscribe().catch(() => undefined);
+          return;
+        }
+        this.#orderUpdatesSubscription = subscription;
+      } catch (error) {
+        this.#logErrorUnlessClearing(
+          ensureError(
+            error,
+            'HyperLiquidSubscriptionService.ensureOrderUpdatesSubscription',
+          ),
+          this.#getErrorContext('ensureOrderUpdatesSubscription'),
+        );
+      }
+    };
+    const pending = open().finally(() => {
+      if (this.#orderUpdatesSubscriptionPromise === pending) {
+        this.#orderUpdatesSubscriptionPromise = undefined;
+      }
+    });
+    this.#orderUpdatesSubscriptionPromise = pending;
+    await pending;
+  }
+
+  /**
+   * Unsubscribe the `orderUpdates` subscription and forget what it reported.
+   *
+   * @param context - Where it is torn down, for the log.
+   */
+  #teardownOrderUpdates(context: string): void {
+    const subscription = this.#orderUpdatesSubscription;
+    this.#orderUpdatesSubscription = undefined;
+    this.#orderUpdatesSubscriptionPromise = undefined;
+    this.#orderStatusLedger.clear();
+    this.#reconciledRestingOrders.clear();
+    subscription?.unsubscribe().catch((error: Error) => {
+      this.#logErrorUnlessClearing(
+        ensureError(error, `HyperLiquidSubscriptionService.${context}`),
+        this.#getErrorContext(`${context}.orderUpdates`),
+      );
+    });
   }
 
   /**
@@ -3480,6 +3801,8 @@ export class HyperLiquidSubscriptionService {
         });
         this.#openOrdersSubscriptions.clear();
       }
+
+      this.#teardownOrderUpdates('cleanupSharedWebData3ISubscription');
 
       // Clear pending subscription promises (race condition prevention)
       this.#pendingClearinghouseSubscriptions.clear();
@@ -6739,6 +7062,8 @@ export class HyperLiquidSubscriptionService {
     this.#openOrdersSubscriptions.clear();
     this.#pendingClearinghouseSubscriptions.clear();
     this.#pendingOpenOrdersSubscriptions.clear();
+    this.#orderUpdatesSubscription = undefined;
+    this.#orderUpdatesSubscriptionPromise = undefined;
     this.#spotStateSubscriptionGeneration += 1;
     this.#spotStateSubscriptions.clear();
     this.#spotStateSubscriptionPromises.clear();
@@ -6910,6 +7235,8 @@ export class HyperLiquidSubscriptionService {
       this.#openOrdersSubscriptions.clear();
       this.#pendingClearinghouseSubscriptions.clear();
       this.#pendingOpenOrdersSubscriptions.clear();
+      this.#orderUpdatesSubscription = undefined;
+      this.#orderUpdatesSubscriptionPromise = undefined;
 
       this.#spotStateSubscriptionGeneration += 1;
       this.#spotStateSubscriptions.clear();
@@ -7327,6 +7654,8 @@ export class HyperLiquidSubscriptionService {
       });
       this.#openOrdersSubscriptions.clear();
     }
+
+    this.#teardownOrderUpdates('clearAll');
 
     this.#deps.debugLogger.log(
       'HyperLiquid: Subscription service cleared (multi-DEX with individual subscriptions)',

@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Before enabling multiple venues, migrate Mobile (`usePerpsCancelAllOrders` / `usePerpsCloseAllPositions`), Extension (`perps-view.tsx`) and Terminal (`ControllerPerpsProvider`). Mobile sends unqualified IDs/all or symbols, Extension sends unqualified all flags, and Terminal sends unqualified IDs or symbols. Each must pass the confirmed venue or venue-qualified items and localize `perps.errors.batchSubmissionUnconfirmed` for `BATCH_SUBMISSION_UNCONFIRMED`.
 - Lighter TWAP orders now expose `orderType: 'twap'` rather than `'limit'`. Cancel-all reports `ORDER_STRATEGY_CANCEL_UNSUPPORTED` (`perps.errors.strategyCancelUnsupported`) instead of submitting ordinary cancellations. ([#11900](https://github.com/MetaMask/core/pull/11900))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Hyperliquid open orders no longer wait for the throttled `openOrders` snapshot (0.4–5 s). A resting limit order placed through `placeOrder` is listed as soon as the exchange acknowledges it, and one user-wide `orderUpdates` subscription on the existing WebSocket removes filled, cancelled or rejected orders and updates partially filled sizes right away. Snapshots stay authoritative, but cannot bring back an order already reported final. No WebSocket connection or HTTP request is added. ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 
 ### Removed
 

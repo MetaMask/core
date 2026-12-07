@@ -501,6 +501,7 @@ describe('HyperLiquidProvider', () => {
       getOrdersCacheIfInitialized: vi.fn().mockReturnValue(null),
       // Abstraction-mode resolved-mode setter (unified account migration)
       setUserAbstractionMode: vi.fn(),
+      reconcileRestingOrderAck: vi.fn(),
     } as Partial<HyperLiquidSubscriptionService> as Mocked<HyperLiquidSubscriptionService>;
 
     // Mock constructors
@@ -644,6 +645,112 @@ describe('HyperLiquidProvider', () => {
             }),
           ],
         }),
+      );
+    });
+
+    it('hands a resting limit order ACK to the open-orders cache', async () => {
+      const result = await provider.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        price: '51000',
+        orderType: 'limit',
+      });
+
+      expect(result.success).toBe(true);
+      const submitted = (mockClientService.getExchangeClient().order as Mock)
+        .mock.calls[0][0].orders[0];
+      expect(
+        mockSubscriptionService.reconcileRestingOrderAck,
+      ).toHaveBeenCalledWith('0x1234567890123456789012345678901234567890', {
+        coin: 'BTC',
+        side: 'B',
+        limitPx: String(submitted.p),
+        sz: String(submitted.s),
+        oid: 123,
+        timestamp: expect.any(Number),
+        origSz: String(submitted.s),
+        triggerCondition: 'N/A',
+        isTrigger: false,
+        triggerPx: '0',
+        children: [],
+        isPositionTpsl: false,
+        reduceOnly: false,
+        orderType: 'Limit',
+        tif: 'Gtc',
+        cloid: null,
+      });
+    });
+
+    it('leaves filled and trigger orders to the open-orders snapshot', async () => {
+      mockClientService.getExchangeClient = vi.fn().mockReturnValue(
+        createMockExchangeClient({
+          order: vi.fn().mockResolvedValue({
+            status: 'ok',
+            response: {
+              data: {
+                statuses: [
+                  { filled: { oid: 9, totalSz: '0.1', avgPx: '50000' } },
+                ],
+              },
+            },
+          }),
+        }),
+      );
+      const filled = await provider.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        price: '51000',
+        orderType: 'limit',
+      });
+
+      const triggerClient = createMockExchangeClient();
+      mockClientService.getExchangeClient = vi
+        .fn()
+        .mockReturnValue(triggerClient);
+      const trigger = await provider.placeOrder({
+        symbol: 'BTC',
+        isBuy: false,
+        size: '0.1',
+        orderType: 'stop_market',
+        triggerPrice: '45000',
+        currentPrice: 50000,
+      });
+
+      expect(filled).toMatchObject({ success: true, orderId: '9' });
+      expect(trigger).toMatchObject({ success: true, orderId: '123' });
+      expect(triggerClient.order).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orders: [
+            expect.objectContaining({ t: { trigger: expect.anything() } }),
+          ],
+        }),
+      );
+      expect(
+        mockSubscriptionService.reconcileRestingOrderAck,
+      ).not.toHaveBeenCalled();
+    });
+
+    it('still reports an accepted order when the ACK hand-off throws', async () => {
+      mockSubscriptionService.reconcileRestingOrderAck.mockImplementation(
+        () => {
+          throw new Error('cache failure');
+        },
+      );
+
+      const result = await provider.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        price: '51000',
+        orderType: 'limit',
+      });
+
+      expect(result).toMatchObject({ success: true, orderId: '123' });
+      expect(mockPlatformDependencies.logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'cache failure' }),
+        expect.anything(),
       );
     });
 

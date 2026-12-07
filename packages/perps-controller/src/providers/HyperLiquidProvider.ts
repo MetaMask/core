@@ -7713,8 +7713,9 @@ export class HyperLiquidProvider implements PerpsProvider {
         params.accountContext,
         'Order submission',
       );
+      const submittedOrders = this.#applySubscriptionCloid(orders);
       const result = await exchangeClient.order({
-        orders: this.#applySubscriptionCloid(orders),
+        orders: submittedOrders,
         grouping,
         ...(builder && { builder }),
       });
@@ -7736,6 +7737,46 @@ export class HyperLiquidProvider implements PerpsProvider {
       const filledOrder =
         isStatusObject(status) && 'filled' in status ? status.filled : null;
       /* eslint-enable no-restricted-syntax */
+
+      // Show the resting order now instead of after the next throttled
+      // openOrders snapshot. Only a plain limit order: a trigger order's row
+      // needs trigger details the snapshot supplies. The order is already
+      // accepted, so a failure here must not report it as failed.
+      const mainOrder = submittedOrders[0];
+      if (restingOrder && mainOrder && 'limit' in mainOrder.t) {
+        const size = String(mainOrder.s);
+        try {
+          this.#subscriptionService.reconcileRestingOrderAck(
+            params.accountContext.userAddress,
+            {
+              coin: symbol,
+              side: mainOrder.b ? 'B' : 'A',
+              limitPx: String(mainOrder.p),
+              sz: size,
+              oid: restingOrder.oid,
+              timestamp: Date.now(),
+              origSz: size,
+              triggerCondition: 'N/A',
+              isTrigger: false,
+              triggerPx: '0',
+              children: [],
+              isPositionTpsl: false,
+              reduceOnly: mainOrder.r ?? false,
+              orderType: 'Limit',
+              tif: mainOrder.t.limit.tif,
+              cloid: restingOrder.cloid ?? null,
+            },
+          );
+        } catch (reconcileError) {
+          this.#deps.logger.error(
+            ensureError(
+              reconcileError,
+              'HyperLiquidProvider.submitOrderWithRollback',
+            ),
+            this.#getErrorContext('reconcileRestingOrderAck', { symbol }),
+          );
+        }
+      }
 
       // Success - auto-rebalance excess funds
       if (isHip3Order && transferInfo && dexName) {
