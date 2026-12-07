@@ -268,10 +268,10 @@ export type ProfileMetricsSyncQueueResult = {
 };
 
 /** Transient execution status shared by scheduled and explicit syncs. */
-export type SyncStatus = 'idle' | 'syncing';
+export type ProfileMetricsSyncStatus = 'idle' | 'syncing';
 
 /** A finished attempt, not a guarantee of backend account verification. */
-export type SyncResult =
+export type ProfileMetricsSyncResult =
   | {
       status: 'skipped';
       reason: 'not_opted_in' | 'locked' | 'initial_delay';
