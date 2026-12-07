@@ -546,10 +546,11 @@ export class HyperLiquidSubscriptionService {
 
   // Latest orderUpdates status and remaining size per order id. A frame older
   // than the recorded statusTimestamp, or any frame after a final status, is
-  // ignored. Snapshot rows are dropped while final here and take the streamed
-  // size while open. An entry is released only when a snapshot of its DEX,
-  // received ORDER_RECONCILIATION_TTL_MS or more after the status, no longer
-  // lists the order.
+  // ignored. Snapshot rows are dropped while final here. A final status is
+  // kept for the whole stream session (teardown or DEX retirement clears it),
+  // because no frame proves a delayed snapshot can no longer arrive. An open
+  // entry is released once a snapshot of its DEX, received
+  // ORDER_RECONCILIATION_TTL_MS or more after the status, no longer lists it.
   readonly #orderStatusLedger = new Map<
     number,
     {
@@ -557,6 +558,7 @@ export class HyperLiquidSubscriptionService {
       status: string;
       statusTimestamp: number;
       sz: string;
+      origSz: string;
       recordedAt: number;
     }
   >();
@@ -1083,6 +1085,7 @@ export class HyperLiquidSubscriptionService {
           this.#dexOrdersCache.delete(dex);
           this.#dexRawOrdersCache.delete(dex);
           this.#dexVenueOrders.delete(dex);
+          this.#forgetDexReconciliation(dex);
           this.#dexPositionsEpoch.delete(dex);
           this.#dexOrdersEpoch.delete(dex);
           this.#expectedDexs.delete(dex);
@@ -2949,6 +2952,7 @@ export class HyperLiquidSubscriptionService {
                 : this.#extractTPSLFromOrders([], positions, cachedOrders);
             if (latestRawOrders) {
               this.#dexOrdersCache.set(cacheKey, processedOrders);
+              this.#dexRawOrdersCache.set(cacheKey, latestRawOrders);
             }
             positionsWithTPSL = this.#mergeTPSLIntoPositions(
               positions,
@@ -3244,9 +3248,9 @@ export class HyperLiquidSubscriptionService {
   /**
    * Correct a DEX's last venue snapshot with what `orderUpdates` and exchange
    * ACKs reported since: drop orders that are final (a late snapshot cannot
-   * resurrect them), use the streamed remaining size of open orders, add
-   * ACK-reconciled resting orders the snapshot does not list yet, and list
-   * each order id once.
+   * resurrect them), keep the smaller remaining size of the snapshot and the
+   * stream for the same order version, add ACK-reconciled resting orders the
+   * snapshot does not list yet, and list each order id once.
    *
    * @param dex - The DEX identifier (empty string for main DEX).
    * @param fromSnapshot - True when the venue snapshot just arrived; it
@@ -3266,6 +3270,7 @@ export class HyperLiquidSubscriptionService {
       for (const [oid, entry] of this.#orderStatusLedger) {
         if (
           entry.dex === dex &&
+          !isTerminalOrderStatus(entry.status) &&
           !inSnapshot.has(oid) &&
           now - entry.recordedAt >= ORDER_RECONCILIATION_TTL_MS
         ) {
@@ -3277,9 +3282,20 @@ export class HyperLiquidSubscriptionService {
       const entry = this.#orderStatusLedger.get(oid);
       return entry !== undefined && isTerminalOrderStatus(entry.status);
     };
+    // Fills only shrink an order, so for the same order version (same
+    // original size) the smaller remaining size is the newer one, whichever
+    // source reported it. A different original size means the order was
+    // modified; the venue row is used until a frame reports the new version.
     const withStreamedSize = (order: FrontendOrder): FrontendOrder => {
-      const sz = this.#orderStatusLedger.get(order.oid)?.sz;
-      return sz === undefined || sz === order.sz ? order : { ...order, sz };
+      const entry = this.#orderStatusLedger.get(order.oid);
+      if (
+        entry === undefined ||
+        entry.origSz !== order.origSz ||
+        Number(entry.sz) >= Number(order.sz)
+      ) {
+        return order;
+      }
+      return { ...order, sz: entry.sz };
     };
 
     const listed = new Set<number>();
@@ -3369,6 +3385,7 @@ export class HyperLiquidSubscriptionService {
         status,
         statusTimestamp,
         sz: order.sz,
+        origSz: order.origSz,
         recordedAt: now,
       });
       touchedDexs.add(dex);
@@ -3483,6 +3500,26 @@ export class HyperLiquidSubscriptionService {
     });
     this.#orderUpdatesSubscriptionPromise = pending;
     await pending;
+  }
+
+  /**
+   * Forget the order statuses and ACK rows of a DEX whose streams are retired.
+   * Its frames are ignored while it is disabled, so what was recorded before
+   * may be outdated when it is enabled again.
+   *
+   * @param dex - The retired DEX identifier.
+   */
+  #forgetDexReconciliation(dex: string): void {
+    for (const [oid, entry] of this.#orderStatusLedger) {
+      if (entry.dex === dex) {
+        this.#orderStatusLedger.delete(oid);
+      }
+    }
+    for (const [oid, entry] of this.#reconciledRestingOrders) {
+      if (entry.dex === dex) {
+        this.#reconciledRestingOrders.delete(oid);
+      }
+    }
   }
 
   /**

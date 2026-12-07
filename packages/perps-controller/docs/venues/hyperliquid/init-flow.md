@@ -136,13 +136,20 @@ faster sources correct the last snapshot of each DEX. A resting limit order is
 listed from the exchange acknowledgement, once that DEX has delivered its
 snapshot on the current connection, until a snapshot carries it. The single
 user-wide `orderUpdates` subscription removes an order as soon as it is filled
-or cancelled, and sets the remaining size of a partial fill. Statuses and sizes
-are applied per order id in `statusTimestamp` order. A final status is kept
-until a snapshot received `ORDER_RECONCILIATION_TTL_MS` or more after it no
-longer lists the order, so a delayed snapshot cannot bring the order back, and
-a streamed size wins over the size in a delayed snapshot. An acknowledged
-order that no snapshot confirms is dropped at the first snapshot or
-`orderUpdates` frame for its DEX after `ORDER_RECONCILIATION_TTL_MS`, or on a
-new connection.
+or cancelled, and reports the remaining size of a partial fill. Statuses are
+applied per order id in `statusTimestamp` order.
+
+- A final status is kept until the order streams are torn down (last
+  subscriber, account switch, disconnect) or its DEX is disabled, so a delayed
+  snapshot in the same session cannot bring the order back.
+- For the same order version (same original size) the smaller of the
+  snapshot's and the stream's remaining size is shown, since fills only shrink
+  an order. A modified order (new original size) shows the venue row.
+- An acknowledged order that no snapshot confirms is dropped by the first
+  `openOrders` snapshot, `orderUpdates` frame or `clearinghouseState` frame for
+  its DEX after `ORDER_RECONCILIATION_TTL_MS`, or on a new connection. The
+  displayed list and the raw list used for order validation change together.
+- Disabling a HIP-3 DEX forgets its recorded statuses and acknowledged
+  orders; its first snapshot after it is enabled again is trusted as is.
 
 Code: `src/services/HyperLiquidSubscriptionService.ts` `#ensureClearinghouseStateSubscription`, `#ensureOpenOrdersSubscription`, `#ensureOrderUpdatesSubscription`, `reconcileRestingOrderAck`, `#ensureGlobalAllMidsSubscription`, `#createDexAllMidsSubscription`, `#createAssetCtxsSubscription`, `#ensureGlobalFastAssetCtxsSubscription`.
