@@ -1070,6 +1070,48 @@ describe('HyperLiquidProvider', () => {
       });
       expect(venueClearinghouseState).toHaveBeenCalledTimes(callsBeforeCatchUp);
 
+      // A delayed pre-fill flat frame (time: 99 < floor 100) or an unverified
+      // frame (time: 0) arriving AFTER the positioned snapshot must be ignored
+      // so the margin-mode lock stays locked and never flips to unlocked.
+      clearinghouseListener?.({
+        dex: '',
+        user: userAddress,
+        clearinghouseState: {
+          marginSummary: flatSummary,
+          crossMarginSummary: flatSummary,
+          crossMaintenanceMarginUsed: '0',
+          withdrawable: '10000',
+          assetPositions: [],
+          time: 99,
+        },
+      });
+      clearinghouseListener?.({
+        dex: '',
+        user: userAddress,
+        clearinghouseState: {
+          marginSummary: flatSummary,
+          crossMarginSummary: flatSummary,
+          crossMaintenanceMarginUsed: '0',
+          withdrawable: '10000',
+          assetPositions: [],
+          time: 0,
+        },
+      });
+      expect(
+        realSubscriptionService.getCachedPositionsForDex('', userAddress),
+      ).toHaveLength(1);
+      const lockAfterDelayedFlatFrame =
+        await providerWithRealSub.getMarginModeLock({
+          symbol: 'BTC',
+        });
+      expect(lockAfterDelayedFlatFrame).toStrictEqual({
+        status: 'locked',
+        providerId: 'hyperliquid',
+        marginMode: 'isolated',
+        reason: 'position',
+      });
+      expect(venueClearinghouseState).toHaveBeenCalledTimes(callsBeforeCatchUp);
+
       unsubPositions();
       unsubOrders();
       realSubscriptionService.clearAll();

@@ -14,10 +14,7 @@ import type { Mock } from 'vitest';
 
 import { ORDER_RECONCILIATION_TTL_MS } from '../../../src/constants/perpsConfig.js';
 import type { HyperLiquidClientService } from '../../../src/services/HyperLiquidClientService.js';
-import {
-  HyperLiquidSubscriptionService,
-  ON_COMPLETE_ORDERS_REPLAY_INVALIDATED,
-} from '../../../src/services/HyperLiquidSubscriptionService.js';
+import { HyperLiquidSubscriptionService } from '../../../src/services/HyperLiquidSubscriptionService.js';
 import type { HyperLiquidWalletService } from '../../../src/services/HyperLiquidWalletService.js';
 import type { FrontendOrder } from '../../../src/types/hyperliquid-types.js';
 import type { Order, Position } from '../../../src/types/index.js';
@@ -460,7 +457,7 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(listed()).toStrictEqual([{ id: '81', symbol: 'BTC', size: '0.5' }]);
   });
 
-  it('publishes the venue row that confirms an otherwise identical ACK row for both legacy and complete subscribers', async () => {
+  it('publishes an ACK row immediately to legacy subscribers while complete subscribers wait for the confirming venue snapshot', async () => {
     const completePublished: [Order[], unknown, boolean | undefined][] = [];
     await subscribeOrders();
     const unsubComplete = service.subscribeToOrders({
@@ -469,16 +466,16 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
         completePublished.push([orders, providerId, completeSnapshot]),
     });
     expect(completePublished).toHaveLength(1);
+    expect(completePublished[0]).toStrictEqual([[], undefined, true]);
 
     // Pin ACK and confirming snapshot to the exact same timestamp and fields.
     service.reconcileRestingOrderAck(USER, row(1, { timestamp: 5 }));
     const legacyDeliveries = published.length;
-    const completeDeliveries = completePublished.length;
-    expect(completePublished.at(-1)).toStrictEqual([
-      [expect.objectContaining({ orderId: '1', timestamp: 5 })],
-      undefined,
-      true,
+    expect(published.at(-1)).toStrictEqual([
+      expect.objectContaining({ orderId: '1', timestamp: 5 }),
     ]);
+    // Complete-only subscribers exclude unconfirmed provisional ACK rows.
+    expect(completePublished).toHaveLength(1);
 
     snapshot('', [row(1, { timestamp: 5 })]);
 
@@ -486,7 +483,7 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(published.at(-1)).toStrictEqual([
       expect.objectContaining({ orderId: '1', timestamp: 5 }),
     ]);
-    expect(completePublished).toHaveLength(completeDeliveries + 1);
+    expect(completePublished).toHaveLength(2);
     expect(completePublished.at(-1)).toStrictEqual([
       [expect.objectContaining({ orderId: '1', timestamp: 5 })],
       undefined,
@@ -496,7 +493,7 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     // A subsequent identical snapshot after confirmation is deduplicated.
     snapshot('', [row(1, { timestamp: 5 })]);
     expect(published).toHaveLength(legacyDeliveries + 1);
-    expect(completePublished).toHaveLength(completeDeliveries + 1);
+    expect(completePublished).toHaveLength(2);
 
     unsubComplete();
   });
@@ -1780,7 +1777,7 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(published).toHaveLength(deliveriesAfterFirstClose);
   });
 
-  it('keeps cached DEX positions invalidated when a pre-fill clearinghouseState frame arrives after a fill until a post-fill snapshot arrives', async () => {
+  it('enforces a per-DEX venue timestamp floor on clearinghouseState after a fill so delayed pre-fill or unverified frames cannot overwrite newer positions', async () => {
     const unsubOrders = service.subscribeToOrders({
       callback: (orders) => published.push(orders),
     });
@@ -1800,19 +1797,41 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
     expect(service.getCachedPositionsForDex('', USER)).toBeNull();
 
-    // A throttled pre-fill clearinghouseState frame generated before 2000
-    // arrives next: it must NOT clear the pending fill sync guard.
+    // Throttled pre-fill and unverified clearinghouseState frames arriving
+    // before the post-fill snapshot must NOT clear the pending fill sync guard.
     flatAccount('', 1500);
     expect(service.getCachedPositionsForDex('', USER)).toBeNull();
 
     flatAccount('', 1999);
     expect(service.getCachedPositionsForDex('', USER)).toBeNull();
 
-    // Once a clearinghouseState frame at or after 2000 arrives, cached position
-    // reads resume with the fresh snapshot.
+    flatAccount('', 0);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+
+    // Once a positioned clearinghouseState frame at 2000 arrives, cached
+    // position reads resume with the fresh snapshot.
     openLongBtcPosition('', 2000);
     expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
     expect(service.getCachedPositionsForDex('', USER)?.[0]?.symbol).toBe('BTC');
+    const positionDeliveriesAt2000 = publishedPositions.length;
+
+    // Delayed pre-fill flat frame (1999 < floor 2000) arriving AFTER the
+    // post-fill snapshot must be rejected before mutating cached positions.
+    flatAccount('', 1999);
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+    expect(service.getCachedPositionsForDex('', USER)?.[0]?.symbol).toBe('BTC');
+    expect(publishedPositions).toHaveLength(positionDeliveriesAt2000);
+
+    // An unverified flat frame (missing/non-positive venue time) after a
+    // current-epoch floor is established must also be rejected.
+    flatAccount('', 0);
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+    expect(service.getCachedPositionsForDex('', USER)?.[0]?.symbol).toBe('BTC');
+    expect(publishedPositions).toHaveLength(positionDeliveriesAt2000);
+
+    // A later flat snapshot at or after 2000 (e.g. 2001) IS accepted.
+    flatAccount('', 2001);
+    expect(service.getCachedPositionsForDex('', USER)).toStrictEqual([]);
 
     unsubPositions();
     unsubOrders();
@@ -1861,21 +1880,53 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(epochListeners.size).toBe(0);
   });
 
-  it('preserves the complete-only callback contract on epoch-change ACK retirement while notifying internal replay invalidators and delivering the confirming new-epoch snapshot', async () => {
+  it('excludes unconfirmed provisional ACK-only rows from includeSnapshotStatus complete subscribers live, on replay, and across epoch changes', async () => {
     const completePublished: [Order[], unknown, boolean | undefined][] = [];
-    const onReplayInvalidated = vi.fn();
     await subscribeOrders([row(10)]);
     const unsubComplete = service.subscribeToOrders({
       includeSnapshotStatus: true,
-      [ON_COMPLETE_ORDERS_REPLAY_INVALIDATED]: onReplayInvalidated,
       callback: (orders, providerId, completeSnapshot) =>
         completePublished.push([orders, providerId, completeSnapshot]),
     });
-
-    service.reconcileRestingOrderAck(USER, row(11));
+    expect(completePublished).toHaveLength(1);
     expect(
-      completePublished.at(-1)?.[0].map(({ orderId }) => orderId),
-    ).toStrictEqual(['10', '11']);
+      completePublished[0]?.[0].map(({ orderId }) => orderId),
+    ).toStrictEqual(['10']);
+    expect(completePublished[0]?.[2]).toBe(true);
+
+    // Provisional ACK row appears on legacy stream/cache but NOT on complete stream.
+    service.reconcileRestingOrderAck(USER, row(11));
+    expect(listedIds()).toStrictEqual(['10', '11']);
+    expect(completePublished).toHaveLength(1);
+
+    // A second complete-only subscriber joining right now also excludes ACK row 11.
+    const lateCompletePublished: [Order[], unknown, boolean | undefined][] = [];
+    const unsubLateComplete = service.subscribeToOrders({
+      includeSnapshotStatus: true,
+      callback: (orders, providerId, completeSnapshot) =>
+        lateCompletePublished.push([orders, providerId, completeSnapshot]),
+    });
+    expect(lateCompletePublished).toHaveLength(1);
+    expect(
+      lateCompletePublished[0]?.[0].map(({ orderId }) => orderId),
+    ).toStrictEqual(['10']);
+    expect(lateCompletePublished[0]?.[2]).toBe(true);
+
+    // Live orderUpdates still apply to venue-confirmed orders on complete streams.
+    updates([
+      {
+        order: row(10, { sz: '0.5', origSz: '1' }),
+        status: 'open',
+        statusTimestamp: 100,
+      },
+    ]);
+    expect(completePublished).toHaveLength(2);
+    expect(
+      completePublished.at(-1)?.[0].map(({ orderId, size }) => ({
+        orderId,
+        size,
+      })),
+    ).toStrictEqual([{ orderId: '10', size: '0.5' }]);
     expect(completePublished.at(-1)?.[2]).toBe(true);
     const completeBeforeClose = completePublished.length;
 
@@ -1884,16 +1935,13 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
       listener(epoch);
     }
 
-    // Complete-only callers must NEVER receive a completeSnapshot=false delivery;
-    // replay invalidation stays internal to the stream owner.
+    // Complete-only callers never receive a completeSnapshot=false delivery.
     expect(completePublished).toHaveLength(completeBeforeClose);
     expect(completePublished.every(([, , complete]) => complete === true)).toBe(
       true,
     );
-    expect(onReplayInvalidated).toHaveBeenCalledTimes(1);
 
-    // Fresh epoch-2 snapshots with the exact same order list must still emit
-    // with completeSnapshot=true.
+    // Fresh epoch-2 snapshots deliver the confirmed venue orders with completeSnapshot=true.
     snapshot('', [row(10)]);
     snapshot(HIP3_DEX, []);
     expect(completePublished).toHaveLength(completeBeforeClose + 1);
@@ -1902,6 +1950,7 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     ).toStrictEqual(['10']);
     expect(completePublished.at(-1)?.[2]).toBe(true);
 
+    unsubLateComplete();
     unsubComplete();
   });
 

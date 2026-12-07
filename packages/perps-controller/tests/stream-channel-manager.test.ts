@@ -9,7 +9,6 @@ import type { StreamChannelSource } from '../src/index.js';
 type Source = StreamChannelSource<[number]> & {
   emit: (value: number) => void;
   fail: (error: Error) => void;
-  clearReplay: () => void;
   opens: number;
   stops: number;
 };
@@ -21,14 +20,12 @@ function createSource(
     ...options,
     emit: () => undefined,
     fail: () => undefined,
-    clearReplay: () => undefined,
     opens: 0,
     stops: 0,
-    open(emit, fail, _key, _report, clearReplay) {
+    open(emit, fail) {
       source.opens += 1;
       source.emit = (value): void => emit(value);
       source.fail = fail;
-      source.clearReplay = clearReplay;
       return () => {
         source.stops += 1;
       };
@@ -1137,54 +1134,5 @@ describe('StreamChannelManager', () => {
     expect(manager.getLast({ stream: 'prices' })).toStrictEqual([1]);
     source.emit(2);
     expect(callback).toHaveBeenLastCalledWith(2);
-  });
-
-  it('drops cached replay on clearReplay without notifying existing readers and preserves onReset on rebind', async () => {
-    const manager = new StreamChannelManager();
-    const source = createSource();
-    const first = vi.fn();
-    const firstReset = vi.fn();
-    manager.subscribe({ stream: 'orders', accountId: 'a' }, source, {
-      callback: first,
-      onReset: firstReset,
-    });
-    source.emit(1);
-    expect(first).toHaveBeenCalledTimes(1);
-    expect(manager.getLast({ stream: 'orders', accountId: 'a' })).toStrictEqual(
-      [1],
-    );
-
-    const staleClearReplay = source.clearReplay;
-    source.clearReplay();
-
-    // Existing reader is NOT called, getLast is cleared, and a late joiner
-    // receives nothing until the next live emission.
-    expect(first).toHaveBeenCalledTimes(1);
-    expect(
-      manager.getLast({ stream: 'orders', accountId: 'a' }),
-    ).toBeUndefined();
-
-    const second = vi.fn();
-    manager.subscribe({ stream: 'orders', accountId: 'a' }, source, {
-      callback: second,
-    });
-    await flush();
-    expect(second).not.toHaveBeenCalled();
-
-    // Moving the channel still notifies readers that already held a prior value.
-    manager.rebind(
-      () => false,
-      (key) => ({ ...key, accountId: 'b' }),
-    );
-    expect(firstReset).toHaveBeenCalledTimes(1);
-
-    // A stale clearReplay captured before the rebind must not clear the new value.
-    source.emit(2);
-    staleClearReplay();
-    expect(manager.getLast({ stream: 'orders', accountId: 'b' })).toStrictEqual(
-      [2],
-    );
-    expect(first).toHaveBeenLastCalledWith(2);
-    expect(second).toHaveBeenLastCalledWith(2);
   });
 });

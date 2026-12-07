@@ -133,14 +133,17 @@ delivery and callback signatures.
 
 Throttled `openOrders` snapshots stay the authoritative order list. Two
 faster sources correct the last snapshot of each DEX. A resting limit order is
-listed from the exchange acknowledgement, once that DEX has delivered its
-snapshot on the current connection and only when the current-epoch snapshot
-has not already listed it, until a snapshot carries it. The single user-wide
-`orderUpdates` subscription opens independently without blocking the baseline
-feeds (`webData3`, `clearinghouseState`, `openOrders`) or `restoreSubscriptions()`,
-removes an order as soon as it is filled or cancelled, and reports the remaining
-size of a partial fill. Statuses are applied per order id in `statusTimestamp`
-order.
+listed from the exchange acknowledgement on the standard order stream, once
+that DEX has delivered its snapshot on the current connection and only when the
+current-epoch snapshot has not already listed it, until a snapshot carries it;
+`includeSnapshotStatus: true` complete-snapshot order subscribers exclude
+unconfirmed ACK-only rows and only receive venue-confirmed snapshots (with
+live `orderUpdates` status and size reconciliation applied to venue-confirmed
+orders). The single user-wide `orderUpdates` subscription opens independently
+without blocking the baseline feeds (`webData3`, `clearinghouseState`,
+`openOrders`) or `restoreSubscriptions()`, removes an order as soon as it is
+filled or cancelled, and reports the remaining size of a partial fill. Statuses
+are applied per order id in `statusTimestamp` order.
 
 - Reconciliation state (final statuses, remaining-size overlays and
   acknowledged orders) is scoped to the active WebSocket connection epoch and
@@ -153,11 +156,20 @@ order.
   via error), the next `openOrders` snapshot is authoritative and drops any
   unconfirmed ACK-only rows it does not list, rather than retaining them until
   `ORDER_RECONCILIATION_TTL_MS`.
-- When `orderUpdates` reports a full or partial fill on a DEX, per-DEX cached
-  position reads (`getCachedPositionsForDex`) return `null` until the next
-  `clearinghouseState` frame arrives for that DEX so callers such as
-  `#readMarginModeLock` query live venue state instead of combining a stale flat
-  position slice with an order list that already dropped the filled order.
+- Each DEX tracks a monotonic venue timestamp floor for `clearinghouseState`
+  frames on the active connection epoch, raised by accepted
+  `clearinghouseState` snapshots with a valid venue `time` and by full or
+  partial fills reported on `orderUpdates` (using `statusTimestamp`). When
+  `orderUpdates` reports a full or partial fill on a DEX, per-DEX cached
+  position reads (`getCachedPositionsForDex`) return `null` until a
+  `clearinghouseState` frame arrives for that DEX with a venue `time` at or
+  after the fill's `statusTimestamp`, so callers such as `#readMarginModeLock`
+  query live venue state instead of combining a stale flat position slice with
+  an order list that already dropped the filled order. Once the floor is set
+  for the current epoch, any subsequent `clearinghouseState` frame that is
+  older than the floor or lacks a valid positive venue `time` is ignored before
+  updating cached positions or account state, preventing delayed pre-fill
+  frames from overwriting newer post-fill positions.
 - Resting limit order ACKs capture the active stream binding, DEX binding, and
   connection epoch before dispatching the exchange order request. If the
   initiating context is retired before the ACK settles (for example, a

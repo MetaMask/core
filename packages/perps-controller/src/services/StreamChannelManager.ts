@@ -33,8 +33,6 @@ export type StreamChannelSource<Args extends unknown[]> = {
    * @param key - The key the channel opens under, which changes on `rebind`.
    * @param report - Tells the readers of a failure the source recovers from by
    * itself; the channel does not reopen it.
-   * @param clearReplay - Drops the channel's cached replay value and pending
-   * throttled/paused deliveries without notifying existing readers.
    * @returns Cleanup that stops the stream.
    */
   open(
@@ -42,7 +40,6 @@ export type StreamChannelSource<Args extends unknown[]> = {
     fail: (error: Error, ...detail: unknown[]) => void,
     key: StreamChannelKey,
     report: (error: Error, ...detail: unknown[]) => void,
-    clearReplay: () => void,
   ): () => void;
   /**
    * One REST read for while the stream is down: it seeds a channel that opens
@@ -616,11 +613,6 @@ export class StreamChannelManager {
             this.#report(channel, error, detail);
           }
         },
-        () => {
-          if (isCurrent()) {
-            this.#clearReplay(channel);
-          }
-        },
       );
       if (isCurrent()) {
         channel.stop = stop;
@@ -686,18 +678,6 @@ export class StreamChannelManager {
           this.#report(channel, toError(error), []);
         }
       });
-  }
-
-  #clearReplay(channel: Channel): void {
-    if (channel.closed) {
-      return;
-    }
-    channel.last = undefined;
-    channel.version += 1;
-    channel.held = [];
-    for (const reader of channel.readers) {
-      this.#cancelPending(reader);
-    }
   }
 
   #emit(channel: Channel, args: unknown[]): void {

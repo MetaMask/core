@@ -200,20 +200,6 @@ function hasSameOriginalSize(left: string, right: string): boolean {
 }
 
 /**
- * Internal option symbol used by stream owners (such as `PerpsController`) to
- * clear shared replay state for `includeSnapshotStatus` order channels when an
- * epoch change retires prior-epoch ACK-only rows, without invoking
- * complete-only subscriber callbacks with `completeSnapshot=false`.
- */
-export const ON_COMPLETE_ORDERS_REPLAY_INVALIDATED = Symbol(
-  'ON_COMPLETE_ORDERS_REPLAY_INVALIDATED',
-);
-
-export type InternalSubscribeOrdersParams = SubscribeOrdersParams & {
-  [ON_COMPLETE_ORDERS_REPLAY_INVALIDATED]?: () => void;
-};
-
-/**
  * Service for managing HyperLiquid WebSocket subscriptions
  * Implements singleton subscription architecture with reference counting
  */
@@ -634,10 +620,12 @@ export class HyperLiquidSubscriptionService {
 
   // Per-DEX ACK-only order ids currently materialized into `#dexOrdersCache` /
   // `#dexRawOrdersCache` / `#cachedOrders`, tagged with their connection epoch
-  // so epoch rotation strips provisional rows before the next snapshot arrives.
+  // so epoch rotation strips provisional rows before the next snapshot arrives
+  // and `includeSnapshotStatus: true` complete-order subscribers exclude them
+  // until a venue `openOrders` snapshot confirms them.
   readonly #dexMaterializedAckOrders = new Map<
     string,
-    { epoch: number; oids: Set<number> }
+    { epoch: number; oids: Set<number>; orderIds: Set<string> }
   >();
 
   // Per-DEX connection epoch and newest fill venue timestamp in which
@@ -649,6 +637,17 @@ export class HyperLiquidSubscriptionService {
   readonly #dexPendingFillPositionSync = new Map<
     string,
     { epoch: number; fillTimestamp: number }
+  >();
+
+  // Per-DEX monotonic venue timestamp floor for `clearinghouseState` frames in
+  // the active connection epoch. Raised by accepted `clearinghouseState` frames
+  // with a positive venue `time` and by fills reported on `orderUpdates`; any
+  // subsequent `clearinghouseState` frame in the same epoch that is older than
+  // the floor or lacks a valid venue timestamp is ignored before mutating
+  // actionable position/account caches.
+  readonly #dexClearinghouseTimeFloor = new Map<
+    string,
+    { epoch: number; time: number }
   >();
 
   // Meta cache per DEX - populated by metaAndAssetCtxs, used by createAssetCtxsSubscription
@@ -1386,7 +1385,6 @@ export class HyperLiquidSubscriptionService {
     (positions: Position[]) => void
   >();
   readonly #completeOrderSubscribers = new Set<(orders: Order[]) => void>();
-  readonly #completeOrderReplayInvalidators = new Set<() => void>();
   #completePositionsHash = '';
   #completeOrdersHash = '';
 
@@ -3031,9 +3029,8 @@ export class HyperLiquidSubscriptionService {
           ) {
             return;
           }
-          this.#crossMarginAccountDexs.delete(cacheKey);
-
           if (!Array.isArray(data.clearinghouseState?.assetPositions)) {
+            this.#crossMarginAccountDexs.delete(cacheKey);
             this.#dexAccountCache.delete(cacheKey);
             this.#dexPositionsEpoch.delete(cacheKey);
             const notifyPositions =
@@ -3043,6 +3040,28 @@ export class HyperLiquidSubscriptionService {
             } finally {
               notifyPositions?.();
             }
+            return;
+          }
+
+          const epoch = this.#clientService.getConnectionEpoch();
+          this.#pruneStaleEpochReconciliation(epoch);
+          const snapshotTime = data.clearinghouseState.time;
+          const hasValidSnapshotTime =
+            Number.isFinite(snapshotTime) && snapshotTime > 0;
+          const timeFloor = this.#dexClearinghouseTimeFloor.get(cacheKey);
+          if (
+            timeFloor?.epoch === epoch &&
+            timeFloor.time > 0 &&
+            (!hasValidSnapshotTime || snapshotTime < timeFloor.time)
+          ) {
+            this.#deps.debugLogger.log(
+              'Ignoring stale or unverified clearinghouseState update behind venue timestamp floor',
+              {
+                dex: cacheKey || 'main',
+                snapshotTime,
+                floorTime: timeFloor.time,
+              },
+            );
             return;
           }
 
@@ -3058,8 +3077,6 @@ export class HyperLiquidSubscriptionService {
               ),
             );
 
-          const epoch = this.#clientService.getConnectionEpoch();
-          this.#pruneStaleEpochReconciliation(epoch);
           const latestRawOrders =
             this.#dexOrdersEpoch.get(cacheKey) === epoch &&
             this.#dexVenueOrders.has(cacheKey)
@@ -3109,20 +3126,25 @@ export class HyperLiquidSubscriptionService {
           // the epoch cannot interleave with this callback. Only this
           // clearinghouseState path stamps because openOrders carries no
           // authoritative size or side.
-          this.#dexPositionsEpoch.set(
-            cacheKey,
-            this.#clientService.getConnectionEpoch(),
-          );
+          this.#dexPositionsEpoch.set(cacheKey, epoch);
+          if (hasValidSnapshotTime) {
+            const nextFloorTime =
+              timeFloor?.epoch === epoch
+                ? Math.max(timeFloor.time, snapshotTime)
+                : snapshotTime;
+            this.#dexClearinghouseTimeFloor.set(cacheKey, {
+              epoch,
+              time: nextFloorTime,
+            });
+          }
           const pendingFillSync =
             this.#dexPendingFillPositionSync.get(cacheKey);
-          const snapshotTime = data.clearinghouseState.time;
           if (
             pendingFillSync !== undefined &&
             (pendingFillSync.epoch !== epoch ||
               pendingFillSync.fillTimestamp <= 0 ||
-              !Number.isFinite(snapshotTime) ||
-              snapshotTime <= 0 ||
-              snapshotTime >= pendingFillSync.fillTimestamp)
+              (hasValidSnapshotTime &&
+                snapshotTime >= pendingFillSync.fillTimestamp))
           ) {
             this.#dexPendingFillPositionSync.delete(cacheKey);
           }
@@ -3462,20 +3484,21 @@ export class HyperLiquidSubscriptionService {
         this.#dexPendingFillPositionSync.delete(dex);
       }
     }
+    for (const [dex, floor] of this.#dexClearinghouseTimeFloor) {
+      if (floor.epoch !== epoch) {
+        this.#dexClearinghouseTimeFloor.delete(dex);
+      }
+    }
     let retiredMaterializedAck = false;
     for (const [dex, materialized] of this.#dexMaterializedAckOrders) {
       if (materialized.epoch === epoch) {
         continue;
       }
       this.#dexMaterializedAckOrders.delete(dex);
-      const dexOrderIds = new Set<string>();
-      for (const oid of materialized.oids) {
-        dexOrderIds.add(oid.toString());
-      }
       const cachedDexOrders = this.#dexOrdersCache.get(dex);
       if (cachedDexOrders) {
         const filtered = cachedDexOrders.filter(
-          (order) => !dexOrderIds.has(order.orderId),
+          (order) => !materialized.orderIds.has(order.orderId),
         );
         if (filtered.length !== cachedDexOrders.length) {
           this.#dexOrdersCache.set(dex, filtered);
@@ -3497,7 +3520,6 @@ export class HyperLiquidSubscriptionService {
         this.#cachedOrders = this.#collectAggregatedOrders();
       }
       this.#cachedOrdersHash = '';
-      this.#completeOrdersHash = '';
     }
     this.#reconciliationEpoch = epoch;
     return retiredMaterializedAck;
@@ -3507,11 +3529,10 @@ export class HyperLiquidSubscriptionService {
    * React to a WebSocket connection epoch change (including SDK-internal
    * automatic reconnects where only the raw socket closes). If any prior-epoch
    * ACK-only order rows were materialized into cached order slices, push the
-   * pruned order list to legacy order subscribers and notify internal
-   * complete-stream replay invalidators immediately so shared replay layers
-   * (such as `StreamChannelManager`) drop the retired provisional row before
-   * another reader joins, without invoking complete-only subscriber callbacks
-   * with incomplete snapshots.
+   * pruned order list to standard order subscribers immediately so shared
+   * replay layers drop the retired provisional row before another reader joins.
+   * Complete-only subscribers (`includeSnapshotStatus: true`) exclude
+   * unconfirmed ACK-only rows and never retain them across reconnect.
    *
    * @param epoch - The newly active connection epoch.
    */
@@ -3534,14 +3555,6 @@ export class HyperLiquidSubscriptionService {
         if (this.#orderSubscribers.has(callback)) {
           callback(aggregatedOrders);
         }
-      }
-    }
-    for (const invalidateReplay of [...this.#completeOrderReplayInvalidators]) {
-      if (binding !== this.#userDataBinding) {
-        return;
-      }
-      if (this.#completeOrderReplayInvalidators.has(invalidateReplay)) {
-        invalidateReplay();
       }
     }
   }
@@ -3714,7 +3727,6 @@ export class HyperLiquidSubscriptionService {
       if (fromSnapshot && inSnapshot.has(oid)) {
         // Always publish venue confirmation even when all displayed fields match.
         this.#cachedOrdersHash = '';
-        this.#completeOrdersHash = '';
         this.#reconciledRestingOrders.delete(oid);
         continue;
       }
@@ -3734,9 +3746,14 @@ export class HyperLiquidSubscriptionService {
       }
     }
     if (materializedAckOids.size > 0) {
+      const materializedOrderIds = new Set<string>();
+      for (const oid of materializedAckOids) {
+        materializedOrderIds.add(oid.toString());
+      }
       this.#dexMaterializedAckOrders.set(dex, {
         epoch,
         oids: materializedAckOids,
+        orderIds: materializedOrderIds,
       });
     } else {
       this.#dexMaterializedAckOrders.delete(dex);
@@ -3838,6 +3855,14 @@ export class HyperLiquidSubscriptionService {
             ? Math.max(existingPending.fillTimestamp, nextFillTimestamp)
             : nextFillTimestamp;
         this.#dexPendingFillPositionSync.set(dex, { epoch, fillTimestamp });
+        if (nextFillTimestamp > 0) {
+          const existingFloor = this.#dexClearinghouseTimeFloor.get(dex);
+          const floorTime =
+            existingFloor?.epoch === epoch
+              ? Math.max(existingFloor.time, nextFillTimestamp)
+              : nextFillTimestamp;
+          this.#dexClearinghouseTimeFloor.set(dex, { epoch, time: floorTime });
+        }
       }
       if (final) {
         this.#finalOrderIds.set(order.oid, epoch);
@@ -4057,6 +4082,7 @@ export class HyperLiquidSubscriptionService {
     }
     this.#dexMaterializedAckOrders.delete(dex);
     this.#dexPendingFillPositionSync.delete(dex);
+    this.#dexClearinghouseTimeFloor.delete(dex);
   }
 
   /**
@@ -4073,6 +4099,7 @@ export class HyperLiquidSubscriptionService {
     this.#reconciledRestingOrders.clear();
     this.#dexMaterializedAckOrders.clear();
     this.#dexPendingFillPositionSync.clear();
+    this.#dexClearinghouseTimeFloor.clear();
     this.#dexVenueOrders.clear();
     this.#reconciliationEpoch = undefined;
     subscription?.unsubscribe().catch((error: Error) => {
@@ -4111,6 +4138,54 @@ export class HyperLiquidSubscriptionService {
       .filter(([key]) => key !== '')
       .flatMap(([, orders]) => orders);
     return [...mainDexOrders, ...hip3DexOrders];
+  }
+
+  /**
+   * Collect complete-snapshot orders across all configured DEXs for
+   * `includeSnapshotStatus: true` subscribers, excluding unconfirmed
+   * provisional ACK-only rows until a venue `openOrders` snapshot confirms
+   * them.
+   *
+   * @param options - Scope and sizing requirements.
+   * @param options.userAddress - Wallet the orders must belong to, if supplied.
+   * @param options.requirePositionSizes - Refuse unresolved whole-position triggers.
+   * @returns Venue-confirmed complete orders, or null until every configured DEX
+   * has delivered its snapshot on the current connection.
+   */
+  #collectCompleteOrders(
+    options: { userAddress?: string; requirePositionSizes?: boolean } = {},
+  ): Order[] | null {
+    const { userAddress, requirePositionSizes } = options;
+    if (userAddress !== undefined && !this.#hasUserDataWallet(userAddress)) {
+      return null;
+    }
+    if (!this.#dexDiscoveryComplete || this.#accountSnapshotDexs.size === 0) {
+      return null;
+    }
+
+    const epoch = this.#clientService.getConnectionEpoch();
+    const orders: Order[] = [];
+    for (const dex of this.#accountSnapshotDexs) {
+      const slice = this.#dexOrdersCache.get(dex);
+      if (slice === undefined || this.#dexOrdersEpoch.get(dex) !== epoch) {
+        return null;
+      }
+      const materialized = this.#dexMaterializedAckOrders.get(dex);
+      const filteredSlice =
+        materialized?.epoch === epoch && materialized.orderIds.size > 0
+          ? slice.filter((order) => !materialized.orderIds.has(order.orderId))
+          : slice;
+      if (
+        requirePositionSizes &&
+        filteredSlice.some(
+          (order) => order.isPositionTpsl && Number(order.originalSize) === 0,
+        )
+      ) {
+        return null;
+      }
+      orders.push(...filteredSlice);
+    }
+    return orders;
   }
 
   /**
@@ -4178,6 +4253,14 @@ export class HyperLiquidSubscriptionService {
     }
   }
 
+  #hashCompleteSnapshot(payload: unknown): string {
+    const scope = [
+      this.#clientService.getConnectionEpoch(),
+      [...this.#accountSnapshotDexs],
+    ];
+    return JSON.stringify([scope, payload]);
+  }
+
   #notifyCompleteSnapshots(binding: UserDataBinding | undefined): void {
     if (
       this.#completePositionSubscribers.size === 0 &&
@@ -4185,16 +4268,12 @@ export class HyperLiquidSubscriptionService {
     ) {
       return;
     }
-    const scope = [
-      this.#clientService.getConnectionEpoch(),
-      [...this.#accountSnapshotDexs],
-    ];
     // Complete snapshots compare the full serialized payload (including
     // timestamps and metadata) along with connection epoch and DEX scope.
     if (this.#completePositionSubscribers.size > 0) {
       const positions = this.getFreshPositionsForAllDexs();
       if (positions !== null) {
-        const hash = JSON.stringify([scope, positions]);
+        const hash = this.#hashCompleteSnapshot(positions);
         if (hash !== this.#completePositionsHash) {
           this.#completePositionsHash = hash;
           for (const callback of this.#completePositionSubscribers) {
@@ -4212,11 +4291,11 @@ export class HyperLiquidSubscriptionService {
     ) {
       return;
     }
-    const orders = this.getOrdersCacheIfInitialized(true);
+    const orders = this.#collectCompleteOrders();
     if (orders === null) {
       return;
     }
-    const hash = JSON.stringify([scope, orders]);
+    const hash = this.#hashCompleteSnapshot(orders);
     if (hash !== this.#completeOrdersHash) {
       this.#completeOrdersHash = hash;
       for (const callback of this.#completeOrderSubscribers) {
@@ -5331,7 +5410,7 @@ export class HyperLiquidSubscriptionService {
    * @param params - The subscription parameters including callback and account ID.
    * @returns A cleanup function to unsubscribe from order updates.
    */
-  public subscribeToOrders(params: InternalSubscribeOrdersParams): () => void {
+  public subscribeToOrders(params: SubscribeOrdersParams): () => void {
     const { callback, accountId, includeSnapshotStatus, onError } = params;
     this.#assertUserDataWallet(accountId);
     this.#ensureConnectionEpochWatch();
@@ -5345,21 +5424,12 @@ export class HyperLiquidSubscriptionService {
           }
         })
       : this.#createSubscription(this.#orderSubscribers, callback);
-    const onReplayInvalidated = includeSnapshotStatus
-      ? params[ON_COMPLETE_ORDERS_REPLAY_INVALIDATED]
-      : undefined;
-    if (onReplayInvalidated) {
-      this.#completeOrderReplayInvalidators.add(onReplayInvalidated);
-    }
     // Increment order subscriber count
     this.#orderSubscriberCount += 1;
     const stopErrors = this.#listenForErrors('userData', onError);
     const unsubscribe = (): void => {
       stopErrors();
       removeListener();
-      if (onReplayInvalidated) {
-        this.#completeOrderReplayInvalidators.delete(onReplayInvalidated);
-      }
       // See subscribeToPositions: keep the dedup hash from going stale.
       if (this.#completeOrderSubscribers.size === 0) {
         this.#completeOrdersHash = '';
@@ -5371,11 +5441,18 @@ export class HyperLiquidSubscriptionService {
     // Replay is synchronous. A failed callback has no cleanup handle yet.
     try {
       if (includeSnapshotStatus) {
-        const orders = this.getOrdersCacheIfInitialized(true, {
+        const orders = this.#collectCompleteOrders({
           userAddress: scopedUserAddress,
         });
         if (orders !== null) {
+          const hash = this.#hashCompleteSnapshot(orders);
           callback(orders, undefined, true);
+          if (
+            this.#completeOrdersHash === '' &&
+            this.#completeOrderSubscribers.size > 0
+          ) {
+            this.#completeOrdersHash = hash;
+          }
         }
       } else {
         this.#pruneStaleEpochReconciliation(
@@ -8079,7 +8156,6 @@ export class HyperLiquidSubscriptionService {
     this.#twapOrderAdapters.clear();
     this.#orderSubscribers.clear();
     this.#completeOrderSubscribers.clear();
-    this.#completeOrderReplayInvalidators.clear();
     this.#accountSubscribers.clear();
     this.#marketDataSubscribers.clear();
     this.#orderBookSubscribers.clear();

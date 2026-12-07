@@ -1118,33 +1118,48 @@ describe('PerpsController stream subscriptions', () => {
   });
 
   describe('subscribeToOrders replay on SDK automatic reconnect', () => {
-    it('does not replay a previous-epoch ACK-only row to a second controller reader while the fresh snapshot is held', async () => {
+    type LiveSubscriptionClient = NonNullable<
+      ReturnType<HyperLiquidClientService['getSubscriptionClient']>
+    >;
+    type FakeSubscriptionClient = Pick<
+      LiveSubscriptionClient,
+      'webData3' | 'clearinghouseState' | 'openOrders' | 'orderUpdates'
+    >;
+
+    const createReplayHarness = (): {
+      user: Hex;
+      subscriptionService: HyperLiquidSubscriptionService;
+      emitOpenOrders: (orders: FrontendOrder[]) => void;
+      advanceEpoch: (nextEpoch: number) => void;
+      orderRow: (oid: number) => FrontendOrder;
+    } => {
       const user = '0x00000000000000000000000000000000000000aa' as Hex;
       let epoch = 1;
       const epochListeners = new Set<(nextEpoch: number) => void>();
       let openOrdersListener: ((data: OpenOrdersWsEvent) => void) | undefined;
       const subHandle = (): { unsubscribe: () => Promise<void> } => ({
-        unsubscribe: vi.fn().mockResolvedValue(undefined),
+        unsubscribe: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
       });
-      const fakeWsClient = {
-        webData3: vi.fn().mockResolvedValue(subHandle()),
-        clearinghouseState: vi.fn().mockResolvedValue(subHandle()),
-        openOrders: vi
-          .fn()
-          .mockImplementation(
-            async (_params, listener: (data: OpenOrdersWsEvent) => void) => {
-              openOrdersListener = listener;
-              return subHandle();
-            },
-          ),
-        orderUpdates: vi.fn().mockResolvedValue(subHandle()),
+      const fakeWsClient: FakeSubscriptionClient = {
+        webData3: vi.fn<FakeSubscriptionClient['webData3']>(async () =>
+          subHandle(),
+        ),
+        clearinghouseState: vi.fn<FakeSubscriptionClient['clearinghouseState']>(
+          async () => subHandle(),
+        ),
+        openOrders: vi.fn<FakeSubscriptionClient['openOrders']>(
+          async (_params, listener) => {
+            openOrdersListener = listener;
+            return subHandle();
+          },
+        ),
+        orderUpdates: vi.fn<FakeSubscriptionClient['orderUpdates']>(async () =>
+          subHandle(),
+        ),
       };
       const clientService: Partial<HyperLiquidClientService> = {
         ensureSubscriptionClient: async () => undefined,
-        getSubscriptionClient: () =>
-          fakeWsClient as unknown as ReturnType<
-            HyperLiquidClientService['getSubscriptionClient']
-          >,
+        getSubscriptionClient: () => fakeWsClient as LiveSubscriptionClient,
         ensureTransportReady: async () => undefined,
         getConnectionEpoch: () => epoch,
         subscribeToConnectionEpoch: (listener) => {
@@ -1187,6 +1202,31 @@ describe('PerpsController stream subscriptions', () => {
         cloid: null,
       });
 
+      return {
+        user,
+        subscriptionService,
+        emitOpenOrders: (orders: FrontendOrder[]) => {
+          openOrdersListener?.({ dex: '', user, orders });
+        },
+        advanceEpoch: (nextEpoch: number) => {
+          epoch = nextEpoch;
+          for (const listener of [...epochListeners]) {
+            listener(epoch);
+          }
+        },
+        orderRow,
+      };
+    };
+
+    it('does not replay a previous-epoch ACK-only row to a second controller reader while the fresh snapshot is held', async () => {
+      const {
+        user,
+        subscriptionService,
+        emitOpenOrders,
+        advanceEpoch,
+        orderRow,
+      } = createReplayHarness();
+
       provider.subscribeToOrders.mockImplementation((params) =>
         subscriptionService.subscribeToOrders(params),
       );
@@ -1195,7 +1235,7 @@ describe('PerpsController stream subscriptions', () => {
       const stopFirst = controller.subscribeToOrders({ callback: first });
       await flush();
 
-      openOrdersListener?.({ dex: '', user, orders: [orderRow(10)] });
+      emitOpenOrders([orderRow(10)]);
       expect(
         first.mock.calls.at(-1)?.[0].map((order) => order.orderId),
       ).toStrictEqual(['10']);
@@ -1207,10 +1247,7 @@ describe('PerpsController stream subscriptions', () => {
 
       // Raw socket close (SDK automatic reconnect) advances the epoch while
       // the first epoch-2 openOrders snapshot is still held.
-      epoch = 2;
-      for (const listener of [...epochListeners]) {
-        listener(epoch);
-      }
+      advanceEpoch(2);
 
       const second = vi.fn<(orders: Order[]) => void>();
       const stopSecond = controller.subscribeToOrders({ callback: second });
@@ -1228,11 +1265,7 @@ describe('PerpsController stream subscriptions', () => {
       ).toStrictEqual(['10']);
 
       // When the fresh epoch-2 snapshot arrives, both readers receive it.
-      openOrdersListener?.({
-        dex: '',
-        user,
-        orders: [orderRow(10), orderRow(12)],
-      });
+      emitOpenOrders([orderRow(10), orderRow(12)]);
       expect(
         first.mock.calls.at(-1)?.[0].map((order) => order.orderId),
       ).toStrictEqual(['10', '12']);
@@ -1245,74 +1278,14 @@ describe('PerpsController stream subscriptions', () => {
       subscriptionService.clearAll();
     });
 
-    it('invalidates the complete-orders replay on epoch change so a joining includeSnapshotStatus reader does not receive a retired ACK-only row', async () => {
-      const user = '0x00000000000000000000000000000000000000aa' as Hex;
-      let epoch = 1;
-      const epochListeners = new Set<(nextEpoch: number) => void>();
-      let openOrdersListener: ((data: OpenOrdersWsEvent) => void) | undefined;
-      const subHandle = (): { unsubscribe: () => Promise<void> } => ({
-        unsubscribe: vi.fn().mockResolvedValue(undefined),
-      });
-      const fakeWsClient = {
-        webData3: vi.fn().mockResolvedValue(subHandle()),
-        clearinghouseState: vi.fn().mockResolvedValue(subHandle()),
-        openOrders: vi
-          .fn()
-          .mockImplementation(
-            async (_params, listener: (data: OpenOrdersWsEvent) => void) => {
-              openOrdersListener = listener;
-              return subHandle();
-            },
-          ),
-        orderUpdates: vi.fn().mockResolvedValue(subHandle()),
-      };
-      const clientService: Partial<HyperLiquidClientService> = {
-        ensureSubscriptionClient: async () => undefined,
-        getSubscriptionClient: () =>
-          fakeWsClient as unknown as ReturnType<
-            HyperLiquidClientService['getSubscriptionClient']
-          >,
-        ensureTransportReady: async () => undefined,
-        getConnectionEpoch: () => epoch,
-        subscribeToConnectionEpoch: (listener) => {
-          epochListeners.add(listener);
-          return () => {
-            epochListeners.delete(listener);
-          };
-        },
-        isConnectionTerminated: () => false,
-        isTestnetMode: () => false,
-      };
-      const walletService: Partial<HyperLiquidWalletService> = {
-        createWalletAdapter: vi.fn().mockReturnValue({}),
-        getUserAddressWithDefault: async () => user,
-        getAccountStreamAddress: () => user,
-      };
-      const subscriptionService = new HyperLiquidSubscriptionService(
-        clientService as HyperLiquidClientService,
-        walletService as HyperLiquidWalletService,
-        infrastructure,
-        false,
-        [],
-      );
-      const orderRow = (oid: number): FrontendOrder => ({
-        coin: 'BTC',
-        side: 'B',
-        limitPx: '40000',
-        sz: '1',
-        oid,
-        timestamp: 1,
-        origSz: '1',
-        triggerCondition: 'N/A',
-        isTrigger: false,
-        triggerPx: '',
-        children: [],
-        isPositionTpsl: false,
-        reduceOnly: false,
-        orderType: 'Limit',
-        tif: 'Gtc',
-        cloid: null,
-      });
+    it('keeps unconfirmed provisional ACK-only rows off includeSnapshotStatus complete readers and delivers them once confirmed by a venue snapshot', async () => {
+      const {
+        user,
+        subscriptionService,
+        emitOpenOrders,
+        advanceEpoch,
+        orderRow,
+      } = createReplayHarness();
 
       provider.subscribeToOrders.mockImplementation((params) =>
         subscriptionService.subscribeToOrders(params),
@@ -1332,37 +1305,22 @@ describe('PerpsController stream subscriptions', () => {
       });
       await flush();
 
-      openOrdersListener?.({ dex: '', user, orders: [orderRow(10)] });
+      emitOpenOrders([orderRow(10)]);
+      expect(first).toHaveBeenCalledTimes(1);
       expect(
         first.mock.calls.at(-1)?.[0].map((order) => order.orderId),
       ).toStrictEqual(['10']);
       expect(first.mock.calls.at(-1)?.[2]).toBe(true);
 
+      // Reconciling a provisional resting ACK must NOT deliver an unconfirmed
+      // row to complete-only readers or store it in StreamChannelManager replay.
       subscriptionService.reconcileRestingOrderAck(user, orderRow(11));
+      expect(first).toHaveBeenCalledTimes(1);
       expect(
         first.mock.calls.at(-1)?.[0].map((order) => order.orderId),
-      ).toStrictEqual(['10', '11']);
-      expect(first.mock.calls.at(-1)?.[2]).toBe(true);
+      ).toStrictEqual(['10']);
 
-      // Raw socket close (SDK automatic reconnect) advances the epoch while
-      // the first epoch-2 openOrders snapshot is still held.
-      const firstCallsBeforeClose = first.mock.calls.length;
-      epoch = 2;
-      for (const listener of [...epochListeners]) {
-        listener(epoch);
-      }
-
-      // Already-subscribed complete-only reader must NOT receive a
-      // completeSnapshot=false delivery; replay invalidation stays internal.
-      expect(first).toHaveBeenCalledTimes(firstCallsBeforeClose);
-      expect(
-        first.mock.calls.every(([, , complete]) => complete === true),
-      ).toBe(true);
-      expect(
-        controller.getStreamSnapshot('orders', { includeSnapshotStatus: true }),
-      ).toBeUndefined();
-
-      const second =
+      const joinedBeforeReconnect =
         vi.fn<
           (
             orders: Order[],
@@ -1370,38 +1328,67 @@ describe('PerpsController stream subscriptions', () => {
             completeSnapshot?: boolean,
           ) => void
         >();
-      const stopSecond = controller.subscribeToOrders({
+      const stopJoinedBeforeReconnect = controller.subscribeToOrders({
         includeSnapshotStatus: true,
-        callback: second,
+        callback: joinedBeforeReconnect,
       });
       await flush();
 
-      // Second complete reader joined the shared StreamChannelManager channel
-      // and did NOT receive the stale epoch-1 ACK-only row while snapshots are pending.
       expect(provider.subscribeToOrders).toHaveBeenCalledTimes(1);
-      expect(second).not.toHaveBeenCalled();
+      expect(joinedBeforeReconnect).toHaveBeenCalledTimes(1);
+      expect(
+        joinedBeforeReconnect.mock.calls[0]?.[0].map((order) => order.orderId),
+      ).toStrictEqual(['10']);
+      expect(joinedBeforeReconnect.mock.calls[0]?.[2]).toBe(true);
 
-      // When the fresh epoch-2 snapshot arrives, both complete readers receive it
-      // with completeSnapshot=true.
-      openOrdersListener?.({
-        dex: '',
-        user,
-        orders: [orderRow(10), orderRow(12)],
+      // Raw socket close (SDK automatic reconnect) advances the epoch while
+      // the first epoch-2 openOrders snapshot is still held.
+      advanceEpoch(2);
+      expect(first).toHaveBeenCalledTimes(1);
+      expect(joinedBeforeReconnect).toHaveBeenCalledTimes(1);
+
+      const joinedAfterReconnect =
+        vi.fn<
+          (
+            orders: Order[],
+            sourceProviderId?: PerpsProviderType,
+            completeSnapshot?: boolean,
+          ) => void
+        >();
+      const stopJoinedAfterReconnect = controller.subscribeToOrders({
+        includeSnapshotStatus: true,
+        callback: joinedAfterReconnect,
       });
-      expect(first).toHaveBeenCalledTimes(firstCallsBeforeClose + 1);
-      expect(
-        first.mock.calls.at(-1)?.[0].map((order) => order.orderId),
-      ).toStrictEqual(['10', '12']);
-      expect(first.mock.calls.at(-1)?.[2]).toBe(true);
-      expect(
-        first.mock.calls.every(([, , complete]) => complete === true),
-      ).toBe(true);
-      expect(
-        second.mock.calls.at(-1)?.[0].map((order) => order.orderId),
-      ).toStrictEqual(['10', '12']);
-      expect(second.mock.calls.at(-1)?.[2]).toBe(true);
+      await flush();
 
-      stopSecond();
+      // Joining complete reader still receives only the venue-confirmed order
+      // (never the unconfirmed provisional ACK row 11).
+      expect(provider.subscribeToOrders).toHaveBeenCalledTimes(1);
+      expect(joinedAfterReconnect).toHaveBeenCalledTimes(1);
+      expect(
+        joinedAfterReconnect.mock.calls[0]?.[0].map((order) => order.orderId),
+      ).toStrictEqual(['10']);
+      expect(joinedAfterReconnect.mock.calls[0]?.[2]).toBe(true);
+
+      // Once the fresh venue snapshot confirms order 11, all complete readers
+      // receive it with completeSnapshot=true.
+      emitOpenOrders([orderRow(10), orderRow(11)]);
+      for (const reader of [
+        first,
+        joinedBeforeReconnect,
+        joinedAfterReconnect,
+      ]) {
+        expect(reader).toHaveBeenCalledTimes(2);
+        expect(
+          reader.mock.calls.at(-1)?.[0].map((order) => order.orderId),
+        ).toStrictEqual(['10', '11']);
+        expect(
+          reader.mock.calls.every(([, , complete]) => complete === true),
+        ).toBe(true);
+      }
+
+      stopJoinedAfterReconnect();
+      stopJoinedBeforeReconnect();
       stopFirst();
       subscriptionService.clearAll();
     });
