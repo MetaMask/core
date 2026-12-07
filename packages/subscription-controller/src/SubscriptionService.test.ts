@@ -1889,7 +1889,7 @@ describe('SubscriptionService', () => {
     } as const;
 
     it('should POST the nested erc20 body and return the subscription', async () => {
-      await withMockSubscriptionService(async ({ service, fetchMock, env }) => {
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
         fetchMock.mockResolvedValue(
           createMockResponse({ jsonData: MOCK_SUBSCRIPTION }),
         );
@@ -1898,7 +1898,7 @@ describe('SubscriptionService', () => {
 
         expect(result).toStrictEqual(MOCK_SUBSCRIPTION);
         expect(fetchMock).toHaveBeenCalledWith(
-          SUBSCRIPTION_URL(env, 'subscriptions/sub_123456789/payment-method'),
+          subscriptionUrl('subscriptions/sub_123456789/payment-method'),
           {
             method: 'POST',
             headers: MOCK_HEADERS,
@@ -1912,7 +1912,7 @@ describe('SubscriptionService', () => {
     });
 
     it('should POST a delegation body without billingCycles', async () => {
-      await withMockSubscriptionService(async ({ service, fetchMock, env }) => {
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
         fetchMock.mockResolvedValue(
           createMockResponse({ jsonData: MOCK_SUBSCRIPTION }),
         );
@@ -1930,7 +1930,7 @@ describe('SubscriptionService', () => {
 
         expect(result).toStrictEqual(MOCK_SUBSCRIPTION);
         expect(fetchMock).toHaveBeenCalledWith(
-          SUBSCRIPTION_URL(env, 'subscriptions/sub_123456789/payment-method'),
+          subscriptionUrl('subscriptions/sub_123456789/payment-method'),
           {
             method: 'POST',
             headers: MOCK_HEADERS,
@@ -2139,7 +2139,7 @@ describe('SubscriptionService', () => {
     ['verifyPaymentMethod', 'payment-method/verify'],
   ] as const)('%s', (methodName, endpoint) => {
     it(`should POST to ${endpoint} and return the subscription`, async () => {
-      await withMockSubscriptionService(async ({ service, fetchMock, env }) => {
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
         fetchMock.mockResolvedValue(
           createMockResponse({ jsonData: MOCK_SUBSCRIPTION }),
         );
@@ -2150,7 +2150,7 @@ describe('SubscriptionService', () => {
 
         expect(result).toStrictEqual(MOCK_SUBSCRIPTION);
         expect(fetchMock).toHaveBeenCalledWith(
-          SUBSCRIPTION_URL(env, `subscriptions/sub_123456789/${endpoint}`),
+          subscriptionUrl(`subscriptions/sub_123456789/${endpoint}`),
           {
             method: 'POST',
             headers: MOCK_HEADERS,

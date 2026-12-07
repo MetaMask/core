@@ -6411,11 +6411,6 @@
       "count": 3
     }
   },
-  "packages/shield-controller/src/shield-api-service.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 1
-    }
-  },
   "packages/signature-controller/src/SignatureController.test.ts": {
     "typescript/explicit-function-return-type": {
       "count": 5
