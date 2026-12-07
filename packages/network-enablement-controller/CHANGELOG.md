@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [7.2.0]
+## [7.1.5]
 
 ### Changed
 
@@ -510,8 +510,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#6028](https://github.com/MetaMask/core/pull/6028))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/network-enablement-controller@7.2.0...HEAD
-[7.2.0]: https://github.com/MetaMask/core/compare/@metamask/network-enablement-controller@7.1.4...@metamask/network-enablement-controller@7.2.0
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/network-enablement-controller@7.1.5...HEAD
+[7.1.5]: https://github.com/MetaMask/core/compare/@metamask/network-enablement-controller@7.1.4...@metamask/network-enablement-controller@7.1.5
 [7.1.4]: https://github.com/MetaMask/core/compare/@metamask/network-enablement-controller@7.1.3...@metamask/network-enablement-controller@7.1.4
 [7.1.3]: https://github.com/MetaMask/core/compare/@metamask/network-enablement-controller@7.1.2...@metamask/network-enablement-controller@7.1.3
 [7.1.2]: https://github.com/MetaMask/core/compare/@metamask/network-enablement-controller@7.1.1...@metamask/network-enablement-controller@7.1.2
