@@ -1244,5 +1244,156 @@ describe('PerpsController stream subscriptions', () => {
       stopFirst();
       subscriptionService.clearAll();
     });
+
+    it('invalidates the complete-orders replay on epoch change so a joining includeSnapshotStatus reader does not receive a retired ACK-only row', async () => {
+      const user = '0x00000000000000000000000000000000000000aa' as Hex;
+      let epoch = 1;
+      const epochListeners = new Set<(nextEpoch: number) => void>();
+      let openOrdersListener: ((data: OpenOrdersWsEvent) => void) | undefined;
+      const subHandle = (): { unsubscribe: () => Promise<void> } => ({
+        unsubscribe: vi.fn().mockResolvedValue(undefined),
+      });
+      const fakeWsClient = {
+        webData3: vi.fn().mockResolvedValue(subHandle()),
+        clearinghouseState: vi.fn().mockResolvedValue(subHandle()),
+        openOrders: vi
+          .fn()
+          .mockImplementation(
+            async (_params, listener: (data: OpenOrdersWsEvent) => void) => {
+              openOrdersListener = listener;
+              return subHandle();
+            },
+          ),
+        orderUpdates: vi.fn().mockResolvedValue(subHandle()),
+      };
+      const clientService: Partial<HyperLiquidClientService> = {
+        ensureSubscriptionClient: async () => undefined,
+        getSubscriptionClient: () =>
+          fakeWsClient as unknown as ReturnType<
+            HyperLiquidClientService['getSubscriptionClient']
+          >,
+        ensureTransportReady: async () => undefined,
+        getConnectionEpoch: () => epoch,
+        subscribeToConnectionEpoch: (listener) => {
+          epochListeners.add(listener);
+          return () => {
+            epochListeners.delete(listener);
+          };
+        },
+        isConnectionTerminated: () => false,
+        isTestnetMode: () => false,
+      };
+      const walletService: Partial<HyperLiquidWalletService> = {
+        createWalletAdapter: vi.fn().mockReturnValue({}),
+        getUserAddressWithDefault: async () => user,
+        getAccountStreamAddress: () => user,
+      };
+      const subscriptionService = new HyperLiquidSubscriptionService(
+        clientService as HyperLiquidClientService,
+        walletService as HyperLiquidWalletService,
+        infrastructure,
+        false,
+        [],
+      );
+      const orderRow = (oid: number): FrontendOrder => ({
+        coin: 'BTC',
+        side: 'B',
+        limitPx: '40000',
+        sz: '1',
+        oid,
+        timestamp: 1,
+        origSz: '1',
+        triggerCondition: 'N/A',
+        isTrigger: false,
+        triggerPx: '',
+        children: [],
+        isPositionTpsl: false,
+        reduceOnly: false,
+        orderType: 'Limit',
+        tif: 'Gtc',
+        cloid: null,
+      });
+
+      provider.subscribeToOrders.mockImplementation((params) =>
+        subscriptionService.subscribeToOrders(params),
+      );
+
+      const first =
+        vi.fn<
+          (
+            orders: Order[],
+            sourceProviderId?: PerpsProviderType,
+            completeSnapshot?: boolean,
+          ) => void
+        >();
+      const stopFirst = controller.subscribeToOrders({
+        includeSnapshotStatus: true,
+        callback: first,
+      });
+      await flush();
+
+      openOrdersListener?.({ dex: '', user, orders: [orderRow(10)] });
+      expect(
+        first.mock.calls.at(-1)?.[0].map((order) => order.orderId),
+      ).toStrictEqual(['10']);
+      expect(first.mock.calls.at(-1)?.[2]).toBe(true);
+
+      subscriptionService.reconcileRestingOrderAck(user, orderRow(11));
+      expect(
+        first.mock.calls.at(-1)?.[0].map((order) => order.orderId),
+      ).toStrictEqual(['10', '11']);
+      expect(first.mock.calls.at(-1)?.[2]).toBe(true);
+
+      // Raw socket close (SDK automatic reconnect) advances the epoch while
+      // the first epoch-2 openOrders snapshot is still held.
+      epoch = 2;
+      for (const listener of [...epochListeners]) {
+        listener(epoch);
+      }
+
+      // First complete reader drops ACK row 11 and sees completeSnapshot=false.
+      expect(
+        first.mock.calls.at(-1)?.[0].map((order) => order.orderId),
+      ).toStrictEqual(['10']);
+      expect(first.mock.calls.at(-1)?.[2]).toBe(false);
+
+      const second =
+        vi.fn<
+          (
+            orders: Order[],
+            sourceProviderId?: PerpsProviderType,
+            completeSnapshot?: boolean,
+          ) => void
+        >();
+      const stopSecond = controller.subscribeToOrders({
+        includeSnapshotStatus: true,
+        callback: second,
+      });
+      await flush();
+
+      // Second complete reader joined the shared StreamChannelManager channel
+      // and did NOT receive the stale epoch-1 ACK-only row while snapshots are pending.
+      expect(provider.subscribeToOrders).toHaveBeenCalledTimes(1);
+      expect(second).not.toHaveBeenCalled();
+
+      // When the fresh epoch-2 snapshot arrives, both complete readers receive it.
+      openOrdersListener?.({
+        dex: '',
+        user,
+        orders: [orderRow(10), orderRow(12)],
+      });
+      expect(
+        first.mock.calls.at(-1)?.[0].map((order) => order.orderId),
+      ).toStrictEqual(['10', '12']);
+      expect(first.mock.calls.at(-1)?.[2]).toBe(true);
+      expect(
+        second.mock.calls.at(-1)?.[0].map((order) => order.orderId),
+      ).toStrictEqual(['10', '12']);
+      expect(second.mock.calls.at(-1)?.[2]).toBe(true);
+
+      stopSecond();
+      stopFirst();
+      subscriptionService.clearAll();
+    });
   });
 });

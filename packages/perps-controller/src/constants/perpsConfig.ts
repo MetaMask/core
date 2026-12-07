@@ -930,8 +930,9 @@ export const ABSTRACTION_MODE_REFRESH_THROTTLE_MS = 60_000;
  * How long an ACK-reconciled resting order is listed without a confirming HL
  * `openOrders` snapshot, and how long the recorded size of an open order is
  * kept after the order was last seen before a snapshot that no longer lists it
- * releases it. Final statuses are kept for the whole stream session. HL
- * throttles those snapshots by up to ~5 s.
+ * releases it. Final statuses are kept for the current WebSocket connection
+ * epoch or until stream teardown, whichever comes first. HL throttles those
+ * snapshots by up to ~5 s.
  */
 export const ORDER_RECONCILIATION_TTL_MS = 30_000;
 

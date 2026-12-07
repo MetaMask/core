@@ -1776,4 +1776,108 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     }
     expect(published).toHaveLength(deliveriesAfterFirstClose);
   });
+
+  it('notifies complete order subscribers with completeSnapshot=false on epoch-change ACK retirement and delivers the confirming new-epoch snapshot', async () => {
+    const completePublished: [Order[], unknown, boolean | undefined][] = [];
+    await subscribeOrders([row(10)]);
+    const unsubComplete = service.subscribeToOrders({
+      includeSnapshotStatus: true,
+      callback: (orders, providerId, completeSnapshot) =>
+        completePublished.push([orders, providerId, completeSnapshot]),
+    });
+
+    service.reconcileRestingOrderAck(USER, row(11));
+    expect(
+      completePublished.at(-1)?.[0].map(({ orderId }) => orderId),
+    ).toStrictEqual(['10', '11']);
+    expect(completePublished.at(-1)?.[2]).toBe(true);
+    const completeBeforeClose = completePublished.length;
+
+    epoch = 2;
+    for (const listener of [...epochListeners]) {
+      listener(epoch);
+    }
+
+    expect(completePublished).toHaveLength(completeBeforeClose + 1);
+    expect(
+      completePublished.at(-1)?.[0].map(({ orderId }) => orderId),
+    ).toStrictEqual(['10']);
+    expect(completePublished.at(-1)?.[2]).toBe(false);
+
+    // Fresh epoch-2 snapshots with the exact same order list must still emit
+    // with completeSnapshot=true.
+    snapshot('', [row(10)]);
+    snapshot(HIP3_DEX, []);
+    expect(completePublished).toHaveLength(completeBeforeClose + 2);
+    expect(
+      completePublished.at(-1)?.[0].map(({ orderId }) => orderId),
+    ).toStrictEqual(['10']);
+    expect(completePublished.at(-1)?.[2]).toBe(true);
+
+    unsubComplete();
+  });
+
+  it('ignores blank and malformed orderUpdates remaining sizes while preserving valid sizes and actual zero', async () => {
+    await subscribeOrders([row(40, { sz: '1', origSz: '1' })]);
+    expect(listed()).toStrictEqual([{ id: '40', symbol: 'BTC', size: '1' }]);
+
+    // Blank and malformed sizes must not overwrite the existing valid size or
+    // poison the overlay for future valid snapshots/updates.
+    updates([
+      {
+        order: row(40, { sz: '', origSz: '1' }),
+        status: 'open',
+        statusTimestamp: 100,
+      },
+    ]);
+    expect(listed()).toStrictEqual([{ id: '40', symbol: 'BTC', size: '1' }]);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ sz }) => sz),
+    ).toStrictEqual(['1']);
+
+    updates([
+      {
+        order: row(40, { sz: 'not-a-number', origSz: '1' }),
+        status: 'open',
+        statusTimestamp: 110,
+      },
+      {
+        order: row(40, { sz: 'NaN', origSz: '1' }),
+        status: 'open',
+        statusTimestamp: 120,
+      },
+    ]);
+    expect(listed()).toStrictEqual([{ id: '40', symbol: 'BTC', size: '1' }]);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ sz }) => sz),
+    ).toStrictEqual(['1']);
+
+    // A later valid snapshot and partial fill still shrink cleanly.
+    snapshot('', [row(40, { sz: '0.6', origSz: '1' })]);
+    expect(listed()).toStrictEqual([{ id: '40', symbol: 'BTC', size: '0.6' }]);
+
+    updates([
+      {
+        order: row(40, { sz: '0.4', origSz: '1' }),
+        status: 'open',
+        statusTimestamp: 200,
+      },
+    ]);
+    expect(listed()).toStrictEqual([{ id: '40', symbol: 'BTC', size: '0.4' }]);
+
+    // An actual '0' remaining size is valid and must be retained over a stale
+    // larger snapshot.
+    updates([
+      {
+        order: row(40, { sz: '0', origSz: '1' }),
+        status: 'open',
+        statusTimestamp: 300,
+      },
+    ]);
+    snapshot('', [row(40, { sz: '0.4', origSz: '1' })]);
+    expect(listed()).toStrictEqual([{ id: '40', symbol: 'BTC', size: '0' }]);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ sz }) => sz),
+    ).toStrictEqual(['0']);
+  });
 });

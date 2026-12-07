@@ -1356,7 +1356,9 @@ export class HyperLiquidSubscriptionService {
   readonly #completePositionSubscribers = new Set<
     (positions: Position[]) => void
   >();
-  readonly #completeOrderSubscribers = new Set<(orders: Order[]) => void>();
+  readonly #completeOrderSubscribers = new Set<
+    (orders: Order[], completeSnapshot: boolean) => void
+  >();
   #completePositionsHash = '';
   #completeOrdersHash = '';
 
@@ -3463,10 +3465,11 @@ export class HyperLiquidSubscriptionService {
   /**
    * React to a WebSocket connection epoch change (including SDK-internal
    * automatic reconnects where only the raw socket closes). If any prior-epoch
-   * ACK-only order rows were materialized into `#cachedOrders`, push the
-   * pruned order list to legacy subscribers immediately so shared replay
-   * layers (such as `StreamChannelManager`) drop the retired provisional row
-   * before another reader joins and before the first new-epoch snapshot arrives.
+   * ACK-only order rows were materialized into cached order slices, push the
+   * pruned order list to legacy and complete-snapshot order subscribers
+   * immediately so shared replay layers (such as `StreamChannelManager`) drop
+   * the retired provisional row before another reader joins and before the
+   * first new-epoch snapshot arrives.
    *
    * @param epoch - The newly active connection epoch.
    */
@@ -3475,23 +3478,48 @@ export class HyperLiquidSubscriptionService {
       return;
     }
     const binding = this.#userDataBinding;
+    const hadCompleteOrders =
+      this.#completeOrderSubscribers.size > 0 &&
+      (this.#completeOrdersHash !== '' ||
+        (this.#dexDiscoveryComplete &&
+          this.#accountSnapshotDexs.size > 0 &&
+          Array.from(this.#dexMaterializedAckOrders.values()).some(
+            ({ epoch: ackEpoch }) =>
+              ackEpoch !== epoch &&
+              Array.from(this.#accountSnapshotDexs).every(
+                (dex) =>
+                  this.#dexOrdersCache.has(dex) &&
+                  this.#dexOrdersEpoch.get(dex) === ackEpoch,
+              ),
+          )));
     const retiredMaterializedAck = this.#pruneStaleEpochReconciliation(epoch);
-    if (
-      !retiredMaterializedAck ||
-      binding !== this.#userDataBinding ||
-      !this.#ordersCacheInitialized ||
-      this.#cachedOrders === null
-    ) {
+    if (!retiredMaterializedAck || binding !== this.#userDataBinding) {
       return;
     }
-    const aggregatedOrders = this.#cachedOrders;
-    this.#cachedOrdersHash = this.#hashOrders(aggregatedOrders);
-    for (const callback of [...this.#orderSubscribers]) {
-      if (binding !== this.#userDataBinding) {
-        return;
+    if (this.#ordersCacheInitialized && this.#cachedOrders !== null) {
+      const aggregatedOrders = this.#cachedOrders;
+      this.#cachedOrdersHash = this.#hashOrders(aggregatedOrders);
+      for (const callback of [...this.#orderSubscribers]) {
+        if (binding !== this.#userDataBinding) {
+          return;
+        }
+        if (this.#orderSubscribers.has(callback)) {
+          callback(aggregatedOrders);
+        }
       }
-      if (this.#orderSubscribers.has(callback)) {
-        callback(aggregatedOrders);
+    }
+    if (hadCompleteOrders && binding === this.#userDataBinding) {
+      const completeOrders = this.getOrdersCacheIfInitialized(true);
+      const orders =
+        completeOrders ?? this.#cachedOrders ?? this.#collectAggregatedOrders();
+      const isComplete = completeOrders !== null;
+      for (const callback of [...this.#completeOrderSubscribers]) {
+        if (binding !== this.#userDataBinding) {
+          return;
+        }
+        if (this.#completeOrderSubscribers.has(callback)) {
+          callback(orders, isComplete);
+        }
       }
     }
   }
@@ -3524,24 +3552,33 @@ export class HyperLiquidSubscriptionService {
         if (isFinal(order.oid)) {
           continue;
         }
+        const parsedOrderSz = parseFiniteDecimal(order.sz);
         const overlay = this.#openOrderOverlays.get(order.oid);
         if (
           overlay === undefined ||
           !hasSameOriginalSize(overlay.origSz, order.origSz)
         ) {
-          this.#openOrderOverlays.set(order.oid, {
-            dex,
-            sz: order.sz,
-            origSz: order.origSz,
-            statusTimestamp: overlay?.statusTimestamp,
-            seenAt: now,
-            epoch,
-            seenInSnapshot: true,
-          });
+          if (parsedOrderSz !== null) {
+            this.#openOrderOverlays.set(order.oid, {
+              dex,
+              sz: order.sz,
+              origSz: order.origSz,
+              statusTimestamp: overlay?.statusTimestamp,
+              seenAt: now,
+              epoch,
+              seenInSnapshot: true,
+            });
+          } else if (overlay !== undefined) {
+            this.#openOrderOverlays.delete(order.oid);
+          }
         } else {
           overlay.seenAt = now;
           overlay.seenInSnapshot = true;
-          if (Number(order.sz) < Number(overlay.sz)) {
+          const parsedOverlaySz = parseFiniteDecimal(overlay.sz);
+          if (
+            parsedOrderSz !== null &&
+            (parsedOverlaySz === null || parsedOrderSz < parsedOverlaySz)
+          ) {
             overlay.sz = order.sz;
           }
         }
@@ -3562,8 +3599,16 @@ export class HyperLiquidSubscriptionService {
       const overlay = this.#openOrderOverlays.get(order.oid);
       if (
         overlay === undefined ||
-        !hasSameOriginalSize(overlay.origSz, order.origSz) ||
-        Number(overlay.sz) >= Number(order.sz)
+        !hasSameOriginalSize(overlay.origSz, order.origSz)
+      ) {
+        return order;
+      }
+      const parsedOverlaySz = parseFiniteDecimal(overlay.sz);
+      const parsedOrderSz = parseFiniteDecimal(order.sz);
+      if (
+        parsedOverlaySz === null ||
+        parsedOrderSz === null ||
+        parsedOverlaySz >= parsedOrderSz
       ) {
         return order;
       }
@@ -3737,14 +3782,16 @@ export class HyperLiquidSubscriptionService {
           ? previous
           : undefined;
       const parsedOrderSz = parseFiniteDecimal(order.sz);
+      if (!final && parsedOrderSz === null) {
+        continue;
+      }
       const parsedPreviousSz = sameVersionPrevious
         ? parseFiniteDecimal(sameVersionPrevious.sz)
         : null;
       const keepPrevious =
         sameVersionPrevious !== undefined &&
         parsedPreviousSz !== null &&
-        parsedOrderSz !== null &&
-        parsedPreviousSz < parsedOrderSz;
+        (parsedOrderSz === null || parsedPreviousSz < parsedOrderSz);
       const effectiveSz = keepPrevious ? sameVersionPrevious.sz : order.sz;
       const parsedEffectiveSz = keepPrevious ? parsedPreviousSz : parsedOrderSz;
       const fillBaseline = sameVersionPrevious?.streamSz ?? order.origSz;
@@ -4144,7 +4191,7 @@ export class HyperLiquidSubscriptionService {
         if (binding !== this.#userDataBinding) {
           return;
         }
-        callback(orders);
+        callback(orders, true);
       }
     }
   }
@@ -5258,11 +5305,17 @@ export class HyperLiquidSubscriptionService {
       ? this.#walletService.getAccountStreamAddress(accountId)
       : undefined;
     const removeListener = includeSnapshotStatus
-      ? this.#createSubscription(this.#completeOrderSubscribers, (orders) => {
-          if (scopedUserAddress && this.#hasUserDataWallet(scopedUserAddress)) {
-            callback(orders, undefined, true);
-          }
-        })
+      ? this.#createSubscription(
+          this.#completeOrderSubscribers,
+          (orders, completeSnapshot) => {
+            if (
+              scopedUserAddress &&
+              this.#hasUserDataWallet(scopedUserAddress)
+            ) {
+              callback(orders, undefined, completeSnapshot);
+            }
+          },
+        )
       : this.#createSubscription(this.#orderSubscribers, callback);
     // Increment order subscriber count
     this.#orderSubscriberCount += 1;

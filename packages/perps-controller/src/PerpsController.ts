@@ -9184,6 +9184,9 @@ export class PerpsController extends BaseController<
       (channelParams) => this.#openOrders(channelParams),
       {
         shouldRetry: (error) => !isOrdersStreamPaused(error),
+        reduce: params.includeSnapshotStatus
+          ? (_held, next) => (next[2] === false ? undefined : next)
+          : undefined,
         getSnapshotAfterError: (error, snapshot, providerId) => {
           if (!isOrdersStreamPaused(error)) {
             return;
