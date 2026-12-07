@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Accept Telegram as a trusted MFA recovery identifier ([#0000](https://github.com/MetaMask/core/pull/0000))
+- Accept Telegram as a trusted MFA recovery identifier ([#11947](https://github.com/MetaMask/core/pull/11947))
 
 ### Changed
 
