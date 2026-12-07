@@ -1,5 +1,9 @@
-import type { MethodHandler } from '@metamask/json-rpc-engine/v2';
-import type { Json, JsonRpcParams } from '@metamask/utils';
+import type {
+  JsonRpcMiddleware,
+  MethodHandler,
+} from '@metamask/json-rpc-engine/v2';
+import type { SubjectType } from '@metamask/permission-controller';
+import type { Json, JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
 
 import type { DefaultActions } from '../initialization/defaults.js';
 import type { DefaultApiMiddlewareContext } from './handlers/types.js';
@@ -22,9 +26,62 @@ export type WalletMethodHandler = MethodHandler<
  */
 export type WalletMethodHandlers = Record<string, WalletMethodHandler>;
 
+/**
+ * A middleware that can be injected into the wallet's JSON-RPC engines.
+ */
+export type WalletMiddleware = JsonRpcMiddleware<
+  JsonRpcRequest,
+  Json,
+  DefaultApiMiddlewareContext
+>;
+
+/**
+ * Describes a single connection for which middleware is being created.
+ */
+export type RpcConnection = {
+  /**
+   * The origin of the connecting subject.
+   */
+  origin: string;
+
+  /**
+   * The type of the connecting subject.
+   */
+  subjectType: SubjectType;
+
+  /**
+   * The API that the middleware will be added to.
+   */
+  api: 'eip1193' | 'caip';
+};
+
+/**
+ * Middleware to inject into the engine of a connection.
+ */
+export type InjectedMiddleware = {
+  /**
+   * Middleware that runs before the permission check, and so sees requests
+   * that may be rejected as unauthorized.
+   */
+  prePermissions?: WalletMiddleware[];
+
+  /**
+   * Middleware that runs after the permission check, and so only sees
+   * permitted requests.
+   */
+  postPermissions?: WalletMiddleware[];
+};
+
 export type RpcOptions = {
   /**
    * Additional method handlers. These take precedence over the default implementations.
    */
   methodHandlers?: WalletMethodHandlers;
+
+  /**
+   * A function that creates additional middleware for a connection. It is
+   * called once per API (EIP-1193 and CAIP) for every connection, and the
+   * returned middleware is injected into that API's engine.
+   */
+  createMiddleware?: (connection: RpcConnection) => InjectedMiddleware;
 };
