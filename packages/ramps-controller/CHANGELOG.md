@@ -9,11 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [31.1.0]
 
-### Uncategorized
-
-- chore: unpin nock and use a caret range again ([#11861](https://github.com/MetaMask/core/pull/11861))
-- chore(deps): bump the external-non-major group across 1 directory with 4 updates ([#11843](https://github.com/MetaMask/core/pull/11843))
-
 ### Added
 
 - Add an optional `clientBuild` option to `RampsService` and `TransakService`, sent as the `clientBuild` query param on on-ramp API requests so the API can tell release-candidate builds from other builds of the same version ([#11726](https://github.com/MetaMask/core/pull/11726))
