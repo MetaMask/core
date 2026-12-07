@@ -143,28 +143,32 @@ Endpoints:
 | `fetchIdosEnclaveJwks`               | `GET`  | `{idosEnclaveBaseUrl}/.well-known/jwks.json` | idOS enclave JWKS for `encryptionDataKey` attestation                                  |
 | `fetchIdosRelayJwks`                 | `GET`  | `{idosRelayBaseUrl}/.well-known/jwks.json`   | idOS relay JWKS for `ukycCapabilityToken` attestation                                  |
 | `createUkycSession`                  | `POST` | `/sessions`                                  | Start SumSub sub-flow; registers session client public key; returns encryption schemas |
-| `setAuthorizations`                  | `POST` | `/sessions/{id}/authorizations`              | Submit wrapped DEK and capability token(s)                                             |
+| `setAuthorizations`                  | `POST` | `/sessions/{id}/authorizations`              | Submit the wrapped DEK, storage token, and Kwil action token together                  |
 | `createJourney`                      | `POST` | `/sessions/{id}/journey`                     | Create verification journey → applicant token                                          |
 
 ##### Separate storage and Kwil authorization
 
-The host app must pass `idosRelayInserterId` to `KycController` as a canonical
-lowercase UUID. Pair it with the exact Relay URL in use after resolving
-`IDOS_RELAY_URL` and any local override or fallback. A build label alone is not
-enough. The controller validates the ID before registering with the messenger.
-It does not look up the ID or persist it in state.
+The host app must pass `idosRelayInserterId` to both `KycController` and
+`VendorOnboardingController` as a canonical lowercase UUID. Pair it with the
+exact Relay URL in use after resolving `IDOS_RELAY_URL` and any local override
+or fallback. A build label alone is not enough. Both controllers validate the
+ID before registering with the messenger. Neither looks up the ID or persists
+it in state.
 
-On session creation and normal status-gated refresh, `KycController` wraps the
-DEK to the attested enclave key and wraps two tokens independently to the same
-attested Relay key. The pair shares a user signing key, issue time, and 72-hour
-lifetime. Both tokens grant exactly `['read', 'write']`. The storage token has
-only the `metamask:user-storage:ukyc` audience. The registry token has only the
-`idos:kwil` audience and includes signed `act.sub` set to the inserter UUID.
+Both controllers wrap the DEK to the attested enclave key and wrap two tokens
+independently to the same attested Relay key. The pair shares a user signing
+key, issue time, and 72-hour lifetime. Both tokens grant exactly
+`['read', 'write']`. The storage token has only the `metamask:user-storage:ukyc`
+audience. The registry token has only the `idos:kwil` audience and includes
+signed `act.sub` set to the inserter UUID.
 On Kwil, `read` lists credentials and `write` creates users or credentials.
+`KycController` sends the pair on session creation and normal status-gated
+refresh. `VendorOnboardingController` sends it when `startSession` creates or
+resumes a session.
 Changing client configuration does not force a refresh. Accepted authorizations
 expire on their normal schedule.
 
-For deletion, the controller mints both tokens only after AAL2 `POST /deletions`
+For deletion, `KycController` mints both tokens only after AAL2 `POST /deletions`
 succeeds and it verifies the Relay wrapping key. Each token grants exactly
 `['delete']`, with a shared user signing key, issue time, and four-hour lifetime.
 The controller seals each token to the same attested key and sends them to
@@ -175,14 +179,14 @@ irreversible operation: deleting encrypted blobs from UKYC Storage or freezing
 and wiping the user's idOS registry data. This does not erase historic ledger
 entries.
 
-`KycService` sends the registry envelope as `wrappedRegistryActionToken` on
-both endpoints. `CompleteDeletionParams` requires it, while
-`SetAuthorizationsParams` still allows omission for `VendorOnboardingController`.
-The kyc-api contract remains optional on both endpoints. idOS decides whether
-to accept legacy single-token requests. `KycController` does not retry with one
-token or roll back after rejection. The standalone storage signer and test-token
-utility still default to a dual-audience token. idOS must keep the storage half
-of a split pair out of Kwil.
+`KycService` requires the registry envelope as `wrappedRegistryActionToken` in
+both `SetAuthorizationsParams` and `CompleteDeletionParams`. The kyc-api
+contract still permits omission on both endpoints for older clients. idOS
+decides whether to accept legacy single-token requests. Neither controller
+falls back to a single token, and `KycController` does not roll back after
+rejection. The standalone storage signer and test-token utility still default
+to a dual-audience token. idOS must keep the storage half of a split pair out
+of Kwil.
 
 **Rollout:** Start in staging with an idOS-compatible fixture. Verify that
 the target kyc-api forwards both envelopes for session creation, refresh, and
@@ -218,18 +222,29 @@ touches `KycController` state.
 - **kyc-api decides the step.** Each action sends its change to kyc-api, then
   reads `GET /vendors/{vendor}/step` and saves the answer. The client maps each
   `KycStep` to a screen; it never works out where the user is.
-- **State is a cache.** `vendors[vendor] = { step, status, sessionId, mfaCompleted, acceptedDisclaimerIds, pendingConsents }`. Every step read saves `step`, `status` and `sessionId`, and `sessionId` is the vendor's session id from the relay (`null` when there is none), so session calls never look the session up themselves. The phone holds what kyc-api cannot see: MFA done before a session exists, the Kalshi terms accepted, and the idOS and identity provider consents until a session exists. The MFA flag and the terms ids are sent with each step read. The consents are posted where a session and consents meet: when the session is created or picked up, and when they are accepted while a session already exists. They are forgotten only after kyc-api has them, so a failed post is tried again at the next of those. A post kyc-api rejects with `400` or `422` forgets them and the terms, so the terms are asked for again. The terms ids stay on the phone, because they are the only record of which Kalshi terms were accepted, so a reinstall or a second device accepts the Kalshi terms again. Consents and account link state stay on the server.
+- **State is a cache.** The step read saves `step`, `status`, and `reasons`.
+  Session calls use `sessionId` from the step response without saving it.
+  The phone sends the pre-session MFA flag and, once Kalshi terms are
+  accepted, `acceptedDisclaimerIds` (including an empty list) and the terms
+  catalog `country`, not the residence country. It holds the idOS, identity
+  provider, and `kycConsumer` consents until a session can receive them.
+  Consents are posted when a session starts or resumes, or when the user
+  accepts them after a session exists. A failed post is retried, except that
+  `400` or `422` clears the pending consents and terms acceptance so the user
+  is asked again. Accepted terms IDs remain on the device. Account link state
+  stays on the server.
 - **Step reads are ordered.** A plain `refreshStep` joins a read already in
   flight; an action always starts its own. An answer that arrives after a newer
   read started (or after `reset`) is dropped.
 - **Session authorization** lives in `src/ukyc/sessionAuthorization.ts`:
-  `startSession` opens or resumes the UKYC session, then wraps the
-  `data_encryption_key` and a `ukyc_capability_token` for idOS after verifying
-  both encryption schemas' `jwtChain`. A session that already exists (the id
-  saved in state, or the `sessionId` the step reports when state has none)
-  gets fresh authorizations every time, because the step does not say whether
-  its capability authorization is still valid. It does not create a vendor
-  customer.
+  `startSession` creates the UKYC session with an AAL2 token (`kycLevel: 0`
+  for Kalshi), or resets the wrapping keys for the existing `sessionId` from
+  the step. After verifying
+  both encryption schemas' `jwtChain`, it sends the wrapped DEK and the
+  separate wrapped storage and Kwil action tokens in one request. A resumed
+  session gets fresh authorizations because the step does not report their
+  validity. `refreshStep` and decision polling only read the step.
+  `startSession` does not create a vendor customer.
 - **Injected adapters.** `kalshiRequestSigner` signs Kalshi calls
   (`enrollment/intents`, `users/link`, `users/link/verify`) with the device
   key into `{ path, headers, body }` objects, where `body` is the exact signed
@@ -245,9 +260,10 @@ touches `KycController` state.
   that token's verified `ext.email`. A new session signs `users/link` with
   that address, and a token with no verified email is refused before anything
   is signed. `sendEmailOtp` signs the address the user typed, which the relay
-  checks against that token. A resumed session signs and sends nothing at
-  `startSession`; `sendEmailOtp` sends the code.
-  `kalshi_phone_link` is the phone and its code, and it is not signed here. kyc-api forwards the signed calls to the relay, which is
+  checks against that token. Resuming a session does not sign Kalshi calls or
+  send an email code. Call `sendEmailOtp` explicitly to send the code.
+  `kalshi_phone_link` is the phone and its code, and it is not signed here.
+  kyc-api forwards the signed calls to the relay, which is
   the only Kalshi client. Relay errors reach the client as a `KycApiError`
   whose `code` `getKycKalshiErrorCode` reads. Iron uses `terms`, `mfa`,
   `sumsub`, and `decision`. `sumsubLauncher` presents SumSub.
@@ -481,8 +497,8 @@ sequenceDiagram
     Ctrl-->>UI: phase = done (kycRequiredByProduct[product])
 
     opt kycRequired === true → auto-launch document verification
-        Ctrl->>Svc: createUkycSession({ jwtToken, sessionClientPublicKey, residenceCountry, vendorMetadata })
-        Svc->>API: POST /sessions
+        Ctrl->>Svc: createUkycSession({ sessionClientPublicKey, residenceCountry, vendor, aal2Token, partnerIdentityToken })
+        Svc->>API: POST /sessions (AAL2 bearer)
         Note over Ctrl: verify encryptionDataKey vs idOS enclave JWKS,<br/>ukycCapabilityToken vs idOS relay JWKS;<br/>wrap the DEK and both capability tokens
         Ctrl->>Svc: setAuthorizations({ sessionId, wrappedEncryptionDataKey, wrappedUkycCapabilityToken, wrappedRegistryActionToken })
         Svc->>API: POST /sessions/{id}/authorizations
@@ -703,7 +719,8 @@ graph TB
 
 - **`kyc-controller-init.ts`** constructs `KycController` with the persisted
   state slice and injects `reactNativeSumSubLauncher`. When upgrading, pass
-  `idosRelayInserterId` for the same Relay URL used by `KycService`.
+  `idosRelayInserterId` to both controllers for the same Relay URL used by
+  `KycService`.
 - **`kyc-service-init.ts`** constructs `KycService` with an `env` derived from
   `isProduction()` and (currently) a dev `baseUrl` override. It does not inject
   a `fetch`; `KycService` defaults to the runtime's native `fetch`.

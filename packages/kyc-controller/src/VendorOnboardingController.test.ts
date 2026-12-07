@@ -4,10 +4,12 @@ import type {
   MessengerEvents,
   MockAnyNamespace,
 } from '@metamask/messenger';
+import { bytesToString } from '@metamask/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, MockedFunction } from 'vitest';
 
 import { flushPromises } from '../../../tests/vitest/helpers.js';
+import { base64UrlToBytes } from './encoding.js';
 import { KycApiError } from './KycApiError.js';
 import type { CreateUkycSessionParams } from './KycService.js';
 import type { KycSumSubLaunchParams } from './providers/sumsub.js';
@@ -81,6 +83,7 @@ const SIGNED_VERIFY = signedRequest(
 );
 
 const AAL2_TOKEN = 'aal2-token';
+const IDOS_RELAY_INSERTER_ID = 'abcdef01-2345-4678-9abc-def012345678';
 
 /**
  * A partner identity token that carries an email, as MetaMask Auth mints one.
@@ -119,15 +122,19 @@ const VENDOR_DEFAULTS = {
   pendingConsents: null,
 };
 
-const ENCRYPTION_SCHEMA = {
-  serverPublicKey: { kty: 'OKP', crv: 'X25519', x: 'spk-x' },
-  jwtChain: 'jwt.chain.sig',
+const RELAY_ENCRYPTION_SCHEMA = {
+  serverPublicKey: { kty: 'OKP', crv: 'X25519', x: 'relay-spk-x' },
+  jwtChain: 'relay.jwt.chain',
+};
+const ENCLAVE_ENCRYPTION_SCHEMA = {
+  serverPublicKey: { kty: 'OKP', crv: 'X25519', x: 'enclave-spk-x' },
+  jwtChain: 'enclave.jwt.chain',
 };
 
 const UKYC_SESSION = {
   sessionId: 'sid-1',
-  encryptionDataKey: ENCRYPTION_SCHEMA,
-  ukycCapabilityToken: ENCRYPTION_SCHEMA,
+  encryptionDataKey: ENCLAVE_ENCRYPTION_SCHEMA,
+  ukycCapabilityToken: RELAY_ENCRYPTION_SCHEMA,
 };
 
 type RootMessenger = Messenger<
@@ -152,8 +159,42 @@ describe('VendorOnboardingController', () => {
         expect(controller.state).toStrictEqual(
           getDefaultVendorOnboardingControllerState(),
         );
+        expect(controller.state).not.toHaveProperty('idosRelayInserterId');
       });
     });
+
+    it.each([
+      ['missing', {}],
+      ['empty', { idosRelayInserterId: '' }],
+      ['malformed', { idosRelayInserterId: 'not-a-uuid' }],
+      [
+        'uppercase',
+        { idosRelayInserterId: IDOS_RELAY_INSERTER_ID.toUpperCase() },
+      ],
+    ])(
+      'rejects the %s Relay inserter ID before registering with the messenger',
+      (_label, config) => {
+        const messenger: VendorOnboardingControllerMessenger = new Messenger({
+          namespace: 'VendorOnboardingController',
+        });
+        const registerInitialEventPayload = vi.spyOn(
+          messenger,
+          'registerInitialEventPayload',
+        );
+
+        expect(
+          () =>
+            new VendorOnboardingController({
+              messenger,
+              ...config,
+            } as VendorOnboardingControllerOptions),
+        ).toThrow('lowercase UUID');
+        expect(() =>
+          messenger.call('VendorOnboardingController:getState'),
+        ).toThrow('has not been registered');
+        expect(registerInitialEventPayload).not.toHaveBeenCalled();
+      },
+    );
 
     it('merges initial state over the defaults', async () => {
       await withController(
@@ -1278,8 +1319,13 @@ describe('VendorOnboardingController', () => {
   });
 
   describe('startSession', () => {
-    it('creates and authorizes a session, then reads the step', async () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('creates a session with separate storage and Kwil authorizations, then reads the step', async () => {
       await withController(async ({ controller, handlers }) => {
+        const expectAuthorizations = prepareSplitAuthorizationAssertions();
         handlers.getStep
           .mockResolvedValueOnce({
             step: 'terms',
@@ -1310,11 +1356,7 @@ describe('VendorOnboardingController', () => {
           signedRequests: [SIGNED_INTENT, SIGNED_LINK],
           kycLevel: 0,
         });
-        expect(handlers.setAuthorizations).toHaveBeenCalledWith({
-          sessionId: 'sid-1',
-          wrappedEncryptionDataKey: { data: 'enc', nonce: 'nonce' },
-          wrappedUkycCapabilityToken: { data: 'enc', nonce: 'nonce' },
-        });
+        expectAuthorizations(handlers.setAuthorizations);
         expect(controller.state.vendors.kalshi).toStrictEqual({
           ...VENDOR_DEFAULTS,
           step: 'sumsub',
@@ -1491,6 +1533,20 @@ describe('VendorOnboardingController', () => {
 
     it('verifies both wrapping keys before it trusts them', async () => {
       await withController(async ({ controller, handlers }) => {
+        const enclaveKeys = [
+          {
+            kty: 'OKP',
+            crv: 'Ed25519',
+            x: 'enclave-signing-key',
+            kid: 'enclave',
+          },
+        ];
+        const relayKeys = [
+          { kty: 'OKP', crv: 'Ed25519', x: 'relay-signing-key', kid: 'relay' },
+        ];
+        handlers.fetchIdosEnclaveJwks.mockResolvedValue({ keys: enclaveKeys });
+        handlers.fetchIdosRelayJwks.mockResolvedValue({ keys: relayKeys });
+
         await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
@@ -1499,6 +1555,17 @@ describe('VendorOnboardingController', () => {
         expect(handlers.fetchIdosEnclaveJwks).toHaveBeenCalledOnce();
         expect(handlers.fetchIdosRelayJwks).toHaveBeenCalledOnce();
         expect(mockAssertAttestedServerPublicKey).toHaveBeenCalledTimes(2);
+        expect(mockAssertAttestedServerPublicKey).toHaveBeenCalledWith(
+          enclaveKeys,
+          ENCLAVE_ENCRYPTION_SCHEMA,
+        );
+        expect(mockAssertAttestedServerPublicKey).toHaveBeenCalledWith(
+          relayKeys,
+          RELAY_ENCRYPTION_SCHEMA,
+        );
+        expect(
+          mockAssertAttestedServerPublicKey.mock.invocationCallOrder[1],
+        ).toBeLessThan(mockWrapEncryptionKey.mock.invocationCallOrder[0]);
       });
     });
 
@@ -1580,8 +1647,9 @@ describe('VendorOnboardingController', () => {
       });
     });
 
-    it('resumes the session kyc-api reports with fresh authorizations, and does not keep its id', async () => {
+    it('resumes the session kyc-api reports with fresh storage and Kwil authorizations, and does not keep its id', async () => {
       await withController(async ({ controller, handlers }) => {
+        const expectAuthorizations = prepareSplitAuthorizationAssertions();
         handlers.getStep.mockResolvedValue({
           step: 'decision',
           status: 'none',
@@ -1599,9 +1667,12 @@ describe('VendorOnboardingController', () => {
           sessionId: 'sid-1',
           sessionClientPublicKey: expect.any(String),
         });
-        expect(handlers.setAuthorizations).toHaveBeenCalledOnce();
+        expectAuthorizations(handlers.setAuthorizations);
         expect(
           handlers.resetWrappingKeys.mock.invocationCallOrder[0],
+        ).toBeLessThan(handlers.setAuthorizations.mock.invocationCallOrder[0]);
+        expect(
+          handlers.setAuthorizations.mock.invocationCallOrder[0],
         ).toBeLessThan(handlers.getStep.mock.invocationCallOrder[1]);
         expect(controller.state.vendors.kalshi).toStrictEqual({
           ...VENDOR_DEFAULTS,
@@ -1636,18 +1707,49 @@ describe('VendorOnboardingController', () => {
       });
     });
 
-    it('does not authorize a session when the wrapping keys fail to verify', async () => {
-      await withController(async ({ controller, handlers }) => {
-        mockAssertAttestedServerPublicKey.mockImplementationOnce(() => {
-          throw new Error('bad key');
+    it.each([
+      ['enclave', []],
+      ['Relay', [undefined]],
+    ] as const)(
+      'does not authorize a session when the %s wrapping key fails to verify',
+      async (_issuer, verifiedChecks) => {
+        await withController(async ({ controller, handlers }) => {
+          verifiedChecks.forEach((result) => {
+            mockAssertAttestedServerPublicKey.mockResolvedValueOnce(result);
+          });
+          mockAssertAttestedServerPublicKey.mockRejectedValueOnce(
+            new Error('bad key'),
+          );
+
+          await expect(
+            controller.startSession({
+              vendor: 'kalshi',
+              aal2Token: AAL2_TOKEN,
+            }),
+          ).rejects.toThrow('Failed to verify the wrapping keys');
+
+          expect(mockWrapEncryptionKey).not.toHaveBeenCalled();
+          expect(handlers.setAuthorizations).not.toHaveBeenCalled();
         });
+      },
+    );
+
+    it('does not submit authorizations when wrapping the registry token fails', async () => {
+      await withController(async ({ controller, handlers }) => {
+        mockWrapEncryptionKey
+          .mockResolvedValueOnce({ data: 'wrapped-dek', nonce: 'dek-nonce' })
+          .mockResolvedValueOnce({
+            data: 'wrapped-storage',
+            nonce: 'storage-nonce',
+          })
+          .mockRejectedValueOnce(new Error('registry wrap failed'));
 
         await expect(
           controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
           }),
-        ).rejects.toThrow('Failed to verify the wrapping keys');
+        ).rejects.toThrow('registry wrap failed');
 
         expect(handlers.setAuthorizations).not.toHaveBeenCalled();
       });
@@ -2734,13 +2836,13 @@ describe('VendorOnboardingController', () => {
       );
     });
 
-    it('starts after a refresh lands on an open decision', async () => {
+    it('starts polling after a refresh lands on an open decision without submitting authorizations', async () => {
       vi.useFakeTimers();
       await withController(async ({ controller, handlers }) => {
         handlers.getStep.mockResolvedValue({
           step: 'decision',
           status: 'none',
-          sessionId: null,
+          sessionId: 'sid-1',
           reasons: [],
         });
 
@@ -2749,6 +2851,8 @@ describe('VendorOnboardingController', () => {
 
         await vi.advanceTimersByTimeAsync(5_000);
         expect(handlers.getStep).toHaveBeenCalledTimes(2);
+        expect(handlers.resetWrappingKeys).not.toHaveBeenCalled();
+        expect(handlers.setAuthorizations).not.toHaveBeenCalled();
       });
     });
 
@@ -2820,6 +2924,83 @@ type ServiceHandlers = {
   putIdentitySharingConsent: Mock;
   getPartnerIdentityToken: Mock;
 };
+
+/**
+ * Gives each wrap a distinct result and checks the plaintext passed to it.
+ *
+ * @returns An assertion shared by the create and resume paths.
+ */
+function prepareSplitAuthorizationAssertions(): (
+  setAuthorizations: Mock,
+) => void {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-07-07T01:02:03.715Z'));
+
+  const wrappedEncryptionDataKey = { data: 'wrapped-dek', nonce: 'dek-nonce' };
+  const wrappedUkycCapabilityToken = {
+    data: 'wrapped-storage',
+    nonce: 'storage-nonce',
+  };
+  const wrappedRegistryActionToken = {
+    data: 'wrapped-kwil',
+    nonce: 'kwil-nonce',
+  };
+  mockWrapEncryptionKey
+    .mockResolvedValueOnce(wrappedEncryptionDataKey)
+    .mockImplementationOnce(async () => {
+      vi.setSystemTime(new Date('2026-07-07T01:02:04.715Z'));
+      return wrappedUkycCapabilityToken;
+    })
+    .mockResolvedValueOnce(wrappedRegistryActionToken);
+
+  return (setAuthorizations) => {
+    expect(setAuthorizations).toHaveBeenCalledExactlyOnceWith({
+      sessionId: 'sid-1',
+      wrappedEncryptionDataKey,
+      wrappedUkycCapabilityToken,
+      wrappedRegistryActionToken,
+    });
+    const wraps = mockWrapEncryptionKey.mock.calls;
+    expect(wraps.map(([, serverKey]) => serverKey)).toStrictEqual([
+      ENCLAVE_ENCRYPTION_SCHEMA.serverPublicKey.x,
+      RELAY_ENCRYPTION_SCHEMA.serverPublicKey.x,
+      RELAY_ENCRYPTION_SCHEMA.serverPublicKey.x,
+    ]);
+    expect(wraps[1][0]).toBe(wraps[0][0]);
+    expect(wraps[2][0]).toBe(wraps[0][0]);
+    const [storage, registry] = wraps.slice(1).map(([, , plaintext]) => {
+      const { payload } = JSON.parse(
+        bytesToString(base64UrlToBytes(bytesToString(plaintext))),
+      ) as {
+        payload: {
+          signing_public_key: string;
+          issued_at: string;
+          expires_at: string;
+        };
+      };
+      return payload;
+    });
+    expect(storage).toStrictEqual({
+      version: 1,
+      aud: ['metamask:user-storage:ukyc'],
+      storage_id: expect.any(String),
+      operations: ['read', 'write'],
+      presenter: 'client',
+      signing_public_key: expect.any(String),
+      issued_at: '2026-07-07T01:02:03Z',
+      expires_at: '2026-07-10T01:02:03Z',
+    });
+    expect(registry).toStrictEqual({
+      version: 1,
+      aud: ['idos:kwil'],
+      act: { sub: IDOS_RELAY_INSERTER_ID },
+      operations: ['read', 'write'],
+      signing_public_key: storage.signing_public_key,
+      issued_at: storage.issued_at,
+      expires_at: storage.expires_at,
+    });
+  };
+}
 
 type WithControllerOptions = {
   options?: Partial<VendorOnboardingControllerOptions>;
@@ -2994,6 +3175,7 @@ function withController<ReturnValue>(
   const controller = new VendorOnboardingController({
     messenger,
     kalshiRequestSigner: getSigner(),
+    idosRelayInserterId: IDOS_RELAY_INSERTER_ID,
     ...options,
   });
   return testFunction({ controller, rootMessenger, handlers });

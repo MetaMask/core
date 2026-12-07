@@ -23,6 +23,7 @@ import {
 } from './providers/sumsub.js';
 import type { KycSumSubLauncher } from './providers/sumsub.js';
 import type { KycConsentRecord, KycSessionDisclaimers } from './types.js';
+import { assertValidIdosRelayInserterId } from './ukyc/idosActionToken.js';
 import { UkycLocalUserSecretStore } from './ukyc/localUserSecret.js';
 import {
   createUkycSession,
@@ -276,6 +277,8 @@ export type SubmitVendorTermsParams = {
 export type VendorOnboardingControllerOptions = {
   messenger: VendorOnboardingControllerMessenger;
   state?: Partial<VendorOnboardingControllerState>;
+  /** Canonical lowercase inserter UUID for the configured idOS Relay. */
+  idosRelayInserterId: string;
   /**
    * Signs the Kalshi calls with the device key. Only needed for Kalshi, whose
    * email link the relay forwards. The controller chooses the calls. The
@@ -312,6 +315,8 @@ export class VendorOnboardingController extends BaseController<
   VendorOnboardingControllerState,
   VendorOnboardingControllerMessenger
 > {
+  readonly #idosRelayInserterId: string;
+
   readonly #kalshiRequestSigner?: KalshiRequestSigner;
 
   readonly #localUserSecretStore: UkycLocalUserSecretStore;
@@ -341,6 +346,7 @@ export class VendorOnboardingController extends BaseController<
    * @param options - The constructor options.
    * @param options.messenger - The messenger suited for this controller.
    * @param options.state - Partial initial state; merged over defaults.
+   * @param options.idosRelayInserterId - Canonical lowercase inserter UUID for the configured idOS Relay.
    * @param options.kalshiRequestSigner - Signs the Kalshi calls with the device
    * key. The controller chooses the calls.
    * @param options.sumsubLauncher - The platform SumSub launcher adapter.
@@ -348,9 +354,11 @@ export class VendorOnboardingController extends BaseController<
   constructor({
     messenger,
     state,
+    idosRelayInserterId,
     kalshiRequestSigner,
     sumsubLauncher,
   }: VendorOnboardingControllerOptions) {
+    assertValidIdosRelayInserterId(idosRelayInserterId);
     super({
       messenger,
       metadata: vendorOnboardingControllerMetadata,
@@ -361,6 +369,7 @@ export class VendorOnboardingController extends BaseController<
       }),
     });
 
+    this.#idosRelayInserterId = idosRelayInserterId;
     this.#kalshiRequestSigner = kalshiRequestSigner;
     this.#sumsubLauncher = sumsubLauncher;
     this.#localUserSecretStore = new UkycLocalUserSecretStore(this.messenger);
@@ -492,10 +501,10 @@ export class VendorOnboardingController extends BaseController<
    * (`mfa`), with the token MFA returned.
    *
    * A new session creates the user's `local_user_secret` when it is missing,
-   * then wraps the encryption key and a capability token for idOS. The
-   * consents the user gave on the terms pages are posted to the new session,
-   * then cleared from the phone. An existing session gets fresh
-   * authorizations every time, because the step does not say whether its
+   * then wraps the encryption key and separate storage and Kwil action
+   * tokens for idOS. The consents the user gave on the terms pages are posted
+   * to the new session, then cleared from the phone. An existing session gets
+   * fresh authorizations every time, because the step does not say whether its
    * capability authorization is still valid, and any consents still waiting
    * on the phone are posted to it. A resumed session sends no email code: the
    * caller asks for one with `sendEmailOtp`.
@@ -533,6 +542,7 @@ export class VendorOnboardingController extends BaseController<
       await refreshAuthorizations({
         messenger: this.messenger,
         localUserSecretStore: this.#localUserSecretStore,
+        inserterId: this.#idosRelayInserterId,
         sessionId: existingSessionId,
       });
       sessionId = existingSessionId;
@@ -567,6 +577,7 @@ export class VendorOnboardingController extends BaseController<
       const session = await createUkycSession({
         messenger: this.messenger,
         localUserSecretStore: this.#localUserSecretStore,
+        inserterId: this.#idosRelayInserterId,
         vendor,
         residenceCountry,
         aal2Token: params.aal2Token,

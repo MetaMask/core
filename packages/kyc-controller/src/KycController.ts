@@ -59,6 +59,7 @@ import type {
   KycVendorSigning,
 } from './types.js';
 import {
+  UKYC_CAPABILITY_TOKEN_TTL_MS,
   UKYC_DELETION_OPERATIONS,
   UKYC_SESSION_OPERATIONS,
 } from './ukyc/constants.js';
@@ -117,10 +118,6 @@ export type KycTraceCallback = (
   request: KycTraceRequest,
   fn?: () => void,
 ) => void | Promise<unknown>;
-
-// Session authorization tokens must cover the full KYC session, including the
-// provider journey.
-const UKYC_CAPABILITY_TOKEN_TTL_MS = 72 * 60 * 60 * 1000;
 
 // Deletion tokens are minted and presented in the same request flow.
 const UKYC_DELETE_CAPABILITY_TOKEN_TTL_MS = 4 * 60 * 60 * 1000;
@@ -998,10 +995,6 @@ export class KycController extends BaseController<
     aal2Token: string;
     partnerIdentityToken: string;
   }): Promise<KycSessionStatus> {
-    // Establish a per-session X25519 keypair used to seal authorizations. The
-    // private half stays on the device; the public half is registered on the
-    // session so the server can open later authorizations. Each encryption
-    // schema from session creation supplies the matching server public key.
     const keyPair = await generateKeyPair();
     const sessionClientPrivateKey = keyPair.privateKey;
     const sessionClientPublicKey = toBase64Url(keyPair.publicKey);

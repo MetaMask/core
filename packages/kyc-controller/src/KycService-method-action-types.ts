@@ -159,9 +159,9 @@ export type KycServiceFetchIdosRelayJwksAction = {
  * The client registers its per-session X25519 public key so the server can
  * later open boxes sealed with the matching private key, and supplies the
  * customer's ISO 3166-1 alpha-3 country of residence. The response
- * carries per-secret encryption schemas (`encryptionDataKey` and
- * `ukycCapabilityToken`) so the client can wrap the `data_encryption_key` and
- * the read-only `ukyc_capability_token` and submit them via
+ * carries two encryption schemas: `encryptionDataKey` to wrap the DEK and
+ * `ukycCapabilityToken` to wrap the separate read/write UKYC storage and
+ * Kwil registry action tokens. The client submits all three envelopes via
  * {@link KycService.setAuthorizations}.
  *
  * Session creation is authenticated with `params.aal2Token` as the
@@ -187,9 +187,9 @@ export type KycServiceCreateUkycSessionAction = {
  *
  * The client registers a new per-session X25519 public key so the server can
  * open boxes sealed with the matching private key. The response matches
- * {@link KycService.createUkycSession}: a session id plus per-secret
- * encryption schemas (`encryptionDataKey` and `ukycCapabilityToken`) used to
- * wrap and submit authorizations.
+ * {@link KycService.createUkycSession}: a session id plus two encryption
+ * schemas (`encryptionDataKey` and `ukycCapabilityToken`) used to wrap the
+ * DEK and the token pair, respectively.
  *
  * @param params - The session whose wrapping keys should be reset.
  * @param params.sessionId - UKYC session id.
@@ -203,14 +203,9 @@ export type KycServiceResetWrappingKeysAction = {
 };
 
 /**
- * Submits the wrapped `data_encryption_key` and wrapped
- * `ukyc_capability_token` for a UKYC session. Both secrets are sealed with
- * `wrapEncryptionKey` against the encryption schemas returned by
- * {@link KycService.createUkycSession}.
- *
- * The wrapped Kwil action token is optional and omitted from the request
- * body when not provided, for legacy compatibility. The session-status
- * response and encryption schemas are unchanged.
+ * Submits the wrapped DEK and separate wrapped storage and Kwil action
+ * tokens for a UKYC session. The DEK is sealed to the attested enclave key
+ * and both tokens are sealed to the attested Relay key.
  *
  * @param params - The wrapped authorizations.
  * @returns The session status after the authorizations are applied.
@@ -224,9 +219,11 @@ export type KycServiceSetAuthorizationsAction = {
  * Prepares deletion of the caller's encrypted KYC blobs
  * (`POST /deletions`).
  *
- * The client registers a fresh X25519 public key. The response carries the
- * deletion id and the `ukycCapabilityToken` encryption schema used to wrap
- * a `delete`-scoped capability token and submit it via
+ * The client registers a fresh X25519 public key. The response includes the
+ * deletion id and the Relay `ukycCapabilityToken` encryption schema.
+ * Verify the schema against the idOS Relay JWKS, then use its attested key
+ * to independently wrap the delete-only UKYC Storage and Kwil action tokens.
+ * Submit both envelopes and the deletion id to
  * {@link KycService.completeDeletion}.
  *
  * Authenticated with `params.aal2Token` as the `Authorization` bearer

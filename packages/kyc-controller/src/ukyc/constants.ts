@@ -76,6 +76,11 @@ export const UKYC_TOKEN_OPERATIONS: readonly string[] = [
 ];
 
 /**
+ * Session authorization tokens must cover the full KYC journey.
+ */
+export const UKYC_CAPABILITY_TOKEN_TTL_MS = 72 * 60 * 60 * 1000;
+
+/**
  * Authorization scheme under which a signed `storage_access_token` envelope is
  * carried to UKYC Storage: `Authorization: AccessToken <base64url(envelope)>`.
  * The credentials portion is what `encodeStorageAccessTokenForHeader` returns.

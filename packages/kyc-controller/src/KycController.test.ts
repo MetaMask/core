@@ -714,6 +714,19 @@ describe('KycController', () => {
 
     it('does not wrap or submit session authorizations when only Relay attestation fails', async () => {
       await withController(async ({ controller, handlers }) => {
+        const enclaveKeys = [
+          {
+            kty: 'OKP',
+            crv: 'Ed25519',
+            x: 'enclave-signing-key',
+            kid: 'enclave',
+          },
+        ];
+        const relayKeys = [
+          { kty: 'OKP', crv: 'Ed25519', x: 'relay-signing-key', kid: 'relay' },
+        ];
+        handlers.fetchIdosEnclaveJwks.mockResolvedValue({ keys: enclaveKeys });
+        handlers.fetchIdosRelayJwks.mockResolvedValue({ keys: relayKeys });
         mockWrapEncryptionKey.mockClear();
         const relayAttestationError = new Error('Relay attestation failed');
         mockAssertAttestedServerPublicKey
@@ -726,8 +739,8 @@ describe('KycController', () => {
         ).rejects.toMatchObject({ cause: relayAttestationError });
 
         expect(mockAssertAttestedServerPublicKey.mock.calls).toStrictEqual([
-          [[], ENCLAVE_ENCRYPTION_SCHEMA],
-          [[], ENCRYPTION_SCHEMA],
+          [enclaveKeys, ENCLAVE_ENCRYPTION_SCHEMA],
+          [relayKeys, ENCRYPTION_SCHEMA],
         ]);
         expect(mockWrapEncryptionKey).not.toHaveBeenCalled();
         expect(handlers.setAuthorizations).not.toHaveBeenCalled();
