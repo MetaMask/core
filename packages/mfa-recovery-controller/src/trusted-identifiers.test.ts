@@ -159,14 +159,44 @@ describe('isTrustedIdentifier', () => {
     ).toBe(false);
   });
 
-  it('rejects a Telegram login, which the escrow does not identify', () => {
-    expect(
-      isTrustedIdentifier(
-        { ...google, namespace: 'https://oauth.telegram.org' },
-        [],
-        { ...login, authConnection: AuthConnection.Telegram },
-      ),
-    ).toBe(false);
+  describe('Telegram', () => {
+    const telegram: Identifier = {
+      type: 'social',
+      namespace: 'https://oauth.telegram.org',
+      // Keccak-256 of the string `id` claim used in the escrow's Telegram test.
+      value: 'aee141b5e23188f275f71c8f145d833dc98bfabf76cfb4a55ac42c505807f283',
+    };
+    const telegramLogin = {
+      authConnection: AuthConnection.Telegram,
+      userId: '987654321',
+    };
+
+    it("accepts the hash of the device's raw Telegram ID", () => {
+      expect(isTrustedIdentifier(telegram, [], telegramLogin)).toBe(true);
+    });
+
+    it.each([
+      ['a raw ID from Auth API', telegramLogin.userId, telegramLogin],
+      [
+        'another account',
+        telegram.value,
+        { ...telegramLogin, userId: '987654322' },
+      ],
+      [
+        'an already hashed user ID',
+        telegram.value,
+        { ...telegramLogin, userId: telegram.value },
+      ],
+      [
+        'another provider',
+        telegram.value,
+        { ...telegramLogin, authConnection: AuthConnection.Google },
+      ],
+    ])('rejects %s', (_name, value, device) => {
+      expect(isTrustedIdentifier({ ...telegram, value }, [], device)).toBe(
+        false,
+      );
+    });
   });
 
   it.each([
