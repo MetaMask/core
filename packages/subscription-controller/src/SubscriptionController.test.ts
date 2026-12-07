@@ -31,7 +31,10 @@ import type {
   SubscriptionControllerOptions,
   SubscriptionControllerState,
 } from './SubscriptionController.js';
-import { SubscriptionBenefitsResponseStruct } from './SubscriptionService-structs.js';
+import {
+  GetSubscriptionsResponseStruct,
+  SubscriptionBenefitsResponseStruct,
+} from './SubscriptionService-structs.js';
 import type {
   Subscription,
   SubscriptionBenefitsResponse,
@@ -960,6 +963,40 @@ describe('SubscriptionController', () => {
   });
 
   describe('getSubscriptions', () => {
+    it('replaces cached active state with past_due despite malformed crypto payment details', async () => {
+      await withController(
+        { state: { subscriptions: [MOCK_CRYPTO_SUBSCRIPTION] } },
+        async ({ controller, rootMessenger, mockService }) => {
+          const pastDue = {
+            ...MOCK_CRYPTO_SUBSCRIPTION,
+            status: SUBSCRIPTION_STATUSES.pastDue,
+            paymentMethod: { type: PAYMENT_TYPES.byCrypto },
+          };
+          mockService.getSubscriptions.mockResolvedValue(
+            create(
+              {
+                ...MOCK_GET_SUBSCRIPTIONS_RESPONSE,
+                subscriptions: [
+                  {
+                    ...pastDue,
+                    paymentMethod: {
+                      ...pastDue.paymentMethod,
+                      crypto: { tokenSymbol: 'USDC' },
+                    },
+                  },
+                ],
+              },
+              GetSubscriptionsResponseStruct,
+            ),
+          );
+
+          await rootMessenger.call('SubscriptionController:getSubscriptions');
+
+          expect(controller.state.subscriptions).toStrictEqual([pastDue]);
+        },
+      );
+    });
+
     it('stores product entitlements', async () => {
       await withController(
         async ({ controller, rootMessenger, mockService }) => {
@@ -5168,6 +5205,32 @@ describe('SubscriptionController', () => {
             updatedSubscription,
           );
           expect(refreshSpy).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('keeps the replacement when the refresh lacks crypto payment details', async () => {
+      const posted = {
+        ...MOCK_CRYPTO_SUBSCRIPTION,
+        id: request.subscriptionId,
+      };
+      await withController(
+        { state: { subscriptions: [MOCK_SUBSCRIPTION] } },
+        async ({ controller, rootMessenger, mockService }) => {
+          mockService.replacePaymentMethod.mockResolvedValue(posted);
+          mockService.getSubscriptions.mockResolvedValue({
+            ...MOCK_GET_SUBSCRIPTIONS_RESPONSE,
+            subscriptions: [
+              { ...posted, paymentMethod: { type: PAYMENT_TYPES.byCrypto } },
+            ],
+          });
+
+          await rootMessenger.call(
+            'SubscriptionController:replacePaymentMethod',
+            request,
+          );
+
+          expect(controller.state.subscriptions).toStrictEqual([posted]);
         },
       );
     });
