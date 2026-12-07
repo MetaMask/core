@@ -31,6 +31,12 @@ import {
 import { rpcRequest } from './provider.js';
 
 export const DELEGATION_PREFIX = '0xef0100';
+
+/**
+ * Prefix of an EIP-7851 delegation whose account permanently disabled its
+ * ECDSA authority. Experimental, only on the local bogota devnet.
+ */
+export const DELEGATION_PREFIX_ECDSA_DISABLED = '0xef0101';
 export const BATCH_FUNCTION_NAME = 'execute';
 export const CALLS_SIGNATURE = '(address,uint256,bytes)[]';
 export const ERROR_MESSGE_PUBLIC_KEY = 'EIP-7702 public key not specified';
@@ -123,14 +129,43 @@ export async function getDelegationAddress(
     method: 'eth_getCode',
     params: [address, 'latest'],
   })) as string;
+
+  return parseDelegationAddress(code);
+}
+
+/**
+ * Parse the delegation address from account code, accepting both standard
+ * and ECDSA-disabled (EIP-7851) delegation indicators.
+ *
+ * @param code - Account code.
+ * @returns The delegation address, if the code is a delegation indicator.
+ */
+export function parseDelegationAddress(code?: string): Hex | undefined {
   const normalizedCode = add0x(code?.toLowerCase?.() ?? '');
 
   const hasDelegation =
-    code?.length === 48 && normalizedCode.startsWith(DELEGATION_PREFIX);
+    normalizedCode.length === 48 &&
+    (normalizedCode.startsWith(DELEGATION_PREFIX) ||
+      normalizedCode.startsWith(DELEGATION_PREFIX_ECDSA_DISABLED));
 
   return hasDelegation
     ? add0x(normalizedCode.slice(DELEGATION_PREFIX.length))
     : undefined;
+}
+
+/**
+ * Whether account code is an ECDSA-disabled (EIP-7851) delegation indicator.
+ *
+ * @param code - Account code.
+ * @returns True if the account permanently disabled its ECDSA authority.
+ */
+export function isECDSADisabledDelegation(code?: string): boolean {
+  const normalizedCode = add0x(code?.toLowerCase?.() ?? '');
+
+  return (
+    normalizedCode.length === 48 &&
+    normalizedCode.startsWith(DELEGATION_PREFIX_ECDSA_DISABLED)
+  );
 }
 
 /**

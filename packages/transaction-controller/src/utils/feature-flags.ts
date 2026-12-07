@@ -4,7 +4,10 @@ import type { Hex } from '@metamask/utils';
 import { projectLogger } from '../logger.js';
 import type { TransactionControllerMessenger } from '../TransactionController.js';
 import { PQ_7702_ACCOUNT_CONFIG } from './frame-transaction/accounts/pq-7702-account/config.js';
-import { getPQ7702DelegatorAddress } from './frame-transaction/accounts/pq-7702-account/pq-7702-account.js';
+import {
+  getPQ7702DelegatorAddress,
+  getPQ7702DelegatorAddresses,
+} from './frame-transaction/accounts/pq-7702-account/pq-7702-account.js';
 import { isValidSignature } from './signature.js';
 import { padHexToEvenLength } from './utils.js';
 
@@ -262,10 +265,8 @@ export function getEIP7702ContractAddresses(
   messenger: TransactionControllerMessenger,
   publicKey: Hex,
 ): Hex[] {
-  const pqDelegatorAddress = getPQ7702DelegatorAddress(chainId);
-
   return [
-    ...(pqDelegatorAddress ? [pqDelegatorAddress] : []),
+    ...getPQ7702DelegatorAddresses(chainId),
     ...getEIP7702Contracts(chainId, messenger)
       .filter((contract) => isContractAuthentic(contract, chainId, publicKey))
       .map((contract) => contract.address),

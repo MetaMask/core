@@ -2,13 +2,14 @@ import type { Hex } from '@metamask/utils';
 
 import type { TransactionControllerMessenger } from '../../../TransactionController.js';
 import type { TransactionMeta } from '../../../types.js';
-import { DELEGATION_PREFIX } from '../../eip7702.js';
+import { parseDelegationAddress } from '../../eip7702.js';
 import { rpcRequest } from '../../provider.js';
 import type { FrameAccount } from '../types.js';
 import {
   PQ_7702_ACCOUNT,
   PQ_KEY_HASH_SELECTOR,
   getPQ7702DelegatorAddress,
+  isPQ7702Delegator,
 } from './pq-7702-account/pq-7702-account.js';
 import { PQ_ACCOUNT } from './pq-account/pq-account.js';
 
@@ -22,7 +23,8 @@ const FRAME_ACCOUNTS_BY_KEYRING_TYPE: Record<string, FrameAccount> = {
  * transaction must be sent as a frame transaction.
  *
  * Accounts of frame-only keyrings always are. EOAs are when delegated to the
- * PQ EIP-7702 DeleGator with a registered key, except for transactions with
+ * PQ EIP-7702 DeleGator with a registered key, including EOAs that disabled
+ * their ECDSA authority (EIP-7851), except for transactions with
  * an authorization list, which frame transactions cannot carry.
  *
  * @param request - Request.
@@ -46,9 +48,10 @@ export async function getFrameAccount({
     return keyringAccount;
   }
 
-  const delegatorAddress = getPQ7702DelegatorAddress(chainId);
-
-  if (!delegatorAddress || txParams.authorizationList?.length) {
+  if (
+    !getPQ7702DelegatorAddress(chainId) ||
+    txParams.authorizationList?.length
+  ) {
     return undefined;
   }
 
@@ -59,10 +62,9 @@ export async function getFrameAccount({
     params: [from, 'latest'],
   })) as Hex;
 
-  if (
-    code?.toLowerCase() !==
-    `${DELEGATION_PREFIX}${delegatorAddress.slice(2)}`.toLowerCase()
-  ) {
+  const delegationAddress = parseDelegationAddress(code);
+
+  if (!delegationAddress || !isPQ7702Delegator(chainId, delegationAddress)) {
     return undefined;
   }
 
@@ -103,5 +105,6 @@ export { getPQAccountAddress } from './pq-account/pq-account.js';
 export {
   getPQ7702DelegatorAddress,
   getPQ7702RegisterKeyData,
+  isPQ7702DisableECDSAData,
   isPQ7702RegisterKeyData,
 } from './pq-7702-account/pq-7702-account.js';

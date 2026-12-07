@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **EXPERIMENTAL:** Send transactions from EOAs upgraded to the PQ EIP-7702 DeleGator with a registered post-quantum key as EIP-8141 frame transactions
   - Add `getPQ7702DelegatorAddress`, `getPQ7702RegisterKeyData` and `isPQ7702RegisterKeyData` utilities.
   - Use the PQ EIP-7702 DeleGator as the upgrade contract on the local devnet.
+  - Support permanently disabling the EOA's ECDSA authority (EIP-7851) in the upgrade, with a `disableECDSA` option on `getPQ7702RegisterKeyData` and an `isPQ7702DisableECDSAData` utility.
+  - Treat ECDSA-disabled `0xef0101` delegations as delegations.
 
 ### Changed
 

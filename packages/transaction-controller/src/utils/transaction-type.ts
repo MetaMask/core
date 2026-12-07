@@ -15,7 +15,10 @@ import type {
   TransactionParams,
 } from '../types.js';
 import { TransactionType } from '../types.js';
-import { DELEGATION_PREFIX } from './eip7702.js';
+import {
+  DELEGATION_PREFIX,
+  DELEGATION_PREFIX_ECDSA_DISABLED,
+} from './eip7702.js';
 import { rpcRequest } from './provider.js';
 
 export const ESTIMATE_GAS_ERROR = 'eth_estimateGas rpc method error';
@@ -194,7 +197,8 @@ async function readAddressAsContract(
   const isContractAddress = contractCode
     ? contractCode !== '0x' &&
       contractCode !== '0x0' &&
-      !contractCode.startsWith(DELEGATION_PREFIX)
+      !contractCode.startsWith(DELEGATION_PREFIX) &&
+      !contractCode.startsWith(DELEGATION_PREFIX_ECDSA_DISABLED)
     : false;
   return { contractCode, isContractAddress };
 }

@@ -20,12 +20,14 @@ import type { AuthorizationList } from '../types.js';
 import type { TransactionMeta } from '../types.js';
 import {
   DELEGATION_PREFIX,
+  DELEGATION_PREFIX_ECDSA_DISABLED,
   decodeAuthorizationSignature,
   doesAccountSupportEIP7702,
   doesChainSupportEIP7702,
   generateEIP7702BatchTransaction,
   getAuthorizationAuthority,
   getDelegationAddress,
+  isECDSADisabledDelegation,
   isAccountUpgradedToEIP7702,
   recoverAuthorizationAuthority,
   signAuthorizationList,
@@ -913,6 +915,20 @@ describe('EIP-7702 Utils', () => {
       ).toStrictEqual(ADDRESS_2_MOCK);
     });
 
+    it('returns the delegation address if ECDSA authority is disabled', async () => {
+      rpcRequestMock.mockResolvedValueOnce(
+        `${DELEGATION_PREFIX_ECDSA_DISABLED}${remove0x(ADDRESS_2_MOCK)}`,
+      );
+
+      expect(
+        await getDelegationAddress(
+          ADDRESS_MOCK,
+          controllerMessenger,
+          NETWORK_CLIENT_ID_MOCK,
+        ),
+      ).toStrictEqual(ADDRESS_2_MOCK);
+    });
+
     it('returns undefined if no code', async () => {
       rpcRequestMock.mockResolvedValueOnce(undefined);
 
@@ -949,6 +965,24 @@ describe('EIP-7702 Utils', () => {
           NETWORK_CLIENT_ID_MOCK,
         ),
       ).toBeUndefined();
+    });
+  });
+
+  describe('isECDSADisabledDelegation', () => {
+    it('returns true for ECDSA-disabled delegation code', () => {
+      expect(
+        isECDSADisabledDelegation(
+          `${DELEGATION_PREFIX_ECDSA_DISABLED}${remove0x(ADDRESS_2_MOCK)}`,
+        ),
+      ).toBe(true);
+    });
+
+    it('returns false for standard delegation code', () => {
+      expect(
+        isECDSADisabledDelegation(
+          `${DELEGATION_PREFIX}${remove0x(ADDRESS_2_MOCK)}`,
+        ),
+      ).toBe(false);
     });
   });
 });

@@ -8,6 +8,7 @@ import { FrameFlags, FrameMode } from '../constants.js';
 import {
   getFrameAccount,
   getPQ7702RegisterKeyData,
+  isPQ7702DisableECDSAData,
   isPQ7702RegisterKeyData,
 } from './index.js';
 import { PQ_7702_ACCOUNT } from './pq-7702-account/pq-7702-account.js';
@@ -16,7 +17,8 @@ import { PQ_ACCOUNT } from './pq-account/pq-account.js';
 vi.mock('../../provider.js');
 
 const FROM_MOCK = '0x1234567890123456789012345678901234567890';
-const DELEGATOR_MOCK = '0x03315D269B530Facbbfc43dB07dd673E2EB2892A';
+const DELEGATOR_MOCK = '0xB1F6b2e6B6E28bFcE0B670F284b4D3D9056FD2c7';
+const LEGACY_DELEGATOR_MOCK = '0x03315D269B530Facbbfc43dB07dd673E2EB2892A';
 const DELEGATION_CODE_MOCK = `0xef0100${DELEGATOR_MOCK.slice(2)}` as Hex;
 const KEY_HASH_MOCK = `0x${'11'.repeat(32)}`;
 const ZERO_HASH_MOCK = `0x${'00'.repeat(32)}`;
@@ -79,6 +81,28 @@ describe('Frame accounts', () => {
 
     it('returns the PQ EIP-7702 account if delegated with a registered key', async () => {
       mockAccount(DELEGATION_CODE_MOCK);
+
+      expect(
+        await getFrameAccount({
+          messenger,
+          transactionMeta: createTransaction(),
+        }),
+      ).toBe(PQ_7702_ACCOUNT);
+    });
+
+    it('returns the PQ EIP-7702 account if delegated to an older delegator', async () => {
+      mockAccount(`0xef0100${LEGACY_DELEGATOR_MOCK.slice(2)}`);
+
+      expect(
+        await getFrameAccount({
+          messenger,
+          transactionMeta: createTransaction(),
+        }),
+      ).toBe(PQ_7702_ACCOUNT);
+    });
+
+    it('returns the PQ EIP-7702 account if ECDSA authority is disabled', async () => {
+      mockAccount(`0xef0101${DELEGATOR_MOCK.slice(2)}`);
 
       expect(
         await getFrameAccount({
@@ -166,6 +190,17 @@ describe('Frame accounts', () => {
       expect(isPQ7702RegisterKeyData(data)).toBe(true);
       expect(isPQ7702RegisterKeyData('0x12345678')).toBe(false);
       expect(isPQ7702RegisterKeyData(undefined)).toBe(false);
+      expect(isPQ7702DisableECDSAData(data)).toBe(false);
+    });
+
+    it('encodes the key registration call data disabling ECDSA', () => {
+      const data = getPQ7702RegisterKeyData('0x1234', { disableECDSA: true });
+
+      expect(data).toBe(
+        '0xb73c86c956570de287d73cd1cb6092bb8fdee6173974955fdef345ae579ee9f475ea7432',
+      );
+      expect(isPQ7702RegisterKeyData(data)).toBe(true);
+      expect(isPQ7702DisableECDSAData(data)).toBe(true);
     });
   });
 });

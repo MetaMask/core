@@ -37,7 +37,10 @@ const ADDRESS_MOCK = '0x1234567890abcdef1234567890abcdef12345678' as Hex;
 const ADDRESS_2_MOCK = '0xabcdef1234567890abcdef1234567890abcdef12' as Hex;
 const PUBLIC_KEY_MOCK = '0x321' as Hex;
 const PQ_7702_CHAIN_ID_MOCK = '0x539' as Hex;
-const PQ_7702_DELEGATOR_MOCK = '0x03315D269B530Facbbfc43dB07dd673E2EB2892A';
+const PQ_7702_DELEGATORS_MOCK = [
+  '0xB1F6b2e6B6E28bFcE0B670F284b4D3D9056FD2c7',
+  '0x03315D269B530Facbbfc43dB07dd673E2EB2892A',
+];
 const SIGNATURE_MOCK = '0xcba' as Hex;
 const DEFAULT_GAS_ESTIMATE_FALLBACK_MOCK = 35;
 const GAS_ESTIMATE_FALLBACK_MOCK = 50;
@@ -149,7 +152,7 @@ describe('Feature Flags Utils', () => {
           controllerMessenger,
           PUBLIC_KEY_MOCK,
         ),
-      ).toStrictEqual([PQ_7702_DELEGATOR_MOCK]);
+      ).toStrictEqual(PQ_7702_DELEGATORS_MOCK);
     });
 
     it('is the upgrade contract address on its chains', () => {
@@ -161,7 +164,7 @@ describe('Feature Flags Utils', () => {
           controllerMessenger,
           PUBLIC_KEY_MOCK,
         ),
-      ).toBe(PQ_7702_DELEGATOR_MOCK);
+      ).toBe(PQ_7702_DELEGATORS_MOCK[0]);
     });
   });
 
