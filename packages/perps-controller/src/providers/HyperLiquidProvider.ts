@@ -7776,7 +7776,9 @@ export class HyperLiquidProvider implements PerpsProvider {
               origSz: size,
               triggerCondition: 'N/A',
               isTrigger: false,
-              triggerPx: '0',
+              // HyperLiquid uses '' for an absent trigger price; adaptOrderFromSDK
+              // treats any non-empty string (including '0') as Order.triggerPrice.
+              triggerPx: '',
               children: [],
               isPositionTpsl: false,
               reduceOnly: mainOrder.r ?? false,

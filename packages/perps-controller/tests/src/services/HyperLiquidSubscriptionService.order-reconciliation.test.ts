@@ -54,7 +54,7 @@ function row(
     origSz: '1',
     triggerCondition: 'N/A',
     isTrigger: false,
-    triggerPx: '0',
+    triggerPx: '',
     children: [],
     isPositionTpsl: false,
     reduceOnly: false,
@@ -1451,5 +1451,195 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(listedIds()).toStrictEqual([]);
     expect(service.getOrdersCacheIfInitialized()).toStrictEqual([]);
     expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+  });
+
+  it('publishes a provisional plain limit ACK with no triggerPrice', async () => {
+    await subscribeOrders();
+
+    service.reconcileRestingOrderAck(USER, row(15));
+
+    const latest = published.at(-1);
+    expect(latest).toHaveLength(1);
+    const [provisionalOrder] = latest as Order[];
+    expect(provisionalOrder).toMatchObject({
+      orderId: '15',
+      symbol: 'BTC',
+      orderType: 'limit',
+      isTrigger: false,
+    });
+    expect(provisionalOrder.triggerPrice).toBeUndefined();
+    expect(Object.hasOwn(provisionalOrder, 'triggerPrice')).toBe(false);
+  });
+
+  it('completes baseline user-data restore without waiting for a stalled optional orderUpdates subscribe', async () => {
+    let resolveInitialOrderUpdates!: (sub: {
+      unsubscribe: Mock<() => Promise<void>>;
+    }) => void;
+    let initialListener: ((data: OrderUpdatesWsEvent) => void) | undefined;
+    client.orderUpdates.mockImplementationOnce(async (_params, listener) => {
+      initialListener = listener;
+      return await new Promise((resolve) => {
+        resolveInitialOrderUpdates = resolve;
+      });
+    });
+
+    service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    await flush();
+
+    // Baseline feeds are established immediately while orderUpdates is still pending.
+    expect(client.webData3).toHaveBeenCalledTimes(1);
+    expect(client.clearinghouseState).toHaveBeenCalledTimes(2);
+    expect(client.openOrders).toHaveBeenCalledTimes(2);
+    expect(client.orderUpdates).toHaveBeenCalledTimes(1);
+
+    snapshot('', [row(1)]);
+    snapshot(HIP3_DEX, []);
+    expect(listedIds()).toStrictEqual(['1']);
+
+    // Resolving orderUpdates later on the same binding attaches it cleanly.
+    const initialSub = subscription();
+    resolveInitialOrderUpdates(initialSub);
+    await flush();
+    expect(initialSub.unsubscribe).not.toHaveBeenCalled();
+
+    initialListener?.(
+      frames([{ order: row(1), status: 'canceled', statusTimestamp: 100 }]),
+    );
+    expect(listedIds()).toStrictEqual([]);
+
+    // On restoreSubscriptions(), a stalled orderUpdates subscribe must not
+    // block the restore promise once baseline feeds are ready.
+    let resolveRestoredOrderUpdates!: (sub: {
+      unsubscribe: Mock<() => Promise<void>>;
+    }) => void;
+    client = createClient();
+    client.orderUpdates.mockImplementationOnce(async () => {
+      return await new Promise((resolve) => {
+        resolveRestoredOrderUpdates = resolve;
+      });
+    });
+    epoch = 2;
+
+    let restoreFinished = false;
+    const restorePromise = service.restoreSubscriptions().then(() => {
+      restoreFinished = true;
+    });
+    await flush();
+
+    expect(restoreFinished).toBe(true);
+    await restorePromise;
+    expect(client.webData3).toHaveBeenCalledTimes(1);
+    expect(client.openOrders).toHaveBeenCalledTimes(2);
+    expect(client.orderUpdates).toHaveBeenCalledTimes(1);
+
+    // If torn down before the stalled orderUpdates resolves, it auto-unsubscribes.
+    service.clearAll();
+    const staleRestoredSub = subscription();
+    resolveRestoredOrderUpdates(staleRestoredSub);
+    await flush();
+    expect(staleRestoredSub.unsubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('invalidates cached DEX positions on filled and partial-fill orderUpdates until clearinghouseState catches up', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubPositions = service.subscribeToPositions({
+      callback: (positions) => publishedPositions.push(positions),
+    });
+    await flush();
+
+    flatAccount('');
+    flatAccount(HIP3_DEX);
+    snapshot('', [row(10)]);
+    snapshot(HIP3_DEX, []);
+
+    expect(service.getCachedPositionsForDex('', USER)).toStrictEqual([]);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([10]);
+
+    // Full fill removes the resting order while clearinghouseState is held.
+    updates([{ order: row(10), status: 'filled', statusTimestamp: 100 }]);
+
+    expect(listedIds()).toStrictEqual([]);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+    // Unrelated DEX position cache remains live.
+    expect(service.getCachedPositionsForDex(HIP3_DEX, USER)).toStrictEqual([]);
+
+    // Catch-up clearinghouseState frame restores cached position reads.
+    openLongBtcPosition('');
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+    expect(service.getCachedPositionsForDex('', USER)?.[0]?.symbol).toBe('BTC');
+
+    // Partial fill followed by cancel also invalidates cached positions until
+    // clearinghouseState catches up.
+    snapshot('', [row(11, { sz: '1', origSz: '1' })]);
+    updates([
+      {
+        order: row(11, { sz: '0.4', origSz: '1' }),
+        status: 'open',
+        statusTimestamp: 200,
+      },
+    ]);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+    updates([
+      {
+        order: row(11, { sz: '0.4', origSz: '1' }),
+        status: 'canceled',
+        statusTimestamp: 210,
+      },
+    ]);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+
+    openLongBtcPosition('');
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+
+    unsubPositions();
+    unsubOrders();
+  });
+
+  it('treats the next openOrders snapshot as authoritative for unconfirmed ACKs when orderUpdates fails to open or drops', async () => {
+    // Case 1: orderUpdates fails to open.
+    client.orderUpdates.mockRejectedValueOnce(new Error('subscribe refused'));
+    const unsubFirst = await subscribeOrders([]);
+    expect(listedIds()).toStrictEqual([]);
+
+    // Place resting limit (ACK recorded) and cancel before confirming snapshot.
+    service.reconcileRestingOrderAck(USER, row(21));
+    expect(listedIds()).toStrictEqual(['21']);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([21]);
+
+    // Next venue snapshot is empty: both caches must drop the cancelled ACK immediately.
+    snapshot('', []);
+    expect(listedIds()).toStrictEqual([]);
+    expect(service.getOrdersCacheIfInitialized()).toStrictEqual([]);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+
+    unsubFirst();
+
+    // Case 2: orderUpdates opens, ACK is recorded, then orderUpdates drops via onError.
+    const unsubSecond = await subscribeOrders([]);
+    service.reconcileRestingOrderAck(USER, row(22));
+    expect(listedIds()).toStrictEqual(['22']);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([22]);
+
+    orderUpdatesErrorHandlers.at(-1)?.(new Error('orderUpdates dropped'));
+
+    // Cancelled while orderUpdates is down; next empty venue snapshot is authoritative.
+    snapshot('', []);
+    expect(listedIds()).toStrictEqual([]);
+    expect(service.getOrdersCacheIfInitialized()).toStrictEqual([]);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+
+    unsubSecond();
   });
 });

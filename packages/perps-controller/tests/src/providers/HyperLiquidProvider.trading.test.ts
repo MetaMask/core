@@ -689,7 +689,7 @@ describe('HyperLiquidProvider', () => {
           origSz: String(submitted.s),
           triggerCondition: 'N/A',
           isTrigger: false,
-          triggerPx: '0',
+          triggerPx: '',
           children: [],
           isPositionTpsl: false,
           reduceOnly: false,
@@ -699,6 +699,347 @@ describe('HyperLiquidProvider', () => {
         },
         ackContext,
       );
+    });
+
+    it('publishes a provisional plain limit ACK to subscribers with no triggerPrice', async () => {
+      const actualSubModule = await vi.importActual<
+        typeof import('../../../src/services/HyperLiquidSubscriptionService.js')
+      >('../../../src/services/HyperLiquidSubscriptionService.js');
+
+      const userAddress = '0x1234567890123456789012345678901234567890' as Hex;
+      let openOrdersListener:
+        | ((data: { dex: string; user: string; orders: unknown[] }) => void)
+        | undefined;
+      const makeSub = () => ({
+        unsubscribe: vi.fn().mockResolvedValue(undefined),
+      });
+      const subClient = {
+        webData3: vi.fn().mockResolvedValue(makeSub()),
+        clearinghouseState: vi.fn().mockResolvedValue(makeSub()),
+        openOrders: vi.fn().mockImplementation(async (_params, listener) => {
+          openOrdersListener = listener;
+          return makeSub();
+        }),
+        orderUpdates: vi.fn().mockResolvedValue(makeSub()),
+        spotState: vi.fn().mockResolvedValue(makeSub()),
+      };
+      const realSubscriptionService =
+        new actualSubModule.HyperLiquidSubscriptionService(
+          {
+            ensureSubscriptionClient: vi.fn().mockResolvedValue(undefined),
+            ensureTransportReady: vi.fn().mockResolvedValue(undefined),
+            getSubscriptionClient: vi.fn(() => subClient),
+            getInfoClient: vi.fn().mockReturnValue({
+              clearinghouseState: vi.fn(),
+              openOrders: vi.fn(),
+            }),
+            getConnectionEpoch: vi.fn(() => 1),
+            getIsTestnet: vi.fn().mockReturnValue(false),
+            getWebSocketTransport: vi.fn().mockReturnValue(null),
+          } as any,
+          {
+            createWalletAdapter: vi.fn().mockReturnValue({}),
+            getUserAddressWithDefault: vi.fn().mockReturnValue(userAddress),
+            getAccountStreamAddress: vi.fn().mockReturnValue(userAddress),
+          } as any,
+          mockPlatformDependencies,
+          false,
+        );
+      await realSubscriptionService.updateFeatureFlags(false, [], [], []);
+
+      const publishedOrders: Order[][] = [];
+      const unsubscribe = realSubscriptionService.subscribeToOrders({
+        callback: (orders) => publishedOrders.push(orders),
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+      openOrdersListener?.({ dex: '', user: userAddress, orders: [] });
+
+      MockedHyperLiquidSubscriptionService.mockImplementationOnce(function () {
+        return realSubscriptionService as any;
+      });
+      const providerWithRealSub = createTestProvider({
+        initialAssetMapping: [
+          ['BTC', 0],
+          ['ETH', 1],
+        ],
+      });
+
+      const result = await providerWithRealSub.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        price: '51000',
+        orderType: 'limit',
+      });
+
+      expect(result).toMatchObject({ success: true, orderId: '123' });
+      const latest = publishedOrders.at(-1);
+      expect(latest).toHaveLength(1);
+      expect(latest?.[0]).toMatchObject({
+        orderId: '123',
+        symbol: 'BTC',
+        orderType: 'limit',
+        isTrigger: false,
+      });
+      expect(latest?.[0]?.triggerPrice).toBeUndefined();
+      expect('triggerPrice' in (latest?.[0] ?? {})).toBe(false);
+
+      unsubscribe();
+      realSubscriptionService.clearAll();
+    });
+
+    it('keeps margin mode lock resolved via venue after a filled orderUpdates removes the last resting order while clearinghouseState is held', async () => {
+      const actualSubModule = await vi.importActual<
+        typeof import('../../../src/services/HyperLiquidSubscriptionService.js')
+      >('../../../src/services/HyperLiquidSubscriptionService.js');
+
+      const userAddress = '0x1234567890123456789012345678901234567890' as Hex;
+      let openOrdersListener:
+        | ((data: { dex: string; user: string; orders: unknown[] }) => void)
+        | undefined;
+      let clearinghouseListener:
+        | ((data: {
+            dex: string;
+            user: string;
+            clearinghouseState: unknown;
+          }) => void)
+        | undefined;
+      let orderUpdatesListener: ((data: unknown[]) => void) | undefined;
+      const makeSub = () => ({
+        unsubscribe: vi.fn().mockResolvedValue(undefined),
+      });
+      const subClient = {
+        webData3: vi.fn().mockResolvedValue(makeSub()),
+        clearinghouseState: vi
+          .fn()
+          .mockImplementation(async (_params, listener) => {
+            clearinghouseListener = listener;
+            return makeSub();
+          }),
+        openOrders: vi.fn().mockImplementation(async (_params, listener) => {
+          openOrdersListener = listener;
+          return makeSub();
+        }),
+        orderUpdates: vi.fn().mockImplementation(async (_params, listener) => {
+          orderUpdatesListener = listener;
+          return makeSub();
+        }),
+        spotState: vi.fn().mockResolvedValue(makeSub()),
+      };
+      const realSubscriptionService =
+        new actualSubModule.HyperLiquidSubscriptionService(
+          {
+            ensureSubscriptionClient: vi.fn().mockResolvedValue(undefined),
+            ensureTransportReady: vi.fn().mockResolvedValue(undefined),
+            getSubscriptionClient: vi.fn(() => subClient),
+            getInfoClient: vi.fn().mockReturnValue({
+              clearinghouseState: vi.fn(),
+              openOrders: vi.fn(),
+            }),
+            getConnectionEpoch: vi.fn(() => 1),
+            getIsTestnet: vi.fn().mockReturnValue(false),
+            getWebSocketTransport: vi.fn().mockReturnValue(null),
+          } as any,
+          {
+            createWalletAdapter: vi.fn().mockReturnValue({}),
+            getUserAddressWithDefault: vi.fn().mockReturnValue(userAddress),
+            getAccountStreamAddress: vi.fn().mockReturnValue(userAddress),
+          } as any,
+          mockPlatformDependencies,
+          false,
+        );
+      await realSubscriptionService.updateFeatureFlags(false, [], [], []);
+
+      const unsubOrders = realSubscriptionService.subscribeToOrders({
+        callback: vi.fn(),
+      });
+      const unsubPositions = realSubscriptionService.subscribeToPositions({
+        callback: vi.fn(),
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      const flatSummary = {
+        accountValue: '10000',
+        totalNtlPos: '0',
+        totalRawUsd: '10000',
+        totalMarginUsed: '0',
+      };
+      const filledPositionState = {
+        marginSummary: {
+          accountValue: '10000',
+          totalNtlPos: '5000',
+          totalRawUsd: '10000',
+          totalMarginUsed: '1000',
+        },
+        crossMarginSummary: flatSummary,
+        crossMaintenanceMarginUsed: '0',
+        withdrawable: '9000',
+        assetPositions: [
+          {
+            type: 'oneWay',
+            position: {
+              coin: 'BTC',
+              szi: '0.1',
+              leverage: { type: 'isolated', value: 5, rawUsd: '-4000' },
+              entryPx: '50000',
+              positionValue: '5000',
+              unrealizedPnl: '0',
+              returnOnEquity: '0',
+              liquidationPx: '41000',
+              marginUsed: '1000',
+              maxLeverage: 50,
+              cumFunding: { allTime: '0', sinceOpen: '0', sinceChange: '0' },
+            },
+          },
+        ],
+        time: 2,
+      };
+      const restingOrder = {
+        coin: 'BTC',
+        side: 'B',
+        limitPx: '50000',
+        sz: '0.1',
+        oid: 777,
+        timestamp: 1,
+        origSz: '0.1',
+        triggerCondition: 'N/A',
+        isTrigger: false,
+        triggerPx: '',
+        children: [],
+        isPositionTpsl: false,
+        reduceOnly: false,
+        orderType: 'Limit',
+        tif: 'Gtc',
+        cloid: null,
+      };
+
+      // Initial state: flat position stream + 1 resting BTC order.
+      clearinghouseListener?.({
+        dex: '',
+        user: userAddress,
+        clearinghouseState: {
+          marginSummary: flatSummary,
+          crossMarginSummary: flatSummary,
+          crossMaintenanceMarginUsed: '0',
+          withdrawable: '10000',
+          assetPositions: [],
+          time: 1,
+        },
+      });
+      openOrdersListener?.({
+        dex: '',
+        user: userAddress,
+        orders: [restingOrder],
+      });
+
+      const venueClearinghouseState = vi
+        .fn()
+        .mockResolvedValue(filledPositionState);
+      const infoClient = {
+        ...mockClientService.getInfoClient(),
+        clearinghouseState: venueClearinghouseState,
+        frontendOpenOrders: vi.fn().mockResolvedValue([]),
+        twapHistory: vi.fn().mockResolvedValue([]),
+        activeAssetData: vi.fn().mockResolvedValue({
+          leverage: { type: 'isolated', value: 5 },
+        }),
+      };
+      mockClientService.getInfoClient = vi.fn().mockReturnValue(infoClient);
+      const exchangeClient = createMockExchangeClient();
+      mockClientService.getExchangeClient = vi
+        .fn()
+        .mockReturnValue(exchangeClient);
+
+      MockedHyperLiquidSubscriptionService.mockImplementationOnce(function () {
+        return realSubscriptionService as any;
+      });
+      const providerWithRealSub = createTestProvider({
+        initialAssetMapping: [
+          ['BTC', 0],
+          ['ETH', 1],
+        ],
+      });
+
+      // Resting order fills via orderUpdates while the catch-up clearinghouseState
+      // WS frame is still held.
+      orderUpdatesListener?.([
+        {
+          order: {
+            coin: 'BTC',
+            side: 'B',
+            limitPx: '50000',
+            sz: '0.1',
+            oid: 777,
+            timestamp: 1,
+            origSz: '0.1',
+          },
+          status: 'filled',
+          statusTimestamp: 100,
+        },
+      ]);
+
+      expect(
+        realSubscriptionService.getCachedOpenOrdersForDex('', userAddress),
+      ).toStrictEqual([]);
+      expect(
+        realSubscriptionService.getCachedPositionsForDex('', userAddress),
+      ).toBeNull();
+
+      // Reading the margin-mode lock must not return unlocked; it falls back to
+      // live venue positions and sees the newly opened isolated position.
+      const lock = await providerWithRealSub.getMarginModeLock({
+        symbol: 'BTC',
+      });
+      expect(lock).toStrictEqual({
+        status: 'locked',
+        providerId: 'hyperliquid',
+        marginMode: 'isolated',
+        reason: 'position',
+      });
+      expect(venueClearinghouseState).toHaveBeenCalledTimes(1);
+
+      // Submitting a conflicting cross margin-mode order while clearinghouseState
+      // is still held must be rejected before updateLeverage or order dispatch.
+      const conflictingResult = await providerWithRealSub.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        price: '51000',
+        orderType: 'limit',
+        marginMode: 'cross',
+        leverage: 5,
+      });
+      expect(conflictingResult.success).toBe(false);
+      expect(conflictingResult.error).toBe(
+        PERPS_ERROR_CODES.ORDER_MARGIN_MODE_POSITION_OPEN,
+      );
+      expect(exchangeClient.updateLeverage).not.toHaveBeenCalled();
+      expect(exchangeClient.order).not.toHaveBeenCalled();
+
+      // Once the catch-up clearinghouseState WS frame arrives, lock reads use
+      // the refreshed live stream cache without another venue HTTP call.
+      const callsBeforeCatchUp = venueClearinghouseState.mock.calls.length;
+      clearinghouseListener?.({
+        dex: '',
+        user: userAddress,
+        clearinghouseState: filledPositionState,
+      });
+      const cachedLock = await providerWithRealSub.getMarginModeLock({
+        symbol: 'BTC',
+      });
+      expect(cachedLock).toStrictEqual({
+        status: 'locked',
+        providerId: 'hyperliquid',
+        marginMode: 'isolated',
+        reason: 'position',
+      });
+      expect(venueClearinghouseState).toHaveBeenCalledTimes(callsBeforeCatchUp);
+
+      unsubPositions();
+      unsubOrders();
+      realSubscriptionService.clearAll();
     });
 
     it('preserves an accepted response and skips the cache write when a deferred ACK settles after reconnect and an empty snapshot', async () => {

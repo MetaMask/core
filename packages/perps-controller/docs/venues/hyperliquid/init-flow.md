@@ -136,9 +136,11 @@ faster sources correct the last snapshot of each DEX. A resting limit order is
 listed from the exchange acknowledgement, once that DEX has delivered its
 snapshot on the current connection and only when the current-epoch snapshot
 has not already listed it, until a snapshot carries it. The single user-wide
-`orderUpdates` subscription removes an order as soon as it is filled or
-cancelled, and reports the remaining size of a partial fill. Statuses are
-applied per order id in `statusTimestamp` order.
+`orderUpdates` subscription opens independently without blocking the baseline
+feeds (`webData3`, `clearinghouseState`, `openOrders`) or `restoreSubscriptions()`,
+removes an order as soon as it is filled or cancelled, and reports the remaining
+size of a partial fill. Statuses are applied per order id in `statusTimestamp`
+order.
 
 - Reconciliation state (final statuses, remaining-size overlays and
   acknowledged orders) is scoped to the active WebSocket connection epoch and
@@ -147,6 +149,15 @@ applied per order id in `statusTimestamp` order.
   while its HIP-3 DEX was disabled. On a reconnect (transport replacement or
   SDK automatic reconnect), older-epoch records are discarded once while
   updates arriving on the new epoch before its first snapshot are kept.
+- When `orderUpdates` is unavailable (failed to open, still pending, or dropped
+  via error), the next `openOrders` snapshot is authoritative and drops any
+  unconfirmed ACK-only rows it does not list, rather than retaining them until
+  `ORDER_RECONCILIATION_TTL_MS`.
+- When `orderUpdates` reports a full or partial fill on a DEX, per-DEX cached
+  position reads (`getCachedPositionsForDex`) return `null` until the next
+  `clearinghouseState` frame arrives for that DEX so callers such as
+  `#readMarginModeLock` query live venue state instead of combining a stale flat
+  position slice with an order list that already dropped the filled order.
 - Resting limit order ACKs capture the active stream binding, DEX binding, and
   connection epoch before dispatching the exchange order request. If the
   initiating context is retired before the ACK settles (for example, a

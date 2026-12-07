@@ -622,6 +622,13 @@ export class HyperLiquidSubscriptionService {
     { epoch: number; oids: Set<number> }
   >();
 
+  // Per-DEX connection epoch in which `orderUpdates` reported a full or partial
+  // fill and `clearinghouseState` has not yet delivered a subsequent frame.
+  // While set for the live epoch, `getCachedPositionsForDex` returns null so
+  // callers such as `#readMarginModeLock` do not combine a stale flat position
+  // slice with an order list that already dropped the filled order.
+  readonly #dexPendingFillPositionSync = new Map<string, number>();
+
   // Meta cache per DEX - populated by metaAndAssetCtxs, used by createAssetCtxsSubscription
   // This avoids redundant meta() API calls since metaAndAssetCtxs already returns meta data
   readonly #dexMetaCache = new Map<
@@ -1291,12 +1298,32 @@ export class HyperLiquidSubscriptionService {
     if (!orders || orders.length === 0) {
       return '0';
     }
-    return orders
-      .map(
-        (ord) =>
-          `${ord.orderId}:${ord.symbol}:${ord.side}:${ord.size}:${ord.originalSize ?? ''}:${ord.price}:${ord.orderType}:${ord.detailedOrderType ?? ''}:${ord.status ?? ''}:${ord.triggerPrice ?? ''}:${ord.isTrigger ? '1' : '0'}:${ord.triggerOrderType ?? ''}:${ord.reduceOnly ? '1' : '0'}:${ord.isPositionTpsl ? '1' : '0'}:${ord.isSynthetic ? '1' : '0'}:${ord.parentOrderId ?? ''}:${ord.takeProfitOrderId ?? ''}:${ord.takeProfitPrice ?? ''}:${ord.stopLossOrderId ?? ''}:${ord.stopLossPrice ?? ''}:${ord.strategyGroupId ?? ''}:${ord.timestamp ?? ''}`,
-      )
-      .join('|');
+    return JSON.stringify(
+      orders.map((ord) => ({
+        orderId: ord.orderId,
+        symbol: ord.symbol,
+        side: ord.side,
+        size: ord.size,
+        originalSize: ord.originalSize,
+        price: ord.price,
+        orderType: ord.orderType,
+        detailedOrderType: ord.detailedOrderType,
+        status: ord.status,
+        triggerPrice: ord.triggerPrice,
+        isTrigger: Boolean(ord.isTrigger),
+        triggerOrderType: ord.triggerOrderType,
+        reduceOnly: Boolean(ord.reduceOnly),
+        isPositionTpsl: Boolean(ord.isPositionTpsl),
+        isSynthetic: Boolean(ord.isSynthetic),
+        parentOrderId: ord.parentOrderId,
+        takeProfitOrderId: ord.takeProfitOrderId,
+        takeProfitPrice: ord.takeProfitPrice,
+        stopLossOrderId: ord.stopLossOrderId,
+        stopLossPrice: ord.stopLossPrice,
+        strategyGroupId: ord.strategyGroupId,
+        timestamp: ord.timestamp,
+      })),
+    );
   }
 
   #hashAccountState(account: AccountState): string {
@@ -2529,15 +2556,15 @@ export class HyperLiquidSubscriptionService {
     const address = binding?.address;
     if (binding !== undefined && address !== undefined) {
       const subscriptionClient = this.#clientService.getSubscriptionClient();
-      await Promise.all([
-        ...[...this.#accountSnapshotDexs].flatMap((dex) => [
+      if (subscriptionClient) {
+        this.#ensureOrderUpdatesSubscription(binding, subscriptionClient);
+      }
+      await Promise.all(
+        [...this.#accountSnapshotDexs].flatMap((dex) => [
           this.#ensureClearinghouseStateSubscription(address, dex),
           this.#ensureOpenOrdersSubscription(address, dex),
         ]),
-        ...(subscriptionClient
-          ? [this.#ensureOrderUpdatesSubscription(binding, subscriptionClient)]
-          : []),
-      ]);
+      );
     }
   }
 
@@ -2694,11 +2721,10 @@ export class HyperLiquidSubscriptionService {
         );
       }
 
-      // One user-wide orderUpdates subscription covers every DEX. It never
-      // rejects: the openOrders snapshots above work without it.
-      subscriptionPromises.push(
-        this.#ensureOrderUpdatesSubscription(binding, subscriptionClient),
-      );
+      // One user-wide orderUpdates subscription covers every DEX. It is
+      // optional and never rejects, so open it in parallel without blocking
+      // the baseline feeds or restoreSubscriptions().
+      this.#ensureOrderUpdatesSubscription(binding, subscriptionClient);
 
       const handleWebData3 = (data: WebData3WsEvent): void => {
         if (!this.#isCurrentUserDataStream(binding, subscriptionClient)) {
@@ -3046,6 +3072,7 @@ export class HyperLiquidSubscriptionService {
             cacheKey,
             this.#clientService.getConnectionEpoch(),
           );
+          this.#dexPendingFillPositionSync.delete(cacheKey);
 
           if (
             this.#positionSubscriberCount > 0 ||
@@ -3375,6 +3402,11 @@ export class HyperLiquidSubscriptionService {
         this.#reconciledRestingOrders.delete(oid);
       }
     }
+    for (const [dex, entryEpoch] of this.#dexPendingFillPositionSync) {
+      if (entryEpoch !== epoch) {
+        this.#dexPendingFillPositionSync.delete(dex);
+      }
+    }
     let retiredMaterializedAck = false;
     for (const [dex, materialized] of this.#dexMaterializedAckOrders) {
       if (materialized.epoch === epoch) {
@@ -3557,6 +3589,7 @@ export class HyperLiquidSubscriptionService {
     }
 
     const materializedAckOids = new Set<number>();
+    const orderUpdatesActive = this.#orderUpdatesSubscription !== undefined;
     for (const [oid, entry] of this.#reconciledRestingOrders) {
       if (entry.dex !== dex) {
         continue;
@@ -3570,7 +3603,8 @@ export class HyperLiquidSubscriptionService {
       if (
         isFinal(oid) ||
         entry.epoch !== epoch ||
-        now - entry.recordedAt > ORDER_RECONCILIATION_TTL_MS
+        now - entry.recordedAt > ORDER_RECONCILIATION_TTL_MS ||
+        (fromSnapshot && !orderUpdatesActive)
       ) {
         this.#reconciledRestingOrders.delete(oid);
         continue;
@@ -3645,6 +3679,19 @@ export class HyperLiquidSubscriptionService {
         previous.statusTimestamp > statusTimestamp
       ) {
         continue;
+      }
+      const shrankSize =
+        previous !== undefined &&
+        hasSameOriginalSize(previous.origSz, order.origSz)
+          ? Number(order.sz) < Number(previous.sz)
+          : Number(order.sz) < Number(order.origSz);
+      const mayChangePosition =
+        status === 'filled' ||
+        status === 'siblingFilledCanceled' ||
+        status === 'liquidatedCanceled' ||
+        shrankSize;
+      if (bound && mayChangePosition) {
+        this.#dexPendingFillPositionSync.set(dex, epoch);
       }
       if (final) {
         this.#finalOrderIds.set(order.oid, epoch);
@@ -3761,12 +3808,12 @@ export class HyperLiquidSubscriptionService {
    * @param binding - The user-data binding the subscription belongs to.
    * @param subscriptionClient - The shared subscription client.
    */
-  async #ensureOrderUpdatesSubscription(
+  #ensureOrderUpdatesSubscription(
     binding: UserDataBinding,
     subscriptionClient: NonNullable<
       ReturnType<HyperLiquidClientService['getSubscriptionClient']>
     >,
-  ): Promise<void> {
+  ): void {
     if (
       this.#orderUpdatesSubscription ||
       this.#orderUpdatesSubscriptionPromise
@@ -3830,7 +3877,6 @@ export class HyperLiquidSubscriptionService {
       }
     });
     this.#orderUpdatesSubscriptionPromise = pending;
-    await pending;
   }
 
   /**
@@ -3854,6 +3900,7 @@ export class HyperLiquidSubscriptionService {
       }
     }
     this.#dexMaterializedAckOrders.delete(dex);
+    this.#dexPendingFillPositionSync.delete(dex);
   }
 
   /**
@@ -3869,6 +3916,7 @@ export class HyperLiquidSubscriptionService {
     this.#openOrderOverlays.clear();
     this.#reconciledRestingOrders.clear();
     this.#dexMaterializedAckOrders.clear();
+    this.#dexPendingFillPositionSync.clear();
     this.#dexVenueOrders.clear();
     this.#reconciliationEpoch = undefined;
     subscription?.unsubscribe().catch((error: Error) => {
@@ -5437,9 +5485,11 @@ export class HyperLiquidSubscriptionService {
     dexName: string,
     userAddress?: string,
   ): Position[] | null {
+    const epoch = this.#clientService.getConnectionEpoch();
     if (
       (userAddress !== undefined && !this.#hasUserDataWallet(userAddress)) ||
-      !this.#isPositionDexFresh(dexName)
+      !this.#isPositionDexFresh(dexName) ||
+      this.#dexPendingFillPositionSync.get(dexName) === epoch
     ) {
       return null;
     }
