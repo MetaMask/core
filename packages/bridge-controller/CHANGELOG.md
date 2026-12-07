@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- **BREAKING:** Remove the `getUseAssetsControllerForRates` constructor option ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+- **BREAKING:** Remove the `getUseAssetsControllerForRates` constructor option ([#11959](https://github.com/MetaMask/core/pull/11959))
   - `BridgeController` now always reads the current currency from `AssetsController:getExchangeRatesForBridge`.
   - `CurrencyRateController:getState` is no longer an allowed action on the `BridgeController` messenger.
 
