@@ -281,6 +281,38 @@ describe('ProfileMetricsController', () => {
       );
     });
 
+    it('does not emit state changes for an empty scheduled tick after reconciliation', async () => {
+      await withController(
+        {
+          options: { state: { ...preparedState, initialDelayEndTimestamp: 0 } },
+        },
+        async ({
+          controller,
+          rootMessenger,
+          registerAccounts,
+          mockFetchVerifiedAccounts,
+          mockSubmitMetrics,
+        }) => {
+          registerAccounts([createMockAccount(address)]);
+          await controller._executePoll();
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(1);
+          expect(controller.state.syncQueue).toStrictEqual({});
+          const onStateChange = vi.fn();
+          rootMessenger.subscribe(
+            'ProfileMetricsController:stateChange',
+            onStateChange,
+          );
+
+          await controller._executePoll();
+
+          expect(onStateChange).not.toHaveBeenCalled();
+          expect(controller.state.profileMetricsSyncStatus).toBe('idle');
+          expect(mockFetchVerifiedAccounts).toHaveBeenCalledTimes(1);
+          expect(mockSubmitMetrics).not.toHaveBeenCalled();
+        },
+      );
+    });
+
     it('restores idle status and rejects unexpected preparation errors', async () => {
       await withController(async ({ controller, rootMessenger }) => {
         const error = new Error('Accounts unavailable');

@@ -511,7 +511,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
       ) {
         return { status: 'completed', queue: null, reconciliation: [] };
       }
-      
+
       this.update((state) => {
         state.profileMetricsSyncStatus = 'syncing';
       });
