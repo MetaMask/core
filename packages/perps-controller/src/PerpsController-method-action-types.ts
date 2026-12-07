@@ -89,6 +89,11 @@ export type PerpsControllerGetAccountSupportAction = {
 /**
  * Check the selected wallet’s venue registration once, without signing.
  *
+ * The named ID resolves against the provider registry, so a caller can ask
+ * about a venue that is registered but not active. Unknown IDs and known
+ * but unregistered venues reject with `PROVIDER_NOT_FOUND`; provider
+ * errors propagate rather than reporting the wallet as unregistered.
+ *
  * @param params - Explicit provider route.
  * @returns Registration status and the account index when the venue has one.
  */
@@ -819,11 +824,8 @@ export type PerpsControllerGetFundingAction = {
 };
 
 /**
- * Get account state (balances, etc.)
- * Thin delegation to MarketDataService
- *
- * For standalone mode, bypasses getActiveProvider() to allow account state queries
- * without full perps initialization (e.g., for checking if user has perps funds)
+ * Standalone reads without a route skip initialization so callers can discover funds by address.
+ * With `providerId`, read only that registered venue without updating the home account snapshot.
  *
  * @param params - The operation parameters.
  * @returns A promise that resolves to the result.

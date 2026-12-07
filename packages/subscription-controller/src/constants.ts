@@ -43,6 +43,7 @@ export enum SubscriptionServiceErrorMessage {
   FailedToUpdatePaymentMethodCard = 'Failed to update payment method card',
   FailedToUpdatePaymentMethodCrypto = 'Failed to update payment method crypto',
   FailedToPayLastInvoice = 'Failed to pay last invoice',
+  FailedToReplacePaymentMethod = 'Failed to replace payment method',
   FailedToVerifyPaymentMethod = 'Failed to verify payment method',
   FailedToGetSubscriptionsEligibilities = 'Failed to get subscriptions eligibilities',
   FailedToSubmitUserEvent = 'Failed to submit user event',

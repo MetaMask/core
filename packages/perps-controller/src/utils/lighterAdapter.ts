@@ -922,7 +922,7 @@ export function adaptOrderFromLighter(
       ? Math.max(original - remaining, 0)
       : parseFloat(order.filledBaseAmount);
 
-  const isTrigger = !['market', 'limit'].includes(order.type);
+  const isTrigger = !['market', 'limit', 'twap'].includes(order.type);
   const triggerPrice =
     order.triggerPrice !== undefined && parseFloat(order.triggerPrice) > 0
       ? order.triggerPrice
@@ -960,13 +960,14 @@ export function adaptOrderFromLighter(
     },
   };
   const triggerMeta = triggerTypeMeta[order.type];
+  const placementType =
+    order.type === 'market' || order.type === 'twap' ? order.type : 'limit';
 
   return {
     orderId: String(order.orderIndex),
     symbol,
     side: order.isAsk ? 'sell' : 'buy',
-    orderType:
-      triggerMeta?.orderType ?? (order.type === 'market' ? 'market' : 'limit'),
+    orderType: triggerMeta?.orderType ?? placementType,
     ...(triggerMeta
       ? {
           triggerOrderType: triggerMeta.triggerOrderType,

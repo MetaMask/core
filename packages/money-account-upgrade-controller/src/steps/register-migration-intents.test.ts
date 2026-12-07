@@ -112,6 +112,7 @@ function migratingIdentity({
       role: 'CURRENT',
       predecessor: null,
       successor: to,
+      retirement: null,
     },
   };
 }

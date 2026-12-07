@@ -118,6 +118,7 @@ describe('subscriptionController', () => {
         'SubscriptionService:unCancelSubscription',
         'SubscriptionService:startSubscriptionWithCard',
         'SubscriptionService:startSubscriptionWithCrypto',
+        'SubscriptionService:replacePaymentMethod',
         'SubscriptionService:updatePaymentMethodCard',
         'SubscriptionService:updatePaymentMethodCrypto',
         'SubscriptionService:payLastInvoice',

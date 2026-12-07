@@ -1,6 +1,6 @@
 {
   "name": "@metamask/multichain-api-middleware",
-  "version": "5.1.2",
+  "version": "5.1.3",
   "description": "JSON-RPC methods and middleware to support the MetaMask Multichain API",
   "keywords": [
     "Ethereum",
@@ -50,13 +50,13 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/accounts-controller": "^40.2.0",
+    "@metamask/accounts-controller": "^40.2.1",
     "@metamask/api-specs": "^0.15.0",
-    "@metamask/chain-agnostic-permission": "^3.0.0",
+    "@metamask/chain-agnostic-permission": "^3.0.1",
     "@metamask/controller-utils": "^13.0.0",
     "@metamask/json-rpc-engine": "^11.0.0",
     "@metamask/network-controller": "^38.0.1",
-    "@metamask/permission-controller": "^15.0.0",
+    "@metamask/permission-controller": "^16.0.0",
     "@metamask/rpc-errors": "^7.0.3",
     "@metamask/snaps-controllers": "^19.0.1",
     "@metamask/utils": "^12.1.0",

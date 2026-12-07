@@ -46,6 +46,10 @@ import {
 } from '../core/state.js';
 import { getApproxBarDurationSec } from '../core/timeUtils.js';
 import type { TVActiveChart, TVChartingLibraryWidget } from '../core/types.js';
+import {
+  isLegendOverlayEnabled,
+  requestLegendRealtimeRefresh,
+} from '../features/indicators/legend.js';
 import type {
   RealtimeUpdateMessage,
   SetOHLCVDataPayload,
@@ -65,7 +69,12 @@ let firstDataDelivered = false;
  * the premature 2-rAF timer in emitLayoutSettled.
  */
 function claimLegendSettleOwnership(): void {
-  if (getActiveStudies().size > 0 || getMaStudies().size > 0) {
+  // Only the legend overlay ever releases the claim (notifyLegendRendered),
+  // so never claim when the overlay is disabled.
+  if (
+    isLegendOverlayEnabled() &&
+    (getActiveStudies().size > 0 || getMaStudies().size > 0)
+  ) {
     setLegendOwnsLayoutSettle(true);
   }
 }
@@ -209,6 +218,9 @@ export function handleRealtimeUpdate(
     close: bar.close,
     volume: bar.volume,
   });
+  // Study values change with every tick — refresh the legend (throttled,
+  // skipped while the user is scrubbing).
+  requestLegendRealtimeRefresh();
 }
 
 /**

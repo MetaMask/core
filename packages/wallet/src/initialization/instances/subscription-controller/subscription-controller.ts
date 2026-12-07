@@ -12,6 +12,7 @@ const SUBSCRIPTION_SERVICE_ACTIONS = [
   'SubscriptionService:unCancelSubscription',
   'SubscriptionService:startSubscriptionWithCard',
   'SubscriptionService:startSubscriptionWithCrypto',
+  'SubscriptionService:replacePaymentMethod',
   'SubscriptionService:updatePaymentMethodCard',
   'SubscriptionService:updatePaymentMethodCrypto',
   'SubscriptionService:payLastInvoice',

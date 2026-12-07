@@ -1252,6 +1252,8 @@ export type ClosePositionParams = {
 };
 
 export type ClosePositionsParams = {
+  /** Limit this batch to the selected venue, including an all request. */
+  providerId?: PerpsProviderType;
   symbols?: string[]; // Optional: specific symbols to close (omit or empty array to close all)
   closeAll?: boolean; // Explicitly close all positions
   /**
@@ -1708,6 +1710,7 @@ export type CancelOrderResult = {
 };
 
 export type BatchCancelOrdersParams = {
+  orderType?: OrderType;
   orderId: string;
   symbol: string;
   /**
@@ -1719,8 +1722,10 @@ export type BatchCancelOrdersParams = {
 }[];
 
 export type CancelOrdersParams = {
+  /** Limit this batch to the selected venue, including an all request. */
+  providerId?: PerpsProviderType;
   symbols?: string[]; // Optional: specific symbols (omit to cancel all orders)
-  /** Legacy single-venue filter. Refused when multiple venues are registered;
+  /** Single-venue filter. In multi-venue mode, pass `providerId` or
    * use `orders` to identify the venue for each ID. */
   orderIds?: string[];
   /** Venue-scoped targets, matched on both fields. Takes precedence over
@@ -2142,6 +2147,27 @@ export type GetAccountStateParams = {
    * empty. An unavailable cross-margin summary does not invalidate balances.
    */
   throwOnUnavailable?: boolean;
+};
+
+/**
+ * Parameters for the controller's `getAccountState` read: the venue-local
+ * read options plus an optional explicit route. The route is consumed by the
+ * controller and never reaches a provider.
+ */
+export type ControllerGetAccountStateParams = GetAccountStateParams & {
+  /**
+   * Read this registered venue instead of the active provider. The result is
+   * the venue's ordinary account state as a plain result: the active account
+   * snapshot and the home error state are left untouched. An explicit route
+   * selects the venue, preserving standalone and wallet-scope options. Unsupported
+   * scopes reject. Changes to the action context reject with `PROVIDER_LIFECYCLE_STALE`.
+   * A routed read needs an initialized controller — a
+   * cold controller rejects with `CLIENT_NOT_INITIALIZED` without reporting
+   * it to home state. Rejects with `PROVIDER_NOT_FOUND` when the ID is not a
+   * supported venue or is not registered on the ready registry. Omit it to
+   * read the active provider as before.
+   */
+  providerId?: PerpsProviderType;
 };
 
 export type GetUserDataSnapshotParams = {
@@ -4190,7 +4216,7 @@ export type PerpsProvider = {
    * Registered execution venues for an aggregating provider. Unlike position
    * reads, this includes venues whose balances or positions are unavailable.
    *
-   * @returns Every venue a close-all operation will reach.
+   * @returns Registered venues available for selection.
    */
   getProviderIds?(): PerpsProviderType[];
 
