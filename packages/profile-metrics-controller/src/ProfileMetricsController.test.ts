@@ -2300,6 +2300,7 @@ describe('ProfileMetricsController', () => {
 
   describe('clearState', () => {
     const populatedState: ProfileMetricsControllerState = {
+      syncStatus: 'idle',
       initialDelayEndTimestamp: 0,
       initialEnqueueCompleted: true,
       proofBackfillEnqueued: true,
