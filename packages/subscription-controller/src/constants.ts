@@ -120,6 +120,14 @@ export const ACTIVE_SUBSCRIPTION_STATUSES = [
   SUBSCRIPTION_STATUSES.provisional,
 ] as string[];
 
+export const EXISTING_SUBSCRIPTION_STATUSES = [
+  ...ACTIVE_SUBSCRIPTION_STATUSES,
+  SUBSCRIPTION_STATUSES.awaitingFunds,
+  SUBSCRIPTION_STATUSES.paused,
+  SUBSCRIPTION_STATUSES.pastDue,
+  SUBSCRIPTION_STATUSES.unpaid,
+];
+
 /**
  * ISO 3166-1 alpha-2 country codes eligible for refund (EU 27 + EEA).
  *
