@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/authenticated-user-storage` from `^4.2.0` to `^4.3.0` ([#11851](https://github.com/MetaMask/core/pull/11851))
 - Bump `@metamask/profile-sync-controller` from `^36.1.3` to `^36.2.0` ([#11851](https://github.com/MetaMask/core/pull/11851))
 
+### Fixed
+
+- Reject subscription starts with `UserAlreadySubscribed` before checkout side effects when the same product already has an `awaiting_funds`, `paused`, `past_due`, or `unpaid` subscription ([#????](https://github.com/MetaMask/core/pull/????))
+
 ## [16.0.1]
 
 ### Changed
