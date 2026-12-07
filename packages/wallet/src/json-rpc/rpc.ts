@@ -1,3 +1,4 @@
+import { JsonRpcEngine } from '@metamask/json-rpc-engine';
 import { createEngineStream } from '@metamask/json-rpc-middleware-stream';
 import ObjectMultiplex from '@metamask/object-multiplex';
 import type { SubjectType } from '@metamask/permission-controller';
@@ -25,7 +26,12 @@ export type ConnectProviderRpcOptions = {
   rpcOptions?: RpcOptions;
 };
 
-export function connectProviderRpc(options: ConnectProviderRpcOptions): void {
+export function connectProviderRpc(options: ConnectProviderRpcOptions): {
+  eip1193Engine: JsonRpcEngine;
+  caipEngine: JsonRpcEngine;
+  destroyEip1193Engine: () => void;
+  destroyCaipEngine: () => void;
+} {
   const { stream } = options;
   const { engine: eip1193Engine, destroy: destroyEip1193Engine } =
     createEip1193Engine(options);
@@ -37,7 +43,6 @@ export function connectProviderRpc(options: ConnectProviderRpcOptions): void {
   const caipProviderStream = createEngineStream({ engine: caipEngine });
   const mux = setupMultiplex(stream);
 
-  // TODO: Refactor to support CAIP stream/engine
   const eipStream = mux.createStream(METAMASK_EIP_1193_PROVIDER);
   const caipStream = mux.createStream(METAMASK_CAIP_MULTICHAIN_PROVIDER);
 
@@ -66,6 +71,8 @@ export function connectProviderRpc(options: ConnectProviderRpcOptions): void {
       }
     },
   );
+
+  return { eip1193Engine, caipEngine, destroyEip1193Engine, destroyCaipEngine };
 }
 
 /**
