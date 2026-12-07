@@ -19,7 +19,7 @@ import {
   createUnsupportedMethodMiddleware,
   UNSUPPORTED_RPC_METHODS,
 } from '../middleware/unsupported-methods.js';
-import { ConnectProviderRpcOptions } from '../rpc.js';
+import type { ConnectProviderRpcOptions } from '../rpc.js';
 
 export type CreateJsonRpcEngineOptions = Pick<
   ConnectProviderRpcOptions,
@@ -128,9 +128,10 @@ export function createCaipEngine({
 
   engine.push(
     asLegacyMiddleware(
-      createNetworkClientMiddleware(
-        messenger,
-      ) as unknown as JsonRpcMiddleware<JsonRpcRequest, Json>,
+      createNetworkClientMiddleware(messenger) as unknown as JsonRpcMiddleware<
+        JsonRpcRequest,
+        Json
+      >,
     ),
   );
 

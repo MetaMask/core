@@ -15,7 +15,7 @@ import {
 } from '../filters.js';
 import { createNetworkClientMiddleware } from '../middleware/network-client.js';
 import { createUnsupportedMethodMiddleware } from '../middleware/unsupported-methods.js';
-import { ConnectProviderRpcOptions } from '../rpc.js';
+import type { ConnectProviderRpcOptions } from '../rpc.js';
 
 export type CreateJsonRpcEngineOptions = Pick<
   ConnectProviderRpcOptions,
@@ -71,9 +71,10 @@ export function createEip1193Engine({
 
   engine.push(
     asLegacyMiddleware(
-      createNetworkClientMiddleware(
-        messenger,
-      ) as unknown as JsonRpcMiddleware<JsonRpcRequest, Json>,
+      createNetworkClientMiddleware(messenger) as unknown as JsonRpcMiddleware<
+        JsonRpcRequest,
+        Json
+      >,
     ),
   );
 
