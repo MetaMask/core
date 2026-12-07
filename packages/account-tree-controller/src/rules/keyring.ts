@@ -19,7 +19,7 @@ import type { AccountWalletObjectOf } from '../wallet.js';
 export function getAccountWalletNameFromKeyringType(
   type: KeyringTypes | KeyringType,
 ): string {
-  switch (type) {
+  switch (type as string) {
     case KeyringType.PrivateKey:
     case KeyringTypes.simple: {
       return 'Imported accounts';
@@ -57,6 +57,9 @@ export function getAccountWalletNameFromKeyringType(
     case KeyringType.WatchOnly: {
       return 'Watch-only accounts';
     }
+    case 'PQ Keyring': {
+      return 'Post-Quantum';
+    }
     // ------------------------------------------------------------------------
     default: {
       return 'Unknown';
@@ -73,7 +76,7 @@ export function getAccountWalletNameFromKeyringType(
 export function getAccountGroupPrefixFromKeyringType(
   type: KeyringTypes | KeyringType,
 ): string {
-  switch (type) {
+  switch (type as string) {
     case KeyringType.PrivateKey:
     case KeyringTypes.simple: {
       return 'Imported Account';
@@ -112,6 +115,9 @@ export function getAccountGroupPrefixFromKeyringType(
       return 'Watch-only Account';
     }
     // ------------------------------------------------------------------------
+    case 'PQ Keyring': {
+      return 'PQ Account';
+    }
     default: {
       return 'Unknown Account';
     }

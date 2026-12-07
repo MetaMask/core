@@ -62,6 +62,9 @@ export function keyringTypeToName(keyringType: string): string {
     case KeyringTypes.mpc: {
       return 'MPC';
     }
+    case 'PQ Keyring': {
+      return 'Post-Quantum';
+    }
     default: {
       throw new Error(`Unknown keyring ${keyringType}`);
     }
