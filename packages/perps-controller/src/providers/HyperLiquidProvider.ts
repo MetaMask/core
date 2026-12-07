@@ -53,6 +53,7 @@ import {
 } from '../constants/perpsConfig.js';
 import { PERPS_TRANSACTIONS_HISTORY_CONSTANTS } from '../constants/transactionsHistoryConfig.js';
 import { OrderDiscoveryError, PerpsControllerError } from '../errors.js';
+import { isTransportDispatchTracked } from '../internal/guardedHyperLiquidClient.js';
 import { calculateHip3RebalanceAmount } from '../internal/hyperLiquidHip3Rebalance.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type { PerpsErrorCode } from '../perpsErrorCodes.js';
@@ -1130,27 +1131,27 @@ type HandleHip3PreOrderResult = {
   transferInfo: Hip3TransferInfo | null;
 };
 
-type SkippedLeverageGuard = {
+type OrderLeverageGuard = {
   symbol: string;
   assetId: number;
   leverage: number;
   marginMode: MarginMode;
   accountContext: AccountSupportContext;
   writeGeneration: number;
-  appliedByFallback: boolean;
+  appliedLocally: boolean;
   isStillValidSync: () => boolean;
 };
 
 /**
- * Internal signal thrown at the transport dispatch boundary when a skipped
+ * Internal signal thrown at the transport dispatch boundary when an order's
  * leverage guard is invalidated before `transport.request`. Refusing dispatch
  * releases the SDK's per-wallet execution semaphore so the caller can safely
  * send `updateLeverage` and re-sign the order outside the lock.
  */
-class SkippedLeverageInvalidatedError extends Error {
+class OrderLeverageInvalidatedError extends Error {
   constructor(symbol: string) {
-    super(`Skipped leverage invalidated before order dispatch for ${symbol}`);
-    this.name = 'SkippedLeverageInvalidatedError';
+    super(`Order leverage invalidated before order dispatch for ${symbol}`);
+    this.name = 'OrderLeverageInvalidatedError';
   }
 }
 
@@ -1165,7 +1166,7 @@ type SubmitOrderWithRollbackParams = {
   chargesMetamaskBuilderFee: boolean;
   accountContext: AccountSupportContext;
   builderFeeSetupContext?: BuilderFeeSetupContext;
-  skippedLeverage?: SkippedLeverageGuard;
+  leverageGuard?: OrderLeverageGuard;
 };
 
 type BuilderOrderContext = { b: string; f: number };
@@ -1202,8 +1203,8 @@ type StrategyPlacementContext = {
   userAddress: string;
   /** The validated ladder a scale placement submits; absent for other types. */
   ladder?: ScaleLadder;
-  /** Skip decision from `#prepareAssetForTrading`, re-verified at dispatch. */
-  skippedLeverage?: SkippedLeverageGuard;
+  /** Leverage guard from `#prepareAssetForTrading`, re-verified at dispatch. */
+  leverageGuard?: OrderLeverageGuard;
 };
 
 /**
@@ -1809,10 +1810,15 @@ export class HyperLiquidProvider implements PerpsProvider {
   // whether any competing write overlapped its execution window.
   readonly #leverageWriteActivityGenerations = new Map<string, number>();
 
-  // Active per-(network, wallet, symbol) leverage writes so a skipped order's
-  // fallback waits for earlier-started writes to settle before reapplying
-  // leverage and never dispatches while another leverage write is pending.
+  // Active per-(network, wallet, symbol) leverage writes so an order's
+  // leverage guard waits for earlier-started writes to settle before
+  // reapplying leverage and never dispatches while another write is pending.
   readonly #inFlightLeverageWrites = new Map<string, Set<Promise<void>>>();
+
+  // Per-(network, wallet, symbol) serialization chain for fallback leverage
+  // re-application + dispatch so concurrent orders with different leverages
+  // take turns cleanly instead of invalidating each other during signing.
+  readonly #leverageFallbackChains = new Map<string, Promise<void>>();
 
   // Cache for user fee rates to avoid excessive API calls
   /** Venue fee reads under way, by client and account. */
@@ -3983,35 +3989,54 @@ export class HyperLiquidProvider implements PerpsProvider {
    *
    * @param context - Account, network, and lifecycle authorized for the write.
    * @param operation - Operation name included in lifecycle diagnostics.
-   * @param skippedLeverage - Optional skipped-leverage guard revalidated right
-   * before transport dispatch with no async gap after the final check.
+   * @param options - Optional leverage guard and pre-transport hooks.
+   * @param options.leverageGuard - Optional order leverage guard revalidated
+   * right before transport dispatch with no async gap after the final check.
+   * @param options.onBeforeTransportDispatch - Invoked synchronously right
+   * before `transport.request('exchange', ...)` runs.
+   * @param options.onPreDispatchRefusal - Invoked when the account fence
+   * refuses signing or dispatch before transport.
    * @returns An exchange client fenced to the captured account context.
    */
   #getAccountGuardedExchangeClient(
     context: AccountSupportContext,
     operation: string,
-    skippedLeverage?: SkippedLeverageGuard,
+    options?: {
+      leverageGuard?: OrderLeverageGuard;
+      onBeforeTransportDispatch?: () => void;
+      onPreDispatchRefusal?: () => void;
+    },
   ): ExchangeClient {
-    const assertWritable = async (): Promise<void> =>
-      await this.#assertNoKnownUnsupportedAccount(context, operation);
-    const assertSkippedLeverageValidSync = skippedLeverage
+    const leverageGuard = options?.leverageGuard;
+    const assertWritable = async (): Promise<void> => {
+      try {
+        await this.#assertNoKnownUnsupportedAccount(context, operation);
+      } catch (error) {
+        options?.onPreDispatchRefusal?.();
+        throw error;
+      }
+    };
+    const assertLeverageGuardValidSync = leverageGuard
       ? (): boolean => {
-          if (!skippedLeverage.isStillValidSync()) {
-            throw new SkippedLeverageInvalidatedError(skippedLeverage.symbol);
+          if (!leverageGuard.isStillValidSync()) {
+            throw new OrderLeverageInvalidatedError(leverageGuard.symbol);
           }
           return true;
         }
       : undefined;
-    const beforeDispatch = assertSkippedLeverageValidSync
+    const beforeDispatch = assertLeverageGuardValidSync
       ? async (): Promise<void> => {
           await assertWritable();
-          assertSkippedLeverageValidSync();
+          assertLeverageGuardValidSync();
         }
       : assertWritable;
     return this.#clientService.getExchangeClient(beforeDispatch, {
       beforeSign: assertWritable,
-      ...(assertSkippedLeverageValidSync && {
-        beforeRequestSync: assertSkippedLeverageValidSync,
+      ...(assertLeverageGuardValidSync && {
+        beforeRequestSync: assertLeverageGuardValidSync,
+      }),
+      ...(options?.onBeforeTransportDispatch && {
+        onBeforeTransportDispatch: options.onBeforeTransportDispatch,
       }),
     });
   }
@@ -7571,7 +7596,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     return `${accountContext.network}|${accountContext.userAddress.toLowerCase()}|${symbol}`;
   }
 
-  #isSkippedLeverageGuardValidSync(guard: SkippedLeverageGuard): boolean {
+  #isOrderLeverageGuardValidSync(guard: OrderLeverageGuard): boolean {
     const { symbol, leverage, marginMode, accountContext } = guard;
     const key = this.#getLeverageWriteKey(accountContext, symbol);
 
@@ -7592,7 +7617,7 @@ export class HyperLiquidProvider implements PerpsProvider {
           )
         : null;
 
-    if (guard.appliedByFallback) {
+    if (guard.appliedLocally) {
       return (
         liveLeverage === null ||
         (liveLeverage.type === marginMode && liveLeverage.value === leverage)
@@ -7657,10 +7682,22 @@ export class HyperLiquidProvider implements PerpsProvider {
         'Leverage update',
       );
       try {
+        let transportDispatched = false;
+        let refusedBeforeTransport = false;
         const exchangeClient = this.#getAccountGuardedExchangeClient(
           accountContext,
           'Leverage update dispatch',
+          {
+            onBeforeTransportDispatch: () => {
+              transportDispatched = true;
+            },
+            onPreDispatchRefusal: () => {
+              refusedBeforeTransport = true;
+            },
+          },
         );
+        const tracksTransportDispatch =
+          isTransportDispatchTracked(exchangeClient);
         // Frames received before or during this write may predate it.
         const finishLeverageWrite =
           this.#subscriptionService.beginActiveAssetLeverageWrite(
@@ -7684,12 +7721,16 @@ export class HyperLiquidProvider implements PerpsProvider {
           }
           outcome = 'applied';
         } catch (error) {
-          // The venue answered with a refusal, so its setting is unchanged. Any
-          // other failure (timeout, dropped transport, etc.) leaves the outcome
-          // unknown because the venue may still apply the write.
+          // Local failures before transport dispatch (signing errors, account
+          // fence refusals) and explicit venue refusals (`ApiRequestError`)
+          // leave the venue's setting unchanged. Any other failure after
+          // transport dispatch (timeout, dropped transport, etc.) leaves the
+          // outcome unknown because the venue may still apply the write.
           if (
-            error instanceof HyperliquidError &&
-            error.name === 'ApiRequestError'
+            refusedBeforeTransport ||
+            (tracksTransportDispatch && !transportDispatched) ||
+            (error instanceof HyperliquidError &&
+              error.name === 'ApiRequestError')
           ) {
             outcome = 'rejected';
           }
@@ -7728,17 +7769,17 @@ export class HyperLiquidProvider implements PerpsProvider {
   }
 
   /**
-   * Re-verify a skipped leverage update immediately before order dispatch.
+   * Re-verify an order's leverage guard immediately before order dispatch.
    * If a concurrent local leverage write started or is still in flight, or the
    * live stream no longer confirms the requested setting, wait for competing
    * writes to settle before falling back to sending `updateLeverage`, keep the
    * final idle check synchronous with fallback registration, and reapply if a
    * competing write still overlapped the fallback.
    *
-   * @param guard - Skip state captured by `#prepareAssetForTrading`, if any.
+   * @param guard - Leverage guard captured by `#prepareAssetForTrading`, if any.
    */
-  async #verifySkippedLeverageBeforeDispatch(
-    guard: SkippedLeverageGuard | undefined,
+  async #verifyOrderLeverageBeforeDispatch(
+    guard: OrderLeverageGuard | undefined,
   ): Promise<void> {
     if (!guard) {
       return;
@@ -7778,7 +7819,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       }
 
       this.#deps.debugLogger.log(
-        'Skipped leverage invalidated before order dispatch; sending updateLeverage:',
+        'Order leverage guard invalidated before order dispatch; sending updateLeverage:',
         {
           symbol,
           assetId,
@@ -7787,7 +7828,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         },
       );
 
-      guard.appliedByFallback = false;
+      guard.appliedLocally = false;
       const { writeGeneration: fallbackGeneration, hadOverlap } =
         await this.#sendLeverageUpdate({
           symbol,
@@ -7801,7 +7842,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       }
 
       guard.writeGeneration = fallbackGeneration;
-      guard.appliedByFallback = true;
+      guard.appliedLocally = true;
 
       if (guard.isStillValidSync()) {
         return;
@@ -7814,18 +7855,50 @@ export class HyperLiquidProvider implements PerpsProvider {
   }
 
   /**
-   * Executes an order dispatch guarded by a skipped leverage decision. If the
-   * transport boundary refuses dispatch because leverage was invalidated in a
-   * concurrent turn, the SDK's per-wallet execution lock has already been
-   * released so this helper can safely send `updateLeverage` and retry the
-   * order with a fresh nonce.
+   * Serializes fallback leverage re-application and order dispatch per
+   * `(network, wallet, symbol)` so concurrent orders with different leverages
+   * take turns cleanly instead of invalidating each other during signing.
    *
-   * @param guard - Skip state captured by `#prepareAssetForTrading`, if any.
+   * @param key - Leverage write key for `(network, wallet, symbol)`.
+   * @param fn - Fallback verify + dispatch routine to run exclusively.
+   * @returns The result of `fn`.
+   */
+  async #runWithLeverageFallbackTurn<Result>(
+    key: string,
+    fn: () => Promise<Result>,
+  ): Promise<Result> {
+    const previous = this.#leverageFallbackChains.get(key) ?? Promise.resolve();
+    let releaseCurrent: (() => void) | undefined;
+    const current = new Promise<void>((resolve) => {
+      releaseCurrent = resolve;
+    });
+    const tail = previous.then(() => current);
+    this.#leverageFallbackChains.set(key, tail);
+
+    await previous;
+    try {
+      return await fn();
+    } finally {
+      releaseCurrent?.();
+      if (this.#leverageFallbackChains.get(key) === tail) {
+        this.#leverageFallbackChains.delete(key);
+      }
+    }
+  }
+
+  /**
+   * Executes an order dispatch protected by a leverage guard. If the transport
+   * boundary refuses dispatch because leverage was invalidated in a concurrent
+   * turn, the SDK's per-wallet execution lock has already been released so
+   * this helper can safely send `updateLeverage` and retry the order with a
+   * fresh nonce.
+   *
+   * @param guard - Leverage guard captured by `#prepareAssetForTrading`, if any.
    * @param execute - Order dispatch invocation using the guarded exchange client.
    * @returns The order dispatch result.
    */
-  async #executeWithSkippedLeverageRetry<Result>(
-    guard: SkippedLeverageGuard | undefined,
+  async #executeWithOrderLeverageRetry<Result>(
+    guard: OrderLeverageGuard | undefined,
     execute: () => Promise<Result>,
   ): Promise<Result> {
     if (!guard) {
@@ -7833,38 +7906,57 @@ export class HyperLiquidProvider implements PerpsProvider {
     }
 
     const maxDispatchAttempts = 4;
-    for (let attempt = 1; attempt <= maxDispatchAttempts; attempt += 1) {
-      await this.#verifySkippedLeverageBeforeDispatch(guard);
+    let remainingAttempts = maxDispatchAttempts;
+
+    // Fast path: if the guard is already valid (matching live stream or clean
+    // non-overlapping preparation write), dispatch without waiting on any
+    // fallback turn.
+    if (guard.isStillValidSync()) {
+      remainingAttempts -= 1;
       try {
         return await execute();
       } catch (error) {
-        if (!(error instanceof SkippedLeverageInvalidatedError)) {
+        if (!(error instanceof OrderLeverageInvalidatedError)) {
           throw error;
-        }
-        if (attempt === maxDispatchAttempts) {
-          throw new Error(
-            `Failed to confirm leverage before order dispatch for ${guard.symbol}`,
-          );
         }
       }
     }
 
-    throw new Error(
-      `Failed to confirm leverage before order dispatch for ${guard.symbol}`,
-    );
+    const key = this.#getLeverageWriteKey(guard.accountContext, guard.symbol);
+    return await this.#runWithLeverageFallbackTurn(key, async () => {
+      for (let attempt = 1; attempt <= remainingAttempts; attempt += 1) {
+        await this.#verifyOrderLeverageBeforeDispatch(guard);
+        try {
+          return await execute();
+        } catch (error) {
+          if (!(error instanceof OrderLeverageInvalidatedError)) {
+            throw error;
+          }
+          if (attempt === remainingAttempts) {
+            throw new Error(
+              `Failed to confirm leverage before order dispatch for ${guard.symbol}`,
+            );
+          }
+        }
+      }
+
+      throw new Error(
+        `Failed to confirm leverage before order dispatch for ${guard.symbol}`,
+      );
+    });
   }
 
   /**
    * Prepares asset for trading by updating leverage if specified
    *
    * @param params - The operation parameters.
-   * @returns A skip guard to re-verify before dispatch when `updateLeverage`
-   * was skipped, or `undefined` when no leverage was requested or the update
-   * was sent immediately.
+   * @returns A leverage guard to re-verify before dispatch whenever leverage
+   * was requested (whether skipped or applied immediately), or `undefined`
+   * when no leverage was requested.
    */
   async #prepareAssetForTrading(
     params: PrepareAssetForTradingParams,
-  ): Promise<SkippedLeverageGuard | undefined> {
+  ): Promise<OrderLeverageGuard | undefined> {
     const { symbol, assetId, leverage, accountContext } = params;
 
     if (!leverage) {
@@ -7892,27 +7984,38 @@ export class HyperLiquidProvider implements PerpsProvider {
       liveLeverage?.type === marginMode &&
       liveLeverage.value === leverage
     ) {
-      const guard: SkippedLeverageGuard = {
+      const guard: OrderLeverageGuard = {
         symbol,
         assetId,
         leverage,
         marginMode,
         accountContext,
         writeGeneration,
-        appliedByFallback: false,
-        isStillValidSync: () => this.#isSkippedLeverageGuardValidSync(guard),
+        appliedLocally: false,
+        isStillValidSync: () => this.#isOrderLeverageGuardValidSync(guard),
       };
       return guard;
     }
 
-    await this.#sendLeverageUpdate({
+    const { writeGeneration: appliedGeneration, hadOverlap } =
+      await this.#sendLeverageUpdate({
+        symbol,
+        assetId,
+        leverage,
+        marginMode,
+        accountContext,
+      });
+    const guard: OrderLeverageGuard = {
       symbol,
       assetId,
       leverage,
       marginMode,
       accountContext,
-    });
-    return undefined;
+      writeGeneration: appliedGeneration,
+      appliedLocally: !hadOverlap,
+      isStillValidSync: () => this.#isOrderLeverageGuardValidSync(guard),
+    };
+    return guard;
   }
 
   /**
@@ -8044,7 +8147,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     const exchangeClient = this.#getAccountGuardedExchangeClient(
       params.accountContext,
       'Order submission dispatch',
-      params.skippedLeverage,
+      { leverageGuard: params.leverageGuard },
     );
 
     const builder = params.chargesMetamaskBuilderFee
@@ -8073,8 +8176,8 @@ export class HyperLiquidProvider implements PerpsProvider {
         'Order submission',
       );
       const markedOrders = this.#applySubscriptionCloid(orders);
-      const result = await this.#executeWithSkippedLeverageRetry(
-        params.skippedLeverage,
+      const result = await this.#executeWithOrderLeverageRetry(
+        params.leverageGuard,
         async () =>
           await exchangeClient.order({
             orders: markedOrders,
@@ -8397,7 +8500,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       });
 
       // 5. Update leverage if specified
-      const skippedLeverage = await this.#prepareAssetForTrading({
+      const leverageGuard = await this.#prepareAssetForTrading({
         symbol: params.symbol,
         assetId,
         leverage: params.leverage,
@@ -8459,7 +8562,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         chargesMetamaskBuilderFee,
         accountContext,
         builderFeeSetupContext,
-        skippedLeverage,
+        leverageGuard,
       });
     } catch (error) {
       // The venue can reject an order the minimum check above accepted, when
@@ -8822,7 +8925,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       meta,
     });
 
-    const skippedLeverage = await this.#prepareAssetForTrading({
+    const leverageGuard = await this.#prepareAssetForTrading({
       symbol: params.symbol,
       assetId,
       leverage: params.leverage,
@@ -8865,7 +8968,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       network,
       transferInfo,
       userAddress,
-      skippedLeverage,
+      leverageGuard,
     };
   }
 
@@ -8978,7 +9081,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     const exchangeClient = this.#getAccountGuardedExchangeClient(
       accountContext,
       'TWAP order dispatch',
-      context.skippedLeverage,
+      { leverageGuard: context.leverageGuard },
     );
     const rollbackClient = this.#getRollbackExchangeClient(accountContext);
 
@@ -8994,8 +9097,8 @@ export class HyperLiquidProvider implements PerpsProvider {
       accountContext,
       'TWAP order submission',
     );
-    const result = await this.#executeWithSkippedLeverageRetry(
-      context.skippedLeverage,
+    const result = await this.#executeWithOrderLeverageRetry(
+      context.leverageGuard,
       async () =>
         await exchangeClient.twapOrder({
           twap: {
@@ -9149,7 +9252,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     const exchangeClient = this.#getAccountGuardedExchangeClient(
       accountContext,
       'Scale order dispatch',
-      context.skippedLeverage,
+      { leverageGuard: context.leverageGuard },
     );
     const rollbackClient = this.#getRollbackExchangeClient(accountContext);
     let result: ScaleBulkOrderResponse;
@@ -9159,8 +9262,8 @@ export class HyperLiquidProvider implements PerpsProvider {
         accountContext,
         'Scale order submission',
       );
-      result = await this.#executeWithSkippedLeverageRetry(
-        context.skippedLeverage,
+      result = await this.#executeWithOrderLeverageRetry(
+        context.leverageGuard,
         async () =>
           await exchangeClient.order({
             orders,
@@ -9482,7 +9585,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     const placingClient = this.#getAccountGuardedExchangeClient(
       accountContext,
       'Chase initial placement dispatch',
-      context.skippedLeverage,
+      { leverageGuard: context.leverageGuard },
     );
     // Capture the cleanup client now because disconnect drops the service's
     // client reference. Its fence can retract the order after teardown if the
@@ -9506,7 +9609,7 @@ export class HyperLiquidProvider implements PerpsProvider {
           marksSubscriptionCloid,
           accountContext,
           exchangeClient: placingClient,
-          skippedLeverage: context.skippedLeverage,
+          leverageGuard: context.leverageGuard,
         });
         break;
       } catch (error) {
@@ -9707,7 +9810,7 @@ export class HyperLiquidProvider implements PerpsProvider {
    * when the session started. Passed explicitly rather than read live: a
    * replacement runs long after the fee resolution behind it was cleared.
    * @param params.exchangeClient - Guarded client for this placement.
-   * @param params.skippedLeverage - Skip decision to re-verify before dispatch.
+   * @param params.leverageGuard - Leverage guard to re-verify before dispatch.
    * @param params.accountContext - Account/network/lifecycle captured by the
    * action that owns the chase.
    * @returns The resting order's exchange ID.
@@ -9722,7 +9825,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     marksSubscriptionCloid?: boolean;
     accountContext: AccountSupportContext;
     exchangeClient: ExchangeClient;
-    skippedLeverage?: SkippedLeverageGuard;
+    leverageGuard?: OrderLeverageGuard;
   }): Promise<string> {
     await this.#assertAccountSupported(params.accountContext);
     const markedOrders = this.#applySubscriptionCloid(
@@ -9741,8 +9844,8 @@ export class HyperLiquidProvider implements PerpsProvider {
       undefined,
       params.marksSubscriptionCloid,
     );
-    const result = await this.#executeWithSkippedLeverageRetry(
-      params.skippedLeverage,
+    const result = await this.#executeWithOrderLeverageRetry(
+      params.leverageGuard,
       async () =>
         await params.exchangeClient.order({
           orders: markedOrders,

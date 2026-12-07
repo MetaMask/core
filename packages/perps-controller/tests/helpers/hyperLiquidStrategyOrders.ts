@@ -461,6 +461,7 @@ export function setUpStrategyProvider(): {
     requiresSignatureConfirmation: vi.fn().mockReturnValue(false),
   } as Partial<HyperLiquidWalletService> as Mocked<HyperLiquidWalletService>;
 
+  const getLiveActiveAssetLeverage = vi.fn().mockReturnValue(null);
   const mockSubscriptionService = {
     subscribeToPrices: vi.fn().mockResolvedValue(vi.fn()), // Returns Promise
     subscribeToPositions: vi.fn().mockReturnValue(vi.fn()), // Returns function directly
@@ -471,8 +472,11 @@ export function setUpStrategyProvider(): {
     getCachedOpenOrdersForDex: vi.fn().mockReturnValue(null),
     getCachedActiveTwapOrders: vi.fn().mockReturnValue(null),
     getCachedActiveAssetLeverage: vi.fn().mockReturnValue(null),
-    getLiveActiveAssetLeverage: vi.fn().mockReturnValue(null),
-    beginActiveAssetLeverageWrite: vi.fn().mockReturnValue(vi.fn()),
+    getLiveActiveAssetLeverage,
+    beginActiveAssetLeverageWrite: vi.fn(() => {
+      getLiveActiveAssetLeverage.mockReturnValue(null);
+      return vi.fn();
+    }),
     getFreshPositionsForAllDexs: vi.fn().mockReturnValue(null),
     getCachedPositions: vi.fn().mockReturnValue([]),
     updateFeatureFlags: vi.fn().mockResolvedValue(undefined),
