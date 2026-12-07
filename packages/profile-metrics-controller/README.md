@@ -20,7 +20,7 @@ change the recurring polling schedule or reset service circuit breakers.
 The controller messenger must delegate `KeyringController:isUnlocked`. Both
 scheduled and immediate syncs check consent and unlock state before executing.
 
-`syncNow()` returns a `SyncResult`. A `skipped` result names the unmet prerequisite.
+`syncNow()` returns a `ProfileMetricsSyncResult`. A `skipped` result names the unmet prerequisite.
 A `completed` result contains the existing queue summary and per-batch
 reconciliation outcomes, including sanitized failures. Completion does not mean
 every operation succeeded or that backend verification is already visible.

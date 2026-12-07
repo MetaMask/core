@@ -69,7 +69,7 @@ const NON_MNEMONIC_QUEUE_KEY = 'null';
  */
 export type ProfileMetricsControllerState = {
   /** Whether a scheduled or explicitly requested sync is executing. */
-  profileMetricsSyncStatus: SyncStatus;
+  profileMetricsSyncStatus: ProfileMetricsSyncStatus;
   /**
    * Whether existing accounts have been added
    * to the queue.
@@ -479,7 +479,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
    *
    * @returns Queue and reconciliation outcomes, or why execution was skipped.
    */
-  async syncNow(): Promise<SyncResult> {
+  async syncNow(): Promise<ProfileMetricsSyncResult> {
     return await this.#sync(true);
   }
 
@@ -489,7 +489,7 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
    * @param immediate - Whether to skip the delay and retry reconciliation.
    * @returns The result of this attempt.
    */
-  async #sync(immediate = false): Promise<SyncResult> {
+  async #sync(immediate = false): Promise<ProfileMetricsSyncResult> {
     return await this.#mutex.runExclusive(async () => {
       if (!this.#assertUserOptedIn()) {
         return { status: 'skipped', reason: 'not_opted_in' };
@@ -526,7 +526,9 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
    * @param forceReconciliation - Whether to allow another reconciliation this session.
    * @returns The existing per-operation summaries.
    */
-  async #processSync(forceReconciliation: boolean): Promise<SyncResult> {
+  async #processSync(
+    forceReconciliation: boolean,
+  ): Promise<ProfileMetricsSyncResult> {
     if (Object.keys(this.state.syncQueue).length === 0) {
       // Previously reported accounts may still need proofs, even with no work queued.
       return {

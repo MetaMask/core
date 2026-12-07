@@ -8,8 +8,8 @@ export type {
   ProfileMetricsSyncQueueResult,
   ProfileMetricsFailure,
   ProofReconciliationResult,
-  SyncResult,
-  SyncStatus,
+  ProfileMetricsSyncResult,
+  ProfileMetricsSyncStatus,
   ProfileMetricsControllerState,
   ProfileMetricsControllerStateChangeEvent,
 } from './ProfileMetricsController.js';
