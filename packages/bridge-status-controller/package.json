@@ -58,7 +58,7 @@
     "@metamask/assets-controller": "^22.0.2",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/bridge-controller": "^84.0.1",
-    "@metamask/controller-utils": "^13.0.0",
+    "@metamask/controller-utils": "^13.1.0",
     "@metamask/gas-fee-controller": "^27.1.1",
     "@metamask/keyring-controller": "^28.2.2",
     "@metamask/messenger": "^3.0.0",

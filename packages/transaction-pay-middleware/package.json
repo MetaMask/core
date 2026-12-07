@@ -54,7 +54,7 @@
   "dependencies": {
     "@metamask/account-tree-controller": "^11.2.0",
     "@metamask/accounts-controller": "^40.2.1",
-    "@metamask/controller-utils": "^13.0.0",
+    "@metamask/controller-utils": "^13.1.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/network-controller": "^38.0.1",
     "@metamask/perps-controller": "^27.0.0",
