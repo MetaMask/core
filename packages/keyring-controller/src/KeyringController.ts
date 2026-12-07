@@ -20,6 +20,8 @@ import type {
   KeyringType,
 } from '@metamask/keyring-api/v2';
 import type { EthKeyring } from '@metamask/keyring-internal-api';
+import type { AtomicKeyring, AtomicUpdater } from '@metamask/keyring-sdk';
+import { isAtomicKeyring } from '@metamask/keyring-sdk';
 import type { Keyring, KeyringClass } from '@metamask/keyring-utils';
 import type { Messenger } from '@metamask/messenger';
 import type { Eip1024EncryptedData, Hex, Json } from '@metamask/utils';
@@ -70,7 +72,7 @@ type KeyringTransactionOptions = {
   type: 'keyring';
   v2: boolean;
   select: () => Promise<KeyringEntry | undefined>;
-  create: () => Promise<KeyringEntry | undefined>;
+  create?: () => Promise<KeyringEntry | undefined>;
 };
 
 /**
@@ -251,7 +253,7 @@ export type KeyringControllerOptions<
     EncryptionResultConstraint<SupportedKeyDerivationOptions> =
     DefaultEncryptionResult<SupportedKeyDerivationOptions>,
 > = {
-  keyringBuilders?: { (): EthKeyring; type: string }[];
+  keyringBuilders?: KeyringBuilder[];
   keyringV2Builders?: KeyringV2Builder[];
   messenger: KeyringControllerMessenger;
   state?: { vault?: string; keyringsMetadata?: KeyringMetadata[] };
@@ -588,12 +590,33 @@ export type KeyringSelectorV2<SelectedKeyring extends KeyringV2 = KeyringV2> =
     };
 
 /**
- * Keyring builder.
+ * Context passed to keyring builders that declare `atomic: true`.
  */
-export type KeyringBuilder = {
-  (): Keyring;
-  type: string;
+export type KeyringBuilderContext = {
+  /**
+   * Run a registered atomic keyring's mutation under the controller lock.
+   * Write the vault only if the session state changed.
+   */
+  update: AtomicUpdater;
 };
+
+/**
+ * Keyring builder.
+ *
+ * Atomic builders must return an `AtomicKeyring` that uses the context's
+ * `update` callback. Legacy builders receive no arguments.
+ */
+export type KeyringBuilder =
+  | {
+      (): Keyring;
+      type: string;
+      atomic?: undefined;
+    }
+  | {
+      (context: KeyringBuilderContext): Keyring;
+      type: string;
+      atomic: true;
+    };
 
 /**
  * A builder that wraps a legacy `Keyring` into a `KeyringV2` adapter.
@@ -811,6 +834,14 @@ const persistWhenSessionChanged: VaultPersistPolicy = (hasChanged) =>
   hasChanged();
 
 /**
+ * Either a result computed under the controller lock, or an atomic
+ * operation bound to its keyring entry to run after the lock is released.
+ */
+type TransactionOutcome<Result> =
+  | { type: 'result'; result: Result }
+  | { type: 'atomic'; run: () => Promise<Result> };
+
+/**
  * Controller responsible for establishing and managing user identity.
  *
  * This class is a wrapper around the `eth-keyring-controller` package. The
@@ -834,7 +865,7 @@ export class KeyringController<
 
   readonly #vaultOperationMutex = new Mutex();
 
-  readonly #keyringBuilders: { (): EthKeyring; type: string }[];
+  readonly #keyringBuilders: KeyringBuilder[];
 
   readonly #keyringV2Builders: KeyringV2Builder[];
 
@@ -987,31 +1018,35 @@ export class KeyringController<
     // ethereum compatible, but "Snap Keyring" might not be.
     this.#assertIsUnlocked();
 
-    // TODO: Migrate this to `#withKeyringOrRollback` so that only the
-    // operated keyring is snapshotted and diffed.
-    return this.#withTransaction({ type: 'wallet' }, async () => {
-      const oldAccounts = await this.#getAccountsFromKeyrings();
+    return this.#withKeyringOrRollback(
+      {
+        v2: false,
+        select: async () =>
+          this.#keyrings.find((entry) => entry.keyring === keyring),
+      },
+      async () => {
+        // TODO: For atomic keyrings, these checks and the mutation do not share
+        // a lock. Concurrent operations can invalidate the checks.
+        const oldAccounts = await this.#getAccountsFromKeyrings();
 
-      if (accountCount && oldAccounts.length !== accountCount) {
-        if (accountCount > oldAccounts.length) {
-          throw new KeyringControllerError('Account out of sequence');
+        if (accountCount && oldAccounts.length !== accountCount) {
+          if (accountCount > oldAccounts.length) {
+            throw new KeyringControllerError('Account out of sequence');
+          }
+
+          const existingAccount = oldAccounts[accountCount];
+          assertIsStrictHexString(existingAccount);
+
+          return existingAccount;
         }
 
-        const existingAccount = oldAccounts[accountCount];
-        assertIsStrictHexString(existingAccount);
+        const [createdAddress] = await keyring.addAccounts(1);
+        const addedAccountAddress = normalize(createdAddress);
+        assertIsStrictHexString(addedAccountAddress);
 
-        return existingAccount;
-      }
-
-      await keyring.addAccounts(1);
-
-      const addedAccountAddress = (await this.#getAccountsFromKeyrings()).find(
-        (selectedAddress) => !oldAccounts.includes(selectedAddress),
-      );
-      assertIsStrictHexString(addedAccountAddress);
-
-      return addedAccountAddress;
-    });
+        return addedAccountAddress;
+      },
+    );
   }
 
   /**
@@ -1463,56 +1498,80 @@ export class KeyringController<
   async removeAccount(address: string): Promise<void> {
     this.#assertIsUnlocked();
 
-    // TODO: Migrate this to `#withKeyringOrRollback` so that only the
-    // operated keyring is snapshotted and diffed.
-    await this.#withTransaction({ type: 'wallet' }, async (transaction) => {
-      const keyringIndex = await this.#findKeyringIndexForAccount(address);
+    await this.#withKeyringOrRollback(
+      {
+        v2: false,
+        select: async () => {
+          const keyringIndex = await this.#findKeyringIndexForAccount(address);
 
-      if (keyringIndex === -1) {
-        throw new KeyringControllerError(
-          KeyringControllerErrorMessage.NoKeyring,
-        );
-      }
+          if (keyringIndex === -1) {
+            throw new KeyringControllerError(
+              KeyringControllerErrorMessage.NoKeyring,
+            );
+          }
 
-      const entry = this.#keyrings[keyringIndex];
-      const { keyring } = entry;
+          return this.#keyrings[keyringIndex];
+        },
+      },
+      async (entry, transaction) => {
+        const { keyring } = entry;
 
-      const isPrimaryKeyring = keyringIndex === 0;
-      const shouldRemoveKeyring = (await keyring.getAccounts()).length === 1;
+        // TODO: For atomic keyrings, these checks and the mutation do not share
+        // a lock. Concurrent operations can invalidate the checks.
+        const isPrimaryKeyring = this.#isPrimaryKeyring(entry, this.#keyrings);
+        const shouldRemoveKeyring = (await keyring.getAccounts()).length === 1;
 
-      // Primary keyring should never be removed, so we need to keep at least one account in it
-      if (isPrimaryKeyring && shouldRemoveKeyring) {
-        throw new KeyringControllerError(
-          KeyringControllerErrorMessage.LastAccountInPrimaryKeyring,
-        );
-      }
+        // Primary keyring should never be removed, so we need to keep at least one account in it
+        if (isPrimaryKeyring && shouldRemoveKeyring) {
+          throw new KeyringControllerError(
+            KeyringControllerErrorMessage.LastAccountInPrimaryKeyring,
+          );
+        }
 
-      // Not all the keyrings support this, so we have to check
-      if (!keyring.removeAccount) {
-        throw new KeyringControllerError(
-          KeyringControllerErrorMessage.UnsupportedRemoveAccount,
-        );
-      }
+        // Not all the keyrings support this, so we have to check
+        if (!keyring.removeAccount) {
+          throw new KeyringControllerError(
+            KeyringControllerErrorMessage.UnsupportedRemoveAccount,
+          );
+        }
 
-      // FIXME #1: We do cast to `Hex` to make the type checker happy here, and
-      // because `Keyring<State>.removeAccount` requires address to be `Hex`.
-      // Those types would need to be updated for a full non-EVM support.
-      //
-      // FIXME #2: The `removeAccount` method of snaps keyring is async. We have
-      // to update the interface of the other keyrings to be async as well.
-      // eslint-disable-next-line @typescript-eslint/await-thenable
-      await keyring.removeAccount(address as Hex);
+        // FIXME #1: We do cast to `Hex` to make the type checker happy here, and
+        // because `Keyring<State>.removeAccount` requires address to be `Hex`.
+        // Those types would need to be updated for a full non-EVM support.
+        //
+        // FIXME #2: The `removeAccount` method of snaps keyring is async. We have
+        // to update the interface of the other keyrings to be async as well.
+        // eslint-disable-next-line @typescript-eslint/await-thenable
+        await keyring.removeAccount(address as Hex);
 
-      if (shouldRemoveKeyring) {
-        await transaction.remove(entry);
-      }
-    });
+        if (transaction) {
+          if (shouldRemoveKeyring) {
+            await transaction.remove(entry);
+          }
+        } else {
+          // Atomic execution is unlocked. Reacquire the lock for deregistration.
+          await this.#withTransaction({ type: 'wallet' }, async (cleanup) => {
+            if (
+              this.#keyrings.includes(entry) &&
+              !this.#isPrimaryKeyring(entry, this.#keyrings) &&
+              (await keyring.getAccounts()).length === 0
+            ) {
+              await cleanup.remove(entry);
+            }
+          });
+        }
+      },
+    );
 
     this.messenger.publish(`${name}:accountRemoved`, address);
   }
 
   /**
    * Deallocates all secrets and locks the wallet.
+   *
+   * Does not wait for in-flight atomic operations. Once their keyrings
+   * are detached, further `update` calls are rejected. After unlocking,
+   * keyrings resume from their persisted state.
    *
    * @returns Promise resolving when the operation completes.
    */
@@ -1965,6 +2024,9 @@ export class KeyringController<
    * Only the selected keyring is snapshotted, persisted, and rolled back:
    * the operation must not mutate other keyrings.
    *
+   * Atomic keyring operations run without the controller lock or snapshots.
+   * Updates committed through `update` are not rolled back if the operation fails.
+   *
    * @param selector - Keyring selector object.
    * @param operation - Function to execute with the selected keyring.
    * @param options - Additional options.
@@ -2034,17 +2096,19 @@ export class KeyringController<
     this.#assertIsUnlocked();
 
     return this.#withKeyringOrRollback(
-      { v2: false },
-      () => this.#selectKeyringEntry({ v2: false, selector }),
-      async () => {
-        if (!options.createIfMissing || !('type' in selector)) {
-          return;
-        }
-        const newKeyring = (await this.#newKeyring(
-          selector.type,
-          options.createWithData,
-        )) as SelectedKeyring;
-        return this.#keyrings.find(({ keyring }) => keyring === newKeyring);
+      {
+        v2: false,
+        select: () => this.#selectKeyringEntry({ v2: false, selector }),
+        create: async () => {
+          if (!options.createIfMissing || !('type' in selector)) {
+            return;
+          }
+          const newKeyring = (await this.#newKeyring(
+            selector.type,
+            options.createWithData,
+          )) as SelectedKeyring;
+          return this.#keyrings.find(({ keyring }) => keyring === newKeyring);
+        },
       },
       async ({ keyring, metadata }) =>
         this.#assertNoUnsafeDirectKeyringAccess(
@@ -2141,6 +2205,9 @@ export class KeyringController<
    * function execution, or rolls back the changes if an error
    * is thrown.
    *
+   * Atomic keyring operations run without the controller lock or snapshots.
+   * Updates committed through `update` are not rolled back if the operation fails.
+   *
    * Only the selected keyring is snapshotted, persisted, and rolled back:
    * the operation must not mutate other keyrings.
    *
@@ -2165,9 +2232,10 @@ export class KeyringController<
     this.#assertIsUnlocked();
 
     return this.#withKeyringOrRollback(
-      { v2: true },
-      () => this.#selectKeyringEntry({ v2: true, selector }),
-      async () => undefined,
+      {
+        v2: true,
+        select: () => this.#selectKeyringEntry({ v2: true, selector }),
+      },
       async ({ keyringV2, metadata }) =>
         this.#assertNoUnsafeDirectKeyringAccess(
           await operation({
@@ -2501,9 +2569,7 @@ export class KeyringController<
    * @param type - The type of keyring to get the builder for.
    * @returns The keyring builder, or undefined if none exists.
    */
-  #getKeyringBuilderForType(
-    type: string,
-  ): { (): EthKeyring; type: string } | undefined {
+  #getKeyringBuilderForType(type: string): KeyringBuilder | undefined {
     return this.#keyringBuilders.find(
       (keyringBuilder) => keyringBuilder.type === type,
     );
@@ -2682,7 +2748,7 @@ export class KeyringController<
     // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
     const hdKeyringBuilder = this.#getKeyringBuilderForType(KeyringTypes.hd)!;
 
-    const hdKeyring = hdKeyringBuilder();
+    const hdKeyring = this.#buildKeyring(hdKeyringBuilder);
     // @ts-expect-error @metamask/eth-hd-keyring correctly handles
     // Uint8Array seed phrases in the `deserialize` method.
     await hdKeyring.deserialize({
@@ -2980,6 +3046,50 @@ export class KeyringController<
   }
 
   /**
+   * Run an atomic mutation under the controller lock and persist the session,
+   * even if the action leaves it unchanged.
+   * Atomic keyrings serialize their own operations outside this lock.
+   * If the action fails, its mutations remain in memory but are not persisted
+   * by this call. No rollback is attempted.
+   *
+   * @param keyring - The atomic keyring committing the state mutation.
+   * @param action - The state mutation to commit.
+   * @throws If the keyring is no longer registered with the controller, or
+   * if the action or the vault write throws.
+   */
+  async #atomicUpdate(
+    keyring: AtomicKeyring,
+    action: () => void | Promise<void>,
+  ): Promise<void> {
+    await this.#withControllerLock(async () => {
+      // Reject stale updates queued before locking or restoring the wallet.
+      // Only the currently registered instance may update the vault.
+      const keyringRef: object = keyring;
+      if (!this.#keyrings.some((entry) => entry.keyring === keyringRef)) {
+        throw new KeyringControllerError(
+          KeyringControllerErrorMessage.AtomicUpdateKeyringDetached,
+        );
+      }
+
+      const transaction = await this.#beginWalletTransaction(() => true);
+      await action();
+      await transaction.commit();
+    });
+  }
+
+  /**
+   * Build a keyring, passing the updater only to atomic builders.
+   *
+   * @param builder - The keyring builder to call.
+   * @returns The built keyring.
+   */
+  #buildKeyring(builder: KeyringBuilder): Keyring {
+    return builder.atomic === true
+      ? builder({ update: this.#atomicUpdate.bind(this) })
+      : builder();
+  }
+
+  /**
    * Instantiate, initialize and return a keyring of the given `type` using the
    * given `opts`. The keyring is built using the keyring builder registered
    * for the given `type`.
@@ -3013,7 +3123,14 @@ export class KeyringController<
       );
     }
 
-    const keyring = keyringBuilder();
+    const keyring = this.#buildKeyring(keyringBuilder);
+
+    if (keyringBuilder.atomic === true && !isAtomicKeyring(keyring)) {
+      throw new KeyringControllerError(
+        `${KeyringControllerErrorMessage.AtomicKeyringBuilderMismatch}. Keyring type: ${type}`,
+      );
+    }
+
     if (data) {
       // @ts-expect-error Enforce data type after updating clients
       await keyring.deserialize(data);
@@ -3171,6 +3288,11 @@ export class KeyringController<
    * keep their instances even if the transaction fails. This relies on the
    * `withKeyring` family only mutating the keyring it is given.
    *
+   * Atomic operations run after the transaction releases the controller lock,
+   * because their `update` calls acquire that same non-reentrant lock.
+   * The transaction persists newly created registrations and removes them
+   * if persistence fails. It never snapshots or restores atomic keyring state.
+   *
    * If the operation drains the operated keyring of all its accounts, the
    * keyring is removed and destroyed (mirroring `removeAccount`), unless it
    * is the primary keyring. A setup failure — selection, creation, or
@@ -3180,21 +3302,27 @@ export class KeyringController<
    * @param options - Transaction options.
    * @param options.v2 - Whether the transaction operates on the keyring's
    *   V2 adapter. The selected or created entry must then have one.
-   * @param select - Selects the keyring entry to operate on, if any.
-   * @param create - Creates the keyring entry to operate on when selection
-   *   found nothing, if needed.
-   * @param run - Runs the operation with the selected or created entry.
+   * @param options.select - Selects the keyring entry to operate on, if any.
+   * @param options.create - Optional factory used when selection finds no entry.
+   * @param run - Runs the operation with the selected or created entry and,
+   * for normal keyrings, its active transaction.
    * @returns The result of the operation.
    */
   async #withKeyringOrRollback<Result>(
-    { v2 }: { v2: boolean },
-    select: () => Promise<KeyringEntry | undefined>,
-    create: () => Promise<KeyringEntry | undefined>,
-    run: (entry: KeyringEntry) => Promise<Result>,
+    options: Omit<KeyringTransactionOptions, 'type'>,
+    run: (
+      entry: KeyringEntry,
+      transaction?: VaultTransaction,
+    ) => Promise<Result>,
   ): Promise<Result> {
-    return this.#withTransaction(
-      { type: 'keyring', v2, select, create },
+    const outcome = await this.#withTransaction<TransactionOutcome<Result>>(
+      { type: 'keyring', ...options },
       async (transaction, entry) => {
+        if (transaction.scope.type === 'atomic') {
+          // Defer execution until after commit releases the controller lock.
+          return { type: 'atomic', run: (): Promise<Result> => run(entry) };
+        }
+
         // The drain cleanup below can only fire when the wallet holds
         // other keyrings: the bracketing account reads are skipped
         // entirely otherwise, so single-keyring wallets make no extra
@@ -3205,10 +3333,12 @@ export class KeyringController<
         const wasNonEmpty =
           canDrain && (await entry.keyring.getAccounts()).length > 0;
 
-        const result = await run(entry);
+        const result = await run(entry, transaction);
 
         const isEmpty =
-          canDrain && (await entry.keyring.getAccounts()).length === 0;
+          canDrain &&
+          this.#keyrings.includes(entry) &&
+          (await entry.keyring.getAccounts()).length === 0;
 
         // Only the operated keyring can have transitioned to empty.
         if (
@@ -3221,14 +3351,24 @@ export class KeyringController<
 
         // The vault is updated by the commit, only if the operated keyring
         // changed.
-        return result;
+        return { type: 'result', result };
       },
     );
+
+    if (outcome.type === 'atomic') {
+      // The selected (or transaction-created) keyring is atomic: the
+      // operation runs unlocked, so the keyring's `update` commits can
+      // take the controller lock.
+      return outcome.run();
+    }
+
+    return outcome.result;
   }
 
   /**
-   * Begin a keyring-scoped transaction: select, or create, the entry to
-   * operate on, validate it, and snapshot the operated keyring.
+   * Select or create a keyring, validate it, and begin its transaction.
+   * Atomic scopes track new registrations only. Other scopes snapshot
+   * the selected keyring for rollback.
    *
    * Everything here runs before the transaction starts, so a failure
    * leaves the controller untouched and never triggers a rollback: the
@@ -3240,21 +3380,20 @@ export class KeyringController<
    * @param options - Transaction options.
    * @param options.v2 - Whether the transaction operates on the keyring's
    *   V2 adapter.
-   * @param select - Selects the keyring entry to operate on, if any.
-   * @param create - Creates the keyring entry to operate on when selection
-   *   found nothing, if needed.
+   * @param options.select - Selects the keyring entry to operate on, if any.
+   * @param options.create - Optional factory used when selection finds no entry.
    * @returns The transaction, and the operated entry.
    */
-  async #beginKeyringTransaction(
-    { v2 }: { v2: boolean },
-    select: () => Promise<KeyringEntry | undefined>,
-    create: () => Promise<KeyringEntry | undefined>,
-  ): Promise<{
+  async #beginKeyringTransaction({
+    v2,
+    select,
+    create,
+  }: Omit<KeyringTransactionOptions, 'type'>): Promise<{
     transaction: VaultTransaction;
     setup: KeyringEntry;
   }> {
     const selected = await select();
-    const entry = selected ?? (await create());
+    const entry = selected ?? (await create?.());
 
     if (!entry) {
       throw new KeyringControllerError(
@@ -3269,7 +3408,9 @@ export class KeyringController<
     }
 
     const transaction = new VaultTransaction(
-      { type: 'keyring', entry, created: !selected },
+      isAtomicKeyring(entry.keyring)
+        ? { type: 'atomic', entry, created: !selected }
+        : { type: 'keyring', entry, created: !selected },
       this.#vaultSession(),
       this.#vaultOperations(),
     );
@@ -3368,11 +3509,7 @@ export class KeyringController<
       let transaction: VaultTransaction;
       let operation: () => Promise<Result>;
       if (options.type === 'keyring') {
-        const begun = await this.#beginKeyringTransaction(
-          { v2: options.v2 },
-          options.select,
-          options.create,
-        );
+        const begun = await this.#beginKeyringTransaction(options);
         transaction = begun.transaction;
         operation = async (): Promise<Result> =>
           await run(transaction, begun.setup);
