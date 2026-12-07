@@ -141,16 +141,6 @@ describe('assetsUtil', () => {
       expect(different).toBe(false);
     });
 
-    it('should format aggregator names', () => {
-      const formattedAggregatorNames = assetsUtil.formatAggregatorNames([
-        'bancor',
-        'aave',
-        'coinGecko',
-      ]);
-      const expectedValue = ['Bancor', 'Aave', 'CoinGecko'];
-      expect(formattedAggregatorNames).toStrictEqual(expectedValue);
-    });
-
     it('should format icon url with Codefi proxy correctly', () => {
       const linkTokenAddress = '0x514910771af9ca656af840dff83e8264ecf986ca';
       const formattedIconUrl = assetsUtil.formatIconUrlWithProxy({

@@ -43,10 +43,7 @@ export type {
   AssetsContractControllerGetBalancesInSingleCallAction,
   AssetsContractControllerGetStakedBalanceForChainAction,
 } from './AssetsContractController-method-action-types.js';
-export {
-  SINGLE_CALL_BALANCES_ADDRESS_BY_CHAINID,
-  AssetsContractController,
-} from './AssetsContractController.js';
+export { AssetsContractController } from './AssetsContractController.js';
 export type {
   NftControllerState,
   NftControllerMessenger,
@@ -98,15 +95,12 @@ export type {
 export type { NftDetectionControllerDetectNftsAction } from './NftDetectionController-method-action-types.js';
 export { NftDetectionController } from './NftDetectionController.js';
 export {
-  isTokenDetectionSupportedForNetwork,
   formatIconUrlWithProxy,
   getFormattedIpfsUrl,
   fetchTokenContractExchangeRates,
-  getKeyByValue,
 } from './assetsUtil.js';
 export {
   CodefiTokenPricesServiceV2,
-  SUPPORTED_CHAIN_IDS,
   getNativeTokenAddress,
   SPOT_PRICES_SUPPORT_INFO,
   getAssetId,
@@ -201,21 +195,13 @@ export type {
   DeFiPositionType,
 } from './DeFiPositionsController/group-defi-positions-v6.js';
 export { mergePositionsForAccounts } from './DeFiPositionsController/merge-positions-for-accounts.js';
-export type {
-  AccountGroupBalance,
-  WalletBalance,
-  AllWalletsBalance,
-} from './balances.js';
-export { calculateBalanceForAllWallets } from './balances.js';
+export type { AccountGroupBalance } from './balances.js';
 export type {
   BalanceChangePeriod,
   BalanceChangeResult,
   NetworkConfigurationNativeCurrency,
 } from './balances.js';
-export {
-  calculateBalanceChangeForAllWallets,
-  calculateBalanceChangeForAccountGroup,
-} from './balances.js';
+export { calculateBalanceChangeForAllWallets } from './balances.js';
 export type {
   AssetsByAccountGroup,
   AccountGroupAssets,
