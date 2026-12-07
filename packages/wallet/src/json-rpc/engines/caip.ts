@@ -20,10 +20,11 @@ import {
   UNSUPPORTED_RPC_METHODS,
 } from '../middleware/unsupported-methods.js';
 import type { ConnectProviderRpcOptions } from '../rpc.js';
+import { pushMiddleware } from './utils.js';
 
 export type CreateJsonRpcEngineOptions = Pick<
   ConnectProviderRpcOptions,
-  'messenger' | 'origin' | 'rpcOptions'
+  'messenger' | 'origin' | 'subjectType' | 'rpcOptions'
 >;
 
 const CAIP_API_UNSUPPORTED_METHODS = new Set([
@@ -35,13 +36,20 @@ const CAIP_API_UNSUPPORTED_METHODS = new Set([
 export function createCaipEngine({
   messenger,
   origin,
+  subjectType,
   rpcOptions,
 }: CreateJsonRpcEngineOptions): { engine: JsonRpcEngine; destroy: () => void } {
   const engine = new JsonRpcEngine();
+  const { prePermissions, postPermissions } =
+    rpcOptions?.createMiddleware?.({
+      origin,
+      subjectType,
+      api: 'caip',
+    }) ?? {};
 
   engine.push(createOriginMiddleware(origin));
 
-  // Inject pre-permissions here.
+  pushMiddleware(engine, prePermissions);
 
   engine.push(multichainMethodCallValidatorMiddleware);
 
@@ -109,7 +117,7 @@ export function createCaipEngine({
   // This is not used in extension, but it probably should be?
   engine.push(createPermissionMiddleware({ messenger, origin }));
 
-  // Inject post-permissions here.
+  pushMiddleware(engine, postPermissions);
 
   // TODO: Subscriptions
 

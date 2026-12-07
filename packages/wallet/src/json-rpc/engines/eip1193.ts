@@ -16,31 +16,39 @@ import {
 import { createNetworkClientMiddleware } from '../middleware/network-client.js';
 import { createUnsupportedMethodMiddleware } from '../middleware/unsupported-methods.js';
 import type { ConnectProviderRpcOptions } from '../rpc.js';
+import { pushMiddleware } from './utils.js';
 
 export type CreateJsonRpcEngineOptions = Pick<
   ConnectProviderRpcOptions,
-  'messenger' | 'origin' | 'rpcOptions'
+  'messenger' | 'origin' | 'subjectType' | 'rpcOptions'
 >;
 
 export function createEip1193Engine({
   messenger,
   origin,
+  subjectType,
   rpcOptions,
 }: CreateJsonRpcEngineOptions): { engine: JsonRpcEngine; destroy: () => void } {
   const engine = new JsonRpcEngine();
+  const { prePermissions, postPermissions } =
+    rpcOptions?.createMiddleware?.({
+      origin,
+      subjectType,
+      api: 'eip1193',
+    }) ?? {};
 
   engine.push(createOriginMiddleware(origin));
 
   engine.push(createSelectedNetworkMiddleware(messenger));
 
-  // Inject pre-permissions here.
+  pushMiddleware(engine, prePermissions);
 
   engine.push(createUnsupportedMethodMiddleware());
 
   // In extension this is gated with a SubjectType check, verify if still used.
   engine.push(createPermissionMiddleware({ messenger, origin }));
 
-  // Inject post-permissions here.
+  pushMiddleware(engine, postPermissions);
 
   const proxyClient = messenger.call(
     'SelectedNetworkController:getProviderAndBlockTracker',
