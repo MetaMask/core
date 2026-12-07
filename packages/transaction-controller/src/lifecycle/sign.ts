@@ -6,10 +6,8 @@ import { createModuleLogger, lifecycleLogger } from '../logger.js';
 import type { TransactionMeta } from '../types.js';
 import { TransactionStatus } from '../types.js';
 import { signAuthorizationList } from '../utils/eip7702.js';
-import {
-  isPQAccount,
-  signPQTransaction,
-} from '../utils/frame-transaction/sign.js';
+import { getFrameAccount } from '../utils/frame-transaction/accounts/index.js';
+import { signFrameTransaction } from '../utils/frame-transaction/sign.js';
 import { checkGasFeeTokenBeforePublish } from '../utils/gas-fee-tokens.js';
 import { prepareTransaction, serializeTransaction } from '../utils/prepare.js';
 import { getTransaction, getTransactionOrThrow } from '../utils/state.js';
@@ -136,11 +134,14 @@ export async function signTransactionMeta(
   const finalTransactionMeta = getTransactionOrThrow(getState(), transactionId);
   const { txParams: finalTxParams } = finalTransactionMeta;
 
-  if (isPQAccount(messenger, from)) {
-    startTransactionApproval(dependencies, transactionId);
-    log('Signing PQ frame transaction', finalTxParams);
+  const frameAccount = getFrameAccount(messenger, from);
 
-    const { rawTx } = await signPQTransaction({
+  if (frameAccount) {
+    startTransactionApproval(dependencies, transactionId);
+    log('Signing frame transaction', finalTxParams);
+
+    const { rawTx } = await signFrameTransaction({
+      account: frameAccount,
       messenger,
       transactionMeta: finalTransactionMeta,
     });
@@ -153,7 +154,7 @@ export async function signTransactionMeta(
 
     persistTransaction(
       signedTransactionMeta,
-      'TransactionController#approveTransaction - PQ frame transaction signed',
+      'TransactionController#approveTransaction - frame transaction signed',
     );
 
     messenger.publish('TransactionController:transactionStatusUpdated', {
