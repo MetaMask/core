@@ -1,6 +1,6 @@
 {
   "name": "@metamask/wallet",
-  "version": "24.1.0",
+  "version": "24.2.0",
   "description": "Provides a shared framework for building MetaMask wallets",
   "keywords": [
     "Ethereum",
@@ -52,7 +52,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/accounts-controller": "^40.2.0",
+    "@metamask/accounts-controller": "^40.2.1",
     "@metamask/address-book-controller": "^8.0.0",
     "@metamask/analytics-controller": "^4.4.0",
     "@metamask/approval-controller": "^10.0.0",
@@ -83,7 +83,7 @@
     "@metamask/shield-controller": "^7.1.2",
     "@metamask/signature-controller": "^40.1.1",
     "@metamask/storage-service": "^2.0.0",
-    "@metamask/subscription-controller": "^16.0.1",
+    "@metamask/subscription-controller": "^17.0.0",
     "@metamask/transaction-controller": "^74.7.0",
     "@metamask/utils": "^12.1.0",
     "readable-stream": "^4.8.0"

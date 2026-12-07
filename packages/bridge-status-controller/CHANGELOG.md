@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Export existing history entry matcher utils: `getMatchingHistoryEntryForTxMeta`, `getMatchingHistoryEntryForApprovalTxMeta`, `getMatchingHistoryEntryForDepositTxMeta`, `getMatchingHistoryEntryForWithdrawTxMeta` ([#11923](https://github.com/MetaMask/core/pull/11923))
+
+### Changed
+
+- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/polling-controller` from `^17.0.0` to `^17.1.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/profile-sync-controller` from `^36.2.0` to `^36.3.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
+
 ## [80.0.1]
 
 ### Changed

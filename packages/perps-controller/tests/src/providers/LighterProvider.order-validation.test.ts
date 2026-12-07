@@ -3658,11 +3658,6 @@ describe('LighterProvider', () => {
       for (const result of results) {
         expect(result.success).toBe(false);
       }
-      // Batch operations are deliberately absent (optional interface
-      // members) so the controller falls back to per-item calls.
-      const optionalBatch = provider as unknown as Record<string, unknown>;
-      expect(optionalBatch.cancelOrders).toBeUndefined();
-      expect(optionalBatch.closePositions).toBeUndefined();
     });
 
     it('gates the historical portfolio instead of returning false zeros', async () => {

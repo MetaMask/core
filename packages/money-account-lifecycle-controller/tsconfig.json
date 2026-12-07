@@ -27,9 +27,6 @@
     },
     {
       "path": "../money-account-utils"
-    },
-    {
-      "path": "../subscription-controller"
     }
   ],
   "include": ["../../types", "./src", "./tests"]

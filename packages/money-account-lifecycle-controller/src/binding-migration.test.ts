@@ -53,7 +53,27 @@ describe('buildBindingMigrationContext', () => {
       previousAddress: PREVIOUS_ADDRESS.toLowerCase(),
       currentAddress: CURRENT_ADDRESS.toLowerCase(),
       identityStatus: 'DONE',
+      migration: null,
     });
+  });
+
+  it('includes the recorded migration', () => {
+    const migration: DerivedIdentityMigration = {
+      from: PREVIOUS_ADDRESS,
+      to: CURRENT_ADDRESS,
+      steps: [],
+      transfer: null,
+      premiumTransfer: null,
+    };
+
+    expect(
+      buildBindingMigrationContext(
+        PREVIOUS_ADDRESS,
+        CURRENT_ADDRESS,
+        'MIGRATING',
+        migration,
+      ).migration,
+    ).toBe(migration);
   });
 });
 
