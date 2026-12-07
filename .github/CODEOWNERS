@@ -604,6 +604,14 @@
 /packages/network-enablement-controller/typedoc.json       @MetaMask/core-platform @MetaMask/metamask-assets @MetaMask/networks    # maintenance-owner: @MetaMask/core-platform
 /packages/network-enablement-controller/vitest.config.*    @MetaMask/core-platform @MetaMask/metamask-assets @MetaMask/networks    # maintenance-owner: @MetaMask/core-platform
 
+### networks
+/packages/networks                    @MetaMask/networks
+/packages/networks/CHANGELOG.md       @MetaMask/core-platform @MetaMask/networks    # maintenance-owner: @MetaMask/core-platform
+/packages/networks/package.json       @MetaMask/core-platform @MetaMask/networks    # maintenance-owner: @MetaMask/core-platform
+/packages/networks/tsconfig.*         @MetaMask/core-platform @MetaMask/networks    # maintenance-owner: @MetaMask/core-platform
+/packages/networks/typedoc.json       @MetaMask/core-platform @MetaMask/networks    # maintenance-owner: @MetaMask/core-platform
+/packages/networks/vitest.config.*    @MetaMask/core-platform @MetaMask/networks    # maintenance-owner: @MetaMask/core-platform
+
 ### node-utils
 /packages/node-utils                    @MetaMask/core-platform
 /packages/node-utils/CHANGELOG.md       @MetaMask/core-platform
