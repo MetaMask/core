@@ -452,6 +452,9 @@ describe('HyperLiquidProvider', () => {
       getUserAddressWithDefault: vi
         .fn()
         .mockResolvedValue('0x1234567890123456789012345678901234567890'),
+      getAccountStreamAddress: vi
+        .fn()
+        .mockReturnValue('0x1234567890123456789012345678901234567890'),
       isMainAccountSignerReady: vi.fn().mockReturnValue(true),
       requiresSignatureConfirmation: vi.fn().mockReturnValue(false),
     } as Partial<HyperLiquidWalletService> as Mocked<HyperLiquidWalletService>;
@@ -741,6 +744,27 @@ describe('HyperLiquidProvider', () => {
       expect(result).toMatchObject({ success: false });
       expect(finish).toHaveBeenCalledTimes(1);
       expect(finish).toHaveBeenCalledWith(outcome);
+    });
+
+    it('reports the write rejected and skips order dispatch when updateLeverage resolves with a non-ok status', async () => {
+      const finish = vi.fn();
+      mockSubscriptionService.beginActiveAssetLeverageWrite.mockReturnValue(
+        finish,
+      );
+      const exchangeClient = mockClientService.getExchangeClient();
+      vi.mocked(exchangeClient.updateLeverage).mockResolvedValueOnce({
+        status: 'err',
+        response: 'Invalid leverage',
+      } as unknown as Awaited<
+        ReturnType<typeof exchangeClient.updateLeverage>
+      >);
+
+      const result = await provider.placeOrder(order);
+
+      expect(result).toMatchObject({ success: false });
+      expect(finish).toHaveBeenCalledTimes(1);
+      expect(finish).toHaveBeenCalledWith('rejected');
+      expect(exchangeClient.order).not.toHaveBeenCalled();
     });
 
     it('still sends updateLeverage after a timed-out write and reconnect snapshot until a confirmed write settles', async () => {
@@ -1713,9 +1737,10 @@ describe('HyperLiquidProvider', () => {
         () => {
           liveCheckCalls += 1;
           // Call 1: #prepareAssetForTrading skip check
-          // Call 2: pre-sign #verifySkippedLeverageBeforeDispatch
-          // Call 3: beforeDispatch() inside guardedHyperLiquidClient right
-          //         before beforeDispatch resolves and yields to transport.request.
+          // Call 2: #executeWithOrderLeverageRetry fast-path guard check
+          // Call 3: beforeDispatch() inside createInternalGuardedHyperLiquidClient
+          //         right before beforeDispatch resolves and yields to the final
+          //         synchronous beforeRequestSync() check before transport.request.
           if (liveCheckCalls === 3 && !queuedInvalidation) {
             queuedInvalidation = true;
             queueMicrotask(() => {
@@ -2102,6 +2127,9 @@ describe('HyperLiquidProvider', () => {
           mockWalletService.getUserAddressWithDefault.mockResolvedValue(
             '0x9999999999999999999999999999999999999999',
           );
+          mockWalletService.getAccountStreamAddress.mockReturnValue(
+            '0x9999999999999999999999999999999999999999',
+          );
         }
         return `0x${'11'.repeat(64)}1b` as const;
       });
@@ -2193,6 +2221,7 @@ describe('HyperLiquidProvider', () => {
       expect(transportActions).toStrictEqual(['order']);
 
       mockWalletService.getUserAddressWithDefault.mockResolvedValue(user);
+      mockWalletService.getAccountStreamAddress.mockReturnValue(user);
       listeners[0](frame5x);
       const skippedAfterFenceRefusal = await provider.placeOrder({
         ...order,
@@ -2251,7 +2280,7 @@ describe('HyperLiquidProvider', () => {
       cleanup();
     });
 
-    it('stops an order with applied preparation leverage and a guarded leverage update when disconnect advances lifecycle after the async fence before transport', async () => {
+    it('stops an order with applied preparation leverage and a guarded leverage update when disconnect or wallet switch happens after the async fence before transport', async () => {
       mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue(null);
 
       // Part 1: Order applied leverage during preparation (appliedLocally=true),
@@ -2421,6 +2450,273 @@ describe('HyperLiquidProvider', () => {
       });
       expect(leverageTransportActions).toStrictEqual([]);
       expect(leverageRefusedActions).toStrictEqual(['updateLeverage']);
+
+      // Part 3: Wallet-only switch (without advancing provider lifecycle) in
+      // the microtask right after an order's async beforeDispatch resolves:
+      // preparation updateLeverage landed, but order never reaches transport.
+      const otherUser = '0x9999999999999999999999999999999999999999' as const;
+      let selectedAddress: typeof user | typeof otherUser = user;
+      mockWalletService.getUserAddressWithDefault.mockImplementation(
+        async () => selectedAddress,
+      );
+      mockWalletService.getAccountStreamAddress.mockImplementation(
+        () => selectedAddress,
+      );
+
+      const walletOrderProvider = createTestProvider();
+      const walletOrderTransportActions: string[] = [];
+      const walletOrderRefusedActions: string[] = [];
+      let shouldSwitchWalletAfterOrderAsyncFence = true;
+
+      const walletOrderTransportRequest = vi
+        .fn()
+        .mockImplementation(
+          async (_endpoint: 'info' | 'exchange', payload: unknown) => {
+            const actionType =
+              (payload as { action?: { type?: string } })?.action?.type ??
+              'unknown';
+            if (actionType === 'updateLeverage' || actionType === 'order') {
+              walletOrderTransportActions.push(actionType);
+            }
+            return { status: 'ok', response: { type: 'default' } };
+          },
+        );
+
+      const walletOrderExchangeClient = new ExchangeClient({
+        wallet: {
+          address: user,
+          signTypedData: vi.fn(
+            async (_params: unknown) => `0x${'11'.repeat(64)}1b` as const,
+          ),
+        },
+        transport: {
+          isTestnet: false,
+          request: walletOrderTransportRequest,
+        },
+      });
+
+      mockClientService.getExchangeClient.mockImplementation(
+        (beforeDispatch, hooks) => {
+          if (!beforeDispatch) {
+            return walletOrderExchangeClient;
+          }
+          const isLeverageUpdateClient = Boolean(
+            hooks?.onBeforeTransportDispatch,
+          );
+          const wrappedBeforeDispatch = async (): Promise<void> => {
+            await beforeDispatch();
+            if (
+              !isLeverageUpdateClient &&
+              walletOrderTransportActions.includes('updateLeverage') &&
+              shouldSwitchWalletAfterOrderAsyncFence
+            ) {
+              shouldSwitchWalletAfterOrderAsyncFence = false;
+              queueMicrotask(() => {
+                selectedAddress = otherUser;
+              });
+            }
+          };
+          return createInternalGuardedHyperLiquidClient(
+            walletOrderExchangeClient,
+            wrappedBeforeDispatch,
+            (payload) => {
+              const actionType =
+                (payload as { action?: { type?: string } })?.action?.type ??
+                'unknown';
+              walletOrderRefusedActions.push(actionType);
+            },
+            hooks,
+          );
+        },
+      );
+
+      const walletOrderResult = await walletOrderProvider.placeOrder({
+        ...order,
+        leverage: 5,
+      });
+
+      expect(walletOrderResult).toMatchObject({
+        success: false,
+        error: PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
+      });
+      expect(walletOrderTransportActions).toStrictEqual(['updateLeverage']);
+      expect(walletOrderRefusedActions).toStrictEqual(['order']);
+
+      // Part 4: Wallet-only switch (without advancing provider lifecycle) in
+      // the microtask right after a guarded updateLeverage async beforeDispatch
+      // resolves: neither updateLeverage nor order reaches transport.
+      selectedAddress = user;
+      const walletLeverageProvider = createTestProvider();
+      const walletLeverageTransportActions: string[] = [];
+      const walletLeverageRefusedActions: string[] = [];
+      const finishWalletLeverageWrite = vi.fn();
+      mockSubscriptionService.beginActiveAssetLeverageWrite.mockReturnValue(
+        finishWalletLeverageWrite,
+      );
+      let shouldSwitchWalletAfterLeverageAsyncFence = true;
+
+      const walletLeverageTransportRequest = vi
+        .fn()
+        .mockImplementation(
+          async (_endpoint: 'info' | 'exchange', payload: unknown) => {
+            const actionType =
+              (payload as { action?: { type?: string } })?.action?.type ??
+              'unknown';
+            if (actionType === 'updateLeverage' || actionType === 'order') {
+              walletLeverageTransportActions.push(actionType);
+            }
+            return { status: 'ok', response: { type: 'default' } };
+          },
+        );
+
+      const walletLeverageExchangeClient = new ExchangeClient({
+        wallet: {
+          address: user,
+          signTypedData: vi.fn(
+            async (_params: unknown) => `0x${'11'.repeat(64)}1b` as const,
+          ),
+        },
+        transport: {
+          isTestnet: false,
+          request: walletLeverageTransportRequest,
+        },
+      });
+
+      mockClientService.getExchangeClient.mockImplementation(
+        (beforeDispatch, hooks) => {
+          if (!beforeDispatch) {
+            return walletLeverageExchangeClient;
+          }
+          const isLeverageUpdateClient = Boolean(
+            hooks?.onBeforeTransportDispatch,
+          );
+          const wrappedBeforeDispatch = async (): Promise<void> => {
+            await beforeDispatch();
+            if (
+              isLeverageUpdateClient &&
+              shouldSwitchWalletAfterLeverageAsyncFence
+            ) {
+              shouldSwitchWalletAfterLeverageAsyncFence = false;
+              queueMicrotask(() => {
+                selectedAddress = otherUser;
+              });
+            }
+          };
+          return createInternalGuardedHyperLiquidClient(
+            walletLeverageExchangeClient,
+            wrappedBeforeDispatch,
+            (payload) => {
+              const actionType =
+                (payload as { action?: { type?: string } })?.action?.type ??
+                'unknown';
+              walletLeverageRefusedActions.push(actionType);
+            },
+            hooks,
+          );
+        },
+      );
+
+      const walletLeverageResult = await walletLeverageProvider.placeOrder({
+        ...order,
+        leverage: 5,
+      });
+
+      expect(walletLeverageResult).toMatchObject({
+        success: false,
+        error: PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
+      });
+      expect(walletLeverageTransportActions).toStrictEqual([]);
+      expect(walletLeverageRefusedActions).toStrictEqual(['updateLeverage']);
+      expect(finishWalletLeverageWrite).toHaveBeenCalledTimes(1);
+      expect(finishWalletLeverageWrite).toHaveBeenCalledWith('rejected');
+    });
+
+    it('re-probes missing account support on late leverage fallback and blocks both updateLeverage and order when multi-sig is detected', async () => {
+      const unifiedProvider = createTestProvider({ useUnifiedAccount: true });
+      const infoClient = mockClientService.getInfoClient();
+      vi.mocked(infoClient.userAbstraction).mockResolvedValue('unifiedAccount');
+      vi.mocked(infoClient.referral).mockResolvedValue({
+        referredBy: {
+          referrer: '0x0000000000000000000000000000000000000001',
+          code: 'MMCSI',
+        },
+        referrerState: {
+          stage: 'ready',
+          data: { code: 'MMCSI' },
+        },
+      } as unknown as Awaited<ReturnType<typeof infoClient.referral>>);
+      // Initial support probe is inconclusive and clears the optimistic entry;
+      // the recovered info endpoint then reports a native multi-sig account.
+      const userToMultiSigSigners = vi
+        .fn()
+        .mockRejectedValueOnce(new Error('info timeout'))
+        .mockResolvedValue({
+          authorizedUsers: [user, '0x9999999999999999999999999999999999999999'],
+          threshold: 2,
+        });
+      infoClient.userToMultiSigSigners =
+        userToMultiSigSigners as unknown as typeof infoClient.userToMultiSigSigners;
+
+      // Live leverage initially matches during #prepareAssetForTrading, then
+      // the stream drops before dispatch so the late leverage fallback runs.
+      let liveCheckCalls = 0;
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockImplementation(
+        () => {
+          liveCheckCalls += 1;
+          return liveCheckCalls === 1 ? { type: 'cross', value: 5 } : null;
+        },
+      );
+
+      const transportActions: string[] = [];
+      const transportRequest = vi
+        .fn()
+        .mockImplementation(
+          async (_endpoint: 'info' | 'exchange', payload: unknown) => {
+            const actionType =
+              (payload as { action?: { type?: string } })?.action?.type ??
+              'unknown';
+            transportActions.push(actionType);
+            return { status: 'ok', response: { type: 'default' } };
+          },
+        );
+
+      const realExchangeClient = new ExchangeClient({
+        wallet: {
+          address: user,
+          signTypedData: vi.fn(
+            async (_params: unknown) => `0x${'11'.repeat(64)}1b` as const,
+          ),
+        },
+        transport: {
+          isTestnet: false,
+          request: transportRequest,
+        },
+      });
+
+      mockClientService.getExchangeClient.mockImplementation(
+        (beforeDispatch, hooks) =>
+          beforeDispatch
+            ? createInternalGuardedHyperLiquidClient(
+                realExchangeClient,
+                beforeDispatch,
+                undefined,
+                hooks,
+              )
+            : realExchangeClient,
+      );
+
+      const result = await unifiedProvider.placeOrder({
+        ...order,
+        leverage: 5,
+      });
+
+      expect(result).toMatchObject({
+        success: false,
+        error: PERPS_ERROR_CODES.EXCHANGE_MULTI_SIG_REQUIRED,
+      });
+      expect(userToMultiSigSigners.mock.calls.length).toBeGreaterThanOrEqual(2);
+      expect(transportRequest).not.toHaveBeenCalled();
+      expect(transportActions).toStrictEqual([]);
     });
 
     it('sends one leverage update per order instead of four when two concurrent no-stream orders request the same leverage setting', async () => {

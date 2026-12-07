@@ -1,7 +1,9 @@
 import { ExchangeClient } from '@nktkas/hyperliquid';
 
-export type InternalGuardedExchangeHooks = {
-  beforeSign?: () => Promise<void>;
+import { createGuardedHyperLiquidClient } from '../utils/guardedHyperLiquidClient.js';
+import type { GuardedExchangeHooks } from '../utils/guardedHyperLiquidClient.js';
+
+export type InternalGuardedExchangeHooks = GuardedExchangeHooks & {
   /**
    * Final synchronous check run in the same turn as `transport.request`
    * immediately after `beforeDispatch` resolves. Throwing refuses dispatch
@@ -13,9 +15,6 @@ export type InternalGuardedExchangeHooks = {
    * is called, after signing and all pre-dispatch guards have passed.
    */
   onBeforeTransportDispatch?: () => void;
-  onExchangeResult?: (
-    outcome: { answer: unknown } | { error: unknown },
-  ) => void;
 };
 
 const transportDispatchTrackedClients = new WeakSet<ExchangeClient>();
@@ -57,35 +56,22 @@ export function createInternalGuardedHyperLiquidClient(
     onBeforeTransportDispatch,
     onExchangeResult,
   } = hooks ?? {};
-  const { transport, wallet } = client.config_;
-  const guardedWallet = beforeSign
-    ? new Proxy(wallet, {
-        get(target, property): unknown {
-          const member: unknown = Reflect.get(target, property, target);
-          if (typeof member !== 'function') {
-            return member;
-          }
-          if (property === 'signTypedData' || property === '_signTypedData') {
-            // The SDK uses the signer function's arity to identify the wallet.
-            return new Proxy(member, {
-              async apply(
-                signer,
-                _receiver,
-                args: unknown[],
-              ): Promise<unknown> {
-                await beforeSign();
-                return await Reflect.apply(signer, target, args);
-              },
-            });
-          }
-          const bound: unknown = member.bind(target);
-          return bound;
-        },
-      })
-    : wallet;
-  const guardedClient = new ExchangeClient({
+  if (!beforeRequestSync && !onBeforeTransportDispatch) {
+    return createGuardedHyperLiquidClient(
+      client,
+      beforeDispatch,
+      onDispatchRefused,
+      hooks,
+    );
+  }
+  const { transport } = client.config_;
+  // Wrap the inner transport so `beforeRequestSync` and
+  // `onBeforeTransportDispatch` run synchronously in the exact same turn
+  // right after `createGuardedHyperLiquidClient`'s `await beforeDispatch()`
+  // resolves, while keeping `onExchangeResult` scoped strictly to post-dispatch
+  // transport outcomes.
+  const innerClient = new ExchangeClient({
     ...client.config_,
-    wallet: guardedWallet,
     transport: {
       isTestnet: transport.isTestnet,
       async request<Result>(
@@ -93,18 +79,19 @@ export function createInternalGuardedHyperLiquidClient(
         payload: unknown,
         signal?: AbortSignal,
       ): Promise<Result> {
-        try {
-          await beforeDispatch();
-          beforeRequestSync?.();
-        } catch (error) {
-          if (endpoint === 'exchange') {
-            try {
-              onDispatchRefused?.(payload);
-            } catch {
-              // Reporting must preserve the authoritative refusal error.
+        if (beforeRequestSync) {
+          try {
+            beforeRequestSync();
+          } catch (error) {
+            if (endpoint === 'exchange') {
+              try {
+                onDispatchRefused?.(payload);
+              } catch {
+                // Reporting must preserve the authoritative refusal error.
+              }
             }
+            throw error;
           }
-          throw error;
         }
         if (endpoint === 'exchange') {
           onBeforeTransportDispatch?.();
@@ -123,6 +110,12 @@ export function createInternalGuardedHyperLiquidClient(
       },
     },
   });
+  const guardedClient = createGuardedHyperLiquidClient(
+    innerClient,
+    beforeDispatch,
+    onDispatchRefused,
+    beforeSign ? { beforeSign } : undefined,
+  );
   if (onBeforeTransportDispatch) {
     transportDispatchTrackedClients.add(guardedClient);
   }

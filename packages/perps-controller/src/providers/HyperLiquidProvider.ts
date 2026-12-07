@@ -3995,10 +3995,11 @@ export class HyperLiquidProvider implements PerpsProvider {
   }
 
   /**
-   * Synchronously revalidate the captured provider lifecycle, network mode, and
-   * cached account-support refusal state right before `transport.request` so a
-   * disconnect or venue refusal in a microtask after the async account fence
-   * cannot dispatch a signed request on a captured HTTP client.
+   * Synchronously revalidate the captured provider lifecycle, selected wallet,
+   * network mode, and cached account-support refusal state right before
+   * `transport.request` so a disconnect, wallet switch, or venue refusal in a
+   * microtask after the async account fence cannot dispatch a signed request
+   * on a captured HTTP client.
    *
    * @param context - Account, network, and lifecycle authorized for the write.
    * @param operation - Operation name included in lifecycle diagnostics.
@@ -4011,9 +4012,16 @@ export class HyperLiquidProvider implements PerpsProvider {
       context.lifecycleGeneration,
       operation,
     );
+    let currentAddress: string | undefined;
+    try {
+      currentAddress = this.#walletService.getAccountStreamAddress();
+    } catch {
+      currentAddress = undefined;
+    }
     const isTestnet = this.#clientService.isTestnetMode();
     const currentNetwork = isTestnet ? 'testnet' : 'mainnet';
     if (
+      currentAddress?.toLowerCase() !== context.userAddress.toLowerCase() ||
       currentNetwork !== context.network ||
       (this.#getCurrentIsTestnet?.() ?? isTestnet) !== isTestnet
     ) {
@@ -4032,9 +4040,11 @@ export class HyperLiquidProvider implements PerpsProvider {
    *
    * @param context - Account, network, and lifecycle authorized for the write.
    * @param operation - Operation name included in lifecycle diagnostics.
-   * @param options - Optional leverage guard and pre-transport hooks.
+   * @param options - Optional leverage guard, support probe, and pre-transport hooks.
    * @param options.leverageGuard - Optional order leverage guard revalidated
    * right before transport dispatch with no async gap after the final check.
+   * @param options.retryMissingSupport - Retry a missing account-support probe
+   * at the signing and dispatch boundaries.
    * @param options.onBeforeTransportDispatch - Invoked synchronously right
    * before `transport.request('exchange', ...)` runs.
    * @param options.onPreDispatchRefusal - Invoked when the account fence
@@ -4046,6 +4056,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     operation: string,
     options?: {
       leverageGuard?: OrderLeverageGuard;
+      retryMissingSupport?: boolean;
       onBeforeTransportDispatch?: () => void;
       onPreDispatchRefusal?: () => void;
     },
@@ -4053,7 +4064,13 @@ export class HyperLiquidProvider implements PerpsProvider {
     const leverageGuard = options?.leverageGuard;
     const assertWritable = async (): Promise<void> => {
       try {
-        await this.#assertNoKnownUnsupportedAccount(context, operation);
+        await this.#assertNoKnownUnsupportedAccount(
+          context,
+          operation,
+          options?.retryMissingSupport
+            ? { retryMissingSupport: true }
+            : undefined,
+        );
       } catch (error) {
         options?.onPreDispatchRefusal?.();
         throw error;
@@ -7771,6 +7788,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       await this.#assertNoKnownUnsupportedAccount(
         accountContext,
         'Leverage update',
+        { retryMissingSupport: true },
       );
       try {
         let transportDispatched = false;
@@ -7779,6 +7797,7 @@ export class HyperLiquidProvider implements PerpsProvider {
           accountContext,
           'Leverage update dispatch',
           {
+            retryMissingSupport: true,
             onBeforeTransportDispatch: () => {
               transportDispatched = true;
             },
@@ -18920,6 +18939,9 @@ export class HyperLiquidProvider implements PerpsProvider {
       // Invalidate reads that started after disconnect completed but before
       // the clients switched networks.
       this.#lifecycleGeneration += 1;
+      this.#leverageWriteLedgers.clear();
+      this.#inFlightLeverageWrites.clear();
+      this.#leverageFallbackChains.clear();
       this.#walletService.setTestnetMode(newIsTestnet);
 
       const initializeResult = await this.initialize();
@@ -20287,6 +20309,9 @@ export class HyperLiquidProvider implements PerpsProvider {
       this.clearFeeCache();
       this.#accountSupportByContext.clear();
       this.#accountSupportExpiresAt.clear();
+      this.#leverageWriteLedgers.clear();
+      this.#inFlightLeverageWrites.clear();
+      this.#leverageFallbackChains.clear();
       this.#referralCheckCache.clear();
       this.#builderFeeCheckCache.clear();
       this.#builderFeeRefusals.clear();

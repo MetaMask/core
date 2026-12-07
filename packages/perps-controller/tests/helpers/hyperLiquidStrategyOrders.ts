@@ -457,6 +457,9 @@ export function setUpStrategyProvider(): {
     getUserAddressWithDefault: vi
       .fn()
       .mockResolvedValue('0x1234567890123456789012345678901234567890'),
+    getAccountStreamAddress: vi
+      .fn()
+      .mockReturnValue('0x1234567890123456789012345678901234567890'),
     isMainAccountSignerReady: vi.fn().mockReturnValue(true),
     requiresSignatureConfirmation: vi.fn().mockReturnValue(false),
   } as Partial<HyperLiquidWalletService> as Mocked<HyperLiquidWalletService>;
