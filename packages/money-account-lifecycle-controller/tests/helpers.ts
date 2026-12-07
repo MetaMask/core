@@ -1,5 +1,6 @@
 import type {
   AddressIdentityResponse,
+  AddressMonitoringRetirement,
   DerivedIdentitiesResponse,
   DerivedIdentity,
   DerivedIdentityMigration,
@@ -18,7 +19,6 @@ import type {
   GetMoneyAccountSelector,
   MoneyAccount,
 } from '@metamask/money-account-controller';
-import type { MoneyAccountRegistrationStatus } from '@metamask/money-account-upgrade-controller';
 import type {
   BindingMigrationContext,
   BindingMigrationResult,
@@ -29,14 +29,6 @@ import type {
   FeatureFlags,
   RemoteFeatureFlagControllerState,
 } from '@metamask/remote-feature-flag-controller';
-import type {
-  PreparedSubscriptionDelegation,
-  PrepareSubscriptionDelegationRequest,
-  PricingResponse,
-  Subscription,
-  UpdatePaymentMethodCardResponse,
-  UpdatePaymentMethodOpts,
-} from '@metamask/subscription-controller';
 import type { Hex } from '@metamask/utils';
 import { vi } from 'vitest';
 import type { Mock } from 'vitest';
@@ -66,6 +58,14 @@ export const MFA_IDENTITY: DerivedIdentity = {
   previousAddresses: [MONEY_ACCOUNT_ADDRESS],
   status: 'DONE',
   migration: null,
+};
+
+export const SCHEDULED_RETIREMENT: AddressMonitoringRetirement = {
+  state: 'SCHEDULED',
+  migratedAt: '2026-12-02T11:54:35.682Z',
+  retiresAt: '2027-03-02T11:54:35.682Z',
+  retiredAt: null,
+  restoredAt: null,
 };
 
 export const MFA_ACCOUNT_ADDRESS = '0x00000000000000000000000000000000000000Dd';
@@ -114,6 +114,29 @@ export function buildLinkedIdentityResponse(
       role: 'CURRENT',
       predecessor: null,
       successor: to,
+      retirement: null,
+    },
+  };
+}
+
+/**
+ * Builds the CHOMP response for the money account address once it is a
+ * previous address of an MFA identity.
+ *
+ * @param retirement - The monitoring retirement CHOMP reports for the address.
+ * @returns The address identity response.
+ */
+export function buildPreviousAddressResponse(
+  retirement: AddressMonitoringRetirement | null,
+): AddressIdentityResponse {
+  return {
+    identity: MFA_IDENTITY,
+    address: {
+      address: MONEY_ACCOUNT_KEY as Hex,
+      role: 'PREVIOUS',
+      predecessor: null,
+      successor: SUCCESSOR_ADDRESS.toLowerCase() as Hex,
+      retirement,
     },
   };
 }
@@ -139,81 +162,10 @@ export function buildMigratedIdentityResponse(): AddressIdentityResponse {
       role: 'PREVIOUS',
       predecessor: null,
       successor: MIGRATED_IDENTITY.currentAddress,
+      retirement: null,
     },
   };
 }
-
-export const SUBSCRIPTION_DELEGATION_HASH =
-  '0x1111111111111111111111111111111111111111111111111111111111111111';
-
-export const MONEY_ACCOUNT_PLUS_SUBSCRIPTION: Subscription = {
-  id: 'money-account-plus-subscription-id',
-  products: [
-    {
-      name: 'money_account_plus',
-      currency: 'usd',
-      unitAmount: 999,
-      unitDecimals: 2,
-    },
-  ],
-  currentPeriodStart: '2026-11-01T00:00:00Z',
-  currentPeriodEnd: '2026-12-01T00:00:00Z',
-  status: 'active',
-  interval: 'month',
-  paymentMethod: {
-    type: 'crypto',
-    crypto: {
-      payerAddress: MONEY_ACCOUNT_ADDRESS,
-      chainId: '0x8f',
-      tokenSymbol: 'mUSD',
-    },
-  },
-  cancelType: 'allowed_at_period_end',
-  isEligibleForSupport: true,
-};
-
-const MONEY_ACCOUNT_PLUS_PRICING: PricingResponse = {
-  products: [
-    {
-      name: 'shield',
-      prices: [
-        {
-          interval: 'month',
-          unitAmount: 999,
-          unitDecimals: 2,
-          currency: 'usd',
-          trialPeriodDays: 0,
-          minBillingCycles: 1,
-          minBillingCyclesForBalance: 1,
-        },
-      ],
-    },
-    {
-      name: 'money_account_plus',
-      prices: [
-        {
-          interval: 'year',
-          unitAmount: 9999,
-          unitDecimals: 2,
-          currency: 'usd',
-          trialPeriodDays: 0,
-          minBillingCycles: 1,
-          minBillingCyclesForBalance: 1,
-        },
-        {
-          interval: 'month',
-          unitAmount: 999,
-          unitDecimals: 2,
-          currency: 'usd',
-          trialPeriodDays: 0,
-          minBillingCycles: 12,
-          minBillingCyclesForBalance: 3,
-        },
-      ],
-    },
-  ],
-  paymentMethods: [],
-};
 
 type RootMessenger = Messenger<
   MockAnyNamespace,
@@ -243,27 +195,12 @@ type Mocks = {
   getMoneyAccount: Mock<
     (selector?: GetMoneyAccountSelector) => MoneyAccount | undefined
   >;
-  getRegistrationStatus: Mock<
-    (address: Hex) => Promise<MoneyAccountRegistrationStatus>
-  >;
   upgradeAccount: Mock<(address: Hex) => Promise<void>>;
   upgradeSuccessorAccount: Mock<
     (address: Hex, predecessorAddress: Hex) => Promise<void>
   >;
   registerMigrationIntents: Mock<
     (predecessorAddress: Hex, successorAddress: Hex) => Promise<void>
-  >;
-  getSubscriptions: Mock<() => Promise<Subscription[]>>;
-  getPricing: Mock<() => Promise<PricingResponse>>;
-  prepareDelegation: Mock<
-    (
-      request: PrepareSubscriptionDelegationRequest,
-    ) => Promise<PreparedSubscriptionDelegation>
-  >;
-  updatePaymentMethod: Mock<
-    (
-      opts: UpdatePaymentMethodOpts,
-    ) => Promise<UpdatePaymentMethodCardResponse | Subscription[]>
   >;
   setDefaultMoneyAccount: Mock<(id: string) => void>;
   isEnabled: Mock<(remoteFeatureFlags: FeatureFlags) => boolean>;
@@ -372,15 +309,10 @@ function getMessenger(
       'MoneyAccountController:createMoneyAccount',
       'MoneyAccountController:getMoneyAccount',
       'MoneyAccountController:setDefaultMoneyAccount',
-      'MoneyAccountUpgradeController:getRegistrationStatus',
       'MoneyAccountUpgradeController:upgradeAccount',
       'MoneyAccountUpgradeController:upgradeSuccessorAccount',
       'MoneyAccountUpgradeController:registerMigrationIntents',
       'RemoteFeatureFlagController:getState',
-      'SubscriptionController:getPricing',
-      'SubscriptionController:getSubscriptions',
-      'SubscriptionController:updatePaymentMethod',
-      'SubscriptionDelegationService:prepareDelegation',
     ],
     events: [
       'KeyringController:stateChange',
@@ -464,9 +396,6 @@ export async function withController<ReturnValue>(
           ? mpcAccount
           : sfaAccount;
       }),
-    getRegistrationStatus: vi
-      .fn<(address: Hex) => Promise<MoneyAccountRegistrationStatus>>()
-      .mockResolvedValue({ isRegistered: true }),
     upgradeAccount: vi
       .fn<(address: Hex) => Promise<void>>()
       .mockResolvedValue(undefined),
@@ -476,29 +405,6 @@ export async function withController<ReturnValue>(
     registerMigrationIntents: vi
       .fn<(predecessorAddress: Hex, successorAddress: Hex) => Promise<void>>()
       .mockResolvedValue(undefined),
-    getSubscriptions: vi
-      .fn<() => Promise<Subscription[]>>()
-      .mockResolvedValue([]),
-    getPricing: vi
-      .fn<() => Promise<PricingResponse>>()
-      .mockResolvedValue(MONEY_ACCOUNT_PLUS_PRICING),
-    prepareDelegation: vi
-      .fn<
-        (
-          request: PrepareSubscriptionDelegationRequest,
-        ) => Promise<PreparedSubscriptionDelegation>
-      >()
-      .mockResolvedValue({
-        delegationHash: SUBSCRIPTION_DELEGATION_HASH,
-        disposition: 'created',
-      }),
-    updatePaymentMethod: vi
-      .fn<
-        (
-          opts: UpdatePaymentMethodOpts,
-        ) => Promise<UpdatePaymentMethodCardResponse | Subscription[]>
-      >()
-      .mockResolvedValue([]),
     setDefaultMoneyAccount: vi
       .fn<(id: string) => void>()
       .mockImplementation(() => {
@@ -539,10 +445,6 @@ export async function withController<ReturnValue>(
     mocks.setDefaultMoneyAccount,
   );
   rootMessenger.registerActionHandler(
-    'MoneyAccountUpgradeController:getRegistrationStatus',
-    mocks.getRegistrationStatus,
-  );
-  rootMessenger.registerActionHandler(
     'MoneyAccountUpgradeController:upgradeAccount',
     mocks.upgradeAccount,
   );
@@ -553,22 +455,6 @@ export async function withController<ReturnValue>(
   rootMessenger.registerActionHandler(
     'MoneyAccountUpgradeController:registerMigrationIntents',
     mocks.registerMigrationIntents,
-  );
-  rootMessenger.registerActionHandler(
-    'SubscriptionController:getSubscriptions',
-    mocks.getSubscriptions,
-  );
-  rootMessenger.registerActionHandler(
-    'SubscriptionController:getPricing',
-    mocks.getPricing,
-  );
-  rootMessenger.registerActionHandler(
-    'SubscriptionDelegationService:prepareDelegation',
-    mocks.prepareDelegation,
-  );
-  rootMessenger.registerActionHandler(
-    'SubscriptionController:updatePaymentMethod',
-    mocks.updatePaymentMethod,
   );
   rootMessenger.registerActionHandler(
     'RemoteFeatureFlagController:getState',

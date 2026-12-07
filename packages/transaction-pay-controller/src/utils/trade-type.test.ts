@@ -61,6 +61,7 @@ describe('trade-type', () => {
 
     it.each([
       TransactionType.perpsDepositAndOrder,
+      TransactionType.perpsLighterDepositAndOrder,
       TransactionType.predictDepositAndOrder,
     ])('prices %s on the target amount without calls', (type) => {
       expect(
@@ -83,10 +84,11 @@ describe('trade-type', () => {
       });
     });
 
-    it('prices on the source amount for unrelated transaction types', () => {
-      const transaction = {
-        type: TransactionType.perpsDeposit,
-      } as TransactionMeta;
+    it.each([
+      TransactionType.perpsDeposit,
+      TransactionType.perpsLighterDeposit,
+    ])('prices %s on the source amount', (type) => {
+      const transaction = { type } as TransactionMeta;
 
       expect(getPricing({ transaction })).toStrictEqual({
         amount: SOURCE_TOKEN_AMOUNT_MOCK,

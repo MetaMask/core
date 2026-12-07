@@ -2556,6 +2556,37 @@ describe('TradingService', () => {
       },
     );
 
+    it('limits cancel-all discovery and strategy execution to the chosen exchange', async () => {
+      mockGetOpenOrders.mockResolvedValue([
+        { ...mockOrders[0], providerId: 'lighter', orderType: 'chase' },
+        { ...mockOrders[0], providerId: 'hyperliquid' },
+      ]);
+      (mockProvider.cancelOrders as Mock).mockResolvedValue({
+        success: true,
+        successCount: 1,
+        failureCount: 0,
+        results: [],
+      });
+      await tradingService.cancelOrders({
+        provider: {
+          ...mockProvider,
+          protocolId: 'aggregated',
+          getProviderIds: () => ['hyperliquid', 'lighter'],
+        },
+        params: { providerId: 'lighter', cancelAll: true },
+        context: { ...mockContext, getOpenOrders: mockGetOpenOrders },
+        withStreamPause: mockWithStreamPause,
+      });
+      expect(mockProvider.cancelOrders).toHaveBeenCalledExactlyOnceWith([
+        {
+          symbol: 'BTC',
+          orderId: 'order-1',
+          providerId: 'lighter',
+          orderType: 'chase',
+        },
+      ]);
+    });
+
     it('allows canceling TP/SL orders when specified by orderId', async () => {
       const params: CancelOrdersParams = {
         orderIds: ['order-2', 'order-3'],
@@ -3375,6 +3406,11 @@ describe('TradingService', () => {
 
   describe('closePositions', () => {
     describe('batch close fee pricing across venues', () => {
+      const taggedPositions = [
+        { symbol: 'BTC', providerId: 'hyperliquid' as const },
+        { symbol: 'ETH', providerId: 'hyperliquid' as const },
+        { symbol: 'BTC', providerId: 'lighter' as const },
+      ];
       const lighterMainnetScope = {
         providerId: 'lighter',
         isTestnet: false,
@@ -3448,7 +3484,9 @@ describe('TradingService', () => {
         };
         await tradingService.closePositions({
           provider: batchProvider,
-          params: { closeAll: true },
+          params: {
+            targets: taggedPositions,
+          },
           context: mockContext,
         });
         expect(
@@ -3466,7 +3504,9 @@ describe('TradingService', () => {
           .mockResolvedValueOnce(lighterResolution);
         await tradingService.closePositions({
           provider: batchProvider,
-          params: { closeAll: true },
+          params: {
+            targets: taggedPositions,
+          },
           context: mockContext,
         });
         expect(
@@ -3474,31 +3514,22 @@ describe('TradingService', () => {
         ).toHaveBeenNthCalledWith(2, 99000, lighterMainnetScope, 600);
       });
 
-      it('prices a closeAll fan-out per venue, each against its own positions', async () => {
-        // closeAll closes every venue. Each venue applies its own fee to its
-        // own batch, so each is priced against only the positions it closes.
-        const batchProvider = createAggregatedBatchProvider();
-
-        await tradingService.closePositions({
-          provider: batchProvider,
-          params: { closeAll: true },
-          context: mockContext,
-        });
-
-        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledTimes(
-          2,
-        );
-        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
-          28000,
-          hyperliquidMainnetScope,
-          0,
-        );
-        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
-          99000,
-          lighterMainnetScope,
-          0,
-        );
-      });
+      it.each([{}, { closeAll: true }])(
+        'does not price or dispatch an unscoped close %j',
+        async (params) => {
+          const batchProvider = createAggregatedBatchProvider();
+          const result = await tradingService.closePositions({
+            provider: batchProvider,
+            params,
+            context: mockContext,
+          });
+          expect(result.error).toBe(PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED);
+          expect(batchProvider.closePositions).not.toHaveBeenCalled();
+          expect(
+            mockRewardsIntegrationService.resolveFee,
+          ).not.toHaveBeenCalled();
+        },
+      );
 
       it('applies each venue resolution to that venue only and clears them all afterwards', async () => {
         const batchProvider = createAggregatedBatchProvider();
@@ -3521,7 +3552,9 @@ describe('TradingService', () => {
 
         await tradingService.closePositions({
           provider: batchProvider,
-          params: { closeAll: true },
+          params: {
+            targets: taggedPositions,
+          },
           context: mockContext,
         });
 
@@ -3531,50 +3564,16 @@ describe('TradingService', () => {
         );
       });
 
-      it('prices an empty request as a fan-out to every venue', async () => {
+      it('prices a routed close-all against only the selected venue', async () => {
         const batchProvider = createAggregatedBatchProvider();
-
         await tradingService.closePositions({
           provider: batchProvider,
-          params: {},
+          params: { providerId: 'lighter', closeAll: true },
           context: mockContext,
         });
-
-        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
-          28000,
-          hyperliquidMainnetScope,
-          0,
-        );
-        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
-          99000,
-          lighterMainnetScope,
-          0,
-        );
-      });
-
-      it('prices the fan-out venue that is not the default with its own scope', async () => {
-        // With Lighter as the default write route, closeAll still closes the
-        // HyperLiquid positions under HyperLiquid's fee. Pricing them only
-        // from the default route would quote HyperLiquid an un-notionaled,
-        // Lighter-scoped fee.
-        const batchProvider = createAggregatedBatchProvider('lighter');
-
-        await tradingService.closePositions({
-          provider: batchProvider,
-          params: { closeAll: true },
-          context: mockContext,
-        });
-
-        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
-          28000,
-          hyperliquidMainnetScope,
-          0,
-        );
-        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
-          99000,
-          lighterMainnetScope,
-          0,
-        );
+        expect(
+          mockRewardsIntegrationService.resolveFee,
+        ).toHaveBeenCalledExactlyOnceWith(99000, lighterMainnetScope, 0);
       });
 
       it('prices a target on a non-default venue against that venue', async () => {
@@ -3654,14 +3653,14 @@ describe('TradingService', () => {
         );
       });
 
-      it('prices a legacy symbol list only from the default write route', async () => {
-        // A symbols-only close is a single write through the default route,
+      it('prices a symbol list only from the chosen write route', async () => {
+        // A symbols-only close is a single write through the selected route,
         // so another venue's same-symbol position is not part of it.
         const batchProvider = createAggregatedBatchProvider();
 
         await tradingService.closePositions({
           provider: batchProvider,
-          params: { symbols: ['BTC'] },
+          params: { symbols: ['BTC'], providerId: 'hyperliquid' },
           context: mockContext,
         });
 
@@ -3820,7 +3819,9 @@ describe('TradingService', () => {
 
         await tradingService.closePositions({
           provider: aggregated,
-          params: { closeAll: true },
+          params: {
+            targets: taggedPositions,
+          },
           context: mockContext,
         });
 
@@ -3834,7 +3835,7 @@ describe('TradingService', () => {
           includeProtection: false,
         });
         expect(hyperliquid.closePositions).toHaveBeenCalledWith({
-          closeAll: true,
+          symbols: ['BTC', 'ETH'],
         });
       });
 
@@ -3896,44 +3897,42 @@ describe('TradingService', () => {
         },
       );
 
-      it.each([{ closeAll: true }, {}])(
-        'keeps every execution venue when fan-out pricing fails for %j',
-        async (params) => {
-          const batchProvider = createAggregatedBatchProvider('lighter');
-          batchProvider.getPositions.mockRejectedValueOnce(
-            new Error('offline'),
-          );
+      it('keeps every explicitly targeted venue when pricing fails', async () => {
+        const params = {
+          targets: taggedPositions,
+        };
+        const batchProvider = createAggregatedBatchProvider('lighter');
+        batchProvider.getPositions.mockRejectedValueOnce(new Error('offline'));
 
-          await tradingService.closePositions({
-            provider: batchProvider,
-            params,
-            context: mockContext,
-          });
+        await tradingService.closePositions({
+          provider: batchProvider,
+          params,
+          context: mockContext,
+        });
 
-          expect(
-            mockRewardsIntegrationService.resolveFee,
-          ).toHaveBeenCalledTimes(2);
-          expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
-            undefined,
-            hyperliquidMainnetScope,
-            0,
-          );
-          expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
-            undefined,
-            lighterMainnetScope,
-            0,
-          );
-          expect(batchProvider.setUserFeeResolution).toHaveBeenCalledWith(
-            hyperliquidResolution,
-            'hyperliquid',
-          );
-          expect(batchProvider.setUserFeeResolution).toHaveBeenCalledWith(
-            lighterResolution,
-            'lighter',
-          );
-          expect(batchProvider.closePositions).toHaveBeenCalledTimes(1);
-        },
-      );
+        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledTimes(
+          2,
+        );
+        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
+          undefined,
+          hyperliquidMainnetScope,
+          0,
+        );
+        expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
+          undefined,
+          lighterMainnetScope,
+          0,
+        );
+        expect(batchProvider.setUserFeeResolution).toHaveBeenCalledWith(
+          hyperliquidResolution,
+          'hyperliquid',
+        );
+        expect(batchProvider.setUserFeeResolution).toHaveBeenCalledWith(
+          lighterResolution,
+          'lighter',
+        );
+        expect(batchProvider.closePositions).toHaveBeenCalledTimes(1);
+      });
 
       it('does not price a venue from a subtotal when one selected position value is non-finite', async () => {
         const batchProvider = createAggregatedBatchProvider();
@@ -3956,7 +3955,9 @@ describe('TradingService', () => {
         ]);
         await tradingService.closePositions({
           provider: batchProvider,
-          params: { closeAll: true },
+          params: {
+            targets: taggedPositions,
+          },
           context: mockContext,
         });
         expect(mockRewardsIntegrationService.resolveFee).toHaveBeenCalledWith(
@@ -3984,7 +3985,9 @@ describe('TradingService', () => {
 
         await tradingService.closePositions({
           provider: batchProvider,
-          params: { closeAll: true },
+          params: {
+            targets: taggedPositions,
+          },
           context: mockContext,
         });
 

@@ -35,6 +35,19 @@ export type MoneyAccountApiDataServiceFetchInterestAction = {
 };
 
 /**
+ * Fetches bucketed interest history for a given address across all supported
+ * time ranges.
+ *
+ * @param address - The user's Ethereum address.
+ * @param options - Options containing the required chain ID.
+ * @returns The interest-history response.
+ */
+export type MoneyAccountApiDataServiceFetchInterestHistoryAction = {
+  type: `MoneyAccountApiDataService:fetchInterestHistory`;
+  handler: MoneyAccountApiDataService['fetchInterestHistory'];
+};
+
+/**
  * Fetches cursor-paginated cash-flow history for a given address.
  * Uses `fetchInfiniteQuery` for proper TanStack Query pagination semantics.
  *
@@ -80,6 +93,24 @@ export type MoneyAccountApiDataServiceFetchVaultRateAction = {
 };
 
 /**
+ * Fetches the latest published composition snapshot for a vault.
+ *
+ * The response may be degraded when the latest daily boundary is not yet
+ * published. A degraded snapshot is still valid and should be surfaced to
+ * consumers with its freshness metadata.
+ *
+ * @param vaultAddress - The vault's Ethereum address.
+ * @param options - Optional chain ID filter. Omitted requests use the API default.
+ * @returns The latest vault composition response.
+ * @throws {MoneyAccountApiHttpError} When the API returns a non-2xx status.
+ * @throws {MoneyAccountApiResponseValidationError} When the response fails struct validation.
+ */
+export type MoneyAccountApiDataServiceFetchVaultCompositionAction = {
+  type: `MoneyAccountApiDataService:fetchVaultComposition`;
+  handler: MoneyAccountApiDataService['fetchVaultComposition'];
+};
+
+/**
  * Fetches the environment's vault catalog, including each vault's current
  * APY.
  *
@@ -88,6 +119,24 @@ export type MoneyAccountApiDataServiceFetchVaultRateAction = {
 export type MoneyAccountApiDataServiceFetchVaultsAction = {
   type: `MoneyAccountApiDataService:fetchVaults`;
   handler: MoneyAccountApiDataService['fetchVaults'];
+};
+
+/**
+ * Fetches APY history for the configured vaults on the given chain.
+ *
+ * Returns, per vault, the full strict trailing-7-day realized daily APY
+ * series since vault inception and fixed-window analytics for the 7-day,
+ * 30-day, 90-day, and 180-day periods.
+ *
+ * @param options - Optional chain ID and vault address filters. When omitted,
+ * all configured vaults on the API's default chain are returned.
+ * @returns The APY history response.
+ * @throws {MoneyAccountApiHttpError} When the API returns a non-2xx status.
+ * @throws {MoneyAccountApiResponseValidationError} When the response fails struct validation.
+ */
+export type MoneyAccountApiDataServiceFetchApyHistoryAction = {
+  type: `MoneyAccountApiDataService:fetchApyHistory`;
+  handler: MoneyAccountApiDataService['fetchApyHistory'];
 };
 
 /**
@@ -128,9 +177,12 @@ export type MoneyAccountApiDataServiceFetchVbaTransfersAction = {
 export type MoneyAccountApiDataServiceMethodActions =
   | MoneyAccountApiDataServiceFetchPositionsAction
   | MoneyAccountApiDataServiceFetchInterestAction
+  | MoneyAccountApiDataServiceFetchInterestHistoryAction
   | MoneyAccountApiDataServiceFetchHistoryAction
   | MoneyAccountApiDataServiceFetchRateHistoryAction
   | MoneyAccountApiDataServiceFetchVaultRateAction
+  | MoneyAccountApiDataServiceFetchVaultCompositionAction
   | MoneyAccountApiDataServiceFetchVaultsAction
+  | MoneyAccountApiDataServiceFetchApyHistoryAction
   | MoneyAccountApiDataServiceFetchVaultShareValuationsAction
   | MoneyAccountApiDataServiceFetchVbaTransfersAction;
