@@ -631,9 +631,10 @@ export class HyperLiquidSubscriptionService {
   // Per-DEX connection epoch and newest fill venue timestamp in which
   // `orderUpdates` reported a full or partial fill and `clearinghouseState`
   // has not yet delivered a frame at or after that fill timestamp.
-  // While set for the live epoch, `getCachedPositionsForDex` returns null so
-  // callers such as `#readMarginModeLock` do not combine a stale flat position
-  // slice with an order list that already dropped the filled order.
+  // While set for the live epoch, `getCachedPositionsForDex` and
+  // `getFreshPositionsForAllDexs` return null so callers such as
+  // `#readMarginModeLock` and `closePositions({ closeAll: true })` do not rely
+  // on a stale pre-fill position slice.
   readonly #dexPendingFillPositionSync = new Map<
     string,
     { epoch: number; fillTimestamp: number }
@@ -646,6 +647,16 @@ export class HyperLiquidSubscriptionService {
   // the floor or lacks a valid venue timestamp is ignored before mutating
   // actionable position/account caches.
   readonly #dexClearinghouseTimeFloor = new Map<
+    string,
+    { epoch: number; time: number }
+  >();
+
+  // Per-DEX venue timestamp of the last accepted `clearinghouseState` frame in
+  // the active connection epoch. Kept separate from `#dexClearinghouseTimeFloor`
+  // (which fills can also advance) so a fill whose `statusTimestamp` is already
+  // covered by an accepted snapshot does not needlessly arm
+  // `#dexPendingFillPositionSync`.
+  readonly #dexAcceptedClearinghouseTime = new Map<
     string,
     { epoch: number; time: number }
   >();
@@ -3033,6 +3044,7 @@ export class HyperLiquidSubscriptionService {
             this.#crossMarginAccountDexs.delete(cacheKey);
             this.#dexAccountCache.delete(cacheKey);
             this.#dexPositionsEpoch.delete(cacheKey);
+            this.#dexAcceptedClearinghouseTime.delete(cacheKey);
             const notifyPositions =
               this.#invalidateDexProtectionCoverage(cacheKey);
             try {
@@ -3062,6 +3074,7 @@ export class HyperLiquidSubscriptionService {
                 floorTime: timeFloor.time,
               },
             );
+            this.#expireOverdueAckOrdersForDex(cacheKey, epoch);
             return;
           }
 
@@ -3135,6 +3148,16 @@ export class HyperLiquidSubscriptionService {
             this.#dexClearinghouseTimeFloor.set(cacheKey, {
               epoch,
               time: nextFloorTime,
+            });
+            const existingAccepted =
+              this.#dexAcceptedClearinghouseTime.get(cacheKey);
+            const acceptedTime =
+              existingAccepted?.epoch === epoch
+                ? Math.max(existingAccepted.time, snapshotTime)
+                : snapshotTime;
+            this.#dexAcceptedClearinghouseTime.set(cacheKey, {
+              epoch,
+              time: acceptedTime,
             });
           }
           const pendingFillSync =
@@ -3296,11 +3319,19 @@ export class HyperLiquidSubscriptionService {
             return;
           }
 
-          const cacheKey = data.dex || '';
+          const cacheKey = data?.dex || '';
           if (
             cacheKey !== dexName ||
             this.#userDataDexBindings.get(dexName) !== dexBinding
           ) {
+            return;
+          }
+
+          if (!Array.isArray(data?.orders)) {
+            this.#deps.debugLogger.log(
+              'Ignoring malformed openOrders update without orders array',
+              { dex: cacheKey || 'main' },
+            );
             return;
           }
 
@@ -3373,6 +3404,8 @@ export class HyperLiquidSubscriptionService {
     // but can only size new orders after a valid clearinghouse frame.
     const cachedPositions = this.#dexPositionsCache.get(cacheKey) ?? [];
 
+    const epoch = this.#clientService.getConnectionEpoch();
+
     // Extract TP/SL and process orders
     const {
       tpslMap,
@@ -3383,17 +3416,15 @@ export class HyperLiquidSubscriptionService {
       rawOrders,
       cachedPositions,
       undefined,
-      this.#isPositionDexFresh(cacheKey),
+      this.#isPositionDexFresh(cacheKey) &&
+        !this.#hasPendingFillPositionSync(cacheKey, epoch),
       this.#getVenueParentIdByChildId(cacheKey),
     );
 
     // Update orders cache with processed orders
     this.#dexOrdersCache.set(cacheKey, orders);
     this.#dexRawOrdersCache.set(cacheKey, rawOrders);
-    this.#dexOrdersEpoch.set(
-      cacheKey,
-      this.#clientService.getConnectionEpoch(),
-    );
+    this.#dexOrdersEpoch.set(cacheKey, epoch);
 
     // Update positions with TP/SL if we have positions
     if (cachedPositions.length > 0) {
@@ -3487,6 +3518,11 @@ export class HyperLiquidSubscriptionService {
     for (const [dex, floor] of this.#dexClearinghouseTimeFloor) {
       if (floor.epoch !== epoch) {
         this.#dexClearinghouseTimeFloor.delete(dex);
+      }
+    }
+    for (const [dex, accepted] of this.#dexAcceptedClearinghouseTime) {
+      if (accepted.epoch !== epoch) {
+        this.#dexAcceptedClearinghouseTime.delete(dex);
       }
     }
     let retiredMaterializedAck = false;
@@ -3781,6 +3817,53 @@ export class HyperLiquidSubscriptionService {
   }
 
   /**
+   * Expire overdue ACK-reconciled resting orders for one DEX without replacing
+   * its accepted position slice. Runs even when a delayed `clearinghouseState`
+   * frame is rejected by the venue timestamp floor so ACK TTL expiry still
+   * fires on that frame.
+   *
+   * @param dex - The DEX identifier (empty string for main DEX).
+   * @param epoch - Active connection epoch.
+   */
+  #expireOverdueAckOrdersForDex(dex: string, epoch: number): void {
+    const now = Date.now();
+    let hasOverdueAck = false;
+    for (const [oid, entry] of this.#reconciledRestingOrders) {
+      if (entry.dex !== dex) {
+        continue;
+      }
+      if (
+        this.#isFinalOrder(oid, epoch) ||
+        entry.epoch !== epoch ||
+        now - entry.recordedAt > ORDER_RECONCILIATION_TTL_MS
+      ) {
+        hasOverdueAck = true;
+        break;
+      }
+    }
+    if (!hasOverdueAck) {
+      return;
+    }
+    if (
+      this.#dexOrdersEpoch.get(dex) === epoch &&
+      this.#dexVenueOrders.has(dex)
+    ) {
+      this.#publishDexOpenOrders(dex, this.#reconcileDexOpenOrders(dex, false));
+      return;
+    }
+    for (const [oid, entry] of this.#reconciledRestingOrders) {
+      if (
+        entry.dex === dex &&
+        (this.#isFinalOrder(oid, epoch) ||
+          entry.epoch !== epoch ||
+          now - entry.recordedAt > ORDER_RECONCILIATION_TTL_MS)
+      ) {
+        this.#reconciledRestingOrders.delete(oid);
+      }
+    }
+  }
+
+  /**
    * Apply one `orderUpdates` frame. Statuses and remaining sizes are kept per
    * order id in `statusTimestamp` order; a final status removes the order at
    * once, and an `open` status sets the remaining size of a known order
@@ -3848,12 +3931,20 @@ export class HyperLiquidSubscriptionService {
           Number.isFinite(statusTimestamp) && statusTimestamp > 0
             ? statusTimestamp
             : 0;
-        const existingPending = this.#dexPendingFillPositionSync.get(dex);
-        const fillTimestamp =
-          existingPending?.epoch === epoch
-            ? Math.max(existingPending.fillTimestamp, nextFillTimestamp)
-            : nextFillTimestamp;
-        this.#dexPendingFillPositionSync.set(dex, { epoch, fillTimestamp });
+        const acceptedClearinghouse =
+          this.#dexAcceptedClearinghouseTime.get(dex);
+        const alreadyCoveredByAcceptedSnapshot =
+          nextFillTimestamp > 0 &&
+          acceptedClearinghouse?.epoch === epoch &&
+          acceptedClearinghouse.time >= nextFillTimestamp;
+        if (!alreadyCoveredByAcceptedSnapshot) {
+          const existingPending = this.#dexPendingFillPositionSync.get(dex);
+          const fillTimestamp =
+            existingPending?.epoch === epoch
+              ? Math.max(existingPending.fillTimestamp, nextFillTimestamp)
+              : nextFillTimestamp;
+          this.#dexPendingFillPositionSync.set(dex, { epoch, fillTimestamp });
+        }
         if (nextFillTimestamp > 0) {
           const existingFloor = this.#dexClearinghouseTimeFloor.get(dex);
           const floorTime =
@@ -4082,6 +4173,7 @@ export class HyperLiquidSubscriptionService {
     this.#dexMaterializedAckOrders.delete(dex);
     this.#dexPendingFillPositionSync.delete(dex);
     this.#dexClearinghouseTimeFloor.delete(dex);
+    this.#dexAcceptedClearinghouseTime.delete(dex);
   }
 
   /**
@@ -4099,6 +4191,7 @@ export class HyperLiquidSubscriptionService {
     this.#dexMaterializedAckOrders.clear();
     this.#dexPendingFillPositionSync.clear();
     this.#dexClearinghouseTimeFloor.clear();
+    this.#dexAcceptedClearinghouseTime.clear();
     this.#dexVenueOrders.clear();
     this.#reconciliationEpoch = undefined;
     subscription?.unsubscribe().catch((error: Error) => {
@@ -5708,18 +5801,20 @@ export class HyperLiquidSubscriptionService {
     requireProtection = false,
     userAddress?: string,
   ): Position[] | null {
+    const epoch = this.#clientService.getConnectionEpoch();
     if (
       (userAddress !== undefined && !this.#hasUserDataWallet(userAddress)) ||
       this.#positionSnapshotDexs.size === 0 ||
-      !Array.from(this.#positionSnapshotDexs).every((dexName) =>
-        this.#isPositionDexFresh(dexName),
+      !Array.from(this.#positionSnapshotDexs).every(
+        (dexName) =>
+          this.#isPositionDexFresh(dexName) &&
+          !this.#hasPendingFillPositionSync(dexName, epoch),
       )
     ) {
       return null;
     }
 
     if (requireProtection) {
-      const epoch = this.#clientService.getConnectionEpoch();
       for (const dex of this.#positionSnapshotDexs) {
         if (
           this.#dexPositionsCache.get(dex)?.length &&
@@ -5773,11 +5868,26 @@ export class HyperLiquidSubscriptionService {
     if (
       (userAddress !== undefined && !this.#hasUserDataWallet(userAddress)) ||
       !this.#isPositionDexFresh(dexName) ||
-      this.#dexPendingFillPositionSync.get(dexName)?.epoch === epoch
+      this.#hasPendingFillPositionSync(dexName, epoch)
     ) {
       return null;
     }
     return this.#dexPositionsCache.get(dexName) ?? null;
+  }
+
+  /**
+   * Whether a DEX has a fill reported on `orderUpdates` whose post-fill
+   * `clearinghouseState` snapshot has not yet arrived on the live epoch.
+   *
+   * @param dexName - DEX identifier, or '' for the main DEX.
+   * @param epoch - Active connection epoch.
+   * @returns True when cached positions for `dexName` may be pre-fill.
+   */
+  #hasPendingFillPositionSync(
+    dexName: string,
+    epoch = this.#clientService.getConnectionEpoch(),
+  ): boolean {
+    return this.#dexPendingFillPositionSync.get(dexName)?.epoch === epoch;
   }
 
   /**

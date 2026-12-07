@@ -2241,4 +2241,222 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(liveWebData3Sub?.unsubscribe).toHaveBeenCalledTimes(1);
     expect(liveOrderUpdatesSub?.unsubscribe).toHaveBeenCalledTimes(1);
   });
+
+  it('invalidates getFreshPositionsForAllDexs and blocks stale whole-position TP/SL sizing while a fill awaits clearinghouseState', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubPositions = service.subscribeToPositions({
+      callback: (positions) => publishedPositions.push(positions),
+    });
+    await flush();
+
+    // Start with an open 1 BTC position + a pending order + a whole-position TP.
+    openLongBtcPosition('', 1000);
+    flatAccount(HIP3_DEX, 1000);
+    const wholePositionTp = row(75, {
+      coin: 'BTC',
+      side: 'A',
+      sz: '0',
+      origSz: '0',
+      limitPx: '45000',
+      triggerPx: '45000',
+      isTrigger: true,
+      reduceOnly: true,
+      isPositionTpsl: true,
+      orderType: 'Take Profit Market',
+    });
+    snapshot('', [row(74, { sz: '1', origSz: '1' }), wholePositionTp]);
+    snapshot(HIP3_DEX, []);
+
+    expect(service.getFreshPositionsForAllDexs(false, USER)).toHaveLength(1);
+    expect(
+      published.at(-1)?.find((order) => order.orderId === '75')?.size,
+    ).toBe('1');
+
+    // Fill order 74 at venue time 2000 while clearinghouseState is held.
+    updates([
+      {
+        order: row(74, { sz: '1', origSz: '1' }),
+        status: 'filled',
+        statusTimestamp: 2000,
+      },
+    ]);
+
+    // Both per-DEX and all-DEX fresh position reads must return null so
+    // closePositions({ closeAll: true }) fetches live positions instead of
+    // using the pre-fill snapshot.
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+    expect(service.getFreshPositionsForAllDexs(false, USER)).toBeNull();
+    // Whole-position TP must not be falsely sized with the stale pre-fill size.
+    expect(
+      published.at(-1)?.find((order) => order.orderId === '75')?.size,
+    ).toBe('0');
+
+    // Once clearinghouseState catches up at t=2000, all-DEX reads and TP sizing resume.
+    openLongBtcPosition('', 2000);
+    expect(service.getFreshPositionsForAllDexs(false, USER)).toHaveLength(1);
+    expect(
+      service.getCachedOrders()?.find((order) => order.orderId === '75')?.size,
+    ).toBe('1');
+
+    unsubPositions();
+    unsubOrders();
+  });
+
+  it('does not arm pending fill sync when an accepted clearinghouseState snapshot already covers the fill timestamp', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubPositions = service.subscribeToPositions({
+      callback: (positions) => publishedPositions.push(positions),
+    });
+    await flush();
+
+    // clearinghouseState at venue time 2100 arrives BEFORE the fill status at 2000.
+    openLongBtcPosition('', 2100);
+    flatAccount(HIP3_DEX, 2100);
+    snapshot('', [row(80)]);
+    snapshot(HIP3_DEX, []);
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+    expect(service.getFreshPositionsForAllDexs(false, USER)).toHaveLength(1);
+
+    // Delayed fill status at 2000 arrives after the 2100 snapshot already landed.
+    updates([{ order: row(80), status: 'filled', statusTimestamp: 2000 }]);
+
+    // Cached positions stay immediately usable without requiring another
+    // clearinghouseState frame or extra venue REST read.
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+    expect(service.getCachedPositionsForDex('', USER)?.[0]?.symbol).toBe('BTC');
+    expect(service.getFreshPositionsForAllDexs(false, USER)).toHaveLength(1);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+
+    // A subsequent delayed pre-fill frame at 1999 is still rejected by the floor.
+    flatAccount('', 1999);
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+    expect(service.getCachedPositionsForDex('', USER)?.[0]?.symbol).toBe('BTC');
+    expect(service.getFreshPositionsForAllDexs(false, USER)).toHaveLength(1);
+
+    unsubPositions();
+    unsubOrders();
+  });
+
+  it('ignores malformed openOrders payloads without overwriting venue orders or stamping the DEX current, while accepting empty and valid arrays', async () => {
+    const completePublished: [Order[], unknown, boolean | undefined][] = [];
+    const unsub = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubComplete = service.subscribeToOrders({
+      includeSnapshotStatus: true,
+      callback: (orders, providerId, completeSnapshot) =>
+        completePublished.push([orders, providerId, completeSnapshot]),
+    });
+    await flush();
+
+    // 1. Unavailable / non-array orders payload before initialization must NOT
+    //    stamp the DEX current or emit a complete empty snapshot.
+    openOrdersListeners.get('')?.({
+      dex: '',
+      user: USER,
+      orders: undefined as unknown as FrontendOrder[],
+    });
+    openOrdersListeners.get(HIP3_DEX)?.({
+      dex: HIP3_DEX,
+      user: USER,
+      orders: null as unknown as FrontendOrder[],
+    });
+    expect(service.getCachedOpenOrdersForDex('', USER)).toBeNull();
+    expect(service.getCachedOpenOrdersForDex(HIP3_DEX, USER)).toBeNull();
+    expect(published).toHaveLength(0);
+    expect(completePublished).toHaveLength(0);
+
+    // 2. Actual empty arrays DO mark both DEXs current and publish [].
+    snapshot('', []);
+    snapshot(HIP3_DEX, []);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+    expect(service.getCachedOpenOrdersForDex(HIP3_DEX, USER)).toStrictEqual([]);
+    expect(published.at(-1)).toStrictEqual([]);
+    expect(completePublished).toHaveLength(1);
+    expect(completePublished[0]?.[0]).toStrictEqual([]);
+    expect(completePublished[0]?.[2]).toBe(true);
+
+    // 3. Valid snapshot populates orders, and a subsequent malformed payload
+    //    must NOT wipe prior orders or publish an empty list.
+    snapshot('', [row(85)]);
+    expect(listedIds()).toStrictEqual(['85']);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([85]);
+    const publishedCount = published.length;
+    const completeCount = completePublished.length;
+
+    openOrdersListeners.get('')?.({
+      dex: '',
+      user: USER,
+      orders: undefined as unknown as FrontendOrder[],
+    });
+    expect(published).toHaveLength(publishedCount);
+    expect(completePublished).toHaveLength(completeCount);
+    expect(listedIds()).toStrictEqual(['85']);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([85]);
+
+    // 4. A later valid snapshot still updates cleanly.
+    snapshot('', [row(86)]);
+    expect(listedIds()).toStrictEqual(['86']);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([86]);
+
+    unsubComplete();
+    unsub();
+  });
+
+  it('retires overdue ACK-reconciled orders on a delayed clearinghouseState frame without overwriting newer positions', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubPositions = service.subscribeToPositions({
+      callback: (positions) => publishedPositions.push(positions),
+    });
+    await flush();
+
+    openLongBtcPosition('', 2100);
+    flatAccount(HIP3_DEX, 2100);
+    snapshot('', [row(90)]);
+    snapshot(HIP3_DEX, []);
+
+    service.reconcileRestingOrderAck(USER, row(91));
+    expect(listedIds()).toStrictEqual(['90', '91']);
+    expect(
+      service.getCachedOrders()?.map(({ orderId }) => orderId),
+    ).toStrictEqual(['90', '91']);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([90, 91]);
+
+    // Advance past ORDER_RECONCILIATION_TTL_MS with quiet order feeds.
+    vi.advanceTimersByTime(ORDER_RECONCILIATION_TTL_MS + 1);
+
+    // Delayed older clearinghouseState frame (2000 < floor 2100) arrives.
+    flatAccount('', 2000);
+
+    // Newer cached positions stay intact (not overwritten by flat 2000 frame).
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+    expect(service.getCachedPositionsForDex('', USER)?.[0]?.symbol).toBe('BTC');
+    expect(service.getFreshPositionsForAllDexs(false, USER)).toHaveLength(1);
+
+    // Overdue ACK 91 is retired from both displayed and raw order caches.
+    expect(listedIds()).toStrictEqual(['90']);
+    expect(
+      service.getCachedOrders()?.map(({ orderId }) => orderId),
+    ).toStrictEqual(['90']);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([90]);
+
+    unsubPositions();
+    unsubOrders();
+  });
 });

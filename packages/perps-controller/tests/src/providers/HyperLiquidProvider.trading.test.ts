@@ -4600,6 +4600,183 @@ describe('HyperLiquidProvider', () => {
       expect(infoClient.clearinghouseState).toHaveBeenCalled();
     });
 
+    it('falls back to REST for closePositions({ closeAll: true }) when a fill is reported while clearinghouseState is still held', async () => {
+      const {
+        HyperLiquidSubscriptionService: RealHyperLiquidSubscriptionService,
+      } = await vi.importActual<
+        typeof import('../../../src/services/HyperLiquidSubscriptionService.js')
+      >('../../../src/services/HyperLiquidSubscriptionService.js');
+
+      const userAddress = '0x1234567890123456789012345678901234567890' as Hex;
+      let clearinghouseListener: ((data: any) => void) | undefined;
+      let openOrdersListener: ((data: any) => void) | undefined;
+      let orderUpdatesListener: ((data: any) => void) | undefined;
+
+      const makeSub = () => ({
+        unsubscribe: vi.fn().mockResolvedValue(undefined),
+      });
+      const subscriptionClient = {
+        webData3: vi.fn().mockResolvedValue(makeSub()),
+        clearinghouseState: vi.fn().mockImplementation((_params, listener) => {
+          clearinghouseListener = listener;
+          return Promise.resolve(makeSub());
+        }),
+        openOrders: vi.fn().mockImplementation((_params, listener) => {
+          openOrdersListener = listener;
+          return Promise.resolve(makeSub());
+        }),
+        orderUpdates: vi.fn().mockImplementation((_params, listener) => {
+          orderUpdatesListener = listener;
+          return Promise.resolve(makeSub());
+        }),
+      };
+
+      mockClientService.getSubscriptionClient = vi
+        .fn()
+        .mockReturnValue(subscriptionClient);
+      (mockClientService as any).ensureTransportReady = vi
+        .fn()
+        .mockResolvedValue(undefined);
+      (mockClientService as any).getConnectionEpoch = vi
+        .fn()
+        .mockReturnValue(1);
+      (mockClientService as any).subscribeToConnectionEpoch = vi
+        .fn()
+        .mockReturnValue(vi.fn());
+      (mockClientService as any).isConnectionTerminated = vi
+        .fn()
+        .mockReturnValue(false);
+      (mockWalletService as any).getAccountStreamAddress = vi
+        .fn()
+        .mockReturnValue(userAddress);
+
+      const realSubscriptionService = new RealHyperLiquidSubscriptionService(
+        mockClientService,
+        mockWalletService,
+        mockPlatformDependencies,
+        false,
+        [],
+      );
+      vi.spyOn(realSubscriptionService, 'getCachedPrice').mockImplementation(
+        (symbol: string) => ({ BTC: '50000', ETH: '3000' })[symbol],
+      );
+
+      MockedHyperLiquidSubscriptionService.mockImplementationOnce(function () {
+        return realSubscriptionService;
+      });
+      const liveProvider = createTestProvider();
+
+      const unsubPositions = realSubscriptionService.subscribeToPositions({
+        callback: vi.fn(),
+      });
+      const unsubOrders = realSubscriptionService.subscribeToOrders({
+        callback: vi.fn(),
+      });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      // Pre-fill clearinghouseState only has ETH; BTC is still flat.
+      const summary = {
+        accountValue: '10000',
+        totalNtlPos: '4500',
+        totalRawUsd: '10000',
+        totalMarginUsed: '450',
+      };
+      clearinghouseListener?.({
+        dex: '',
+        user: userAddress,
+        clearinghouseState: {
+          marginSummary: summary,
+          crossMarginSummary: summary,
+          crossMaintenanceMarginUsed: '200',
+          withdrawable: '9550',
+          assetPositions: [
+            {
+              type: 'oneWay',
+              position: {
+                coin: 'ETH',
+                szi: '-1.5',
+                leverage: { type: 'cross', value: 10 },
+                entryPx: '3000',
+                positionValue: '4500',
+                unrealizedPnl: '0',
+                returnOnEquity: '0',
+                liquidationPx: '3500',
+                marginUsed: '450',
+                maxLeverage: 50,
+                cumFunding: { allTime: '0', sinceOpen: '0', sinceChange: '0' },
+              },
+            },
+          ],
+          time: 1000,
+        },
+      });
+      openOrdersListener?.({
+        dex: '',
+        user: userAddress,
+        orders: [
+          {
+            coin: 'BTC',
+            side: 'B',
+            limitPx: '50000',
+            sz: '0.1',
+            oid: 50,
+            timestamp: 1000,
+            origSz: '0.1',
+            triggerCondition: 'N/A',
+            isTrigger: false,
+            triggerPx: '',
+            children: [],
+            isPositionTpsl: false,
+            reduceOnly: false,
+            orderType: 'Limit',
+            tif: 'Gtc',
+            cloid: null,
+          },
+        ],
+      });
+
+      // Before the fill, the cached slice only shows ETH.
+      expect(
+        realSubscriptionService
+          .getFreshPositionsForAllDexs(false, userAddress)
+          ?.map(({ symbol }) => symbol),
+      ).toStrictEqual(['ETH']);
+
+      // BTC limit order fills at venue time 2000 while clearinghouseState is held.
+      orderUpdatesListener?.([
+        {
+          order: {
+            coin: 'BTC',
+            side: 'B',
+            limitPx: '50000',
+            sz: '0.1',
+            oid: 50,
+            timestamp: 1000,
+            origSz: '0.1',
+          },
+          status: 'filled',
+          statusTimestamp: 2000,
+        },
+      ]);
+
+      expect(
+        realSubscriptionService.getFreshPositionsForAllDexs(false, userAddress),
+      ).toBeNull();
+
+      const infoClient = mockClientService.getInfoClient();
+      const result = await liveProvider.closePositions({ closeAll: true });
+
+      expect(result.success).toBe(true);
+      expect(infoClient.clearinghouseState).toHaveBeenCalled();
+      expect(getSubmittedOrders()).toMatchObject([
+        { s: '0.1', r: true },
+        { s: '1.5', r: true },
+      ]);
+
+      unsubOrders();
+      unsubPositions();
+    });
+
     it('rejects a partial all-DEX REST snapshot', async () => {
       const hip3Provider = createTestProvider({
         hip3Enabled: true,
