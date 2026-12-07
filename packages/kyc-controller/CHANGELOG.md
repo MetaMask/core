@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **BREAKING: `KYC_KALSHI_ERROR_CODES` replaces `invalid_or_expired_code` with `otp_incorrect` and `otp_expired`, so a wrong code and an expired code can be told apart. Code that compares against `invalid_or_expired_code`, or the `KycKalshiErrorCode` type it narrows, must check for both new codes instead ([#XXXX](https://github.com/MetaMask/core/pull/XXXX))
+- **BREAKING: `KYC_KALSHI_ERROR_CODES` replaces `invalid_or_expired_code` with `otp_incorrect` and `otp_expired`, so a wrong code and an expired code can be told apart. Code that compares against `invalid_or_expired_code`, or the `KycKalshiErrorCode` type it narrows, must check for both new codes instead ([#11987](https://github.com/MetaMask/core/pull/11987))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 
 ## [3.0.0]
