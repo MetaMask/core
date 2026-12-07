@@ -39,7 +39,10 @@ export function createDefaultApi({
   Json,
   DefaultApiMiddlewareContext
 >[] {
-  const handlers = { ...defaultMethodHandlers, ...methodHandlers };
+  const handlers: WalletMethodHandlers = {
+    ...defaultMethodHandlers,
+    ...methodHandlers,
+  };
 
   return [
     createMethodMiddleware<typeof handlers, DefaultApiMiddlewareContext>({

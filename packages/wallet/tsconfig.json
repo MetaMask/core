@@ -107,5 +107,5 @@
       "path": "../multichain-api-middleware"
     }
   ],
-  "include": ["../../types", "./src"]
+  "include": ["../../types", "./src", "./tests"]
 }

@@ -1,11 +1,12 @@
+import { ConfigRegistryApiEnv } from '@metamask/config-registry-controller';
 import { InMemoryStorageAdapter } from '@metamask/storage-service';
 import { Duplex } from 'readable-stream';
 import { vi } from 'vitest';
 
-import { AlwaysOnlineAdapter } from './initialization/instances/connectivity-controller/always-online-adapter.js';
-import type { WalletOptions } from './types.js';
-import { importSecretRecoveryPhrase } from './utilities.js';
-import { Wallet } from './Wallet.js';
+import { AlwaysOnlineAdapter } from '../src/initialization/instances/connectivity-controller/always-online-adapter.js';
+import type { WalletOptions } from '../src/types.js';
+import { importSecretRecoveryPhrase } from '../src/utilities.js';
+import { Wallet } from '../src/Wallet.js';
 
 export const TEST_SRP =
   'test test test test test test test test test test test ball';
@@ -38,6 +39,9 @@ export function getInstanceOptions(): WalletOptions['instanceOptions'] {
       },
       analyticsId: TEST_ANALYTICS_ID,
     },
+    configRegistryApiService: {
+      env: ConfigRegistryApiEnv.PRD,
+    },
     connectivityController: {
       connectivityAdapter: new AlwaysOnlineAdapter(),
     },
@@ -67,13 +71,16 @@ export function getInstanceOptions(): WalletOptions['instanceOptions'] {
  * Create a wallet with the test SRP imported.
  *
  * @param instanceOptions - Instance options overriding the defaults.
+ * @param rpcOptions - Options for the wallet's JSON-RPC APIs.
  * @returns The wallet.
  */
 export async function setupWallet(
   instanceOptions: Partial<WalletOptions['instanceOptions']> = {},
+  rpcOptions?: WalletOptions['rpcOptions'],
 ): Promise<Wallet> {
   const wallet = new Wallet({
     instanceOptions: { ...getInstanceOptions(), ...instanceOptions },
+    rpcOptions,
   });
 
   await importSecretRecoveryPhrase(wallet, TEST_PASSWORD, TEST_SRP);

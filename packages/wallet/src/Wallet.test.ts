@@ -28,14 +28,14 @@ import { pipeline } from 'readable-stream';
 import { describe, expect, it, vi } from 'vitest';
 
 import MockEncryptor from '../../keyring-controller/tests/mocks/mockEncryptor.js';
-import * as initializationModule from './initialization/initialization.js';
 import {
   createStreamPair,
   getInstanceOptions,
   setupWallet,
   TEST_PASSWORD,
   TEST_SRP,
-} from './test-utils.js';
+} from '../tests/test-utils.js';
+import * as initializationModule from './initialization/initialization.js';
 import { importSecretRecoveryPhrase } from './utilities.js';
 import { Wallet } from './Wallet.js';
 
@@ -269,16 +269,24 @@ describe('Wallet', () => {
       });
 
       // Approve the permission request as soon as it is created.
-      wallet.messenger.subscribe('ApprovalController:stateChange', (state) => {
-        for (const { id, requestData } of Object.values(
-          state.pendingApprovals,
-        )) {
-          wallet.messenger.call('ApprovalController:acceptRequest', id, {
-            metadata: requestData?.metadata,
-            permissions: requestData?.permissions,
-          });
-        }
-      });
+      wallet.messenger.subscribe(
+        'ApprovalController:stateChange',
+        // oxlint-disable-next-line typescript/no-misused-promises
+        async (state) => {
+          for (const { id, requestData } of Object.values(
+            state.pendingApprovals,
+          )) {
+            await wallet.messenger.call(
+              'ApprovalController:acceptRequest',
+              id,
+              {
+                metadata: requestData?.metadata,
+                permissions: requestData?.permissions,
+              },
+            );
+          }
+        },
+      );
 
       const clientMux = new ObjectMultiplex();
       pipeline(clientStream, clientMux, clientStream, () => undefined);

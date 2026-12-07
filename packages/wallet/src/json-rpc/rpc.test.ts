@@ -1,14 +1,14 @@
 import { JsonRpcEngine } from '@metamask/json-rpc-engine';
 import ObjectMultiplex from '@metamask/object-multiplex';
 import { SubjectType } from '@metamask/permission-controller';
+import { assertIsJsonRpcSuccess } from '@metamask/utils';
 import type { Json, JsonRpcRequest, JsonRpcResponse } from '@metamask/utils';
 import type { Duplex } from 'readable-stream';
 import { pipeline } from 'readable-stream';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { createStreamPair, setupWallet } from '../test-utils.js';
+import { createStreamPair, setupWallet } from '../../tests/test-utils.js';
 import type { Wallet } from '../Wallet.js';
-import { connectProviderRpc } from './rpc.js';
 import type { RpcOptions, WalletMiddleware } from './types.js';
 
 const ORIGIN = 'https://example.com';
@@ -40,60 +40,66 @@ function createRequestFunction(channel: Duplex): RequestFunction {
   };
 }
 
+/**
+ * Create a wallet and connect its JSON-RPC APIs to a stream pair. Permission
+ * requests are approved as soon as they are created.
+ *
+ * @param rpcOptions - Options for customizing the JSON-RPC APIs of the
+ * connection, such as injected middleware.
+ * @returns The wallet, the wallet-side stream, the client-side EIP-1193 and
+ * CAIP channels, and functions for making requests over each of them.
+ */
+async function connect(rpcOptions?: RpcOptions): Promise<{
+  wallet: Wallet;
+  walletStream: Duplex;
+  eip1193Channel: Duplex;
+  caipChannel: Duplex;
+  requestEip1193: RequestFunction;
+  requestCaip: RequestFunction;
+}> {
+  const wallet = await setupWallet({}, rpcOptions);
+  await wallet.init();
+
+  wallet.messenger.subscribe(
+    'ApprovalController:stateChange',
+    // oxlint-disable-next-line typescript/no-misused-promises
+    async (state) => {
+      for (const { id, requestData } of Object.values(state.pendingApprovals)) {
+        await wallet.messenger.call('ApprovalController:acceptRequest', id, {
+          metadata: requestData?.metadata,
+          permissions: requestData?.permissions,
+        });
+      }
+    },
+  );
+
+  const [clientStream, walletStream] = createStreamPair();
+
+  wallet.connectProviderRpc({
+    origin: ORIGIN,
+    subjectType: SubjectType.Website,
+    stream: walletStream,
+  });
+
+  const clientMux = new ObjectMultiplex();
+  pipeline(clientStream, clientMux, clientStream, () => undefined);
+
+  const eip1193Channel = clientMux.createStream('metamask-provider');
+  const caipChannel = clientMux.createStream('metamask-multichain-provider');
+
+  return {
+    wallet,
+    walletStream,
+    eip1193Channel,
+    caipChannel,
+    requestEip1193: createRequestFunction(eip1193Channel),
+    requestCaip: createRequestFunction(caipChannel),
+  };
+}
+
 describe('connectProviderRpc', () => {
-  let wallet: Wallet;
-
-  /**
-   * Connect the RPC to a stream pair.
-   *
-   * @param rpcOptions - Options for customizing the JSON-RPC APIs of the
-   * connection, such as injected middleware.
-   * @returns The wallet-side stream, the client-side EIP-1193 and CAIP
-   * channels, and functions for making requests over each of them.
-   */
-  function connect(rpcOptions?: RpcOptions): {
-    walletStream: Duplex;
-    eip1193Channel: Duplex;
-    caipChannel: Duplex;
-    requestEip1193: RequestFunction;
-    requestCaip: RequestFunction;
-  } {
-    const [clientStream, walletStream] = createStreamPair();
-
-    connectProviderRpc({
-      messenger: wallet.messenger,
-      origin: ORIGIN,
-      subjectType: SubjectType.Website,
-      stream: walletStream,
-      rpcOptions,
-    });
-
-    const clientMux = new ObjectMultiplex();
-    pipeline(clientStream, clientMux, clientStream, () => undefined);
-
-    const eip1193Channel = clientMux.createStream('metamask-provider');
-    const caipChannel = clientMux.createStream('metamask-multichain-provider');
-
-    return {
-      walletStream,
-      eip1193Channel,
-      caipChannel,
-      requestEip1193: createRequestFunction(eip1193Channel),
-      requestCaip: createRequestFunction(caipChannel),
-    };
-  }
-
-  beforeEach(async () => {
-    wallet = await setupWallet();
-    await wallet.init();
-  });
-
-  afterEach(async () => {
-    await wallet.destroy();
-  });
-
   it('responds to requests on the EIP-1193 channel', async () => {
-    const { requestEip1193 } = connect();
+    const { requestEip1193 } = await connect();
 
     expect(await requestEip1193({ method: 'eth_chainId' })).toStrictEqual({
       jsonrpc: '2.0',
@@ -103,7 +109,7 @@ describe('connectProviderRpc', () => {
   });
 
   it('responds to requests on the CAIP channel', async () => {
-    const { requestCaip } = connect();
+    const { requestCaip } = await connect();
 
     expect(await requestCaip({ method: 'wallet_getSession' })).toStrictEqual({
       jsonrpc: '2.0',
@@ -129,10 +135,10 @@ describe('connectProviderRpc', () => {
         request.method === method ? result : next();
     }
 
-    it('calls `createMiddleware` for each API with the connection details', () => {
+    it('calls `createMiddleware` for each API with the connection details', async () => {
       const createMiddleware = vi.fn().mockReturnValue({});
 
-      connect({ createMiddleware });
+      await connect({ createMiddleware });
 
       expect(createMiddleware).toHaveBeenCalledTimes(2);
       expect(createMiddleware).toHaveBeenCalledWith({
@@ -148,7 +154,7 @@ describe('connectProviderRpc', () => {
     });
 
     it('runs pre-permission middleware before the permission check', async () => {
-      const { requestEip1193, requestCaip } = connect({
+      const { requestEip1193, requestCaip } = await connect({
         createMiddleware: () => ({
           prePermissions: [createRespondingMiddleware('test_method', 'pre')],
         }),
@@ -167,7 +173,7 @@ describe('connectProviderRpc', () => {
     });
 
     it('runs post-permission middleware for permitted requests', async () => {
-      const { requestEip1193 } = connect({
+      const { requestEip1193 } = await connect({
         createMiddleware: () => ({
           postPermissions: [createRespondingMiddleware('eth_chainId', 'post')],
         }),
@@ -182,7 +188,7 @@ describe('connectProviderRpc', () => {
 
     it('does not run post-permission middleware for unpermitted requests', async () => {
       const middleware = vi.fn();
-      const { requestEip1193 } = connect({
+      const { requestEip1193 } = await connect({
         createMiddleware: () => ({ postPermissions: [middleware] }),
       });
 
@@ -196,16 +202,20 @@ describe('connectProviderRpc', () => {
   });
 
   it('forwards subscription notifications on the EIP-1193 channel', async () => {
-    const { eip1193Channel, requestEip1193 } = connect();
+    const { wallet, eip1193Channel, requestEip1193 } = await connect();
+    const { selectedNetworkClientId } = wallet.messenger.call(
+      'NetworkController:getState',
+    );
     const { provider, blockTracker } = wallet.messenger.call(
-      'NetworkController:getSelectedNetworkClient',
+      'NetworkController:getNetworkClientById',
+      selectedNetworkClientId,
     );
 
     const response = await requestEip1193<string>({
       method: 'eth_subscribe',
       params: ['newHeads'],
     });
-    const subscription = 'result' in response ? response.result : undefined;
+    assertIsJsonRpcSuccess(response);
 
     const block = { number: '0x2', hash: '0xabc', parentHash: '0xdef' };
     vi.spyOn(provider.__target__, 'request').mockResolvedValue(block);
@@ -219,29 +229,15 @@ describe('connectProviderRpc', () => {
       jsonrpc: '2.0',
       method: 'eth_subscription',
       params: {
-        subscription,
+        subscription: response.result,
         result: expect.objectContaining({ number: '0x2' }),
       },
     });
   });
 
   describe('CAIP sessions', () => {
-    beforeEach(() => {
-      // Approve permission requests as soon as they are created.
-      wallet.messenger.subscribe('ApprovalController:stateChange', (state) => {
-        for (const { id, requestData } of Object.values(
-          state.pendingApprovals,
-        )) {
-          wallet.messenger.call('ApprovalController:acceptRequest', id, {
-            metadata: requestData?.metadata,
-            permissions: requestData?.permissions,
-          });
-        }
-      });
-    });
-
     it('creates, updates, reads and revokes a session', async () => {
-      const { requestCaip } = connect();
+      const { requestCaip } = await connect();
       const createSession = (
         chain: string,
       ): Parameters<RequestFunction>[0] => ({
@@ -278,11 +274,11 @@ describe('connectProviderRpc', () => {
     });
 
     it('partially revokes a session, keeping the remaining scopes', async () => {
-      const { requestCaip } = connect();
+      const { wallet, requestCaip } = await connect();
       const [address] = await wallet.messenger.call(
         'KeyringController:getAccounts',
       );
-      const scope = (chainId: string): Record<string, unknown> => ({
+      const scope = (chainId: string): Record<string, Json> => ({
         methods: ['eth_chainId'],
         notifications: [],
         accounts: [`eip155:${chainId}:${address}`],
@@ -313,17 +309,16 @@ describe('connectProviderRpc', () => {
     });
   });
 
-  it('does not destroy the engines while the stream is open', () => {
+  it('does not destroy the engines while the stream is open', async () => {
+    await connect();
     const destroySpy = vi.spyOn(JsonRpcEngine.prototype, 'destroy');
-
-    connect();
 
     expect(destroySpy).not.toHaveBeenCalled();
   });
 
   it('destroys both engines when the stream is destroyed', async () => {
+    const { walletStream } = await connect();
     const destroySpy = vi.spyOn(JsonRpcEngine.prototype, 'destroy');
-    const { walletStream } = connect();
 
     walletStream.destroy();
 
@@ -333,9 +328,9 @@ describe('connectProviderRpc', () => {
   });
 
   it('does not log "Premature close" errors when the stream is destroyed', async () => {
+    const { walletStream } = await connect();
     const destroySpy = vi.spyOn(JsonRpcEngine.prototype, 'destroy');
     const errorSpy = vi.spyOn(console, 'error');
-    const { walletStream } = connect();
 
     walletStream.destroy();
 
@@ -346,9 +341,9 @@ describe('connectProviderRpc', () => {
   });
 
   it('destroys both engines and logs the error when the stream errors', async () => {
+    const { walletStream } = await connect();
     const destroySpy = vi.spyOn(JsonRpcEngine.prototype, 'destroy');
     const errorSpy = vi.spyOn(console, 'error');
-    const { walletStream } = connect();
     const error = new Error('Boom');
 
     walletStream.destroy(error);
