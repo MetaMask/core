@@ -1,6 +1,9 @@
 /* eslint-disable */
-vi.mock('@nktkas/hyperliquid', () => ({}));
+vi.mock('@nktkas/hyperliquid', () => ({
+  HyperliquidError: class MockHyperliquidError extends Error {},
+}));
 
+import { HyperliquidError } from '@nktkas/hyperliquid';
 import type { MetaResponse } from '@nktkas/hyperliquid';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked, MockedClass, MockedFunction } from 'vitest';
@@ -457,7 +460,7 @@ describe('HyperLiquidProvider', () => {
       getCachedPositionsForDex: vi.fn().mockReturnValue(null),
       getCachedActiveAssetLeverage: vi.fn().mockReturnValue(null),
       getLiveActiveAssetLeverage: vi.fn().mockReturnValue(null),
-      expectActiveAssetLeverage: vi.fn(),
+      beginActiveAssetLeverageWrite: vi.fn().mockReturnValue(vi.fn()),
       updateFeatureFlags: vi.fn().mockResolvedValue(undefined),
       // Cache methods used by buildAssetMapping optimization
       setDexMetaCache: vi.fn(),
@@ -666,26 +669,61 @@ describe('HyperLiquidProvider', () => {
       ).toHaveBeenCalledTimes(1);
     });
 
-    it('marks earlier frames as not current before sending the update', async () => {
+    it('registers the write before sending the update and reports it applied', async () => {
       // The stream still reports 5x when this order asks for 10x.
       mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
         type: 'cross',
         value: 5,
       });
+      const finish = vi.fn();
+      const { beginActiveAssetLeverageWrite } = mockSubscriptionService;
+      beginActiveAssetLeverageWrite.mockReturnValue(finish);
       const { updateLeverage } = vi.mocked(
         mockClientService.getExchangeClient(),
       );
 
       await provider.placeOrder({ ...order, leverage: 10 });
 
-      const { expectActiveAssetLeverage } = mockSubscriptionService;
-      expect(expectActiveAssetLeverage).toHaveBeenCalledWith('BTC', user, {
+      expect(beginActiveAssetLeverageWrite).toHaveBeenCalledWith('BTC', user, {
         type: 'cross',
         value: 10,
       });
       expect(
-        expectActiveAssetLeverage.mock.invocationCallOrder[0],
+        beginActiveAssetLeverageWrite.mock.invocationCallOrder[0],
       ).toBeLessThan(updateLeverage.mock.invocationCallOrder[0]);
+      expect(finish).toHaveBeenCalledWith('applied');
+      expect(finish.mock.invocationCallOrder[0]).toBeGreaterThan(
+        updateLeverage.mock.invocationCallOrder[0],
+      );
+    });
+
+    it.each([
+      [
+        'rejected after a venue refusal',
+        Object.assign(new HyperliquidError('bad leverage'), {
+          name: 'ApiRequestError',
+        }),
+        'rejected',
+      ],
+      [
+        'applied after a transport failure',
+        new Error('socket closed'),
+        'applied',
+      ],
+    ] as const)('reports the write %s', async (_failure, error, outcome) => {
+      const finish = vi.fn();
+      mockSubscriptionService.beginActiveAssetLeverageWrite.mockReturnValue(
+        finish,
+      );
+      vi.mocked(
+        mockClientService.getExchangeClient().updateLeverage,
+      ).mockRejectedValueOnce(error);
+
+      const result = await provider.placeOrder(order);
+
+      expect(result).toMatchObject({ success: false });
+      expect(finish).toHaveBeenCalledTimes(1);
+      expect(finish).toHaveBeenCalledWith(outcome);
     });
   });
 

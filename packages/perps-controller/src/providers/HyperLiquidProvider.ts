@@ -7554,23 +7554,39 @@ export class HyperLiquidProvider implements PerpsProvider {
         accountContext,
         'Leverage update dispatch',
       );
-      // Frames received before this write may predate it; stop trusting them
-      // until one reports the setting sent here.
-      this.#subscriptionService.expectActiveAssetLeverage(
-        symbol,
-        accountContext.userAddress,
-        { type: marginMode, value: leverage },
-      );
-      const leverageResult = await exchangeClient.updateLeverage({
-        asset: assetId,
-        isCross: marginMode === 'cross',
-        leverage,
-      });
-
-      if (leverageResult.status !== 'ok') {
-        throw new Error(
-          `Failed to update leverage: ${JSON.stringify(leverageResult)}`,
+      // Frames received before or during this write may predate it.
+      const finishLeverageWrite =
+        this.#subscriptionService.beginActiveAssetLeverageWrite(
+          symbol,
+          accountContext.userAddress,
+          { type: marginMode, value: leverage },
         );
+      let outcome: 'applied' | 'rejected' = 'applied';
+      try {
+        const leverageResult = await exchangeClient.updateLeverage({
+          asset: assetId,
+          isCross: marginMode === 'cross',
+          leverage,
+        });
+
+        if (leverageResult.status !== 'ok') {
+          outcome = 'rejected';
+          throw new Error(
+            `Failed to update leverage: ${JSON.stringify(leverageResult)}`,
+          );
+        }
+      } catch (error) {
+        // The venue answered with a refusal, so its setting is unchanged. Any
+        // other failure may have reached the venue.
+        if (
+          error instanceof HyperliquidError &&
+          error.name === 'ApiRequestError'
+        ) {
+          outcome = 'rejected';
+        }
+        throw error;
+      } finally {
+        finishLeverageWrite(outcome);
       }
     } catch (error) {
       this.#recordUnsupportedAccountFromError(error, accountContext);

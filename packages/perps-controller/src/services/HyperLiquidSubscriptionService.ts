@@ -119,6 +119,23 @@ type ActiveAssetFrame = {
   data: ActiveAssetDataWsEvent;
 };
 
+type LeverageSetting = Pick<
+  ActiveAssetDataWsEvent['leverage'],
+  'type' | 'value'
+>;
+
+// This client's leverage writes for one wallet and market.
+type LeverageWriteState = {
+  // Writes registered and not yet answered.
+  inFlight: number;
+  // A write started while another was in flight, so the answer order does not
+  // tell which setting the venue applied last.
+  overlapped: boolean;
+  // The setting the venue may hold after the last answer, and the connection
+  // it was answered on. Null when overlapping writes make it unknown.
+  awaiting?: { setting: LeverageSetting | null; epoch: number };
+};
+
 type SubscriptionWallet = Pick<
   HyperLiquidWalletService,
   | 'createWalletAdapter'
@@ -282,17 +299,14 @@ export class HyperLiquidSubscriptionService {
 
   readonly #globalActiveAssetSubscriptions = new Map<string, ISubscription>();
 
+  // This client's leverage writes per `user|coin`. While one is in flight, or
+  // until a frame received after the last answer reports its setting, frames
+  // may predate the venue's state, so the live reader serves no leverage.
+  readonly #activeAssetLeverageWrites = new Map<string, LeverageWriteState>();
+
   // Per-caller activeAssetData streams (available to trade). The service owns
   // them so restoreSubscriptions() can reopen them on a replacement transport
   // and clearAll() can retire pending and open ones.
-  // Leverage settings this client has just sent per `user|coin`. Until a frame
-  // reports the sent setting, earlier frames may predate the write, so the
-  // live reader serves no leverage for that market.
-  readonly #pendingActiveAssetLeverage = new Map<
-    string,
-    Pick<ActiveAssetDataWsEvent['leverage'], 'type' | 'value'>
-  >();
-
   readonly #activeAssetDataStreams = new Set<{
     reopen: () => void;
     retire: () => void;
@@ -4844,12 +4858,18 @@ export class HyperLiquidSubscriptionService {
     symbol: string,
     userAddress: string,
   ): ActiveAssetDataWsEvent['leverage'] | null {
-    if (
-      this.#pendingActiveAssetLeverage.has(
-        `${userAddress.toLowerCase()}|${symbol}`,
-      )
-    ) {
-      return null;
+    const key = `${userAddress.toLowerCase()}|${symbol}`;
+    const writes = this.#activeAssetLeverageWrites.get(key);
+    if (writes) {
+      if (writes.inFlight > 0) {
+        return null;
+      }
+      if (writes.awaiting?.epoch === this.#clientService.getConnectionEpoch()) {
+        return null;
+      }
+      // Answered on an earlier connection: frames on this one were sent
+      // after that answer, so they reflect it.
+      this.#activeAssetLeverageWrites.delete(key);
     }
     return (
       this.#findLiveActiveAssetFrame(symbol, userAddress)?.leverage ?? null
@@ -4857,22 +4877,57 @@ export class HyperLiquidSubscriptionService {
   }
 
   /**
-   * Record a leverage setting about to be sent for a market. Frames do not
-   * count as current for `getLiveActiveAssetLeverage` until one reports it.
+   * Register a leverage write about to be sent for a market. Until it is
+   * answered, and then until a frame received after the answer reports its
+   * setting on the same connection, `getLiveActiveAssetLeverage` serves no
+   * leverage for that market.
    *
    * @param symbol - Market symbol, including any DEX prefix.
    * @param userAddress - Wallet the write is for.
-   * @param leverage - The margin mode and leverage being sent.
+   * @param setting - The margin mode and leverage being sent.
+   * @returns Call once with the write's outcome: `applied` when the venue
+   * accepted it or the outcome is unknown, `rejected` when the venue refused it.
    */
-  public expectActiveAssetLeverage(
+  public beginActiveAssetLeverageWrite(
     symbol: string,
     userAddress: string,
-    leverage: Pick<ActiveAssetDataWsEvent['leverage'], 'type' | 'value'>,
-  ): void {
-    this.#pendingActiveAssetLeverage.set(
-      `${userAddress.toLowerCase()}|${symbol}`,
-      leverage,
-    );
+    setting: LeverageSetting,
+  ): (outcome: 'applied' | 'rejected') => void {
+    const key = `${userAddress.toLowerCase()}|${symbol}`;
+    const writes = this.#activeAssetLeverageWrites.get(key) ?? {
+      inFlight: 0,
+      overlapped: false,
+    };
+    if (writes.inFlight > 0) {
+      writes.overlapped = true;
+    }
+    writes.inFlight += 1;
+    this.#activeAssetLeverageWrites.set(key, writes);
+    let finished = false;
+    return (outcome) => {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      writes.inFlight -= 1;
+      if (writes.overlapped) {
+        writes.awaiting = {
+          setting: null,
+          epoch: this.#clientService.getConnectionEpoch(),
+        };
+      } else if (outcome === 'applied') {
+        writes.awaiting = {
+          setting,
+          epoch: this.#clientService.getConnectionEpoch(),
+        };
+      }
+      if (writes.inFlight === 0) {
+        writes.overlapped = false;
+        if (!writes.awaiting) {
+          this.#activeAssetLeverageWrites.delete(key);
+        }
+      }
+    };
   }
 
   #findLiveActiveAssetFrame(
@@ -6565,13 +6620,16 @@ export class HyperLiquidSubscriptionService {
               epoch: this.#clientService.getConnectionEpoch(),
               data,
             };
-            const pendingKey = `${latest.user}|${symbol}`;
-            const pending = this.#pendingActiveAssetLeverage.get(pendingKey);
+            // A frame received after every write was answered, reporting the
+            // last answered setting, confirms the venue holds it.
+            const writesKey = `${latest.user}|${symbol}`;
+            const writes = this.#activeAssetLeverageWrites.get(writesKey);
             if (
-              pending?.type === data.leverage.type &&
-              pending.value === data.leverage.value
+              writes?.inFlight === 0 &&
+              writes.awaiting?.setting?.type === data.leverage.type &&
+              writes.awaiting.setting.value === data.leverage.value
             ) {
-              this.#pendingActiveAssetLeverage.delete(pendingKey);
+              this.#activeAssetLeverageWrites.delete(writesKey);
             }
             callback(data);
           },
@@ -7180,7 +7238,7 @@ export class HyperLiquidSubscriptionService {
     // Retire activeAssetData streams: pending opens drop their subscription
     // and open ones stop delivering frames.
     this.#activeAssetDataStreams.forEach((stream) => stream.retire());
-    this.#pendingActiveAssetLeverage.clear();
+    this.#activeAssetLeverageWrites.clear();
 
     // Clear order fill subscriptions; generations were bumped above.
     this.#orderFillSubscriptions.forEach((subscription) => {

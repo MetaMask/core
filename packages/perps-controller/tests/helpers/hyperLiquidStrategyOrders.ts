@@ -472,7 +472,7 @@ export function setUpStrategyProvider(): {
     getCachedActiveTwapOrders: vi.fn().mockReturnValue(null),
     getCachedActiveAssetLeverage: vi.fn().mockReturnValue(null),
     getLiveActiveAssetLeverage: vi.fn().mockReturnValue(null),
-    expectActiveAssetLeverage: vi.fn(),
+    beginActiveAssetLeverageWrite: vi.fn().mockReturnValue(vi.fn()),
     getFreshPositionsForAllDexs: vi.fn().mockReturnValue(null),
     getCachedPositions: vi.fn().mockReturnValue([]),
     updateFeatureFlags: vi.fn().mockResolvedValue(undefined),
