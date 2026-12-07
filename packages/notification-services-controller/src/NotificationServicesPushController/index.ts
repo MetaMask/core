@@ -16,5 +16,6 @@ export type {
   NotificationServicesPushControllerDisablePushNotificationsAction,
   NotificationServicesPushControllerUpdateTriggerPushNotificationsAction,
   NotificationServicesPushControllerDeletePushNotificationLinksAction,
+  NotificationServicesPushControllerResetStateAction,
   NotificationServicesPushControllerMethodActions,
 } from './NotificationServicesPushController-method-action-types.js';

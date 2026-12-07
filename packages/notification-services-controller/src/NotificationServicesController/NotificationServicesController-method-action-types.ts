@@ -101,6 +101,15 @@ export type NotificationServicesControllerDisableNotificationServicesAction = {
 };
 
 /**
+ * Resets notification and push controller state and internal initialization
+ * latches (for example on wallet reset) without making network requests.
+ */
+export type NotificationServicesControllerResetStateAction = {
+  type: `NotificationServicesController:resetState`;
+  handler: NotificationServicesController['resetState'];
+};
+
+/**
  * Disables wallet-activity subscriptions for the given accounts.
  *
  * This only writes the Trigger API. The device's FCM links stay in place,
@@ -264,6 +273,7 @@ export type NotificationServicesControllerMethodActions =
   | NotificationServicesControllerCreateOnChainTriggersAction
   | NotificationServicesControllerEnableMetamaskNotificationsAction
   | NotificationServicesControllerDisableNotificationServicesAction
+  | NotificationServicesControllerResetStateAction
   | NotificationServicesControllerDisableAccountsAction
   | NotificationServicesControllerEnableAccountsAction
   | NotificationServicesControllerFetchAndUpdateMetamaskNotificationsAction

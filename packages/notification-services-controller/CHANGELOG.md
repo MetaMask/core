@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `resetState()` to `NotificationServicesController` and `NotificationServicesPushController` to clear persisted notification/push state and internal initialization latches without making network requests.
+
 ### Changed
 
+- **BREAKING:** Change `NotificationServicesPushController` `defaultState.isPushEnabled` from `true` to `false` so uninitialized devices do not report push as enabled before obtaining a token.
+- Await push registration in `NotificationServicesController.createOnChainTriggers()` before marking notifications enabled, and re-arm push initialization on `NotificationServicesPushController:stateChange` when push is disabled or missing a token.
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.3.0` ([#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851), [#11936](https://github.com/MetaMask/core/pull/11936))
 - Bump `@metamask/authenticated-user-storage` from `^4.2.0` to `^4.3.0` ([#11851](https://github.com/MetaMask/core/pull/11851))

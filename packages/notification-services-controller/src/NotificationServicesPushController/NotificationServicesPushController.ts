@@ -38,6 +38,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'disablePushNotifications',
   'updateTriggerPushNotifications',
   'deletePushNotificationLinks',
+  'resetState',
 ] as const;
 
 export type NotificationServicesPushControllerGetStateAction =
@@ -81,7 +82,7 @@ export type NotificationServicesPushControllerMessenger = Messenger<
 >;
 
 export const defaultState: NotificationServicesPushControllerState = {
-  isPushEnabled: true,
+  isPushEnabled: false,
   fcmToken: '',
   isUpdatingFCMToken: false,
 };
@@ -391,6 +392,16 @@ export class NotificationServicesPushController extends BaseController<
 
     // Update State
     this.#updatePushState({ type: 'disable' });
+  }
+
+  /**
+   * Resets push notification controller state and unsubscribes any active
+   * foreground listener without calling deactivation endpoints.
+   */
+  public resetState(): void {
+    this.#pushListenerUnsubscribe?.();
+    this.#pushListenerUnsubscribe = undefined;
+    this.update(() => ({ ...defaultState }));
   }
 
   /**
