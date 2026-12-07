@@ -7696,19 +7696,32 @@ export class HyperLiquidProvider implements PerpsProvider {
       return false;
     }
 
-    const liveLeverage =
-      accountContext.network === this.#clientService.getNetwork()
-        ? this.#subscriptionService.getLiveActiveAssetLeverage(
-            symbol,
-            accountContext.userAddress,
-          )
-        : null;
+    const isCurrentNetwork =
+      accountContext.network === this.#clientService.getNetwork();
+    const liveLeverage = isCurrentNetwork
+      ? this.#subscriptionService.getLiveActiveAssetLeverage(
+          symbol,
+          accountContext.userAddress,
+        )
+      : null;
 
     if (guard.appliedLocally) {
-      return (
-        liveLeverage === null ||
-        (liveLeverage.type === marginMode && liveLeverage.value === leverage)
-      );
+      if (liveLeverage !== null) {
+        return (
+          liveLeverage.type === marginMode && liveLeverage.value === leverage
+        );
+      }
+      if (
+        isCurrentNetwork &&
+        this.#subscriptionService.hasPostSettlementActiveAssetLeverageConflict?.(
+          symbol,
+          accountContext.userAddress,
+          { type: marginMode, value: leverage },
+        )
+      ) {
+        return false;
+      }
+      return true;
     }
 
     return liveLeverage?.type === marginMode && liveLeverage.value === leverage;
@@ -7961,38 +7974,6 @@ export class HyperLiquidProvider implements PerpsProvider {
   }
 
   /**
-   * Serializes fallback leverage re-application and order dispatch per
-   * `(network, wallet, symbol)` so concurrent orders with different leverages
-   * take turns cleanly instead of invalidating each other during signing.
-   *
-   * @param key - Leverage write key for `(network, wallet, symbol)`.
-   * @param fn - Fallback verify + dispatch routine to run exclusively.
-   * @returns The result of `fn`.
-   */
-  async #runWithLeverageFallbackTurn<Result>(
-    key: string,
-    fn: () => Promise<Result>,
-  ): Promise<Result> {
-    const previous = this.#leverageFallbackChains.get(key) ?? Promise.resolve();
-    let releaseCurrent: (() => void) | undefined;
-    const current = new Promise<void>((resolve) => {
-      releaseCurrent = resolve;
-    });
-    const tail = previous.then(() => current);
-    this.#leverageFallbackChains.set(key, tail);
-
-    await previous;
-    try {
-      return await fn();
-    } finally {
-      releaseCurrent?.();
-      if (this.#leverageFallbackChains.get(key) === tail) {
-        this.#leverageFallbackChains.delete(key);
-      }
-    }
-  }
-
-  /**
    * Executes an order dispatch protected by a leverage guard. If the transport
    * boundary refuses dispatch because leverage was invalidated in a concurrent
    * turn, the SDK's per-wallet execution lock has already been released so
@@ -8028,8 +8009,20 @@ export class HyperLiquidProvider implements PerpsProvider {
       }
     }
 
+    // Serialize fallback leverage re-application and order dispatch per
+    // `(network, wallet, symbol)` so concurrent orders with different leverages
+    // take turns cleanly instead of invalidating each other during signing.
     const key = this.#getLeverageWriteKey(guard.accountContext, guard.symbol);
-    return await this.#runWithLeverageFallbackTurn(key, async () => {
+    const previous = this.#leverageFallbackChains.get(key) ?? Promise.resolve();
+    let releaseCurrent: (() => void) | undefined;
+    const current = new Promise<void>((resolve) => {
+      releaseCurrent = resolve;
+    });
+    const tail = previous.then(() => current);
+    this.#leverageFallbackChains.set(key, tail);
+
+    await previous;
+    try {
       for (let attempt = 1; attempt <= remainingAttempts; attempt += 1) {
         await this.#verifyOrderLeverageBeforeDispatch(guard);
         try {
@@ -8049,7 +8042,12 @@ export class HyperLiquidProvider implements PerpsProvider {
       throw new Error(
         `Failed to confirm leverage before order dispatch for ${guard.symbol}`,
       );
-    });
+    } finally {
+      releaseCurrent?.();
+      if (this.#leverageFallbackChains.get(key) === tail) {
+        this.#leverageFallbackChains.delete(key);
+      }
+    }
   }
 
   /**

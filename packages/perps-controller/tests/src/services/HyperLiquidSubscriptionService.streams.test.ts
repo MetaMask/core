@@ -1362,6 +1362,74 @@ describe('HyperLiquidSubscriptionService', () => {
         ).toStrictEqual(sentFrame.leverage);
       });
 
+      it('reports a post-settlement leverage conflict when a conflicting frame arrives after an applied write', async () => {
+        const emit = await openStream();
+        const fiveX = { type: 'cross', value: 5 } as const;
+        const tenX = { type: 'cross', value: 10 } as const;
+        const fiveXFrame = { ...frame, leverage: fiveX };
+        const tenXFrame = { ...frame, leverage: tenX };
+
+        // Start from a pre-write 10x frame, then apply 5x.
+        emit(tenXFrame);
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', fiveX)('applied');
+
+        // Pre-write 10x frame does not count as a post-settlement conflict.
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        expect(
+          service.hasPostSettlementActiveAssetLeverageConflict(
+            'BTC',
+            '0x123',
+            fiveX,
+          ),
+        ).toBe(false);
+
+        // Once a post-settlement 10x frame arrives, live leverage remains null
+        // while the conflict is surfaced explicitly.
+        emit(tenXFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        expect(
+          service.hasPostSettlementActiveAssetLeverageConflict(
+            'BTC',
+            '0x123',
+            fiveX,
+          ),
+        ).toBe(true);
+
+        // Reconnecting without a fresh frame preserves the conflict.
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        expect(
+          service.hasPostSettlementActiveAssetLeverageConflict(
+            'BTC',
+            '0x123',
+            fiveX,
+          ),
+        ).toBe(true);
+
+        // Reapplying 5x supersedes the earlier post-settlement conflict.
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', fiveX)('applied');
+        expect(
+          service.hasPostSettlementActiveAssetLeverageConflict(
+            'BTC',
+            '0x123',
+            fiveX,
+          ),
+        ).toBe(false);
+
+        // A matching post-settlement 5x frame clears the awaiting guard.
+        emit(fiveXFrame);
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(fiveX);
+        expect(
+          service.hasPostSettlementActiveAssetLeverageConflict(
+            'BTC',
+            '0x123',
+            fiveX,
+          ),
+        ).toBe(false);
+      });
+
       it('serves live leverage again once the venue rejects the write', async () => {
         await openStream();
 

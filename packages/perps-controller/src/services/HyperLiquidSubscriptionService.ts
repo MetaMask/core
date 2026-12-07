@@ -144,8 +144,14 @@ type LeverageWriteState = {
   hasUnresolvedUnknown: boolean;
   // The setting the venue may hold after the last answer, and the connection
   // it was answered on. `setting` is null when overlapping writes or an
-  // unknown outcome leave the setting indeterminate.
-  awaiting?: { setting: LeverageSetting | null; epoch: number };
+  // unknown outcome leave the setting indeterminate. `lastPostSettlementLeverage`
+  // records the latest live `activeAssetData` leverage received after that
+  // settlement while reads remain suppressed.
+  awaiting?: {
+    setting: LeverageSetting | null;
+    epoch: number;
+    lastPostSettlementLeverage?: LeverageSetting;
+  };
 };
 
 type SubscriptionWallet = Pick<
@@ -4871,6 +4877,7 @@ export class HyperLiquidSubscriptionService {
     userAddress: string,
   ): ActiveAssetDataWsEvent['leverage'] | null {
     const key = `${userAddress.toLowerCase()}|${symbol}`;
+    const liveFrame = this.#findLiveActiveAssetFrame(symbol, userAddress);
     const writes = this.#activeAssetLeverageWrites.get(key);
     if (writes) {
       if (writes.inFlight > 0) {
@@ -4885,11 +4892,40 @@ export class HyperLiquidSubscriptionService {
       }
       // Answered on an earlier connection with no unresolved unknown write:
       // frames on this connection postdate every answered write, so they
-      // reflect it.
-      this.#activeAssetLeverageWrites.delete(key);
+      // reflect it. Keep an unconfirmed post-settlement conflict until a
+      // frame arrives on this connection so callers do not treat null as safe.
+      if (liveFrame || !writes.awaiting?.lastPostSettlementLeverage) {
+        this.#activeAssetLeverageWrites.delete(key);
+      }
+    }
+    return liveFrame?.leverage ?? null;
+  }
+
+  /**
+   * Check whether a live `activeAssetData` frame received after a leverage
+   * write settled reports a different setting than `expected` while
+   * `getLiveActiveAssetLeverage` is still suppressing reads.
+   *
+   * @param symbol - Market symbol, including any DEX prefix.
+   * @param userAddress - Wallet the frame must belong to.
+   * @param expected - The margin mode and leverage the caller expects.
+   * @returns True when a post-settlement frame reported a conflicting setting.
+   */
+  public hasPostSettlementActiveAssetLeverageConflict(
+    symbol: string,
+    userAddress: string,
+    expected: LeverageSetting,
+  ): boolean {
+    const key = `${userAddress.toLowerCase()}|${symbol}`;
+    const postSettlementLeverage =
+      this.#activeAssetLeverageWrites.get(key)?.awaiting
+        ?.lastPostSettlementLeverage;
+    if (!postSettlementLeverage) {
+      return false;
     }
     return (
-      this.#findLiveActiveAssetFrame(symbol, userAddress)?.leverage ?? null
+      postSettlementLeverage.type !== expected.type ||
+      postSettlementLeverage.value !== expected.value
     );
   }
 
@@ -6658,16 +6694,37 @@ export class HyperLiquidSubscriptionService {
             // A frame received after every write was answered, on the same
             // connection epoch and reporting the last answered setting,
             // confirms the venue holds it (and resolves any prior unknown
-            // outcome).
+            // outcome). Any other post-settlement frame is recorded so
+            // order-dispatch guards can distinguish a conflicting live frame
+            // from an unavailable stream while reads remain suppressed.
             const writesKey = `${latest.user}|${symbol}`;
             const writes = this.#activeAssetLeverageWrites.get(writesKey);
-            if (
-              writes?.inFlight === 0 &&
-              writes.awaiting?.epoch === latest.epoch &&
-              writes.awaiting.setting?.type === data.leverage.type &&
-              writes.awaiting.setting.value === data.leverage.value
+            if (writes?.inFlight === 0 && writes.awaiting) {
+              if (
+                !writes.hasUnresolvedUnknown &&
+                writes.awaiting.epoch !== latest.epoch
+              ) {
+                this.#activeAssetLeverageWrites.delete(writesKey);
+              } else if (
+                writes.awaiting.epoch === latest.epoch &&
+                writes.awaiting.setting?.type === data.leverage.type &&
+                writes.awaiting.setting.value === data.leverage.value
+              ) {
+                this.#activeAssetLeverageWrites.delete(writesKey);
+              } else if (latest.epoch >= writes.awaiting.epoch) {
+                writes.awaiting.lastPostSettlementLeverage = {
+                  type: data.leverage.type,
+                  value: data.leverage.value,
+                };
+              }
+            } else if (
+              writes?.awaiting &&
+              latest.epoch >= writes.awaiting.epoch
             ) {
-              this.#activeAssetLeverageWrites.delete(writesKey);
+              writes.awaiting.lastPostSettlementLeverage = {
+                type: data.leverage.type,
+                value: data.leverage.value,
+              };
             }
             callback(data);
           },
