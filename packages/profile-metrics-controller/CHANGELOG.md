@@ -19,6 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** Add `KeyringController:isUnlocked` to the allowed actions for the `ProfileMetricsController` messenger so pending syncs can check lock state before execution ([#11978](https://github.com/MetaMask/core/pull/11978))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 
+### Fixed
+
+- Defer initial enqueue and backfill completion until accounts are loaded, preserving queued accounts during preparation ([#????](https://github.com/MetaMask/core/pull/????))
+
 ## [6.0.0]
 
 ### Added
