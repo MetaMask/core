@@ -706,9 +706,9 @@ describe('HyperLiquidProvider', () => {
         'rejected',
       ],
       [
-        'applied after a transport failure',
+        'unknown after a transport failure',
         new Error('socket closed'),
-        'applied',
+        'unknown',
       ],
     ] as const)('reports the write %s', async (_failure, error, outcome) => {
       const finish = vi.fn();
@@ -724,6 +724,116 @@ describe('HyperLiquidProvider', () => {
       expect(result).toMatchObject({ success: false });
       expect(finish).toHaveBeenCalledTimes(1);
       expect(finish).toHaveBeenCalledWith(outcome);
+    });
+
+    it('still sends updateLeverage after a timed-out write and reconnect snapshot until a confirmed write settles', async () => {
+      const { HyperLiquidSubscriptionService: RealSubscriptionService } =
+        await vi.importActual<
+          typeof import('../../../src/services/HyperLiquidSubscriptionService.js')
+        >('../../../src/services/HyperLiquidSubscriptionService.js');
+
+      let epoch = 1;
+      const listeners: ((data: unknown) => void)[] = [];
+      const realClientService = {
+        ...mockClientService,
+        ensureTransportReady: vi.fn().mockResolvedValue(undefined),
+        getConnectionEpoch: vi.fn(() => epoch),
+        getSubscriptionClient: vi.fn(() => ({
+          activeAssetData: vi.fn(
+            async (_params: unknown, callback: (data: unknown) => void) => {
+              listeners.push(callback);
+              return { unsubscribe: vi.fn().mockResolvedValue(undefined) };
+            },
+          ),
+        })),
+      } as unknown as HyperLiquidClientService;
+
+      const realSubscriptionService = new RealSubscriptionService(
+        realClientService,
+        mockWalletService,
+        createMockInfrastructure(),
+      );
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockImplementation(
+        (symbol, userAddress) =>
+          realSubscriptionService.getLiveActiveAssetLeverage(
+            symbol,
+            userAddress,
+          ),
+      );
+      mockSubscriptionService.beginActiveAssetLeverageWrite.mockImplementation(
+        (symbol, userAddress, setting) =>
+          realSubscriptionService.beginActiveAssetLeverageWrite(
+            symbol,
+            userAddress,
+            setting,
+          ),
+      );
+
+      const cleanup = realSubscriptionService.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+      });
+      await vi.waitFor(() => {
+        expect(listeners).toHaveLength(1);
+      });
+
+      const frame5x = {
+        user,
+        coin: 'BTC',
+        leverage: { type: 'cross' as const, value: 5 },
+        maxTradeSzs: ['10', '10'] as [string, string],
+        availableToTrade: ['1000', '1000'] as [string, string],
+        markPx: '50000',
+      };
+      listeners[0](frame5x);
+
+      const { updateLeverage } = vi.mocked(
+        mockClientService.getExchangeClient(),
+      );
+      // 5x -> 10x write times out locally before the venue answers.
+      updateLeverage.mockRejectedValueOnce(new Error('Request timeout'));
+      const timedOutOrder = await provider.placeOrder({
+        ...order,
+        leverage: 10,
+      });
+      expect(timedOutOrder).toMatchObject({ success: false });
+      expect(updateLeverage).toHaveBeenCalledTimes(1);
+      expect(updateLeverage).toHaveBeenLastCalledWith({
+        asset: 0,
+        isCross: true,
+        leverage: 10,
+      });
+
+      // Reconnect opens a replacement socket that snapshots 5x before the
+      // venue processes the earlier 10x write and pushes 10x.
+      epoch = 2;
+      await realSubscriptionService.restoreSubscriptions();
+      await vi.waitFor(() => {
+        expect(listeners).toHaveLength(2);
+      });
+      listeners[1](frame5x);
+
+      // The next 5x order must not trust the snapshot and must send updateLeverage.
+      const recoveryOrder = await provider.placeOrder({
+        ...order,
+        leverage: 5,
+      });
+      expect(recoveryOrder).toMatchObject({ success: true });
+      expect(updateLeverage).toHaveBeenCalledTimes(2);
+      expect(updateLeverage).toHaveBeenLastCalledWith({
+        asset: 0,
+        isCross: true,
+        leverage: 5,
+      });
+
+      // Once a fresh post-settlement frame confirms 5x, the following matching
+      // order resumes skipping updateLeverage.
+      listeners[1](frame5x);
+      const skippedOrder = await provider.placeOrder({ ...order, leverage: 5 });
+      expect(skippedOrder).toMatchObject({ success: true });
+      expect(updateLeverage).toHaveBeenCalledTimes(2);
+
+      cleanup();
     });
   });
 

@@ -7561,7 +7561,7 @@ export class HyperLiquidProvider implements PerpsProvider {
           accountContext.userAddress,
           { type: marginMode, value: leverage },
         );
-      let outcome: 'applied' | 'rejected' = 'applied';
+      let outcome: 'applied' | 'rejected' | 'unknown' = 'unknown';
       try {
         const leverageResult = await exchangeClient.updateLeverage({
           asset: assetId,
@@ -7575,9 +7575,11 @@ export class HyperLiquidProvider implements PerpsProvider {
             `Failed to update leverage: ${JSON.stringify(leverageResult)}`,
           );
         }
+        outcome = 'applied';
       } catch (error) {
         // The venue answered with a refusal, so its setting is unchanged. Any
-        // other failure may have reached the venue.
+        // other failure (timeout, dropped transport, etc.) leaves the outcome
+        // unknown because the venue may still apply the write.
         if (
           error instanceof HyperliquidError &&
           error.name === 'ApiRequestError'

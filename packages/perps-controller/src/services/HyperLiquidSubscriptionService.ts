@@ -124,6 +124,8 @@ type LeverageSetting = Pick<
   'type' | 'value'
 >;
 
+type LeverageWriteOutcome = 'applied' | 'rejected' | 'unknown';
+
 // This client's leverage writes for one wallet and market.
 type LeverageWriteState = {
   // Writes registered and not yet answered.
@@ -131,9 +133,16 @@ type LeverageWriteState = {
   // A write started while another was in flight, so the answer order does not
   // tell which setting the venue applied last.
   overlapped: boolean;
+  // A write in the current in-flight batch confirmed on the venue.
+  hadApplied: boolean;
+  // A write in the current in-flight batch failed with an unknown outcome
+  // (e.g. timeout or transport loss), so the venue may still apply it later.
+  hadUnknown: boolean;
   // The setting the venue may hold after the last answer, and the connection
-  // it was answered on. Null when overlapping writes make it unknown.
-  awaiting?: { setting: LeverageSetting | null; epoch: number };
+  // it was answered on. `setting` is null when overlapping writes or an
+  // unknown outcome leave the setting indeterminate. `epoch` is null when an
+  // unknown outcome may still be processed by the venue across a reconnect.
+  awaiting?: { setting: LeverageSetting | null; epoch: number | null };
 };
 
 type SubscriptionWallet = Pick<
@@ -4864,7 +4873,11 @@ export class HyperLiquidSubscriptionService {
       if (writes.inFlight > 0) {
         return null;
       }
-      if (writes.awaiting?.epoch === this.#clientService.getConnectionEpoch()) {
+      if (
+        writes.awaiting &&
+        (writes.awaiting.epoch === null ||
+          writes.awaiting.epoch === this.#clientService.getConnectionEpoch())
+      ) {
         return null;
       }
       // Answered on an earlier connection: frames on this one were sent
@@ -4879,24 +4892,28 @@ export class HyperLiquidSubscriptionService {
   /**
    * Register a leverage write about to be sent for a market. Until it is
    * answered, and then until a frame received after the answer reports its
-   * setting on the same connection, `getLiveActiveAssetLeverage` serves no
-   * leverage for that market.
+   * setting on the same connection (or a later confirmed write resolves an
+   * unknown outcome), `getLiveActiveAssetLeverage` serves no leverage for that
+   * market.
    *
    * @param symbol - Market symbol, including any DEX prefix.
    * @param userAddress - Wallet the write is for.
    * @param setting - The margin mode and leverage being sent.
    * @returns Call once with the write's outcome: `applied` when the venue
-   * accepted it or the outcome is unknown, `rejected` when the venue refused it.
+   * accepted it, `rejected` when the venue refused it, or `unknown` when the
+   * request failed without a venue response (e.g. timeout or transport loss).
    */
   public beginActiveAssetLeverageWrite(
     symbol: string,
     userAddress: string,
     setting: LeverageSetting,
-  ): (outcome: 'applied' | 'rejected') => void {
+  ): (outcome: LeverageWriteOutcome) => void {
     const key = `${userAddress.toLowerCase()}|${symbol}`;
     const writes = this.#activeAssetLeverageWrites.get(key) ?? {
       inFlight: 0,
       overlapped: false,
+      hadApplied: false,
+      hadUnknown: false,
     };
     if (writes.inFlight > 0) {
       writes.overlapped = true;
@@ -4914,19 +4931,26 @@ export class HyperLiquidSubscriptionService {
         return;
       }
       writes.inFlight -= 1;
-      if (writes.overlapped) {
+      if (outcome === 'applied') {
+        writes.hadApplied = true;
+      } else if (outcome === 'unknown') {
+        writes.hadUnknown = true;
+      }
+      if (writes.hadUnknown) {
         writes.awaiting = {
           setting: null,
-          epoch: this.#clientService.getConnectionEpoch(),
+          epoch: null,
         };
-      } else if (outcome === 'applied') {
+      } else if (writes.hadApplied) {
         writes.awaiting = {
-          setting,
+          setting: writes.overlapped ? null : setting,
           epoch: this.#clientService.getConnectionEpoch(),
         };
       }
       if (writes.inFlight === 0) {
         writes.overlapped = false;
+        writes.hadApplied = false;
+        writes.hadUnknown = false;
         if (!writes.awaiting) {
           this.#activeAssetLeverageWrites.delete(key);
         }
