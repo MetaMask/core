@@ -504,6 +504,14 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
       if (!this.#isInitialDelayComplete()) {
         return { status: 'skipped', reason: 'initial_delay' };
       }
+      if (
+        !immediate &&
+        Object.keys(this.state.syncQueue).length === 0 &&
+        this.#proofReconciliationAttempted
+      ) {
+        return { status: 'completed', queue: null, reconciliation: [] };
+      }
+      
       this.update((state) => {
         state.profileMetricsSyncStatus = 'syncing';
       });
