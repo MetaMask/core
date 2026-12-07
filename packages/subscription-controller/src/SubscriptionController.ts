@@ -14,9 +14,9 @@ import { BigNumber } from 'bignumber.js';
 import deepEqual from 'fast-deep-equal';
 
 import {
-  ACTIVE_SUBSCRIPTION_STATUSES,
   controllerName,
   DEFAULT_POLLING_INTERVAL,
+  EXISTING_SUBSCRIPTION_STATUSES,
   REFUND_ELIGIBLE_COUNTRIES,
   SubscriptionControllerErrorMessage,
   SubscriptionDelegationServiceErrorMessage,
@@ -76,7 +76,6 @@ import type {
   CacheLastSelectedPaymentMethodRequest,
   SubmitSponsorshipIntentsMethodParams,
   RecurringInterval,
-  SubscriptionStatus,
   LinkRewardsRequest,
   StartCryptoSubscriptionResponse,
   StartSubscriptionResponse,
@@ -1427,17 +1426,7 @@ export class SubscriptionController extends StaticIntervalPollingController()<
 
     const isValid =
       !subscription ||
-      (
-        [
-          SUBSCRIPTION_STATUSES.awaitingFunds,
-          SUBSCRIPTION_STATUSES.pastDue,
-          SUBSCRIPTION_STATUSES.unpaid,
-          SUBSCRIPTION_STATUSES.paused,
-          SUBSCRIPTION_STATUSES.provisional,
-          SUBSCRIPTION_STATUSES.active,
-          SUBSCRIPTION_STATUSES.trialing,
-        ] as SubscriptionStatus[]
-      ).includes(subscription.status);
+      EXISTING_SUBSCRIPTION_STATUSES.includes(subscription.status);
     if (!isValid) {
       throw new Error(
         SubscriptionControllerErrorMessage.SubscriptionNotValidForCryptoApproval,
@@ -1446,14 +1435,13 @@ export class SubscriptionController extends StaticIntervalPollingController()<
   }
 
   #assertIsUserNotSubscribed({ products }: { products: ProductType[] }): void {
-    const subscription = this.state.subscriptions.find((sub) =>
-      sub.products.some((product) => products.includes(product.name)),
+    const alreadySubscribed = this.state.subscriptions.some(
+      (sub) =>
+        EXISTING_SUBSCRIPTION_STATUSES.includes(sub.status) &&
+        sub.products.some((product) => products.includes(product.name)),
     );
 
-    if (
-      subscription &&
-      ACTIVE_SUBSCRIPTION_STATUSES.includes(subscription.status)
-    ) {
+    if (alreadySubscribed) {
       throw new Error(SubscriptionControllerErrorMessage.UserAlreadySubscribed);
     }
   }

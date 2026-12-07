@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/money-account-balance-service` from `^3.2.2` to `^3.2.3` ([#11943](https://github.com/MetaMask/core/pull/11943))
 
+### Fixed
+
+- Reject subscription starts with `UserAlreadySubscribed` before checkout side effects when the same product already has an `awaiting_funds`, `paused`, `past_due`, or `unpaid` subscription ([#11950](https://github.com/MetaMask/core/pull/11950))
+
 ## [17.0.0]
 
 ### Added
