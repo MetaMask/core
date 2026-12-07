@@ -317,6 +317,9 @@ export function setUpAccountSignerSuite(): AccountSignerSuite {
     getCachedOrders: vi.fn().mockReturnValue([]),
     getOrdersCacheIfInitialized: vi.fn().mockReturnValue(null),
     setUserAbstractionMode: vi.fn(),
+    captureOrderAckContext: vi
+      .fn()
+      .mockReturnValue({ binding: {}, dexBinding: {}, epoch: 1 }),
     reconcileRestingOrderAck: vi.fn(),
   } as Partial<HyperLiquidSubscriptionService> as Mocked<HyperLiquidSubscriptionService>;
   MockedHyperLiquidClientService.mockImplementation(function () {

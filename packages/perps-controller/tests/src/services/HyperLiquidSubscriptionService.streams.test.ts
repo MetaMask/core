@@ -1966,7 +1966,7 @@ describe('HyperLiquidSubscriptionService', () => {
     unsubscribeOrders();
   });
 
-  it('publishes replacements with a new order ID on the complete stream', async () => {
+  it('publishes replacements with a new order ID on both complete and legacy streams', async () => {
     await service.updateFeatureFlags(false, [], [], []);
     const subscription = { unsubscribe: vi.fn().mockResolvedValue(undefined) };
     mockSubscriptionClient.openOrders.mockResolvedValue(subscription);
@@ -1994,11 +1994,56 @@ describe('HyperLiquidSubscriptionService', () => {
       undefined,
       true,
     );
+    expect(legacy).toHaveBeenCalledTimes(2);
     expect(legacy).toHaveBeenLastCalledWith([
-      expect.objectContaining({ orderId: '1' }),
+      expect.objectContaining({ orderId: '2' }),
+    ]);
+    expect(service.getOrdersCacheIfInitialized()).toStrictEqual([
+      expect.objectContaining({ orderId: '2' }),
     ]);
     unsubscribeLegacy();
     unsubscribeComplete();
+  });
+
+  it('publishes updates to triggerPrice and reduceOnly on the legacy stream', async () => {
+    await service.updateFeatureFlags(false, [], [], []);
+    const subscription = { unsubscribe: vi.fn().mockResolvedValue(undefined) };
+    mockSubscriptionClient.openOrders.mockResolvedValue(subscription);
+    const legacy = vi.fn();
+    const unsubscribeLegacy = service.subscribeToOrders({ callback: legacy });
+    await vi.runAllTimersAsync();
+
+    const publishOrder = (overrides: Record<string, unknown>): void => {
+      mockSubscriptionClient.openOrders.mock.calls[0][1]({
+        dex: '',
+        orders: [
+          {
+            oid: 10,
+            coin: 'BTC',
+            side: 'A',
+            sz: '1',
+            limitPx: '50000',
+            isTrigger: true,
+            triggerPx: '49000',
+            reduceOnly: false,
+            ...overrides,
+          },
+        ],
+      });
+    };
+    publishOrder({});
+    publishOrder({ triggerPx: '48500' });
+    publishOrder({ triggerPx: '48500', reduceOnly: true });
+
+    expect(legacy).toHaveBeenCalledTimes(3);
+    expect(legacy).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        orderId: '10',
+        triggerPrice: '48500',
+        reduceOnly: true,
+      }),
+    ]);
+    unsubscribeLegacy();
   });
 
   describe('Position Subscriptions', () => {

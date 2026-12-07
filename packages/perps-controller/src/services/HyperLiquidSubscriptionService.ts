@@ -112,6 +112,19 @@ import { OrderBookTransportPool } from './OrderBookTransportPool.js';
  */
 type UserDataBinding = { address: Hex; discoveringDexs: boolean };
 
+/**
+ * Snapshot of the active user-data stream binding and connection epoch
+ * captured before submitting an order to the exchange. Passed back to
+ * `reconcileRestingOrderAck` so a deferred ACK that settles after a reconnect,
+ * stream reset, DEX toggle, or account switch is not published into the new
+ * stream's caches.
+ */
+export type RestingOrderAckContext = {
+  readonly binding?: object;
+  readonly dexBinding?: object;
+  readonly epoch: number;
+};
+
 // The last activeAssetData frame for a wallet and market, with its leverage
 // setting and the connection it arrived on.
 type ActiveAssetFrame = {
@@ -543,6 +556,11 @@ export class HyperLiquidSubscriptionService {
   #orderUpdatesSubscription?: ISubscription;
 
   #orderUpdatesSubscriptionPromise?: Promise<void>;
+
+  // Connection epoch for which reconciliation maps (#finalOrderIds,
+  // #openOrderOverlays, #reconciledRestingOrders) have already been rotated.
+  // Reset to undefined on teardown so the next connection starts fresh.
+  #reconciliationEpoch?: number;
 
   // Order ids reported final (filled, cancelled, rejected...) by orderUpdates,
   // mapped to the connection epoch that reported them. A final status is never
@@ -1257,7 +1275,7 @@ export class HyperLiquidSubscriptionService {
     return orders
       .map(
         (ord) =>
-          `${ord.symbol}:${ord.side}:${ord.size}:${ord.price}:${ord.orderType}:${ord.parentOrderId ?? ''}:${ord.takeProfitOrderId ?? ''}:${ord.takeProfitPrice ?? ''}:${ord.stopLossOrderId ?? ''}:${ord.stopLossPrice ?? ''}`,
+          `${ord.orderId}:${ord.symbol}:${ord.side}:${ord.size}:${ord.originalSize ?? ''}:${ord.price}:${ord.orderType}:${ord.detailedOrderType ?? ''}:${ord.status ?? ''}:${ord.triggerPrice ?? ''}:${ord.isTrigger ? '1' : '0'}:${ord.triggerOrderType ?? ''}:${ord.reduceOnly ? '1' : '0'}:${ord.isPositionTpsl ? '1' : '0'}:${ord.isSynthetic ? '1' : '0'}:${ord.parentOrderId ?? ''}:${ord.takeProfitOrderId ?? ''}:${ord.takeProfitPrice ?? ''}:${ord.stopLossOrderId ?? ''}:${ord.stopLossPrice ?? ''}:${ord.strategyGroupId ?? ''}`,
       )
       .join('|');
   }
@@ -3313,11 +3331,15 @@ export class HyperLiquidSubscriptionService {
   /**
    * Discard order reconciliation records from older connection epochs while
    * keeping anything recorded on the current epoch (including updates that
-   * arrived on a new connection before its first snapshot).
+   * arrived on a new connection before its first snapshot). Runs at most once
+   * per connection epoch so repeated frames on the same connection stay O(1).
    *
    * @param epoch - Active connection epoch.
    */
   #pruneStaleEpochReconciliation(epoch: number): void {
+    if (this.#reconciliationEpoch === epoch) {
+      return;
+    }
     for (const [oid, entryEpoch] of this.#finalOrderIds) {
       if (entryEpoch !== epoch) {
         this.#finalOrderIds.delete(oid);
@@ -3333,6 +3355,7 @@ export class HyperLiquidSubscriptionService {
         this.#reconciledRestingOrders.delete(oid);
       }
     }
+    this.#reconciliationEpoch = epoch;
   }
 
   /**
@@ -3580,6 +3603,24 @@ export class HyperLiquidSubscriptionService {
   }
 
   /**
+   * Capture the active user-data stream binding and connection epoch before
+   * dispatching an order to the exchange. Pass the returned context to
+   * `reconcileRestingOrderAck` so a deferred ACK that settles after a
+   * reconnect, stream reset, DEX toggle, or account switch is ignored.
+   *
+   * @param symbol - Asset symbol (with optional HIP-3 DEX prefix) being ordered.
+   * @returns The captured stream binding and connection epoch context.
+   */
+  public captureOrderAckContext(symbol: string): RestingOrderAckContext {
+    const dex = parseAssetName(symbol).dex ?? '';
+    return {
+      binding: this.#userDataBinding,
+      dexBinding: this.#userDataDexBindings.get(dex),
+      epoch: this.#clientService.getConnectionEpoch(),
+    };
+  }
+
+  /**
    * Show a resting order the exchange just acknowledged without waiting for
    * the next throttled `openOrders` snapshot. The order is kept until a
    * snapshot lists it and is dropped as soon as `orderUpdates` reports it
@@ -3587,10 +3628,14 @@ export class HyperLiquidSubscriptionService {
    *
    * @param userAddress - The wallet that placed the order.
    * @param order - The acknowledged order, shaped as an `openOrders` row.
+   * @param context - Optional pre-await stream binding and epoch context
+   * captured via `captureOrderAckContext`; when provided, the ACK is skipped
+   * if the initiating binding or connection epoch was retired.
    */
   public reconcileRestingOrderAck(
     userAddress: string,
     order: FrontendOrder,
+    context?: RestingOrderAckContext,
   ): void {
     if (
       this.#userDataBinding?.address.toLowerCase() !== userAddress.toLowerCase()
@@ -3600,10 +3645,21 @@ export class HyperLiquidSubscriptionService {
     const dex = parseAssetName(order.coin).dex ?? '';
     const epoch = this.#clientService.getConnectionEpoch();
     this.#pruneStaleEpochReconciliation(epoch);
+    const dexBinding = this.#userDataDexBindings.get(dex);
+    if (!dexBinding) {
+      return;
+    }
     if (
-      !this.#userDataDexBindings.has(dex) ||
-      this.#isFinalOrder(order.oid, epoch)
+      context !== undefined &&
+      (context.binding === undefined ||
+        context.dexBinding === undefined ||
+        context.binding !== this.#userDataBinding ||
+        context.dexBinding !== dexBinding ||
+        context.epoch !== epoch)
     ) {
+      return;
+    }
+    if (this.#isFinalOrder(order.oid, epoch)) {
       return;
     }
     // Skip recording a late ACK if a current-epoch venue snapshot has already
@@ -3744,6 +3800,7 @@ export class HyperLiquidSubscriptionService {
     this.#openOrderOverlays.clear();
     this.#reconciledRestingOrders.clear();
     this.#dexVenueOrders.clear();
+    this.#reconciliationEpoch = undefined;
     subscription?.unsubscribe().catch((error: Error) => {
       this.#logErrorUnlessClearing(
         ensureError(error, `HyperLiquidSubscriptionService.${context}`),
@@ -3847,8 +3904,8 @@ export class HyperLiquidSubscriptionService {
       this.#clientService.getConnectionEpoch(),
       [...this.#accountSnapshotDexs],
     ];
-    // Complete snapshots also carry identity and order details that the
-    // legacy display hashes skip.
+    // Complete snapshots compare the full serialized payload (including
+    // timestamps and metadata) along with connection epoch and DEX scope.
     if (this.#completePositionSubscribers.size > 0) {
       const positions = this.getFreshPositionsForAllDexs();
       if (positions !== null) {

@@ -69,6 +69,7 @@ import {
 } from '../services/HyperLiquidClientService.js';
 import type { HyperLiquidWalletParams } from '../services/HyperLiquidClientService.js';
 import { HyperLiquidSubscriptionService } from '../services/HyperLiquidSubscriptionService.js';
+import type { RestingOrderAckContext } from '../services/HyperLiquidSubscriptionService.js';
 import { HyperLiquidWalletService } from '../services/HyperLiquidWalletService.js';
 import {
   TradingReadinessCache,
@@ -7714,6 +7715,24 @@ export class HyperLiquidProvider implements PerpsProvider {
         'Order submission',
       );
       const submittedOrders = this.#applySubscriptionCloid(orders);
+      const mainOrder = submittedOrders[0];
+      // Capture the active user-data stream binding and connection epoch
+      // before the exchange round-trip so a deferred ACK that settles after a
+      // reconnect or stream reset is not written into the new stream's caches.
+      let ackContext: RestingOrderAckContext | undefined;
+      if (mainOrder && 'limit' in mainOrder.t) {
+        try {
+          ackContext = this.#subscriptionService.captureOrderAckContext(symbol);
+        } catch (captureError) {
+          this.#deps.logger.error(
+            ensureError(
+              captureError,
+              'HyperLiquidProvider.submitOrderWithRollback',
+            ),
+            this.#getErrorContext('captureOrderAckContext', { symbol }),
+          );
+        }
+      }
       const result = await exchangeClient.order({
         orders: submittedOrders,
         grouping,
@@ -7742,8 +7761,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       // openOrders snapshot. Only a plain limit order: a trigger order's row
       // needs trigger details the snapshot supplies. The order is already
       // accepted, so a failure here must not report it as failed.
-      const mainOrder = submittedOrders[0];
-      if (restingOrder && mainOrder && 'limit' in mainOrder.t) {
+      if (restingOrder && mainOrder && 'limit' in mainOrder.t && ackContext) {
         const size = String(mainOrder.s);
         try {
           this.#subscriptionService.reconcileRestingOrderAck(
@@ -7766,6 +7784,7 @@ export class HyperLiquidProvider implements PerpsProvider {
               tif: mainOrder.t.limit.tif,
               cloid: restingOrder.cloid ?? null,
             },
+            ackContext,
           );
         } catch (reconcileError) {
           this.#deps.logger.error(

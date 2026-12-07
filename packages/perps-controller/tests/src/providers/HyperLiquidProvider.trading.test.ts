@@ -501,6 +501,9 @@ describe('HyperLiquidProvider', () => {
       getOrdersCacheIfInitialized: vi.fn().mockReturnValue(null),
       // Abstraction-mode resolved-mode setter (unified account migration)
       setUserAbstractionMode: vi.fn(),
+      captureOrderAckContext: vi
+        .fn()
+        .mockReturnValue({ binding: {}, dexBinding: {}, epoch: 1 }),
       reconcileRestingOrderAck: vi.fn(),
     } as Partial<HyperLiquidSubscriptionService> as Mocked<HyperLiquidSubscriptionService>;
 
@@ -648,7 +651,12 @@ describe('HyperLiquidProvider', () => {
       );
     });
 
-    it('hands a resting limit order ACK to the open-orders cache', async () => {
+    it('hands a resting limit order ACK to the open-orders cache with pre-await context', async () => {
+      const ackContext = { binding: {}, dexBinding: {}, epoch: 7 };
+      mockSubscriptionService.captureOrderAckContext.mockReturnValue(
+        ackContext,
+      );
+
       const result = await provider.placeOrder({
         symbol: 'BTC',
         isBuy: true,
@@ -658,28 +666,172 @@ describe('HyperLiquidProvider', () => {
       });
 
       expect(result.success).toBe(true);
-      const submitted = (mockClientService.getExchangeClient().order as Mock)
-        .mock.calls[0][0].orders[0];
+      const orderMock = mockClientService.getExchangeClient().order as Mock;
+      const submitted = orderMock.mock.calls[0][0].orders[0];
+      expect(
+        mockSubscriptionService.captureOrderAckContext,
+      ).toHaveBeenCalledWith('BTC');
+      expect(
+        mockSubscriptionService.captureOrderAckContext.mock
+          .invocationCallOrder[0],
+      ).toBeLessThan(orderMock.mock.invocationCallOrder[0]);
       expect(
         mockSubscriptionService.reconcileRestingOrderAck,
-      ).toHaveBeenCalledWith('0x1234567890123456789012345678901234567890', {
-        coin: 'BTC',
-        side: 'B',
-        limitPx: String(submitted.p),
-        sz: String(submitted.s),
-        oid: 123,
-        timestamp: expect.any(Number),
-        origSz: String(submitted.s),
-        triggerCondition: 'N/A',
-        isTrigger: false,
-        triggerPx: '0',
-        children: [],
-        isPositionTpsl: false,
-        reduceOnly: false,
-        orderType: 'Limit',
-        tif: 'Gtc',
-        cloid: null,
+      ).toHaveBeenCalledWith(
+        '0x1234567890123456789012345678901234567890',
+        {
+          coin: 'BTC',
+          side: 'B',
+          limitPx: String(submitted.p),
+          sz: String(submitted.s),
+          oid: 123,
+          timestamp: expect.any(Number),
+          origSz: String(submitted.s),
+          triggerCondition: 'N/A',
+          isTrigger: false,
+          triggerPx: '0',
+          children: [],
+          isPositionTpsl: false,
+          reduceOnly: false,
+          orderType: 'Limit',
+          tif: 'Gtc',
+          cloid: null,
+        },
+        ackContext,
+      );
+    });
+
+    it('preserves an accepted response and skips the cache write when a deferred ACK settles after reconnect and an empty snapshot', async () => {
+      const actualSubModule = await vi.importActual<
+        typeof import('../../../src/services/HyperLiquidSubscriptionService.js')
+      >('../../../src/services/HyperLiquidSubscriptionService.js');
+
+      const userAddress = '0x1234567890123456789012345678901234567890' as Hex;
+      let connectionEpoch = 1;
+      let openOrdersListener:
+        | ((data: { dex: string; user: string; orders: unknown[] }) => void)
+        | undefined;
+      const makeSubClient = () => {
+        const makeSub = () => ({
+          unsubscribe: vi.fn().mockResolvedValue(undefined),
+        });
+        return {
+          webData3: vi.fn().mockResolvedValue(makeSub()),
+          clearinghouseState: vi.fn().mockResolvedValue(makeSub()),
+          openOrders: vi.fn().mockImplementation(async (_params, listener) => {
+            openOrdersListener = listener;
+            return makeSub();
+          }),
+          orderUpdates: vi.fn().mockResolvedValue(makeSub()),
+          spotState: vi.fn().mockResolvedValue(makeSub()),
+        };
+      };
+      let currentSubClient = makeSubClient();
+
+      const realSubClientService = {
+        ensureSubscriptionClient: vi.fn().mockResolvedValue(undefined),
+        ensureTransportReady: vi.fn().mockResolvedValue(undefined),
+        getSubscriptionClient: vi.fn(() => currentSubClient),
+        getInfoClient: vi.fn().mockReturnValue({
+          clearinghouseState: vi.fn(),
+          openOrders: vi.fn(),
+        }),
+        getConnectionEpoch: vi.fn(() => connectionEpoch),
+        getIsTestnet: vi.fn().mockReturnValue(false),
+        getWebSocketTransport: vi.fn().mockReturnValue(null),
+      };
+      const realSubWalletService = {
+        createWalletAdapter: vi.fn().mockReturnValue({}),
+        getUserAddressWithDefault: vi.fn().mockReturnValue(userAddress),
+        getAccountStreamAddress: vi.fn().mockReturnValue(userAddress),
+      };
+      const realSubscriptionService =
+        new actualSubModule.HyperLiquidSubscriptionService(
+          realSubClientService as any,
+          realSubWalletService as any,
+          mockPlatformDependencies,
+          false,
+        );
+      await realSubscriptionService.updateFeatureFlags(false, [], [], []);
+
+      const publishedOrders: Order[][] = [];
+      const unsubscribe = realSubscriptionService.subscribeToOrders({
+        callback: (orders) => publishedOrders.push(orders),
       });
+      await Promise.resolve();
+      await Promise.resolve();
+      openOrdersListener?.({ dex: '', user: userAddress, orders: [] });
+      expect(publishedOrders.at(-1)).toStrictEqual([]);
+
+      // Wire the real subscription service into a fresh provider instance.
+      let resolveOrder!: (value: unknown) => void;
+      const deferredOrderPromise = new Promise((resolve) => {
+        resolveOrder = resolve;
+      });
+      const deferredExchangeClient = createMockExchangeClient({
+        order: vi.fn().mockReturnValue(deferredOrderPromise),
+      });
+      mockClientService.getExchangeClient = vi
+        .fn()
+        .mockReturnValue(deferredExchangeClient);
+      MockedHyperLiquidSubscriptionService.mockImplementationOnce(function () {
+        return realSubscriptionService as any;
+      });
+
+      const providerWithRealSub = createTestProvider({
+        initialAssetMapping: [
+          ['BTC', 0],
+          ['ETH', 1],
+        ],
+      });
+
+      const pendingResult = providerWithRealSub.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        price: '51000',
+        orderType: 'limit',
+      });
+
+      // Wait until the exchange request is in flight.
+      await vi.waitFor(() => {
+        expect(deferredExchangeClient.order).toHaveBeenCalledTimes(1);
+      });
+
+      // Same-wallet WebSocket reconnect occurs while the exchange call is pending,
+      // and the new connection delivers its first empty snapshot.
+      currentSubClient = makeSubClient();
+      connectionEpoch = 2;
+      await realSubscriptionService.restoreSubscriptions();
+      await Promise.resolve();
+      await Promise.resolve();
+      openOrdersListener?.({ dex: '', user: userAddress, orders: [] });
+
+      // Now the deferred exchange ACK resolves.
+      resolveOrder({
+        status: 'ok',
+        response: {
+          type: 'order',
+          data: {
+            statuses: [{ resting: { oid: 123 } }],
+          },
+        },
+      });
+
+      const result = await pendingResult;
+
+      // Exchange response is preserved, while both caches skip the stale ACK.
+      expect(result).toMatchObject({ success: true, orderId: '123' });
+      expect(
+        realSubscriptionService.getOrdersCacheIfInitialized(),
+      ).toStrictEqual([]);
+      expect(
+        realSubscriptionService.getCachedOpenOrdersForDex('', userAddress),
+      ).toStrictEqual([]);
+      expect(publishedOrders.at(-1)).toStrictEqual([]);
+
+      unsubscribe();
+      realSubscriptionService.clearAll();
     });
 
     it('leaves filled and trigger orders to the open-orders snapshot', async () => {

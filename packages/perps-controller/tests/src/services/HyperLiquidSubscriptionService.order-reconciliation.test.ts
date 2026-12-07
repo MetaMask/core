@@ -1147,4 +1147,148 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
       { oid: 4, sz: '1' },
     ]);
   });
+
+  it('notifies legacy subscribeToOrders subscribers and updates both caches when a replacement changes only orderId without orderUpdates', async () => {
+    client.orderUpdates.mockRejectedValue(new Error('subscribe refused'));
+    const unsubscribe = await subscribeOrders([
+      row(100, { coin: 'BTC', side: 'B', sz: '1', limitPx: '50000' }),
+    ]);
+
+    expect(published).toHaveLength(1);
+    expect(listedIds()).toStrictEqual(['100']);
+
+    // Venue replaces order 100 with order 200 at identical price, size, side, and type.
+    snapshot('', [
+      row(200, { coin: 'BTC', side: 'B', sz: '1', limitPx: '50000' }),
+    ]);
+
+    expect(published).toHaveLength(2);
+    expect(listedIds()).toStrictEqual(['200']);
+    expect(service.getOrdersCacheIfInitialized()).toStrictEqual([
+      expect.objectContaining({ orderId: '200' }),
+    ]);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([200]);
+
+    unsubscribe();
+  });
+
+  it('skips a deferred ACK whose pre-await context was retired by a reconnect or DEX reset', async () => {
+    await subscribeOrders([]);
+
+    // Capture context on epoch 1 before a transport-replacement reconnect.
+    const preTransportReconnectContext = service.captureOrderAckContext('BTC');
+    client = createClient();
+    epoch = 2;
+    await service.restoreSubscriptions();
+    await flush();
+    snapshot('', []);
+    snapshot(HIP3_DEX, []);
+
+    service.reconcileRestingOrderAck(
+      USER,
+      row(101),
+      preTransportReconnectContext,
+    );
+    expect(listedIds()).toStrictEqual([]);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+
+    // Capture context on epoch 2 before an SDK automatic reconnect (same client, new epoch).
+    const preAutoReconnectContext = service.captureOrderAckContext('BTC');
+    epoch = 3;
+    snapshot('', []);
+
+    service.reconcileRestingOrderAck(USER, row(102), preAutoReconnectContext);
+    expect(listedIds()).toStrictEqual([]);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+
+    // Capture context on a HIP-3 DEX, then disable and re-enable that DEX.
+    const preHip3ResetContext = service.captureOrderAckContext(
+      `${HIP3_DEX}:TSLA`,
+    );
+    await service.updateFeatureFlags(false, [], [], []);
+    await service.updateFeatureFlags(true, [HIP3_DEX], [], []);
+    await flush();
+    snapshot(HIP3_DEX, []);
+
+    service.reconcileRestingOrderAck(
+      USER,
+      row(103, { coin: `${HIP3_DEX}:TSLA` }),
+      preHip3ResetContext,
+    );
+    expect(listedIds()).toStrictEqual([]);
+    expect(service.getCachedOpenOrdersForDex(HIP3_DEX, USER)).toStrictEqual([]);
+
+    // A fresh context captured on the current epoch and active binding still reconciles.
+    const activeContext = service.captureOrderAckContext('BTC');
+    service.reconcileRestingOrderAck(USER, row(104), activeContext);
+    expect(listedIds()).toStrictEqual(['104']);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([104]);
+  });
+
+  it('skips a deferred ACK captured before any user-data stream binding existed', async () => {
+    const unboundContext = service.captureOrderAckContext('BTC');
+    await subscribeOrders([]);
+
+    service.reconcileRestingOrderAck(USER, row(105), unboundContext);
+
+    expect(listedIds()).toStrictEqual([]);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+  });
+
+  it('rotates reconciliation state once per connection epoch without quadratic rescans and keeps new-epoch records across restoreSubscriptions', async () => {
+    await subscribeOrders([]);
+
+    // Send N separate terminal frames on epoch 1 with no open orders and count
+    // Map iterations; without O(1) epoch gating this scales quadratically with N.
+    const frameCount = 200;
+    const originalIterator = Map.prototype[Symbol.iterator];
+    let mapIteratedEntries = 0;
+    const iteratorSpy = vi
+      .spyOn(Map.prototype, Symbol.iterator)
+      .mockImplementation(function (
+        this: Map<unknown, unknown>,
+      ): ReturnType<typeof originalIterator> {
+        mapIteratedEntries += this.size;
+        return originalIterator.call(this);
+      });
+    try {
+      for (let oid = 1; oid <= frameCount; oid += 1) {
+        updates([
+          {
+            order: row(oid),
+            status: 'canceled',
+            statusTimestamp: 100 + oid,
+          },
+        ]);
+      }
+    } finally {
+      iteratorSpy.mockRestore();
+    }
+
+    // Quadratic scanning of #finalOrderIds would iterate >= N*(N+1)/2 (20,100+).
+    expect(mapIteratedEntries).toBeLessThan(frameCount * 20);
+
+    // Advance to epoch 2: a pre-restore orderUpdates frame triggers the single
+    // epoch-2 rotation (dropping epoch-1 finals) and records OID 500 as final.
+    epoch = 2;
+    updates([{ order: row(500), status: 'canceled', statusTimestamp: 500 }]);
+
+    // A subsequent restoreSubscriptions() on the same epoch 2 must keep OID 500
+    // final while epoch-1 OIDs (like OID 1) remain cleared.
+    client = createClient();
+    await service.restoreSubscriptions();
+    await flush();
+
+    snapshot('', [row(1), row(500)]);
+    snapshot(HIP3_DEX, []);
+
+    expect(listedIds()).toStrictEqual(['1']);
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map(({ oid }) => oid),
+    ).toStrictEqual([1]);
+  });
 });

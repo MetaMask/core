@@ -141,12 +141,17 @@ cancelled, and reports the remaining size of a partial fill. Statuses are
 applied per order id in `statusTimestamp` order.
 
 - Reconciliation state (final statuses, remaining-size overlays and
-  acknowledged orders) is scoped to the active WebSocket connection epoch.
-  Within one connection, a delayed snapshot cannot bring back an order already
-  reported final, including one reported while its HIP-3 DEX was disabled. On a
-  reconnect (transport replacement or SDK automatic reconnect), older-epoch
-  records are discarded while updates arriving on the new epoch before its
-  first snapshot are kept.
+  acknowledged orders) is scoped to the active WebSocket connection epoch and
+  rotated once per epoch change. Within one connection, a delayed snapshot
+  cannot bring back an order already reported final, including one reported
+  while its HIP-3 DEX was disabled. On a reconnect (transport replacement or
+  SDK automatic reconnect), older-epoch records are discarded once while
+  updates arriving on the new epoch before its first snapshot are kept.
+- Resting limit order ACKs capture the active stream binding, DEX binding, and
+  connection epoch before dispatching the exchange order request. If the
+  initiating context is retired before the ACK settles (for example, a
+  same-wallet reconnect or DEX reset), the exchange response is still returned
+  as accepted while the stale ACK cache write is skipped.
 - For the same order version (same original size) on the same connection, the
   smallest remaining size seen in any snapshot or stream frame is shown, since
   fills only shrink an order. A modified order (new original size) shows the
@@ -165,4 +170,4 @@ applied per order id in `statusTimestamp` order.
   statuses for the current connection epoch are kept, including those
   `orderUpdates` reports while the DEX is disabled.
 
-Code: `src/services/HyperLiquidSubscriptionService.ts` `#ensureClearinghouseStateSubscription`, `#ensureOpenOrdersSubscription`, `#ensureOrderUpdatesSubscription`, `reconcileRestingOrderAck`, `#ensureGlobalAllMidsSubscription`, `#createDexAllMidsSubscription`, `#createAssetCtxsSubscription`, `#ensureGlobalFastAssetCtxsSubscription`.
+Code: `src/services/HyperLiquidSubscriptionService.ts` `#ensureClearinghouseStateSubscription`, `#ensureOpenOrdersSubscription`, `#ensureOrderUpdatesSubscription`, `captureOrderAckContext`, `reconcileRestingOrderAck`, `#ensureGlobalAllMidsSubscription`, `#createDexAllMidsSubscription`, `#createAssetCtxsSubscription`, `#ensureGlobalFastAssetCtxsSubscription`.
