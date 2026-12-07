@@ -8,9 +8,9 @@ import {
   UKYC_STORAGE_ACCESS_TOKEN_AUDIENCE,
   UKYC_KWIL_AUDIENCE,
 } from './constants.js';
-import { canonicalizeJson } from './storageAccessToken.js';
 import type { UkycStorageAccessTokenPayload } from './storageAccessToken.js';
 import { mintUkycTestToken } from './testToken.js';
+import { canonicalizeJson } from './tokenSigning.js';
 
 // A fixed 32-byte secret (all 0x42), as hex, so storage_id and keys are stable.
 const SECRET_HEX = '42'.repeat(32);
