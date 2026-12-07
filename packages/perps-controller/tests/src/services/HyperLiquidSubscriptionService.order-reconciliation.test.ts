@@ -70,6 +70,7 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
   let deps: ReturnType<typeof createMockInfrastructure>;
   let client: { [Method in keyof FakeClient]: Mock<FakeClient[Method]> };
   let epoch: number;
+  let epochListeners: Set<(nextEpoch: number) => void>;
   let streamUser: Hex;
   let getInfoClient: Mock<HyperLiquidClientService['getInfoClient']>;
   let openOrdersListeners: Map<string, (data: OpenOrdersWsEvent) => void>;
@@ -248,6 +249,12 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
       },
       ensureTransportReady: async () => undefined,
       getConnectionEpoch: () => epoch,
+      subscribeToConnectionEpoch: (listener) => {
+        epochListeners.add(listener);
+        return () => {
+          epochListeners.delete(listener);
+        };
+      },
       getInfoClient,
       isConnectionTerminated: () => false,
       isTestnetMode: () => false,
@@ -270,6 +277,7 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     vi.useFakeTimers();
     deps = createMockInfrastructure();
     epoch = 1;
+    epochListeners = new Set();
     streamUser = USER;
     getInfoClient = vi.fn<HyperLiquidClientService['getInfoClient']>();
     openOrdersListeners = new Map();
@@ -449,17 +457,45 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(listed()).toStrictEqual([{ id: '81', symbol: 'BTC', size: '0.5' }]);
   });
 
-  it('publishes the venue row that confirms an otherwise identical ACK row', async () => {
+  it('publishes the venue row that confirms an otherwise identical ACK row for both legacy and complete subscribers', async () => {
+    const completePublished: [Order[], unknown, boolean | undefined][] = [];
     await subscribeOrders();
+    const unsubComplete = service.subscribeToOrders({
+      includeSnapshotStatus: true,
+      callback: (orders, providerId, completeSnapshot) =>
+        completePublished.push([orders, providerId, completeSnapshot]),
+    });
+    expect(completePublished).toHaveLength(1);
+
+    // Pin ACK and confirming snapshot to the exact same timestamp and fields.
     service.reconcileRestingOrderAck(USER, row(1, { timestamp: 5 }));
-    const deliveries = published.length;
-
-    snapshot('', [row(1, { timestamp: 9 })]);
-
-    expect(published).toHaveLength(deliveries + 1);
-    expect(published.at(-1)).toStrictEqual([
-      expect.objectContaining({ orderId: '1', timestamp: 9 }),
+    const legacyDeliveries = published.length;
+    const completeDeliveries = completePublished.length;
+    expect(completePublished.at(-1)).toStrictEqual([
+      [expect.objectContaining({ orderId: '1', timestamp: 5 })],
+      undefined,
+      true,
     ]);
+
+    snapshot('', [row(1, { timestamp: 5 })]);
+
+    expect(published).toHaveLength(legacyDeliveries + 1);
+    expect(published.at(-1)).toStrictEqual([
+      expect.objectContaining({ orderId: '1', timestamp: 5 }),
+    ]);
+    expect(completePublished).toHaveLength(completeDeliveries + 1);
+    expect(completePublished.at(-1)).toStrictEqual([
+      [expect.objectContaining({ orderId: '1', timestamp: 5 })],
+      undefined,
+      true,
+    ]);
+
+    // A subsequent identical snapshot after confirmation is deduplicated.
+    snapshot('', [row(1, { timestamp: 5 })]);
+    expect(published).toHaveLength(legacyDeliveries + 1);
+    expect(completePublished).toHaveLength(completeDeliveries + 1);
+
+    unsubComplete();
   });
 
   it('publishes a timestamp-only venue confirmation after an SDK automatic reconnect prunes the ACK entry', async () => {
@@ -1641,5 +1677,103 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
 
     unsubSecond();
+  });
+
+  it('invalidates cached DEX positions when a smaller partial-fill snapshot arrives before the cancellation while clearinghouseState is held', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubPositions = service.subscribeToPositions({
+      callback: (positions) => publishedPositions.push(positions),
+    });
+    await flush();
+
+    flatAccount('');
+    flatAccount(HIP3_DEX);
+    snapshot('', [row(30, { sz: '1', origSz: '1' })]);
+    snapshot(HIP3_DEX, []);
+    expect(service.getCachedPositionsForDex('', USER)).toStrictEqual([]);
+
+    // Snapshot delivers the partially filled remaining size (0.4 of 1) FIRST,
+    // while clearinghouseState is still held at flat.
+    snapshot('', [row(30, { sz: '0.4', origSz: '1' })]);
+    expect(listed()).toStrictEqual([{ id: '30', symbol: 'BTC', size: '0.4' }]);
+
+    // Cancellation arrives with the same 0.4 remaining size and removes the
+    // last resting order before clearinghouseState delivers the opened position.
+    updates([
+      {
+        order: row(30, { sz: '0.4', origSz: '1' }),
+        status: 'canceled',
+        statusTimestamp: 200,
+      },
+    ]);
+
+    expect(listedIds()).toStrictEqual([]);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+    // Unrelated DEX stays live.
+    expect(service.getCachedPositionsForDex(HIP3_DEX, USER)).toStrictEqual([]);
+
+    // Catch-up clearinghouseState clears the pending sync gate.
+    openLongBtcPosition('');
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+
+    // Also verify the smaller-snapshot -> open(0.4) -> canceled(0.4) sequence
+    // with clearinghouseState held, and that canceling a previously-synced
+    // partial fill after clearinghouseState catches up does not re-invalidate.
+    flatAccount('');
+    snapshot('', [row(31, { sz: '0.4', origSz: '1' })]);
+    updates([
+      {
+        order: row(31, { sz: '0.4', origSz: '1' }),
+        status: 'open',
+        statusTimestamp: 300,
+      },
+    ]);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+
+    openLongBtcPosition('');
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+
+    // Canceling the already-synced remainder must not poison position cache.
+    updates([
+      {
+        order: row(31, { sz: '0.4', origSz: '1' }),
+        status: 'canceled',
+        statusTimestamp: 310,
+      },
+    ]);
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+
+    unsubPositions();
+    unsubOrders();
+  });
+
+  it('pushes pruned orders to legacy subscribers immediately when an epoch change retires a prior-epoch ACK-only row', async () => {
+    await subscribeOrders([row(10)]);
+    service.reconcileRestingOrderAck(USER, row(11));
+    expect(listedIds()).toStrictEqual(['10', '11']);
+    const deliveriesBeforeClose = published.length;
+
+    // Simulate raw socket close notifying epoch listeners (SDK automatic reconnect).
+    epoch = 2;
+    for (const listener of [...epochListeners]) {
+      listener(epoch);
+    }
+
+    expect(published).toHaveLength(deliveriesBeforeClose + 1);
+    expect(listedIds()).toStrictEqual(['10']);
+    expect(
+      service.getCachedOrders()?.map(({ orderId }) => orderId),
+    ).toStrictEqual(['10']);
+
+    // A second epoch change with no materialized ACK-only rows emits nothing.
+    const deliveriesAfterFirstClose = published.length;
+    epoch = 3;
+    for (const listener of [...epochListeners]) {
+      listener(epoch);
+    }
+    expect(published).toHaveLength(deliveriesAfterFirstClose);
   });
 });

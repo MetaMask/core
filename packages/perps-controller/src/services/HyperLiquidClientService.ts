@@ -132,6 +132,10 @@ export class HyperLiquidClientService {
     (state: WebSocketConnectionState, reconnectionAttempt: number) => void
   > = new Set();
 
+  // Listeners notified whenever #connectionEpoch advances (raw socket close or
+  // transport retirement), including SDK-internal automatic reconnects.
+  readonly #connectionEpochListeners = new Set<(epoch: number) => void>();
+
   // Timeout reference for reconnection retry, tracked to enable cancellation on disconnect
   #reconnectionRetryTimeout: ReturnType<typeof setTimeout> | null = null;
 
@@ -334,6 +338,7 @@ export class HyperLiquidClientService {
           connectionEpoch: this.#connectionEpoch,
         },
       );
+      this.#notifyConnectionEpochListeners();
     });
 
     this.#lastLatencyMs = undefined;
@@ -1496,6 +1501,26 @@ export class HyperLiquidClientService {
   }
 
   /**
+   * Subscribe to connection epoch changes.
+   *
+   * Invoked whenever the connection epoch advances — including on raw socket
+   * `close` during an SDK-internal automatic reconnect and when the transport
+   * is explicitly retired — so subscribers can invalidate per-connection
+   * provisional state immediately without waiting for the next frame.
+   *
+   * @param listener - Callback invoked with the new connection epoch.
+   * @returns Unsubscribe function to remove the listener.
+   */
+  public subscribeToConnectionEpoch(
+    listener: (epoch: number) => void,
+  ): () => void {
+    this.#connectionEpochListeners.add(listener);
+    return () => {
+      this.#connectionEpochListeners.delete(listener);
+    };
+  }
+
+  /**
    * Retire the current connection epoch.
    *
    * Called when the WebSocket transport is discarded, so a replacement starts on
@@ -1512,6 +1537,20 @@ export class HyperLiquidClientService {
     this.#deps.debugLogger.log('HyperLiquid: connection epoch retired', {
       connectionEpoch: this.#connectionEpoch,
     });
+    this.#notifyConnectionEpochListeners();
+  }
+
+  /**
+   * Notify all connection epoch listeners of the new connection epoch.
+   */
+  #notifyConnectionEpochListeners(): void {
+    for (const listener of [...this.#connectionEpochListeners]) {
+      try {
+        listener(this.#connectionEpoch);
+      } catch {
+        // Ignore errors in listeners to prevent breaking other listeners
+      }
+    }
   }
 
   /**

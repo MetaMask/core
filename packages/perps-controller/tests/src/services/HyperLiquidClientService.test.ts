@@ -2068,6 +2068,36 @@ describe('HyperLiquidClientService', () => {
 
         expect(service.getConnectionEpoch()).toBe(currentEpoch);
       });
+
+      it('notifies subscribeToConnectionEpoch listeners on socket close and transport retirement until unsubscribed', async () => {
+        service.initialize(mockWallet);
+        const epochs: number[] = [];
+        const throwing = vi.fn(() => {
+          throw new Error('listener boom');
+        });
+        const unsubThrowing = service.subscribeToConnectionEpoch(throwing);
+        const unsub = service.subscribeToConnectionEpoch((nextEpoch) => {
+          epochs.push(nextEpoch);
+        });
+
+        expect(epochs).toStrictEqual([]);
+
+        fireSocketClose();
+        const afterClose = service.getConnectionEpoch();
+        expect(epochs).toStrictEqual([afterClose]);
+        expect(throwing).toHaveBeenCalledTimes(1);
+
+        await service.disconnect();
+        const afterDisconnect = service.getConnectionEpoch();
+        expect(epochs).toStrictEqual([afterClose, afterDisconnect]);
+
+        unsub();
+        unsubThrowing();
+
+        await service.initialize(mockWallet);
+        fireSocketClose();
+        expect(epochs).toStrictEqual([afterClose, afterDisconnect]);
+      });
     });
 
     it('calls terminate callback when terminate event is fired', () => {

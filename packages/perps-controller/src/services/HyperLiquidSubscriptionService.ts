@@ -582,19 +582,23 @@ export class HyperLiquidSubscriptionService {
   readonly #finalOrderIds = new Map<number, number>();
 
   // Per open order id: the smallest remaining size seen for its order version
-  // (`origSz`) from either the stream or a snapshot, the latest streamed
-  // statusTimestamp, the connection epoch that recorded it, and whether a
-  // snapshot in that epoch has already listed it. Fills only shrink an order,
-  // so a delayed snapshot or frame on the same connection cannot raise the
-  // size again. Released when the connection epoch changes, once a snapshot of
-  // its DEX received ORDER_RECONCILIATION_TTL_MS or more after the order was
-  // last seen no longer lists it, or when its DEX is retired.
+  // (`origSz`) from either the stream or a snapshot (`sz`), the smallest
+  // remaining size seen from `orderUpdates` independently of snapshots
+  // (`streamSz`, used to detect partial-fill position sync even when a smaller
+  // snapshot arrived first), the latest streamed statusTimestamp, the
+  // connection epoch that recorded it, and whether a snapshot in that epoch
+  // has already listed it. Fills only shrink an order, so a delayed snapshot
+  // or frame on the same connection cannot raise the size again. Released when
+  // the connection epoch changes, once a snapshot of its DEX received
+  // ORDER_RECONCILIATION_TTL_MS or more after the order was last seen no
+  // longer lists it, or when its DEX is retired.
   readonly #openOrderOverlays = new Map<
     number,
     {
       dex: string;
       sz: string;
       origSz: string;
+      streamSz?: string;
       statusTimestamp?: number;
       seenAt: number;
       epoch: number;
@@ -714,6 +718,8 @@ export class HyperLiquidSubscriptionService {
   /** Error handlers of the open subscriptions, by the venue feed they read. */
   readonly #errorHandlers = new Map<string, Set<(error: Error) => void>>();
 
+  #stopConnectionEpochWatch?: () => void;
+
   constructor(
     clientService: HyperLiquidClientService,
     walletService: SubscriptionWallet,
@@ -738,6 +744,10 @@ export class HyperLiquidSubscriptionService {
     this.#priceDeviationLimit =
       priceDeviationLimit ?? HYPERLIQUID_CONFIG.OraclePriceDeviationLimit;
     this.#discoverEnabledDexs = discoverEnabledDexs;
+    this.#stopConnectionEpochWatch =
+      this.#clientService.subscribeToConnectionEpoch?.((epoch) => {
+        this.#handleConnectionEpochChange(epoch);
+      });
   }
 
   /**
@@ -3382,10 +3392,12 @@ export class HyperLiquidSubscriptionService {
    * per connection epoch so repeated frames on the same connection stay O(1).
    *
    * @param epoch - Active connection epoch.
+   * @returns True when one or more prior-epoch materialized ACK-only rows were
+   * removed from cached order slices.
    */
-  #pruneStaleEpochReconciliation(epoch: number): void {
+  #pruneStaleEpochReconciliation(epoch: number): boolean {
     if (this.#reconciliationEpoch === epoch) {
-      return;
+      return false;
     }
     for (const [oid, entryEpoch] of this.#finalOrderIds) {
       if (entryEpoch !== epoch) {
@@ -3442,8 +3454,46 @@ export class HyperLiquidSubscriptionService {
         this.#cachedOrders = this.#collectAggregatedOrders();
       }
       this.#cachedOrdersHash = '';
+      this.#completeOrdersHash = '';
     }
     this.#reconciliationEpoch = epoch;
+    return retiredMaterializedAck;
+  }
+
+  /**
+   * React to a WebSocket connection epoch change (including SDK-internal
+   * automatic reconnects where only the raw socket closes). If any prior-epoch
+   * ACK-only order rows were materialized into `#cachedOrders`, push the
+   * pruned order list to legacy subscribers immediately so shared replay
+   * layers (such as `StreamChannelManager`) drop the retired provisional row
+   * before another reader joins and before the first new-epoch snapshot arrives.
+   *
+   * @param epoch - The newly active connection epoch.
+   */
+  #handleConnectionEpochChange(epoch: number): void {
+    if (this.#isClearing) {
+      return;
+    }
+    const binding = this.#userDataBinding;
+    const retiredMaterializedAck = this.#pruneStaleEpochReconciliation(epoch);
+    if (
+      !retiredMaterializedAck ||
+      binding !== this.#userDataBinding ||
+      !this.#ordersCacheInitialized ||
+      this.#cachedOrders === null
+    ) {
+      return;
+    }
+    const aggregatedOrders = this.#cachedOrders;
+    this.#cachedOrdersHash = this.#hashOrders(aggregatedOrders);
+    for (const callback of [...this.#orderSubscribers]) {
+      if (binding !== this.#userDataBinding) {
+        return;
+      }
+      if (this.#orderSubscribers.has(callback)) {
+        callback(aggregatedOrders);
+      }
+    }
   }
 
   /**
@@ -3597,6 +3647,7 @@ export class HyperLiquidSubscriptionService {
       if (fromSnapshot && inSnapshot.has(oid)) {
         // Always publish venue confirmation even when all displayed fields match.
         this.#cachedOrdersHash = '';
+        this.#completeOrdersHash = '';
         this.#reconciledRestingOrders.delete(oid);
         continue;
       }
@@ -3680,11 +3731,28 @@ export class HyperLiquidSubscriptionService {
       ) {
         continue;
       }
-      const shrankSize =
+      const sameVersionPrevious =
         previous !== undefined &&
         hasSameOriginalSize(previous.origSz, order.origSz)
-          ? Number(order.sz) < Number(previous.sz)
-          : Number(order.sz) < Number(order.origSz);
+          ? previous
+          : undefined;
+      const parsedOrderSz = parseFiniteDecimal(order.sz);
+      const parsedPreviousSz = sameVersionPrevious
+        ? parseFiniteDecimal(sameVersionPrevious.sz)
+        : null;
+      const keepPrevious =
+        sameVersionPrevious !== undefined &&
+        parsedPreviousSz !== null &&
+        parsedOrderSz !== null &&
+        parsedPreviousSz < parsedOrderSz;
+      const effectiveSz = keepPrevious ? sameVersionPrevious.sz : order.sz;
+      const parsedEffectiveSz = keepPrevious ? parsedPreviousSz : parsedOrderSz;
+      const fillBaseline = sameVersionPrevious?.streamSz ?? order.origSz;
+      const parsedFillBaseline = parseFiniteDecimal(fillBaseline);
+      const shrankSize =
+        parsedEffectiveSz !== null &&
+        parsedFillBaseline !== null &&
+        parsedEffectiveSz < parsedFillBaseline;
       const mayChangePosition =
         status === 'filled' ||
         status === 'siblingFilledCanceled' ||
@@ -3697,14 +3765,23 @@ export class HyperLiquidSubscriptionService {
         this.#finalOrderIds.set(order.oid, epoch);
         this.#openOrderOverlays.delete(order.oid);
       } else {
-        const keepPrevious =
-          previous !== undefined &&
-          hasSameOriginalSize(previous.origSz, order.origSz) &&
-          Number(previous.sz) < Number(order.sz);
+        const previousStreamSz = sameVersionPrevious?.streamSz;
+        const parsedPreviousStreamSz =
+          previousStreamSz === undefined
+            ? null
+            : parseFiniteDecimal(previousStreamSz);
+        const nextStreamSz =
+          previousStreamSz !== undefined &&
+          parsedPreviousStreamSz !== null &&
+          parsedEffectiveSz !== null &&
+          parsedPreviousStreamSz < parsedEffectiveSz
+            ? previousStreamSz
+            : effectiveSz;
         this.#openOrderOverlays.set(order.oid, {
           dex,
-          sz: keepPrevious ? previous.sz : order.sz,
+          sz: effectiveSz,
           origSz: order.origSz,
+          streamSz: nextStreamSz,
           statusTimestamp,
           seenAt: now,
           epoch,
@@ -7876,6 +7953,8 @@ export class HyperLiquidSubscriptionService {
     // The WebSocket will be closed after this, causing pending unsubscribe promises to reject
     // with WebSocketRequestError - these are expected and should not be logged to Sentry.
     this.#isClearing = true;
+    this.#stopConnectionEpochWatch?.();
+    this.#stopConnectionEpochWatch = undefined;
     this.#userDataBinding = undefined;
     this.#finishDexDiscoveryWait();
     this.#pendingClearinghouseSubscriptions.clear();
