@@ -36,6 +36,8 @@ const CHAIN_ID_2_MOCK = '0xabc' as Hex;
 const ADDRESS_MOCK = '0x1234567890abcdef1234567890abcdef12345678' as Hex;
 const ADDRESS_2_MOCK = '0xabcdef1234567890abcdef1234567890abcdef12' as Hex;
 const PUBLIC_KEY_MOCK = '0x321' as Hex;
+const PQ_7702_CHAIN_ID_MOCK = '0x539' as Hex;
+const PQ_7702_DELEGATOR_MOCK = '0x03315D269B530Facbbfc43dB07dd673E2EB2892A';
 const SIGNATURE_MOCK = '0xcba' as Hex;
 const DEFAULT_GAS_ESTIMATE_FALLBACK_MOCK = 35;
 const GAS_ESTIMATE_FALLBACK_MOCK = 50;
@@ -125,12 +127,41 @@ describe('Feature Flags Utils', () => {
       expect(getEIP7702SupportedChains(controllerMessenger)).toStrictEqual([
         CHAIN_ID_MOCK,
         CHAIN_ID_2_MOCK,
+        PQ_7702_CHAIN_ID_MOCK,
       ]);
     });
 
-    it('returns empty array if undefined', () => {
+    it('returns only the PQ EIP-7702 chains if undefined', () => {
       mockFeatureFlags({});
-      expect(getEIP7702SupportedChains(controllerMessenger)).toStrictEqual([]);
+      expect(getEIP7702SupportedChains(controllerMessenger)).toStrictEqual([
+        PQ_7702_CHAIN_ID_MOCK,
+      ]);
+    });
+  });
+
+  describe('PQ EIP-7702 DeleGator', () => {
+    it('is the first contract address on its chains', () => {
+      mockFeatureFlags({});
+
+      expect(
+        getEIP7702ContractAddresses(
+          PQ_7702_CHAIN_ID_MOCK,
+          controllerMessenger,
+          PUBLIC_KEY_MOCK,
+        ),
+      ).toStrictEqual([PQ_7702_DELEGATOR_MOCK]);
+    });
+
+    it('is the upgrade contract address on its chains', () => {
+      mockFeatureFlags({});
+
+      expect(
+        getEIP7702UpgradeContractAddress(
+          PQ_7702_CHAIN_ID_MOCK,
+          controllerMessenger,
+          PUBLIC_KEY_MOCK,
+        ),
+      ).toBe(PQ_7702_DELEGATOR_MOCK);
     });
   });
 

@@ -3,6 +3,8 @@ import type { Hex } from '@metamask/utils';
 
 import { projectLogger } from '../logger.js';
 import type { TransactionControllerMessenger } from '../TransactionController.js';
+import { PQ_7702_ACCOUNT_CONFIG } from './frame-transaction/accounts/pq-7702-account/config.js';
+import { getPQ7702DelegatorAddress } from './frame-transaction/accounts/pq-7702-account/pq-7702-account.js';
 import { isValidSignature } from './signature.js';
 import { padHexToEvenLength } from './utils.js';
 
@@ -241,7 +243,10 @@ export function getEIP7702SupportedChains(
   messenger: TransactionControllerMessenger,
 ): Hex[] {
   const featureFlags = getFeatureFlags(messenger);
-  return featureFlags?.[FeatureFlag.EIP7702]?.supportedChains ?? [];
+  const supportedChains =
+    featureFlags?.[FeatureFlag.EIP7702]?.supportedChains ?? [];
+
+  return [...new Set([...supportedChains, ...getPQ7702Chains()])];
 }
 
 /**
@@ -257,9 +262,14 @@ export function getEIP7702ContractAddresses(
   messenger: TransactionControllerMessenger,
   publicKey: Hex,
 ): Hex[] {
-  return getEIP7702Contracts(chainId, messenger)
-    .filter((contract) => isContractAuthentic(contract, chainId, publicKey))
-    .map((contract) => contract.address);
+  const pqDelegatorAddress = getPQ7702DelegatorAddress(chainId);
+
+  return [
+    ...(pqDelegatorAddress ? [pqDelegatorAddress] : []),
+    ...getEIP7702Contracts(chainId, messenger)
+      .filter((contract) => isContractAuthentic(contract, chainId, publicKey))
+      .map((contract) => contract.address),
+  ];
 }
 
 /**
@@ -279,9 +289,12 @@ export function getEIP7702UpgradeContractAddress(
   messenger: TransactionControllerMessenger,
   publicKey: Hex,
 ): Hex | undefined {
-  return getEIP7702Contracts(chainId, messenger).find((contract) =>
-    isContractAuthentic(contract, chainId, publicKey),
-  )?.address;
+  return (
+    getPQ7702DelegatorAddress(chainId) ??
+    getEIP7702Contracts(chainId, messenger).find((contract) =>
+      isContractAuthentic(contract, chainId, publicKey),
+    )?.address
+  );
 }
 
 /**
@@ -609,4 +622,16 @@ function getFeatureFlags(
     log('RemoteFeatureFlagController not available');
     return undefined;
   }
+}
+
+/**
+ * Get the chains of the experimental PQ EIP-7702 DeleGator.
+ *
+ * Hardcoded for the PoC rather than in the signed remote feature flag, so it
+ * takes priority as the upgrade contract on those chains.
+ *
+ * @returns Chain IDs.
+ */
+function getPQ7702Chains(): Hex[] {
+  return Object.keys(PQ_7702_ACCOUNT_CONFIG.delegatorAddresses) as Hex[];
 }

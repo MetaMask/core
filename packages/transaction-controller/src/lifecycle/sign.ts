@@ -134,7 +134,10 @@ export async function signTransactionMeta(
   const finalTransactionMeta = getTransactionOrThrow(getState(), transactionId);
   const { txParams: finalTxParams } = finalTransactionMeta;
 
-  const frameAccount = getFrameAccount(messenger, from);
+  const frameAccount = await getFrameAccount({
+    messenger,
+    transactionMeta: finalTransactionMeta,
+  });
 
   if (frameAccount) {
     startTransactionApproval(dependencies, transactionId);

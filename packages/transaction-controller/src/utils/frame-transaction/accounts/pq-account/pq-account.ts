@@ -8,8 +8,9 @@ import {
 import type { Hex } from '@metamask/utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
 
-import { FrameFlags, FrameMode, SignatureScheme } from '../../constants.js';
+import { FrameFlags, FrameMode } from '../../constants.js';
 import type { FrameAccount } from '../../types.js';
+import { getMLDSASignatures } from '../ml-dsa.js';
 import { PQ_ACCOUNT_CONFIG } from './config.js';
 
 /** VERIFY frame data must be non-empty so the account takes the verify path. */
@@ -24,17 +25,7 @@ const VERIFY_FRAME_DATA: Hex = '0x01';
  * with the ML-DSA-44 precompile.
  */
 export const PQ_ACCOUNT: FrameAccount = {
-  getSignatures: ({ publicKey, signature }) => [
-    {
-      message: '0x',
-      scheme: SignatureScheme.Arbitrary,
-      signature:
-        signature === '0x'
-          ? '0x'
-          : add0x(remove0x(publicKey) + remove0x(signature)),
-      signer: '0x',
-    },
-  ],
+  getSignatures: getMLDSASignatures,
 
   getValidationFrames: ({ isDeployed, publicKey }) => [
     ...(isDeployed

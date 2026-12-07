@@ -11,6 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add optional `provider` and `requestId` properties to `MetamaskPayMetadata` so the pay controller can resume server strategy requests after a restart ([#11739](https://github.com/MetaMask/core/pull/11739))
 - Add optional `paymentOverride`, `requiresSecondLeg` and `secondLegTransactionId` properties to `MetamaskPayMetadata` so the pay controller can resume server strategy second legs after a restart ([#11852](https://github.com/MetaMask/core/pull/11852))
+- **EXPERIMENTAL:** Send transactions from EOAs upgraded to the PQ EIP-7702 DeleGator with a registered post-quantum key as EIP-8141 frame transactions
+  - Add `getPQ7702DelegatorAddress`, `getPQ7702RegisterKeyData` and `isPQ7702RegisterKeyData` utilities.
+  - Use the PQ EIP-7702 DeleGator as the upgrade contract on the local devnet.
 
 ### Changed
 

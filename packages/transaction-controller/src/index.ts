@@ -156,4 +156,9 @@ export type {
   AccountAddressRelationshipResult,
 } from './api/accounts-api.js';
 export { generateBatchId } from './utils/batch.js';
-export { getPQAccountAddress } from './utils/frame-transaction/index.js';
+export {
+  getPQ7702DelegatorAddress,
+  getPQ7702RegisterKeyData,
+  getPQAccountAddress,
+  isPQ7702RegisterKeyData,
+} from './utils/frame-transaction/index.js';
