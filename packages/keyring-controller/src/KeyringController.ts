@@ -1544,9 +1544,11 @@ export class KeyringController<
         // eslint-disable-next-line @typescript-eslint/await-thenable
         await keyring.removeAccount(address as Hex);
 
-        if (transaction && shouldRemoveKeyring) {
-          await transaction.remove(entry);
-        } else if (shouldRemoveKeyring) {
+        if (transaction) {
+          if (shouldRemoveKeyring) {
+            await transaction.remove(entry);
+          }
+        } else {
           // Atomic execution is unlocked. Reacquire the lock for deregistration.
           await this.#withTransaction({ type: 'wallet' }, async (cleanup) => {
             if (

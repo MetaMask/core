@@ -8292,6 +8292,71 @@ describe('KeyringController atomic keyring support', () => {
     );
   });
 
+  it('destroys an empty atomic keyring exactly once after concurrent removals', async () => {
+    await withController(
+      {
+        keyringBuilders: [
+          buildFakeAtomicKeyringBuilder(createFakeRemoteService()),
+        ],
+      },
+      async ({ controller, messenger }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const [keyring] = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        ) as FakeAtomicKeyring[];
+        const addresses: Hex[] = [
+          FAKE_ATOMIC_ACCOUNT_ADDRESS,
+          '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        ];
+        let accounts = [...addresses];
+        vi.spyOn(keyring, 'getAccounts').mockImplementation(async () => [
+          ...accounts,
+        ]);
+        const secondStarted = createDeferred<void>();
+        const firstCommitted = createDeferred<void>();
+        const bothCommitted = createDeferred<void>();
+        const removeAccount = vi
+          .fn()
+          .mockImplementationOnce(async (address: Hex) => {
+            await secondStarted.promise;
+            await keyring.commit(() => {
+              accounts = accounts.filter((account) => account !== address);
+            });
+            firstCommitted.resolve();
+            await bothCommitted.promise;
+          })
+          .mockImplementationOnce(async (address: Hex) => {
+            secondStarted.resolve();
+            // Model the keyring's write lock: mutations run sequentially.
+            await firstCommitted.promise;
+            await keyring.commit(() => {
+              accounts = accounts.filter((account) => account !== address);
+            });
+            bothCommitted.resolve();
+          });
+        const destroy = vi.fn();
+        Object.assign(keyring, { removeAccount, destroy });
+        const accountRemoved = vi.fn();
+        messenger.subscribe('KeyringController:accountRemoved', accountRemoved);
+
+        await Promise.all(
+          addresses.map(
+            async (address) => await controller.removeAccount(address),
+          ),
+        );
+
+        expect(accounts).toStrictEqual([]);
+        expect(
+          controller.getKeyringsByType(ATOMIC_TEST_KEYRING_TYPE),
+        ).toStrictEqual([]);
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(accountRemoved).toHaveBeenCalledTimes(2);
+        expect(accountRemoved).toHaveBeenCalledWith(addresses[0]);
+        expect(accountRemoved).toHaveBeenCalledWith(addresses[1]);
+      },
+    );
+  });
+
   it('dispatches operations on atomic keyrings without holding the controller lock', async () => {
     const remote = createFakeRemoteService();
     const ceremonyGate = createDeferred<void>();
