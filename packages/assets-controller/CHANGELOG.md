@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Stop re-subscribing balance, staked balance, and price data sources when an account activity WebSocket chain goes up or down on a chain that is not enabled in `NetworkEnablementController` ([#11956](https://github.com/MetaMask/core/pull/11956))
+- Stop re-subscribing balance, staked balance, and price data sources when an account activity WebSocket chain goes up or down on a chain that is not enabled in `NetworkEnablementController` ([#11963](https://github.com/MetaMask/core/pull/11963))
 
 ## [22.0.2]
 
