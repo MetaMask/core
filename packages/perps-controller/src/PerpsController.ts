@@ -4724,6 +4724,9 @@ export class PerpsController extends BaseController<
           leverage: number,
           providerId?: PerpsProviderType,
         ) => this.saveTradeConfiguration(symbol, leverage, providerId),
+        // Margin type for analytics reads the open position, so the order
+        // path needs the same position read the close paths already have.
+        getPositions: () => this.getPositions(),
       }),
       reportOrderToDataLake: (dataLakeParams) =>
         this.reportOrderToDataLake(dataLakeParams, provider),
@@ -4777,7 +4780,9 @@ export class PerpsController extends BaseController<
     return this.#tradingService.editOrder({
       provider,
       params,
-      context: this.#createServiceContext('editOrder'),
+      context: this.#createServiceContext('editOrder', {
+        getPositions: () => this.getPositions(),
+      }),
     });
   }
 
@@ -4812,7 +4817,9 @@ export class PerpsController extends BaseController<
     const result = await this.#tradingService.cancelOrder({
       provider,
       params,
-      context: this.#createServiceContext('cancelOrder'),
+      context: this.#createServiceContext('cancelOrder', {
+        getPositions: () => this.getPositions(),
+      }),
     });
     // A provider may resolve a plain child order ID to its chase, so the
     // ending is keyed by the chase handle, not by what the caller passed.
@@ -5095,6 +5102,7 @@ export class PerpsController extends BaseController<
           assertCurrent(provider);
           return this.getOpenOrders(readParams);
         },
+        getPositions: () => this.getPositions(),
       }),
       withStreamPause: <TResult>(
         operation: () => Promise<TResult>,

@@ -145,6 +145,18 @@ function getTraceStatus(success: boolean | undefined): PerpsTraceStatus {
 }
 
 /**
+ * Key a market by venue and symbol. The same symbol can trade on two venues
+ * with different margin types, so a batch must not collapse them.
+ *
+ * @param providerId - The venue the market trades on.
+ * @param symbol - The market symbol.
+ * @returns A key unique to that venue and market.
+ */
+function marginKey(providerId: string, symbol: string): string {
+  return JSON.stringify([providerId, symbol]);
+}
+
+/**
  * TradingService
  *
  * Handles trading operations with fee discount management.
@@ -1264,15 +1276,16 @@ export class TradingService {
   }
 
   /**
-   * Resolve the margin type of each market a batch acts on, ahead of the batch
-   * so a cancel cannot release the lock that names it.
+   * Resolve the margin type of each market a batch acts on. Markets are keyed
+   * by venue as well as symbol, so the same symbol on two venues gets its own
+   * type and lock read.
    *
    * @param options - The configuration options.
    * @param options.provider - The provider the batch goes through.
    * @param options.context - The service context for dependencies.
    * @param options.targets - The markets, with their venue when known.
-   * @returns The margin type by market symbol. Markets whose type is unknown
-   * are absent.
+   * @returns The margin type by `marginKey`. Markets whose type is unknown are
+   * absent.
    */
   async #resolveBatchMarginTypes(options: {
     provider: PerpsProvider;
@@ -1282,28 +1295,38 @@ export class TradingService {
     const { provider, context, targets } = options;
     const positions = await this.#loadPositions(context);
     const marginTypes = new Map<string, MarginMode>();
-    const unresolved = new Map<string, PerpsProviderType | undefined>();
+    const unresolved = new Map<
+      string,
+      { symbol: string; providerId?: PerpsProviderType }
+    >();
 
     for (const { symbol, providerId } of targets) {
+      const key = marginKey(providerId ?? provider.protocolId, symbol);
+      if (marginTypes.has(key) || unresolved.has(key)) {
+        continue;
+      }
       const position = positions.find(
-        (candidate) => candidate.symbol === symbol,
+        (candidate) =>
+          candidate.symbol === symbol &&
+          (candidate.providerId ?? provider.protocolId) ===
+            (providerId ?? provider.protocolId),
       );
       if (position?.leverage?.type === undefined) {
-        unresolved.set(symbol, providerId);
+        unresolved.set(key, { symbol, providerId });
       } else {
-        marginTypes.set(symbol, position.leverage.type);
+        marginTypes.set(key, position.leverage.type);
       }
     }
 
     await Promise.all(
-      [...unresolved].map(async ([symbol, providerId]) => {
+      [...unresolved].map(async ([key, { symbol, providerId }]) => {
         const locked = await this.#readMarginModeLock({
           provider,
           symbol,
           providerId,
         });
         if (locked !== undefined) {
-          marginTypes.set(symbol, locked);
+          marginTypes.set(key, locked);
         }
       }),
     );
@@ -2282,24 +2305,23 @@ export class TradingService {
         },
       });
 
-      // Resolve the margin type before the cancel, since cancelling the last
-      // resting order on a market releases the lock that names its mode.
-      Object.assign(
-        cancelExtraProps,
-        this.#buildMarginProperties(
-          params.trackingData,
-          await this.#resolveMarginType({
-            provider,
-            context,
-            symbol: params.symbol,
-            providerId: params.providerId,
-            trackingData: params.trackingData,
-            readLock: true,
-          }),
-        ),
-      );
+      // Start the margin lookup without awaiting it. The cancel must reach the
+      // provider first: a reprice can swap the order ID while a lookup is
+      // waiting, and the provider resolves the ID before its first await. The
+      // lookup may see the lock already released, in which case the terminal
+      // event omits margin_type.
+      const marginTypePromise = this.#resolveMarginType({
+        provider,
+        context,
+        symbol: params.symbol,
+        providerId: params.providerId,
+        trackingData: params.trackingData,
+        readLock: true,
+      });
 
-      // Emit submitted event before the provider round-trip
+      // Emit submitted event before the provider round-trip. It carries only
+      // the margin type the caller supplied; the resolved one goes on the
+      // terminal event.
       this.#trackSubmitted(PerpsAnalyticsEvent.OrderCancelTransaction, {
         [PERPS_EVENT_PROPERTY.ASSET]: params.symbol,
         ...cancelExtraProps,
@@ -2307,6 +2329,13 @@ export class TradingService {
 
       // Execute order cancellation
       const result = await provider.cancelOrder(params);
+      Object.assign(
+        cancelExtraProps,
+        this.#buildMarginProperties(
+          params.trackingData,
+          await marginTypePromise,
+        ),
+      );
       const completionDuration = this.#deps.performance.now() - startTime;
 
       if (result.success) {
@@ -2453,8 +2482,9 @@ export class TradingService {
     const startTime = this.#deps.performance.now();
     let operationResult: CancelOrdersResult | null = null;
     let operationError: Error | null = null;
-    // Margin type by market symbol, resolved before the batch runs.
-    let batchMarginTypes = new Map<string, MarginMode>();
+    // Margin types by venue and market, started alongside the batch. Settled
+    // in the finally block, so the batch is never held behind the lookup.
+    let batchMarginTypesPromise: Promise<Map<string, MarginMode>> | undefined;
 
     try {
       // Start trace for batch operation
@@ -2609,9 +2639,9 @@ export class TradingService {
           };
         }
 
-        // Resolve each market's margin type before cancelling, since cancelling
-        // the last resting order on a market releases the lock that names it.
-        batchMarginTypes = await this.#resolveBatchMarginTypes({
+        // Start the margin lookups without awaiting them, so the batch reaches
+        // the provider first (see cancelOrder).
+        batchMarginTypesPromise = this.#resolveBatchMarginTypes({
           provider,
           context,
           targets: ordersToCancel,
@@ -2754,6 +2784,9 @@ export class TradingService {
       throw error;
     } finally {
       const completionDuration = this.#deps.performance.now() - startTime;
+      const batchMarginTypes = batchMarginTypesPromise
+        ? await batchMarginTypesPromise
+        : new Map<string, MarginMode>();
 
       // Track batch cancel event (success or failure)
       const batchCancelProps: PerpsAnalyticsProperties = {
@@ -2772,7 +2805,9 @@ export class TradingService {
           undefined,
           this.#uniformMarginType(
             (operationResult?.results ?? []).map((item) =>
-              batchMarginTypes.get(item.symbol),
+              batchMarginTypes.get(
+                marginKey(item.providerId ?? provider.protocolId, item.symbol),
+              ),
             ),
           ),
         ),

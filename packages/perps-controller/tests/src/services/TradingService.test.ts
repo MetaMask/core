@@ -6659,37 +6659,46 @@ describe('TradingService', () => {
           context: { ...mockContext, getPositions: mockGetPositions },
         });
 
+        // The submitted event carries only caller-supplied types; the resolved
+        // type lands on the terminal event.
         expect(
-          callsFor(PerpsAnalyticsEvent.OrderCancelTransaction).map(
-            (props) => props[PERPS_EVENT_PROPERTY.MARGIN_TYPE],
-          ),
-        ).toStrictEqual(['isolated', 'isolated']);
+          findCall(PerpsAnalyticsEvent.OrderCancelTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'isolated' }));
       });
 
-      it('reads the margin mode lock before cancelling a market with only resting orders', async () => {
-        mockProvider.getMarginModeLock = vi
-          .fn()
-          .mockResolvedValue(lockedTo('cross'));
+      it('sends the cancel without waiting on a pending margin lock', async () => {
+        let releaseLock!: (lock: ReturnType<typeof lockedTo>) => void;
+        mockProvider.getMarginModeLock = vi.fn(
+          () =>
+            new Promise<ReturnType<typeof lockedTo>>((resolve) => {
+              releaseLock = resolve;
+            }),
+        );
         mockProvider.cancelOrder.mockResolvedValue({
           success: true,
           orderId: 'order-123',
         });
 
-        await tradingService.cancelOrder({
+        const cancelling = tradingService.cancelOrder({
           provider: mockProvider,
           params: { orderId: 'order-123', symbol: 'BTC' },
           context: mockContext,
         });
 
+        // The cancel reaches the provider while the lock read is still
+        // waiting, so a reprice cannot swap the order ID in between.
+        await vi.waitFor(() =>
+          expect(mockProvider.cancelOrder).toHaveBeenCalledWith({
+            orderId: 'order-123',
+            symbol: 'BTC',
+          }),
+        );
+        releaseLock(lockedTo('cross'));
+        await cancelling;
+
         expect(
-          callsFor(PerpsAnalyticsEvent.OrderCancelTransaction).map(
-            (props) => props[PERPS_EVENT_PROPERTY.MARGIN_TYPE],
-          ),
-        ).toStrictEqual(['cross', 'cross']);
-        // The cancel can release the lock, so it has to be read first.
-        expect(
-          (mockProvider.getMarginModeLock as Mock).mock.invocationCallOrder[0],
-        ).toBeLessThan(mockProvider.cancelOrder.mock.invocationCallOrder[0]);
+          findCall(PerpsAnalyticsEvent.OrderCancelTransaction, 'executed')?.[1],
+        ).toEqual(expect.objectContaining({ margin_type: 'cross' }));
       });
 
       it('omits margin_type on the cancel events when nothing names the mode', async () => {
@@ -6887,22 +6896,81 @@ describe('TradingService', () => {
           expect(batchCancelSummary()).not.toHaveProperty('margin_type');
         });
 
-        it('reads the lock before a batch cancel for a market with only resting orders', async () => {
-          mockProvider.getMarginModeLock = vi
-            .fn()
-            .mockResolvedValue(lockedTo('isolated'));
+        it('sends the batch cancel without waiting on a pending margin lock', async () => {
+          let releaseLock!: (lock: ReturnType<typeof lockedTo>) => void;
+          mockProvider.getMarginModeLock = vi.fn(
+            () =>
+              new Promise<ReturnType<typeof lockedTo>>((resolve) => {
+                releaseLock = resolve;
+              }),
+          );
+          mockGetOpenOrders.mockResolvedValue([restingOrder('BTC', 'o-1')]);
+          (mockProvider.cancelOrders as Mock).mockResolvedValue(
+            batchResult(['BTC']),
+          );
 
-          await cancelAll([restingOrder('BTC', 'o-1')], []);
+          const cancelling = tradingService.cancelOrders({
+            provider: mockProvider,
+            params: { cancelAll: true },
+            context: { ...mockContext, getOpenOrders: mockGetOpenOrders },
+            withStreamPause: mockWithStreamPause,
+          });
+
+          await vi.waitFor(() =>
+            expect(mockProvider.cancelOrders).toHaveBeenCalled(),
+          );
+          releaseLock(lockedTo('isolated'));
+          await cancelling;
 
           expect(batchCancelSummary()).toStrictEqual(
             expect.objectContaining({ margin_type: 'isolated' }),
           );
-          expect(
-            (mockProvider.getMarginModeLock as Mock).mock
-              .invocationCallOrder[0],
-          ).toBeLessThan(
-            (mockProvider.cancelOrders as Mock).mock.invocationCallOrder[0],
+        });
+
+        it('keeps the same symbol on two venues apart in a batch cancel', async () => {
+          mockProvider.getMarginModeLock = vi.fn(
+            async ({ providerId }: { providerId?: string }) =>
+              lockedTo(providerId === 'lighter' ? 'isolated' : 'cross'),
           );
+          mockGetOpenOrders.mockResolvedValue([
+            { ...restingOrder('BTC', 'o-1'), providerId: 'hyperliquid' },
+            { ...restingOrder('BTC', 'o-2'), providerId: 'lighter' },
+          ]);
+          (mockProvider.cancelOrders as Mock).mockResolvedValue({
+            success: true,
+            successCount: 2,
+            failureCount: 0,
+            results: [
+              {
+                success: true,
+                orderId: 'o-1',
+                symbol: 'BTC',
+                providerId: 'hyperliquid',
+              },
+              {
+                success: true,
+                orderId: 'o-2',
+                symbol: 'BTC',
+                providerId: 'lighter',
+              },
+            ],
+          });
+
+          await tradingService.cancelOrders({
+            provider: mockProvider,
+            params: { cancelAll: true },
+            context: { ...mockContext, getOpenOrders: mockGetOpenOrders },
+            withStreamPause: mockWithStreamPause,
+          });
+
+          // Each venue is asked for its own lock, and the two modes disagree,
+          // so the summary has no single margin_type.
+          expect(mockProvider.getMarginModeLock).toHaveBeenCalledWith({
+            symbol: 'BTC',
+            providerId: 'lighter',
+          });
+          expect(batchCancelSummary()).toBeDefined();
+          expect(batchCancelSummary()).not.toHaveProperty('margin_type');
         });
       });
 
