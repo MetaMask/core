@@ -544,18 +544,22 @@ export class HyperLiquidSubscriptionService {
 
   #orderUpdatesSubscriptionPromise?: Promise<void>;
 
-  // Order ids reported final (filled, cancelled, rejected...) by orderUpdates.
-  // A final status is never undone: snapshot rows, ACKs and later frames for
-  // these ids are dropped for the whole stream session (cleared on teardown),
-  // because no frame proves a delayed snapshot can no longer arrive.
-  readonly #finalOrderIds = new Set<number>();
+  // Order ids reported final (filled, cancelled, rejected...) by orderUpdates,
+  // mapped to the connection epoch that reported them. A final status is never
+  // undone within the same connection epoch: snapshot rows, ACKs and later
+  // frames for these ids are dropped until the connection epoch changes or
+  // teardown runs, because no frame proves a delayed snapshot can no longer
+  // arrive on the same connection.
+  readonly #finalOrderIds = new Map<number, number>();
 
   // Per open order id: the smallest remaining size seen for its order version
-  // (`origSz`) from either the stream or a snapshot, and the latest streamed
-  // statusTimestamp. Fills only shrink an order, so a delayed snapshot or frame
-  // cannot raise the size again. Released once a snapshot of its DEX, received
-  // ORDER_RECONCILIATION_TTL_MS or more after the order was last seen, no
-  // longer lists it, or when its DEX is retired.
+  // (`origSz`) from either the stream or a snapshot, the latest streamed
+  // statusTimestamp, the connection epoch that recorded it, and whether a
+  // snapshot in that epoch has already listed it. Fills only shrink an order,
+  // so a delayed snapshot or frame on the same connection cannot raise the
+  // size again. Released when the connection epoch changes, once a snapshot of
+  // its DEX received ORDER_RECONCILIATION_TTL_MS or more after the order was
+  // last seen no longer lists it, or when its DEX is retired.
   readonly #openOrderOverlays = new Map<
     number,
     {
@@ -564,6 +568,8 @@ export class HyperLiquidSubscriptionService {
       origSz: string;
       statusTimestamp?: number;
       seenAt: number;
+      epoch: number;
+      seenInSnapshot: boolean;
     }
   >();
 
@@ -1251,7 +1257,7 @@ export class HyperLiquidSubscriptionService {
     return orders
       .map(
         (ord) =>
-          `${ord.symbol}:${ord.side}:${ord.size}:${ord.price}:${ord.orderType}`,
+          `${ord.symbol}:${ord.side}:${ord.size}:${ord.price}:${ord.orderType}:${ord.parentOrderId ?? ''}:${ord.takeProfitOrderId ?? ''}:${ord.takeProfitPrice ?? ''}:${ord.stopLossOrderId ?? ''}:${ord.stopLossPrice ?? ''}`,
       )
       .join('|');
   }
@@ -1294,6 +1300,9 @@ export class HyperLiquidSubscriptionService {
    * @param positions - Current positions for TP/SL matching
    * @param cachedProcessedOrders - Optional pre-processed orders (skips conversion if provided)
    * @param positionSizesAreFresh - Whether the supplied positions can size orders.
+   * @param inheritedParentIdByChildId - Optional parent-to-child linkage from
+   * the venue snapshot so children of a final parent stay linked until the
+   * venue confirms a topology change.
    * @returns Maps for TP/SL prices and counts, plus processed Order array
    */
   #extractTPSLFromOrders(
@@ -1301,6 +1310,7 @@ export class HyperLiquidSubscriptionService {
     positions: Position[],
     cachedProcessedOrders?: Order[],
     positionSizesAreFresh = true,
+    inheritedParentIdByChildId?: ReadonlyMap<number, number>,
   ): {
     tpslMap: Map<string, { takeProfitPrice?: string; stopLossPrice?: string }>;
     tpslCountMap: Map<
@@ -1456,7 +1466,9 @@ export class HyperLiquidSubscriptionService {
     // parent and as top-level entries. Map each child back to its parent so the
     // converted order carries the link and the position trigger view can exclude
     // them: they protect that order, not a position.
-    const parentIdByChildId = new Map<number, number>();
+    const parentIdByChildId = new Map<number, number>(
+      inheritedParentIdByChildId,
+    );
     orders.forEach((order) => {
       order.children?.forEach((child) => {
         parentIdByChildId.set(child.oid, order.oid);
@@ -2475,15 +2487,20 @@ export class HyperLiquidSubscriptionService {
       return;
     }
     // Open what an earlier attempt could not: webData3 may have opened while a
-    // DEX's own streams failed.
-    const address = this.#userDataBinding?.address;
-    if (address !== undefined) {
-      await Promise.all(
-        [...this.#accountSnapshotDexs].flatMap((dex) => [
+    // DEX's own streams or orderUpdates failed or later dropped.
+    const binding = this.#userDataBinding;
+    const address = binding?.address;
+    if (binding !== undefined && address !== undefined) {
+      const subscriptionClient = this.#clientService.getSubscriptionClient();
+      await Promise.all([
+        ...[...this.#accountSnapshotDexs].flatMap((dex) => [
           this.#ensureClearinghouseStateSubscription(address, dex),
           this.#ensureOpenOrdersSubscription(address, dex),
         ]),
-      );
+        ...(subscriptionClient
+          ? [this.#ensureOrderUpdatesSubscription(binding, subscriptionClient)]
+          : []),
+      ]);
     }
   }
 
@@ -2952,7 +2969,13 @@ export class HyperLiquidSubscriptionService {
           if (latestRawOrders || cachedOrders.length > 0) {
             const { tpslMap, tpslCountMap, triggerOrderMap, processedOrders } =
               latestRawOrders
-                ? this.#extractTPSLFromOrders(latestRawOrders, positions)
+                ? this.#extractTPSLFromOrders(
+                    latestRawOrders,
+                    positions,
+                    undefined,
+                    true,
+                    this.#getVenueParentIdByChildId(cacheKey),
+                  )
                 : this.#extractTPSLFromOrders([], positions, cachedOrders);
             if (latestRawOrders) {
               this.#dexOrdersCache.set(cacheKey, processedOrders);
@@ -3221,6 +3244,7 @@ export class HyperLiquidSubscriptionService {
       cachedPositions,
       undefined,
       this.#isPositionDexFresh(cacheKey),
+      this.#getVenueParentIdByChildId(cacheKey),
     );
 
     // Update orders cache with processed orders
@@ -3250,6 +3274,68 @@ export class HyperLiquidSubscriptionService {
   }
 
   /**
+   * Map each child order id in a DEX's last venue snapshot back to its parent
+   * order id. Passing this linkage into `#extractTPSLFromOrders` preserves the
+   * snapshot's parent/child relationship even when the parent has already been
+   * dropped as final before its children's terminal frames or the next venue
+   * snapshot arrive.
+   *
+   * @param dex - The DEX identifier (empty string for main DEX).
+   * @returns Child-to-parent order id map from the last venue snapshot.
+   */
+  #getVenueParentIdByChildId(dex: string): Map<number, number> {
+    const parentIdByChildId = new Map<number, number>();
+    const venueOrders = this.#dexVenueOrders.get(dex);
+    if (!venueOrders) {
+      return parentIdByChildId;
+    }
+    const collect = (order: FrontendOrder): void => {
+      order.children?.forEach((child) => {
+        parentIdByChildId.set(child.oid, order.oid);
+        collect(child);
+      });
+    };
+    venueOrders.forEach(collect);
+    return parentIdByChildId;
+  }
+
+  /**
+   * Whether an order id has been reported final on the given connection epoch.
+   *
+   * @param oid - Order id.
+   * @param epoch - Active connection epoch.
+   * @returns True when `oid` is final on `epoch`.
+   */
+  #isFinalOrder(oid: number, epoch: number): boolean {
+    return this.#finalOrderIds.get(oid) === epoch;
+  }
+
+  /**
+   * Discard order reconciliation records from older connection epochs while
+   * keeping anything recorded on the current epoch (including updates that
+   * arrived on a new connection before its first snapshot).
+   *
+   * @param epoch - Active connection epoch.
+   */
+  #pruneStaleEpochReconciliation(epoch: number): void {
+    for (const [oid, entryEpoch] of this.#finalOrderIds) {
+      if (entryEpoch !== epoch) {
+        this.#finalOrderIds.delete(oid);
+      }
+    }
+    for (const [oid, overlay] of this.#openOrderOverlays) {
+      if (overlay.epoch !== epoch) {
+        this.#openOrderOverlays.delete(oid);
+      }
+    }
+    for (const [oid, entry] of this.#reconciledRestingOrders) {
+      if (entry.epoch !== epoch) {
+        this.#reconciledRestingOrders.delete(oid);
+      }
+    }
+  }
+
+  /**
    * Correct a DEX's last venue snapshot with what `orderUpdates` and exchange
    * ACKs reported since: drop orders that are final (a late snapshot cannot
    * resurrect them), keep the smaller remaining size of the snapshot and the
@@ -3269,8 +3355,9 @@ export class HyperLiquidSubscriptionService {
     const orders = this.#dexVenueOrders.get(dex) ?? [];
     const now = Date.now();
     const epoch = this.#clientService.getConnectionEpoch();
+    this.#pruneStaleEpochReconciliation(epoch);
     const inSnapshot = new Set(orders.map((order) => order.oid));
-    const isFinal = (oid: number): boolean => this.#finalOrderIds.has(oid);
+    const isFinal = (oid: number): boolean => this.#isFinalOrder(oid, epoch);
     if (fromSnapshot) {
       for (const order of orders) {
         if (isFinal(order.oid)) {
@@ -3284,9 +3371,12 @@ export class HyperLiquidSubscriptionService {
             origSz: order.origSz,
             statusTimestamp: overlay?.statusTimestamp,
             seenAt: now,
+            epoch,
+            seenInSnapshot: true,
           });
         } else {
           overlay.seenAt = now;
+          overlay.seenInSnapshot = true;
           if (Number(order.sz) < Number(overlay.sz)) {
             overlay.sz = order.sz;
           }
@@ -3316,6 +3406,64 @@ export class HyperLiquidSubscriptionService {
       return { ...order, sz: overlay.sz };
     };
 
+    // Project a surviving order row immutably: clamp size, prune final nested
+    // children, and clear any parent-level TP/SL fallback metadata that points
+    // to a final child so adaptOrderFromSDK cannot publish stale child details.
+    const reconcileOrderRow = (order: FrontendOrder): FrontendOrder => {
+      const sized = withRetainedSize(order);
+      const rawChildren = sized.children;
+      let nextChildren = rawChildren;
+      if (rawChildren && rawChildren.length > 0) {
+        let childrenChanged = false;
+        const filtered: FrontendOrder[] = [];
+        for (const child of rawChildren) {
+          if (isFinal(child.oid)) {
+            childrenChanged = true;
+            continue;
+          }
+          const reconciledChild = reconcileOrderRow(child);
+          if (reconciledChild !== child) {
+            childrenChanged = true;
+          }
+          filtered.push(reconciledChild);
+        }
+        if (childrenChanged) {
+          nextChildren = filtered;
+        }
+      }
+
+      const withMeta = sized as FrontendOrder & {
+        takeProfitOrderId?: string | number;
+        takeProfitPrice?: string;
+        stopLossOrderId?: string | number;
+        stopLossPrice?: string;
+      };
+      const tpOid =
+        withMeta.takeProfitOrderId === undefined
+          ? Number.NaN
+          : Number(withMeta.takeProfitOrderId);
+      const slOid =
+        withMeta.stopLossOrderId === undefined
+          ? Number.NaN
+          : Number(withMeta.stopLossOrderId);
+      const clearTpMeta = Number.isFinite(tpOid) && isFinal(tpOid);
+      const clearSlMeta = Number.isFinite(slOid) && isFinal(slOid);
+
+      if (nextChildren === rawChildren && !clearTpMeta && !clearSlMeta) {
+        return sized;
+      }
+      const cloned = { ...withMeta, children: nextChildren };
+      if (clearTpMeta) {
+        delete cloned.takeProfitOrderId;
+        delete cloned.takeProfitPrice;
+      }
+      if (clearSlMeta) {
+        delete cloned.stopLossOrderId;
+        delete cloned.stopLossPrice;
+      }
+      return cloned;
+    };
+
     const listed = new Set<number>();
     const reconciled: FrontendOpenOrdersResponse = [];
     for (const order of orders) {
@@ -3323,7 +3471,7 @@ export class HyperLiquidSubscriptionService {
         continue;
       }
       listed.add(order.oid);
-      reconciled.push(withRetainedSize(order));
+      reconciled.push(reconcileOrderRow(order));
     }
 
     for (const [oid, entry] of this.#reconciledRestingOrders) {
@@ -3347,7 +3495,7 @@ export class HyperLiquidSubscriptionService {
       }
       if (!listed.has(oid)) {
         listed.add(oid);
-        reconciled.push(withRetainedSize(entry.order));
+        reconciled.push(reconcileOrderRow(entry.order));
       }
     }
     return reconciled;
@@ -3384,6 +3532,8 @@ export class HyperLiquidSubscriptionService {
    */
   #handleOrderUpdates(updates: OrderUpdatesWsEvent): void {
     const now = Date.now();
+    const epoch = this.#clientService.getConnectionEpoch();
+    this.#pruneStaleEpochReconciliation(epoch);
     const touchedDexs = new Set<string>();
     for (const { order, status, statusTimestamp } of updates) {
       const dex = parseAssetName(order.coin).dex ?? '';
@@ -3392,7 +3542,7 @@ export class HyperLiquidSubscriptionService {
       // The stream stays bound to the wallet while a HIP-3 DEX is disabled, so
       // its final statuses are still recorded; a delayed snapshot after the DEX
       // is enabled again must not bring the order back.
-      if ((!bound && !final) || this.#finalOrderIds.has(order.oid)) {
+      if ((!bound && !final) || this.#isFinalOrder(order.oid, epoch)) {
         continue;
       }
       const previous = this.#openOrderOverlays.get(order.oid);
@@ -3403,7 +3553,7 @@ export class HyperLiquidSubscriptionService {
         continue;
       }
       if (final) {
-        this.#finalOrderIds.add(order.oid);
+        this.#finalOrderIds.set(order.oid, epoch);
         this.#openOrderOverlays.delete(order.oid);
       } else {
         const keepPrevious =
@@ -3416,6 +3566,8 @@ export class HyperLiquidSubscriptionService {
           origSz: order.origSz,
           statusTimestamp,
           seenAt: now,
+          epoch,
+          seenInSnapshot: previous?.seenInSnapshot ?? false,
         });
       }
       if (bound) {
@@ -3446,9 +3598,25 @@ export class HyperLiquidSubscriptionService {
       return;
     }
     const dex = parseAssetName(order.coin).dex ?? '';
+    const epoch = this.#clientService.getConnectionEpoch();
+    this.#pruneStaleEpochReconciliation(epoch);
     if (
       !this.#userDataDexBindings.has(dex) ||
-      this.#finalOrderIds.has(order.oid)
+      this.#isFinalOrder(order.oid, epoch)
+    ) {
+      return;
+    }
+    // Skip recording a late ACK if a current-epoch venue snapshot has already
+    // listed this OID; otherwise, when orderUpdates is unavailable, a later
+    // empty snapshot after cancellation would resurrect the ACK row.
+    const venueOrders =
+      this.#dexOrdersEpoch.get(dex) === epoch
+        ? this.#dexVenueOrders.get(dex)
+        : undefined;
+    const overlay = this.#openOrderOverlays.get(order.oid);
+    if (
+      venueOrders?.some((existing) => existing.oid === order.oid) ||
+      (overlay?.epoch === epoch && overlay.seenInSnapshot)
     ) {
       return;
     }
@@ -3456,7 +3624,7 @@ export class HyperLiquidSubscriptionService {
       dex,
       order,
       recordedAt: Date.now(),
-      epoch: this.#clientService.getConnectionEpoch(),
+      epoch,
     });
     this.#republishReconciledDexOrders(dex);
   }
@@ -3483,6 +3651,7 @@ export class HyperLiquidSubscriptionService {
     }
     const open = async (): Promise<void> => {
       try {
+        const active: { subscription?: ISubscription } = {};
         const subscription = await subscriptionClient.orderUpdates(
           { user: binding.address },
           (data: OrderUpdatesWsEvent) => {
@@ -3495,10 +3664,17 @@ export class HyperLiquidSubscriptionService {
             [],
             'ensureOrderUpdatesSubscription',
             () => {
-              this.#orderUpdatesSubscription = undefined;
+              if (
+                this.#isCurrentUserDataStream(binding, subscriptionClient) &&
+                (!active.subscription ||
+                  this.#orderUpdatesSubscription === active.subscription)
+              ) {
+                this.#orderUpdatesSubscription = undefined;
+              }
             },
           ),
         );
+        active.subscription = subscription;
         if (!this.#isCurrentUserDataStream(binding, subscriptionClient)) {
           await subscription.unsubscribe().catch((error: Error) => {
             this.#logErrorUnlessClearing(
@@ -3535,9 +3711,10 @@ export class HyperLiquidSubscriptionService {
 
   /**
    * Forget the open-order sizes and ACK rows of a DEX whose streams are
-   * retired. Its frames are ignored while it is disabled, so those may be
-   * outdated when it is enabled again. Final order ids are kept: a final
-   * status stays final for the whole stream session.
+   * retired. Its non-final frames are ignored while it is disabled, so those
+   * may be outdated when it is enabled again. Final order ids are kept for the
+   * current connection epoch (and terminal frames continue to be recorded
+   * while the DEX is disabled).
    *
    * @param dex - The retired DEX identifier.
    */
@@ -7152,6 +7329,9 @@ export class HyperLiquidSubscriptionService {
     this.#pendingOpenOrdersSubscriptions.clear();
     this.#orderUpdatesSubscription = undefined;
     this.#orderUpdatesSubscriptionPromise = undefined;
+    this.#pruneStaleEpochReconciliation(
+      this.#clientService.getConnectionEpoch(),
+    );
     this.#spotStateSubscriptionGeneration += 1;
     this.#spotStateSubscriptions.clear();
     this.#spotStateSubscriptionPromises.clear();
@@ -7325,6 +7505,9 @@ export class HyperLiquidSubscriptionService {
       this.#pendingOpenOrdersSubscriptions.clear();
       this.#orderUpdatesSubscription = undefined;
       this.#orderUpdatesSubscriptionPromise = undefined;
+      this.#pruneStaleEpochReconciliation(
+        this.#clientService.getConnectionEpoch(),
+      );
 
       this.#spotStateSubscriptionGeneration += 1;
       this.#spotStateSubscriptions.clear();

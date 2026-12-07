@@ -17,7 +17,7 @@ import type { HyperLiquidClientService } from '../../../src/services/HyperLiquid
 import { HyperLiquidSubscriptionService } from '../../../src/services/HyperLiquidSubscriptionService.js';
 import type { HyperLiquidWalletService } from '../../../src/services/HyperLiquidWalletService.js';
 import type { FrontendOrder } from '../../../src/types/hyperliquid-types.js';
-import type { Order } from '../../../src/types/index.js';
+import type { Order, Position } from '../../../src/types/index.js';
 import { createMockInfrastructure } from '../../helpers/serviceMocks.js';
 
 const USER = '0x00000000000000000000000000000000000000aa' as Hex;
@@ -78,8 +78,10 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     (data: ClearinghouseStateWsEvent) => void
   >;
   let orderUpdatesListeners: ((data: OrderUpdatesWsEvent) => void)[];
+  let orderUpdatesErrorHandlers: (((error: Error) => void) | undefined)[];
   let orderUpdatesSubscriptions: { unsubscribe: Mock<() => Promise<void>> }[];
   let published: Order[][];
+  let publishedPositions: Position[][];
 
   const subscription = (): { unsubscribe: Mock<() => Promise<void>> } => ({
     unsubscribe: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
@@ -148,6 +150,44 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     });
   };
 
+  const openLongBtcPosition = (dex: string): void => {
+    const summary = {
+      accountValue: '10000',
+      totalNtlPos: '40000',
+      totalRawUsd: '10000',
+      totalMarginUsed: '4000',
+    };
+    clearinghouseListeners.get(dex)?.({
+      dex,
+      user: USER,
+      clearinghouseState: {
+        marginSummary: summary,
+        crossMarginSummary: summary,
+        crossMaintenanceMarginUsed: '2000',
+        withdrawable: '6000',
+        assetPositions: [
+          {
+            type: 'oneWay',
+            position: {
+              coin: 'BTC',
+              szi: '1',
+              leverage: { type: 'cross', value: 10 },
+              entryPx: '40000',
+              positionValue: '40000',
+              unrealizedPnl: '0',
+              returnOnEquity: '0',
+              liquidationPx: '35000',
+              marginUsed: '4000',
+              maxLeverage: 50,
+              cumFunding: { allTime: '0', sinceOpen: '0', sinceChange: '0' },
+            },
+          },
+        ],
+        time: 1,
+      },
+    });
+  };
+
   /**
    * Subscribe to orders and deliver an initial snapshot for both DEXs.
    *
@@ -184,8 +224,9 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
       return subscription();
     }),
     orderUpdates: vi.fn<FakeClient['orderUpdates']>(
-      async (_params, listener) => {
+      async (_params, listener, options) => {
         orderUpdatesListeners.push(listener);
+        orderUpdatesErrorHandlers.push(options?.onError);
         const sub = subscription();
         orderUpdatesSubscriptions.push(sub);
         return sub;
@@ -234,8 +275,10 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     openOrdersListeners = new Map();
     clearinghouseListeners = new Map();
     orderUpdatesListeners = [];
+    orderUpdatesErrorHandlers = [];
     orderUpdatesSubscriptions = [];
     published = [];
+    publishedPositions = [];
     client = createClient();
     service = createService();
   });
@@ -755,5 +798,353 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
       expect.objectContaining({ message: 'subscribe refused' }),
       expect.anything(),
     );
+  });
+
+  it('reopens orderUpdates on a later subscriber after an initial subscribe failure while webData3 stays up', async () => {
+    client.orderUpdates.mockRejectedValueOnce(new Error('subscribe refused'));
+    const first = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    await flush();
+    snapshot('', [row(12)]);
+    snapshot(HIP3_DEX, []);
+    expect(client.orderUpdates).toHaveBeenCalledTimes(1);
+    expect(listedIds()).toStrictEqual(['12']);
+
+    // webData3 stays up; a later subscriber retries the missing orderUpdates feed.
+    const second = service.subscribeToOrders({ callback: vi.fn() });
+    await flush();
+
+    expect(client.orderUpdates).toHaveBeenCalledTimes(2);
+    updates([{ order: row(12), status: 'canceled', statusTimestamp: 100 }]);
+    expect(listedIds()).toStrictEqual([]);
+
+    second();
+    first();
+  });
+
+  it('reopens orderUpdates on a later subscriber after onError drops it while webData3 stays up', async () => {
+    const first = await subscribeOrders([row(12)]);
+    expect(client.orderUpdates).toHaveBeenCalledTimes(1);
+    expect(listedIds()).toStrictEqual(['12']);
+
+    // Simulate stream drop via onError while webData3 remains active.
+    orderUpdatesErrorHandlers[0]?.(new Error('orderUpdates dropped'));
+
+    const second = service.subscribeToOrders({ callback: vi.fn() });
+    await flush();
+
+    expect(client.orderUpdates).toHaveBeenCalledTimes(2);
+    updates([{ order: row(12), status: 'canceled', statusTimestamp: 200 }]);
+    expect(listedIds()).toStrictEqual([]);
+
+    second();
+    first();
+  });
+
+  it('skips a late ACK for an order already listed in the current-epoch snapshot so cancellation cannot resurrect it when orderUpdates is unavailable', async () => {
+    client.orderUpdates.mockRejectedValue(new Error('subscribe refused'));
+    await subscribeOrders([row(1)]);
+    expect(listedIds()).toStrictEqual(['1']);
+
+    // Exchange ACK arrives after the venue snapshot already listed OID 1.
+    service.reconcileRestingOrderAck(USER, row(1));
+
+    // Order is cancelled while orderUpdates is unavailable; next snapshot is empty.
+    snapshot('', []);
+
+    expect(listedIds()).toStrictEqual([]);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+
+    // Even a late ACK arriving after the empty snapshot within the same epoch
+    // cannot resurrect an OID that a current-epoch snapshot already listed.
+    service.reconcileRestingOrderAck(USER, row(1));
+    expect(listedIds()).toStrictEqual([]);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+  });
+
+  it('preserves parent-child linkage on parent-first terminal frames until the venue confirms a topology change', async () => {
+    const tpChild = row(101, {
+      coin: 'BTC',
+      side: 'A',
+      limitPx: '45000',
+      triggerPx: '45000',
+      isTrigger: true,
+      reduceOnly: true,
+      isPositionTpsl: false,
+      orderType: 'Take Profit Market',
+    });
+    const slChild = row(102, {
+      coin: 'BTC',
+      side: 'A',
+      limitPx: '38000',
+      triggerPx: '38000',
+      isTrigger: true,
+      reduceOnly: true,
+      isPositionTpsl: false,
+      orderType: 'Stop Market',
+    });
+    const parent = row(100, {
+      coin: 'BTC',
+      side: 'B',
+      limitPx: '39000',
+      orderType: 'Limit',
+      children: [tpChild, slChild],
+    });
+
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubPositions = service.subscribeToPositions({
+      callback: (positions) => publishedPositions.push(positions),
+    });
+    await flush();
+
+    openLongBtcPosition('');
+    flatAccount(HIP3_DEX);
+    snapshot('', [parent, tpChild, slChild]);
+    snapshot(HIP3_DEX, []);
+
+    expect(publishedPositions.at(-1)?.[0]?.takeProfitOrders).toStrictEqual([]);
+    expect(publishedPositions.at(-1)?.[0]?.stopLossOrders).toStrictEqual([]);
+
+    // Parent turns final before its children's terminal frames or next snapshot.
+    updates([{ order: parent, status: 'canceled', statusTimestamp: 100 }]);
+
+    // Order list drops the parent while keeping parentOrderId on remaining children.
+    expect(published.at(-1)).toStrictEqual([
+      expect.objectContaining({ orderId: '101', parentOrderId: '100' }),
+      expect.objectContaining({ orderId: '102', parentOrderId: '100' }),
+    ]);
+    // Raw cache drops the final parent and keeps the not-yet-final children.
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map((order) => order.oid),
+    ).toStrictEqual([101, 102]);
+    // Existing position must NOT misclassify the orphaned reduce-only children as protection.
+    expect(publishedPositions.at(-1)?.[0]?.takeProfitOrders).toStrictEqual([]);
+    expect(publishedPositions.at(-1)?.[0]?.stopLossOrders).toStrictEqual([]);
+
+    // A subsequent clearinghouse frame before the next openOrders snapshot keeps them excluded.
+    openLongBtcPosition('');
+    expect(publishedPositions.at(-1)?.[0]?.takeProfitOrders).toStrictEqual([]);
+    expect(publishedPositions.at(-1)?.[0]?.stopLossOrders).toStrictEqual([]);
+
+    // Once the venue confirms a topology change (snapshot lists child without parent),
+    // the surviving reduce-only trigger attaches as position protection.
+    snapshot('', [tpChild]);
+    expect(published.at(-1)).toStrictEqual([
+      expect.objectContaining({ orderId: '101' }),
+    ]);
+    expect(published.at(-1)?.[0]?.parentOrderId).toBeUndefined();
+    expect(
+      service.getCachedOpenOrdersForDex('', USER)?.map((order) => order.oid),
+    ).toStrictEqual([101]);
+    expect(publishedPositions.at(-1)?.[0]?.takeProfitOrders).toStrictEqual([
+      expect.objectContaining({ orderId: '101', triggerPrice: '45000' }),
+    ]);
+
+    unsubPositions();
+    unsubOrders();
+  });
+
+  it('removes a terminal child from both top-level orders and parent nested children/metadata on child-first terminal frames', async () => {
+    const tpChild = row(101, {
+      coin: 'BTC',
+      side: 'A',
+      limitPx: '45000',
+      triggerPx: '45000',
+      isTrigger: true,
+      reduceOnly: true,
+      isPositionTpsl: false,
+      orderType: 'Take Profit Market',
+    });
+    const slChild = row(102, {
+      coin: 'BTC',
+      side: 'A',
+      limitPx: '38000',
+      triggerPx: '38000',
+      isTrigger: true,
+      reduceOnly: true,
+      isPositionTpsl: false,
+      orderType: 'Stop Market',
+    });
+    const parent = {
+      ...row(100, {
+        coin: 'BTC',
+        side: 'B',
+        limitPx: '39000',
+        orderType: 'Limit',
+        children: [tpChild, slChild],
+      }),
+      takeProfitOrderId: '101',
+      takeProfitPrice: '45000',
+      stopLossOrderId: '102',
+      stopLossPrice: '38000',
+    } as FrontendOrder;
+
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubPositions = service.subscribeToPositions({
+      callback: (positions) => publishedPositions.push(positions),
+    });
+    await flush();
+
+    openLongBtcPosition('');
+    flatAccount(HIP3_DEX);
+    snapshot('', [parent, tpChild, slChild]);
+    snapshot(HIP3_DEX, []);
+
+    expect(published.at(-1)?.[0]).toMatchObject({
+      orderId: '100',
+      takeProfitOrderId: '101',
+      takeProfitPrice: '45000',
+      stopLossOrderId: '102',
+      stopLossPrice: '38000',
+    });
+
+    // Child turns final while parent and sibling child remain open.
+    updates([{ order: tpChild, status: 'canceled', statusTimestamp: 100 }]);
+
+    // Order list drops child 101 and clears stale TP metadata from parent 100 while preserving SL 102.
+    expect(published.at(-1)?.map((order) => order.orderId)).toStrictEqual([
+      '100',
+      '102',
+    ]);
+    expect(published.at(-1)?.[0]?.takeProfitOrderId).toBeUndefined();
+    expect(published.at(-1)?.[0]?.takeProfitPrice).toBeUndefined();
+    expect(published.at(-1)?.[0]).toMatchObject({
+      orderId: '100',
+      stopLossOrderId: '102',
+      stopLossPrice: '38000',
+    });
+    expect(published.at(-1)?.[1]).toMatchObject({
+      orderId: '102',
+      parentOrderId: '100',
+    });
+
+    // Raw cache drops child 101 from both top-level list and parent.children (without mutating the snapshot input).
+    const rawOrders = service.getCachedOpenOrdersForDex('', USER);
+    expect(rawOrders?.map((order) => order.oid)).toStrictEqual([100, 102]);
+    expect(rawOrders?.[0]?.children.map((child) => child.oid)).toStrictEqual([
+      102,
+    ]);
+    expect(parent.children.map((child) => child.oid)).toStrictEqual([101, 102]);
+
+    // Position still has no attached TP/SL protection from the parent's children.
+    expect(publishedPositions.at(-1)?.[0]?.takeProfitOrders).toStrictEqual([]);
+    expect(publishedPositions.at(-1)?.[0]?.stopLossOrders).toStrictEqual([]);
+
+    unsubPositions();
+    unsubOrders();
+  });
+
+  it('scopes final statuses and partial-size overlays to the connection epoch on transport replacement while keeping new-epoch pre-snapshot updates', async () => {
+    await subscribeOrders([row(2), row(3, { sz: '1', origSz: '1' })]);
+    updates([
+      { order: row(2), status: 'canceled', statusTimestamp: 200 },
+      {
+        order: row(3, { sz: '0.4', origSz: '1' }),
+        status: 'open',
+        statusTimestamp: 200,
+      },
+    ]);
+    expect(listed()).toStrictEqual([{ id: '3', symbol: 'BTC', size: '0.4' }]);
+
+    // Replace the transport and advance connection epoch.
+    client = createClient();
+    epoch = 2;
+    await service.restoreSubscriptions();
+    await flush();
+
+    // New-epoch updates arriving before the new epoch's first snapshot must be kept,
+    // even if their size is larger or statusTimestamp is smaller than epoch 1's.
+    updates([
+      {
+        order: row(3, { sz: '0.6', origSz: '1' }),
+        status: 'open',
+        statusTimestamp: 150,
+      },
+      { order: row(4), status: 'canceled', statusTimestamp: 160 },
+    ]);
+
+    // First epoch-2 snapshot arrives with OID 2, OID 3 (larger sz), and OID 4.
+    snapshot('', [
+      row(2, { sz: '1', origSz: '1' }),
+      row(3, { sz: '0.8', origSz: '1' }),
+      row(4, { sz: '1', origSz: '1' }),
+    ]);
+    snapshot(HIP3_DEX, []);
+
+    expect(listed()).toStrictEqual([
+      { id: '2', symbol: 'BTC', size: '1' },
+      { id: '3', symbol: 'BTC', size: '0.6' },
+    ]);
+    expect(
+      service
+        .getCachedOpenOrdersForDex('', USER)
+        ?.map(({ oid, sz }) => ({ oid, sz })),
+    ).toStrictEqual([
+      { oid: 2, sz: '1' },
+      { oid: 3, sz: '0.6' },
+    ]);
+  });
+
+  it('scopes final statuses and partial-size overlays to the connection epoch on SDK automatic reconnect while keeping new-epoch pre-snapshot updates', async () => {
+    await subscribeOrders([row(2), row(3, { sz: '1', origSz: '1' })]);
+    updates([
+      { order: row(2), status: 'canceled', statusTimestamp: 200 },
+      {
+        order: row(3, { sz: '0.4', origSz: '1' }),
+        status: 'open',
+        statusTimestamp: 200,
+      },
+    ]);
+    expect(listed()).toStrictEqual([{ id: '3', symbol: 'BTC', size: '0.4' }]);
+
+    // SDK automatic reconnect keeps the same client/listeners and only advances the epoch.
+    epoch = 2;
+
+    // Pre-snapshot updates on epoch 2 are kept while epoch 1 records are dropped.
+    updates([
+      {
+        order: row(3, { sz: '0.6', origSz: '1' }),
+        status: 'open',
+        statusTimestamp: 150,
+      },
+      { order: row(4), status: 'canceled', statusTimestamp: 160 },
+    ]);
+
+    snapshot('', [
+      row(2, { sz: '1', origSz: '1' }),
+      row(3, { sz: '0.8', origSz: '1' }),
+      row(4, { sz: '1', origSz: '1' }),
+    ]);
+
+    expect(listed()).toStrictEqual([
+      { id: '2', symbol: 'BTC', size: '1' },
+      { id: '3', symbol: 'BTC', size: '0.6' },
+    ]);
+
+    // A subsequent automatic reconnect with no pre-snapshot updates lets the
+    // new epoch's first snapshot establish sizes and statuses cleanly.
+    epoch = 3;
+    snapshot('', [
+      row(3, { sz: '0.9', origSz: '1' }),
+      row(4, { sz: '1', origSz: '1' }),
+    ]);
+
+    expect(listed()).toStrictEqual([
+      { id: '3', symbol: 'BTC', size: '0.9' },
+      { id: '4', symbol: 'BTC', size: '1' },
+    ]);
+    expect(
+      service
+        .getCachedOpenOrdersForDex('', USER)
+        ?.map(({ oid, sz }) => ({ oid, sz })),
+    ).toStrictEqual([
+      { oid: 3, sz: '0.9' },
+      { oid: 4, sz: '1' },
+    ]);
   });
 });

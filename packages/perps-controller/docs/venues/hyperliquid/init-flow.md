@@ -134,24 +134,35 @@ delivery and callback signatures.
 Throttled `openOrders` snapshots stay the authoritative order list. Two
 faster sources correct the last snapshot of each DEX. A resting limit order is
 listed from the exchange acknowledgement, once that DEX has delivered its
-snapshot on the current connection, until a snapshot carries it. The single
-user-wide `orderUpdates` subscription removes an order as soon as it is filled
-or cancelled, and reports the remaining size of a partial fill. Statuses are
+snapshot on the current connection and only when the current-epoch snapshot
+has not already listed it, until a snapshot carries it. The single user-wide
+`orderUpdates` subscription removes an order as soon as it is filled or
+cancelled, and reports the remaining size of a partial fill. Statuses are
 applied per order id in `statusTimestamp` order.
 
-- A final status is kept until the order streams are torn down (last
-  subscriber, account switch, disconnect), so a delayed snapshot in the same
-  session cannot bring the order back.
-- For the same order version (same original size) the smallest remaining size
-  seen in any snapshot or stream frame is shown, since fills only shrink an
-  order. A modified order (new original size) shows the venue row.
+- Reconciliation state (final statuses, remaining-size overlays and
+  acknowledged orders) is scoped to the active WebSocket connection epoch.
+  Within one connection, a delayed snapshot cannot bring back an order already
+  reported final, including one reported while its HIP-3 DEX was disabled. On a
+  reconnect (transport replacement or SDK automatic reconnect), older-epoch
+  records are discarded while updates arriving on the new epoch before its
+  first snapshot are kept.
+- For the same order version (same original size) on the same connection, the
+  smallest remaining size seen in any snapshot or stream frame is shown, since
+  fills only shrink an order. A modified order (new original size) shows the
+  venue row.
 - An acknowledged order that no snapshot confirms is dropped by the first
   `openOrders` snapshot, `orderUpdates` frame or `clearinghouseState` frame for
   its DEX after `ORDER_RECONCILIATION_TTL_MS`, or on a new connection. The
   displayed list and the raw list used for order validation change together.
+- For parent orders with attached TP/SL children, terminal children are removed
+  from both the top-level list and the parent's nested children and TP/SL
+  metadata, while the venue snapshot's parent-to-child linkage is preserved
+  until a subsequent snapshot confirms a topology change so orphaned
+  reduce-only children are not classified as position protection.
 - Disabling a HIP-3 DEX forgets its recorded sizes and acknowledged orders,
   so its first snapshot after it is enabled again sets the sizes. Final
-  statuses are kept, including those `orderUpdates` reports while the DEX is
-  disabled.
+  statuses for the current connection epoch are kept, including those
+  `orderUpdates` reports while the DEX is disabled.
 
 Code: `src/services/HyperLiquidSubscriptionService.ts` `#ensureClearinghouseStateSubscription`, `#ensureOpenOrdersSubscription`, `#ensureOrderUpdatesSubscription`, `reconcileRestingOrderAck`, `#ensureGlobalAllMidsSubscription`, `#createDexAllMidsSubscription`, `#createAssetCtxsSubscription`, `#ensureGlobalFastAssetCtxsSubscription`.
