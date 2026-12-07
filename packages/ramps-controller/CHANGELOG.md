@@ -9,9 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add an optional `clientBuild` option to `RampsService` and `TransakService`, sent as the `clientBuild` query param on on-ramp API requests so the API can tell release-candidate builds from production builds of the same version ([#11726](https://github.com/MetaMask/core/pull/11726))
-  - Add the `RampsClientBuild` enum (`rc`, `prod`), the `isRampsClientBuild` type guard and the `RAMPS_CLIENT_BUILD_PARAM` constant.
-  - Only `rc` and `prod` are sent. A missing or unknown value is left out, so the API evaluates the request as a production build, as it does for clients that do not send the param.
+- Add an optional `clientBuild` option to `RampsService` and `TransakService`, sent as the `clientBuild` query param on on-ramp API requests so the API can tell release-candidate builds from other builds of the same version ([#11726](https://github.com/MetaMask/core/pull/11726))
+  - Add the `RampsClientBuild` enum (`rc`), the `isRampsClientBuild` type guard and the `RAMPS_CLIENT_BUILD_PARAM` constant.
+  - Only `rc` is sent. Other builds pass nothing, and a missing or unknown value is left out, so the API evaluates the request as it does for clients that do not send the param.
 
 ### Changed
 

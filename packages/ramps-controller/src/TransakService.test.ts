@@ -2500,13 +2500,13 @@ describe('TransakService', () => {
           wallet: '0x1234',
           action: 'deposit',
           context: MOCK_CONTEXT,
-          clientBuild: 'prod',
+          clientBuild: 'rc',
         })
         .reply(200, MOCK_DEPOSIT_ORDER);
 
       const { service } = getService({
         options: {
-          clientBuild: RampsClientBuild.Production,
+          clientBuild: RampsClientBuild.ReleaseCandidate,
         },
       });
 

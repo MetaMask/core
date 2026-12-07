@@ -1,12 +1,12 @@
 /**
- * Build channel of the MetaMask client. The on-ramp API reads it to evaluate
- * release-candidate builds against release-candidate flag configuration, so
- * flags turned on for RC testing don't reach production builds of the
- * same version.
+ * Build channel of the MetaMask client. Only release-candidate builds send
+ * it, so the on-ramp API can evaluate them against release-candidate flag
+ * configuration and flags turned on for RC testing don't reach other builds
+ * of the same version. Every other build sends nothing and is evaluated
+ * against the flags of whichever API environment it calls.
  */
 export enum RampsClientBuild {
   ReleaseCandidate = 'rc',
-  Production = 'prod',
 }
 
 /** Host-supplied MetaMask client identity. All fields optional. */
@@ -15,7 +15,7 @@ export type RampsClientIdentity = {
   clientProduct?: string;
   /** App SemVer, e.g. `8.9.0` (not the ramps-controller package version). */
   clientVersion?: string;
-  /** Build channel, `rc` or `prod`. Any other value is not sent. */
+  /** Build channel. Only `rc` is sent; any other value is left out. */
   clientBuild?: RampsClientBuild;
 };
 
@@ -35,7 +35,7 @@ const RAMPS_CLIENT_BUILDS: readonly string[] = Object.values(RampsClientBuild);
  * Checks whether a value is a known {@link RampsClientBuild}.
  *
  * @param value - Value to check.
- * @returns Whether the value is `rc` or `prod`.
+ * @returns Whether the value is `rc`.
  */
 export function isRampsClientBuild(value: unknown): value is RampsClientBuild {
   return typeof value === 'string' && RAMPS_CLIENT_BUILDS.includes(value);
@@ -46,8 +46,8 @@ export function isRampsClientBuild(value: unknown): value is RampsClientBuild {
  * empty values. See {@link RAMPS_CLIENT_PRODUCT_PARAM}.
  *
  * `clientBuild` is sent only when it is a known {@link RampsClientBuild}. A
- * missing or unknown build is left out, so the API evaluates the request as a
- * production build, which is how clients without this param already behave.
+ * missing or unknown build is left out, so the API evaluates the request the
+ * same way as one from a client that does not send the param.
  *
  * @param url - URL to mutate.
  * @param identity - Optional product, version and build.

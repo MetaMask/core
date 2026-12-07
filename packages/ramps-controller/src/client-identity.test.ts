@@ -44,18 +44,8 @@ describe('addRampsClientIdentityParams', () => {
     expect(url.searchParams.get('clientVersion')).toBe('8.9.0');
   });
 
-  it('sends prod for a production build', () => {
-    const url = new URL(BASE_URL);
-
-    addRampsClientIdentityParams(url, {
-      clientBuild: RampsClientBuild.Production,
-    });
-
-    expect(url.searchParams.get('clientBuild')).toBe('prod');
-  });
-
-  it.each(['', 'RC', 'beta', 'production', 'rc '])(
-    'omits clientBuild for the unknown value %j so the API treats the request as production',
+  it.each(['', 'RC', 'beta', 'prod', 'production', 'rc '])(
+    'omits clientBuild for the unknown value %j so the API treats the request as a non-RC build',
     (clientBuild) => {
       const url = new URL(BASE_URL);
 
@@ -71,11 +61,14 @@ describe('addRampsClientIdentityParams', () => {
 });
 
 describe('isRampsClientBuild', () => {
-  it.each(['rc', 'prod'])('accepts %j', (value) => {
-    expect(isRampsClientBuild(value)).toBe(true);
+  it('accepts rc', () => {
+    expect(isRampsClientBuild('rc')).toBe(true);
   });
 
-  it.each([undefined, null, 1, '', 'RC', 'ga'])('rejects %j', (value) => {
-    expect(isRampsClientBuild(value)).toBe(false);
-  });
+  it.each([undefined, null, 1, '', 'RC', 'ga', 'prod'])(
+    'rejects %j',
+    (value) => {
+      expect(isRampsClientBuild(value)).toBe(false);
+    },
+  );
 });
