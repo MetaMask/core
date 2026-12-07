@@ -12,7 +12,7 @@ import { createDefaultApi } from '../default-api.js';
 import {
   createFilterMiddleware,
   createSubscriptionManager,
-} from '../filters.js';
+} from '../middleware/filters.js';
 import { createNetworkClientMiddleware } from '../middleware/network-client.js';
 import { createUnsupportedMethodMiddleware } from '../middleware/unsupported-methods.js';
 import type { ConnectProviderRpcOptions } from '../rpc.js';
