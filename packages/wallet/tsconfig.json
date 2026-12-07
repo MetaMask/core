@@ -41,6 +41,9 @@
       "path": "../controller-utils"
     },
     {
+      "path": "../eth-sig-util"
+    },
+    {
       "path": "../gas-fee-controller"
     },
     {
