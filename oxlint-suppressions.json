@@ -4831,11 +4831,6 @@
       "count": 3
     }
   },
-  "packages/notification-services-controller/src/NotificationServicesController/services/perp-notifications.ts": {
-    "typescript/return-await": {
-      "count": 1
-    }
-  },
   "packages/notification-services-controller/src/NotificationServicesController/types/notification-api/notification-api.ts": {
     "id-length": {
       "count": 4

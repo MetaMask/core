@@ -7,8 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `PerpNotificationsService`, a `BaseDataService` that creates perp order notification subscriptions, along with its action, event and messenger types ([#PR](https://github.com/MetaMask/core/pull/PR))
+  - It exposes `PerpNotificationsService:createPerpOrderNotification`, `PerpNotificationsService:invalidateQueries` and the `:cacheUpdated` events.
+
 ### Changed
 
+- **BREAKING:** `NotificationServicesController:sendPerpPlaceOrderNotification` now calls `PerpNotificationsService:createPerpOrderNotification` through the messenger ([#PR](https://github.com/MetaMask/core/pull/PR))
+  - `NotificationServicesControllerMessenger` now requires the `PerpNotificationsService:createPerpOrderNotification` action. Create a `PerpNotificationsService` and delegate that action to the controller's messenger.
+- The perp order notification request is no longer retried, and it now shares one circuit breaker across calls instead of creating a new policy on each call ([#PR](https://github.com/MetaMask/core/pull/PR))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.3.0` ([#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851), [#11936](https://github.com/MetaMask/core/pull/11936))
 - Bump `@metamask/authenticated-user-storage` from `^4.2.0` to `^4.3.0` ([#11851](https://github.com/MetaMask/core/pull/11851))
