@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Update `getEIP1559Compatibility` and `get1559CompatibilityWithNetworkClientId` so they always return `true` for known supporting chains without needing to query them ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Update `getEIP1559Compatibility` and `get1559CompatibilityWithNetworkClientId` so they always return `true` for known supporting chains without needing to query them ([#11989](https://github.com/MetaMask/core/pull/11989))
   - This eliminates points of failure when performing other operations throughout the wallet experience.
   - For instance, this fixes a bug where a failure to determine EIP-1559 support (due to network errors or other reasons) may cause a transaction to get submitted with a type of 0x1 and incorrect gas fees.
 
