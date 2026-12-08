@@ -799,11 +799,15 @@ function isLinkableFrameKeyring(
   keyring: FrameTransactionKeyring,
 ): keyring is FrameTransactionKeyring &
   Required<
-    Pick<FrameTransactionKeyring, 'getLinkedPublicKey' | 'linkAccount'>
+    Pick<
+      FrameTransactionKeyring,
+      'getLinkedPublicKey' | 'linkAccount' | 'signLinkedHash'
+    >
   > {
   return (
     typeof keyring.getLinkedPublicKey === 'function' &&
-    typeof keyring.linkAccount === 'function'
+    typeof keyring.linkAccount === 'function' &&
+    typeof keyring.signLinkedHash === 'function'
   );
 }
 
@@ -1720,7 +1724,9 @@ export class KeyringController<
 
   /**
    * Signs an EIP-8141 frame transaction signature hash by calling down into
-   * the account's keyring, or the keyring it is linked to.
+   * the account's keyring, or the keyring it is linked to. With a keyring
+   * type, signs with the key a primary SRP HD account uses once linked to
+   * that keyring, whether or not it is linked.
    *
    * @param params - FrameTransactionHashParams object to sign.
    * @returns Promise resolving to the signature.
@@ -1730,6 +1736,16 @@ export class KeyringController<
     params: FrameTransactionHashParams,
   ): Promise<Hex> {
     const address = ethNormalize(params.from) as Hex;
+
+    if (params.keyringType) {
+      const { hdIndex, keyring } = await this.#getLinkTarget(
+        address,
+        params.keyringType,
+      );
+
+      return await keyring.signLinkedHash(hdIndex, params.hash);
+    }
+
     const keyring = await this.#getFrameKeyringForAccount(address);
 
     if (!keyring.signFrameTransactionHash) {
@@ -1766,7 +1782,10 @@ export class KeyringController<
   ): Promise<{
     hdIndex: number;
     keyring: Required<
-      Pick<FrameTransactionKeyring, 'getLinkedPublicKey' | 'linkAccount'>
+      Pick<
+        FrameTransactionKeyring,
+        'getLinkedPublicKey' | 'linkAccount' | 'signLinkedHash'
+      >
     >;
   }> {
     this.#assertIsUnlocked();

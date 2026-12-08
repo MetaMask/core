@@ -2,19 +2,17 @@ import { hexToBytes } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import { ml_dsa44 as mlDsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { readFile } from 'node:fs/promises';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import { getPQAccountAddress } from './account-address.js';
 import {
   LEAN_SPHINCS_KEYRING_TYPE,
   LeanSPHINCSKeyring,
-  createLeanSPHINCSAlgorithm,
 } from '../lean-sphincs-keyring/index.js';
 import {
-  ML_DSA_44,
   ML_DSA_44_KEYRING_TYPE,
   MLDSA44Keyring,
 } from '../ml-dsa-44-keyring/index.js';
+import { getPQAccountAddress } from './account-address.js';
 import type { PQSignatureAlgorithm } from './algorithm.js';
 import { PQKeyring, getPQKeyringRoot } from './pq-keyring.js';
 
@@ -35,8 +33,6 @@ async function loadWasm(): Promise<Buffer> {
     new URL('../../tests/fixtures/lean-sphincs.wasm', import.meta.url),
   );
 }
-
-const LEAN_SPHINCS = createLeanSPHINCSAlgorithm(loadWasm);
 
 /**
  * Create a keyring with the mock root.
@@ -171,6 +167,20 @@ describe('PQKeyring', () => {
         hexToBytes(signature),
         hexToBytes(HASH_MOCK),
         hexToBytes(linkedPublicKey),
+      ),
+    ).toBe(true);
+  });
+
+  it('signs with the key of a linked account before it is linked', async () => {
+    const keyring = await createKeyring();
+
+    const signature = await keyring.signLinkedHash(1, HASH_MOCK);
+
+    expect(
+      mlDsa44.verify(
+        hexToBytes(signature),
+        hexToBytes(HASH_MOCK),
+        hexToBytes(await keyring.getLinkedPublicKey(1)),
       ),
     ).toBe(true);
   });

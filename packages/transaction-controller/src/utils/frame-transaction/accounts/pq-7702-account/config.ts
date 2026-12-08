@@ -14,7 +14,7 @@ export const PQ_7702_ACCOUNT_CONFIG = {
    * accounts that disable ECDSA.
    */
   delegatorAddresses: {
-    '0x539': '0x45345e00eCE66551C48fe9E965f4783F3daDC50a',
+    '0x539': '0xCC3FB3758e089da2cE58080A427981bd4fF8d2c7',
   } as Record<Hex, Hex>,
 
   /**
@@ -23,7 +23,7 @@ export const PQ_7702_ACCOUNT_CONFIG = {
    * code with EIP-8298 SETCODEFROM.
    */
   migratorAddresses: {
-    '0x539': '0x55932D1326B58fD244b940C1179b42397f219242',
+    '0x539': '0x0960545324B1b5C1d89581adfD405a5C7b573E8f',
   } as Record<Hex, Hex>,
 
   /** Gas limits of the VERIFY frame (mempool cap is 100k execution). */

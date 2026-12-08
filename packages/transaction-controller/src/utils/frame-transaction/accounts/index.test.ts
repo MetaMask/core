@@ -9,6 +9,7 @@ import {
   PQ_7702_ACCOUNT,
   getFrameAccount,
   getPQ7702Key,
+  getPQ7702KeyRegistrationHash,
   getPQ7702RegisterKeyData,
   getPQ7702RegisterKeyKeyringType,
   isPQ7702DisableECDSAData,
@@ -18,7 +19,7 @@ import {
 vi.mock('../../provider.js');
 
 const FROM_MOCK = '0x1234567890123456789012345678901234567890';
-const DELEGATOR_MOCK = '0x45345e00eCE66551C48fe9E965f4783F3daDC50a';
+const DELEGATOR_MOCK = '0xCC3FB3758e089da2cE58080A427981bd4fF8d2c7';
 const DELEGATOR_CODE_MOCK: Hex = `0x${'5f'.repeat(100)}`;
 const DELEGATION_CODE_MOCK = `0xef0100${DELEGATOR_MOCK.slice(2)}` as Hex;
 const KEY_HASH_0X12_MOCK =
@@ -261,10 +262,11 @@ describe('Frame accounts', () => {
     it('encodes the key registration call data', () => {
       const data = getPQ7702RegisterKeyData('0x1234', {
         keyringType: LEAN_SPHINCS_KEYRING_TYPE,
+        signature: '0xabcd',
       });
 
       expect(data).toBe(
-        `0xe6275841${'2'.padStart(64, '0')}56570de287d73cd1cb6092bb8fdee6173974955fdef345ae579ee9f475ea7432`,
+        `0x4baf1965${'2'.padStart(64, '0')}${'60'.padStart(64, '0')}${'a0'.padStart(64, '0')}${'2'.padStart(64, '0')}${'1234'.padEnd(64, '0')}${'2'.padStart(64, '0')}${'abcd'.padEnd(64, '0')}`,
       );
       expect(getPQ7702RegisterKeyKeyringType(data)).toBe(
         LEAN_SPHINCS_KEYRING_TYPE,
@@ -280,13 +282,30 @@ describe('Frame accounts', () => {
       const data = getPQ7702RegisterKeyData('0x1234', {
         disableECDSA: true,
         keyringType: ML_DSA_44_KEYRING_TYPE,
+        signature: '0xabcd',
       });
 
       expect(data).toBe(
-        `0x1ad5b78a${'1'.padStart(64, '0')}56570de287d73cd1cb6092bb8fdee6173974955fdef345ae579ee9f475ea7432`,
+        `0x5cce31a6${'1'.padStart(64, '0')}${'60'.padStart(64, '0')}${'a0'.padStart(64, '0')}${'2'.padStart(64, '0')}${'1234'.padEnd(64, '0')}${'2'.padStart(64, '0')}${'abcd'.padEnd(64, '0')}`,
+      );
+      expect(getPQ7702RegisterKeyKeyringType(data)).toBe(
+        ML_DSA_44_KEYRING_TYPE,
       );
       expect(isPQ7702RegisterKeyData(data)).toBe(true);
       expect(isPQ7702DisableECDSAData(data)).toBe(true);
+    });
+
+    it('gets the key registration hash', () => {
+      expect(
+        getPQ7702KeyRegistrationHash({
+          account: FROM_MOCK,
+          chainId: '0x539',
+          keyringType: LEAN_SPHINCS_KEYRING_TYPE,
+          publicKey: '0x1234',
+        }),
+      ).toBe(
+        '0x67121c5459f143e6623b6483654fd9c3757114954feedc7e298bc7b28bb81d5d',
+      );
     });
 
     it('decodes the registered key', async () => {

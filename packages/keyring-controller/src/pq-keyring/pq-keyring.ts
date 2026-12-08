@@ -156,6 +156,20 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
   }
 
   /**
+   * Sign a hash with the key a linked HD account uses, whether or not it is
+   * linked, such as to prove possession of the key when registering it.
+   *
+   * @param hdIndex - Index of the account in the primary SRP's HD keyring.
+   * @param hash - 32-byte hash.
+   * @returns Signature.
+   */
+  async signLinkedHash(hdIndex: number, hash: Hex): Promise<Hex> {
+    const { secretKey } = await this.#getLinkedKeyPair(hdIndex);
+
+    return bytesToHex(await this.#algorithm.sign(hexToBytes(hash), secretKey));
+  }
+
+  /**
    * Link an HD account of the primary SRP, so the keyring signs its frame
    * transactions.
    *

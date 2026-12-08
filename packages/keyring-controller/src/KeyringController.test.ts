@@ -2405,6 +2405,29 @@ describe('KeyringController', () => {
         });
       });
 
+      it('signs the hash with the key of an account before it is linked', async () => {
+        await withPQAccount(async ({ controller, hdAddress }) => {
+          const signature = await controller.signFrameTransactionHash({
+            from: hdAddress,
+            hash,
+            keyringType: ML_DSA_44_KEYRING_TYPE,
+          });
+
+          expect(
+            mlDsa44.verify(
+              hexToBytes(signature),
+              hexToBytes(hash),
+              hexToBytes(
+                await controller.getFramePublicKey({
+                  from: hdAddress,
+                  keyringType: ML_DSA_44_KEYRING_TYPE,
+                }),
+              ),
+            ),
+          ).toBe(true);
+        });
+      });
+
       it('throws if the keyring does not support it', async () => {
         await withController(async ({ controller, initialState }) => {
           await expect(

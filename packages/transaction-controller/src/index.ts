@@ -160,6 +160,7 @@ export {
   PQ_7702_ACCOUNT,
   getPQ7702DelegatorAddress,
   getPQ7702Key,
+  getPQ7702KeyRegistrationHash,
   getPQ7702MigratorAddress,
   getPQ7702RegisterKeyData,
   getPQ7702RegisterKeyKeyringType,

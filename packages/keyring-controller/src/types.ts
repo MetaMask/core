@@ -39,9 +39,12 @@ export type Eip7702AuthorizationParams = {
  * Represents the parameters for EIP-8141 frame transaction hash signing requests.
  *
  * hash - The 32-byte frame transaction signature hash
+ * keyringType? - Sign with the key a primary SRP HD account uses once linked
+ * to a keyring of this type, whether or not it is linked
  */
 export type FrameTransactionHashParams = {
   hash: Hex;
+  keyringType?: string;
 } & AbstractMessageParams;
 
 /**
@@ -82,6 +85,15 @@ export type FrameTransactionKeyring = {
    * @param hdIndex - Index of the account in the primary SRP's HD keyring.
    */
   linkAccount?(address: Hex, hdIndex: number): Promise<void>;
+
+  /**
+   * Sign a hash with the key a primary SRP HD account uses once linked.
+   *
+   * @param hdIndex - Index of the account in the primary SRP's HD keyring.
+   * @param hash - 32-byte hash.
+   * @returns Signature.
+   */
+  signLinkedHash?(hdIndex: number, hash: Hex): Promise<Hex>;
 
   /**
    * Sign an EIP-8141 frame transaction signature hash.
