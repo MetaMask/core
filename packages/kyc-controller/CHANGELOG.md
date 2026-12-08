@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Both are Kalshi only and throw for other vendors before signing anything
 - Add the `KycVendorMfaChallenge` type (`{ method: string; hint?: string }`). `KycSessionStatus` and the `KycService.getStep` answer carry it as an optional `vendorMfa` when kyc-api reports it ([#11990](https://github.com/MetaMask/core/pull/11990))
 - Add `vendorMfaCollection` to `KYC_CURRENT_STEPS` ([#11990](https://github.com/MetaMask/core/pull/11990))
-- Add the vendor MFA error codes to `KYC_KALSHI_ERROR_CODES`: `otp_incorrect`, `otp_expired`, `vendor_rate_limited`, `vendor_account_blocked`, `vendor_account_deactivated`, `vendor_account_unfinished`, `vendor_account_conflict`, `vendor_user_id_bound_to_other_user`, `session_not_in_vendor_mfa`, `vendor_mfa_not_supported` and `vendor_refused` ([#11990](https://github.com/MetaMask/core/pull/11990))
+- Add the vendor MFA error codes to `KYC_KALSHI_ERROR_CODES`: `otp_incorrect`, `otp_expired`, `vendor_rate_limited`, `vendor_account_blocked`, `vendor_account_deactivated`, `vendor_account_unfinished`, `vendor_account_conflict`, `vendor_user_id_bound_to_other_user`, `session_not_in_vendor_mfa`, `vendor_mfa_not_supported` and `vendor_refused`. `vendor_account_unfinished` (409) can answer the email code or either vendor MFA call, and is thrown as a `KycApiError` with that `code` ([#11990](https://github.com/MetaMask/core/pull/11990))
 - Add `KycApiError.retryAfterSeconds`, read from a `Retry-After` header given in whole seconds ([#11990](https://github.com/MetaMask/core/pull/11990))
 
 ### Changed

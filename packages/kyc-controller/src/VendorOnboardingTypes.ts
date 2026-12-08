@@ -109,6 +109,11 @@ export type KalshiRequestSigner = (params: {
  * `vendor_user_id_bound_to_other_user` (409), `session_not_in_vendor_mfa`
  * (412) and `vendor_rate_limited` (429, with `KycApiError.retryAfterSeconds`
  * when kyc-api forwards `Retry-After`).
+ *
+ * A 409 `vendor_account_unfinished` means the Kalshi account exists but has
+ * not finished Kalshi's own sign-up. It can answer the email code or either
+ * vendor MFA call, and the client sends the user on to Kalshi instead of
+ * retrying.
  */
 export const KYC_KALSHI_ERROR_CODES = [
   'kalshi_signed_request_path_not_allowed',

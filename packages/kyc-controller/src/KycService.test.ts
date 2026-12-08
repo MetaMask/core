@@ -7,6 +7,7 @@ import type {
 import nock from 'nock';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { getKycKalshiErrorCode, KycApiError } from './KycApiError.js';
 import type { EncryptionSchema, KycServiceMessenger } from './KycService.js';
 import { KycService } from './KycService.js';
 
@@ -1568,6 +1569,43 @@ describe('KycService', () => {
         await service.verifyEmailOtp({ sessionId: 'sid-1', signedRequest }),
       ).toStrictEqual(status);
     });
+  });
+
+  describe('an account that has not finished Kalshi KYC', () => {
+    const signedRequest = {
+      path: '/trade-api/v2/isv/users/link/verify',
+      headers: { Signature: 'signed' },
+      body: '{"code":"123456"}',
+    };
+
+    it.each([
+      ['email/verify-otp', 'verifyEmailOtp'],
+      ['vendor-mfa/send-otp', 'sendVendorMfaOtp'],
+      ['vendor-mfa/verify-otp', 'verifyVendorMfaOtp'],
+    ] as const)(
+      'surfaces vendor_account_unfinished from %s as a 409 KycApiError',
+      async (route, method) => {
+        nock(MOCK_API_URL)
+          .post(`/sessions/sid-1/onboarding/${route}`)
+          .reply(409, {
+            code: 'vendor_account_unfinished',
+            message: 'vendor_account_unfinished',
+          });
+        const { service } = getService();
+
+        const error = await service[method]({
+          sessionId: 'sid-1',
+          signedRequest,
+        }).catch((caught: unknown) => caught);
+
+        expect(error).toBeInstanceOf(KycApiError);
+        expect(error).toMatchObject({
+          httpStatus: 409,
+          code: 'vendor_account_unfinished',
+        });
+        expect(getKycKalshiErrorCode(error)).toBe('vendor_account_unfinished');
+      },
+    );
   });
 
   describe('sendPhoneOtp', () => {

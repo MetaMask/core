@@ -9,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, MockedFunction } from 'vitest';
 
 import { flushPromises } from '../../../tests/vitest/helpers.js';
-import { KycApiError } from './KycApiError.js';
+import { getKycKalshiErrorCode, KycApiError } from './KycApiError.js';
 import type { CreateUkycSessionParams } from './KycService.js';
 import type { KycSumSubLaunchParams } from './providers/sumsub.js';
 import type { KycSessionStatus } from './types.js';
@@ -2671,6 +2671,41 @@ describe('VendorOnboardingController', () => {
         expect(controller.state.vendorMfa.kalshi).toStrictEqual(VENDOR_MFA);
       });
     });
+
+    it.each([
+      ['verifyEmailOtp', { code: '123456' }],
+      ['sendVendorMfaOtp', {}],
+      ['verifyVendorMfaOtp', { code: '123456' }],
+    ] as const)(
+      '%s surfaces vendor_account_unfinished and sets no vendorMfa',
+      async (method, args) => {
+        await withController(async ({ controller, handlers }) => {
+          handlers.getStep.mockResolvedValue(KALSHI_MFA_STEP);
+          handlers[method].mockRejectedValue(
+            new KycApiError(
+              409,
+              'vendor_account_unfinished',
+              'vendor_account_unfinished',
+            ),
+          );
+
+          const error = await controller[method]({
+            vendor: 'kalshi',
+            ...args,
+          } as never).catch((caught: unknown) => caught);
+
+          expect(error).toBeInstanceOf(KycApiError);
+          expect(error).toMatchObject({
+            httpStatus: 409,
+            code: 'vendor_account_unfinished',
+          });
+          expect(getKycKalshiErrorCode(error)).toBe(
+            'vendor_account_unfinished',
+          );
+          expect(controller.state.vendorMfa).toStrictEqual({});
+        });
+      },
+    );
 
     it('lets a rate-limited send fail with its wait and keeps the challenge', async () => {
       await withController(async ({ controller, handlers }) => {
