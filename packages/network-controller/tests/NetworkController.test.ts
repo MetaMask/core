@@ -3637,13 +3637,41 @@ describe('NetworkController', () => {
         );
       });
 
-      it('returns true (because Mainnet is EIP-1559 compatible)', async () => {
+      it('returns true (with default selectedNetworkClientId of mainnet)', async () => {
         await withController(async ({ controller }) => {
           const isEIP1559Compatible =
             await controller.getEIP1559Compatibility();
 
           expect(isEIP1559Compatible).toBe(true);
         });
+      });
+
+      it('returns false when selectedNetworkClient is an unlisted chain', async () => {
+        await withController(
+          {
+            state: {
+              selectedNetworkClientId: 'AAAA-AAAA-AAAA-AAAA',
+              networkConfigurationsByChainId: {
+                '0x1337': buildCustomNetworkConfiguration({
+                  chainId: '0x1337',
+                  nativeCurrency: 'TEST',
+                  rpcEndpoints: [
+                    buildCustomRpcEndpoint({
+                      networkClientId: 'AAAA-AAAA-AAAA-AAAA',
+                      url: 'https://test.network',
+                    }),
+                  ],
+                }),
+              },
+            },
+          },
+          async ({ controller }) => {
+            const isEIP1559Compatible =
+              await controller.getEIP1559Compatibility();
+
+            expect(isEIP1559Compatible).toBe(false);
+          },
+        );
       });
     });
 
@@ -3734,6 +3762,115 @@ describe('NetworkController', () => {
             });
             const isEIP1559Compatible =
               await controller.getEIP1559Compatibility('mainnet');
+            expect(isEIP1559Compatible).toBe(true);
+          },
+        );
+      });
+
+      it('returns cached compatibility for an unlisted chain', async () => {
+        await withController(
+          {
+            state: {
+              selectedNetworkClientId: 'AAAA-AAAA-AAAA-AAAA',
+              networksMetadata: {
+                'AAAA-AAAA-AAAA-AAAA': {
+                  EIPS: { 1559: true },
+                  status: NetworkStatus.Unknown,
+                },
+              },
+              networkConfigurationsByChainId: {
+                '0x1337': buildCustomNetworkConfiguration({
+                  chainId: '0x1337',
+                  nativeCurrency: 'TEST',
+                  rpcEndpoints: [
+                    buildCustomRpcEndpoint({
+                      networkClientId: 'AAAA-AAAA-AAAA-AAAA',
+                      url: 'https://test.network',
+                    }),
+                  ],
+                }),
+              },
+            },
+          },
+          async ({ controller }) => {
+            const isEIP1559Compatible =
+              await controller.getEIP1559Compatibility();
+
+            expect(isEIP1559Compatible).toBe(true);
+          },
+        );
+      });
+
+      it('returns cached compatibility for an unlisted chain', async () => {
+        await withController(
+          {
+            state: {
+              selectedNetworkClientId: 'AAAA-AAAA-AAAA-AAAA',
+              networksMetadata: {
+                'AAAA-AAAA-AAAA-AAAA': {
+                  EIPS: { 1559: false },
+                  status: NetworkStatus.Unknown,
+                },
+              },
+              networkConfigurationsByChainId: {
+                '0x1337': buildCustomNetworkConfiguration({
+                  chainId: '0x1337',
+                  nativeCurrency: 'TEST',
+                  rpcEndpoints: [
+                    buildCustomRpcEndpoint({
+                      networkClientId: 'AAAA-AAAA-AAAA-AAAA',
+                      url: 'https://test.network',
+                    }),
+                  ],
+                }),
+              },
+            },
+          },
+          async ({ controller }) => {
+            const isEIP1559Compatible =
+              await controller.getEIP1559Compatibility('AAAA-AAAA-AAAA-AAAA');
+
+            expect(isEIP1559Compatible).toBe(false);
+          },
+        );
+      });
+
+      it('returns compatibility from lookup when an unlisted chain has no cached status', async () => {
+        await withController(
+          {
+            state: {
+              selectedNetworkClientId: 'AAAA-AAAA-AAAA-AAAA',
+              networkConfigurationsByChainId: {
+                '0x1337': buildCustomNetworkConfiguration({
+                  chainId: '0x1337',
+                  nativeCurrency: 'TEST',
+                  rpcEndpoints: [
+                    buildCustomRpcEndpoint({
+                      networkClientId: 'AAAA-AAAA-AAAA-AAAA',
+                      url: 'https://test.network',
+                    }),
+                  ],
+                }),
+              },
+            },
+          },
+          async ({ controller }) => {
+            await setFakeProvider(controller, {
+              stubs: [
+                {
+                  request: {
+                    method: 'eth_getBlockByNumber',
+                    params: ['latest', false],
+                  },
+                  response: { result: POST_1559_BLOCK },
+                },
+              ],
+              stubLookupNetworkWhileSetting: true,
+            });
+
+            const isEIP1559Compatible =
+              await controller.getEIP1559Compatibility('AAAA-AAAA-AAAA-AAAA');
+
             expect(isEIP1559Compatible).toBe(true);
           },
         );
@@ -3904,6 +4041,47 @@ describe('NetworkController', () => {
               await controller.getEIP1559Compatibility();
 
             expect(isEIP1559Compatible).toBe(false);
+          },
+        );
+      });
+
+      it('returns undefined if an unlisted chain latest block is null', async () => {
+        await withController(
+          {
+            state: {
+              selectedNetworkClientId: 'AAAA-AAAA-AAAA-AAAA',
+              networkConfigurationsByChainId: {
+                '0x1337': buildCustomNetworkConfiguration({
+                  chainId: '0x1337',
+                  nativeCurrency: 'TEST',
+                  rpcEndpoints: [
+                    buildCustomRpcEndpoint({
+                      networkClientId: 'AAAA-AAAA-AAAA-AAAA',
+                      url: 'https://test.network',
+                    }),
+                  ],
+                }),
+              },
+            },
+          },
+          async ({ controller }) => {
+            await setFakeProvider(controller, {
+              stubs: [
+                {
+                  request: {
+                    method: 'eth_getBlockByNumber',
+                    params: ['latest', false],
+                  },
+                  response: { result: null },
+                },
+              ],
+              stubLookupNetworkWhileSetting: true,
+            });
+
+            const isEIP1559Compatible =
+              await controller.getEIP1559Compatibility();
+
+            expect(isEIP1559Compatible).toBeUndefined();
           },
         );
       });
