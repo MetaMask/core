@@ -5,6 +5,9 @@
   },
   "references": [
     {
+      "path": "../bridge-controller"
+    },
+    {
       "path": "../transaction-controller"
     },
     {

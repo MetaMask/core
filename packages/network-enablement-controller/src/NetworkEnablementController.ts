@@ -786,7 +786,11 @@ export class NetworkEnablementController extends BaseController<
       this.#ensureNamespaceBucket(state, namespace);
 
       if (isRegistryAutoAdded) {
-        state.enabledNetworkMap[namespace][storageKey] ??= false;
+        // Popular auto-added networks (e.g. Arc) follow "All networks" mode.
+        const shouldEnable =
+          this.#isInPopularNetworksMode() &&
+          this.#getPopularEvmChainIds().includes(chainId);
+        state.enabledNetworkMap[namespace][storageKey] ??= shouldEnable;
       } else {
         // Check if popular networks mode is active (>2 popular networks enabled)
         const inPopularNetworksMode = this.#isInPopularNetworksMode();

@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
 - Bump `@metamask/polling-controller` from `^17.0.0` to `^17.1.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/network-enablement-controller` from `^7.1.4` to `^7.1.5` ([#11974](https://github.com/MetaMask/core/pull/11974))
+
+### Fixed
+
+- Stop re-subscribing balance, staked balance, and price data sources when an account activity WebSocket chain goes up or down on a chain that is not enabled in `NetworkEnablementController` ([#11963](https://github.com/MetaMask/core/pull/11963))
 
 ## [22.0.2]
 

@@ -54,6 +54,7 @@
     "@metamask/api-specs": "^0.15.0",
     "@metamask/chain-agnostic-permission": "^3.0.1",
     "@metamask/controller-utils": "^13.1.0",
+    "@metamask/eip-5792-middleware": "^4.1.1",
     "@metamask/json-rpc-engine": "^11.0.0",
     "@metamask/network-controller": "^38.0.1",
     "@metamask/permission-controller": "^16.0.0",
@@ -74,8 +75,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

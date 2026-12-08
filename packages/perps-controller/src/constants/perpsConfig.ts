@@ -593,6 +593,19 @@ export const TERMINAL_API_CONFIG = {
 } as const;
 
 /**
+ * Perps access policy (`GET /v1/perps/access-policy`) client settings.
+ */
+export const PERPS_ACCESS_CONFIG = {
+  /** Background refresh interval; the policy is fetched at most this often. */
+  RefreshIntervalMs: 60 * 60 * 1000,
+  FetchTimeoutMs: 10_000,
+  /** Longest provider initialization waits for access before using the interim. */
+  InitializationWaitMs: 2_000,
+  /** Disk cache key prefix, suffixed with the network. */
+  DiskCacheKeyPrefix: 'perps:access-policy:',
+} as const;
+
+/**
  * Decimal precision configuration
  * Controls maximum decimal places for price and input validation
  */
@@ -925,6 +938,16 @@ export const PERPS_DISK_CACHE_THROTTLE_MS = 30_000;
  * observed user pattern of flipping mode once per session at most.
  */
 export const ABSTRACTION_MODE_REFRESH_THROTTLE_MS = 60_000;
+
+/**
+ * How long an ACK-reconciled resting order is listed without a confirming HL
+ * `openOrders` snapshot, and how long the recorded size of an open order is
+ * kept after the order was last seen before a snapshot that no longer lists it
+ * releases it. Final statuses are kept for the current WebSocket connection
+ * epoch or until stream teardown, whichever comes first. HL throttles those
+ * snapshots by up to ~5 s.
+ */
+export const ORDER_RECONCILIATION_TTL_MS = 30_000;
 
 /**
  * Build the standard provider:network cache key from controller state.

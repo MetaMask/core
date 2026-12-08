@@ -60,8 +60,6 @@ describe('EIP-5792', () => {
     PreferencesControllerGetStateAction['handler']
   > = vi.fn();
 
-  const isAuxiliaryFundsSupportedMock: Mock = vi.fn();
-
   const getSentinelNetworksMock: MockedFunction<
     SentinelApiServiceGetNetworksAction['handler']
   > = vi.fn();
@@ -73,11 +71,9 @@ describe('EIP-5792', () => {
   const getCapabilitiesHooks = {
     getDismissSmartAccountSuggestionEnabled:
       getDismissSmartAccountSuggestionEnabledMock,
-    isAtomicBatchSupported: isAtomicBatchSupportedMock,
     getIsSmartTransaction: getIsSmartTransactionMock,
     isRelaySupported: isRelaySupportedMock,
     getSendBundleSupportedChains: getSendBundleSupportedChainsMock,
-    isAuxiliaryFundsSupported: isAuxiliaryFundsSupportedMock,
   };
 
   beforeEach(() => {
@@ -102,6 +98,11 @@ describe('EIP-5792', () => {
       getSentinelNetworksMock,
     );
 
+    rootMessenger.registerActionHandler(
+      'TransactionController:isAtomicBatchSupported',
+      isAtomicBatchSupportedMock,
+    );
+
     messenger = new Messenger({
       namespace: 'EIP5792',
       parent: rootMessenger,
@@ -114,6 +115,7 @@ describe('EIP-5792', () => {
         'PreferencesController:getState',
         'NetworkController:getState',
         'SentinelApiService:getNetworks',
+        'TransactionController:isAtomicBatchSupported',
       ],
     });
 
@@ -516,35 +518,39 @@ describe('EIP-5792', () => {
           alternateGasFees: {
             supported: true,
           },
+          auxiliaryFunds: {
+            supported: true,
+          },
         },
         '0x89': {
           atomic: {
             status: 'ready',
           },
+          auxiliaryFunds: {
+            supported: true,
+          },
         },
       });
     });
 
-    it('includes auxiliary funds capability when supported', async () => {
+    it('includes auxiliary funds capability on a bridge supported chain', async () => {
       isAtomicBatchSupportedMock.mockResolvedValueOnce([
         {
-          chainId: CHAIN_ID_MOCK,
+          chainId: '0x1',
           delegationAddress: DELEGATION_ADDRESS_MOCK,
           isSupported: true,
         },
       ]);
 
-      isAuxiliaryFundsSupportedMock.mockReturnValue(true);
-
       const capabilities = await getCapabilities(
         getCapabilitiesHooks,
         messenger,
         FROM_MOCK,
-        [CHAIN_ID_MOCK],
+        ['0x1'],
       );
 
       expect(capabilities).toStrictEqual({
-        [CHAIN_ID_MOCK]: {
+        '0x1': {
           atomic: {
             status: 'supported',
           },
@@ -558,7 +564,7 @@ describe('EIP-5792', () => {
       });
     });
 
-    it('does not include auxiliary funds capability when not supported', async () => {
+    it('does not include auxiliary funds capability on a chain bridge does not support', async () => {
       isAtomicBatchSupportedMock.mockResolvedValueOnce([
         {
           chainId: CHAIN_ID_MOCK,
@@ -566,8 +572,6 @@ describe('EIP-5792', () => {
           isSupported: true,
         },
       ]);
-
-      isAuxiliaryFundsSupportedMock.mockReturnValue(false);
 
       const capabilities = await getCapabilities(
         getCapabilitiesHooks,
@@ -860,6 +864,9 @@ describe('EIP-5792', () => {
           atomic: {
             status: 'supported',
           },
+          auxiliaryFunds: {
+            supported: true,
+          },
           gasSponsorship: {
             supported: true,
           },
@@ -870,6 +877,9 @@ describe('EIP-5792', () => {
           },
           atomic: {
             status: 'supported',
+          },
+          auxiliaryFunds: {
+            supported: true,
           },
         },
       });

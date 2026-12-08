@@ -1,4 +1,4 @@
-import type { TransactionController } from '@metamask/transaction-controller';
+import { ALLOWED_BRIDGE_CHAIN_IDS } from '@metamask/bridge-controller';
 import type { Hex, Json } from '@metamask/utils';
 
 import type { EIP5792Messenger, GetCapabilitiesResult } from '../types.js';
@@ -15,8 +15,6 @@ export type GetCapabilitiesHooks = {
   getDismissSmartAccountSuggestionEnabled: () => boolean;
   /** Function to check if a chain supports smart transactions */
   getIsSmartTransaction: (chainId: Hex) => boolean;
-  /** Function to check if atomic batching is supported */
-  isAtomicBatchSupported: TransactionController['isAtomicBatchSupported'];
   /**
    * Function to check if relay is supported on a chain.
    *
@@ -27,8 +25,6 @@ export type GetCapabilitiesHooks = {
   getSendBundleSupportedChains: (
     chainIds: Hex[],
   ) => Promise<Record<string, boolean>>;
-  /** Function to validate if auxiliary funds capability is supported. */
-  isAuxiliaryFundsSupported: (chainId: Hex) => boolean;
 };
 
 /**
@@ -46,11 +42,7 @@ export async function getCapabilities(
   address: Hex,
   chainIds: Hex[] | undefined,
 ): Promise<GetCapabilitiesResult> {
-  const {
-    getDismissSmartAccountSuggestionEnabled,
-    isAtomicBatchSupported,
-    isAuxiliaryFundsSupported,
-  } = hooks;
+  const { getDismissSmartAccountSuggestionEnabled } = hooks;
 
   let chainIdsNormalized = chainIds?.map(
     (chainId) => chainId.toLowerCase() as Hex,
@@ -70,7 +62,7 @@ export async function getCapabilities(
   const isUpgradeDisabled = getDismissSmartAccountSuggestionEnabled();
 
   const [batchSupport, sentinelNetworks] = await Promise.all([
-    isAtomicBatchSupported({
+    messenger.call('TransactionController:isAtomicBatchSupported', {
       address,
       chainIds: chainIdsNormalized,
     }),
@@ -133,7 +125,10 @@ export async function getCapabilities(
         status: isSupported ? 'supported' : 'ready',
       };
 
-      if (accountSupported && isAuxiliaryFundsSupported(chainId)) {
+      if (
+        accountSupported &&
+        (ALLOWED_BRIDGE_CHAIN_IDS as readonly Hex[]).includes(chainId)
+      ) {
         chainCapabilities.auxiliaryFunds = {
           supported: true,
         };

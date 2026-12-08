@@ -53,6 +53,7 @@ import {
 } from '../constants/perpsConfig.js';
 import { PERPS_TRANSACTIONS_HISTORY_CONSTANTS } from '../constants/transactionsHistoryConfig.js';
 import { OrderDiscoveryError, PerpsControllerError } from '../errors.js';
+import { isTransportDispatchTracked } from '../internal/guardedHyperLiquidClient.js';
 import { calculateHip3RebalanceAmount } from '../internal/hyperLiquidHip3Rebalance.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type { PerpsErrorCode } from '../perpsErrorCodes.js';
@@ -69,6 +70,7 @@ import {
 } from '../services/HyperLiquidClientService.js';
 import type { HyperLiquidWalletParams } from '../services/HyperLiquidClientService.js';
 import { HyperLiquidSubscriptionService } from '../services/HyperLiquidSubscriptionService.js';
+import type { RestingOrderAckContext } from '../services/HyperLiquidSubscriptionService.js';
 import { HyperLiquidWalletService } from '../services/HyperLiquidWalletService.js';
 import {
   TradingReadinessCache,
@@ -1130,6 +1132,41 @@ type HandleHip3PreOrderResult = {
   transferInfo: Hip3TransferInfo | null;
 };
 
+type LeverageWriteLedger = {
+  totalStarts: number;
+  startsBySetting: Map<string, number>;
+};
+
+type InFlightLeverageWrite = {
+  promise: Promise<void>;
+  settingKey: string;
+  hadConflictingOverlap: boolean;
+};
+
+type OrderLeverageGuard = {
+  symbol: string;
+  assetId: number;
+  leverage: number;
+  marginMode: MarginMode;
+  accountContext: AccountSupportContext;
+  otherSettingWriteCount: number;
+  appliedLocally: boolean;
+  isStillValidSync: () => boolean;
+};
+
+/**
+ * Internal signal thrown at the transport dispatch boundary when an order's
+ * leverage guard is invalidated before `transport.request`. Refusing dispatch
+ * releases the SDK's per-wallet execution semaphore so the caller can safely
+ * send `updateLeverage` and re-sign the order outside the lock.
+ */
+class OrderLeverageInvalidatedError extends Error {
+  constructor(symbol: string) {
+    super(`Order leverage invalidated before order dispatch for ${symbol}`);
+    this.name = 'OrderLeverageInvalidatedError';
+  }
+}
+
 type SubmitOrderWithRollbackParams = {
   orders: SDKOrderParams[];
   grouping: 'na' | 'normalTpsl' | 'positionTpsl';
@@ -1141,6 +1178,7 @@ type SubmitOrderWithRollbackParams = {
   chargesMetamaskBuilderFee: boolean;
   accountContext: AccountSupportContext;
   builderFeeSetupContext?: BuilderFeeSetupContext;
+  leverageGuard?: OrderLeverageGuard;
 };
 
 type BuilderOrderContext = { b: string; f: number };
@@ -1177,6 +1215,8 @@ type StrategyPlacementContext = {
   userAddress: string;
   /** The validated ladder a scale placement submits; absent for other types. */
   ladder?: ScaleLadder;
+  /** Leverage guard from `#prepareAssetForTrading`, re-verified at dispatch. */
+  leverageGuard?: OrderLeverageGuard;
 };
 
 /**
@@ -1771,6 +1811,26 @@ export class HyperLiquidProvider implements PerpsProvider {
 
   // Asset mapping
   readonly #symbolToAssetId = new Map<string, number>();
+
+  // Per-(network, wallet, symbol) write ledger counting total starts and
+  // starts per `(marginMode, leverage)` so a guard detects any write for a
+  // different setting without forcing redundant fallback re-writes when two
+  // concurrent orders apply the same leverage setting.
+  readonly #leverageWriteLedgers = new Map<string, LeverageWriteLedger>();
+
+  // Active per-(network, wallet, symbol) leverage writes with their requested
+  // setting and conflicting-overlap flag so differing-setting overlap drains
+  // and re-applies cleanly while same-setting overlap preserves one write per
+  // order.
+  readonly #inFlightLeverageWrites = new Map<
+    string,
+    Set<InFlightLeverageWrite>
+  >();
+
+  // Per-(network, wallet, symbol) serialization chain for fallback leverage
+  // re-application + dispatch so concurrent orders with different leverages
+  // take turns cleanly instead of invalidating each other during signing.
+  readonly #leverageFallbackChains = new Map<string, Promise<void>>();
 
   // Cache for user fee rates to avoid excessive API calls
   /** Venue fee reads under way, by client and account. */
@@ -3936,21 +3996,113 @@ export class HyperLiquidProvider implements PerpsProvider {
   }
 
   /**
+   * Synchronously revalidate the captured provider lifecycle, selected wallet,
+   * network mode, and cached account-support refusal state right before
+   * `transport.request` so a disconnect, wallet switch, or venue refusal in a
+   * microtask after the async account fence cannot dispatch a signed request
+   * on a captured HTTP client.
+   *
+   * @param context - Account, network, and lifecycle authorized for the write.
+   * @param operation - Operation name included in lifecycle diagnostics.
+   */
+  #assertAccountWritableSync(
+    context: AccountSupportContext,
+    operation: string,
+  ): void {
+    this.#assertProviderLifecycleCurrent(
+      context.lifecycleGeneration,
+      operation,
+    );
+    let currentAddress: string | undefined;
+    try {
+      currentAddress = this.#walletService.getAccountStreamAddress();
+    } catch {
+      currentAddress = undefined;
+    }
+    const isTestnet = this.#clientService.isTestnetMode();
+    const currentNetwork = isTestnet ? 'testnet' : 'mainnet';
+    if (
+      currentAddress?.toLowerCase() !== context.userAddress.toLowerCase() ||
+      currentNetwork !== context.network ||
+      (this.#getCurrentIsTestnet?.() ?? isTestnet) !== isTestnet
+    ) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
+    }
+    const cacheKey = this.#getAccountSupportCacheKey(
+      context.network,
+      context.userAddress,
+    );
+    this.#assertCachedAccountWritable(cacheKey, undefined);
+  }
+
+  /**
    * Create an operation-local exchange client that revalidates its captured
    * account before signing and again immediately before transport dispatch.
    *
    * @param context - Account, network, and lifecycle authorized for the write.
    * @param operation - Operation name included in lifecycle diagnostics.
+   * @param options - Optional leverage guard, support probe, and pre-transport hooks.
+   * @param options.leverageGuard - Optional order leverage guard revalidated
+   * right before transport dispatch with no async gap after the final check.
+   * @param options.retryMissingSupport - Retry a missing account-support probe
+   * at the signing and dispatch boundaries.
+   * @param options.onBeforeTransportDispatch - Invoked synchronously right
+   * before `transport.request('exchange', ...)` runs.
+   * @param options.onPreDispatchRefusal - Invoked when the account fence
+   * refuses signing or dispatch before transport.
    * @returns An exchange client fenced to the captured account context.
    */
   #getAccountGuardedExchangeClient(
     context: AccountSupportContext,
     operation: string,
+    options?: {
+      leverageGuard?: OrderLeverageGuard;
+      retryMissingSupport?: boolean;
+      onBeforeTransportDispatch?: () => void;
+      onPreDispatchRefusal?: () => void;
+    },
   ): ExchangeClient {
-    const assertWritable = async (): Promise<void> =>
-      await this.#assertNoKnownUnsupportedAccount(context, operation);
-    return this.#clientService.getExchangeClient(assertWritable, {
+    const leverageGuard = options?.leverageGuard;
+    const assertWritable = async (): Promise<void> => {
+      try {
+        await this.#assertNoKnownUnsupportedAccount(
+          context,
+          operation,
+          options?.retryMissingSupport
+            ? { retryMissingSupport: true }
+            : undefined,
+        );
+      } catch (error) {
+        options?.onPreDispatchRefusal?.();
+        throw error;
+      }
+    };
+    const assertLifecycleSync = (): void => {
+      try {
+        this.#assertAccountWritableSync(context, operation);
+      } catch (error) {
+        options?.onPreDispatchRefusal?.();
+        throw error;
+      }
+    };
+    const beforeRequestSync = (): void => {
+      assertLifecycleSync();
+      if (leverageGuard && !leverageGuard.isStillValidSync()) {
+        throw new OrderLeverageInvalidatedError(leverageGuard.symbol);
+      }
+    };
+    const beforeDispatch = leverageGuard
+      ? async (): Promise<void> => {
+          await assertWritable();
+          beforeRequestSync();
+        }
+      : assertWritable;
+    return this.#clientService.getExchangeClient(beforeDispatch, {
       beforeSign: assertWritable,
+      beforeRequestSync,
+      ...(options?.onBeforeTransportDispatch && {
+        onBeforeTransportDispatch: options.onBeforeTransportDispatch,
+      }),
     });
   }
 
@@ -7502,59 +7654,479 @@ export class HyperLiquidProvider implements PerpsProvider {
     return null;
   }
 
+  #getLeverageWriteKey(
+    accountContext: AccountSupportContext,
+    symbol: string,
+  ): string {
+    return `${accountContext.network}|${accountContext.userAddress.toLowerCase()}|${symbol}`;
+  }
+
+  #getLeverageSettingKey(marginMode: MarginMode, leverage: number): string {
+    return `${marginMode}:${leverage}`;
+  }
+
+  #getOtherSettingWriteCount(key: string, settingKey: string): number {
+    const ledger = this.#leverageWriteLedgers.get(key);
+    if (!ledger) {
+      return 0;
+    }
+    return ledger.totalStarts - (ledger.startsBySetting.get(settingKey) ?? 0);
+  }
+
+  #isOrderLeverageGuardValidSync(guard: OrderLeverageGuard): boolean {
+    const { symbol, leverage, marginMode, accountContext } = guard;
+    const key = this.#getLeverageWriteKey(accountContext, symbol);
+    const settingKey = this.#getLeverageSettingKey(marginMode, leverage);
+    const inFlightWrites = this.#inFlightLeverageWrites.get(key);
+
+    if (inFlightWrites && inFlightWrites.size > 0) {
+      if (!guard.appliedLocally) {
+        return false;
+      }
+      for (const write of inFlightWrites) {
+        if (write.settingKey !== settingKey) {
+          return false;
+        }
+      }
+    }
+
+    if (
+      this.#getOtherSettingWriteCount(key, settingKey) !==
+      guard.otherSettingWriteCount
+    ) {
+      return false;
+    }
+
+    const isCurrentNetwork =
+      accountContext.network === this.#clientService.getNetwork();
+    const liveLeverage = isCurrentNetwork
+      ? this.#subscriptionService.getLiveActiveAssetLeverage(
+          symbol,
+          accountContext.userAddress,
+        )
+      : null;
+
+    if (guard.appliedLocally) {
+      if (liveLeverage !== null) {
+        return (
+          liveLeverage.type === marginMode && liveLeverage.value === leverage
+        );
+      }
+      if (
+        isCurrentNetwork &&
+        this.#subscriptionService.hasPostSettlementActiveAssetLeverageConflict?.(
+          symbol,
+          accountContext.userAddress,
+          { type: marginMode, value: leverage },
+        )
+      ) {
+        return false;
+      }
+      return true;
+    }
+
+    return liveLeverage?.type === marginMode && liveLeverage.value === leverage;
+  }
+
+  /**
+   * Sends a leverage update to the venue while updating the per-setting write
+   * ledger and registering the write with the subscription service.
+   *
+   * @param params - Leverage update parameters.
+   * @param params.symbol - Market symbol.
+   * @param params.assetId - Exchange asset ID.
+   * @param params.leverage - Requested leverage value.
+   * @param params.marginMode - Requested margin mode.
+   * @param params.accountContext - Captured account context.
+   * @returns The conflicting-setting write count at start and whether any
+   * differing-setting leverage write overlapped its execution window.
+   */
+  async #sendLeverageUpdate(params: {
+    symbol: string;
+    assetId: number;
+    leverage: number;
+    marginMode: MarginMode;
+    accountContext: AccountSupportContext;
+  }): Promise<{
+    otherSettingWriteCount: number;
+    hadConflictingOverlap: boolean;
+  }> {
+    const { symbol, assetId, leverage, marginMode, accountContext } = params;
+    const key = this.#getLeverageWriteKey(accountContext, symbol);
+    const settingKey = this.#getLeverageSettingKey(marginMode, leverage);
+    let ledger = this.#leverageWriteLedgers.get(key);
+    if (!ledger) {
+      ledger = { totalStarts: 0, startsBySetting: new Map() };
+      this.#leverageWriteLedgers.set(key, ledger);
+    }
+    ledger.totalStarts += 1;
+    ledger.startsBySetting.set(
+      settingKey,
+      (ledger.startsBySetting.get(settingKey) ?? 0) + 1,
+    );
+    const otherSettingWriteCount = this.#getOtherSettingWriteCount(
+      key,
+      settingKey,
+    );
+
+    let resolveInFlight: (() => void) | undefined;
+    const inFlightPromise = new Promise<void>((resolve) => {
+      resolveInFlight = resolve;
+    });
+    const inFlightWrite: InFlightLeverageWrite = {
+      promise: inFlightPromise,
+      settingKey,
+      hadConflictingOverlap: false,
+    };
+    let inFlightSet = this.#inFlightLeverageWrites.get(key);
+    if (!inFlightSet) {
+      inFlightSet = new Set();
+      this.#inFlightLeverageWrites.set(key, inFlightSet);
+    }
+    for (const existing of inFlightSet) {
+      if (existing.settingKey !== settingKey) {
+        existing.hadConflictingOverlap = true;
+        inFlightWrite.hadConflictingOverlap = true;
+      }
+    }
+    inFlightSet.add(inFlightWrite);
+
+    try {
+      this.#deps.debugLogger.log('Updating leverage before order:', {
+        symbol,
+        assetId,
+        requestedLeverage: leverage,
+        leverageType: marginMode,
+      });
+
+      await this.#assertNoKnownUnsupportedAccount(
+        accountContext,
+        'Leverage update',
+        { retryMissingSupport: true },
+      );
+      try {
+        let transportDispatched = false;
+        let refusedBeforeTransport = false;
+        const exchangeClient = this.#getAccountGuardedExchangeClient(
+          accountContext,
+          'Leverage update dispatch',
+          {
+            retryMissingSupport: true,
+            onBeforeTransportDispatch: () => {
+              transportDispatched = true;
+            },
+            onPreDispatchRefusal: () => {
+              refusedBeforeTransport = true;
+            },
+          },
+        );
+        const tracksTransportDispatch =
+          isTransportDispatchTracked(exchangeClient);
+        // Frames received before or during this write may predate it.
+        const finishLeverageWrite =
+          this.#subscriptionService.beginActiveAssetLeverageWrite(
+            symbol,
+            accountContext.userAddress,
+            { type: marginMode, value: leverage },
+          );
+        let outcome: 'applied' | 'rejected' | 'unknown' = 'unknown';
+        try {
+          const leverageResult = await exchangeClient.updateLeverage({
+            asset: assetId,
+            isCross: marginMode === 'cross',
+            leverage,
+          });
+
+          if (leverageResult.status !== 'ok') {
+            outcome = 'rejected';
+            throw new Error(
+              `Failed to update leverage: ${JSON.stringify(leverageResult)}`,
+            );
+          }
+          outcome = 'applied';
+        } catch (error) {
+          // Local failures before transport dispatch (signing errors, account
+          // fence refusals) and explicit venue refusals (`ApiRequestError`)
+          // leave the venue's setting unchanged. Any other failure after
+          // transport dispatch (timeout, dropped transport, etc.) leaves the
+          // outcome unknown because the venue may still apply the write.
+          if (
+            refusedBeforeTransport ||
+            (tracksTransportDispatch && !transportDispatched) ||
+            (error instanceof HyperliquidError &&
+              error.name === 'ApiRequestError')
+          ) {
+            outcome = 'rejected';
+          }
+          throw error;
+        } finally {
+          finishLeverageWrite(outcome);
+        }
+      } catch (error) {
+        this.#recordUnsupportedAccountFromError(error, accountContext);
+        throw error;
+      }
+
+      this.#deps.debugLogger.log('Leverage updated successfully:', {
+        symbol,
+        leverage,
+      });
+    } finally {
+      inFlightSet.delete(inFlightWrite);
+      if (
+        inFlightSet.size === 0 &&
+        this.#inFlightLeverageWrites.get(key) === inFlightSet
+      ) {
+        this.#inFlightLeverageWrites.delete(key);
+      }
+      resolveInFlight?.();
+    }
+
+    return {
+      otherSettingWriteCount,
+      hadConflictingOverlap: inFlightWrite.hadConflictingOverlap,
+    };
+  }
+
+  /**
+   * Re-verify an order's leverage guard immediately before order dispatch.
+   * If a concurrent local leverage write started or is still in flight, or the
+   * live stream no longer confirms the requested setting, wait for competing
+   * writes to settle before falling back to sending `updateLeverage`, keep the
+   * final idle check synchronous with fallback registration, and reapply if a
+   * competing write still overlapped the fallback.
+   *
+   * @param guard - Leverage guard captured by `#prepareAssetForTrading`, if any.
+   */
+  async #verifyOrderLeverageBeforeDispatch(
+    guard: OrderLeverageGuard | undefined,
+  ): Promise<void> {
+    if (!guard) {
+      return;
+    }
+
+    const { symbol, assetId, leverage, marginMode, accountContext } = guard;
+    const key = this.#getLeverageWriteKey(accountContext, symbol);
+    const maxFallbackAttempts = 3;
+    const maxDrainRounds = 3;
+
+    for (let attempt = 1; attempt <= maxFallbackAttempts; attempt += 1) {
+      if (guard.isStillValidSync()) {
+        return;
+      }
+
+      // Wait for earlier-started leverage writes on this market to settle
+      // before sending the fallback so an older write cannot land after our
+      // fallback acknowledgement. Keep the final idle check synchronous with
+      // `#sendLeverageUpdate` registration so no competing write can slip in
+      // across an async helper boundary.
+      let drainRounds = 0;
+      while ((this.#inFlightLeverageWrites.get(key)?.size ?? 0) > 0) {
+        drainRounds += 1;
+        if (drainRounds > maxDrainRounds) {
+          throw new Error(
+            `Failed to confirm leverage before order dispatch for ${symbol}`,
+          );
+        }
+        const inFlight = this.#inFlightLeverageWrites.get(key);
+        if (inFlight && inFlight.size > 0) {
+          await Promise.allSettled([...inFlight].map((entry) => entry.promise));
+        }
+      }
+
+      if (guard.isStillValidSync()) {
+        return;
+      }
+
+      this.#deps.debugLogger.log(
+        'Order leverage guard invalidated before order dispatch; sending updateLeverage:',
+        {
+          symbol,
+          assetId,
+          requestedLeverage: leverage,
+          leverageType: marginMode,
+        },
+      );
+
+      guard.appliedLocally = false;
+      const { otherSettingWriteCount, hadConflictingOverlap } =
+        await this.#sendLeverageUpdate({
+          symbol,
+          assetId,
+          leverage,
+          marginMode,
+          accountContext,
+        });
+      if (hadConflictingOverlap) {
+        continue;
+      }
+
+      guard.otherSettingWriteCount = otherSettingWriteCount;
+      guard.appliedLocally = true;
+
+      if (guard.isStillValidSync()) {
+        return;
+      }
+    }
+
+    throw new Error(
+      `Failed to confirm leverage before order dispatch for ${symbol}`,
+    );
+  }
+
+  /**
+   * Executes an order dispatch protected by a leverage guard. If the transport
+   * boundary refuses dispatch because leverage was invalidated in a concurrent
+   * turn, the SDK's per-wallet execution lock has already been released so
+   * this helper can safely send `updateLeverage` and retry the order with a
+   * fresh nonce.
+   *
+   * @param guard - Leverage guard captured by `#prepareAssetForTrading`, if any.
+   * @param execute - Order dispatch invocation using the guarded exchange client.
+   * @returns The order dispatch result.
+   */
+  async #executeWithOrderLeverageRetry<Result>(
+    guard: OrderLeverageGuard | undefined,
+    execute: () => Promise<Result>,
+  ): Promise<Result> {
+    if (!guard) {
+      return await execute();
+    }
+
+    const maxDispatchAttempts = 4;
+    let remainingAttempts = maxDispatchAttempts;
+
+    // Fast path: if the guard is already valid (matching live stream or clean
+    // non-overlapping preparation write), dispatch without waiting on any
+    // fallback turn.
+    if (guard.isStillValidSync()) {
+      remainingAttempts -= 1;
+      try {
+        return await execute();
+      } catch (error) {
+        if (!(error instanceof OrderLeverageInvalidatedError)) {
+          throw error;
+        }
+      }
+    }
+
+    // Serialize fallback leverage re-application and order dispatch per
+    // `(network, wallet, symbol)` so concurrent orders with different leverages
+    // take turns cleanly instead of invalidating each other during signing.
+    const key = this.#getLeverageWriteKey(guard.accountContext, guard.symbol);
+    const previous = this.#leverageFallbackChains.get(key) ?? Promise.resolve();
+    let releaseCurrent: (() => void) | undefined;
+    const current = new Promise<void>((resolve) => {
+      releaseCurrent = resolve;
+    });
+    const tail = previous.then(() => current);
+    this.#leverageFallbackChains.set(key, tail);
+
+    await previous;
+    try {
+      for (let attempt = 1; attempt <= remainingAttempts; attempt += 1) {
+        await this.#verifyOrderLeverageBeforeDispatch(guard);
+        try {
+          return await execute();
+        } catch (error) {
+          if (!(error instanceof OrderLeverageInvalidatedError)) {
+            throw error;
+          }
+          if (attempt === remainingAttempts) {
+            throw new Error(
+              `Failed to confirm leverage before order dispatch for ${guard.symbol}`,
+            );
+          }
+        }
+      }
+
+      throw new Error(
+        `Failed to confirm leverage before order dispatch for ${guard.symbol}`,
+      );
+    } finally {
+      releaseCurrent?.();
+      if (this.#leverageFallbackChains.get(key) === tail) {
+        this.#leverageFallbackChains.delete(key);
+      }
+    }
+  }
+
   /**
    * Prepares asset for trading by updating leverage if specified
    *
    * @param params - The operation parameters.
+   * @returns A leverage guard to re-verify before dispatch whenever leverage
+   * was requested (whether skipped or applied immediately), or `undefined`
+   * when no leverage was requested.
    */
   async #prepareAssetForTrading(
     params: PrepareAssetForTradingParams,
-  ): Promise<void> {
+  ): Promise<OrderLeverageGuard | undefined> {
     const { symbol, assetId, leverage, accountContext } = params;
 
     if (!leverage) {
-      return;
+      return undefined;
     }
 
     const marginMode =
       params.marginMode ?? (await this.#resolveDefaultMarginMode(symbol));
-
-    this.#deps.debugLogger.log('Updating leverage before order:', {
-      symbol,
-      assetId,
-      requestedLeverage: leverage,
-      leverageType: marginMode,
-    });
-
-    await this.#assertNoKnownUnsupportedAccount(
-      accountContext,
-      'Leverage update',
+    const key = this.#getLeverageWriteKey(accountContext, symbol);
+    const settingKey = this.#getLeverageSettingKey(marginMode, leverage);
+    const otherSettingWriteCount = this.#getOtherSettingWriteCount(
+      key,
+      settingKey,
     );
-    try {
-      const exchangeClient = this.#getAccountGuardedExchangeClient(
-        accountContext,
-        'Leverage update dispatch',
-      );
-      const leverageResult = await exchangeClient.updateLeverage({
-        asset: assetId,
-        isCross: marginMode === 'cross',
-        leverage,
-      });
 
-      if (leverageResult.status !== 'ok') {
-        throw new Error(
-          `Failed to update leverage: ${JSON.stringify(leverageResult)}`,
-        );
-      }
-    } catch (error) {
-      this.#recordUnsupportedAccountFromError(error, accountContext);
-      throw error;
+    // Skip the write only when a live activeAssetData stream for this account,
+    // market and network already reports the requested setting and no leverage
+    // write is currently in flight. Without one, the venue's setting is
+    // unknown, so it is always sent.
+    const liveLeverage =
+      accountContext.network === this.#clientService.getNetwork()
+        ? this.#subscriptionService.getLiveActiveAssetLeverage(
+            symbol,
+            accountContext.userAddress,
+          )
+        : null;
+    if (
+      (this.#inFlightLeverageWrites.get(key)?.size ?? 0) === 0 &&
+      liveLeverage?.type === marginMode &&
+      liveLeverage.value === leverage
+    ) {
+      const guard: OrderLeverageGuard = {
+        symbol,
+        assetId,
+        leverage,
+        marginMode,
+        accountContext,
+        otherSettingWriteCount,
+        appliedLocally: false,
+        isStillValidSync: () => this.#isOrderLeverageGuardValidSync(guard),
+      };
+      return guard;
     }
 
-    this.#deps.debugLogger.log('Leverage updated successfully:', {
+    const {
+      otherSettingWriteCount: appliedOtherSettingWriteCount,
+      hadConflictingOverlap,
+    } = await this.#sendLeverageUpdate({
       symbol,
+      assetId,
       leverage,
+      marginMode,
+      accountContext,
     });
+    const guard: OrderLeverageGuard = {
+      symbol,
+      assetId,
+      leverage,
+      marginMode,
+      accountContext,
+      otherSettingWriteCount: appliedOtherSettingWriteCount,
+      appliedLocally: !hadConflictingOverlap,
+      isStillValidSync: () => this.#isOrderLeverageGuardValidSync(guard),
+    };
+    return guard;
   }
 
   /**
@@ -7686,6 +8258,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     const exchangeClient = this.#getAccountGuardedExchangeClient(
       params.accountContext,
       'Order submission dispatch',
+      { leverageGuard: params.leverageGuard },
     );
 
     const builder = params.chargesMetamaskBuilderFee
@@ -7713,11 +8286,38 @@ export class HyperLiquidProvider implements PerpsProvider {
         params.accountContext,
         'Order submission',
       );
-      const result = await exchangeClient.order({
-        orders: this.#applySubscriptionCloid(orders),
-        grouping,
-        ...(builder && { builder }),
-      });
+      const submittedOrders = this.#applySubscriptionCloid(orders);
+      const mainOrder = submittedOrders[0];
+      let ackContext: RestingOrderAckContext | undefined;
+      const result = await this.#executeWithOrderLeverageRetry(
+        params.leverageGuard,
+        async () => {
+          // Capture the active user-data stream binding and connection epoch
+          // immediately before each exchange round-trip so a deferred ACK that
+          // settles after a reconnect or stream reset is not written into the
+          // new stream's caches.
+          ackContext = undefined;
+          if (mainOrder && 'limit' in mainOrder.t) {
+            try {
+              ackContext =
+                this.#subscriptionService.captureOrderAckContext(symbol);
+            } catch (captureError) {
+              this.#deps.logger.error(
+                ensureError(
+                  captureError,
+                  'HyperLiquidProvider.submitOrderWithRollback',
+                ),
+                this.#getErrorContext('captureOrderAckContext', { symbol }),
+              );
+            }
+          }
+          return await exchangeClient.order({
+            orders: submittedOrders,
+            grouping,
+            ...(builder && { builder }),
+          });
+        },
+      );
 
       if (result.status !== 'ok') {
         throw new Error(`Order failed: ${JSON.stringify(result)}`);
@@ -7736,6 +8336,48 @@ export class HyperLiquidProvider implements PerpsProvider {
       const filledOrder =
         isStatusObject(status) && 'filled' in status ? status.filled : null;
       /* eslint-enable no-restricted-syntax */
+
+      // Show the resting order now instead of after the next throttled
+      // openOrders snapshot. Only a plain limit order: a trigger order's row
+      // needs trigger details the snapshot supplies. The order is already
+      // accepted, so a failure here must not report it as failed.
+      if (restingOrder && mainOrder && 'limit' in mainOrder.t && ackContext) {
+        const size = String(mainOrder.s);
+        try {
+          this.#subscriptionService.reconcileRestingOrderAck(
+            params.accountContext.userAddress,
+            {
+              coin: symbol,
+              side: mainOrder.b ? 'B' : 'A',
+              limitPx: String(mainOrder.p),
+              sz: size,
+              oid: restingOrder.oid,
+              timestamp: Date.now(),
+              origSz: size,
+              triggerCondition: 'N/A',
+              isTrigger: false,
+              // HyperLiquid uses '' for an absent trigger price; adaptOrderFromSDK
+              // treats any non-empty string (including '0') as Order.triggerPrice.
+              triggerPx: '',
+              children: [],
+              isPositionTpsl: false,
+              reduceOnly: mainOrder.r ?? false,
+              orderType: DETAILED_ORDER_TYPES.LIMIT,
+              tif: mainOrder.t.limit.tif,
+              cloid: restingOrder.cloid ?? null,
+            },
+            ackContext,
+          );
+        } catch (reconcileError) {
+          this.#deps.logger.error(
+            ensureError(
+              reconcileError,
+              'HyperLiquidProvider.submitOrderWithRollback',
+            ),
+            this.#getErrorContext('reconcileRestingOrderAck', { symbol }),
+          );
+        }
+      }
 
       // Success - auto-rebalance excess funds
       if (isHip3Order && transferInfo && dexName) {
@@ -8033,7 +8675,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       });
 
       // 5. Update leverage if specified
-      await this.#prepareAssetForTrading({
+      const leverageGuard = await this.#prepareAssetForTrading({
         symbol: params.symbol,
         assetId,
         leverage: params.leverage,
@@ -8095,6 +8737,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         chargesMetamaskBuilderFee,
         accountContext,
         builderFeeSetupContext,
+        leverageGuard,
       });
     } catch (error) {
       // The venue can reject an order the minimum check above accepted, when
@@ -8457,7 +9100,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       meta,
     });
 
-    await this.#prepareAssetForTrading({
+    const leverageGuard = await this.#prepareAssetForTrading({
       symbol: params.symbol,
       assetId,
       leverage: params.leverage,
@@ -8500,6 +9143,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       network,
       transferInfo,
       userAddress,
+      leverageGuard,
     };
   }
 
@@ -8612,6 +9256,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     const exchangeClient = this.#getAccountGuardedExchangeClient(
       accountContext,
       'TWAP order dispatch',
+      { leverageGuard: context.leverageGuard },
     );
     const rollbackClient = this.#getRollbackExchangeClient(accountContext);
 
@@ -8627,16 +9272,20 @@ export class HyperLiquidProvider implements PerpsProvider {
       accountContext,
       'TWAP order submission',
     );
-    const result = await exchangeClient.twapOrder({
-      twap: {
-        a: assetId,
-        b: params.isBuy,
-        s: formattedSize,
-        r: params.reduceOnly ?? false,
-        m: durationMinutes,
-        t: params.twapRandomize ?? false,
-      },
-    });
+    const result = await this.#executeWithOrderLeverageRetry(
+      context.leverageGuard,
+      async () =>
+        await exchangeClient.twapOrder({
+          twap: {
+            a: assetId,
+            b: params.isBuy,
+            s: formattedSize,
+            r: params.reduceOnly ?? false,
+            m: durationMinutes,
+            t: params.twapRandomize ?? false,
+          },
+        }),
+    );
 
     if (result.status !== 'ok') {
       throw new Error(`TWAP order failed: ${JSON.stringify(result)}`);
@@ -8778,6 +9427,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     const exchangeClient = this.#getAccountGuardedExchangeClient(
       accountContext,
       'Scale order dispatch',
+      { leverageGuard: context.leverageGuard },
     );
     const rollbackClient = this.#getRollbackExchangeClient(accountContext);
     let result: ScaleBulkOrderResponse;
@@ -8787,11 +9437,15 @@ export class HyperLiquidProvider implements PerpsProvider {
         accountContext,
         'Scale order submission',
       );
-      result = await exchangeClient.order({
-        orders,
-        grouping: 'na',
-        ...(builder && { builder }),
-      });
+      result = await this.#executeWithOrderLeverageRetry(
+        context.leverageGuard,
+        async () =>
+          await exchangeClient.order({
+            orders,
+            grouping: 'na',
+            ...(builder && { builder }),
+          }),
+      );
     } catch (error) {
       const bulkResponse = getScaleBulkOrderResponseFromError(error, count);
       if (!bulkResponse) {
@@ -9106,6 +9760,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     const placingClient = this.#getAccountGuardedExchangeClient(
       accountContext,
       'Chase initial placement dispatch',
+      { leverageGuard: context.leverageGuard },
     );
     // Capture the cleanup client now because disconnect drops the service's
     // client reference. Its fence can retract the order after teardown if the
@@ -9129,6 +9784,7 @@ export class HyperLiquidProvider implements PerpsProvider {
           marksSubscriptionCloid,
           accountContext,
           exchangeClient: placingClient,
+          leverageGuard: context.leverageGuard,
         });
         break;
       } catch (error) {
@@ -9329,6 +9985,7 @@ export class HyperLiquidProvider implements PerpsProvider {
    * when the session started. Passed explicitly rather than read live: a
    * replacement runs long after the fee resolution behind it was cleared.
    * @param params.exchangeClient - Guarded client for this placement.
+   * @param params.leverageGuard - Leverage guard to re-verify before dispatch.
    * @param params.accountContext - Account/network/lifecycle captured by the
    * action that owns the chase.
    * @returns The resting order's exchange ID.
@@ -9343,28 +10000,34 @@ export class HyperLiquidProvider implements PerpsProvider {
     marksSubscriptionCloid?: boolean;
     accountContext: AccountSupportContext;
     exchangeClient: ExchangeClient;
+    leverageGuard?: OrderLeverageGuard;
   }): Promise<string> {
     await this.#assertAccountSupported(params.accountContext);
-    const result = await params.exchangeClient.order({
-      orders: this.#applySubscriptionCloid(
-        [
-          {
-            a: params.assetId,
-            b: params.isBuy,
-            p: params.price,
-            s: params.size,
-            r: params.reduceOnly,
-            // Post-only: a chase adds liquidity at the touch. Crossing would
-            // end the chase on its first tick at a worse price than resting.
-            t: { limit: { tif: 'Alo' as const } },
-          },
-        ],
-        undefined,
-        params.marksSubscriptionCloid,
-      ),
-      grouping: 'na',
-      ...(params.builder && { builder: params.builder }),
-    });
+    const markedOrders = this.#applySubscriptionCloid(
+      [
+        {
+          a: params.assetId,
+          b: params.isBuy,
+          p: params.price,
+          s: params.size,
+          r: params.reduceOnly,
+          // Post-only: a chase adds liquidity at the touch. Crossing would
+          // end the chase on its first tick at a worse price than resting.
+          t: { limit: { tif: 'Alo' as const } },
+        },
+      ],
+      undefined,
+      params.marksSubscriptionCloid,
+    );
+    const result = await this.#executeWithOrderLeverageRetry(
+      params.leverageGuard,
+      async () =>
+        await params.exchangeClient.order({
+          orders: markedOrders,
+          grouping: 'na',
+          ...(params.builder && { builder: params.builder }),
+        }),
+    );
 
     if (result.status !== 'ok') {
       throw new Error(`Chase order failed: ${JSON.stringify(result)}`);
@@ -18339,6 +19002,9 @@ export class HyperLiquidProvider implements PerpsProvider {
       // Invalidate reads that started after disconnect completed but before
       // the clients switched networks.
       this.#lifecycleGeneration += 1;
+      this.#leverageWriteLedgers.clear();
+      this.#inFlightLeverageWrites.clear();
+      this.#leverageFallbackChains.clear();
       this.#walletService.setTestnetMode(newIsTestnet);
 
       const initializeResult = await this.initialize();
@@ -19706,6 +20372,9 @@ export class HyperLiquidProvider implements PerpsProvider {
       this.clearFeeCache();
       this.#accountSupportByContext.clear();
       this.#accountSupportExpiresAt.clear();
+      this.#leverageWriteLedgers.clear();
+      this.#inFlightLeverageWrites.clear();
+      this.#leverageFallbackChains.clear();
       this.#referralCheckCache.clear();
       this.#builderFeeCheckCache.clear();
       this.#builderFeeRefusals.clear();
