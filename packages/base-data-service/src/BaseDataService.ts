@@ -25,6 +25,7 @@ import {
   InvalidateQueryFilters,
   MutationOptions,
   OmitKeyof,
+  Query,
   QueryClient,
   QueryClientConfig,
   QueryFilters,
@@ -247,6 +248,13 @@ export class BaseDataService<
    * The running polling loops, keyed by query hash.
    */
   readonly #pollingLoops = new Map<string, PollingLoop>();
+
+  /**
+   * The refreshes requested through `refreshQueries` that have not started
+   * fetching yet, by query. Further requests for a query that has an entry
+   * here are served by that entry instead of scheduling another fetch.
+   */
+  readonly #pendingRefreshes: WeakMap<Query, Promise<void>> = new WeakMap();
 
   constructor({
     name,
@@ -689,6 +697,42 @@ export class BaseDataService<
   }
 
   /**
+   * Refetch queries that are already in the cache of this data service because
+   * they are known to be out of date.
+   *
+   * Use this in your subclass to react to a signal that arrives in the
+   * background (e.g. a WebSocket message saying that the data has changed).
+   * Unlike `invalidateQueries`, which only marks these queries as stale, this
+   * fetches them right away, regardless of `staleTime`. The fetch uses the
+   * query function, service policy and response validation that the query was
+   * last fetched with, and the result is published through `:cacheUpdated`
+   * like any other fetch.
+   *
+   * - Queries that are not in the cache are not created.
+   * - If a fetch for a matching query is already in flight, its result may
+   * predate the signal, so one more fetch runs once it has settled. Calling
+   * this again before that fetch has started does not add another one.
+   * - A query that has been restored from persisted data and has not been
+   * fetched since has no query function to run. It is marked as stale
+   * instead, so that the next request for it fetches.
+   * - Paginated queries refetch all of the pages they hold.
+   * - Each fetch restarts the `gcTime` of the query, so a query that keeps
+   * being refreshed stays in the cache even if nothing requests it anymore.
+   *
+   * @param filters - Optional filter for selecting specific queries.
+   * @returns A promise that resolves once the matching queries have been
+   * refetched. It does not reject if a fetch fails; the failure is recorded in
+   * the state of the query, as it is published through `:cacheUpdated`.
+   */
+  protected async refreshQueries(
+    filters?: QueryFilters<QueryKey>,
+  ): Promise<void> {
+    const queries = this.#queryClient.getQueryCache().findAll(filters);
+
+    await Promise.all(queries.map((query) => this.#refreshQuery(query)));
+  }
+
+  /**
    * Initialize the service, rehydrating the cache with persisted data if possible.
    */
   init(): void {
@@ -750,6 +794,61 @@ export class BaseDataService<
     clearInterval(loop.timer);
     loop.interval = interval;
     loop.timer = setInterval(loop.refetch, interval);
+  }
+
+  /**
+   * Refetch a query, waiting for any fetch that is already in flight to settle
+   * first.
+   *
+   * @param query - The query to refetch.
+   * @returns A promise that resolves once the query has been refetched.
+   */
+  async #refreshQuery(query: Query): Promise<void> {
+    if (!query.options.queryFn) {
+      // The query was rehydrated and has not been fetched since, so there is
+      // nothing to execute. Fetching it anyway would put it in an error state.
+      query.invalidate();
+      return;
+    }
+
+    const pendingRefresh = this.#pendingRefreshes.get(query);
+
+    if (pendingRefresh) {
+      await pendingRefresh;
+      return;
+    }
+
+    const refresh = (async (): Promise<void> => {
+      try {
+        // TanStack Query hands out the promise of the in-flight fetch to
+        // anything that tries to fetch in the meantime, and that fetch may
+        // have read data that predates this refresh. Hence we wait for it to
+        // settle and then fetch again.
+        await query.promise;
+      } catch {
+        // The outcome of that fetch is the concern of whoever started it.
+      }
+
+      // From here on a new refresh has to schedule a fetch of its own, as the
+      // one below is about to start.
+      this.#pendingRefreshes.delete(query);
+
+      if (this.#queryClient.getQueryCache().get(query.queryHash) !== query) {
+        // The query was removed in the meantime (e.g. the service was
+        // destroyed), so nothing is interested in it anymore.
+        return;
+      }
+
+      try {
+        await query.fetch(getRefreshOptions(query));
+      } catch (error) {
+        log('Failed to refresh query', query.queryHash, error);
+      }
+    })();
+
+    this.#pendingRefreshes.set(query, refresh);
+
+    await refresh;
   }
 
   /**
@@ -862,4 +961,27 @@ export class BaseDataService<
 
     hydrate(this.#queryClient, cache.state);
   }
+}
+
+/**
+ * Get the options to refetch a query with.
+ *
+ * `fetchInfiniteQuery` leaves the page it last fetched in the `meta` of the
+ * query, where it takes precedence over the page that TanStack Query asks
+ * for. This drops it so that each page is refetched with its own parameter.
+ *
+ * @param query - The query that is about to be refetched.
+ * @returns The options to fetch with, or `undefined` to use the options that
+ * the query already has.
+ */
+function getRefreshOptions(query: Query): Query['options'] | undefined {
+  const { meta } = query.options;
+
+  if (meta === undefined || !('pageParam' in meta)) {
+    return undefined;
+  }
+
+  const { pageParam: _pageParam, ...remainingMeta } = meta;
+
+  return { ...query.options, meta: remainingMeta };
 }
