@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [24.3.0]
+
 ### Uncategorized
 
 - test: switch coverage provider from V8 back to Istanbul ([#11979](https://github.com/MetaMask/core/pull/11979))
@@ -575,7 +577,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#8838](https://github.com/MetaMask/core/pull/8838))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.2.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.3.0...HEAD
+[24.3.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.2.0...@metamask/wallet@24.3.0
 [24.2.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.1.0...@metamask/wallet@24.2.0
 [24.1.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.0.0...@metamask/wallet@24.1.0
 [24.0.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@23.0.0...@metamask/wallet@24.0.0
