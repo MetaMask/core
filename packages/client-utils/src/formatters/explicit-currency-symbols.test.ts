@@ -216,6 +216,160 @@ describe('createFormatters with userCurrency', () => {
     });
   });
 
+  it.each([
+    { currency: 'EUR', expected: '€100.00' },
+    { currency: 'GBP', expected: '£100.00' },
+    { currency: 'TRY', expected: '₺100.00' },
+    { currency: 'RUB', expected: '₽100.00' },
+    { currency: 'INR', expected: '₹100.00' },
+    { currency: 'PLN', expected: `zł${NBSP}100.00` },
+    { currency: 'BRL', expected: 'R$100.00' },
+  ])(
+    'keeps the symbol of $currency, which no other currency shares',
+    ({ currency, expected }) => {
+      const { formatCurrency } = createFormatters({
+        locale: 'en',
+        currencyDisplay: 'narrowSymbol',
+        userCurrency: 'USD',
+      });
+
+      expect(formatCurrency(100, currency)).toBe(expected);
+    },
+  );
+
+  it.each([
+    {
+      locale: 'en',
+      userCurrency: 'USD',
+      currency: 'ARS',
+      expected: `ARS${NBSP}100.00`,
+    },
+    {
+      locale: 'en',
+      userCurrency: 'EUR',
+      currency: 'SGD',
+      expected: `SGD${NBSP}100.00`,
+    },
+    {
+      locale: 'en-SG',
+      userCurrency: 'USD',
+      currency: 'SGD',
+      expected: `SGD${NBSP}100.00`,
+    },
+    {
+      locale: 'es-AR',
+      userCurrency: 'USD',
+      currency: 'ARS',
+      expected: `ARS${NBSP}100,00`,
+    },
+    {
+      locale: 'es-AR',
+      userCurrency: 'ARS',
+      currency: 'ARS',
+      expected: `$${NBSP}100,00`,
+    },
+    {
+      locale: 'es-AR',
+      userCurrency: 'ARS',
+      currency: 'USD',
+      expected: `US$${NBSP}100,00`,
+    },
+  ])(
+    'formats $currency for a $userCurrency user in $locale without a bare shared sign',
+    ({ locale, userCurrency, currency, expected }) => {
+      const { formatCurrency } = createFormatters({
+        locale,
+        currencyDisplay: 'narrowSymbol',
+        userCurrency,
+      });
+
+      expect(formatCurrency(100, currency)).toBe(expected);
+    },
+  );
+
+  it.each([
+    { locale: 'en-AU', userCurrency: 'AUD' },
+    { locale: 'es-MX', userCurrency: 'MXN' },
+  ])(
+    'keeps the code $locale prints for another currency',
+    ({ locale, userCurrency }) => {
+      const { formatCurrency } = createFormatters({
+        locale,
+        currencyDisplay: 'narrowSymbol',
+        userCurrency,
+      });
+
+      expect(formatCurrency(100, 'USD')).toBe(`USD${NBSP}100.00`);
+    },
+  );
+
+  it.each(['ar-EG', 'he', 'fa'])(
+    'names another currency in %s, which reads right to left',
+    (locale) => {
+      const { formatCurrency, formatCurrencyWithMinThreshold } =
+        createFormatters({
+          locale,
+          currencyDisplay: 'narrowSymbol',
+          userCurrency: 'EUR',
+        });
+
+      expect(formatCurrency(-1234.5, 'USD')).toContain('US$');
+      expect(formatCurrencyWithMinThreshold(0.001, 'USD')).toContain('US$');
+    },
+  );
+
+  it.each([
+    { currencyDisplay: 'code' as const, expected: `USD${NBSP}100.00` },
+    { currencyDisplay: 'name' as const, expected: '100.00 US dollars' },
+  ])(
+    'leaves formatters set to show a $currencyDisplay alone',
+    ({ currencyDisplay, expected }) => {
+      const { formatCurrency } = createFormatters({
+        locale: 'en',
+        currencyDisplay,
+        userCurrency: 'CAD',
+      });
+
+      expect(formatCurrency(100, 'USD')).toBe(expected);
+    },
+  );
+
+  it('names another currency when the formatters set no display', () => {
+    const { formatCurrency } = createFormatters({
+      locale: 'en',
+      userCurrency: 'CAD',
+    });
+
+    expect(formatCurrency(100, 'USD')).toBe('US$100.00');
+    expect(formatCurrency(100, 'CAD')).toBe('CA$100.00');
+    expect(formatCurrency(100, 'ARS')).toBe(`ARS${NBSP}100.00`);
+  });
+
+  it.each(['', '   '])(
+    'treats a blank userCurrency (%j) as not set',
+    (blank) => {
+      const { formatCurrency } = createFormatters({
+        locale: 'en',
+        currencyDisplay: 'narrowSymbol',
+        userCurrency: blank,
+      });
+
+      expect(formatCurrency(100, 'USD')).toBe('$100.00');
+      expect(formatCurrency(100, 'CAD')).toBe('$100.00');
+    },
+  );
+
+  it('ignores spaces around userCurrency', () => {
+    const { formatCurrency } = createFormatters({
+      locale: 'en',
+      currencyDisplay: 'narrowSymbol',
+      userCurrency: ' cad ',
+    });
+
+    expect(formatCurrency(100, 'CAD')).toBe('$100.00');
+    expect(formatCurrency(100, 'USD')).toBe('US$100.00');
+  });
+
   describe('without userCurrency', () => {
     it('formats as before', () => {
       const plain = createFormatters({ locale: 'en' });

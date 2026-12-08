@@ -11,8 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add venue attribution in `data.providerId` (typed as `ActivityPerpsProviderId`) for locally recorded Perps deposits and withdrawals. ([#11986](https://github.com/MetaMask/core/pull/11986))
 - Add a `userCurrency` option to `createFormatters`, the currency the user chose to see amounts in ([#12012](https://github.com/MetaMask/core/pull/12012))
-  - Currency helpers show amounts in any other currency with a symbol that names the currency, such as `US$100.00` for USD when `userCurrency` is `CAD`
-  - Amounts in the user's currency, calls that set their own `currencyDisplay`, and formatters created without `userCurrency` are unchanged
+  - Currency helpers show an amount in any other currency so its sign cannot be read as another currency: `US$100.00` for USD when `userCurrency` is `CAD`, and the code (`ARS 100.00`) when a shared sign has no such symbol
+  - Symbols no other currency shares (`€`, `₺`) are unchanged
+  - Amounts in the user's currency, calls that set their own `currencyDisplay`, formatters set to show a `code` or `name`, and formatters created without `userCurrency` are unchanged
 
 ### Changed
 

@@ -1,7 +1,8 @@
 import {
+  getOtherCurrencyDisplay,
   isSameCurrency,
-  withExplicitCurrencySymbol,
 } from './explicit-currency-symbols.js';
+import type { OtherCurrencyDisplay } from './explicit-currency-symbols.js';
 import { formatNumberWithHermesFallbacks } from './intl-fallbacks.js';
 import type {
   NumberFormatOptions,
@@ -260,6 +261,47 @@ function formatNumber(
   );
 }
 
+/**
+ * Work out how to show an amount when it is not in the user's currency.
+ *
+ * @param config - The formatters' settings.
+ * @param currency - The amount's currency.
+ * @returns The display to use, or undefined to format as usual: no
+ * `userCurrency`, the user's own currency, or formatters set to show codes or
+ * names, which already name the currency.
+ */
+function getOtherCurrencyDisplayFor(
+  config: FormattersConfig,
+  currency: Intl.NumberFormatOptions['currency'],
+): OtherCurrencyDisplay | undefined {
+  const { locale, userCurrency, currencyDisplay } = config;
+  if (
+    !userCurrency ||
+    currency === undefined ||
+    currencyDisplay === 'code' ||
+    currencyDisplay === 'name' ||
+    isSameCurrency(currency, userCurrency)
+  ) {
+    return undefined;
+  }
+  return getOtherCurrencyDisplay(
+    (code, display) =>
+      formatNumberWithHermesFallbacks(
+        getCachedNumberFormat,
+        locale,
+        {
+          style: 'currency',
+          currency: code,
+          ...(display ? { currencyDisplay: display } : {}),
+        },
+        1,
+      ),
+    locale,
+    currency,
+    currencyDisplay,
+  );
+}
+
 function formatCurrency(
   config: FormattersConfig,
   value: Value,
@@ -275,16 +317,12 @@ function formatCurrency(
     trailingZeroDisplay = config.trailingZeroDisplay,
     ...callOptions
   } = options;
-  // An amount in another currency than the user's names its currency
-  // (`US$`), unless the call picks its own display.
-  const explicitCurrency =
-    config.userCurrency !== undefined &&
-    currency !== undefined &&
-    callOptions.currencyDisplay === undefined &&
-    !isSameCurrency(currency, config.userCurrency)
-      ? currency
+  const otherCurrency =
+    callOptions.currencyDisplay === undefined
+      ? getOtherCurrencyDisplayFor(config, currency)
       : undefined;
-  const currencyDisplay = explicitCurrency ? 'symbol' : config.currencyDisplay;
+  const currencyDisplay =
+    otherCurrency?.currencyDisplay ?? config.currencyDisplay;
   const intlOptions: NumberFormatOptions = {
     style: 'currency',
     currency,
@@ -302,12 +340,10 @@ function formatCurrency(
       formatOptions,
       number,
     );
-    return explicitCurrency
-      ? withExplicitCurrencySymbol(
-          getCachedNumberFormat,
-          config.locale,
-          explicitCurrency,
-          formatted,
+    return otherCurrency?.replacement
+      ? formatted.replace(
+          otherCurrency.replacement.from,
+          otherCurrency.replacement.to,
         )
       : formatted;
   };
@@ -642,7 +678,13 @@ export function createFormatters({
   trailingZeroDisplay?: TrailingZeroDisplay;
   userCurrency?: string;
 }): Formatters {
-  const config = { locale, currencyDisplay, trailingZeroDisplay, userCurrency };
+  const trimmedUserCurrency = userCurrency?.trim();
+  const config = {
+    locale,
+    currencyDisplay,
+    trailingZeroDisplay,
+    userCurrency: trimmedUserCurrency === '' ? undefined : trimmedUserCurrency,
+  };
   return {
     formatNumber: formatNumber.bind(null, config),
     formatCurrency: formatCurrency.bind(null, config),

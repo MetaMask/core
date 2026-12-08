@@ -1,5 +1,3 @@
-import type { GetNumberFormat } from './intl-fallbacks.js';
-
 /**
  * Currency symbols that name their currency, for currencies whose usual symbol
  * is shared with others (`$`, `¥`). These are the CLDR root symbols, the ones
@@ -27,9 +25,37 @@ type SymbolReplacement = {
   to: string;
 };
 
+/**
+ * How to show an amount in another currency than the user's: the
+ * `currencyDisplay` to format with, and a bare symbol to swap afterwards.
+ */
+export type OtherCurrencyDisplay = {
+  currencyDisplay: 'symbol' | 'code';
+  replacement?: SymbolReplacement;
+};
+
+type SymbolDisplay = Exclude<
+  Intl.NumberFormatOptions['currencyDisplay'],
+  'code' | 'name'
+>;
+
+/**
+ * Formats 1 in a currency and returns the output, through the same path real
+ * amounts take, so a runtime's gaps show up here too.
+ */
+type FormatOne = (
+  currency: string,
+  currencyDisplay: Intl.NumberFormatOptions['currencyDisplay'],
+) => string;
+
+// Signs several currencies share. Every symbol in the table above ends in one.
+const SHARED_SIGNS: ReadonlySet<string> = new Set(['$', '¥', '￥']);
+
+const ISO_CURRENCY_CODE = /^[A-Z]{3}$/u;
+
 const NOT_SYMBOL_TEXT = /[\p{Nd}\p{Z}\s.,'’٬٫؜‎‏+\-−()]/gu;
 
-const replacementCache: Record<string, SymbolReplacement | undefined> = {};
+const displayCache = new Map<string, OtherCurrencyDisplay | undefined>();
 
 /**
  * Check whether two currency codes name the same currency, in any letter case.
@@ -43,67 +69,69 @@ export function isSameCurrency(first: string, second: string): boolean {
 }
 
 /**
- * Find the bare symbol a locale prints for a currency, and the explicit symbol
- * to print in its place. Cached per locale and currency.
+ * Work out how to show a currency other than the user's so its symbol cannot
+ * be read as another currency. Only currencies whose sign is shared change:
+ * `$100.00` becomes `US$100.00`, and a peso printed as `$` becomes `ARS`.
+ * A symbol of its own (`€`, `₺`) is left alone. Cached per locale, currency
+ * and display.
  *
- * @param getNumberFormat - Returns a cached formatter.
+ * @param formatOne - Formats 1 in a currency with a `currencyDisplay`.
  * @param locale - The locale.
- * @param currency - The ISO 4217 currency code.
- * @returns The symbol to find and its replacement, or undefined when the
- * locale's own symbol already names the currency.
+ * @param currency - The currency code.
+ * @param configDisplay - The formatters' own `currencyDisplay`.
+ * @returns The display to use, or undefined to format as usual.
  */
-function getExplicitSymbolReplacement(
-  getNumberFormat: GetNumberFormat,
+export function getOtherCurrencyDisplay(
+  formatOne: FormatOne,
   locale: string,
   currency: string,
-): SymbolReplacement | undefined {
+  configDisplay: SymbolDisplay,
+): OtherCurrencyDisplay | undefined {
   const code = currency.toUpperCase();
-  const key = `${locale}_${code}`;
-  if (key in replacementCache) {
-    return replacementCache[key];
+  const key = `${locale}_${code}_${configDisplay ?? 'symbol'}`;
+  if (displayCache.has(key)) {
+    return displayCache.get(key);
   }
-  const explicit = EXPLICIT_CURRENCY_SYMBOLS[code];
-  // Read from real output, since Hermes on iOS has no `formatToParts`.
-  const symbol = explicit
-    ? getNumberFormat(locale, {
-        style: 'currency',
-        currency: code,
-        currencyDisplay: 'symbol',
-      })
-        .format(1)
-        .replace(NOT_SYMBOL_TEXT, '')
-    : '';
-  // `$` is part of `US$`, so it is bare. `$US` (fr) and `USD` (es-MX) are not.
-  const replacement =
-    symbol !== '' && symbol !== explicit && explicit.includes(symbol)
-      ? { from: symbol, to: explicit }
-      : undefined;
-  replacementCache[key] = replacement;
-  return replacement;
+  const display = findOtherCurrencyDisplay(formatOne, code, configDisplay);
+  displayCache.set(key, display);
+  return display;
 }
 
 /**
- * Swap a bare currency symbol in formatted output for one that names the
- * currency, so `$100.00` becomes `US$100.00`.
+ * Uncached {@link getOtherCurrencyDisplay}.
  *
- * @param getNumberFormat - Returns a cached formatter.
- * @param locale - The locale.
- * @param currency - The ISO 4217 currency code.
- * @param formatted - Output formatted with `currencyDisplay: 'symbol'`.
- * @returns The output with an explicit symbol.
+ * @param formatOne - Formats 1 in a currency with a `currencyDisplay`.
+ * @param code - The currency code, in upper case.
+ * @param configDisplay - The formatters' own `currencyDisplay`.
+ * @returns The display to use, or undefined to format as usual.
  */
-export function withExplicitCurrencySymbol(
-  getNumberFormat: GetNumberFormat,
-  locale: string,
-  currency: string,
-  formatted: string,
-): string {
-  const replacement = getExplicitSymbolReplacement(
-    getNumberFormat,
-    locale,
-    currency,
-  );
-  return replacement
-    ? formatted.replace(replacement.from, replacement.to)
-    : formatted;
+function findOtherCurrencyDisplay(
+  formatOne: FormatOne,
+  code: string,
+  configDisplay: SymbolDisplay,
+): OtherCurrencyDisplay | undefined {
+  // Anything else makes Intl throw; the caller already handles that.
+  if (!ISO_CURRENCY_CODE.test(code)) {
+    return undefined;
+  }
+  // Read from real output, since Hermes on iOS has no `formatToParts`.
+  const readSymbol = (
+    currencyDisplay: Intl.NumberFormatOptions['currencyDisplay'],
+  ): string => formatOne(code, currencyDisplay).replace(NOT_SYMBOL_TEXT, '');
+
+  const explicit = EXPLICIT_CURRENCY_SYMBOLS[code];
+  if (explicit === undefined) {
+    return SHARED_SIGNS.has(readSymbol(configDisplay))
+      ? { currencyDisplay: 'code' }
+      : undefined;
+  }
+  // `currencyDisplay: 'symbol'` keeps a locale's own explicit form: `$US` in
+  // `fr`, `USD` in `es-MX`. Only a bare `$`, which is part of `US$`, is swapped.
+  const symbol = readSymbol('symbol');
+  return {
+    currencyDisplay: 'symbol',
+    ...(symbol !== '' && symbol !== explicit && explicit.includes(symbol)
+      ? { replacement: { from: symbol, to: explicit } }
+      : {}),
+  };
 }
