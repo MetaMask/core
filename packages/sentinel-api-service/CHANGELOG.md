@@ -7,11 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- test: switch coverage provider from V8 back to Istanbul ([#11979](https://github.com/MetaMask/core/pull/11979))
-- chore(deps): bump the external-non-major group across 1 directory with 7 updates ([#11965](https://github.com/MetaMask/core/pull/11965))
-
 ### Added
 
 - Add optional `sponsorship` field (`enabled`) to `SentinelNetwork` and `SentinelNetworkStruct` ([#11903](https://github.com/MetaMask/core/pull/11903))
