@@ -1,9 +1,10 @@
-import { ALLOWED_BRIDGE_CHAIN_IDS } from '@metamask/bridge-controller';
 import type { Hex, Json } from '@metamask/utils';
 
 import type { EIP5792Messenger, GetCapabilitiesResult } from '../types.js';
 import { isSupportedAccount } from '../utils.js';
 import { getAlternateGasFeesCapabilities } from './capabilities/alternateGasFees.js';
+import { getAtomicCapabilities } from './capabilities/atomic.js';
+import { getAuxiliaryFundsCapabilities } from './capabilities/auxiliaryFunds.js';
 import { getGasSponsorshipCapabilities } from './capabilities/gasSponsorship.js';
 import type { CapabilityRequest } from './capabilities/types.js';
 
@@ -15,17 +16,26 @@ export type GetCapabilitiesHooks = {
   getDismissSmartAccountSuggestionEnabled: () => boolean;
   /** Function to check if a chain supports smart transactions */
   getIsSmartTransaction: (chainId: Hex) => boolean;
-  /**
-   * Function to check if relay is supported on a chain.
-   *
-   * @deprecated Use `SentinelApiService:getNetworks` via the messenger instead.
-   */
+  /** Function to check if relay is supported on a chain */
   isRelaySupported: (chainId: Hex) => Promise<boolean>;
   /** Function to get chains that support send bundle */
   getSendBundleSupportedChains: (
     chainIds: Hex[],
   ) => Promise<Record<string, boolean>>;
 };
+
+type CapabilityHandler = (
+  request: CapabilityRequest,
+) =>
+  | Promise<Record<Hex, Record<string, Json>>>
+  | Record<Hex, Record<string, Json>>;
+
+const CAPABILITY_HANDLERS: readonly [string, CapabilityHandler][] = [
+  ['alternateGasFees', getAlternateGasFeesCapabilities],
+  ['atomic', getAtomicCapabilities],
+  ['auxiliaryFunds', getAuxiliaryFundsCapabilities],
+  ['gasSponsorship', getGasSponsorshipCapabilities],
+];
 
 /**
  * Retrieves the capabilities for atomic transactions on specified chains.
@@ -42,8 +52,6 @@ export async function getCapabilities(
   address: Hex,
   chainIds: Hex[] | undefined,
 ): Promise<GetCapabilitiesResult> {
-  const { getDismissSmartAccountSuggestionEnabled } = hooks;
-
   let chainIdsNormalized = chainIds?.map(
     (chainId) => chainId.toLowerCase() as Hex,
   );
@@ -59,7 +67,6 @@ export async function getCapabilities(
   const simulationEnabled = messenger.call(
     'PreferencesController:getState',
   ).useTransactionSimulations;
-  const isUpgradeDisabled = getDismissSmartAccountSuggestionEnabled();
 
   const [batchSupport, sentinelNetworks] = await Promise.all([
     messenger.call('TransactionController:isAtomicBatchSupported', {
@@ -71,76 +78,26 @@ export async function getCapabilities(
       : undefined,
   ]);
 
-  const batchSupportByChainId = new Map(
-    batchSupport.map((entry) => [entry.chainId, entry]),
-  );
-
+  const capabilities: GetCapabilitiesResult = {};
   const request: CapabilityRequest = {
     accountSupported,
     batchSupport,
+    capabilities,
     chainIds: chainIdsNormalized,
     hooks,
     sentinelNetworks,
     simulationEnabled,
   };
 
-  const alternateGasFeesCapabilities =
-    await getAlternateGasFeesCapabilities(request);
-  const gasSponsorshipCapabilities = getGasSponsorshipCapabilities(
-    request,
-    alternateGasFeesCapabilities,
-  );
+  for (const [name, handler] of CAPABILITY_HANDLERS) {
+    const result = await handler(request);
 
-  return chainIdsNormalized.reduce<GetCapabilitiesResult>((acc, chainId) => {
-    const chainBatchSupport = batchSupportByChainId.get(chainId);
-    const {
-      delegationAddress,
-      isSupported = false,
-      upgradeContractAddress,
-    } = chainBatchSupport ?? {};
-
-    const alternateGasFees = alternateGasFeesCapabilities[chainId];
-    const gasSponsorship = gasSponsorshipCapabilities[chainId];
-
-    const canUpgrade =
-      !isUpgradeDisabled &&
-      Boolean(upgradeContractAddress) &&
-      !delegationAddress &&
-      accountSupported;
-
-    const atomicSupported = isSupported || canUpgrade;
-
-    if (!alternateGasFees && !atomicSupported) {
-      return acc;
+    for (const [chainId, capability] of Object.entries(result)) {
+      const hexChainId = chainId as Hex;
+      capabilities[hexChainId] ??= {};
+      capabilities[hexChainId][name] = capability;
     }
+  }
 
-    const chainCapabilities: Record<string, Json> = {};
-
-    if (alternateGasFees) {
-      chainCapabilities.alternateGasFees = alternateGasFees;
-    }
-
-    if (atomicSupported) {
-      chainCapabilities.atomic = {
-        status: isSupported ? 'supported' : 'ready',
-      };
-
-      if (
-        accountSupported &&
-        (ALLOWED_BRIDGE_CHAIN_IDS as readonly Hex[]).includes(chainId)
-      ) {
-        chainCapabilities.auxiliaryFunds = {
-          supported: true,
-        };
-      }
-    }
-
-    if (gasSponsorship) {
-      chainCapabilities.gasSponsorship = gasSponsorship;
-    }
-
-    acc[chainId] = chainCapabilities;
-
-    return acc;
-  }, {});
+  return capabilities;
 }

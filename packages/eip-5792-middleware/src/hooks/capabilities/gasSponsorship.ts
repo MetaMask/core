@@ -7,21 +7,20 @@ import type { CapabilityRequest } from './types.js';
  * Computes the `gasSponsorship` capability per chain from Sentinel network config.
  *
  * @param request - Shared bulk capability inputs.
- * @param alternateGasFees - Previously computed `alternateGasFees` capabilities per chain.
  * @returns Map of supported chain IDs to their `gasSponsorship` capability.
  */
 export function getGasSponsorshipCapabilities(
   request: CapabilityRequest,
-  alternateGasFees: Record<Hex, { supported: true }>,
 ): Record<Hex, { supported: true }> {
-  const { accountSupported, chainIds, sentinelNetworks } = request;
+  const { accountSupported, capabilities, chainIds, sentinelNetworks } =
+    request;
 
   if (!accountSupported || !sentinelNetworks) {
     return {};
   }
 
   return chainIds.reduce<Record<Hex, { supported: true }>>((acc, chainId) => {
-    if (!alternateGasFees[chainId]?.supported) {
+    if (!capabilities[chainId]?.alternateGasFees) {
       return acc;
     }
 
