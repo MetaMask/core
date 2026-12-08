@@ -74,6 +74,8 @@ export type {
   VendorOnboardingControllerSendPhoneOtpAction,
   VendorOnboardingControllerVerifyEmailOtpAction,
   VendorOnboardingControllerVerifyPhoneOtpAction,
+  VendorOnboardingControllerSendVendorMfaOtpAction,
+  VendorOnboardingControllerVerifyVendorMfaOtpAction,
 } from './VendorOnboardingController-method-action-types.js';
 
 export { KYC_ANALYTICS_STATUSES, getKycAnalyticsStatus } from './analytics.js';
@@ -137,11 +139,13 @@ export type {
   KycServiceResetWrappingKeysAction,
   KycServiceSendEmailOtpAction,
   KycServiceSendPhoneOtpAction,
+  KycServiceSendVendorMfaOtpAction,
   KycServiceSetAuthorizationsAction,
   KycServiceSubmitSessionDisclaimersAction,
   KycServiceSubmitVendorDisclaimersAction,
   KycServiceVerifyEmailOtpAction,
   KycServiceVerifyPhoneOtpAction,
+  KycServiceVerifyVendorMfaOtpAction,
 } from './KycService-method-action-types.js';
 
 export { selectKycSessionStatus, selectKycVendor } from './selectors.js';
@@ -198,6 +202,7 @@ export type {
   KycStep,
   KycStepInfo,
   KycStepStatus,
+  KycVendorMfaChallenge,
   KycVendorSignOperation,
   KycVendorSignRequest,
   OnboardingVendor,

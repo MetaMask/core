@@ -40,6 +40,7 @@ import type {
   KycStep,
   KycStepInfo,
   KycStepStatus,
+  KycVendorMfaChallenge,
   KycVendorSignRequest,
   OnboardingVendor,
 } from './VendorOnboardingTypes.js';
@@ -51,6 +52,9 @@ import type {
  * controller's actions and events.
  */
 export const vendorOnboardingControllerName = 'VendorOnboardingController';
+
+/** The step on which an existing Kalshi account enters its own MFA code. */
+const VENDOR_MFA_STEP: KycStep = 'kalshi_mfa_challenge';
 
 // === STATE ===
 
@@ -162,6 +166,14 @@ function withoutUncountedTerms(
  */
 export type VendorOnboardingControllerState = {
   vendors: Partial<Record<OnboardingVendor, OnboardingVendorState>>;
+  /**
+   * Where an existing vendor account's MFA code went, per vendor, while the
+   * step is `kalshi_mfa_challenge`. Saved from the send answer and from every
+   * step read that carries it, and dropped once the step is anything else.
+   * The hint is masked personal data, so it is neither persisted nor logged:
+   * after a restart the step read brings it back without sending a new code.
+   */
+  vendorMfa: Partial<Record<OnboardingVendor, KycVendorMfaChallenge>>;
 };
 
 const vendorOnboardingControllerMetadata = {
@@ -169,6 +181,12 @@ const vendorOnboardingControllerMetadata = {
     includeInStateLogs: true,
     persist: true,
     includeInDebugSnapshot: true,
+    usedInUi: true,
+  },
+  vendorMfa: {
+    includeInStateLogs: false,
+    persist: false,
+    includeInDebugSnapshot: false,
     usedInUi: true,
   },
 } satisfies StateMetadata<VendorOnboardingControllerState>;
@@ -179,7 +197,7 @@ const vendorOnboardingControllerMetadata = {
  * @returns The default state.
  */
 export function getDefaultVendorOnboardingControllerState(): VendorOnboardingControllerState {
-  return { vendors: {} };
+  return { vendors: {}, vendorMfa: {} };
 }
 
 // === MESSENGER ===
@@ -197,6 +215,8 @@ const MESSENGER_EXPOSED_METHODS = [
   'verifyPhoneOtp',
   'verifyEmailOtp',
   'sendEmailOtp',
+  'sendVendorMfaOtp',
+  'verifyVendorMfaOtp',
   'reset',
 ] as const;
 
@@ -391,7 +411,7 @@ export class VendorOnboardingController extends BaseController<
   }: {
     vendor: OnboardingVendor;
   }): Promise<KycStep> {
-    const { step } = await this.#readStepInfo(vendor);
+    const { step } = await this.#readStep(vendor);
     return step;
   }
 
@@ -409,7 +429,7 @@ export class VendorOnboardingController extends BaseController<
     vendor: OnboardingVendor;
   }): Promise<KycStep> {
     this.#write(params.vendor, { mfaCompleted: true });
-    const { step } = await this.#readStepInfo(params.vendor, {
+    const { step } = await this.#readStep(params.vendor, {
       supersede: true,
     });
     return step;
@@ -463,12 +483,12 @@ export class VendorOnboardingController extends BaseController<
             params.credentialReusabilityConsentGiven,
         },
       });
-      const { sessionId, step } = await this.#readStepInfo('kalshi', {
+      const { sessionId, step } = await this.#readStep('kalshi', {
         supersede: true,
       });
       if (sessionId) {
         await this.#postPendingConsents('kalshi', sessionId);
-        const { step: refreshedStep } = await this.#readStepInfo('kalshi', {
+        const { step: refreshedStep } = await this.#readStep('kalshi', {
           supersede: true,
         });
         return refreshedStep;
@@ -480,7 +500,7 @@ export class VendorOnboardingController extends BaseController<
       disclaimerIds: params.disclaimerIds,
       ...(params.country ? { country: params.country } : {}),
     });
-    const { step } = await this.#readStepInfo(params.vendor, {
+    const { step } = await this.#readStep(params.vendor, {
       supersede: true,
     });
     return step;
@@ -524,7 +544,7 @@ export class VendorOnboardingController extends BaseController<
     const { vendor } = params;
     // The step reports the session id when kyc-api already has a session for
     // the vendor, in which case it is resumed.
-    const existingSessionId = (await this.#readStepInfo(vendor)).sessionId;
+    const existingSessionId = (await this.#readStep(vendor)).sessionId;
 
     let sessionId: string;
     if (existingSessionId) {
@@ -585,7 +605,7 @@ export class VendorOnboardingController extends BaseController<
     // Consents are posted here and nowhere else in the start path, so a new
     // session and a resumed one get the same handling.
     await this.#postPendingConsents(vendor, sessionId);
-    const { step } = await this.#readStepInfo(vendor, { supersede: true });
+    const { step } = await this.#readStep(vendor, { supersede: true });
     return step;
   }
 
@@ -686,7 +706,7 @@ export class VendorOnboardingController extends BaseController<
           pendingConsents: null,
         });
         // The rejection is what the caller needs to see, not a failed read.
-        await this.#readStepInfo(vendor, { supersede: true }).catch(
+        await this.#readStep(vendor, { supersede: true }).catch(
           () => undefined,
         );
       }
@@ -746,7 +766,7 @@ export class VendorOnboardingController extends BaseController<
       credentialReusabilityConsentGiven:
         params.credentialReusabilityConsentGiven,
     });
-    const { step } = await this.#readStepInfo(params.vendor, {
+    const { step } = await this.#readStep(params.vendor, {
       supersede: true,
     });
     return step;
@@ -824,7 +844,7 @@ export class VendorOnboardingController extends BaseController<
       }
       // The SDK result is not the decision. kyc-api and the relay decide, so
       // ask where the user is now rather than assuming.
-      await this.#readStepInfo(params.vendor, { supersede: true });
+      await this.#readStep(params.vendor, { supersede: true });
       return 'submitted';
     } catch {
       return 'failed';
@@ -848,7 +868,7 @@ export class VendorOnboardingController extends BaseController<
       sessionId,
       phoneNumber: params.phoneNumber,
     });
-    const { step } = await this.#readStepInfo(params.vendor, {
+    const { step } = await this.#readStep(params.vendor, {
       supersede: true,
     });
     return step;
@@ -871,7 +891,7 @@ export class VendorOnboardingController extends BaseController<
       sessionId,
       otp: params.code,
     });
-    const { step } = await this.#readStepInfo(params.vendor, {
+    const { step } = await this.#readStep(params.vendor, {
       supersede: true,
     });
     return step;
@@ -895,7 +915,7 @@ export class VendorOnboardingController extends BaseController<
         sessionId,
         otp: params.code,
       });
-      const { step } = await this.#readStepInfo(params.vendor, {
+      const { step } = await this.#readStep(params.vendor, {
         supersede: true,
       });
       return step;
@@ -909,7 +929,7 @@ export class VendorOnboardingController extends BaseController<
       sessionId,
       signedRequest,
     });
-    const { step } = await this.#readStepInfo(params.vendor, {
+    const { step } = await this.#readStep(params.vendor, {
       supersede: true,
     });
     return step;
@@ -932,7 +952,7 @@ export class VendorOnboardingController extends BaseController<
     const sessionId = await this.#getSessionId(params.vendor);
     if (params.vendor !== 'kalshi') {
       await this.messenger.call('KycService:sendEmailOtp', { sessionId });
-      const { step } = await this.#readStepInfo(params.vendor, {
+      const { step } = await this.#readStep(params.vendor, {
         supersede: true,
       });
       return step;
@@ -941,9 +961,74 @@ export class VendorOnboardingController extends BaseController<
       sessionId,
       signedRequest: await this.#signKalshiLink(params.email),
     });
-    const { step } = await this.#readStepInfo(params.vendor, {
+    const { step } = await this.#readStep(params.vendor, {
       supersede: true,
     });
+    return step;
+  }
+
+  /**
+   * Asks Kalshi to send the existing account's MFA code, on
+   * `kalshi_mfa_challenge`. Kalshi picks where it goes. Call it again to
+   * resend: each call signs a new `users/link/challenge`. Nothing here limits
+   * how often it is called; the relay answers a send within 30 seconds of
+   * the last one with `429 vendor_rate_limited`.
+   *
+   * @param params - The parameters.
+   * @param params.vendor - The vendor. Only `kalshi` has this step.
+   * @returns The step once the code is sent, and where the code went (`null`
+   * when kyc-api did not say).
+   */
+  async sendVendorMfaOtp(params: { vendor: OnboardingVendor }): Promise<{
+    step: KycStep;
+    vendorMfa: KycVendorMfaChallenge | null;
+  }> {
+    const { vendor } = params;
+    this.#requireVendorMfaStep(vendor);
+    const sessionId = await this.#getSessionId(vendor);
+    // A signature lasts 60 seconds, so this is the last thing before the
+    // call that carries it.
+    const [signedRequest] = await this.#signKalshiRequests([
+      { operation: 'users/link/challenge' },
+    ]);
+    const status = await this.messenger.call('KycService:sendVendorMfaOtp', {
+      sessionId,
+      signedRequest,
+    });
+    if (status.vendorMfa) {
+      this.#writeVendorMfa(vendor, status.vendorMfa);
+    }
+    const { step } = await this.#readStep(vendor, { supersede: true });
+    return { step, vendorMfa: this.state.vendorMfa[vendor] ?? null };
+  }
+
+  /**
+   * Verifies the existing Kalshi account's MFA code, on
+   * `kalshi_mfa_challenge`. A wrong or expired code fails with
+   * `otp_incorrect` and the step stays where it is.
+   *
+   * @param params - The parameters.
+   * @param params.vendor - The vendor. Only `kalshi` has this step.
+   * @param params.code - The code from the user.
+   * @returns The next step.
+   */
+  async verifyVendorMfaOtp(params: {
+    vendor: OnboardingVendor;
+    code: string;
+  }): Promise<KycStep> {
+    const { vendor } = params;
+    this.#requireVendorMfaStep(vendor);
+    const sessionId = await this.#getSessionId(vendor);
+    // A signature lasts 60 seconds, so this is the last thing before the
+    // call that carries it.
+    const [signedRequest] = await this.#signKalshiRequests([
+      { operation: 'users/link/verify', code: params.code },
+    ]);
+    await this.messenger.call('KycService:verifyVendorMfaOtp', {
+      sessionId,
+      signedRequest,
+    });
+    const { step } = await this.#readStep(vendor, { supersede: true });
     return step;
   }
 
@@ -975,8 +1060,10 @@ export class VendorOnboardingController extends BaseController<
     this.update((state) => {
       if (vendor) {
         delete state.vendors[vendor];
+        delete state.vendorMfa[vendor];
       } else {
         state.vendors = {};
+        state.vendorMfa = {};
       }
     });
   }
@@ -989,7 +1076,7 @@ export class VendorOnboardingController extends BaseController<
    * @returns The session id.
    */
   async #getSessionId(vendor: OnboardingVendor): Promise<string> {
-    const { sessionId } = await this.#readStepInfo(vendor);
+    const { sessionId } = await this.#readStep(vendor);
     if (!sessionId) {
       throw new Error(
         `VendorOnboardingController: no ${vendor} session to continue.`,
@@ -1129,7 +1216,7 @@ export class VendorOnboardingController extends BaseController<
    * one already in flight. Defaults to `false`.
    * @returns What kyc-api answered with.
    */
-  async #readStepInfo(
+  async #readStep(
     vendor: OnboardingVendor,
     { supersede = false }: { supersede?: boolean } = {},
   ): Promise<KycStepInfo> {
@@ -1155,6 +1242,11 @@ export class VendorOnboardingController extends BaseController<
             status: answer.status,
             reasons: answer.reasons,
           });
+          if (answer.step !== VENDOR_MFA_STEP) {
+            this.#writeVendorMfa(vendor, null);
+          } else if (answer.vendorMfa) {
+            this.#writeVendorMfa(vendor, answer.vendorMfa);
+          }
         }
         return answer;
       } finally {
@@ -1165,6 +1257,47 @@ export class VendorOnboardingController extends BaseController<
     })();
     this.#readStepPromises[vendor] = read;
     return await read;
+  }
+
+  /**
+   * Saves where the vendor MFA code went, or forgets it. A step read that
+   * omits it keeps the saved one, because an older kyc-api only reports it
+   * in the send answer.
+   *
+   * @param vendor - The vendor.
+   * @param challenge - The challenge to save, or `null` to forget it.
+   */
+  #writeVendorMfa(
+    vendor: OnboardingVendor,
+    challenge: KycVendorMfaChallenge | null,
+  ): void {
+    if (!challenge && !this.state.vendorMfa[vendor]) {
+      return;
+    }
+    this.update((state) => {
+      if (challenge) {
+        state.vendorMfa[vendor] = {
+          method: challenge.method,
+          ...(challenge.hint !== undefined && { hint: challenge.hint }),
+        };
+      } else {
+        delete state.vendorMfa[vendor];
+      }
+    });
+  }
+
+  /**
+   * Refuses the vendor MFA calls for a vendor without that step. Only
+   * Kalshi's relay asks an existing account for its own MFA code.
+   *
+   * @param vendor - The vendor.
+   */
+  #requireVendorMfaStep(vendor: OnboardingVendor): void {
+    if (vendor !== 'kalshi') {
+      throw new Error(
+        `VendorOnboardingController: ${vendor} has no vendor MFA step.`,
+      );
+    }
   }
 
   #write(
@@ -1249,7 +1382,7 @@ export class VendorOnboardingController extends BaseController<
     poll: DecisionPoll,
     schedule: () => void,
   ): void {
-    this.#readStepInfo(vendor)
+    this.#readStep(vendor)
       .then(() => {
         this.#continueDecisionPoll(poll, schedule);
       })

@@ -44,6 +44,7 @@ import type {
   KycClientContext,
   KycSignedRequest,
   KycStepInfo,
+  KycVendorMfaChallenge,
   OnboardingVendor,
 } from './VendorOnboardingTypes.js';
 
@@ -82,6 +83,8 @@ const MESSENGER_EXPOSED_METHODS = [
   'verifyEmailOtp',
   'sendPhoneOtp',
   'verifyPhoneOtp',
+  'sendVendorMfaOtp',
+  'verifyVendorMfaOtp',
 ] as const;
 
 /**
@@ -189,6 +192,15 @@ const VendorSigningStruct = type({
 });
 const VendorSigningsResponseStruct = array(VendorSigningStruct);
 
+/**
+ * Where the vendor sent an existing account's MFA code. `method` is not
+ * narrowed, so a method this version does not know still validates.
+ */
+const VendorMfaChallengeStruct = type({
+  method: string(),
+  hint: optional(string()),
+});
+
 /** `GET /vendors/{vendor}/step`, the only route that reports the step. */
 const StepResponseStruct = type({
   vendor: string(),
@@ -196,6 +208,7 @@ const StepResponseStruct = type({
   status: string(),
   sessionId: optional(nullable(string())),
   reasons: optional(array(string())),
+  vendorMfa: optional(VendorMfaChallengeStruct),
 });
 
 const CreateSessionResponseStruct = type({ sessionToken: string() });
@@ -264,6 +277,7 @@ const SessionStatusResponseStruct = type({
   idOSStatus: optional(string()),
   capabilityAuthorizationStatus: optional(string()),
   currentStep: optional(string()),
+  vendorMfa: optional(VendorMfaChallengeStruct),
 });
 
 // A single data-sharing record from the idOS relay. `vendor` is validated as a
@@ -501,6 +515,37 @@ export type ResetWrappingKeysParams = {
 // Successful well-known JWKS responses stay fresh for one day. Issuer keys
 // rotate infrequently, and session creation verifies against them more than once.
 const JWKS_CACHE_TTL_MS = inMilliseconds(1, Duration.Day);
+
+/**
+ * Reads a `Retry-After` header given in seconds. The HTTP-date form is not
+ * read, because kyc-api forwards the relay's seconds.
+ *
+ * @param value - The header value, or `null` when the response had none.
+ * @returns The seconds, or `undefined` when the header is missing or not a
+ * whole number of seconds.
+ */
+function parseRetryAfterSeconds(value: string | null): number | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed || !/^\d+$/u.test(trimmed)) {
+    return undefined;
+  }
+  return Number(trimmed);
+}
+
+/**
+ * Keeps only the fields of a vendor MFA challenge this version models.
+ *
+ * @param challenge - The validated challenge from kyc-api.
+ * @returns The method, and the hint when there is one.
+ */
+function toVendorMfaChallenge(
+  challenge: Infer<typeof VendorMfaChallengeStruct>,
+): KycVendorMfaChallenge {
+  return {
+    method: challenge.method,
+    ...(challenge.hint !== undefined && { hint: challenge.hint }),
+  };
+}
 
 // === SERVICE DEFINITION ===
 
@@ -1204,16 +1249,14 @@ export class KycService extends BaseDataService<
       url.searchParams.set('mfaCompleted', 'true');
     }
     const data = await this.#requestJson(url, { method: 'GET' });
-    const { step, status, sessionId, reasons } = this.#validateResponse(
-      data,
-      StepResponseStruct,
-      'vendor step',
-    );
+    const { step, status, sessionId, reasons, vendorMfa } =
+      this.#validateResponse(data, StepResponseStruct, 'vendor step');
     return {
       step: toKycStep(step),
       status: toKycStepStatus(status),
       sessionId: sessionId ?? null,
       reasons: reasons ?? [],
+      ...(vendorMfa && { vendorMfa: toVendorMfaChallenge(vendorMfa) }),
     };
   }
 
@@ -1329,6 +1372,48 @@ export class KycService extends BaseDataService<
     return await this.#postOnboarding(params.sessionId, 'phone/verify-otp', {
       otp: params.otp,
     });
+  }
+
+  /**
+   * Asks the vendor to send an existing account's MFA code
+   * (`POST /sessions/{id}/onboarding/vendor-mfa/send-otp`). Calling it again
+   * sends a new code. An authenticator app is sent nothing.
+   *
+   * @param params - The parameters.
+   * @param params.sessionId - UKYC session id.
+   * @param params.signedRequest - Phone-signed `users/link/challenge`, with an
+   * empty body.
+   * @returns The session status, whose `vendorMfa` says where the code went.
+   */
+  async sendVendorMfaOtp(params: {
+    sessionId: string;
+    signedRequest: KycSignedRequest;
+  }): Promise<KycSessionStatus> {
+    return await this.#postOnboarding(params.sessionId, 'vendor-mfa/send-otp', {
+      signedRequest: params.signedRequest,
+    });
+  }
+
+  /**
+   * Verifies an existing account's MFA code
+   * (`POST /sessions/{id}/onboarding/vendor-mfa/verify-otp`). The code is
+   * inside the signed body.
+   *
+   * @param params - The parameters.
+   * @param params.sessionId - UKYC session id.
+   * @param params.signedRequest - Phone-signed `users/link/verify` with the
+   * code.
+   * @returns The session status after the code is verified.
+   */
+  async verifyVendorMfaOtp(params: {
+    sessionId: string;
+    signedRequest: KycSignedRequest;
+  }): Promise<KycSessionStatus> {
+    return await this.#postOnboarding(
+      params.sessionId,
+      'vendor-mfa/verify-otp',
+      { signedRequest: params.signedRequest },
+    );
   }
 
   /**
@@ -1523,7 +1608,12 @@ export class KycService extends BaseDataService<
       if (code !== undefined && !detail.includes(code)) {
         text += `: ${code}`;
       }
-      throw new KycApiError(response.status, text, code);
+      throw new KycApiError(
+        response.status,
+        text,
+        code,
+        parseRetryAfterSeconds(response.headers.get('Retry-After')),
+      );
     }
 
     // DELETE (and similar) endpoints return 204 No Content.

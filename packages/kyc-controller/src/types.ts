@@ -6,6 +6,8 @@
  * intentionally vendor-neutral so a future vendor swap does not ripple out.
  */
 
+import type { KycVendorMfaChallenge } from './VendorOnboardingTypes.js';
+
 /**
  * A MetaMask feature that consumes KYC. Used to key the per-product
  * "is KYC required" cache so ramps, card, and money can share one controller.
@@ -71,6 +73,8 @@ export const KYC_STATUSES = {
  *
  * - `processing` — the vendor is working and the applicant has nothing to do.
  * - `emailOtpCollection` — waiting for the applicant's email one-time code.
+ * - `vendorMfaCollection` — the email belongs to an existing vendor account,
+ *   which wants a code from its own MFA.
  * - `phoneOtpCollection` — waiting for the applicant's phone one-time code.
  * - `capabilityAuthorization` — waiting for the capability authorization token.
  * - `kyc` — waiting for the applicant to finish document verification.
@@ -80,6 +84,7 @@ export const KYC_STATUSES = {
 export const KYC_CURRENT_STEPS = {
   processing: 'processing',
   emailOtpCollection: 'emailOtpCollection',
+  vendorMfaCollection: 'vendorMfaCollection',
   phoneOtpCollection: 'phoneOtpCollection',
   capabilityAuthorization: 'capabilityAuthorization',
   kyc: 'kyc',
@@ -186,6 +191,11 @@ export type KycSessionStatus = {
    * existed, and when the kyc-api response does not include it.
    */
   currentStep?: string;
+  /**
+   * Where the existing vendor account's MFA code went. Present on
+   * `currentStep: vendorMfaCollection` once a code has been sent.
+   */
+  vendorMfa?: KycVendorMfaChallenge;
 };
 
 /**

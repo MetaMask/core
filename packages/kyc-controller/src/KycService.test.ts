@@ -1245,6 +1245,66 @@ describe('KycService', () => {
       `);
     });
 
+    it('returns where the vendor MFA code went on kalshi_mfa_challenge', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: 'kalshi_mfa_challenge',
+          status: 'none',
+          sessionId: 'relay-session-1',
+          reasons: [],
+          vendorMfa: { method: 'sms', hint: '0126', vendorCode: 'ignored' },
+        });
+      const { service } = getService();
+
+      expect(await service.getStep('kalshi')).toMatchInlineSnapshot(`
+        {
+          "reasons": [],
+          "sessionId": "relay-session-1",
+          "status": "none",
+          "step": "kalshi_mfa_challenge",
+          "vendorMfa": {
+            "hint": "0126",
+            "method": "sms",
+          },
+        }
+      `);
+    });
+
+    it('returns a vendor MFA method this version does not know, without a hint', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: 'kalshi_mfa_challenge',
+          status: 'none',
+          sessionId: 'relay-session-1',
+          vendorMfa: { method: 'passkey' },
+        });
+      const { service } = getService();
+
+      expect((await service.getStep('kalshi')).vendorMfa).toStrictEqual({
+        method: 'passkey',
+      });
+    });
+
+    it('rejects a step whose vendorMfa has no method', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: 'kalshi_mfa_challenge',
+          status: 'none',
+          vendorMfa: { hint: '0126' },
+        });
+      const { service } = getService();
+
+      await expect(service.getStep('kalshi')).rejects.toThrow(
+        /Malformed response received from vendor step/u,
+      );
+    });
+
     it('returns a null session id when kyc-api omits it', async () => {
       nock(MOCK_API_URL)
         .get('/vendors/kalshi/step')
@@ -1556,6 +1616,183 @@ describe('KycService', () => {
       expect(
         await service.verifyPhoneOtp({ sessionId: 'sid-1', otp: '888888' }),
       ).toStrictEqual(status);
+    });
+  });
+
+  describe('sendVendorMfaOtp', () => {
+    const signedRequest = {
+      path: '/trade-api/v2/isv/users/link/challenge',
+      headers: { Signature: 'signed-challenge' },
+      body: '',
+    };
+
+    it('forwards the signed challenge and returns where the code went', async () => {
+      const status = {
+        id: 'sid-1',
+        finalStatus: 'new',
+        externalUserId: 'ext-1',
+        kycStatus: 'new',
+        vendor: 'kalshi',
+        vendorStatus: 'new',
+        currentStep: 'vendorMfaCollection',
+        vendorMfa: { method: 'sms', hint: '0126' },
+      };
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/vendor-mfa/send-otp', {
+          signedRequest,
+        })
+        .reply(200, status);
+      const { service } = getService();
+
+      expect(
+        await service.sendVendorMfaOtp({ sessionId: 'sid-1', signedRequest }),
+      ).toMatchInlineSnapshot(`
+        {
+          "currentStep": "vendorMfaCollection",
+          "externalUserId": "ext-1",
+          "finalStatus": "new",
+          "id": "sid-1",
+          "kycStatus": "new",
+          "vendor": "kalshi",
+          "vendorMfa": {
+            "hint": "0126",
+            "method": "sms",
+          },
+          "vendorStatus": "new",
+        }
+      `);
+    });
+
+    it('accepts an answer without a hint or without vendorMfa', async () => {
+      const base = {
+        id: 'sid-1',
+        finalStatus: 'new',
+        externalUserId: 'ext-1',
+        kycStatus: 'new',
+        vendor: 'kalshi',
+        vendorStatus: 'new',
+        currentStep: 'vendorMfaCollection',
+      };
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/vendor-mfa/send-otp')
+        .reply(200, { ...base, vendorMfa: { method: 'authenticator-app' } })
+        .post('/sessions/sid-1/onboarding/vendor-mfa/send-otp')
+        .reply(200, base);
+      const { service } = getService();
+
+      expect(
+        await service.sendVendorMfaOtp({ sessionId: 'sid-1', signedRequest }),
+      ).toStrictEqual({ ...base, vendorMfa: { method: 'authenticator-app' } });
+      expect(
+        await service.sendVendorMfaOtp({ sessionId: 'sid-1', signedRequest }),
+      ).toStrictEqual(base);
+    });
+
+    it('rejects a vendorMfa without a method', async () => {
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/vendor-mfa/send-otp')
+        .reply(200, {
+          id: 'sid-1',
+          finalStatus: 'new',
+          externalUserId: 'ext-1',
+          kycStatus: 'new',
+          vendor: 'kalshi',
+          vendorStatus: 'new',
+          vendorMfa: { hint: '0126' },
+        });
+      const { service } = getService();
+
+      await expect(
+        service.sendVendorMfaOtp({ sessionId: 'sid-1', signedRequest }),
+      ).rejects.toThrow(/Malformed response received from onboarding step/u);
+    });
+
+    it('reads Retry-After seconds from a rate-limited send', async () => {
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/vendor-mfa/send-otp')
+        .reply(
+          429,
+          { code: 'vendor_rate_limited', message: 'vendor_rate_limited' },
+          { 'Retry-After': '30' },
+        );
+      const { service } = getService();
+
+      await expect(
+        service.sendVendorMfaOtp({ sessionId: 'sid-1', signedRequest }),
+      ).rejects.toMatchObject({
+        name: 'KycApiError',
+        httpStatus: 429,
+        code: 'vendor_rate_limited',
+        retryAfterSeconds: 30,
+      });
+    });
+
+    it.each([
+      ['no Retry-After header', {}],
+      [
+        'an HTTP-date Retry-After',
+        { 'Retry-After': 'Wed, 21 Oct 2026 07:28:00 GMT' },
+      ],
+      ['a negative Retry-After', { 'Retry-After': '-5' }],
+    ])('has no retryAfterSeconds with %s', async (_name, headers) => {
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/vendor-mfa/send-otp')
+        .reply(429, { code: 'vendor_rate_limited' }, headers);
+      const { service } = getService();
+
+      const error = await service
+        .sendVendorMfaOtp({ sessionId: 'sid-1', signedRequest })
+        .catch((caught: unknown) => caught);
+
+      expect(error).toMatchObject({ code: 'vendor_rate_limited' });
+      expect(error).toHaveProperty('retryAfterSeconds', undefined);
+    });
+  });
+
+  describe('verifyVendorMfaOtp', () => {
+    it('forwards the signed verify call and returns the status', async () => {
+      const signedRequest = {
+        path: '/trade-api/v2/isv/users/link/verify',
+        headers: { Signature: 'signed-verify' },
+        body: '{"code":"123456"}',
+      };
+      const status = {
+        id: 'sid-1',
+        finalStatus: 'new',
+        externalUserId: 'ext-1',
+        kycStatus: 'skipped',
+        vendor: 'kalshi',
+        vendorStatus: 'new',
+        currentStep: 'consents',
+      };
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/vendor-mfa/verify-otp', {
+          signedRequest,
+        })
+        .reply(200, status);
+      const { service } = getService();
+
+      expect(
+        await service.verifyVendorMfaOtp({ sessionId: 'sid-1', signedRequest }),
+      ).toStrictEqual(status);
+    });
+
+    it('keeps otp_incorrect on the KycApiError', async () => {
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/onboarding/vendor-mfa/verify-otp')
+        .reply(400, { code: 'otp_incorrect', message: 'otp_incorrect' });
+      const { service } = getService();
+
+      await expect(
+        service.verifyVendorMfaOtp({
+          sessionId: 'sid-1',
+          signedRequest: {
+            path: '/trade-api/v2/isv/users/link/verify',
+            headers: {},
+            body: '{"code":"000000"}',
+          },
+        }),
+      ).rejects.toMatchObject({ httpStatus: 400, code: 'otp_incorrect' });
     });
   });
 

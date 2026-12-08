@@ -20,6 +20,7 @@ export const KYC_VENDOR_SIGN_OPERATIONS = [
   'enrollment/intents',
   'users/link',
   'users/link/verify',
+  'users/link/challenge',
 ] as const;
 
 /** One Kalshi call the phone can sign. See {@link KYC_VENDOR_SIGN_OPERATIONS}. */
@@ -34,13 +35,16 @@ export const KYC_VENDOR_SIGN_PATHS: Record<KycVendorSignOperation, string> = {
   'enrollment/intents': '/trade-api/v2/isv/enrollment/intents',
   'users/link': '/trade-api/v2/isv/users/link',
   'users/link/verify': '/trade-api/v2/isv/users/link/verify',
+  'users/link/challenge': '/trade-api/v2/isv/users/link/challenge',
 };
 
 /**
  * A Kalshi call waiting to be signed.
  *
  * `email` is the address inside `users/link`. `code` is the code inside
- * `users/link/verify`. `enrollment/intents` carries neither.
+ * `users/link/verify`, which carries both the email code and the existing
+ * account's MFA code. `enrollment/intents` and `users/link/challenge` carry
+ * neither.
  */
 export type KycVendorSignRequest = {
   operation: KycVendorSignOperation;
@@ -55,8 +59,8 @@ export type KycVendorSignRequest = {
  * `Kalshi-Device-Key`, `Kalshi-Device-Key-Salt`, `Kalshi-Device-Request-Id`,
  * `Content-Type`, `Content-Digest`, `Idempotency-Key`, `Signature-Input` and
  * `Signature`. `body` is the exact string that was signed: `""` for
- * `enrollment/intents`, `{"email":...}` for `users/link` and `{"code":...}`
- * for `users/link/verify`. kyc-api and the relay pass it on as it is and
+ * `enrollment/intents` and `users/link/challenge`, `{"email":...}` for
+ * `users/link` and `{"code":...}` for `users/link/verify`. kyc-api and the relay pass it on as it is and
  * never serialize it again. A signature lasts 60 seconds.
  */
 export type KycSignedRequest = {
@@ -96,6 +100,15 @@ export type KalshiRequestSigner = (params: {
  * example, an A2T from the dev issuer on a UAT account) and
  * `idos_relay_unavailable` as 502. `kalshi_account_exists` comes from the
  * phone step, for a user who already has a Kalshi account.
+ *
+ * The vendor MFA step of an existing Kalshi account adds: `otp_incorrect`
+ * (400, a wrong or expired code, which Kalshi does not tell apart) and
+ * `otp_expired`, `vendor_mfa_not_supported` and `vendor_refused` (400),
+ * `vendor_account_blocked`, `vendor_account_deactivated`,
+ * `vendor_account_unfinished`, `vendor_account_conflict` and
+ * `vendor_user_id_bound_to_other_user` (409), `session_not_in_vendor_mfa`
+ * (412) and `vendor_rate_limited` (429, with `KycApiError.retryAfterSeconds`
+ * when kyc-api forwards `Retry-After`).
  */
 export const KYC_KALSHI_ERROR_CODES = [
   'kalshi_signed_request_path_not_allowed',
@@ -113,6 +126,17 @@ export const KYC_KALSHI_ERROR_CODES = [
   'session_not_in_email_verification',
   'not_found',
   'idos_relay_unavailable',
+  'otp_incorrect',
+  'otp_expired',
+  'vendor_rate_limited',
+  'vendor_account_blocked',
+  'vendor_account_deactivated',
+  'vendor_account_unfinished',
+  'vendor_account_conflict',
+  'vendor_user_id_bound_to_other_user',
+  'session_not_in_vendor_mfa',
+  'vendor_mfa_not_supported',
+  'vendor_refused',
 ] as const;
 
 /** A code from {@link KYC_KALSHI_ERROR_CODES}. */
@@ -122,17 +146,23 @@ export type KycKalshiErrorCode = (typeof KYC_KALSHI_ERROR_CODES)[number];
  * The steps kyc-api can send for a vendor. The client maps each step to a
  * screen it already has; kyc-api never sends copy or layout.
  *
- * Kalshi sends `terms`, `mfa`, `kalshi_email_link`, `kalshi_phone_link`,
- * `sumsub`, and `decision`. Iron sends `terms`, `mfa`, `sumsub`, and
- * `decision`. `kalshi_email_link` is the email and its code, and
- * `kalshi_phone_link` is the phone and its code. Each is one step and two
+ * Kalshi sends `terms`, `mfa`, `kalshi_email_link`, `kalshi_mfa_challenge`,
+ * `kalshi_phone_link`, `sumsub`, and `decision`. Iron sends `terms`, `mfa`,
+ * `sumsub`, and `decision`. `kalshi_email_link` is the email and its code,
+ * and `kalshi_phone_link` is the phone and its code. Each is one step and two
  * screens, and the phone owns the second screen. Signing `users/link` and
  * `users/link/verify` stays on those email calls.
+ *
+ * `kalshi_mfa_challenge` comes after the email code when the email already
+ * belongs to a Kalshi account. Kalshi sends a code to the account's own MFA
+ * (see {@link KycVendorMfaChallenge}) and the user enters it. There is no
+ * number to type, and a new account never gets this step.
  */
 export const KYC_STEPS = [
   'terms',
   'mfa',
   'kalshi_email_link',
+  'kalshi_mfa_challenge',
   'kalshi_phone_link',
   'sumsub',
   /** Nothing left for the user to do. {@link KycStatus} says whether that is
@@ -187,6 +217,25 @@ export type KycStepInfo = {
    * field reads as `[]`.
    */
   reasons: string[];
+  /**
+   * Where the existing account's code went, on `kalshi_mfa_challenge` once a
+   * code has been sent. Absent before the first send and on every other step.
+   */
+  vendorMfa?: KycVendorMfaChallenge;
+};
+
+/**
+ * Where the vendor sent an existing account's MFA code.
+ *
+ * `method` is the vendor's own string. Kalshi sends `sms`, `email` or
+ * `authenticator-app`, but it is not narrowed, so a new method does not fail
+ * validation. `hint` is the masked destination to show: the phone's last
+ * four digits or an obfuscated email. It is absent for an authenticator app,
+ * which is sent nothing.
+ */
+export type KycVendorMfaChallenge = {
+  method: string;
+  hint?: string;
 };
 
 /**
