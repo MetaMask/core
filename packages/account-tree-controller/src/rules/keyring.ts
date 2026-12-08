@@ -57,8 +57,11 @@ export function getAccountWalletNameFromKeyringType(
     case KeyringType.WatchOnly: {
       return 'Watch-only accounts';
     }
-    case 'PQ Keyring': {
-      return 'Post-Quantum';
+    case 'ML-DSA-44 Keyring': {
+      return 'Post-Quantum (ML-DSA-44)';
+    }
+    case 'leanSPHINCS Keyring': {
+      return 'Post-Quantum (leanSPHINCS)';
     }
     // ------------------------------------------------------------------------
     default: {
@@ -115,8 +118,11 @@ export function getAccountGroupPrefixFromKeyringType(
       return 'Watch-only Account';
     }
     // ------------------------------------------------------------------------
-    case 'PQ Keyring': {
-      return 'PQ Account';
+    case 'ML-DSA-44 Keyring': {
+      return 'ML-DSA-44 Account';
+    }
+    case 'leanSPHINCS Keyring': {
+      return 'leanSPHINCS Account';
     }
     default: {
       return 'Unknown Account';
