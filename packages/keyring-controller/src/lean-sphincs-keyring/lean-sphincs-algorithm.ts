@@ -15,6 +15,12 @@ type LeanSPHINCSExports = {
 export const LEAN_SPHINCS_NAME = 'leanSPHINCS';
 
 /**
+ * leanSPHINCS with a 2^30 signature lifetime, as built from leanVM commit
+ * `283686575c4e`, which fixes its parameter set and key generation.
+ */
+const LEAN_SPHINCS_KEY_TYPE = 'leanSPHINCS-L30-leanVM-283686575c4e';
+
+/**
  * Create the leanSPHINCS algorithm (hash-based, stateless), backed by its
  * WebAssembly module, which is loaded on first use. Its secret key is the
  * 32-byte seed, and it signs 32-byte messages.
@@ -77,6 +83,7 @@ export function createLeanSPHINCSAlgorithm(
       ),
       secretKey: seed.slice(),
     }),
+    keyType: LEAN_SPHINCS_KEY_TYPE,
     name: LEAN_SPHINCS_NAME,
     sign: async (message, secretKey) => {
       if (message.length !== 32 || secretKey.length !== 32) {

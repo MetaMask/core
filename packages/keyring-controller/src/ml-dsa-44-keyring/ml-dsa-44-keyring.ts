@@ -15,6 +15,7 @@ const ML_DSA_44_ALGORITHM_ID = 1;
 /** ML-DSA-44 (NIST FIPS 204, security category 2). */
 export const ML_DSA_44: PQSignatureAlgorithm = {
   keygen: (seed) => mlDsa44.keygen(seed),
+  keyType: 'ML-DSA-44',
   name: ML_DSA_44_NAME,
   sign: (message, secretKey) => mlDsa44.sign(message, secretKey),
 };

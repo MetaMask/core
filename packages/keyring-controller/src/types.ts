@@ -39,7 +39,7 @@ export type Eip7702AuthorizationParams = {
  * Represents the parameters for EIP-8141 frame transaction hash signing requests.
  *
  * hash - The 32-byte frame transaction signature hash
- * keyringType? - Sign with the key a primary SRP HD account uses once linked
+ * keyringType? - Sign with the key an SRP's HD account uses once linked
  * to a keyring of this type, whether or not it is linked
  */
 export type FrameTransactionHashParams = {
@@ -53,7 +53,25 @@ export type FrameTransactionHashParams = {
  * The keyring only signs the frame transaction signature hash; building and
  * encoding the transaction is the responsibility of the caller.
  */
+/** HD account whose frame transactions a keyring can sign once linked. */
+export type FrameLinkedAccountKey = {
+  /** ID of the account's SRP (entropy source). */
+  entropySource: string;
+
+  /** BIP-44 address index of the account. */
+  index: number;
+};
+
 export type FrameTransactionKeyring = {
+  /**
+   * Add the root secret of an SRP that linked accounts are derived from, if
+   * missing.
+   *
+   * @param entropySource - ID of the SRP (entropy source).
+   * @param bip39Seed - BIP-39 seed of the SRP.
+   */
+  addRoot?(entropySource: string, bip39Seed: Uint8Array): void;
+
   /**
    * Get the public key that verifies the account's frame transaction signatures.
    *
@@ -71,29 +89,37 @@ export type FrameTransactionKeyring = {
   getLinkedAccounts?(): Promise<Hex[]>;
 
   /**
-   * Get the public key a primary SRP HD account uses once linked.
+   * Get the public key an HD account uses once linked.
    *
-   * @param hdIndex - Index of the account in the primary SRP's HD keyring.
+   * @param key - SRP and BIP-44 address index of the account.
    * @returns Public key.
    */
-  getLinkedPublicKey?(hdIndex: number): Promise<Hex>;
+  getLinkedPublicKey?(key: FrameLinkedAccountKey): Promise<Hex>;
 
   /**
-   * Link a primary SRP HD account.
+   * Check whether the keyring has the root secret of an SRP.
+   *
+   * @param entropySource - ID of the SRP (entropy source).
+   * @returns Whether the keyring has the root secret.
+   */
+  hasRoot?(entropySource: string): boolean;
+
+  /**
+   * Link an HD account.
    *
    * @param address - Account address.
-   * @param hdIndex - Index of the account in the primary SRP's HD keyring.
+   * @param key - SRP and BIP-44 address index of the account.
    */
-  linkAccount?(address: Hex, hdIndex: number): Promise<void>;
+  linkAccount?(address: Hex, key: FrameLinkedAccountKey): Promise<void>;
 
   /**
-   * Sign a hash with the key a primary SRP HD account uses once linked.
+   * Sign a hash with the key an HD account uses once linked.
    *
-   * @param hdIndex - Index of the account in the primary SRP's HD keyring.
+   * @param key - SRP and BIP-44 address index of the account.
    * @param hash - 32-byte hash.
    * @returns Signature.
    */
-  signLinkedHash?(hdIndex: number, hash: Hex): Promise<Hex>;
+  signLinkedHash?(key: FrameLinkedAccountKey, hash: Hex): Promise<Hex>;
 
   /**
    * Sign an EIP-8141 frame transaction signature hash.

@@ -2,18 +2,17 @@ import type { Keyring } from '@metamask/keyring-utils';
 import { bytesToHex, hexToBytes, isObject } from '@metamask/utils';
 import type { Hex, Json } from '@metamask/utils';
 
-import type { FrameTransactionKeyring } from '../types.js';
+import type {
+  FrameLinkedAccountKey,
+  FrameTransactionKeyring,
+} from '../types.js';
 import { getPQAccountAddress } from './account-address.js';
 import type { PQKeyPair, PQSignatureAlgorithm } from './algorithm.js';
-import { derivePQKeyPair, derivePQRoot } from './derivation.js';
+import { derivePQKeyPair, derivePQRoot, getPQKeyType } from './derivation.js';
+import type { PQKeyRole } from './derivation.js';
 
-const ROOT_DOMAIN = 'MetaMask PQ Keyring v1 ML-DSA-44';
-
-/**
- * Separate from the account keys, so the public key of a linked account
- * cannot be linked on-chain to a PQ account from the same SRP.
- */
-const LINKED_DOMAIN_SUFFIX = 'linked';
+/** Version of new keys. A later version rotates the key of an account. */
+const KEY_VERSION = 0;
 
 export type PQKeyringOptions = {
   /** Signature algorithm. */
@@ -26,44 +25,67 @@ export type PQKeyringOptions = {
   type: string;
 };
 
+/** Reference to a derived key. */
+export type PQKeyringKey = {
+  /** ID of the SRP (entropy source) the key is derived from. */
+  entropySource: string;
+
+  /**
+   * ERC-8499 account. For a linked account, its BIP-44 address index in the
+   * SRP's HD keyring.
+   */
+  index: number;
+
+  /** Key version, incremented to rotate the key of an account. */
+  version: number;
+};
+
 /** An account of another keyring whose frame transactions the keyring signs. */
-export type PQKeyringLinkedAccount = {
+export type PQKeyringLinkedAccount = PQKeyringKey & {
   /** Account address. */
   address: Hex;
+};
 
-  /** Index of the account in the primary SRP's HD keyring. */
-  hdIndex: number;
+/** ERC-8499 root secret of an SRP. */
+export type PQKeyringRoot = {
+  /** ID of the SRP (entropy source). */
+  entropySource: string;
+
+  /** Root secret, from its BIP-39 seed. */
+  root: Hex;
 };
 
 export type PQKeyringState = {
-  /** Indices of the derived accounts. */
-  accounts: number[];
+  /** Keys of the derived accounts. */
+  accounts: PQKeyringKey[];
 
   /** Linked accounts. */
   linkedAccounts: PQKeyringLinkedAccount[];
 
-  /** Derivation root, from {@link getPQKeyringRoot}. */
-  root: Hex;
+  /** Root secrets. New accounts are derived from the first. */
+  roots: PQKeyringRoot[];
 };
 
-type PQAccount = PQKeyPair & {
-  address: Hex;
-  index: number;
-};
+type PQAccount = PQKeyPair &
+  PQKeyringKey & {
+    address: Hex;
+  };
 
 /**
  * Experimental post-quantum keyring for EIP-8141 frame transaction accounts,
  * using one signature algorithm.
  *
- * Accounts are deterministic: account `i` uses the key pair generated from
- * `HMAC-SHA256(HMAC-SHA256(root, name), uint32be(i))`, where `root` is derived
- * from the primary SRP's BIP-39 seed by {@link getPQKeyringRoot}. Removed
- * indices are reused, so re-adding an account restores the same address.
+ * Keys are derived from the SRP's BIP-39 seed with ERC-8499: each SRP has a
+ * root secret, and each key is an ERC-8499 stateless key of an account and a
+ * key type, which names the algorithm, the key role and the key version.
+ *
+ * PQ accounts are deterministic, so re-adding a removed account restores the
+ * same address. Removed indices are reused.
  *
  * The keyring also signs the frame transactions of linked accounts, such as
- * HD accounts of the primary SRP upgraded with EIP-7702 to an account
- * validating post-quantum signatures. HD account `i` uses the key pair at
- * index `i` of an independent root. Linked accounts are not returned by
+ * HD accounts upgraded with EIP-7702 to an account validating post-quantum
+ * signatures. An HD account uses the key of its BIP-44 address index, under a
+ * key type separate from PQ accounts. Linked accounts are not returned by
  * `getAccounts`.
  */
 export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
@@ -77,7 +99,7 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
 
   #linkedAccounts: PQKeyringLinkedAccount[] = [];
 
-  #root?: Uint8Array;
+  #roots: PQKeyringRoot[] = [];
 
   constructor({ algorithm, algorithmId, type }: PQKeyringOptions) {
     this.#algorithm = algorithm;
@@ -86,14 +108,18 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
   }
 
   async serialize(): Promise<Partial<PQKeyringState>> {
-    if (!this.#root) {
+    if (this.#roots.length === 0) {
       return {};
     }
 
     return {
-      accounts: this.#accounts.map(({ index }) => index),
+      accounts: this.#accounts.map(({ entropySource, index, version }) => ({
+        entropySource,
+        index,
+        version,
+      })),
       linkedAccounts: this.#linkedAccounts.map((account) => ({ ...account })),
-      root: bytesToHex(this.#root),
+      roots: this.#roots.map((root) => ({ ...root })),
     };
   }
 
@@ -101,24 +127,65 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
     const {
       accounts = [],
       linkedAccounts = [],
-      root,
+      roots = [],
     } = (isObject(state) ? state : {}) as Partial<PQKeyringState>;
 
-    this.#root = root ? hexToBytes(root) : undefined;
-    this.#linkedAccounts = linkedAccounts.map(({ address, hdIndex }) => ({
-      address: address.toLowerCase() as Hex,
-      hdIndex,
+    this.#roots = roots.map((root) => ({ ...root }));
+
+    // Drops the keys of the pre-ERC-8499 state, which had no roots per SRP.
+    const isKnownKey = (key: unknown): key is PQKeyringKey =>
+      isObject(key) &&
+      typeof key.entropySource === 'string' &&
+      this.hasRoot(key.entropySource);
+
+    this.#linkedAccounts = linkedAccounts.filter(isKnownKey).map((account) => ({
+      ...account,
+      address: account.address.toLowerCase() as Hex,
     }));
     this.#accounts = await Promise.all(
-      accounts.map(async (index) => await this.#createAccount(index)),
+      accounts
+        .filter(isKnownKey)
+        .map(async (key) => await this.#createAccount(key)),
     );
   }
 
+  /**
+   * Add the root secret of an SRP, if missing.
+   *
+   * @param entropySource - ID of the SRP (entropy source).
+   * @param bip39Seed - BIP-39 seed of the SRP.
+   */
+  addRoot(entropySource: string, bip39Seed: Uint8Array): void {
+    if (this.hasRoot(entropySource)) {
+      return;
+    }
+
+    this.#roots.push({
+      entropySource,
+      root: bytesToHex(derivePQRoot(bip39Seed)),
+    });
+  }
+
+  /**
+   * Check whether the keyring has the root secret of an SRP.
+   *
+   * @param entropySource - ID of the SRP (entropy source).
+   * @returns Whether the keyring has the root secret.
+   */
+  hasRoot(entropySource: string): boolean {
+    return this.#roots.some((root) => root.entropySource === entropySource);
+  }
+
   async addAccounts(count: number): Promise<Hex[]> {
+    const { entropySource } = this.#getPrimaryRoot();
     const newAccounts: PQAccount[] = [];
 
     for (let i = 0; i < count; i++) {
-      const account = await this.#createAccount(this.#getNextIndex());
+      const account = await this.#createAccount({
+        entropySource,
+        index: this.#getNextIndex(entropySource),
+        version: KEY_VERSION,
+      });
       this.#accounts.push(account);
       newAccounts.push(account);
     }
@@ -146,41 +213,43 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
   }
 
   /**
-   * Get the public key a linked HD account uses, whether or not it is linked.
+   * Get the public key an HD account uses once linked, whether or not it is
+   * linked.
    *
-   * @param hdIndex - Index of the account in the primary SRP's HD keyring.
+   * @param key - SRP and BIP-44 address index of the HD account.
    * @returns Public key.
    */
-  async getLinkedPublicKey(hdIndex: number): Promise<Hex> {
-    return bytesToHex((await this.#getLinkedKeyPair(hdIndex)).publicKey);
+  async getLinkedPublicKey(key: FrameLinkedAccountKey): Promise<Hex> {
+    return bytesToHex(
+      (await this.#getLinkedKeyPair(this.#getLinkedKey(key))).publicKey,
+    );
   }
 
   /**
-   * Sign a hash with the key a linked HD account uses, whether or not it is
-   * linked, such as to prove possession of the key when registering it.
+   * Sign a hash with the key an HD account uses once linked, whether or not
+   * it is linked, such as to prove possession of the key when registering it.
    *
-   * @param hdIndex - Index of the account in the primary SRP's HD keyring.
+   * @param key - SRP and BIP-44 address index of the HD account.
    * @param hash - 32-byte hash.
    * @returns Signature.
    */
-  async signLinkedHash(hdIndex: number, hash: Hex): Promise<Hex> {
-    const { secretKey } = await this.#getLinkedKeyPair(hdIndex);
+  async signLinkedHash(key: FrameLinkedAccountKey, hash: Hex): Promise<Hex> {
+    const { secretKey } = await this.#getLinkedKeyPair(this.#getLinkedKey(key));
 
     return bytesToHex(await this.#algorithm.sign(hexToBytes(hash), secretKey));
   }
 
   /**
-   * Link an HD account of the primary SRP, so the keyring signs its frame
-   * transactions.
+   * Link an HD account, so the keyring signs its frame transactions.
    *
    * @param address - Account address.
-   * @param hdIndex - Index of the account in the primary SRP's HD keyring.
+   * @param key - SRP and BIP-44 address index of the HD account.
    */
-  async linkAccount(address: Hex, hdIndex: number): Promise<void> {
+  async linkAccount(address: Hex, key: FrameLinkedAccountKey): Promise<void> {
     this.unlinkAccount(address);
     this.#linkedAccounts.push({
+      ...this.#getLinkedKey(key),
       address: address.toLowerCase() as Hex,
-      hdIndex,
     });
   }
 
@@ -218,21 +287,29 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
     return bytesToHex(await this.#algorithm.sign(hexToBytes(hash), secretKey));
   }
 
-  async #createAccount(index: number): Promise<PQAccount> {
-    const keyPair = await derivePQKeyPair(
-      this.#algorithm,
-      derivePQRoot(this.#algorithm.name, this.#getRoot()),
-      index,
-    );
+  async #createAccount(key: PQKeyringKey): Promise<PQAccount> {
+    const keyPair = await this.#deriveKeyPair(key, 'account');
 
     return {
       ...keyPair,
+      ...key,
       address: getPQAccountAddress(
         bytesToHex(keyPair.publicKey),
         this.#algorithmId,
       ),
-      index,
     };
+  }
+
+  async #deriveKeyPair(
+    { entropySource, index, version }: PQKeyringKey,
+    role: PQKeyRole,
+  ): Promise<PQKeyPair> {
+    return await derivePQKeyPair(
+      this.#algorithm,
+      this.#getRoot(entropySource),
+      index,
+      getPQKeyType(this.#algorithm, role, version),
+    );
   }
 
   async #getKeyPair(address: Hex): Promise<PQKeyPair> {
@@ -253,22 +330,23 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
       throw new Error(`PQ account not found: ${address}`);
     }
 
-    return await this.#getLinkedKeyPair(linkedAccount.hdIndex);
+    return await this.#getLinkedKeyPair(linkedAccount);
   }
 
-  async #getLinkedKeyPair(hdIndex: number): Promise<PQKeyPair> {
-    return await derivePQKeyPair(
-      this.#algorithm,
-      derivePQRoot(
-        `${this.#algorithm.name} ${LINKED_DOMAIN_SUFFIX}`,
-        this.#getRoot(),
-      ),
-      hdIndex,
+  #getLinkedKey({ entropySource, index }: FrameLinkedAccountKey): PQKeyringKey {
+    return { entropySource, index, version: KEY_VERSION };
+  }
+
+  async #getLinkedKeyPair(key: PQKeyringKey): Promise<PQKeyPair> {
+    return await this.#deriveKeyPair(key, 'linked');
+  }
+
+  #getNextIndex(entropySource: string): number {
+    const used = new Set(
+      this.#accounts
+        .filter((account) => account.entropySource === entropySource)
+        .map((account) => account.index),
     );
-  }
-
-  #getNextIndex(): number {
-    const used = new Set(this.#accounts.map((account) => account.index));
     let index = 0;
 
     while (used.has(index)) {
@@ -278,21 +356,25 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
     return index;
   }
 
-  #getRoot(): Uint8Array {
-    if (!this.#root) {
-      throw new Error('PQ keyring has no root; create it from the SRP');
+  #getPrimaryRoot(): PQKeyringRoot {
+    const [root] = this.#roots;
+
+    if (!root) {
+      throw new Error('PQ keyring has no root; add one from an SRP');
     }
 
-    return this.#root;
+    return root;
   }
-}
 
-/**
- * Derive the PQ keyring root from the primary SRP's BIP-39 seed.
- *
- * @param bip39Seed - BIP-39 seed of the SRP.
- * @returns 32-byte root.
- */
-export function getPQKeyringRoot(bip39Seed: Uint8Array): Hex {
-  return bytesToHex(derivePQRoot(ROOT_DOMAIN, bip39Seed));
+  #getRoot(entropySource: string): Uint8Array {
+    const root = this.#roots.find(
+      (candidate) => candidate.entropySource === entropySource,
+    );
+
+    if (!root) {
+      throw new Error(`PQ keyring has no root for SRP: ${entropySource}`);
+    }
+
+    return hexToBytes(root.root);
+  }
 }

@@ -66,7 +66,6 @@ import {
   MLDSA44Keyring,
   ML_DSA_44_KEYRING_TYPE,
 } from './ml-dsa-44-keyring/index.js';
-import { getPQKeyringRoot } from './pq-keyring/index.js';
 
 type AllKeyringControllerActions = MessengerActions<KeyringControllerMessenger>;
 
@@ -2247,10 +2246,13 @@ describe('KeyringController', () => {
           ],
         },
         async ({ controller, initialState }) => {
-          await controller.addNewKeyring(ML_DSA_44_KEYRING_TYPE, {
-            accounts: [0],
-            root: getPQKeyringRoot(new Uint8Array(64)),
+          await controller.createFrameKeyring({
+            keyringType: ML_DSA_44_KEYRING_TYPE,
           });
+          await controller.withKeyring(
+            { type: ML_DSA_44_KEYRING_TYPE },
+            async ({ keyring }) => await keyring.addAccounts(1),
+          );
 
           await fn({
             controller,
@@ -2293,6 +2295,37 @@ describe('KeyringController', () => {
         });
       });
 
+      it('uses the BIP-44 address index of the account', async () => {
+        await withPQAccount(async ({ controller }) => {
+          const [, removed, address] = await controller.withKeyring(
+            { type: KeyringTypes.hd },
+            async ({ keyring }) => {
+              await keyring.addAccounts(2);
+              return await keyring.getAccounts();
+            },
+          );
+          await controller.removeAccount(removed);
+
+          const publicKey = await controller.getFramePublicKey({
+            from: address,
+            keyringType: ML_DSA_44_KEYRING_TYPE,
+          });
+
+          const expected = await controller.withKeyring(
+            { type: ML_DSA_44_KEYRING_TYPE },
+            async ({ keyring }) =>
+              await (keyring as unknown as MLDSA44Keyring).getLinkedPublicKey(
+                {
+                  entropySource: controller.state.keyrings[0].metadata.id,
+                  index: 2,
+                },
+              ),
+          );
+
+          expect(publicKey).toBe(expected);
+        });
+      });
+
       it('throws if the keyring type is missing', async () => {
         await withController(async ({ controller, initialState }) => {
           await expect(
@@ -2316,7 +2349,7 @@ describe('KeyringController', () => {
               from: address,
               keyringType: ML_DSA_44_KEYRING_TYPE,
             }),
-          ).rejects.toThrow('Only accounts of the primary SRP can be linked');
+          ).rejects.toThrow('Only accounts of an SRP can be linked');
         });
       });
 

@@ -8,6 +8,12 @@ export type PQSignatureAlgorithm = {
    */
   keygen: (seed: Uint8Array) => PQKeyPair | Promise<PQKeyPair>;
 
+  /**
+   * Name of the algorithm, parameter set and key generation in ERC-8499 key
+   * types. Must change whenever the map from seed to public key changes.
+   */
+  keyType: string;
+
   /** Algorithm name, e.g. `ML-DSA-44`, identifying it across controllers. */
   name: string;
 
