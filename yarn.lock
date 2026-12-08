@@ -5096,7 +5096,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
     webextension-polyfill: "npm:^0.12.0"
   peerDependencies:
@@ -5132,7 +5132,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
     webextension-polyfill: "npm:^0.12.0"
@@ -5165,7 +5165,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5178,7 +5178,7 @@ __metadata:
     jsdom: "npm:^27.0.0"
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5194,7 +5194,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5213,7 +5213,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   languageName: unknown
@@ -5234,7 +5234,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5249,7 +5249,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5271,7 +5271,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5289,7 +5289,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5350,7 +5350,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5420,7 +5420,7 @@ __metadata:
     single-call-balance-checker-abi: "npm:^1.0.0"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
     webextension-polyfill: "npm:^0.12.0"
@@ -5461,7 +5461,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5503,7 +5503,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5537,7 +5537,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   languageName: unknown
@@ -5552,7 +5552,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   bin:
     bitcoin-regtest-up: ./dist/bin/bitcoin-regtest-up.js
@@ -5595,7 +5595,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   languageName: unknown
@@ -5626,7 +5626,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   languageName: unknown
@@ -5651,7 +5651,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5666,7 +5666,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5686,7 +5686,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5706,7 +5706,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5728,7 +5728,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5743,7 +5743,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5765,7 +5765,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5785,7 +5785,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5802,7 +5802,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5828,7 +5828,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5844,7 +5844,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -5924,7 +5924,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   peerDependencies:
     "@babel/runtime": ^7.0.0
@@ -5950,7 +5950,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   languageName: unknown
@@ -6002,7 +6002,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     semver: "npm:^7.8.5"
     simple-git-hooks: "npm:^2.14.0"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vite: "npm:^8.0.8"
     vitest: "npm:5.0.3"
     yargs: "npm:^18.2.0"
@@ -6049,7 +6049,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -6066,7 +6066,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -6108,7 +6108,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -6130,7 +6130,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   languageName: unknown
@@ -6148,7 +6148,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -6168,7 +6168,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -6183,7 +6183,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -6202,7 +6202,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -6270,7 +6270,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     safe-stable-stringify: "npm:^3.0.1"
     typedoc: "npm:^0.28.20"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -6305,7 +6305,7 @@ __metadata:
     nanoid: "npm:^6.0.2"
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -6371,7 +6371,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -6531,7 +6531,7 @@ __metadata:
     tar: "npm:^7.5.22"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     unzipper: "npm:^0.12.3"
     vitest: "npm:5.0.3"
     yaml: "npm:^2.9.1"
@@ -6562,7 +6562,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   peerDependencies:
@@ -6592,7 +6592,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -6610,7 +6610,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -6624,7 +6624,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   bin:
     java-tron-up: ./dist/bin/java-tron-up.js
@@ -6662,7 +6662,7 @@ __metadata:
     klona: "npm:^2.0.6"
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -6693,7 +6693,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
     webextension-polyfill-ts: "npm:^0.26.0"
   languageName: unknown
@@ -6727,7 +6727,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -6773,7 +6773,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     ulid: "npm:^2.4.0"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
@@ -6893,7 +6893,7 @@ __metadata:
     tweetnacl: "npm:^1.0.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -6907,7 +6907,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
     yaml: "npm:^2.9.1"
   languageName: unknown
@@ -6924,7 +6924,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   languageName: unknown
@@ -6944,7 +6944,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -6963,7 +6963,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   languageName: unknown
@@ -6982,7 +6982,7 @@ __metadata:
     oxfmt: "npm:^0.72.0"
     prettier: "npm:^3.9.9"
     rimraf: "npm:^6.1.3"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
     yargs: "npm:^18.2.0"
   peerDependencies:
@@ -7033,7 +7033,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   peerDependencies:
     typescript: ">=5.0.0"
@@ -7066,7 +7066,7 @@ __metadata:
     tsx: "npm:^4.20.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7124,7 +7124,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7149,7 +7149,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7171,7 +7171,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7194,7 +7194,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7229,7 +7229,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7256,7 +7256,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7274,7 +7274,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7318,7 +7318,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
     webextension-polyfill: "npm:^0.12.0"
@@ -7352,7 +7352,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7379,7 +7379,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7406,7 +7406,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   languageName: unknown
@@ -7425,7 +7425,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7447,7 +7447,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7492,7 +7492,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uri-js: "npm:^4.4.1"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
@@ -7518,7 +7518,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7533,7 +7533,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   languageName: unknown
@@ -7579,7 +7579,7 @@ __metadata:
     semver: "npm:^7.8.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   languageName: unknown
@@ -7666,7 +7666,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7688,7 +7688,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7751,7 +7751,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7771,7 +7771,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7805,7 +7805,7 @@ __metadata:
     tsx: "npm:^4.20.5"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     viem: "npm:^2.56.8"
     vitest: "npm:5.0.3"
@@ -7832,7 +7832,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7861,7 +7861,7 @@ __metadata:
     react-dom: "npm:^19.3.0"
     rimraf: "npm:^6.1.3"
     ts-morph: "npm:^28.0.0"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
     yargs: "npm:^18.2.0"
   bin:
@@ -7881,7 +7881,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   languageName: unknown
@@ -7907,7 +7907,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7927,7 +7927,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -7956,7 +7956,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   languageName: unknown
@@ -7995,7 +7995,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
     webextension-polyfill: "npm:^0.12.0"
   peerDependencies:
@@ -8044,7 +8044,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8061,7 +8061,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8080,7 +8080,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   peerDependencies:
@@ -8109,7 +8109,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   languageName: unknown
@@ -8149,7 +8149,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8190,7 +8190,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8214,7 +8214,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8234,7 +8234,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8261,7 +8261,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   languageName: unknown
@@ -8288,7 +8288,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   languageName: unknown
@@ -8338,7 +8338,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8364,7 +8364,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8503,7 +8503,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8517,7 +8517,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   bin:
     solana-test-validator-up: ./dist/bin/solana-test-validator-up.js
@@ -8539,7 +8539,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8564,7 +8564,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8601,7 +8601,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8684,7 +8684,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   peerDependencies:
@@ -8723,7 +8723,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8748,7 +8748,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8761,7 +8761,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8791,7 +8791,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     uuid: "npm:^14.0.2"
     vitest: "npm:5.0.3"
   peerDependencies:
@@ -8841,7 +8841,7 @@ __metadata:
     stdio-mock: "npm:^1.2.0"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
     web3: "npm:^4.16.0"
   languageName: unknown
@@ -8888,7 +8888,7 @@ __metadata:
     raw-loader: "npm:^4.0.2"
     react: "npm:^19.3.0"
     react-dom: "npm:^19.3.0"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8930,7 +8930,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -8946,7 +8946,7 @@ __metadata:
     rimraf: "npm:^6.1.3"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
-    typescript: "npm:7.1.0-beta"
+    typescript: "npm:7.1.1-rc"
     vitest: "npm:5.0.3"
   languageName: unknown
   linkType: soft
@@ -11884,149 +11884,149 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@typescript/typescript-aix-ppc64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-aix-ppc64@npm:7.1.0-beta"
+"@typescript/typescript-aix-ppc64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-aix-ppc64@npm:7.1.1-rc"
   conditions: os=aix & cpu=ppc64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-android-arm64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-android-arm64@npm:7.1.0-beta"
+"@typescript/typescript-android-arm64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-android-arm64@npm:7.1.1-rc"
   conditions: os=android & cpu=arm64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-darwin-arm64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-darwin-arm64@npm:7.1.0-beta"
+"@typescript/typescript-darwin-arm64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-darwin-arm64@npm:7.1.1-rc"
   conditions: os=darwin & cpu=arm64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-darwin-x64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-darwin-x64@npm:7.1.0-beta"
+"@typescript/typescript-darwin-x64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-darwin-x64@npm:7.1.1-rc"
   conditions: os=darwin & cpu=x64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-freebsd-arm64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-freebsd-arm64@npm:7.1.0-beta"
+"@typescript/typescript-freebsd-arm64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-freebsd-arm64@npm:7.1.1-rc"
   conditions: os=freebsd & cpu=arm64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-freebsd-x64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-freebsd-x64@npm:7.1.0-beta"
+"@typescript/typescript-freebsd-x64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-freebsd-x64@npm:7.1.1-rc"
   conditions: os=freebsd & cpu=x64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-linux-arm64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-linux-arm64@npm:7.1.0-beta"
+"@typescript/typescript-linux-arm64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-linux-arm64@npm:7.1.1-rc"
   conditions: os=linux & cpu=arm64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-linux-arm@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-linux-arm@npm:7.1.0-beta"
+"@typescript/typescript-linux-arm@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-linux-arm@npm:7.1.1-rc"
   conditions: os=linux & cpu=arm
   languageName: node
   linkType: hard
 
-"@typescript/typescript-linux-loong64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-linux-loong64@npm:7.1.0-beta"
+"@typescript/typescript-linux-loong64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-linux-loong64@npm:7.1.1-rc"
   conditions: os=linux & cpu=loong64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-linux-mips64el@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-linux-mips64el@npm:7.1.0-beta"
+"@typescript/typescript-linux-mips64el@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-linux-mips64el@npm:7.1.1-rc"
   conditions: os=linux & cpu=mips64el
   languageName: node
   linkType: hard
 
-"@typescript/typescript-linux-ppc64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-linux-ppc64@npm:7.1.0-beta"
+"@typescript/typescript-linux-ppc64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-linux-ppc64@npm:7.1.1-rc"
   conditions: os=linux & cpu=ppc64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-linux-riscv64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-linux-riscv64@npm:7.1.0-beta"
+"@typescript/typescript-linux-riscv64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-linux-riscv64@npm:7.1.1-rc"
   conditions: os=linux & cpu=riscv64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-linux-s390x@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-linux-s390x@npm:7.1.0-beta"
+"@typescript/typescript-linux-s390x@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-linux-s390x@npm:7.1.1-rc"
   conditions: os=linux & cpu=s390x
   languageName: node
   linkType: hard
 
-"@typescript/typescript-linux-x64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-linux-x64@npm:7.1.0-beta"
+"@typescript/typescript-linux-x64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-linux-x64@npm:7.1.1-rc"
   conditions: os=linux & cpu=x64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-netbsd-arm64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-netbsd-arm64@npm:7.1.0-beta"
+"@typescript/typescript-netbsd-arm64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-netbsd-arm64@npm:7.1.1-rc"
   conditions: os=netbsd & cpu=arm64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-netbsd-x64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-netbsd-x64@npm:7.1.0-beta"
+"@typescript/typescript-netbsd-x64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-netbsd-x64@npm:7.1.1-rc"
   conditions: os=netbsd & cpu=x64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-openbsd-arm64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-openbsd-arm64@npm:7.1.0-beta"
+"@typescript/typescript-openbsd-arm64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-openbsd-arm64@npm:7.1.1-rc"
   conditions: os=openbsd & cpu=arm64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-openbsd-x64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-openbsd-x64@npm:7.1.0-beta"
+"@typescript/typescript-openbsd-x64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-openbsd-x64@npm:7.1.1-rc"
   conditions: os=openbsd & cpu=x64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-sunos-x64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-sunos-x64@npm:7.1.0-beta"
+"@typescript/typescript-sunos-x64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-sunos-x64@npm:7.1.1-rc"
   conditions: os=sunos & cpu=x64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-win32-arm64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-win32-arm64@npm:7.1.0-beta"
+"@typescript/typescript-win32-arm64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-win32-arm64@npm:7.1.1-rc"
   conditions: os=win32 & cpu=arm64
   languageName: node
   linkType: hard
 
-"@typescript/typescript-win32-x64@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "@typescript/typescript-win32-x64@npm:7.1.0-beta"
+"@typescript/typescript-win32-x64@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "@typescript/typescript-win32-x64@npm:7.1.1-rc"
   conditions: os=win32 & cpu=x64
   languageName: node
   linkType: hard
@@ -25540,31 +25540,31 @@ __metadata:
   languageName: node
   linkType: hard
 
-"typescript@npm:7.1.0-beta":
-  version: 7.1.0-beta
-  resolution: "typescript@npm:7.1.0-beta"
+"typescript@npm:7.1.1-rc":
+  version: 7.1.1-rc
+  resolution: "typescript@npm:7.1.1-rc"
   dependencies:
-    "@typescript/typescript-aix-ppc64": "npm:7.1.0-beta"
-    "@typescript/typescript-android-arm64": "npm:7.1.0-beta"
-    "@typescript/typescript-darwin-arm64": "npm:7.1.0-beta"
-    "@typescript/typescript-darwin-x64": "npm:7.1.0-beta"
-    "@typescript/typescript-freebsd-arm64": "npm:7.1.0-beta"
-    "@typescript/typescript-freebsd-x64": "npm:7.1.0-beta"
-    "@typescript/typescript-linux-arm": "npm:7.1.0-beta"
-    "@typescript/typescript-linux-arm64": "npm:7.1.0-beta"
-    "@typescript/typescript-linux-loong64": "npm:7.1.0-beta"
-    "@typescript/typescript-linux-mips64el": "npm:7.1.0-beta"
-    "@typescript/typescript-linux-ppc64": "npm:7.1.0-beta"
-    "@typescript/typescript-linux-riscv64": "npm:7.1.0-beta"
-    "@typescript/typescript-linux-s390x": "npm:7.1.0-beta"
-    "@typescript/typescript-linux-x64": "npm:7.1.0-beta"
-    "@typescript/typescript-netbsd-arm64": "npm:7.1.0-beta"
-    "@typescript/typescript-netbsd-x64": "npm:7.1.0-beta"
-    "@typescript/typescript-openbsd-arm64": "npm:7.1.0-beta"
-    "@typescript/typescript-openbsd-x64": "npm:7.1.0-beta"
-    "@typescript/typescript-sunos-x64": "npm:7.1.0-beta"
-    "@typescript/typescript-win32-arm64": "npm:7.1.0-beta"
-    "@typescript/typescript-win32-x64": "npm:7.1.0-beta"
+    "@typescript/typescript-aix-ppc64": "npm:7.1.1-rc"
+    "@typescript/typescript-android-arm64": "npm:7.1.1-rc"
+    "@typescript/typescript-darwin-arm64": "npm:7.1.1-rc"
+    "@typescript/typescript-darwin-x64": "npm:7.1.1-rc"
+    "@typescript/typescript-freebsd-arm64": "npm:7.1.1-rc"
+    "@typescript/typescript-freebsd-x64": "npm:7.1.1-rc"
+    "@typescript/typescript-linux-arm": "npm:7.1.1-rc"
+    "@typescript/typescript-linux-arm64": "npm:7.1.1-rc"
+    "@typescript/typescript-linux-loong64": "npm:7.1.1-rc"
+    "@typescript/typescript-linux-mips64el": "npm:7.1.1-rc"
+    "@typescript/typescript-linux-ppc64": "npm:7.1.1-rc"
+    "@typescript/typescript-linux-riscv64": "npm:7.1.1-rc"
+    "@typescript/typescript-linux-s390x": "npm:7.1.1-rc"
+    "@typescript/typescript-linux-x64": "npm:7.1.1-rc"
+    "@typescript/typescript-netbsd-arm64": "npm:7.1.1-rc"
+    "@typescript/typescript-netbsd-x64": "npm:7.1.1-rc"
+    "@typescript/typescript-openbsd-arm64": "npm:7.1.1-rc"
+    "@typescript/typescript-openbsd-x64": "npm:7.1.1-rc"
+    "@typescript/typescript-sunos-x64": "npm:7.1.1-rc"
+    "@typescript/typescript-win32-arm64": "npm:7.1.1-rc"
+    "@typescript/typescript-win32-x64": "npm:7.1.1-rc"
   dependenciesMeta:
     "@typescript/typescript-aix-ppc64":
       optional: true
@@ -25610,35 +25610,35 @@ __metadata:
       optional: true
   bin:
     tsc: bin/tsc
-  checksum: 10/df68a2a83d8e4766fe81c61386a15b0b9ec58e259259aea2268328391c2226829e4ed2fbaaa1cc45ea4c39c6f5b4938bbf273f24e92dd8f25b715383b6cd7aa3
+  checksum: 10/75555d14de65f4ed3f6a296ce5e395dc5a584aa92604d8ba6b684dcea23c5e0cc5eecc9b4b50ecdb11a9f56ea14d09cc9d9129b24f8155719ec223766e6dd401
   languageName: node
   linkType: hard
 
-"typescript@patch:typescript@npm%3A7.1.0-beta#optional!builtin<compat/typescript>":
-  version: 7.1.0-beta
-  resolution: "typescript@patch:typescript@npm%3A7.1.0-beta#optional!builtin<compat/typescript>::version=7.1.0-beta&hash=3bafbf"
+"typescript@patch:typescript@npm%3A7.1.1-rc#optional!builtin<compat/typescript>":
+  version: 7.1.1-rc
+  resolution: "typescript@patch:typescript@npm%3A7.1.1-rc#optional!builtin<compat/typescript>::version=7.1.1-rc&hash=3bafbf"
   dependencies:
-    "@typescript/typescript-aix-ppc64": "npm:7.1.0-beta"
-    "@typescript/typescript-android-arm64": "npm:7.1.0-beta"
-    "@typescript/typescript-darwin-arm64": "npm:7.1.0-beta"
-    "@typescript/typescript-darwin-x64": "npm:7.1.0-beta"
-    "@typescript/typescript-freebsd-arm64": "npm:7.1.0-beta"
-    "@typescript/typescript-freebsd-x64": "npm:7.1.0-beta"
-    "@typescript/typescript-linux-arm": "npm:7.1.0-beta"
-    "@typescript/typescript-linux-arm64": "npm:7.1.0-beta"
-    "@typescript/typescript-linux-loong64": "npm:7.1.0-beta"
-    "@typescript/typescript-linux-mips64el": "npm:7.1.0-beta"
-    "@typescript/typescript-linux-ppc64": "npm:7.1.0-beta"
-    "@typescript/typescript-linux-riscv64": "npm:7.1.0-beta"
-    "@typescript/typescript-linux-s390x": "npm:7.1.0-beta"
-    "@typescript/typescript-linux-x64": "npm:7.1.0-beta"
-    "@typescript/typescript-netbsd-arm64": "npm:7.1.0-beta"
-    "@typescript/typescript-netbsd-x64": "npm:7.1.0-beta"
-    "@typescript/typescript-openbsd-arm64": "npm:7.1.0-beta"
-    "@typescript/typescript-openbsd-x64": "npm:7.1.0-beta"
-    "@typescript/typescript-sunos-x64": "npm:7.1.0-beta"
-    "@typescript/typescript-win32-arm64": "npm:7.1.0-beta"
-    "@typescript/typescript-win32-x64": "npm:7.1.0-beta"
+    "@typescript/typescript-aix-ppc64": "npm:7.1.1-rc"
+    "@typescript/typescript-android-arm64": "npm:7.1.1-rc"
+    "@typescript/typescript-darwin-arm64": "npm:7.1.1-rc"
+    "@typescript/typescript-darwin-x64": "npm:7.1.1-rc"
+    "@typescript/typescript-freebsd-arm64": "npm:7.1.1-rc"
+    "@typescript/typescript-freebsd-x64": "npm:7.1.1-rc"
+    "@typescript/typescript-linux-arm": "npm:7.1.1-rc"
+    "@typescript/typescript-linux-arm64": "npm:7.1.1-rc"
+    "@typescript/typescript-linux-loong64": "npm:7.1.1-rc"
+    "@typescript/typescript-linux-mips64el": "npm:7.1.1-rc"
+    "@typescript/typescript-linux-ppc64": "npm:7.1.1-rc"
+    "@typescript/typescript-linux-riscv64": "npm:7.1.1-rc"
+    "@typescript/typescript-linux-s390x": "npm:7.1.1-rc"
+    "@typescript/typescript-linux-x64": "npm:7.1.1-rc"
+    "@typescript/typescript-netbsd-arm64": "npm:7.1.1-rc"
+    "@typescript/typescript-netbsd-x64": "npm:7.1.1-rc"
+    "@typescript/typescript-openbsd-arm64": "npm:7.1.1-rc"
+    "@typescript/typescript-openbsd-x64": "npm:7.1.1-rc"
+    "@typescript/typescript-sunos-x64": "npm:7.1.1-rc"
+    "@typescript/typescript-win32-arm64": "npm:7.1.1-rc"
+    "@typescript/typescript-win32-x64": "npm:7.1.1-rc"
   dependenciesMeta:
     "@typescript/typescript-aix-ppc64":
       optional: true
@@ -25684,7 +25684,7 @@ __metadata:
       optional: true
   bin:
     tsc: bin/tsc
-  checksum: 10/a7f5de3c10034e06091b0b26363c2460f000ec7879ad36419980db90799a7e1458d714057eb02a78b5ea38e3d03f6712381869435b7e8c75f7e1ee201c883a60
+  checksum: 10/2f165abff2368aba5f3b4943bb8a012a0f2d18c8807d6e286be8e897933b3edce522a157a47c83b7c72ccd2abdf06284b26bb3beca1d955c98f679dd8b9520bb
   languageName: node
   linkType: hard
 
