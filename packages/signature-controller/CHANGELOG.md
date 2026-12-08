@@ -10,7 +10,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@metamask/accounts-controller` from `^40.2.1` to `^40.2.2` ([#12005](https://github.com/MetaMask/core/pull/12005))
-- Bump `@metamask/controller-utils` from `^13.1.0` to `^13.1.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
 
 ## [40.1.2]
 

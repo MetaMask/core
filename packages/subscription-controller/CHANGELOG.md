@@ -10,8 +10,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.8.0` ([#11997](https://github.com/MetaMask/core/pull/11997))
-- Bump `@metamask/controller-utils` from `^13.1.0` to `^13.1.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
-- Bump `@metamask/polling-controller` from `^17.1.0` to `^17.1.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
 - Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
 
 ### Fixed

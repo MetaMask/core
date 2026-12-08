@@ -11,7 +11,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.8.0` ([#11997](https://github.com/MetaMask/core/pull/11997))
 - Bump `@metamask/accounts-controller` from `^40.2.1` to `^40.2.2` ([#12005](https://github.com/MetaMask/core/pull/12005))
-- Bump `@metamask/controller-utils` from `^13.1.0` to `^13.1.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
 
 ## [24.2.1]
 
