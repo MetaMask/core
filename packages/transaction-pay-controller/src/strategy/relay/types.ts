@@ -69,6 +69,9 @@ export type RelayQuote = {
     relayer: {
       amountUsd: string;
     };
+    relayerGas?: {
+      amountUsd: string;
+    };
     subsidized?: {
       amount: string;
       amountFormatted: string;
