@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `createSessionCapabilitiesCache` to cache the `getCapabilities` results that hydrate `sessionProperties.eip155Capabilities`, with a `waitOnCold` option to choose whether a cold cache waits for the first computation ([#11885](https://github.com/MetaMask/core/pull/11885))
+
 ### Changed
 
+- The `getCapabilities` hook now receives the permitted EVM `chainIds` alongside `address` ([#11885](https://github.com/MetaMask/core/pull/11885))
 - Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 
