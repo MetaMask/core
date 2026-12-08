@@ -359,8 +359,8 @@ describe('AssetsContractController', () => {
       ERC20_UNI_ADDRESS,
       '0x202637dAAEfbd7f131f90338a4A6c69F6Cd5CE91',
     );
-    expect(UNIBalance.toString(16)).not.toBe('0');
-    expect(UNINoBalance.toString(16)).toBe('0');
+    expect(UNIBalance).not.toBe('0x0');
+    expect(UNINoBalance).toBe('0x0');
     messenger.clearEventSubscriptions('NetworkController:networkDidChange');
   });
 

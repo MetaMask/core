@@ -329,7 +329,7 @@ export class AssetsContractController {
     address: string,
     selectedAddress: string,
     networkClientId?: NetworkClientId,
-  ): Promise<BN> {
+  ): Promise<Hex> {
     const erc20Standard = this.getERC20Standard(networkClientId);
     return erc20Standard.getBalanceOf(address, selectedAddress);
   }
@@ -403,7 +403,7 @@ export class AssetsContractController {
     symbol?: string | undefined;
     name?: string | undefined;
     decimals?: string | undefined;
-    balance?: BN | undefined;
+    balance?: Hex | undefined;
   }> {
     // Asserts provider is available
     this.#getCorrectProvider(networkClientId);
@@ -544,7 +544,7 @@ export class AssetsContractController {
     nftAddress: string,
     nftId: string,
     networkClientId?: NetworkClientId,
-  ): Promise<BN> {
+  ): Promise<Hex> {
     const erc1155Standard = this.getERC1155Standard(networkClientId);
     return erc1155Standard.getBalanceOf(nftAddress, userAddress, nftId);
   }
