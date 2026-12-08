@@ -52,6 +52,22 @@ export function parseRequiredTokens(
 }
 
 /**
+ * Get the address of the first token a transaction requires, without the
+ * balance and rate data needed by {@link parseRequiredTokens}.
+ *
+ * @param transaction - Transaction metadata.
+ * @returns The token address, or undefined if the transaction requires none.
+ */
+export function getRequiredTokenAddress(
+  transaction: TransactionMeta,
+): Hex | undefined {
+  return (
+    transaction.requiredAssets?.[0]?.address ??
+    getTokenTransferData(transaction)?.to
+  );
+}
+
+/**
  * Parse a required token from a token transfer.
  *
  * @param transaction - Transaction metadata.

@@ -111,12 +111,24 @@ export type TransactionControllerEstimateGasBatchAction = {
 };
 
 /**
- * Estimates required gas for a given transaction and add additional gas buffer with the given multiplier.
+ * Estimates gas for a transaction and applies a buffer.
  *
- * @param transaction - The transaction params to estimate gas for.
- * @param multiplier - The multiplier to use for the gas buffer.
- * @param networkClientId - The network client id to use for the estimate.
- * @returns The buffered estimated gas and whether the estimation failed.
+ * If `multiplier` is `undefined`, the buffer is resolved from the
+ * `confirmations_gas_buffer` feature flags for the network and transaction
+ * shape, as in the controller's own gas estimation.
+ *
+ * `simulationFails` does not disable the buffer, unlike the controller's own
+ * gas estimation. When estimation fails, `estimatedGas` is the fallback (a
+ * fixed value or a percentage of the block gas limit, capped by the chain's
+ * `maxGasLimit`); buffering it keeps callers that size amounts from the
+ * estimate conservative.
+ *
+ * @param transaction - The transaction parameters to estimate.
+ * @param multiplier - The buffer multiplier, or `undefined` to resolve it
+ * from feature flags.
+ * @param networkClientId - The network client to estimate on.
+ * @returns The gas estimate after buffering, and the simulation failure if
+ * the estimate failed.
  */
 export type TransactionControllerEstimateGasBufferedAction = {
   type: `TransactionController:estimateGasBuffered`;
@@ -165,6 +177,19 @@ export type TransactionControllerUpdateTransactionMetadataAction = {
 export type TransactionControllerFailTransactionAction = {
   type: `TransactionController:failTransaction`;
   handler: TransactionController['failTransaction'];
+};
+
+/**
+ * Marks a pending resumed transaction as submitted, using the same
+ * event path as a normal publish. Only valid when the transaction is
+ * in `approved` or `signed` status; throws otherwise.
+ *
+ * @param transactionId - ID of the transaction to finalise.
+ * @param transactionHash - On-chain hash returned by the resuming controller.
+ */
+export type TransactionControllerFinalizeResumedTransactionAction = {
+  type: `TransactionController:finalizeResumedTransaction`;
+  handler: TransactionController['finalizeResumedTransaction'];
 };
 
 /**
@@ -470,6 +495,7 @@ export type TransactionControllerMethodActions =
   | TransactionControllerUpdateTransactionAction
   | TransactionControllerUpdateTransactionMetadataAction
   | TransactionControllerFailTransactionAction
+  | TransactionControllerFinalizeResumedTransactionAction
   | TransactionControllerUpdateSecurityAlertResponseAction
   | TransactionControllerWipeTransactionsAction
   | TransactionControllerConfirmExternalTransactionAction

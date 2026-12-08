@@ -324,9 +324,10 @@ describe('HyperLiquidSubscriptionService', () => {
         return Promise.resolve(mockSubscription);
       }),
       userFills: vi.fn((_params: any, callback: any) => {
-        // Simulate order fill data
+        // Simulate initial userFills snapshot delivered on subscribe
         setTimeout(() => {
           callback({
+            isSnapshot: true,
             fills: [
               {
                 oid: 12345,
@@ -464,6 +465,10 @@ describe('HyperLiquidSubscriptionService', () => {
     mockWalletService = {
       createWalletAdapter: vi.fn(() => mockWalletAdapter),
       getUserAddressWithDefault: vi.fn().mockResolvedValue('0x123' as Hex),
+      getAccountStreamAddress: vi.fn(
+        (accountId?: CaipAccountId) =>
+          (accountId?.split(':').at(-1) ?? '0x123') as Hex,
+      ),
     } as any;
 
     service = new HyperLiquidSubscriptionService(
@@ -502,6 +507,7 @@ describe('HyperLiquidSubscriptionService', () => {
       expect(mockSubscriptionClient.clearinghouseState).toHaveBeenCalledWith(
         { user: '0x123', dex: 'xyz' },
         expect.any(Function),
+        { onError: expect.any(Function) },
       );
       expect(mockDeps.debugLogger.log).not.toHaveBeenCalledWith(
         'DEX discovery wait timed out, proceeding with main DEX only',
@@ -905,6 +911,7 @@ describe('HyperLiquidSubscriptionService', () => {
       expect(mockSubscriptionClient.activeAssetCtx).toHaveBeenCalledWith(
         { coin: 'BTC' },
         expect.any(Function),
+        { onError: expect.any(Function) },
       );
 
       // Wait for data

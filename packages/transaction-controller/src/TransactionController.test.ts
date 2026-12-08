@@ -33,6 +33,7 @@ import type {
   Provider,
 } from '@metamask/network-controller';
 import {
+  NetworkClientType,
   NetworkStatus,
   getDefaultNetworkControllerState,
 } from '@metamask/network-controller';
@@ -103,6 +104,7 @@ import { getBalanceChanges } from './utils/balance-changes.js';
 import { addTransactionBatch } from './utils/batch.js';
 import { getDelegationAddress } from './utils/eip7702.js';
 import {
+  getGasEstimateBuffer,
   getSubmitHistoryLimit,
   getTransactionHistoryLimit,
 } from './utils/feature-flags.js';
@@ -146,6 +148,9 @@ const DATA_MOCK = '0x12345678';
 const VALUE_MOCK = '0xabcd';
 const ORIGIN_MOCK = 'test.com';
 const GAS_FEE_TOKEN_ADDRESS_MOCK = '0x20c0000000000000000000000000000000000000';
+const { projectLoggerMock } = vi.hoisted(() => ({
+  projectLoggerMock: Object.assign(vi.fn(), { extend: vi.fn(() => vi.fn()) }),
+}));
 
 vi.mock('./api/accounts-api');
 vi.mock('./gas-flows/DefaultGasFeeFlow');
@@ -157,6 +162,12 @@ vi.mock('./helpers/MethodDataHelper');
 vi.mock('./helpers/MultichainTrackingHelper');
 vi.mock('./helpers/PendingTransactionTracker');
 vi.mock('./hooks/ExtraTransactionsPublishHook');
+vi.mock('./logger.js', () => ({
+  createModuleLogger: vi.fn(() => vi.fn()),
+  incomingTransactionsLogger: vi.fn(),
+  lifecycleLogger: vi.fn(),
+  projectLogger: projectLoggerMock,
+}));
 vi.mock('./utils/batch');
 vi.mock('./utils/feature-flags');
 vi.mock('./utils/first-time-interaction');
@@ -1259,6 +1270,260 @@ describe('TransactionController', () => {
       );
     });
 
+    it('fails approved and signed transactions when isResumable is not provided', async () => {
+      const mockTransactionMeta = {
+        from: ACCOUNT_MOCK,
+        txParams: {
+          from: ACCOUNT_MOCK,
+          to: ACCOUNT_2_MOCK,
+        },
+      };
+      const mockedTransactions = [
+        {
+          id: '123',
+          chainId: toHex(5),
+          status: TransactionStatus.approved,
+          ...mockTransactionMeta,
+        },
+        {
+          id: '456',
+          chainId: toHex(5),
+          status: TransactionStatus.signed,
+          ...mockTransactionMeta,
+        },
+      ];
+
+      const { controller } = setupController({
+        options: {
+          // TODO: Replace `any` with type
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          state: { transactions: mockedTransactions } as any,
+        },
+      });
+
+      await flushPromises();
+
+      expect(
+        controller.state.transactions.map((transaction) => [
+          transaction.id,
+          transaction.status,
+          transaction.error?.message,
+        ]),
+      ).toStrictEqual(
+        expect.arrayContaining([
+          [
+            '123',
+            TransactionStatus.failed,
+            'Transaction incomplete at startup',
+          ],
+          [
+            '456',
+            TransactionStatus.failed,
+            'Transaction incomplete at startup',
+          ],
+        ]),
+      );
+    });
+
+    it('does not fail resumable transactions or their required transactions', async () => {
+      const mockTransactionMeta = {
+        from: ACCOUNT_MOCK,
+        txParams: {
+          from: ACCOUNT_MOCK,
+          to: ACCOUNT_2_MOCK,
+        },
+      };
+      const mockedTransactions = [
+        {
+          id: '123',
+          chainId: toHex(5),
+          status: TransactionStatus.approved,
+          requiredTransactionIds: ['222'],
+          ...mockTransactionMeta,
+        },
+        {
+          id: '222',
+          chainId: toHex(5),
+          status: TransactionStatus.submitted,
+          ...mockTransactionMeta,
+        },
+      ];
+      const isResumable = vi.fn().mockReturnValue(true);
+
+      const { controller } = setupController({
+        options: {
+          isResumable,
+          // TODO: Replace `any` with type
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          state: { transactions: mockedTransactions } as any,
+        },
+      });
+
+      await flushPromises();
+
+      expect(isResumable).toHaveBeenCalledTimes(1);
+      expect(isResumable).toHaveBeenCalledWith(
+        expect.objectContaining({ id: '123' }),
+      );
+      expect(
+        controller.state.transactions.map((transaction) => [
+          transaction.id,
+          transaction.status,
+        ]),
+      ).toStrictEqual([
+        ['222', TransactionStatus.submitted],
+        ['123', TransactionStatus.approved],
+      ]);
+    });
+
+    it('does not fail incomplete required transactions of resumable transactions', async () => {
+      const mockTransactionMeta = {
+        from: ACCOUNT_MOCK,
+        txParams: {
+          from: ACCOUNT_MOCK,
+          to: ACCOUNT_2_MOCK,
+        },
+      };
+      const mockedTransactions = [
+        {
+          id: '222',
+          chainId: toHex(5),
+          status: TransactionStatus.approved,
+          ...mockTransactionMeta,
+        },
+        {
+          id: '123',
+          chainId: toHex(5),
+          status: TransactionStatus.approved,
+          requiredTransactionIds: ['222'],
+          ...mockTransactionMeta,
+        },
+      ];
+
+      const { controller } = setupController({
+        options: {
+          isResumable: (transactionMeta: TransactionMeta) =>
+            transactionMeta.id === '123',
+          // TODO: Replace `any` with type
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          state: { transactions: mockedTransactions } as any,
+        },
+      });
+
+      await flushPromises();
+
+      expect(
+        controller.state.transactions.map((transaction) => [
+          transaction.id,
+          transaction.status,
+        ]),
+      ).toStrictEqual(
+        expect.arrayContaining([
+          ['222', TransactionStatus.approved],
+          ['123', TransactionStatus.approved],
+        ]),
+      );
+    });
+
+    it('does not fail required transactions shared with a resumable transaction', async () => {
+      const mockTransactionMeta = {
+        from: ACCOUNT_MOCK,
+        txParams: {
+          from: ACCOUNT_MOCK,
+          to: ACCOUNT_2_MOCK,
+        },
+      };
+      const mockedTransactions = [
+        {
+          id: '333',
+          chainId: toHex(5),
+          status: TransactionStatus.submitted,
+          ...mockTransactionMeta,
+        },
+        {
+          id: '123',
+          chainId: toHex(5),
+          status: TransactionStatus.approved,
+          requiredTransactionIds: ['333'],
+          ...mockTransactionMeta,
+        },
+        {
+          id: '456',
+          chainId: toHex(5),
+          status: TransactionStatus.approved,
+          requiredTransactionIds: ['333'],
+          ...mockTransactionMeta,
+        },
+      ];
+
+      const { controller } = setupController({
+        options: {
+          isResumable: (transactionMeta: TransactionMeta) =>
+            transactionMeta.id === '123',
+          // TODO: Replace `any` with type
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          state: { transactions: mockedTransactions } as any,
+        },
+      });
+
+      await flushPromises();
+
+      expect(
+        controller.state.transactions.map((transaction) => [
+          transaction.id,
+          transaction.status,
+        ]),
+      ).toStrictEqual(
+        expect.arrayContaining([
+          ['333', TransactionStatus.submitted],
+          ['123', TransactionStatus.approved],
+          ['456', TransactionStatus.failed],
+        ]),
+      );
+    });
+
+    it('fails incomplete transactions when isResumable throws', async () => {
+      const mockTransactionMeta = {
+        from: ACCOUNT_MOCK,
+        txParams: {
+          from: ACCOUNT_MOCK,
+          to: ACCOUNT_2_MOCK,
+        },
+      };
+      const mockedTransactions = [
+        {
+          id: '123',
+          chainId: toHex(5),
+          status: TransactionStatus.approved,
+          ...mockTransactionMeta,
+        },
+      ];
+
+      const { controller } = setupController({
+        options: {
+          isResumable: () => {
+            throw new Error('Cannot resume');
+          },
+          // TODO: Replace `any` with type
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          state: { transactions: mockedTransactions } as any,
+        },
+      });
+
+      await flushPromises();
+
+      expect(controller.state.transactions[0].status).toBe(
+        TransactionStatus.failed,
+      );
+      expect(controller.state.transactions[0].error?.message).toBe(
+        'Transaction incomplete at startup',
+      );
+      expect(projectLoggerMock).toHaveBeenCalledWith(
+        'isResumable error',
+        expect.any(Error),
+      );
+    });
+
     it('fails signed transactions even when isSimulationEnabled throws', async () => {
       const mockTransactionMeta = {
         from: ACCOUNT_MOCK,
@@ -1404,16 +1669,60 @@ describe('TransactionController', () => {
   });
 
   describe('estimateGasBuffered', () => {
-    it('returns estimated gas and simulation fails', async () => {
-      const gasMock = '0x123';
-      const blockGasLimitMock = '0x1234';
-      const expectedEstimatedGas = '0x12345';
-      const multiplierMock = 1;
-      const transactionParamsMock = {
-        from: ACCOUNT_MOCK,
-        to: ACCOUNT_MOCK,
-      };
+    const getGasEstimateBufferMock = vi.mocked(getGasEstimateBuffer);
 
+    const gasMock = '0x123';
+    const blockGasLimitMock = '0x1234';
+    const expectedEstimatedGas = '0x12345';
+    const bufferMultiplierMock = 1.5;
+    const multiplierMock = 1;
+
+    const transactionMock: TransactionParams = {
+      chainId: '0x1',
+      from: ACCOUNT_MOCK,
+      to: ACCOUNT_2_MOCK,
+    };
+
+    /**
+     * Sets up a controller whose network client has the given configuration.
+     *
+     * @param options - The network client options.
+     * @param options.chainId - The chain id returned by the network client.
+     * @param options.networkClientType - The type of the network client.
+     * @returns The controller and its messenger.
+     */
+    function setupWithNetworkClient({
+      chainId = CHAIN_ID_MOCK,
+      networkClientType = NetworkClientType.Infura,
+    }: {
+      chainId?: Hex;
+      networkClientType?: NetworkClientType;
+    } = {}): {
+      controller: TransactionController;
+      messenger: ReturnType<typeof setupController>['messenger'];
+    } {
+      const { controller, messenger } = setupController();
+
+      multichainTrackingHelperMock.getNetworkClient.mockReturnValue({
+        configuration: { chainId, type: networkClientType },
+        id: NETWORK_CLIENT_ID_MOCK,
+      } as unknown as ReturnType<MultichainTrackingHelper['getNetworkClient']>);
+
+      getGasEstimateBufferMock.mockReturnValue(bufferMultiplierMock);
+
+      estimateGasMock.mockResolvedValue({
+        estimatedGas: gasMock,
+        blockGasLimit: blockGasLimitMock,
+        simulationFails: undefined,
+        isUpgradeWithData: false,
+      });
+
+      addGasBufferMock.mockReturnValue(expectedEstimatedGas);
+
+      return { controller, messenger };
+    }
+
+    it('returns estimated gas and simulation fails', async () => {
       const simulationFailsMock = {
         errorKey: 'testKey',
         reason: 'testReason',
@@ -1423,7 +1732,7 @@ describe('TransactionController', () => {
         },
       };
 
-      const { controller } = setupController();
+      const { controller } = setupWithNetworkClient();
 
       estimateGasMock.mockResolvedValue({
         estimatedGas: gasMock,
@@ -1432,10 +1741,8 @@ describe('TransactionController', () => {
         isUpgradeWithData: false,
       });
 
-      addGasBufferMock.mockReturnValue(expectedEstimatedGas);
-
       const { gas, simulationFails } = await controller.estimateGasBuffered(
-        transactionParamsMock,
+        transactionMock,
         multiplierMock,
         NETWORK_CLIENT_ID_MOCK,
       );
@@ -1446,7 +1753,7 @@ describe('TransactionController', () => {
         getSimulationConfig: expect.any(Function),
         messenger: expect.anything(),
         networkClientId: NETWORK_CLIENT_ID_MOCK,
-        txParams: transactionParamsMock,
+        txParams: transactionMock,
       });
 
       expect(addGasBufferMock).toHaveBeenCalledTimes(1);
@@ -1454,6 +1761,106 @@ describe('TransactionController', () => {
         gasMock,
         blockGasLimitMock,
         multiplierMock,
+      );
+
+      expect(getGasEstimateBufferMock).not.toHaveBeenCalled();
+      expect(gas).toBe(expectedEstimatedGas);
+      expect(simulationFails).toBe(simulationFailsMock);
+    });
+
+    it('uses the controller gas estimate buffer when multiplier is omitted', async () => {
+      const { controller } = setupWithNetworkClient({ chainId: '0x89' });
+
+      const { gas } = await controller.estimateGasBuffered(
+        transactionMock,
+        undefined,
+        NETWORK_CLIENT_ID_MOCK,
+      );
+
+      expect(getGasEstimateBufferMock).toHaveBeenCalledWith({
+        chainId: '0x89',
+        isCustomRPC: false,
+        isUpgradeWithData: false,
+        messenger: expect.anything(),
+      });
+
+      expect(addGasBufferMock).toHaveBeenCalledWith(
+        gasMock,
+        blockGasLimitMock,
+        bufferMultiplierMock,
+      );
+
+      expect(gas).toBe(expectedEstimatedGas);
+    });
+
+    it('passes a custom network client as isCustomRPC', async () => {
+      const { controller } = setupWithNetworkClient({
+        networkClientType: NetworkClientType.Custom,
+      });
+
+      await controller.estimateGasBuffered(
+        transactionMock,
+        undefined,
+        NETWORK_CLIENT_ID_MOCK,
+      );
+
+      expect(getGasEstimateBufferMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isCustomRPC: true,
+          isUpgradeWithData: false,
+        }),
+      );
+    });
+
+    it('passes isUpgradeWithData from the estimate', async () => {
+      const { controller } = setupWithNetworkClient();
+
+      estimateGasMock.mockResolvedValue({
+        estimatedGas: gasMock,
+        blockGasLimit: blockGasLimitMock,
+        simulationFails: undefined,
+        isUpgradeWithData: true,
+      });
+
+      await controller.estimateGasBuffered(
+        transactionMock,
+        undefined,
+        NETWORK_CLIENT_ID_MOCK,
+      );
+
+      expect(getGasEstimateBufferMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          isCustomRPC: false,
+          isUpgradeWithData: true,
+        }),
+      );
+    });
+
+    it('applies the controller gas estimate buffer when simulation fails', async () => {
+      const simulationFailsMock = {
+        errorKey: 'testKey',
+        debug: {},
+      };
+
+      const { controller } = setupWithNetworkClient();
+
+      estimateGasMock.mockResolvedValue({
+        estimatedGas: gasMock,
+        blockGasLimit: blockGasLimitMock,
+        simulationFails: simulationFailsMock,
+        isUpgradeWithData: false,
+      });
+
+      const { gas, simulationFails } = await controller.estimateGasBuffered(
+        transactionMock,
+        undefined,
+        NETWORK_CLIENT_ID_MOCK,
+      );
+
+      expect(addGasBufferMock).toHaveBeenCalledWith(
+        gasMock,
+        blockGasLimitMock,
+        bufferMultiplierMock,
       );
 
       expect(gas).toBe(expectedEstimatedGas);
@@ -6669,6 +7076,114 @@ describe('TransactionController', () => {
       expect(() =>
         controller.failTransaction('missing-id', new Error('Test failure')),
       ).toThrow('No transaction found with id missing-id');
+    });
+  });
+
+  describe('finalizeResumedTransaction', () => {
+    const approvedTransactionMock = {
+      ...TRANSACTION_META_MOCK,
+      hash: undefined,
+      status: TransactionStatus.approved as const,
+    } as unknown as TransactionMeta;
+
+    it('marks an approved transaction as submitted with the provided hash', () => {
+      const submittedListener = vi.fn();
+      const finishedListener = vi.fn();
+      const { controller, messenger } = setupController({
+        options: {
+          isResumable: () => true,
+          state: {
+            transactions: [approvedTransactionMock],
+          },
+        },
+      });
+      messenger.subscribe(
+        'TransactionController:transactionSubmitted',
+        submittedListener,
+      );
+      messenger.subscribe(
+        'TransactionController:transactionFinished',
+        finishedListener,
+      );
+
+      controller.finalizeResumedTransaction(approvedTransactionMock.id, '0x1');
+
+      expect(controller.state.transactions[0]).toMatchObject({
+        hash: '0x1',
+        status: TransactionStatus.submitted,
+        submittedTime: expect.any(Number),
+      });
+      expect(submittedListener).toHaveBeenCalledTimes(1);
+      expect(submittedListener).toHaveBeenCalledWith({
+        transactionMeta: expect.objectContaining({
+          hash: '0x1',
+          status: TransactionStatus.submitted,
+        }),
+      });
+      expect(finishedListener).toHaveBeenCalledTimes(1);
+      expect(finishedListener).toHaveBeenCalledWith(
+        expect.objectContaining({
+          hash: '0x1',
+          status: TransactionStatus.submitted,
+        }),
+      );
+    });
+
+    it('marks a signed transaction as submitted with the provided hash', () => {
+      const signedTransactionMock = {
+        ...TRANSACTION_META_MOCK,
+        hash: undefined,
+        status: TransactionStatus.signed as const,
+      } as unknown as TransactionMeta;
+      const { controller } = setupController({
+        options: {
+          isResumable: () => true,
+          state: {
+            transactions: [signedTransactionMock],
+          },
+        },
+      });
+
+      controller.finalizeResumedTransaction(signedTransactionMock.id, '0x1');
+
+      expect(controller.state.transactions[0]).toMatchObject({
+        hash: '0x1',
+        status: TransactionStatus.submitted,
+      });
+    });
+
+    it.each([TransactionStatus.submitted, TransactionStatus.confirmed])(
+      'throws without changing state when transaction status is %s',
+      (status) => {
+        const transactionMock = {
+          ...TRANSACTION_META_MOCK,
+          hash: '0x2',
+          status,
+        } as unknown as TransactionMeta;
+        const { controller } = setupController({
+          options: {
+            state: {
+              transactions: [transactionMock],
+            },
+          },
+        });
+
+        expect(() =>
+          controller.finalizeResumedTransaction(transactionMock.id, '0x1'),
+        ).toThrow(
+          `Cannot finalize resumed transaction ${transactionMock.id}: status is ${status}`,
+        );
+        expect(controller.state.transactions[0]).toStrictEqual(transactionMock);
+      },
+    );
+
+    it('throws if the transaction does not exist', () => {
+      const { controller } = setupController();
+
+      expect(() =>
+        controller.finalizeResumedTransaction('missing-id', '0x1'),
+      ).toThrow('No transaction found with id missing-id');
+      expect(controller.state.transactions).toStrictEqual([]);
     });
   });
 

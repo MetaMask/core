@@ -8,14 +8,19 @@ import type {
   QuoteRequest,
   TransactionPayQuote,
 } from '../../types.js';
-import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
+import {
+  getServerEnabledTransactionTypes,
+  isServerEnabled,
+} from '../../utils/feature-flags.js';
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
 import { getServerQuotes } from './server-quotes.js';
+import { resumeServerQuote } from './server-resume.js';
 import { submitServerQuotes } from './server-submit.js';
 import { ServerStrategy } from './ServerStrategy.js';
 import type { ServerQuote } from './types.js';
 
 vi.mock(import('./server-quotes.js'));
+vi.mock(import('./server-resume.js'));
 vi.mock(import('./server-submit.js'));
 vi.mock(import('../../utils/feature-flags.js'));
 vi.mock(import('../../utils/max-quote.js'));
@@ -43,19 +48,20 @@ const SUPPORTS_REQUEST_MOCK = {
 
 describe('ServerStrategy', () => {
   const getServerQuotesMock = vi.mocked(getServerQuotes);
+  const resumeServerQuoteMock = vi.mocked(resumeServerQuote);
   const submitServerQuotesMock = vi.mocked(submitServerQuotes);
-  const getPayStrategiesConfigMock = vi.mocked(getPayStrategiesConfig);
+  const isServerEnabledMock = vi.mocked(isServerEnabled);
+  const getServerEnabledTransactionTypesMock = vi.mocked(
+    getServerEnabledTransactionTypes,
+  );
 
   beforeEach(() => {
     vi.resetAllMocks();
     getServerQuotesMock.mockResolvedValue([QUOTE_MOCK]);
-    getPayStrategiesConfigMock.mockReturnValue({
-      server: {
-        enabled: true,
-        enabledTransactionTypes: [TransactionType.perpsDeposit],
-      },
-      relay: { enabled: false },
-    } as ReturnType<typeof getPayStrategiesConfig>);
+    isServerEnabledMock.mockReturnValue(true);
+    getServerEnabledTransactionTypesMock.mockReturnValue([
+      TransactionType.perpsDeposit,
+    ]);
   });
 
   describe('supports', () => {
@@ -64,27 +70,67 @@ describe('ServerStrategy', () => {
     });
 
     it('returns false when server strategy is disabled', () => {
-      getPayStrategiesConfigMock.mockReturnValue({
-        server: {
-          enabled: false,
-          enabledTransactionTypes: [TransactionType.perpsDeposit],
-        },
-        relay: { enabled: true },
-      } as ReturnType<typeof getPayStrategiesConfig>);
+      isServerEnabledMock.mockReturnValue(false);
+      getServerEnabledTransactionTypesMock.mockReturnValue([
+        TransactionType.perpsDeposit,
+      ]);
 
       expect(new ServerStrategy().supports(SUPPORTS_REQUEST_MOCK)).toBe(false);
     });
 
     it('returns false when the flow is not allowlisted', () => {
-      getPayStrategiesConfigMock.mockReturnValue({
-        server: {
-          enabled: true,
-          enabledTransactionTypes: [] as TransactionType[],
-        },
-        relay: { enabled: false },
-      } as ReturnType<typeof getPayStrategiesConfig>);
+      isServerEnabledMock.mockReturnValue(true);
+      getServerEnabledTransactionTypesMock.mockReturnValue([]);
 
       expect(new ServerStrategy().supports(SUPPORTS_REQUEST_MOCK)).toBe(false);
+    });
+
+    it('returns false for a true exact output request when the flow is not allowlisted', () => {
+      isServerEnabledMock.mockReturnValue(true);
+      getServerEnabledTransactionTypesMock.mockReturnValue([]);
+
+      expect(
+        new ServerStrategy().supports({
+          ...SUPPORTS_REQUEST_MOCK,
+          requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
+        }),
+      ).toBe(false);
+    });
+
+    it('returns true for a true exact output request when the flow is allowlisted', () => {
+      expect(
+        new ServerStrategy().supports({
+          ...SUPPORTS_REQUEST_MOCK,
+          requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
+        }),
+      ).toBe(true);
+    });
+
+    it('returns false for a true exact output request when server strategy is disabled', () => {
+      isServerEnabledMock.mockReturnValue(false);
+      getServerEnabledTransactionTypesMock.mockReturnValue([]);
+
+      expect(
+        new ServerStrategy().supports({
+          ...SUPPORTS_REQUEST_MOCK,
+          requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
+        }),
+      ).toBe(false);
+    });
+
+    it('returns false for a true exact output request with the maximum amount', () => {
+      expect(
+        new ServerStrategy().supports({
+          ...SUPPORTS_REQUEST_MOCK,
+          requests: [
+            {
+              ...QUOTE_REQUEST_MOCK,
+              isTrueExactOutput: true,
+              isMaxAmount: true,
+            },
+          ],
+        }),
+      ).toBe(false);
     });
 
     it('returns false when a request has a non-EVM source asset', () => {
@@ -190,6 +236,63 @@ describe('ServerStrategy', () => {
           transaction: { txParams: { from: '0x1' } } as TransactionMeta,
         }),
       ).rejects.toThrow('Server submit: plain string error');
+    });
+  });
+
+  describe('canResume', () => {
+    it('returns true when a server request is persisted', () => {
+      expect(
+        new ServerStrategy().canResume({
+          metamaskPay: { provider: 'relay', requestId: 'id' },
+        } as TransactionMeta),
+      ).toBe(true);
+    });
+
+    it.each([
+      ['provider', { requestId: 'id' }],
+      ['request ID', { provider: 'relay' }],
+    ])('returns false when no %s is persisted', (_, metamaskPay) => {
+      expect(
+        new ServerStrategy().canResume({ metamaskPay } as TransactionMeta),
+      ).toBe(false);
+    });
+
+    it('returns false when no server request is persisted', () => {
+      expect(
+        new ServerStrategy().canResume({ metamaskPay: {} } as TransactionMeta),
+      ).toBe(false);
+    });
+  });
+
+  describe('resume', () => {
+    const RESUME_REQUEST_MOCK = {
+      messenger: {} as TransactionPayControllerMessenger,
+      transaction: { id: 'tx-1' } as TransactionMeta,
+    };
+
+    it('returns result from util', async () => {
+      resumeServerQuoteMock.mockResolvedValue({ transactionHash: '0xabc' });
+
+      const result = await new ServerStrategy().resume(RESUME_REQUEST_MOCK);
+
+      expect(result).toStrictEqual({ transactionHash: '0xabc' });
+      expect(resumeServerQuoteMock).toHaveBeenCalledWith(RESUME_REQUEST_MOCK);
+    });
+
+    it('wraps errors', async () => {
+      resumeServerQuoteMock.mockRejectedValue(new Error('boom'));
+
+      await expect(
+        new ServerStrategy().resume(RESUME_REQUEST_MOCK),
+      ).rejects.toThrow('Server resume: boom');
+    });
+
+    it('wraps non-Error throws using String()', async () => {
+      resumeServerQuoteMock.mockRejectedValue('plain string error');
+
+      await expect(
+        new ServerStrategy().resume(RESUME_REQUEST_MOCK),
+      ).rejects.toThrow('Server resume: plain string error');
     });
   });
 });

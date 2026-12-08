@@ -58,7 +58,7 @@ async function deriveLabeled(
   info: string,
   length: number,
 ): Promise<Uint8Array<ArrayBuffer>> {
-  return hkdfSha256(
+  return await hkdfSha256(
     localUserSecret,
     new Uint8Array(),
     stringToBytes(info),

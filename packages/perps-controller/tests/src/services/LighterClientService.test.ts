@@ -209,7 +209,7 @@ describe('LighterClientService', () => {
   describe('network resolution', () => {
     it('uses the testnet base URL in testnet mode', () => {
       expect(buildService(true).baseUrl).toBe(
-        'https://testnet.zklighter.elliot.ai',
+        'https://api.testnet.lighter.xyz',
       );
       expect(buildService(true).network).toBe('testnet');
     });
@@ -236,7 +236,7 @@ describe('LighterClientService', () => {
       expect(second).toStrictEqual([ORDER_BOOK]);
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(fetchMock).toHaveBeenCalledWith(
-        'https://testnet.zklighter.elliot.ai/api/v1/orderBooks',
+        'https://api.testnet.lighter.xyz/api/v1/orderBooks',
         expect.objectContaining({ method: 'GET' }),
       );
     });
@@ -362,7 +362,7 @@ describe('LighterClientService', () => {
         nonce: 42,
       });
       expect(fetchMock).toHaveBeenCalledWith(
-        'https://testnet.zklighter.elliot.ai/api/v1/tx?by=hash&value=aabbccdd',
+        'https://api.testnet.lighter.xyz/api/v1/tx?by=hash&value=aabbccdd',
         expect.objectContaining({ method: 'GET' }),
       );
     });
@@ -413,7 +413,7 @@ describe('LighterClientService', () => {
       const service = buildService();
       await service.getInactiveOrders(28, 'auth-token', 100, 'abc/def', 2);
       expect(fetchMock).toHaveBeenCalledWith(
-        'https://testnet.zklighter.elliot.ai/api/v1/accountInactiveOrders?account_index=28&limit=100&cursor=abc%2Fdef&market_id=2',
+        'https://api.testnet.lighter.xyz/api/v1/accountInactiveOrders?account_index=28&limit=100&cursor=abc%2Fdef&market_id=2',
         expect.objectContaining({ method: 'GET' }),
       );
     });
@@ -538,7 +538,7 @@ describe('LighterClientService', () => {
       fetchMock.mockResolvedValue(mockJsonResponse({ code: 200, orders: [] }));
       await buildService().getOrdersByClientIds(28, 'auth-token', ['12', '34']);
       expect(fetchMock).toHaveBeenCalledWith(
-        'https://testnet.zklighter.elliot.ai/api/v1/accountOrders?account_index=28&client_order_indexes=12%2C34',
+        'https://api.testnet.lighter.xyz/api/v1/accountOrders?account_index=28&client_order_indexes=12%2C34',
         expect.objectContaining({ headers: { authorization: 'auth-token' } }),
       );
     });
@@ -1085,6 +1085,49 @@ describe('LighterClientService', () => {
       },
     );
 
+    it('accepts a flat account row with no initial margin fraction', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          accounts: [
+            {
+              code: 200,
+              account_type: 0,
+              index: 28,
+              l1_address: '0xabc',
+              cancel_all_time: 0,
+              total_order_count: 0,
+              pending_order_count: 0,
+              status: 1,
+              collateral: '10000',
+              available_balance: '10000',
+              positions: [
+                {
+                  market_id: 1,
+                  symbol: 'BTC',
+                  open_order_count: 0,
+                  sign: 1,
+                  position: '0',
+                  avg_entry_price: '0',
+                  position_value: '0',
+                  unrealized_pnl: '0',
+                  realized_pnl: '0',
+                  liquidation_price: '0',
+                },
+              ],
+            },
+          ],
+        }),
+      );
+      const account = await buildService().getAccountByIndex(28);
+      expect(account.accounts[0].positions?.[0]).toMatchObject({
+        position: '0',
+      });
+      expect(
+        account.accounts[0].positions?.[0].initialMarginFraction,
+      ).toBeUndefined();
+    });
+
     it('queries the account by index', async () => {
       fetchMock.mockResolvedValue(
         mockJsonResponse({ code: 200, accounts: [] }),
@@ -1235,6 +1278,64 @@ describe('LighterClientService', () => {
     });
   });
 
+  describe('sendTxBatch', () => {
+    it('posts parallel form-encoded arrays without altering signed payloads', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({ code: 200, tx_hash: ['a', 'b'] }),
+      );
+      const infos = ['{"sig":"+&="}', '{"Nonce":43}'];
+      expect(await buildService().sendTxBatch([14, 15], infos)).toStrictEqual([
+        'a',
+        'b',
+      ]);
+      const [url, init] = fetchMock.mock.calls[0] as [
+        string,
+        { method: string; headers: Record<string, string>; body: string },
+      ];
+      expect(url).toBe('https://api.testnet.lighter.xyz/api/v1/sendTxBatch');
+      expect(init.method).toBe('POST');
+      expect(init.headers['content-type']).toBe(
+        'application/x-www-form-urlencoded',
+      );
+      expect(Object.fromEntries(new URLSearchParams(init.body))).toStrictEqual({
+        tx_types: '[14,15]',
+        tx_infos: JSON.stringify(infos),
+      });
+    });
+
+    it.each([
+      {},
+      { code: 200 },
+      { code: 200, tx_hash: 'one' },
+      { code: 200, tx_hash: [4] },
+      { code: 400, message: 'rejected' },
+    ])('rejects invalid success body %j', async (payload) => {
+      fetchMock.mockResolvedValue(mockJsonResponse(payload));
+      await expect(buildService().sendTxBatch([14], ['{}'])).rejects.toThrow(
+        LighterApiError,
+      );
+    });
+
+    it('rejects unpaired types and payloads before dispatch', async () => {
+      await expect(buildService().sendTxBatch([14], [])).rejects.toThrow(
+        'equal lengths',
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('preserves the application code on a batch HTTP rejection', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({ code: 21100, message: 'Bad nonce' }, false, 400),
+      );
+      await expect(
+        buildService().sendTxBatch([14], ['{}']),
+      ).rejects.toMatchObject({
+        code: 21100,
+        message: 'Bad nonce',
+      });
+    });
+  });
+
   describe('sendTx', () => {
     it('posts form-encoded tx_type and tx_info', async () => {
       fetchMock.mockResolvedValue(
@@ -1245,7 +1346,7 @@ describe('LighterClientService', () => {
 
       expect(result.txHash).toBe('0xhash');
       const [url, init] = fetchMock.mock.calls[0];
-      expect(url).toBe('https://testnet.zklighter.elliot.ai/api/v1/sendTx');
+      expect(url).toBe('https://api.testnet.lighter.xyz/api/v1/sendTx');
       expect(init.method).toBe('POST');
       expect(init.headers).toStrictEqual({
         'content-type': 'application/x-www-form-urlencoded',

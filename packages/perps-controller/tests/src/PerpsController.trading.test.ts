@@ -9,8 +9,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked, MockedClass } from 'vitest';
 
-import { createMockHyperLiquidProvider } from '../helpers/providerMocks.js';
 import {
+  createMockHyperLiquidProvider,
+  createMockOrder,
+} from '../helpers/providerMocks.js';
+import {
+  createDeferred,
   createMockInfrastructure,
   createMockMessenger,
 } from '../helpers/serviceMocks.js';
@@ -18,7 +22,7 @@ import {
 vi.mock('@nktkas/hyperliquid', () => ({}));
 
 import {
-  CHASE_ORDER_CONFIG,
+  STREAM_RETRY_CONFIG,
   TWAP_ORDER_CONFIG,
 } from '../../src/constants/perpsConfig.js';
 import {
@@ -27,6 +31,8 @@ import {
   InitializationState,
 } from '../../src/PerpsController.js';
 import type { PerpsControllerState } from '../../src/PerpsController.js';
+import { PERPS_ERROR_CODES } from '../../src/perpsErrorCodes.js';
+import { AggregatedPerpsProvider } from '../../src/providers/AggregatedPerpsProvider.js';
 import { HyperLiquidProvider } from '../../src/providers/HyperLiquidProvider.js';
 import * as accountServiceModule from '../../src/services/AccountService.js';
 import * as dataLakeServiceModule from '../../src/services/DataLakeService.js';
@@ -39,7 +45,9 @@ import type {
   CancelOrderResult,
   ChaseOrder,
   ChaseOrderLists,
+  Order,
   PerpsProvider,
+  Position,
   PerpsPlatformDependencies,
   PerpsProviderType,
   SubscribeTwapOrdersParams,
@@ -116,6 +124,8 @@ const mockMarketDataServiceInstance = {
   getBlockExplorerUrl: vi.fn(),
   getOrderFills: vi.fn(),
   getOrders: vi.fn(),
+  getOpenOrders:
+    vi.fn<marketDataServiceModule.MarketDataService['getOpenOrders']>(),
   getFunding: vi.fn(),
 };
 vi.mock('../../src/services/MarketDataService', () => ({
@@ -339,9 +349,13 @@ class TestablePerpsController extends PerpsController {
    * Test accessor for protected method reportOrderToDataLake.
    * Wrapper is necessary because protected methods can't be called from test code.
    * @param data
+   * @param provider
    */
-  public testReportOrderToDataLake(data: any): Promise<any> {
-    return this.reportOrderToDataLake(data);
+  public testReportOrderToDataLake(
+    data: any,
+    provider: PerpsProvider,
+  ): Promise<any> {
+    return this.reportOrderToDataLake(data, provider);
   }
 
   public testHasStandaloneProvider(): boolean {
@@ -702,6 +716,35 @@ describe('PerpsController', () => {
       );
     });
 
+    it('hands the trading service the open positions so an unnamed-mode order reports its margin type', async () => {
+      const crossPosition = {
+        symbol: 'BTC',
+        size: '0.1',
+        leverage: { type: 'cross', value: 10 },
+      } as Position;
+      const orderParams = {
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        orderType: 'market' as const,
+      };
+
+      markControllerAsInitialized();
+      controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+      vi.spyOn(controller, 'getPositions').mockResolvedValue([crossPosition]);
+      const placeOrder = vi
+        .spyOn(mockTradingServiceInstance, 'placeOrder')
+        .mockResolvedValue({ success: true, orderId: 'order-123' });
+
+      await controller.placeOrder(orderParams);
+
+      // No marginMode is named, so the service reads the position from here.
+      const { context } = placeOrder.mock.calls[0][0];
+      await expect(context.getPositions?.()).resolves.toStrictEqual([
+        crossPosition,
+      ]);
+    });
+
     it('handles placeOrder error', async () => {
       const orderParams = {
         symbol: 'BTC',
@@ -827,6 +870,24 @@ describe('PerpsController', () => {
       startedAt: 1,
       status: 'active' as const,
     };
+
+    let chaseListeners: Set<() => void>;
+
+    /** Report a chase change from the provider and let its reads settle. */
+    const reportChaseChange = async (): Promise<void> => {
+      chaseListeners.forEach((listener) => listener());
+      await vi.advanceTimersByTimeAsync(STREAM_RETRY_CONFIG.BaseDelayMs * 3);
+    };
+
+    beforeEach(() => {
+      chaseListeners = new Set();
+      mockProvider.subscribeToChaseOrderChanges = vi.fn(({ callback }) => {
+        chaseListeners.add(callback);
+        return () => {
+          chaseListeners.delete(callback);
+        };
+      });
+    });
 
     it('reads Chase lifecycle state from the active provider', async () => {
       markControllerAsInitialized();
@@ -954,7 +1015,7 @@ describe('PerpsController', () => {
           // empty, then its own stream reports a new TWAP.
           streams[0].callback([{ ...twapOrder, orderId: 'old' }]);
           await vi.advanceTimersByTimeAsync(
-            TWAP_ORDER_CONFIG.RefreshIntervalMs,
+            TWAP_ORDER_CONFIG.StreamCatchUpIntervalMs,
           );
           streams[1].callback([{ ...twapOrder, orderId: 'new' }]);
           stop();
@@ -972,7 +1033,7 @@ describe('PerpsController', () => {
       },
     );
 
-    it('opens the live TWAP stream only once the provider is ready, and again after a reconnect', async () => {
+    it('opens no live TWAP stream before the provider is ready, and opens it again after a reconnect', async () => {
       vi.useFakeTimers();
       try {
         controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
@@ -991,14 +1052,18 @@ describe('PerpsController', () => {
             .forEach(([, handler]) => (handler as () => void)());
         const callback = vi.fn();
 
-        // Subscribed before the provider is ready: no stream yet.
-        const stop = controller.subscribeToLiveTwapOrders({ callback });
+        // Subscribed before the provider is ready: no stream yet. Such a
+        // channel opens on the next successful init (stream context tests).
+        const stopPending = controller.subscribeToLiveTwapOrders({
+          callback: vi.fn(),
+        });
         await vi.advanceTimersByTimeAsync(0);
 
         expect(mockProvider.subscribeToTwapOrders).not.toHaveBeenCalled();
+        stopPending();
 
         markControllerAsInitialized();
-        fireStateChanged();
+        const stop = controller.subscribeToLiveTwapOrders({ callback });
         await vi.advanceTimersByTimeAsync(0);
 
         expect(streams).toHaveLength(1);
@@ -1220,9 +1285,7 @@ describe('PerpsController', () => {
           symbol: chaseOrder.symbol,
           orderType: 'chase',
         });
-        await vi.advanceTimersByTimeAsync(
-          CHASE_ORDER_CONFIG.RefreshIntervalMs * 3,
-        );
+        await reportChaseChange();
         stop();
 
         expect(callback).toHaveBeenLastCalledWith({
@@ -1258,9 +1321,7 @@ describe('PerpsController', () => {
         const stop = controller.subscribeToChaseOrderLists({ callback });
         await vi.advanceTimersByTimeAsync(0);
         await controller.cancelOrder({ orderId: '55', symbol: 'ETH' });
-        await vi.advanceTimersByTimeAsync(
-          CHASE_ORDER_CONFIG.RefreshIntervalMs * 3,
-        );
+        await reportChaseChange();
         stop();
 
         expect(callback).toHaveBeenLastCalledWith({
@@ -1293,9 +1354,7 @@ describe('PerpsController', () => {
           symbol: chaseOrder.symbol,
           orderType: 'chase',
         });
-        await vi.advanceTimersByTimeAsync(
-          CHASE_ORDER_CONFIG.RefreshIntervalMs * 3,
-        );
+        await reportChaseChange();
         stop();
 
         // Success alone does not prove canceled, so nothing is invented.
@@ -1387,9 +1446,7 @@ describe('PerpsController', () => {
           await vi.advanceTimersByTimeAsync(0);
           finishCancel?.(canceled);
           const result = await cancel;
-          await vi.advanceTimersByTimeAsync(
-            CHASE_ORDER_CONFIG.RefreshIntervalMs * 2,
-          );
+          await reportChaseChange();
           stopBefore();
           stopAfter();
 
@@ -1421,7 +1478,8 @@ describe('PerpsController', () => {
         const callback = vi.fn();
 
         const stop = controller.subscribeToChaseOrderLists({ callback });
-        await vi.advanceTimersByTimeAsync(CHASE_ORDER_CONFIG.RefreshIntervalMs);
+        await vi.advanceTimersByTimeAsync(0);
+        await reportChaseChange();
         // The second read is still pending when the network switches.
         controller.testUpdate((state) => {
           state.isTestnet = true;
@@ -1451,6 +1509,201 @@ describe('PerpsController', () => {
   });
 
   describe('cancelOrders', () => {
+    const order = { symbol: 'BTC', orderId: '123' } as Order;
+    const protection = {
+      ...order,
+      orderId: '124',
+      detailedOrderType: 'Stop Market',
+    } as Order;
+
+    const useRealBatchService = async (): Promise<void> => {
+      mockMarketDataServiceInstance.getOpenOrders.mockImplementation(
+        ({ provider, params }) => provider.getOpenOrders(params),
+      );
+      const { TradingService } = await vi.importActual<
+        typeof tradingServiceModule
+      >('../../src/services/TradingService.js');
+      const service = new TradingService(mockInfrastructure);
+      mockTradingServiceInstance.cancelOrders.mockImplementation(
+        service.cancelOrders.bind(service),
+      );
+    };
+
+    it.each([{ orderIds: [] }, { symbols: [] }])(
+      'leaves orders and protection untouched for %j',
+      async (params) => {
+        markControllerAsInitialized();
+        controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+        await useRealBatchService();
+        mockProvider.getOpenOrders.mockResolvedValue([order, protection]);
+
+        const result = await controller.cancelOrders(params);
+
+        expect(result).toStrictEqual({
+          success: false,
+          status: 'none',
+          successCount: 0,
+          failureCount: 0,
+          results: [],
+        });
+        expect(mockProvider.getOpenOrders).not.toHaveBeenCalled();
+        expect(mockProvider.cancelOrders).not.toHaveBeenCalled();
+      },
+    );
+
+    it('rejects an outstanding batch snapshot across an account switch on the same provider', async () => {
+      markControllerAsInitialized();
+      controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+      await useRealBatchService();
+      const entered = createDeferred<void>();
+      const hold = createDeferred<Order[]>();
+      mockProvider.getOpenOrders.mockImplementationOnce(async () => {
+        entered.resolve();
+        return hold.promise;
+      });
+      const result = controller.cancelOrders({ cancelAll: true });
+      const refusal = expect(result).rejects.toThrow(
+        PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
+      );
+      await entered.promise;
+      selectedAddress = '0x9999999999999999999999999999999999999999';
+      hold.resolve([order]);
+
+      await refusal;
+      expect(mockProvider.cancelOrders).not.toHaveBeenCalled();
+    });
+
+    it('cancels one qualified selection across venues with a colliding local ID', async () => {
+      markControllerAsInitialized();
+      await useRealBatchService();
+      const lighter = createMockHyperLiquidProvider();
+      mockProvider.getOpenOrders.mockResolvedValue([order, protection]);
+      lighter.getOpenOrders.mockResolvedValue([order]);
+      mockProvider.cancelOrders.mockResolvedValue({
+        success: true,
+        successCount: 1,
+        failureCount: 0,
+        results: [{ ...order, success: true }],
+      });
+      lighter.cancelOrders.mockRejectedValue(new Error('refused'));
+      const aggregated = new AggregatedPerpsProvider({
+        providers: new Map([
+          ['hyperliquid', mockProvider],
+          ['lighter', lighter],
+        ]),
+        defaultProvider: 'hyperliquid',
+        infrastructure: mockInfrastructure,
+      });
+      controller.testSetProviders(new Map([['hyperliquid', aggregated]]));
+
+      const result = await controller.cancelOrders({
+        orders: [
+          { orderId: '123', providerId: 'hyperliquid' },
+          { orderId: '123', providerId: 'lighter' },
+        ],
+      });
+
+      expect(result.successCount).toBe(1);
+      expect(result.failureCount).toBe(1);
+      expect(result.results).toStrictEqual([
+        {
+          orderId: '123',
+          symbol: 'BTC',
+          providerId: 'hyperliquid',
+          success: true,
+        },
+        {
+          orderId: '123',
+          symbol: 'BTC',
+          providerId: 'lighter',
+          success: false,
+          error: 'refused',
+        },
+      ]);
+      expect(mockProvider.cancelOrders).toHaveBeenCalledWith([
+        { orderId: '123', symbol: 'BTC', providerId: 'hyperliquid' },
+      ]);
+    });
+
+    it('rejects a mixed qualified selection after switching to a direct provider', async () => {
+      markControllerAsInitialized();
+      await useRealBatchService();
+      const lighter = createMockHyperLiquidProvider();
+      const aggregated = new AggregatedPerpsProvider({
+        providers: new Map([
+          ['hyperliquid', mockProvider],
+          ['lighter', lighter],
+        ]),
+        defaultProvider: 'hyperliquid',
+        infrastructure: mockInfrastructure,
+      });
+      controller.testSetProviders(new Map([['hyperliquid', aggregated]]));
+      const orders = [
+        { ...order, providerId: 'hyperliquid' as const },
+        { ...order, providerId: 'lighter' as const },
+      ];
+      mockProvider.getOpenOrders.mockResolvedValue([order]);
+      lighter.getOpenOrders.mockResolvedValue([order]);
+      mockProvider.cancelOrders.mockResolvedValue({
+        success: true,
+        successCount: 1,
+        failureCount: 0,
+        results: [{ ...order, success: true }],
+      });
+
+      controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+      await expect(controller.cancelOrders({ orders })).rejects.toThrow(
+        PERPS_ERROR_CODES.PROVIDER_NOT_FOUND,
+      );
+      expect(mockProvider.getOpenOrders).not.toHaveBeenCalled();
+      expect(lighter.getOpenOrders).not.toHaveBeenCalled();
+      expect(mockProvider.cancelOrders).not.toHaveBeenCalled();
+      expect(lighter.cancelOrders).not.toHaveBeenCalled();
+
+      const result = await controller.cancelOrders({ orders: [orders[0]] });
+      expect(result.successCount).toBe(1);
+      expect(mockProvider.cancelOrders).toHaveBeenCalledWith([order]);
+    });
+
+    it.each([
+      { orders: null },
+      { orderIds: null },
+      { symbols: 'BTC' },
+      {
+        orders: [
+          { ...order, providerId: 'hyperliquid' },
+          { ...order, orderId: '456' },
+        ],
+      },
+    ])(
+      'rejects malformed selections before discovering orders: %j',
+      async (params) => {
+        markControllerAsInitialized();
+        await useRealBatchService();
+        const lighter = createMockHyperLiquidProvider();
+        const aggregated = new AggregatedPerpsProvider({
+          providers: new Map([
+            ['hyperliquid', mockProvider],
+            ['lighter', lighter],
+          ]),
+          defaultProvider: 'hyperliquid',
+          infrastructure: mockInfrastructure,
+        });
+        controller.testSetProviders(new Map([['hyperliquid', aggregated]]));
+        mockProvider.getOpenOrders.mockResolvedValue([order]);
+        lighter.getOpenOrders.mockResolvedValue([order]);
+
+        await expect(
+          // @ts-expect-error Invalid runtime selector intentionally bypasses the typed caller.
+          controller.cancelOrders(params),
+        ).rejects.toThrow(PERPS_ERROR_CODES.BATCH_CANCEL_FAILED);
+        expect(mockProvider.getOpenOrders).not.toHaveBeenCalled();
+        expect(lighter.getOpenOrders).not.toHaveBeenCalled();
+        expect(mockProvider.cancelOrders).not.toHaveBeenCalled();
+        expect(lighter.cancelOrders).not.toHaveBeenCalled();
+      },
+    );
+
     it('delegates to TradingService with withStreamPause callback', async () => {
       markControllerAsInitialized();
       controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
@@ -1497,6 +1750,38 @@ describe('PerpsController', () => {
       );
     });
 
+    it('holds Core orders deliveries during the operation and sends the latest once after it', async () => {
+      markControllerAsInitialized();
+      controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+      let push: (orders: Order[]) => void = () => undefined;
+      mockProvider.subscribeToOrders.mockImplementation((params) => {
+        push = params.callback;
+        return () => undefined;
+      });
+      const callback = vi.fn();
+      controller.subscribeToOrders({ callback });
+      const first = [createMockOrder({ orderId: 'first' })];
+      const latest = [createMockOrder({ orderId: 'latest' })];
+      vi.spyOn(mockTradingServiceInstance, 'cancelOrders').mockImplementation(
+        async (options: any) =>
+          options.withStreamPause(async () => {
+            push(first);
+            push(latest);
+            expect(callback).not.toHaveBeenCalled();
+            return {
+              success: true,
+              successCount: 0,
+              failureCount: 0,
+              results: [],
+            };
+          }, ['orders']),
+      );
+
+      await controller.cancelOrders({ cancelAll: true });
+
+      expect(callback.mock.calls).toStrictEqual([[latest]]);
+    });
+
     it('resumes streams even when operation throws error', async () => {
       markControllerAsInitialized();
       controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
@@ -1522,6 +1807,67 @@ describe('PerpsController', () => {
       expect(
         mockInfrastructure.streamManager.resumeChannel,
       ).toHaveBeenCalledWith('orders');
+    });
+  });
+
+  describe('batch result status', () => {
+    const batch = (successCount: number, failureCount: number) => ({
+      success: successCount > 0,
+      successCount,
+      failureCount,
+      results: [],
+    });
+
+    it.each([
+      ['all', 2, 0],
+      ['partial', 1, 1],
+      ['none', 0, 2],
+      ['none', 0, 0],
+    ] as const)(
+      'reports %s from cancelOrders with %i cancelled and %i failed',
+      async (status, successCount, failureCount) => {
+        markControllerAsInitialized();
+        controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+        vi.spyOn(mockTradingServiceInstance, 'cancelOrders').mockResolvedValue(
+          batch(successCount, failureCount),
+        );
+
+        const result = await controller.cancelOrders({ cancelAll: true });
+
+        expect(result.status).toBe(status);
+      },
+    );
+
+    it.each([
+      ['all', 2, 0],
+      ['partial', 1, 1],
+      ['none', 0, 2],
+    ] as const)(
+      'reports %s from closePositions with %i closed and %i failed',
+      async (status, successCount, failureCount) => {
+        markControllerAsInitialized();
+        controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+        vi.spyOn(
+          mockTradingServiceInstance,
+          'closePositions',
+        ).mockResolvedValue(batch(successCount, failureCount));
+
+        const result = await controller.closePositions({ closeAll: true });
+
+        expect(result.status).toBe(status);
+      },
+    );
+
+    it('keeps success true on a partial close, so status is what separates it', async () => {
+      markControllerAsInitialized();
+      controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+      vi.spyOn(mockTradingServiceInstance, 'closePositions').mockResolvedValue(
+        batch(1, 1),
+      );
+
+      const result = await controller.closePositions({ closeAll: true });
+
+      expect(result).toMatchObject({ success: true, status: 'partial' });
     });
   });
 
@@ -1560,9 +1906,12 @@ describe('PerpsController', () => {
   });
 
   describe('closePositions', () => {
-    it('delegates to TradingService.closePositions', async () => {
+    it('delegates to TradingService.closePositions and forwards position read options', async () => {
       markControllerAsInitialized();
       controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+      const getPositions = vi
+        .spyOn(controller, 'getPositions')
+        .mockResolvedValue([]);
 
       vi.spyOn(mockTradingServiceInstance, 'closePositions').mockResolvedValue({
         success: true,
@@ -1582,6 +1931,12 @@ describe('PerpsController', () => {
           context: expect.any(Object),
         }),
       );
+      const { context } =
+        mockTradingServiceInstance.closePositions.mock.calls[0][0];
+      await context.getPositions?.({ throwOnUnavailable: true });
+      expect(getPositions).toHaveBeenCalledExactlyOnceWith({
+        throwOnUnavailable: true,
+      });
     });
   });
 
@@ -1700,8 +2055,125 @@ describe('PerpsController', () => {
 
       const unsubscribe = controller.subscribeToPrices(params);
 
-      expect(unsubscribe).toBe(mockUnsubscribe);
-      expect(mockProvider.subscribeToPrices).toHaveBeenCalledWith(params);
+      expect(mockProvider.subscribeToPrices).toHaveBeenCalledWith(
+        expect.objectContaining({ callback: expect.any(Function) }),
+      );
+      unsubscribe();
+      expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
+    });
+
+    describe('shared stream channels', () => {
+      beforeEach(() => {
+        markControllerAsInitialized();
+        controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+      });
+
+      it('opens one venue subscription for equal parameters and stops it with the last reader', () => {
+        const stop = vi.fn();
+        mockProvider.subscribeToPrices.mockReturnValue(stop);
+
+        const leaveFirst = controller.subscribeToPrices({
+          symbols: ['BTC'],
+          callback: vi.fn(),
+        });
+        const leaveSecond = controller.subscribeToPrices({
+          symbols: ['BTC'],
+          callback: vi.fn(),
+          throttleMs: 1000,
+        });
+
+        expect(mockProvider.subscribeToPrices).toHaveBeenCalledTimes(1);
+        expect(mockProvider.subscribeToPrices).toHaveBeenCalledWith(
+          expect.objectContaining({ throttleMs: undefined }),
+        );
+        leaveFirst();
+        expect(stop).not.toHaveBeenCalled();
+        leaveSecond();
+        expect(stop).toHaveBeenCalledTimes(1);
+      });
+
+      it('opens a separate venue subscription for other parameters', () => {
+        mockProvider.subscribeToPrices.mockReturnValue(vi.fn());
+
+        controller.subscribeToPrices({ symbols: ['BTC'], callback: vi.fn() });
+        controller.subscribeToPrices({ symbols: ['ETH'], callback: vi.fn() });
+
+        expect(mockProvider.subscribeToPrices).toHaveBeenCalledTimes(2);
+      });
+
+      it('replays the last positions to a reader that joins later', async () => {
+        let push: (positions: never[]) => void = () => undefined;
+        mockProvider.subscribeToPositions.mockImplementation(
+          (params: { callback: (positions: never[]) => void }) => {
+            push = params.callback;
+            return vi.fn();
+          },
+        );
+        controller.subscribeToPositions({ callback: vi.fn() });
+        push([]);
+
+        const late = vi.fn();
+        controller.subscribeToPositions({ callback: late });
+        await Promise.resolve();
+
+        expect(mockProvider.subscribeToPositions).toHaveBeenCalledTimes(1);
+        expect(late).toHaveBeenCalledWith([]);
+      });
+
+      it('never replays fills to a reader that joins later', async () => {
+        let push: (fills: never[]) => void = () => undefined;
+        mockProvider.subscribeToOrderFills.mockImplementation(
+          (params: { callback: (fills: never[]) => void }) => {
+            push = params.callback;
+            return vi.fn();
+          },
+        );
+        controller.subscribeToOrderFills({ callback: vi.fn() });
+        push([]);
+
+        const late = vi.fn();
+        controller.subscribeToOrderFills({ callback: late });
+        await Promise.resolve();
+
+        expect(late).not.toHaveBeenCalled();
+      });
+
+      it('reports a failure to a later reader when the first had no error handler', () => {
+        let fail: (error: Error) => void = () => undefined;
+        mockProvider.subscribeToOrders.mockImplementation(
+          (params: { onError?: (error: Error) => void }) => {
+            fail = params.onError ?? fail;
+            return vi.fn();
+          },
+        );
+        controller.subscribeToOrders({ callback: vi.fn() });
+        const onError = vi.fn();
+        controller.subscribeToOrders({ callback: vi.fn(), onError });
+
+        fail(new Error('setup lost'));
+
+        expect(onError).toHaveBeenCalledWith(new Error('setup lost'));
+      });
+
+      it('gives an orders reader that joins after an account switch its own channel', () => {
+        mockProvider.subscribeToOrders.mockReturnValue(vi.fn());
+        controller.subscribeToOrders({ callback: vi.fn() });
+
+        selectedAddress = '0x00000000000000000000000000000000000000b2';
+        controller.subscribeToOrders({ callback: vi.fn() });
+
+        expect(mockProvider.subscribeToOrders).toHaveBeenCalledTimes(2);
+      });
+
+      it('gives a reader that joins after an account switch its own channel', () => {
+        mockProvider.subscribeToPositions.mockReturnValue(vi.fn());
+        controller.subscribeToPositions({ callback: vi.fn() });
+
+        selectedAddress = '0x00000000000000000000000000000000000000b2';
+        controller.subscribeToPositions({ callback: vi.fn() });
+
+        expect(mockProvider.subscribeToPositions).toHaveBeenCalledTimes(2);
+      });
     });
   });
 });

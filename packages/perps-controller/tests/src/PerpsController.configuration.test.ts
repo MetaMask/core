@@ -365,9 +365,13 @@ class TestablePerpsController extends PerpsController {
    * Test accessor for protected method reportOrderToDataLake.
    * Wrapper is necessary because protected methods can't be called from test code.
    * @param data
+   * @param provider
    */
-  public testReportOrderToDataLake(data: any): Promise<any> {
-    return this.reportOrderToDataLake(data);
+  public testReportOrderToDataLake(
+    data: any,
+    provider: PerpsProvider,
+  ): Promise<any> {
+    return this.reportOrderToDataLake(data, provider);
   }
 
   public testHasStandaloneProvider(): boolean {
@@ -632,6 +636,26 @@ describe('PerpsController', () => {
       expect(result.success).toBe(true);
       expect(result.isTestnet).toBe(!initialTestnetState);
       expect(controller.state.isTestnet).toBe(!initialTestnetState);
+    });
+
+    it('drops balance entries observed on the previous network', async () => {
+      await controller.init();
+      controller.testUpdate((state) => {
+        state.perpsBalances = {
+          hyperliquid: {
+            totalBalance: '100',
+            unrealizedPnl: '0',
+            accountValue1dAgo: '90',
+            lastUpdated: 1,
+          },
+        };
+      });
+
+      const result = await controller.toggleTestnet();
+
+      expect(result.success).toBe(true);
+      // A mainnet balance and its history are not testnet observations.
+      expect(controller.state.perpsBalances).toStrictEqual({});
     });
 
     it('returns failure and rolls back isTestnet when init sets InitializationState.Failed', async () => {

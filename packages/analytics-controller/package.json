@@ -1,6 +1,6 @@
 {
   "name": "@metamask/analytics-controller",
-  "version": "4.3.1",
+  "version": "4.4.0",
   "description": "Common Analytics controller for event tracking",
   "keywords": [
     "Ethereum",
@@ -56,17 +56,18 @@
     "@metamask/config-registry-controller": "^6.0.0",
     "@metamask/geolocation-controller": "^2.0.0",
     "@metamask/messenger": "^3.0.0",
-    "@metamask/utils": "^12.0.2",
+    "@metamask/utils": "^12.1.0",
     "lodash-es": "^4.18.1",
-    "uuid": "^14.0.2"
+    "uuid": "^14.0.3"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
-    "rimraf": "^6.1.3",
+    "rimraf": "^6.1.4",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "7.1.1-rc",
-    "vitest": "5.0.3"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

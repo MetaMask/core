@@ -64,62 +64,51 @@ export class QuoteRoutingHelper {
   /**
    * Determine whether to skip building a no-op quote.
    *
-   * A no-op quote marks a genuine direct route. When a post-quote max flow
-   * has tokens but no requests (because all tokens were filtered out with
-   * amountRaw '0' funded by prepended transfer), no no-op quote should be
-   * returned. The UI should show a loading state until the amount is encoded.
-   *
-   * However, legitimate direct routes (same-token, skipIfBalance with sufficient
-   * balance, etc.) also have tokens but no requests. These should still get a
-   * no-op quote. The distinguishing factor is that pending tokens have amountRaw
-   * '0', while direct route tokens have non-zero amounts.
+   * A no-op quote marks a genuine direct route. Skip it for post-quote flows
+   * when:
+   * - There are no required tokens or the batch has no nested transactions
+   *   (e.g. an empty or unencoded placeholder batch whose direct route has not
+   *   been validated yet).
+   * - A max flow has only zero-amount tokens (pending transfer encoding).
    *
    * @param context - Context for the decision.
-   * @param context.isPostQuote - Whether this is a post-quote flow.
    * @param context.isMaxAmount - Whether this is a max amount transaction.
+   * @param context.isPostQuote - Whether this is a post-quote flow.
+   * @param context.nestedTransactions - Nested batch transactions, if any.
    * @param context.requests - Built quote requests.
    * @param context.tokens - Required tokens for the transaction.
-   * @returns True if no-op quote should be skipped (pending max post-quote scenario).
+   * @returns True if no-op quote should be skipped.
    */
   static shouldSkipNoOpQuote({
-    isPostQuote,
     isMaxAmount,
+    isPostQuote,
+    nestedTransactions,
     requests,
     tokens,
   }: {
-    isPostQuote?: boolean;
     isMaxAmount: boolean;
+    isPostQuote?: boolean;
+    nestedTransactions?: TransactionMeta['nestedTransactions'];
     requests: QuoteRequest[];
     tokens: TransactionPayRequiredToken[];
   }): boolean {
-    // Not a post-quote flow: normal behavior
-    if (!isPostQuote) {
-      return false;
-    }
-
-    // Not a max amount: normal behavior
-    if (!isMaxAmount) {
-      return false;
-    }
-
-    // Has requests: quote will be fetched, normal behavior
     if (requests.length > 0) {
       return false;
     }
 
-    // No tokens: this isn't a pending scenario, normal behavior
-    if (!tokens.length) {
+    if (!isPostQuote) {
       return false;
     }
 
-    // Check if all tokens have zero amounts (pending case) vs non-zero amounts
-    // (legitimate direct route like same-token or skipIfBalance). Only skip
-    // the no-op quote if amounts are truly pending (all zero).
-    const allTokensHaveZeroAmount = tokens.every(
-      (token) => token.amountRaw === '0',
-    );
+    if (!tokens?.length || nestedTransactions?.length === 0) {
+      return true;
+    }
 
-    return allTokensHaveZeroAmount;
+    if (!isMaxAmount) {
+      return false;
+    }
+
+    return tokens.every((token) => token.amountRaw === '0');
   }
 }
 
@@ -127,12 +116,22 @@ export class QuoteRoutingHelper {
  * Determine whether to skip building a no-op quote for this transaction.
  *
  * @param context - Context for the decision.
- * @returns True if no-op quote should be skipped (pending max post-quote scenario).
+ * @returns True if no-op quote should be skipped.
  */
 function shouldSkipNoOpQuote(
   context: Parameters<typeof QuoteRoutingHelper.shouldSkipNoOpQuote>[0],
 ): boolean {
   return QuoteRoutingHelper.shouldSkipNoOpQuote(context);
+}
+
+function isTransactionUnapproved(
+  transactionId: string,
+  messenger: TransactionPayControllerMessenger,
+): boolean {
+  return (
+    getTransaction(transactionId, messenger)?.status ===
+    TransactionStatus.unapproved
+  );
 }
 
 export type UpdateQuotesRequest = {
@@ -181,6 +180,7 @@ export async function updateQuotes(
     accountOverride,
     atomic: requestedAtomic,
     fiatPayment,
+    isTrueExactOutput,
     isHyperliquidSource,
     isMaxAmount,
     isPolymarketDepositWallet,
@@ -230,6 +230,13 @@ export async function updateQuotes(
       return false;
     }
 
+    if (!isTransactionUnapproved(transactionId, messenger)) {
+      log('Transaction is no longer unapproved before building requests', {
+        transactionId,
+      });
+      return false;
+    }
+
     // Refreshing the balance above re-derives max source amounts, so read the
     // latest values instead of the snapshot taken before the refresh. Using
     // the snapshot quotes a max amount against a stale balance, which requests
@@ -246,6 +253,7 @@ export async function updateQuotes(
         : undefined,
       atomic: requestedAtomic,
       from,
+      isTrueExactOutput,
       isHyperliquidSource,
       isMaxAmount: isMaxAmount ?? false,
       isPolymarketDepositWallet,
@@ -261,9 +269,10 @@ export async function updateQuotes(
 
     const supports7702 = accountSupports7702(messenger, from);
 
-    const isPendingMaxPostQuote = shouldSkipNoOpQuote({
-      isPostQuote,
+    const skipNoOpQuote = shouldSkipNoOpQuote({
       isMaxAmount: isMaxAmount ?? false,
+      isPostQuote,
+      nestedTransactions: transaction.nestedTransactions,
       requests,
       tokens,
     });
@@ -279,11 +288,18 @@ export async function updateQuotes(
       messenger,
       fiatPayment?.selectedPaymentMethodId,
       signal,
-      isPendingMaxPostQuote,
+      skipNoOpQuote,
     );
 
     if (signal.aborted) {
       log('Quote request aborted before persisting results', { transactionId });
+      return false;
+    }
+
+    if (!isTransactionUnapproved(transactionId, messenger)) {
+      log('Transaction is no longer unapproved before persisting results', {
+        transactionId,
+      });
       return false;
     }
 
@@ -331,7 +347,7 @@ export async function updateQuotes(
     }
     throw error;
   } finally {
-    if (!signal.aborted) {
+    if (!signal.aborted && isTransactionUnapproved(transactionId, messenger)) {
       updateTransactionData(transactionId, (data) => {
         data.isLoading = false;
       });
@@ -587,6 +603,7 @@ function getSourceAmounts(
  * @param request.accountOverride - Optional account receiving post-quote output.
  * @param request.atomic - Whether the target transaction is executed atomically with the Relay quote.
  * @param request.from - Address from which the transaction is sent.
+ * @param request.isTrueExactOutput - Whether the recipient must receive exactly the required amount.
  * @param request.isHyperliquidSource - Whether the source of funds is HyperLiquid.
  * @param request.isMaxAmount - Whether the transaction is a maximum amount transaction.
  * @param request.isPolymarketDepositWallet - Whether the source of funds is a Polymarket deposit wallet.
@@ -604,6 +621,7 @@ function buildQuoteRequests({
   accountOverride,
   atomic,
   from,
+  isTrueExactOutput,
   isHyperliquidSource,
   isMaxAmount,
   isPolymarketDepositWallet,
@@ -619,6 +637,7 @@ function buildQuoteRequests({
   accountOverride?: Hex;
   atomic?: boolean;
   from: Hex;
+  isTrueExactOutput?: boolean;
   isHyperliquidSource?: boolean;
   isMaxAmount: boolean;
   isPolymarketDepositWallet?: boolean;
@@ -668,6 +687,7 @@ function buildQuoteRequests({
     return {
       atomic,
       from,
+      ...(isTrueExactOutput ? { isTrueExactOutput } : {}),
       isMaxAmount,
       paymentOverride,
       refundTo,
@@ -838,6 +858,13 @@ async function refreshPaymentTokenBalance({
       return paymentToken;
     }
 
+    if (!isTransactionUnapproved(transactionId, messenger)) {
+      log('Transaction is no longer unapproved after balance refresh', {
+        transactionId,
+      });
+      return paymentToken;
+    }
+
     const {
       raw: balanceRaw,
       human: balanceHuman,
@@ -940,7 +967,7 @@ function refreshNonEvmPaymentTokenBalance({
  * @param messenger - Controller messenger.
  * @param fiatPaymentMethod - Selected fiat payment method ID, if applicable.
  * @param signal - Signal that aborts when the quote request is superseded.
- * @param isPendingMaxPostQuote - Whether this is a pending max post-quote scenario (amount still 0).
+ * @param skipNoOpQuote - Whether to skip building a no-op quote when requests are empty.
  * @returns An object containing batch transactions and quotes.
  */
 async function getQuotes(
@@ -954,7 +981,7 @@ async function getQuotes(
   messenger: TransactionPayControllerMessenger,
   fiatPaymentMethod?: string,
   signal?: AbortSignal,
-  isPendingMaxPostQuote?: boolean,
+  skipNoOpQuote?: boolean,
 ): Promise<{
   batchTransactions: BatchTransaction[];
   error?: QuoteErrorInfo;
@@ -975,21 +1002,19 @@ async function getQuotes(
     // A selected payment token with no conversion requests means the route is
     // direct. Return an explicit no-op quote so clients and the publish hook
     // can distinguish "no conversion needed" from "quote needed but missing".
-    // Not applicable when a quote is always required, as an empty requests
-    // list then means the source amounts could not be calculated.
-    // Also not applicable when this is a pending max post-quote scenario:
-    // the amount is still 0 (funded by prepended transfer), so no quote should
-    // be returned yet (loading state) until the amount is encoded.
+    // Skipped when a quote is always required, when the batch has no required
+    // tokens / nested calls, or when a pending max post-quote still has zero
+    // amounts.
     const evmPaymentToken = getEvmPaymentToken(paymentToken);
     const noOpQuote =
-      evmPaymentToken && !isQuoteRequired && !isPendingMaxPostQuote
+      evmPaymentToken && !isQuoteRequired && !skipNoOpQuote
         ? buildNoOpQuote(from, evmPaymentToken)
         : undefined;
 
     if (noOpQuote) {
       log('Built no-op quote for direct route', { transactionId });
-    } else if (isPendingMaxPostQuote) {
-      log('Skipping no-op quote for pending max post-quote', { transactionId });
+    } else if (skipNoOpQuote) {
+      log('Skipping no-op quote', { transactionId });
     }
 
     return {

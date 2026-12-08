@@ -15,15 +15,21 @@ export const PERPS_ERROR_CODES = {
   // With multiple registered venues a write must name the venue it is for
   PROVIDER_ROUTE_REQUIRED: 'PROVIDER_ROUTE_REQUIRED',
   PROVIDER_LIFECYCLE_STALE: 'PROVIDER_LIFECYCLE_STALE',
+  // Some venues or discovery targets could not complete a batch.
+  BATCH_INCOMPLETE: 'BATCH_INCOMPLETE',
   TOKEN_NOT_SUPPORTED: 'TOKEN_NOT_SUPPORTED',
   BRIDGE_CONTRACT_NOT_FOUND: 'BRIDGE_CONTRACT_NOT_FOUND',
   WITHDRAW_FAILED: 'WITHDRAW_FAILED',
   POSITIONS_FAILED: 'POSITIONS_FAILED',
   ACCOUNT_STATE_FAILED: 'ACCOUNT_STATE_FAILED',
+  ORDERS_FAILED: 'ORDERS_FAILED', // An orders read failed; the order list is unknown, not empty
+  ORDERS_STREAM_PAUSED: 'ORDERS_STREAM_PAUSED', // Orders stream onError: waiting for a usable trading key, not a failure. It resumes once trading is set up; the order list is unknown, not empty
   MARKETS_FAILED: 'MARKETS_FAILED',
+  MARKET_NOT_FOUND: 'MARKET_NOT_FOUND', // getMarketMeta: the provider lists no market with that symbol
   UNKNOWN_ERROR: 'UNKNOWN_ERROR',
   // Provider-agnostic order errors
   ORDER_LEVERAGE_REDUCTION_FAILED: 'ORDER_LEVERAGE_REDUCTION_FAILED',
+  ORDER_NO_LONGER_OPEN: 'ORDER_NO_LONGER_OPEN', // A cancel found no resting order: never placed, already cancelled, or filled; not proof of a fill or successful cancellation
   // HyperLiquid-specific order errors
   IOC_CANCEL: 'IOC_CANCEL', // Order could not immediately match (insufficient liquidity)
   // Connection errors
@@ -74,6 +80,7 @@ export const PERPS_ERROR_CODES = {
   ORDER_STRATEGY_MARKET_UNSUPPORTED: 'ORDER_STRATEGY_MARKET_UNSUPPORTED', // The provider cannot run a strategy placement on this market
   ORDER_STRATEGY_ROUTE_UNAVAILABLE: 'ORDER_STRATEGY_ROUTE_UNAVAILABLE', // The requested strategy provider route does not match the active direct provider
   ORDER_STRATEGY_HANDLE_UNKNOWN: 'ORDER_STRATEGY_HANDLE_UNKNOWN', // Strategy cancel handle is invalid or this provider session does not hold it
+  ORDER_STRATEGY_CANCEL_UNSUPPORTED: 'ORDER_STRATEGY_CANCEL_UNSUPPORTED', // The venue cannot cancel this strategy as part of a batch
   ORDER_EDIT_STRATEGY_UNSUPPORTED: 'ORDER_EDIT_STRATEGY_UNSUPPORTED', // editOrder cannot modify a strategy placement; cancel by its handle and place again
   ORDER_STRATEGY_CANCEL_INCOMPLETE: 'ORDER_STRATEGY_CANCEL_INCOMPLETE', // Part of a strategy placement is still resting after a cancel; the handle stays valid for a retry
   ORDER_TWAP_DURATION_REQUIRED: 'ORDER_TWAP_DURATION_REQUIRED', // TWAP placed without twapDuration
@@ -93,6 +100,9 @@ export const PERPS_ERROR_CODES = {
   ORDER_CHASE_ABANDONED: 'ORDER_CHASE_ABANDONED', // The provider was torn down while the chase was being placed; its order rests but no strategy runs
   ORDER_CHASE_LIMIT_REACHED: 'ORDER_CHASE_LIMIT_REACHED', // The venue's cap on simultaneously active chase orders is already in use
   ORDER_CHASE_TOUCH_UNAVAILABLE: 'ORDER_CHASE_TOUCH_UNAVAILABLE', // The order book returned no price on the side the chase must rest at
+  // HyperLiquid post-only rejections
+  ORDER_POST_ONLY_WOULD_CROSS: 'ORDER_POST_ONLY_WOULD_CROSS', // A post-only order was refused because its price would cross the spread. When it replaced a resting order via editOrder, HyperLiquid has already cancelled the original.
+  ORDER_POST_ONLY_WINDOW: 'ORDER_POST_ONLY_WINDOW', // HyperLiquid accepts only post-only orders for a while after a network upgrade
   // HyperLiquid client/service errors
   EXCHANGE_CLIENT_NOT_AVAILABLE: 'EXCHANGE_CLIENT_NOT_AVAILABLE',
   INFO_CLIENT_NOT_AVAILABLE: 'INFO_CLIENT_NOT_AVAILABLE',
@@ -117,11 +127,13 @@ export const PERPS_ERROR_CODES = {
   SWAP_FAILED: 'SWAP_FAILED',
   SPOT_PAIR_NOT_FOUND: 'SPOT_PAIR_NOT_FOUND',
   PRICE_UNAVAILABLE: 'PRICE_UNAVAILABLE',
+  LIQUIDATION_PRICE_UNAVAILABLE: 'LIQUIDATION_PRICE_UNAVAILABLE',
   // Market/collateral errors
   UNSUPPORTED_COLLATERAL: 'UNSUPPORTED_COLLATERAL', // DEX collateral token is not USDC (TAT-3304)
   // Batch operation errors
   BATCH_CANCEL_FAILED: 'BATCH_CANCEL_FAILED',
   BATCH_CLOSE_FAILED: 'BATCH_CLOSE_FAILED',
+  BATCH_SUBMISSION_UNCONFIRMED: 'BATCH_SUBMISSION_UNCONFIRMED',
   // Position/margin errors
   INSUFFICIENT_MARGIN: 'INSUFFICIENT_MARGIN',
   INSUFFICIENT_BALANCE: 'INSUFFICIENT_BALANCE',

@@ -7,6 +7,91 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [24.2.1]
+
+### Changed
+
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/signature-controller` from `^40.1.1` to `^40.1.2` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/network-enablement-controller` from `^7.1.4` to `^7.1.5` ([#11974](https://github.com/MetaMask/core/pull/11974))
+- Bump `@metamask/subscription-controller` from `^17.0.0` to `^18.0.0` ([#11994](https://github.com/MetaMask/core/pull/11994))
+
+## [24.2.0]
+
+### Changed
+
+- `SubscriptionController` messenger now delegates `SubscriptionService:replacePaymentMethod` ([#11866](https://github.com/MetaMask/core/pull/11866))
+- Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.7.0` ([#11926](https://github.com/MetaMask/core/pull/11926))
+- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/subscription-controller` from `^16.0.1` to `^17.0.0` ([#11941](https://github.com/MetaMask/core/pull/11941))
+
+## [24.1.0]
+
+### Added
+
+- Add `isNonEvmScopeSupported` and `getNonEvmAccountAddresses` options to the `PermissionController` instance options ([#11901](https://github.com/MetaMask/core/pull/11901))
+  - These are passed to the default CAIP-25 caveat specification. By default, non-EVM scopes are unsupported.
+- Register the `endowment:caip25` permission and caveat specifications in `PermissionController` by default ([#11901](https://github.com/MetaMask/core/pull/11901))
+  - Specifications passed through the `caveatSpecifications` and `permissionSpecifications` options are can override these defaults if needed.
+
+### Changed
+
+- Add `@metamask/chain-agnostic-permission` as a dependency ([#11901](https://github.com/MetaMask/core/pull/11901))
+- Bump `@metamask/seedless-onboarding-controller` from `^12.1.0` to `^13.0.0` ([#11800](https://github.com/MetaMask/core/pull/11800))
+- Bump `@metamask/subscription-controller` from `^16.0.0` to `^16.0.1` ([#11800](https://github.com/MetaMask/core/pull/11800))
+- Bump `@metamask/transaction-controller` from `^74.5.1` to `^74.6.0` ([#11840](https://github.com/MetaMask/core/pull/11840))
+- Bump `@metamask/chain-agnostic-permission` from `^3.0.0` to `^3.0.1` ([#11912](https://github.com/MetaMask/core/pull/11912))
+- Bump `@metamask/permission-controller` from `^15.0.0` to `^16.0.0` ([#11912](https://github.com/MetaMask/core/pull/11912))
+- Bump `@metamask/selected-network-controller` from `^27.1.1` to `^27.1.2` ([#11912](https://github.com/MetaMask/core/pull/11912))
+
+## [24.0.0]
+
+### Changed
+
+- **BREAKING:** Bump `@metamask/permission-controller` from `^14.1.0` to `^15.0.0` ([#11797](https://github.com/MetaMask/core/pull/11797))
+  - See `PermissionController` changelog for details on breaking changes.
+- Bump `@metamask/transaction-controller` from `^74.5.0` to `^74.5.1` ([#11789](https://github.com/MetaMask/core/pull/11789))
+- Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
+- Bump `@metamask/selected-network-controller` from `^27.1.0` to `^27.1.1` ([#11797](https://github.com/MetaMask/core/pull/11797))
+
+## [23.0.0]
+
+### Added
+
+- Add `MarketStatsService` to the default initialization configurations ([#11193](https://github.com/MetaMask/core/pull/11193))
+
+### Changed
+
+- **BREAKING:** `SubscriptionDelegationService` messenger now delegates what its Money Account Plus charge retry needs ([#11612](https://github.com/MetaMask/core/pull/11612))
+  - Actions: `KeyringController:getState`, `AuthenticationController:isSignedIn`, `SubscriptionController:retryCryptoCharge` and `SubscriptionController:setChargeRetryInProgress`
+  - Events: `TransactionController:transactionConfirmed`, `KeyringController:unlock`, `AuthenticationController:stateChanged` and `SubscriptionController:stateChanged`
+  - `Wallet` does not construct `AuthenticationController`. Hosts must register `AuthenticationController:isSignedIn` and `AuthenticationController:stateChanged` on the wallet root messenger.
+- `Wallet.init()` now checks once for a stuck Money Account Plus charge, through `SubscriptionDelegationService.init` ([#11612](https://github.com/MetaMask/core/pull/11612))
+- `SubscriptionController` messenger now delegates `SubscriptionService:payLastInvoice` and `SubscriptionService:verifyPaymentMethod` ([#11612](https://github.com/MetaMask/core/pull/11612))
+- Bump `@metamask/transaction-controller` from `^74.4.0` to `^74.5.0` ([#11761](https://github.com/MetaMask/core/pull/11761), [#11784](https://github.com/MetaMask/core/pull/11784))
+- Add `@metamask/core-backend` at `^15.0.0` ([#11193](https://github.com/MetaMask/core/pull/11193))
+- Bump `@metamask/subscription-controller` from `^15.4.0` to `^16.0.0` ([#11784](https://github.com/MetaMask/core/pull/11784))
+
+## [22.0.0]
+
+### Added
+
+- **BREAKING:** Add `SignatureController` to the default initialization configurations ([#11717](https://github.com/MetaMask/core/pull/11717))
+  - Hosts that already register `SignatureController` on the wallet root messenger must remove it before upgrading, or messenger registration will collide.
+
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.3.0` to `^74.4.0` ([#11732](https://github.com/MetaMask/core/pull/11732))
+
+## [21.0.5]
+
+### Changed
+
+- Bump `@metamask/subscription-controller` from `^15.3.0` to `^15.4.0` ([#11727](https://github.com/MetaMask/core/pull/11727))
+- Bump `@metamask/analytics-controller` from `^4.3.1` to `^4.4.0` ([#11691](https://github.com/MetaMask/core/pull/11691))
+- Bump `@metamask/network-enablement-controller` from `^7.1.3` to `^7.1.4` ([#11669](https://github.com/MetaMask/core/pull/11669))
+- Bump `@metamask/transaction-controller` from `^74.2.0` to `^74.3.0` ([#11669](https://github.com/MetaMask/core/pull/11669))
+
 ## [21.0.4]
 
 ### Changed
@@ -488,7 +573,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#8838](https://github.com/MetaMask/core/pull/8838))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/wallet@21.0.4...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.2.1...HEAD
+[24.2.1]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.2.0...@metamask/wallet@24.2.1
+[24.2.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.1.0...@metamask/wallet@24.2.0
+[24.1.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.0.0...@metamask/wallet@24.1.0
+[24.0.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@23.0.0...@metamask/wallet@24.0.0
+[23.0.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@22.0.0...@metamask/wallet@23.0.0
+[22.0.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@21.0.5...@metamask/wallet@22.0.0
+[21.0.5]: https://github.com/MetaMask/core/compare/@metamask/wallet@21.0.4...@metamask/wallet@21.0.5
 [21.0.4]: https://github.com/MetaMask/core/compare/@metamask/wallet@21.0.3...@metamask/wallet@21.0.4
 [21.0.3]: https://github.com/MetaMask/core/compare/@metamask/wallet@21.0.2...@metamask/wallet@21.0.3
 [21.0.2]: https://github.com/MetaMask/core/compare/@metamask/wallet@21.0.1...@metamask/wallet@21.0.2

@@ -210,6 +210,10 @@ export type KeyringControllerRemoveAccountAction = {
 /**
  * Deallocates all secrets and locks the wallet.
  *
+ * Does not wait for in-flight atomic operations. Once their keyrings
+ * are detached, further `update` calls are rejected. After unlocking,
+ * keyrings resume from their persisted state.
+ *
  * @returns Promise resolving when the operation completes.
  */
 export type KeyringControllerSetLockedAction = {
@@ -373,6 +377,12 @@ export type KeyringControllerSubmitPasswordAction = {
  * function execution, or rolls back the changes if an error
  * is thrown.
  *
+ * Only the selected keyring is snapshotted, persisted, and rolled back:
+ * the operation must not mutate other keyrings.
+ *
+ * Atomic keyring operations run without the controller lock or snapshots.
+ * Updates committed through `update` are not rolled back if the operation fails.
+ *
  * @param selector - Keyring selector object.
  * @param operation - Function to execute with the selected keyring.
  * @param options - Additional options.
@@ -442,6 +452,12 @@ export type KeyringControllerWithKeyringUnsafeAction = {
  * The method automatically persists changes at the end of the
  * function execution, or rolls back the changes if an error
  * is thrown.
+ *
+ * Atomic keyring operations run without the controller lock or snapshots.
+ * Updates committed through `update` are not rolled back if the operation fails.
+ *
+ * Only the selected keyring is snapshotted, persisted, and rolled back:
+ * the operation must not mutate other keyrings.
  *
  * @param selector - Keyring selector object.
  * @param operation - Function to execute with the wrapped V2 keyring.

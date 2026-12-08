@@ -37,9 +37,6 @@ export const SocialServiceErrorMessage = {
   FETCH_POSITION_BY_ID_FAILED: 'SocialService: Position request failed',
   FETCH_POSITION_BY_ID_INVALID_RESPONSE:
     'SocialService: Position returned invalid response',
-  LEADERBOARD_OPT_OUT_FAILED:
-    'SocialService: Leaderboard opt-out request failed',
-  LEADERBOARD_OPT_IN_FAILED: 'SocialService: Leaderboard opt-in request failed',
   FETCH_FEED_FAILED: 'SocialService: Feed request failed',
   FETCH_FEED_INVALID_RESPONSE: 'SocialService: Feed returned invalid response',
   FETCH_TRADER_FEED_FAILED: 'SocialService: Trader feed request failed',
@@ -83,6 +80,10 @@ export const SocialServiceErrorMessage = {
   FETCH_QUOTE_TOKENS_FAILED: 'SocialService: Quote tokens request failed',
   FETCH_QUOTE_TOKENS_INVALID_RESPONSE:
     'SocialService: Quote tokens returned invalid response',
+  FETCH_SUPPORTED_NETWORKS_FAILED:
+    'SocialService: Supported networks request failed',
+  FETCH_SUPPORTED_NETWORKS_INVALID_RESPONSE:
+    'SocialService: Supported networks returned invalid response',
   FETCH_TRENDING_GIFS_FAILED: 'SocialService: Trending GIFs request failed',
   FETCH_TRENDING_GIFS_INVALID_RESPONSE:
     'SocialService: Trending GIFs returned invalid response',

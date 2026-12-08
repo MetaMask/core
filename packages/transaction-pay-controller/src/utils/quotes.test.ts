@@ -356,6 +356,98 @@ describe('Quotes Utils', () => {
       );
     });
 
+    it('stores no-op quote for non-post-quote non-batch transaction when tokens is empty', async () => {
+      await run({
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          isPostQuote: false,
+          sourceAmounts: undefined,
+          tokens: [],
+        },
+      });
+
+      const transactionDataMock = {
+        quotes: [QUOTE_MOCK],
+      };
+
+      (
+        updateTransactionDataMock.mock.calls as [
+          string,
+          (data: unknown) => void,
+        ][]
+      ).forEach((call) => {
+        call[1](transactionDataMock);
+      });
+
+      expect(transactionDataMock).toMatchObject({
+        quotes: [
+          expect.objectContaining({
+            strategy: TransactionPayStrategy.None,
+          }),
+        ],
+      });
+    });
+
+    it('does not store no-op quote when transaction has no required tokens', async () => {
+      await run({
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          isPostQuote: true,
+          sourceAmounts: undefined,
+          tokens: [],
+        },
+      });
+
+      const transactionDataMock = {
+        quotes: [QUOTE_MOCK],
+      };
+
+      (
+        updateTransactionDataMock.mock.calls as [
+          string,
+          (data: unknown) => void,
+        ][]
+      ).forEach((call) => {
+        call[1](transactionDataMock);
+      });
+
+      expect(transactionDataMock).toMatchObject({
+        quotes: [],
+      });
+    });
+
+    it('does not store no-op quote when transaction has an empty nestedTransactions batch', async () => {
+      getTransactionMock.mockReturnValue({
+        ...TRANSACTION_META_MOCK,
+        nestedTransactions: [],
+      });
+
+      await run({
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          isPostQuote: true,
+          sourceAmounts: undefined,
+        },
+      });
+
+      const transactionDataMock = {
+        quotes: [QUOTE_MOCK],
+      };
+
+      (
+        updateTransactionDataMock.mock.calls as [
+          string,
+          (data: unknown) => void,
+        ][]
+      ).forEach((call) => {
+        call[1](transactionDataMock);
+      });
+
+      expect(transactionDataMock).toMatchObject({
+        quotes: [],
+      });
+    });
+
     it('does not store no-op quote if quote always required', async () => {
       await run({
         transactionData: {
@@ -1510,6 +1602,52 @@ describe('Quotes Utils', () => {
       expect(result).toBe(false);
     });
 
+    it('does not persist quotes or sync transaction if transaction becomes non-unapproved while fetching quotes', async () => {
+      getQuotesMock.mockImplementation(async () => {
+        getTransactionMock.mockReturnValue({
+          ...TRANSACTION_META_MOCK,
+          status: TransactionStatus.approved,
+        });
+        return [QUOTE_MOCK];
+      });
+
+      const result = await run();
+
+      expect(result).toBe(false);
+      expect(calculateTotalsMock).not.toHaveBeenCalled();
+      expect(updateTransactionMock).not.toHaveBeenCalled();
+
+      const transactionDataMock: Record<string, unknown> = {};
+      updateTransactionDataMock.mock.calls.forEach((call: unknown[]) =>
+        (call[1] as (data: Record<string, unknown>) => void)(
+          transactionDataMock,
+        ),
+      );
+
+      expect(transactionDataMock.quotes).toBeUndefined();
+      expect(transactionDataMock.isLoading).toBe(true);
+    });
+
+    it('does not fetch quotes or update state if transaction becomes non-unapproved during balance refresh', async () => {
+      getLiveTokenBalanceMock.mockImplementation(async () => {
+        getTransactionMock.mockReturnValue({
+          ...TRANSACTION_META_MOCK,
+          status: TransactionStatus.submitted,
+        });
+        return '9000000';
+      });
+
+      const result = await run();
+
+      expect(result).toBe(false);
+      expect(getQuotesMock).not.toHaveBeenCalled();
+      expect(updateTransactionMock).not.toHaveBeenCalled();
+
+      // Only the initial isLoading=true update runs; neither balance refresh
+      // nor finally mutates transaction data after status changed.
+      expect(updateTransactionDataMock).toHaveBeenCalledTimes(1);
+    });
+
     it('refreshes payment token balance with live on-chain balance after quotes update', async () => {
       getLiveTokenBalanceMock.mockResolvedValue('9000000');
 
@@ -2224,6 +2362,7 @@ describe('Quotes Utils', () => {
             paymentToken: TRANSACTION_DATA_MOCK.paymentToken,
             quotes: [QUOTE_MOCK],
             quotesLastUpdated: 1,
+            tokens: TRANSACTION_DATA_MOCK.tokens,
           } as TransactionData,
         },
       });
@@ -2257,6 +2396,7 @@ describe('Quotes Utils', () => {
             isLoading: false,
             paymentToken: TRANSACTION_DATA_MOCK.paymentToken,
             quotes: [QUOTE_MOCK],
+            tokens: TRANSACTION_DATA_MOCK.tokens,
           } as TransactionData,
         },
       });
@@ -2789,6 +2929,31 @@ describe('Quotes Utils', () => {
       );
     });
 
+    it('passes isTrueExactOutput through to the quote request', async () => {
+      await run({
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          isTrueExactOutput: true,
+        },
+      });
+
+      expect(getQuotesMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requests: [expect.objectContaining({ isTrueExactOutput: true })],
+        }),
+      );
+    });
+
+    it('omits isTrueExactOutput from the quote request when not set', async () => {
+      await run();
+
+      const [{ requests }] = getQuotesMock.mock.calls[0] as [
+        PayStrategyGetQuotesRequest,
+      ];
+
+      expect(requests[0]).not.toHaveProperty('isTrueExactOutput');
+    });
+
     it('passes isHyperliquidSource through to post-quote request', async () => {
       await run({
         transactionData: {
@@ -2941,7 +3106,7 @@ describe('Quotes Utils', () => {
       ).toBe(false);
     });
 
-    it('returns false when no tokens present', () => {
+    it('returns true when no tokens present', () => {
       expect(
         QuoteRoutingHelper.shouldSkipNoOpQuote({
           isPostQuote: true,
@@ -2949,7 +3114,52 @@ describe('Quotes Utils', () => {
           requests: [],
           tokens: [],
         }),
+      ).toBe(true);
+    });
+
+    it('returns false when no tokens present for non-post-quote flows', () => {
+      expect(
+        QuoteRoutingHelper.shouldSkipNoOpQuote({
+          isPostQuote: false,
+          isMaxAmount: false,
+          requests: [],
+          tokens: [],
+        }),
       ).toBe(false);
+    });
+
+    it('returns false when nestedTransactions is an empty batch for non-post-quote flows', () => {
+      expect(
+        QuoteRoutingHelper.shouldSkipNoOpQuote({
+          isPostQuote: false,
+          isMaxAmount: false,
+          nestedTransactions: [],
+          requests: [],
+          tokens: [
+            {
+              ...mockToken,
+              amountRaw: '1000000',
+            },
+          ],
+        }),
+      ).toBe(false);
+    });
+
+    it('returns true when nestedTransactions is an empty batch', () => {
+      expect(
+        QuoteRoutingHelper.shouldSkipNoOpQuote({
+          isPostQuote: true,
+          isMaxAmount: false,
+          nestedTransactions: [],
+          requests: [],
+          tokens: [
+            {
+              ...mockToken,
+              amountRaw: '1000000',
+            },
+          ],
+        }),
+      ).toBe(true);
     });
 
     it('returns true for pending max post-quote with zero-amount tokens', () => {

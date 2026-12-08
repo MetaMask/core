@@ -148,7 +148,9 @@ const BaseResponseStruct = type({
 const PositionStruct = type({
   marketId: NonNegativeIntegerStruct,
   symbol: string(),
-  initialMarginFraction: NonNegativeDecimalStringStruct,
+  // Size-only reads can close a sound position when another row has no
+  // usable margin fraction. Consumers that need leverage validate the value.
+  initialMarginFraction: optional(string()),
   openOrderCount: NonNegativeIntegerStruct,
   pendingOrderCount: optional(NonNegativeIntegerStruct),
   positionTiedOrderCount: optional(NonNegativeIntegerStruct),
@@ -428,6 +430,10 @@ const ResponseStructs = {
   sendTransaction: type({
     ...BaseResponseStruct.schema,
     txHash: string(),
+  }),
+  sendTransactionBatch: type({
+    ...BaseResponseStruct.schema,
+    txHash: array(string()),
   }),
   activeOrders: type({
     ...BaseResponseStruct.schema,
@@ -1234,6 +1240,35 @@ export class LighterClientService {
       'trading',
     );
     return response;
+  }
+
+  /**
+   * Submit one batch of signed transactions in nonce order.
+   * @param txTypes - Transaction type for each signed payload.
+   * @param txInfos - Signed wire payloads, unchanged from the signer.
+   * @returns Venue acceptance hashes in submission order.
+   */
+  async sendTxBatch(txTypes: number[], txInfos: string[]): Promise<string[]> {
+    if (txTypes.length !== txInfos.length) {
+      throw new Error(
+        'Lighter batch types and payloads must have equal lengths',
+      );
+    }
+    const response = await this.#request(
+      '/api/v1/sendTxBatch',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          tx_types: JSON.stringify(txTypes),
+          tx_infos: JSON.stringify(txInfos),
+        }).toString(),
+      },
+      ResponseStructs.sendTransactionBatch,
+      false,
+      'trading',
+    );
+    return response.txHash;
   }
 
   readonly #get = async <Result extends { code: number; message?: string }>(

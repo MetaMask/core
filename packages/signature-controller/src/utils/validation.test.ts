@@ -1,16 +1,19 @@
 import { ORIGIN_METAMASK } from '@metamask/approval-controller';
 import { convertHexToDecimal, toHex } from '@metamask/controller-utils';
+import type { DecodedPermission } from '@metamask/gator-permissions-controller';
 import { SignTypedDataVersion } from '@metamask/keyring-controller';
-import type { Hex } from '@metamask/utils';
+import type { Hex, Json } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 
 import type {
   MessageParams,
   MessageParamsPersonal,
   MessageParamsTyped,
+  MessageParamsTypedData,
   OriginalRequest,
 } from '../types.js';
 import {
+  DELEGATOR_FIELD,
   PRIMARY_TYPE_DELEGATION,
   validatePersonalSignatureRequest,
   validateTypedSignatureRequest,
@@ -18,12 +21,53 @@ import {
 
 const CHAIN_ID_MOCK = '0x1';
 const ORIGIN_MOCK = 'test.com';
-const INTERNAL_ACCOUNT_MOCK = '0x12345678abcd';
+const INTERNAL_ACCOUNT_MOCK = '0x0123456789abcdef0123456789abcdef01234567';
+const FROM_MOCK = '0x3244e191f1b4903970224322180f1fbbc415696b';
+
+/**
+ * Non-canonical encodings of `INTERNAL_ACCOUNT_MOCK` that are still signed as
+ * the same address.
+ */
+const NON_CANONICAL_INTERNAL_ACCOUNTS_MOCK = [
+  ['decimal string', BigInt(INTERNAL_ACCOUNT_MOCK).toString(10)],
+  ['short hex string', `0x${INTERNAL_ACCOUNT_MOCK.slice(3)}`],
+  ['uppercase prefix', `0X${INTERNAL_ACCOUNT_MOCK.slice(2)}`],
+  ['unprefixed hex string', INTERNAL_ACCOUNT_MOCK.slice(2)],
+  ['number', Number(INTERNAL_ACCOUNT_MOCK)],
+  ['array', [INTERNAL_ACCOUNT_MOCK]],
+] as [string, Json][];
 
 const DATA_TYPED_MOCK =
   '{"types":{"EIP712Domain":[{"name":"name","type":"string"},{"name":"version","type":"string"},{"name":"chainId","type":"uint256"},{"name":"verifyingContract","type":"address"}],"Person":[{"name":"name","type":"string"},{"name":"wallet","type":"address"}],"Mail":[{"name":"from","type":"Person"},{"name":"to","type":"Person"},{"name":"contents","type":"string"}]},"primaryType":"Mail","domain":{"name":"Ether Mail","version":"1","chainId":1,"verifyingContract":"0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC"},"message":{"from":{"name":"Cow","wallet":"0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826"},"to":{"name":"Bob","wallet":"0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB"},"contents":"Hello, Bob!"}}';
 
 const REQUEST_MOCK = {} as OriginalRequest;
+
+/**
+ * Build delegation typed data with the given delegator.
+ *
+ * @param delegator - The delegator, or undefined to omit it.
+ * @param delegatorType - The declared type of the delegator, or null to omit
+ * it from the type definition.
+ * @returns The typed data.
+ */
+function buildDelegationData(
+  delegator?: Json,
+  delegatorType: string | null = 'address',
+): MessageParamsTypedData {
+  const data = JSON.parse(DATA_TYPED_MOCK) as MessageParamsTypedData;
+  data.primaryType = PRIMARY_TYPE_DELEGATION;
+  data.types.Delegation = [
+    { name: 'delegate', type: 'address' },
+    ...(delegatorType === null
+      ? []
+      : [{ name: DELEGATOR_FIELD, type: delegatorType }]),
+  ];
+  data.message = {
+    delegate: FROM_MOCK,
+    ...(delegator === undefined ? {} : { delegator }),
+  };
+  return data;
+}
 
 describe('Validation Utils', () => {
   describe.each([
@@ -504,6 +548,179 @@ describe('Validation Utils', () => {
             ).not.toThrow();
           });
 
+          it.each(NON_CANONICAL_INTERNAL_ACCOUNTS_MOCK)(
+            'throws if external origin and delegation from internal account as %s',
+            (_title, delegator) => {
+              const data = buildDelegationData(delegator);
+
+              expect(() =>
+                validateTypedSignatureRequest({
+                  currentChainId: CHAIN_ID_MOCK,
+                  internalAccounts: ['0x1234', INTERNAL_ACCOUNT_MOCK],
+                  messageData: { data, from: FROM_MOCK },
+                  request: { origin: ORIGIN_MOCK } as OriginalRequest,
+                  version,
+                }),
+              ).toThrow(
+                'External signature requests must specify the delegator as a hex address.',
+              );
+            },
+          );
+
+          it.each([
+            ['no delegator', buildDelegationData()],
+            ['a null delegator', buildDelegationData(null)],
+            [
+              'a non-hex delegator that is not an address type',
+              buildDelegationData('alice', 'string'),
+            ],
+            [
+              'a non-hex delegator without a delegator type',
+              buildDelegationData('alice', null),
+            ],
+          ])(
+            'does not throw if external origin and delegation has %s',
+            (_title, data) => {
+              expect(() =>
+                validateTypedSignatureRequest({
+                  currentChainId: CHAIN_ID_MOCK,
+                  internalAccounts: ['0x1234', INTERNAL_ACCOUNT_MOCK],
+                  messageData: { data, from: FROM_MOCK },
+                  request: { origin: ORIGIN_MOCK } as OriginalRequest,
+                  version,
+                }),
+              ).not.toThrow();
+            },
+          );
+
+          it.each([
+            [
+              'is not an address type',
+              buildDelegationData(INTERNAL_ACCOUNT_MOCK, 'string'),
+            ],
+            [
+              'has no delegator type',
+              buildDelegationData(INTERNAL_ACCOUNT_MOCK, null),
+            ],
+            [
+              'has no delegation type definition',
+              {
+                ...buildDelegationData(INTERNAL_ACCOUNT_MOCK),
+                types: (JSON.parse(DATA_TYPED_MOCK) as MessageParamsTypedData)
+                  .types,
+              },
+            ],
+          ])(
+            'throws if external origin and delegation from internal account %s',
+            (_title, data) => {
+              expect(() =>
+                validateTypedSignatureRequest({
+                  currentChainId: CHAIN_ID_MOCK,
+                  internalAccounts: ['0x1234', INTERNAL_ACCOUNT_MOCK],
+                  messageData: { data, from: FROM_MOCK },
+                  request: { origin: ORIGIN_MOCK } as OriginalRequest,
+                  version,
+                }),
+              ).toThrow(
+                'External signature requests cannot sign delegations for internal accounts.',
+              );
+            },
+          );
+
+          it.each([
+            ['number', 123],
+            ['array', [FROM_MOCK]],
+            ['boolean', true],
+          ])(
+            'throws if external origin and delegator that is not an address type is a %s',
+            (_title, delegator) => {
+              const data = buildDelegationData(delegator, 'string');
+
+              expect(() =>
+                validateTypedSignatureRequest({
+                  currentChainId: CHAIN_ID_MOCK,
+                  internalAccounts: ['0x1234', INTERNAL_ACCOUNT_MOCK],
+                  messageData: { data, from: FROM_MOCK },
+                  request: { origin: ORIGIN_MOCK } as OriginalRequest,
+                  version,
+                }),
+              ).toThrow(
+                'External signature requests must specify the delegator as a hex address.',
+              );
+            },
+          );
+
+          it('does not throw if external origin and governance delegation without delegator', () => {
+            const data = JSON.parse(DATA_TYPED_MOCK) as MessageParamsTypedData;
+            data.primaryType = PRIMARY_TYPE_DELEGATION;
+            data.types.Delegation = [
+              { name: 'delegatee', type: 'address' },
+              { name: 'nonce', type: 'uint256' },
+              { name: 'expiry', type: 'uint256' },
+            ];
+            data.message = {
+              delegatee: INTERNAL_ACCOUNT_MOCK,
+              nonce: 0,
+              expiry: 1900000000,
+            };
+
+            expect(() =>
+              validateTypedSignatureRequest({
+                currentChainId: CHAIN_ID_MOCK,
+                internalAccounts: ['0x1234', INTERNAL_ACCOUNT_MOCK],
+                messageData: { data, from: FROM_MOCK },
+                request: { origin: ORIGIN_MOCK } as OriginalRequest,
+                version,
+              }),
+            ).not.toThrow();
+          });
+
+          it('does not throw if external origin and delegation from external account', () => {
+            const data = buildDelegationData(FROM_MOCK);
+
+            expect(() =>
+              validateTypedSignatureRequest({
+                currentChainId: CHAIN_ID_MOCK,
+                internalAccounts: ['0x1234', INTERNAL_ACCOUNT_MOCK],
+                messageData: { data, from: FROM_MOCK },
+                request: { origin: ORIGIN_MOCK } as OriginalRequest,
+                version,
+              }),
+            ).not.toThrow();
+          });
+
+          it('does not throw if external origin with decoded permission and delegation from internal account', () => {
+            const data = buildDelegationData(INTERNAL_ACCOUNT_MOCK);
+
+            expect(() =>
+              validateTypedSignatureRequest({
+                currentChainId: CHAIN_ID_MOCK,
+                internalAccounts: ['0x1234', INTERNAL_ACCOUNT_MOCK],
+                messageData: { data, from: FROM_MOCK },
+                request: { origin: ORIGIN_MOCK } as OriginalRequest,
+                version,
+                decodedPermission: {} as DecodedPermission,
+              }),
+            ).not.toThrow();
+          });
+
+          it.each(NON_CANONICAL_INTERNAL_ACCOUNTS_MOCK)(
+            'does not throw if internal origin and delegation from internal account as %s',
+            (_title, delegator) => {
+              const data = buildDelegationData(delegator);
+
+              expect(() =>
+                validateTypedSignatureRequest({
+                  currentChainId: CHAIN_ID_MOCK,
+                  internalAccounts: ['0x1234', INTERNAL_ACCOUNT_MOCK],
+                  messageData: { data, from: FROM_MOCK },
+                  request: { origin: ORIGIN_METAMASK } as OriginalRequest,
+                  version,
+                }),
+              ).not.toThrow();
+            },
+          );
+
           it('does not throw if no origin and delegation from internal account', () => {
             const data = JSON.parse(DATA_TYPED_MOCK);
 
@@ -524,6 +741,34 @@ describe('Validation Utils', () => {
               }),
             ).not.toThrow();
           });
+        });
+
+        describe('address fields', () => {
+          it.each([
+            ['zero address shorthand', '0x0'],
+            ['unprefixed hex string', FROM_MOCK.slice(2)],
+            ['decimal string', '123'],
+            ['number', 0],
+          ])(
+            'does not throw if external origin and a message address is a %s',
+            (_title, wallet) => {
+              const data = JSON.parse(
+                DATA_TYPED_MOCK,
+              ) as MessageParamsTypedData;
+              (data.message as Record<string, Record<string, Json>>).to.wallet =
+                wallet;
+
+              expect(() =>
+                validateTypedSignatureRequest({
+                  currentChainId: CHAIN_ID_MOCK,
+                  internalAccounts: [INTERNAL_ACCOUNT_MOCK],
+                  messageData: { data, from: FROM_MOCK },
+                  request: { origin: ORIGIN_MOCK } as OriginalRequest,
+                  version,
+                }),
+              ).not.toThrow();
+            },
+          );
         });
       },
     );

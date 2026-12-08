@@ -21,9 +21,12 @@ export type {
   SubscriptionControllerSubmitSubscriptionCryptoApprovalAction,
   SubscriptionControllerGetCryptoApproveTransactionParamsAction,
   SubscriptionControllerUpdatePaymentMethodAction,
+  SubscriptionControllerReplacePaymentMethodAction,
+  SubscriptionControllerRetryCryptoChargeAction,
   SubscriptionControllerGetBillingPortalUrlAction,
   SubscriptionControllerCacheLastSelectedPaymentMethodAction,
   SubscriptionControllerClearLastSelectedPaymentMethodAction,
+  SubscriptionControllerSetChargeRetryInProgressAction,
   SubscriptionControllerSubmitSponsorshipIntentsAction,
   SubscriptionControllerSubmitUserEventAction,
   SubscriptionControllerAssignUserToCohortAction,
@@ -97,6 +100,10 @@ export type {
   UpdateDelegationPaymentMethodCryptoRequest,
   UpdatePaymentMethodCryptoRequest,
   UpdatePaymentMethodCardRequest,
+  ReplacePaymentMethodRequest,
+  ReplacePaymentMethodResponse,
+  ReplaceErc20PaymentMethod,
+  ReplaceDelegationPaymentMethod,
   UpdatePaymentMethodCardResponse,
   CachedLastSelectedPaymentMethod,
   CacheLastSelectedPaymentMethodRequest,
@@ -141,6 +148,9 @@ export {
   selectPaymentFailureReason,
   selectIsRenewalNeeded,
   selectIsDelegationExhausted,
+  selectIsChargeRetryPending,
+  selectIsChargeRetryInProgress,
+  isSubscriptionChargeRetryable,
 } from './selectors.js';
 export { SubscriptionServiceError } from './errors.js';
 export {
@@ -170,8 +180,11 @@ export type {
   SubscriptionServiceUnCancelSubscriptionAction,
   SubscriptionServiceStartSubscriptionWithCardAction,
   SubscriptionServiceStartSubscriptionWithCryptoAction,
+  SubscriptionServiceReplacePaymentMethodAction,
   SubscriptionServiceUpdatePaymentMethodCardAction,
   SubscriptionServiceUpdatePaymentMethodCryptoAction,
+  SubscriptionServicePayLastInvoiceAction,
+  SubscriptionServiceVerifyPaymentMethodAction,
   SubscriptionServiceGetSubscriptionsEligibilitiesAction,
   SubscriptionServiceSubmitUserEventAction,
   SubscriptionServiceAssignUserToCohortAction,
@@ -218,3 +231,8 @@ export {
   CASH_SUBSCRIPTION_DELEGATION_TYPE,
   SUBSCRIPTION_DELEGATION_POLICY_VERSION,
 } from './subscription-delegation/types.js';
+export {
+  MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_ID,
+  createMoneyAccountPlusPayerMigrator,
+} from './money-account-plus-payer-migrator.js';
+export type { MoneyAccountPlusPayerMigratorMessenger } from './money-account-plus-payer-migrator.js';

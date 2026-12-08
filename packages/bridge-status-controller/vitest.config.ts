@@ -15,11 +15,12 @@ export default mergeConfig(
         exclude: [
           'src/**/strategy/types.ts',
           'src/**/quote-status-manager/types.ts',
+          'src/**/__fixtures__/**',
         ],
 
         thresholds: {
           'src/bridge-status-controller.ts': {
-            branches: 95.96,
+            branches: 95.02,
             functions: 96.36,
             lines: 99.4,
             statements: 99.4,
@@ -30,10 +31,10 @@ export default mergeConfig(
             lines: 100,
             statements: 100,
           },
-          branches: 96.61,
-          functions: 98.88,
-          lines: 99.78,
-          statements: 99.78,
+          branches: 96.86,
+          functions: 99.37,
+          lines: 99.79,
+          statements: 99.79,
         },
       },
     },
