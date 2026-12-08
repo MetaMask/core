@@ -11053,14 +11053,15 @@ export class PerpsController extends BaseController<
   /**
    * Get block explorer URL for an address or just the base URL.
    *
-   * @param address - Optional address to append to the base URL.
-   * @param providerId - Optional venue that owns the activity; defaults to the active route.
+   * @param params - Account address or a venue-qualified explorer request.
    * @returns Block explorer URL.
+   * @throws If an explicitly requested venue is not registered (`PROVIDER_NOT_FOUND`).
    */
   getBlockExplorerUrl(
-    address?: string,
-    providerId?: PerpsProviderType,
+    params?: string | { address?: string; providerId?: PerpsProviderType },
   ): string {
+    const { address, providerId } =
+      typeof params === 'string' ? { address: params } : (params ?? {});
     const provider =
       providerId === undefined
         ? this.getActiveProvider()

@@ -80,6 +80,8 @@ Clients that overlay live values on rows before sorting (Mobile's `usePerpsTopMo
 | `buildProviderCacheKey`                                                               | The `provider:network` key the controller caches per-venue data under                                                                                                                                                                                                                                                |
 | `calculateAccountReturnOnEquity`                                                      | Account return on equity in percent from its totals, `ΣunrealizedPnl / ΣmarginUsed`, as REST and aggregated account states report it. The Hyperliquid account stream's `returnOnEquity` is instead the margin-weighted venue position RoE, and venue RoE is over each position's entry margin, so the two can differ |
 
+`aggregateByTime` does not imply one row per trade across venues: Hyperliquid can return time-grouped fills while Lighter returns executions. Group by `getFillAggregationKey` before counting trades or displaying combined size; leave fills without a key separate.
+
 A missing or unreadable number gives `undefined` rather than 0: the whole result for the scalar helpers, the affected fields for `estimateOrderBookSlippage`, and the position unchanged for `recomputePositionAtPrice`. `isPriceOutsideDeviationBand` fails open instead: it returns `false` for unusable input so an unknown price never blocks an order.
 
 ## Leverage display

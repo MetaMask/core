@@ -92,6 +92,7 @@ import type {
   PerpsTradingFeeGrant,
   PerpsTypedDataPayload,
 } from '../src/index.js';
+import type { Funding } from '../src/types/index.js';
 import { createGuardedHyperLiquidClient } from '../src/utils/guardedHyperLiquidClient.js';
 import {
   LIGHTER_ATTACHED_MAX_GROUPS,
@@ -104,12 +105,17 @@ import { assertExpectedPosition } from '../src/utils/positionProtection.js';
 
 describe('@metamask/perps-controller public API', () => {
   it('exports the strict history discovery error from the package', () => {
-    const error = new HistoryDiscoveryError({ rows: [], failures: [] });
+    const error = new HistoryDiscoveryError({
+      partial: { method: 'getFunding', rows: [] },
+      failures: [],
+    });
     expect(error).toBeInstanceOf(Error);
     expect(error.name).toBe('HistoryDiscoveryError');
     expect(error).toHaveProperty('errorCode', 'HISTORY_FAILED');
     expect(isPerpsErrorCode('HISTORY_FAILED')).toBe(true);
-    expectTypeOf(error.rows).toEqualTypeOf<readonly unknown[]>();
+    expectTypeOf<
+      Extract<typeof error.partial, { method: 'getFunding' }>['rows']
+    >().toEqualTypeOf<readonly Funding[]>();
   });
 
   it('exports the durable recovery account capacity', () => {

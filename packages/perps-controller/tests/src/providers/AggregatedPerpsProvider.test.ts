@@ -1201,6 +1201,7 @@ describe('AggregatedPerpsProvider', () => {
           message: 'HISTORY_FAILED',
           errorCode: 'HISTORY_FAILED',
           rows,
+          partial: { method, rows },
           failures: [{ providerId: 'lighter', errorCode: 'HISTORY_FAILED' }],
         });
         expect(await aggregatedProvider[method]()).toStrictEqual(rows);
@@ -1219,16 +1220,19 @@ describe('AggregatedPerpsProvider', () => {
         await expect(
           aggregatedProvider.getFunding({ throwOnUnavailable: true }),
         ).rejects.toMatchObject({
-          message: 'HISTORY_FAILED',
+          message: errorCode,
+          errorCode,
           rows: [{ ...funding, providerId: 'hyperliquid' }],
           failures: [{ providerId: 'lighter', errorCode }],
         });
       },
     );
 
-    it('reports every failed venue', async () => {
+    it('uses the fallback code for mixed venue failures', async () => {
       mockHLProvider.getFunding.mockRejectedValue(new Error('timeout'));
-      mockLighterProvider.getFunding.mockRejectedValue(new Error('down'));
+      mockLighterProvider.getFunding.mockRejectedValue(
+        new PerpsControllerError('HISTORY_UNSUPPORTED', 'unsupported'),
+      );
 
       await expect(
         aggregatedProvider.getFunding({ throwOnUnavailable: true }),
@@ -1237,24 +1241,27 @@ describe('AggregatedPerpsProvider', () => {
         rows: [],
         failures: [
           { providerId: 'hyperliquid', errorCode: 'HISTORY_FAILED' },
-          { providerId: 'lighter', errorCode: 'HISTORY_FAILED' },
+          { providerId: 'lighter', errorCode: 'HISTORY_UNSUPPORTED' },
         ],
       });
     });
 
     it('uses the same strict error shape with only one active venue', async () => {
       const single = new AggregatedPerpsProvider({
-        providers: new Map([['hyperliquid', mockHLProvider]]),
-        defaultProvider: 'hyperliquid',
+        providers: new Map([['lighter', mockLighterProvider]]),
+        defaultProvider: 'lighter',
         infrastructure: mockInfrastructure,
       });
-      mockHLProvider.getFunding.mockRejectedValue(new Error('down'));
+      mockLighterProvider.getFunding.mockRejectedValue(
+        new PerpsControllerError('HISTORY_UNSUPPORTED', 'unsupported'),
+      );
 
       const failure = single.getFunding({ throwOnUnavailable: true });
       await expect(failure).rejects.toBeInstanceOf(HistoryDiscoveryError);
       await expect(failure).rejects.toMatchObject({
+        errorCode: 'HISTORY_UNSUPPORTED',
         rows: [],
-        failures: [{ providerId: 'hyperliquid', errorCode: 'HISTORY_FAILED' }],
+        failures: [{ providerId: 'lighter', errorCode: 'HISTORY_UNSUPPORTED' }],
       });
     });
   });

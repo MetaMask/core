@@ -2,8 +2,12 @@ import { PERPS_ERROR_CODES } from './perpsErrorCodes.js';
 import type { PerpsErrorCode } from './perpsErrorCodes.js';
 import type {
   BatchCancelChase,
+  Funding,
   Order,
+  OrderFill,
   PerpsProviderType,
+  RawLedgerUpdate,
+  UserHistoryItem,
 } from './types/index.js';
 
 /**
@@ -179,19 +183,37 @@ export class OrderDiscoveryError extends Error {
   }
 }
 
+type HistoryPartial =
+  | { method: 'getFunding'; rows: readonly Funding[] }
+  | { method: 'getOrderFills' | 'getOrFetchFills'; rows: readonly OrderFill[] }
+  | {
+      method: 'getUserNonFundingLedgerUpdates';
+      rows: readonly RawLedgerUpdate[];
+    }
+  | { method: 'getUserHistory'; rows: readonly UserHistoryItem[] };
+
 /** A strict history read was incomplete; successfully fetched rows remain usable. */
 export class HistoryDiscoveryError extends PerpsControllerError {
-  readonly rows: readonly unknown[];
+  readonly partial: HistoryPartial;
+
+  get rows(): HistoryPartial['rows'] {
+    return this.partial.rows;
+  }
 
   readonly failures: readonly HistoryReadFailure[];
 
   constructor(options: {
-    rows: readonly unknown[];
+    partial: HistoryPartial;
     failures: readonly HistoryReadFailure[];
   }) {
-    super(PERPS_ERROR_CODES.HISTORY_FAILED, PERPS_ERROR_CODES.HISTORY_FAILED);
+    const first = options.failures[0]?.errorCode;
+    const code =
+      first && options.failures.every(({ errorCode }) => errorCode === first)
+        ? first
+        : PERPS_ERROR_CODES.HISTORY_FAILED;
+    super(code, code);
     this.name = 'HistoryDiscoveryError';
-    this.rows = options.rows;
+    this.partial = options.partial;
     this.failures = options.failures;
   }
 }

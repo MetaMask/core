@@ -2,6 +2,14 @@
 
 What `LighterProvider` declares and implements. Lighter is a POC provider; how it is enabled is in [architecture.md](../../architecture.md).
 
+## Activity history
+
+| Read          | Lighter behavior                                                                                                                                                                                                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Fills         | One row per execution even with `aggregateByTime`; at most one REST page.                                                                                                                                                                                                                  |
+| Funding       | Inclusive millisecond bounds, newest first. Defaults to 50 recent payments without a range or limit. The requested limit applies across pages; `offset` is not supported. After five pages, `historyTruncated: true` on the oldest returned payment signals that older results may remain. |
+| Account scope | Explicit accounts must match the selected wallet. Invalid account or inverted funding bounds reject with `HISTORY_INVALID_REQUEST` in both read modes.                                                                                                                                     |
+
 ## Batch cancellation and closing
 
 Ordinary cancels and reduce-only market closes submit at most 15 transactions per request. `BATCH_SUBMISSION_UNCONFIRMED` means a submitted item might have landed; reconcile before retrying. An ambiguous response stops later chunks. Strategy cancellations do not enter the ordinary cancel batch.

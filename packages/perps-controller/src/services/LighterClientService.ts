@@ -1178,12 +1178,24 @@ export class LighterClientService {
       startTimestamp,
       endTimestamp,
     } = query;
+    const params = new URLSearchParams({
+      account_index: String(accountIndex),
+      market_id: '255',
+      limit: String(limit),
+      sort_by: 'timestamp',
+      side: 'all',
+    });
+    if (cursor !== undefined) {
+      params.set('cursor', cursor);
+    }
+    if (startTimestamp !== undefined) {
+      params.set('start_timestamp', String(startTimestamp));
+    }
+    if (endTimestamp !== undefined) {
+      params.set('end_timestamp', String(endTimestamp));
+    }
     return await this.#get<LighterPositionFundingsResponse>(
-      `/api/v1/positionFunding?account_index=${accountIndex}&market_id=255&limit=${limit}&sort_by=timestamp&side=all${
-        cursor === undefined ? '' : `&cursor=${encodeURIComponent(cursor)}`
-      }${startTimestamp === undefined ? '' : `&start_timestamp=${startTimestamp}`}${
-        endTimestamp === undefined ? '' : `&end_timestamp=${endTimestamp}`
-      }`,
+      `/api/v1/positionFunding?${params.toString()}`,
       ResponseStructs.fundings,
       { authorization: authToken },
     );

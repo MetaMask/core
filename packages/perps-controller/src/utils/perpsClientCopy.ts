@@ -428,6 +428,11 @@ export const PERPS_ERROR_COPY: Readonly<
     key: 'perps.errors.ordersFailed',
     defaultMessage: 'Unable to load orders. Please refresh and try again.',
   },
+  [PERPS_ERROR_CODES.HISTORY_INVALID_REQUEST]: {
+    key: 'perps.errors.historyInvalidRequest',
+    defaultMessage:
+      'Check the selected account and activity history time range.',
+  },
   [PERPS_ERROR_CODES.HISTORY_FAILED]: {
     key: 'perps.errors.historyFailed',
     defaultMessage:

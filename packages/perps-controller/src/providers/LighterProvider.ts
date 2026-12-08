@@ -1562,6 +1562,8 @@ const LIGHTER_TWAP_CANCEL_UNSUPPORTED =
 
 const LIGHTER_NOT_SUPPORTED_ERROR = 'Lighter operation not yet supported';
 const LIGHTER_SIGNER_UNAVAILABLE_ERROR = 'Lighter signer bridge not configured';
+// Keep one activity refresh from monopolizing the authenticated REST queue.
+const FUNDING_PAGE_BUDGET = 5;
 const MILLISECONDS_PER_SECOND = 1000;
 const LIGHTER_MAINNET_EXPLORER_URL = 'https://app.lighter.xyz/explorer';
 const LIGHTER_TESTNET_EXPLORER_URL = 'https://testnet.app.lighter.xyz/explorer';
@@ -18226,7 +18228,8 @@ export class LighterProvider implements PerpsProvider {
       params.user.toLowerCase() !==
         this.#walletService.getUserAddress().toLowerCase()
     ) {
-      throw new Error(
+      throw new PerpsControllerError(
+        PERPS_ERROR_CODES.HISTORY_INVALID_REQUEST,
         'Lighter fill history can only query the selected wallet account',
       );
     }
@@ -18235,7 +18238,10 @@ export class LighterProvider implements PerpsProvider {
       params.endTime !== undefined &&
       params.startTime > params.endTime
     ) {
-      throw new Error('Lighter fill history startTime must not exceed endTime');
+      throw new PerpsControllerError(
+        PERPS_ERROR_CODES.HISTORY_INVALID_REQUEST,
+        'Lighter fill history startTime must not exceed endTime',
+      );
     }
     try {
       this.#ensureSessionBinding();
@@ -18343,7 +18349,8 @@ export class LighterProvider implements PerpsProvider {
       getCaipAccountAddress(accountId) !==
         this.#walletService.getUserAddress().toLowerCase()
     ) {
-      throw new Error(
+      throw new PerpsControllerError(
+        PERPS_ERROR_CODES.HISTORY_INVALID_REQUEST,
         'Lighter history can only query the selected wallet account',
       );
     }
@@ -18360,7 +18367,8 @@ export class LighterProvider implements PerpsProvider {
       endTime !== undefined &&
       startTime > endTime
     ) {
-      throw new Error(
+      throw new PerpsControllerError(
+        PERPS_ERROR_CODES.HISTORY_INVALID_REQUEST,
         'Lighter funding history startTime must not exceed endTime',
       );
     }
@@ -18406,7 +18414,7 @@ export class LighterProvider implements PerpsProvider {
       const rows: Funding[] = [];
       let cursor: string | undefined;
       let previousTimestamp = Infinity;
-      for (let page = 0; page < LIGHTER_HISTORY_PAGE_CAP; page += 1) {
+      for (let page = 0; page < FUNDING_PAGE_BUDGET; page += 1) {
         const { positionFundings, nextCursor } =
           await this.#clientService.getPositionFundings(accountIndex, token, {
             ...range,
@@ -18450,8 +18458,14 @@ export class LighterProvider implements PerpsProvider {
         }
         cursor = nextCursor;
       }
+      const oldest = rows.at(-1);
+      if (oldest) {
+        oldest.historyTruncated = true;
+        return rows;
+      }
+      // No matching row can carry a truncation marker (venue ignored the end bound).
       throw new Error(
-        `${LIGHTER_DATA_INTEGRITY_PREFIX} funding history pagination did not reach the requested boundary`,
+        'Funding page budget exhausted before reaching the end bound',
       );
     } catch (error) {
       if (params?.throwOnUnavailable) {

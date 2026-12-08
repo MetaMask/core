@@ -857,12 +857,23 @@ describe('PerpsController default provider', () => {
         provider.getBlockExplorerUrl(address),
     );
 
-    expect(controller.getBlockExplorerUrl(selectedAddress, 'lighter')).toBe(
-      `https://lighter.example/address/${selectedAddress}`,
-    );
+    expect(
+      controller.getBlockExplorerUrl({
+        address: selectedAddress,
+        providerId: 'lighter',
+      }),
+    ).toBe(`https://lighter.example/address/${selectedAddress}`);
     expect(controller.getBlockExplorerUrl(selectedAddress)).toBe(
       'https://hl.example/account',
     );
+  });
+
+  it('rejects explorer requests for an unregistered venue', () => {
+    controller.testMarkInitialized();
+    controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+    expect(() =>
+      controller.getBlockExplorerUrl({ providerId: 'lighter' }),
+    ).toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
   });
 
   describe('getExchangeAccountStatus', () => {

@@ -522,14 +522,14 @@ export class AggregatedPerpsProvider implements PerpsProvider {
    * Collect attributed history, preserving successful rows if a strict read fails.
    *
    * @param options - History read settings.
-   * @param options.method - The history method being read.
+   * @param options.partial - Associates healthy rows with the requested method.
    * @param options.readVenue - The read to run on each venue.
    * @param options.throwOnUnavailable - Whether failed venues reject the merged read.
    * @param options.getTimestamp - Row timestamp in milliseconds for newest-first ordering.
    * @returns History from successful venues.
    */
   async #readHistory<TRow extends { providerId?: PerpsProviderType }>(options: {
-    method: string;
+    partial: (rows: TRow[]) => HistoryDiscoveryError['partial'];
     readVenue: (provider: PerpsProvider) => Promise<TRow[]>;
     throwOnUnavailable?: boolean;
     getTimestamp: (row: TRow) => number;
@@ -543,7 +543,10 @@ export class AggregatedPerpsProvider implements PerpsProvider {
         })),
       ),
     );
-    const rows = this.#extractSuccessfulResults(results, options.method).flat();
+    const rows = this.#extractSuccessfulResults(
+      results,
+      'activity history',
+    ).flat();
     rows.sort(
       (first, second) =>
         options.getTimestamp(second) - options.getTimestamp(first),
@@ -565,7 +568,10 @@ export class AggregatedPerpsProvider implements PerpsProvider {
           : [],
       );
       if (failures.length > 0) {
-        throw new HistoryDiscoveryError({ rows, failures });
+        throw new HistoryDiscoveryError({
+          partial: options.partial(rows),
+          failures,
+        });
       }
     }
     return rows;
@@ -1077,7 +1083,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     options?: PerpsReadOptions,
   ): Promise<OrderFill[]> {
     return await this.#readHistory({
-      method: 'getOrderFills',
+      partial: (rows) => ({ method: 'getOrderFills', rows }),
       readVenue: (provider) => provider.getOrderFills(params, options),
       throwOnUnavailable: params?.throwOnUnavailable,
       getTimestamp: (row) => row.timestamp,
@@ -1086,7 +1092,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
 
   async getOrFetchFills(params?: GetOrFetchFillsParams): Promise<OrderFill[]> {
     return await this.#readHistory({
-      method: 'getOrFetchFills',
+      partial: (rows) => ({ method: 'getOrFetchFills', rows }),
       readVenue: (provider) => provider.getOrFetchFills(params),
       throwOnUnavailable: params?.throwOnUnavailable,
       getTimestamp: (row) => row.timestamp,
@@ -1158,7 +1164,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     options?: PerpsReadOptions,
   ): Promise<Funding[]> {
     return await this.#readHistory({
-      method: 'getFunding',
+      partial: (rows) => ({ method: 'getFunding', rows }),
       readVenue: (provider) => provider.getFunding(params, options),
       throwOnUnavailable: params?.throwOnUnavailable,
       getTimestamp: (row) => row.timestamp,
@@ -1189,7 +1195,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     throwOnUnavailable?: boolean;
   }): Promise<RawLedgerUpdate[]> {
     return await this.#readHistory({
-      method: 'getUserNonFundingLedgerUpdates',
+      partial: (rows) => ({ method: 'getUserNonFundingLedgerUpdates', rows }),
       readVenue: (provider) => provider.getUserNonFundingLedgerUpdates(params),
       throwOnUnavailable: params?.throwOnUnavailable,
       getTimestamp: (row) => row.time,
@@ -1224,7 +1230,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     throwOnUnavailable?: boolean;
   }): Promise<UserHistoryItem[]> {
     return await this.#readHistory({
-      method: 'getUserHistory',
+      partial: (rows) => ({ method: 'getUserHistory', rows }),
       readVenue: (provider) => provider.getUserHistory(params),
       throwOnUnavailable: params?.throwOnUnavailable,
       getTimestamp: (row) => row.timestamp,

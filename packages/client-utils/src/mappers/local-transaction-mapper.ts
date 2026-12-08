@@ -2,7 +2,12 @@ import { isEqualCaseInsensitive as equalsIgnoreCase } from '@metamask/controller
 import { TransactionType } from '@metamask/transaction-controller';
 import { KnownCaipNamespace, toCaipChainId } from '@metamask/utils';
 
-import type { Fee, ActivityItem, TokenAmount } from '../types.js';
+import type {
+  Fee,
+  ActivityItem,
+  ActivityPerpsProviderId,
+  TokenAmount,
+} from '../types.js';
 import {
   permit2ApproveMethodId,
   swapsWrappedTokensAddresses,
@@ -28,6 +33,41 @@ import type {
 } from './helpers/transactions.js';
 
 const evmNativeDecimals = 18;
+
+const perpsLocalKinds: Partial<
+  Record<
+    TransactionType,
+    {
+      type: 'perpsWithdraw' | 'perpsAddFunds';
+      providerId: ActivityPerpsProviderId;
+    }
+  >
+> = {
+  [TransactionType.perpsDeposit]: {
+    type: 'perpsAddFunds',
+    providerId: 'hyperliquid',
+  },
+  [TransactionType.perpsDepositAndOrder]: {
+    type: 'perpsAddFunds',
+    providerId: 'hyperliquid',
+  },
+  [TransactionType.perpsLighterDeposit]: {
+    type: 'perpsAddFunds',
+    providerId: 'lighter',
+  },
+  [TransactionType.perpsLighterDepositAndOrder]: {
+    type: 'perpsAddFunds',
+    providerId: 'lighter',
+  },
+  [TransactionType.perpsWithdraw]: {
+    type: 'perpsWithdraw',
+    providerId: 'hyperliquid',
+  },
+  [TransactionType.perpsLighterWithdraw]: {
+    type: 'perpsWithdraw',
+    providerId: 'lighter',
+  },
+};
 
 /**
  * Maps a local TransactionController group into the shared activity item shape.
@@ -222,6 +262,36 @@ export function mapLocalTransaction(
   const hash = primaryHash ?? initialTransaction.hash ?? primaryId;
   const common = { chainId, status, timestamp, hash };
 
+  const perpsKind = transactionType && perpsLocalKinds[transactionType];
+  if (perpsKind) {
+    const token = to
+      ? {
+          direction: 'out' as const,
+          assetId: formatAddressToAssetId(to, chainId),
+        }
+      : undefined;
+
+    const fiat = metamaskPay?.targetFiat
+      ? { amount: metamaskPay.targetFiat }
+      : undefined;
+    const networkFee =
+      typeof metamaskPay?.networkFeeFiat === 'string'
+        ? { amount: metamaskPay.networkFeeFiat }
+        : undefined;
+
+    return {
+      type: perpsKind.type,
+      ...common,
+      data: {
+        from,
+        providerId: perpsKind.providerId,
+        token,
+        fiat,
+        networkFee,
+      },
+    };
+  }
+
   switch (transactionType) {
     case TransactionType.simpleSend: {
       return {
@@ -357,48 +427,6 @@ export function mapLocalTransaction(
         data: {
           from,
           token: approvalToken,
-        },
-      };
-    }
-
-    case TransactionType.perpsDeposit:
-    case TransactionType.perpsDepositAndOrder:
-    case TransactionType.perpsLighterDeposit:
-    case TransactionType.perpsLighterDepositAndOrder:
-    case TransactionType.perpsWithdraw:
-    case TransactionType.perpsLighterWithdraw: {
-      const isLighter =
-        transactionType === TransactionType.perpsLighterDeposit ||
-        transactionType === TransactionType.perpsLighterDepositAndOrder ||
-        transactionType === TransactionType.perpsLighterWithdraw;
-      const token = to
-        ? {
-            direction: 'out' as const,
-            assetId: formatAddressToAssetId(to, chainId),
-          }
-        : undefined;
-
-      const fiat = metamaskPay?.targetFiat
-        ? { amount: metamaskPay.targetFiat }
-        : undefined;
-      const networkFee =
-        typeof metamaskPay?.networkFeeFiat === 'string'
-          ? { amount: metamaskPay.networkFeeFiat }
-          : undefined;
-
-      return {
-        type:
-          transactionType === TransactionType.perpsWithdraw ||
-          transactionType === TransactionType.perpsLighterWithdraw
-            ? 'perpsWithdraw'
-            : 'perpsAddFunds',
-        ...common,
-        data: {
-          from,
-          providerId: isLighter ? 'lighter' : 'hyperliquid',
-          token,
-          fiat,
-          networkFee,
         },
       };
     }
