@@ -136,19 +136,42 @@ export type NetworkControllerSetActiveNetworkAction = {
 };
 
 /**
- * Determines whether the network supports EIP-1559 by checking whether the
- * latest block has a `baseFeePerGas` property, then updates state
- * appropriately.
+ * Returns whether a network supports EIP-1559, either reusing the status from
+ * a previous determination, or using the latest block (and the presence or
+ * absence of a `baseFeePerGas` field) to make a fresh determination.
  *
- * @param networkClientId - The networkClientId to fetch the correct provider against which to check 1559 compatibility.
- * @returns A promise that resolves to true if the network supports EIP-1559
- * , false otherwise, or `undefined` if unable to determine the compatibility.
+ * Once support has been determined, the result is reused rather than checked
+ * again. A finding that the network does not support EIP-1559 is forgotten
+ * when the wallet restarts, however, in case it was due to a temporary network
+ * error or a glitch at the RPC endpoint level.
+ *
+ * @param networkClientId - An optional reference to the network against which
+ * to check EIP-1559 compatibility. Defaults to the globally selected network.
+ * @returns `true` if the network supports EIP-1559, `false` if it doesn't (or
+ * if the controller has not been initialized yet), or `undefined` if we don't
+ * know (e.g. if a network client ID is given and the request for the latest
+ * block fails).
+ * @throws If no network client ID is given and the request for the latest
+ * block fails.
  */
 export type NetworkControllerGetEIP1559CompatibilityAction = {
   type: `NetworkController:getEIP1559Compatibility`;
   handler: NetworkController['getEIP1559Compatibility'];
 };
 
+/**
+ * Determines whether the given network supports EIP-1559.
+ *
+ * This is what `getEIP1559Compatibility` uses when given a network client ID,
+ * so the same rules for reusing and forgetting findings apply. Unlike when
+ * `getEIP1559Compatibility` is called without a network client ID, a failed
+ * request for the latest block does not throw; it is recorded in the
+ * network's status instead.
+ *
+ * @param networkClientId - The ID of the network client to check.
+ * @returns A promise that resolves to true if the network supports EIP-1559,
+ * false otherwise, or `undefined` if unable to determine the compatibility.
+ */
 export type NetworkControllerGet1559CompatibilityWithNetworkClientIdAction = {
   type: `NetworkController:get1559CompatibilityWithNetworkClientId`;
   handler: NetworkController['get1559CompatibilityWithNetworkClientId'];

@@ -119,7 +119,14 @@ const INFURA_URL_REGEX =
  */
 export const DEFAULT_RPC_FAILOVER_MODE: RpcFailoverMode = 'enabled';
 
+/**
+ * The parts of a block, as returned by `eth_getBlockByNumber`, which
+ * NetworkController reads when determining whether a network supports EIP-1559.
+ */
 export type Block = {
+  /**
+   * The base fee of the block. Only present on networks that support EIP-1559.
+   */
   baseFeePerGas?: string;
 };
 
@@ -1300,6 +1307,32 @@ function correctInitialState(
 }
 
 /**
+ * Removes every EIP marked as unsupported from `networksMetadata` in the given
+ * NetworkController state.
+ *
+ * A finding that a network does not support an EIP (such as EIP-1559) may have
+ * come from a misbehaving RPC endpoint rather than the network itself, and if
+ * it were kept in state, it would never be verified again. Removing these
+ * findings when NetworkController is constructed means that they are checked
+ * again each time the wallet is started, giving users a way to recover if in
+ * fact any findings are in error.
+ *
+ * @param state - The NetworkController state to update.
+ * @returns The updated state.
+ */
+function forgetUnsupportedEips(state: NetworkState): NetworkState {
+  return produce(state, (newState) => {
+    for (const networkMetadata of Object.values(newState.networksMetadata)) {
+      for (const [eip, isSupported] of Object.entries(networkMetadata.EIPS)) {
+        if (!isSupported) {
+          delete networkMetadata.EIPS[eip];
+        }
+      }
+    }
+  });
+}
+
+/**
  * Transforms a map of chain ID to network configuration to a map of network
  * client ID to network configuration.
  *
@@ -1385,7 +1418,9 @@ export class NetworkController extends BaseController<
       ...state,
     };
     validateInitialState(initialState);
-    const correctedInitialState = correctInitialState(initialState, messenger);
+    const correctedInitialState = forgetUnsupportedEips(
+      correctInitialState(initialState, messenger),
+    );
 
     if (!infuraProjectId || typeof infuraProjectId !== 'string') {
       throw new Error('Invalid Infura project ID');
@@ -1951,17 +1986,27 @@ export class NetworkController extends BaseController<
   }
 
   /**
-   * Updates the metadata for the given network in state.
+   * Selectively writes the given metadata for the given network to state.
+   *
+   * There are two metadata properties considered for writing:
+   *
+   * - The status of the network. This is always written regardless of whether
+   *   it has already been captured.
+   * - The EIP-1559 compatibility status. This is "sticky": writes are allowed
+   *   until set to `true`. We assume that most networks support EIP-1559, so if
+   *   we cannot determine this or we find that this is not the case, we allow
+   *   the record to be corrected later (in case our finding was due to a
+   *   temporary network error or a glitch at the RPC endpoint level).
    *
    * @param networkClientId - The associated network client ID.
-   * @param metadata - The metadata to store in state.
-   * @param metadata.networkStatus - The network status to store in state.
-   * @param metadata.isEIP1559Compatible - The EIP-1559 compatibility status to
-   * store in state.
+   * @param newMetadata - The metadata to store in state.
+   * @param newMetadata.networkStatus - The network status to store in state.
+   * @param newMetadata.isEIP1559Compatible - The EIP-1559 compatibility status
+   * to store in state.
    */
   #updateMetadataForNetwork(
     networkClientId: NetworkClientId,
-    metadata: {
+    newMetadata: {
       networkStatus: NetworkStatus;
       isEIP1559Compatible?: boolean | undefined;
     },
@@ -1971,17 +2016,21 @@ export class NetworkController extends BaseController<
         status: NetworkStatus.Unknown,
         EIPS: {},
       };
+      const existingMetadata = state.networksMetadata[networkClientId];
+      const finalMetadata = existingMetadata;
 
-      const newMetadata = state.networksMetadata[networkClientId];
-      newMetadata.status = metadata.networkStatus;
-
-      if ('isEIP1559Compatible' in metadata) {
-        if (metadata.isEIP1559Compatible === undefined) {
-          delete newMetadata.EIPS[1559];
+      if (
+        'isEIP1559Compatible' in newMetadata &&
+        !existingMetadata.EIPS[1559]
+      ) {
+        if (newMetadata.isEIP1559Compatible === undefined) {
+          delete finalMetadata.EIPS[1559];
         } else {
-          newMetadata.EIPS[1559] = metadata.isEIP1559Compatible;
+          finalMetadata.EIPS[1559] = newMetadata.isEIP1559Compatible;
         }
       }
+
+      finalMetadata.status = newMetadata.networkStatus;
     });
   }
 
@@ -2058,13 +2107,26 @@ export class NetworkController extends BaseController<
   }
 
   /**
-   * Determines whether the network supports EIP-1559 by checking whether the
-   * latest block has a `baseFeePerGas` property, then updates state
-   * appropriately.
+   * Returns whether a network supports EIP-1559.
    *
-   * @param networkClientId - The networkClientId to fetch the correct provider against which to check 1559 compatibility.
-   * @returns A promise that resolves to true if the network supports EIP-1559
-   * , false otherwise, or `undefined` if unable to determine the compatibility.
+   * If EIP-1559 support for the network has not yet been determined, the latest
+   * block will be fetched and the presence or absence of its `baseFeePerGas`
+   * field will be captured in state.
+   *
+   * Once a network's EIP-1559 support has been determined, it is reused to
+   * prevent unnecessary "latest block" requests. (Note, however, that a `false`
+   * status is essentially untrusted and forgotten when NetworkController is
+   * reinitialized. We assume that most networks support EIP-1559, so a lack of
+   * support may be due to a glitch at the RPC endpoint level.)
+   *
+   * @param networkClientId - An optional reference to the network against which
+   * to check EIP-1559 compatibility. Defaults to the globally selected network.
+   * @returns `true` if the network supports EIP-1559, `false` if it doesn't (or
+   * if the controller has not been initialized yet), or `undefined` if we don't
+   * know (e.g. if a network client ID is given and the request for the latest
+   * block fails).
+   * @throws If no network client ID is given and the request for the latest
+   * block fails.
    */
   async getEIP1559Compatibility(
     networkClientId?: NetworkClientId,
@@ -2095,6 +2157,16 @@ export class NetworkController extends BaseController<
     return isEIP1559Compatible;
   }
 
+  /**
+   * Returns whether the given network supports EIP-1559.
+   *
+   * This is what `getEIP1559Compatibility` uses when given a network client ID,
+   * so the same rules for reusing and forgetting findings apply.
+   *
+   * @param networkClientId - The ID of the network client to check.
+   * @returns A promise that resolves to true if the network supports EIP-1559,
+   * false otherwise, or `undefined` if unable to determine the compatibility.
+   */
   async get1559CompatibilityWithNetworkClientId(
     networkClientId: NetworkClientId,
   ): Promise<boolean> {
@@ -2103,10 +2175,7 @@ export class NetworkController extends BaseController<
       await this.lookupNetwork(networkClientId);
       metadata = this.state.networksMetadata[networkClientId];
     }
-    const { EIPS } = metadata;
-
-    // may want to include some 'freshness' value - something to make sure we refetch this from time to time
-    return EIPS[1559];
+    return metadata.EIPS[1559];
   }
 
   /**

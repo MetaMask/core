@@ -36,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/sentinel-api-service` from `^2.3.0` to `^2.4.0` ([#11869](https://github.com/MetaMask/core/pull/11869))
 - Bump `@ethereumjs/util` from `^9.1.0` to `^10.1.3` ([#11659](https://github.com/MetaMask/core/pull/11659))
 
+### Fixed
+
+- Stop rejecting EIP-1559 transactions with "the current network does not support EIP-1559" when `NetworkController:getEIP1559Compatibility` cannot determine EIP-1559 support (e.g. because the request for the latest block failed) ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+  - The network is now assumed to support EIP-1559 in this case, so `type` defaults to `0x2` and EIP-1559 gas fees are used.
+
 ## [74.6.0]
 
 ### Added

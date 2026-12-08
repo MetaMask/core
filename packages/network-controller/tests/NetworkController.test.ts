@@ -477,6 +477,48 @@ describe('NetworkController', () => {
       );
     });
 
+    it('removes EIPs marked as unsupported from networksMetadata', async () => {
+      await withController(
+        {
+          initializeController: false,
+          state: {
+            networksMetadata: {
+              mainnet: {
+                status: NetworkStatus.Available,
+                EIPS: { 1559: false },
+              },
+            },
+          },
+        },
+        ({ controller }) => {
+          expect(controller.state.networksMetadata.mainnet.EIPS).toStrictEqual(
+            {},
+          );
+        },
+      );
+    });
+
+    it('keeps EIPs marked as supported in networksMetadata', async () => {
+      await withController(
+        {
+          initializeController: false,
+          state: {
+            networksMetadata: {
+              mainnet: {
+                status: NetworkStatus.Available,
+                EIPS: { 1559: true },
+              },
+            },
+          },
+        },
+        ({ controller }) => {
+          expect(controller.state.networksMetadata.mainnet.EIPS).toStrictEqual({
+            1559: true,
+          });
+        },
+      );
+    });
+
     const invalidInfuraProjectIds = [undefined, null, {}, 1];
     invalidInfuraProjectIds.forEach((invalidProjectId) => {
       it(`throws given an invalid Infura ID of "${inspect(
@@ -3638,12 +3680,15 @@ describe('NetworkController', () => {
       });
 
       it('returns false', async () => {
-        await withController(async ({ controller }) => {
-          const isEIP1559Compatible =
-            await controller.getEIP1559Compatibility();
+        await withController(
+          { initializeController: false },
+          async ({ controller }) => {
+            const isEIP1559Compatible =
+              await controller.getEIP1559Compatibility();
 
-          expect(isEIP1559Compatible).toBe(false);
-        });
+            expect(isEIP1559Compatible).toBe(false);
+          },
+        );
       });
     });
 
@@ -3670,28 +3715,84 @@ describe('NetworkController', () => {
           },
         );
       });
-      it('uses the built in false state for networksMetadata', async () => {
-        await withController(
-          {
-            state: {
-              networksMetadata: {
-                'linea-mainnet': {
-                  EIPS: {
-                    1559: false,
+      describe('if the network was previously found not to support EIP-1559', () => {
+        it('returns false without checking the latest block again', async () => {
+          await withController(
+            {
+              infuraProjectId: 'some-infura-project-id',
+            },
+            async ({ controller }) => {
+              await setFakeProvider(controller, {
+                stubs: [
+                  {
+                    request: {
+                      method: 'eth_getBlockByNumber',
+                      params: ['latest', false],
+                    },
+                    response: {
+                      result: PRE_1559_BLOCK,
+                    },
                   },
-                  status: NetworkStatus.Unknown,
+                  {
+                    request: {
+                      method: 'eth_getBlockByNumber',
+                      params: ['latest', false],
+                    },
+                    response: {
+                      result: POST_1559_BLOCK,
+                    },
+                  },
+                ],
+                stubLookupNetworkWhileSetting: true,
+              });
+              await controller.getEIP1559Compatibility('linea-mainnet');
+
+              const isEIP1559Compatible =
+                await controller.getEIP1559Compatibility('linea-mainnet');
+
+              expect(isEIP1559Compatible).toBe(false);
+            },
+          );
+        });
+      });
+
+      describe('if the request for the latest block fails', () => {
+        it('returns undefined', async () => {
+          await withController(
+            {
+              infuraProjectId: 'some-infura-project-id',
+              state: {
+                networksMetadata: {
+                  'linea-mainnet': {
+                    EIPS: {},
+                    status: NetworkStatus.Unknown,
+                  },
                 },
               },
             },
-          },
-          async ({ controller }) => {
-            const isEIP1559Compatible =
-              await controller.getEIP1559Compatibility('linea-mainnet');
+            async ({ controller }) => {
+              await setFakeProvider(controller, {
+                stubs: [
+                  {
+                    request: {
+                      method: 'eth_getBlockByNumber',
+                      params: ['latest', false],
+                    },
+                    error: GENERIC_JSON_RPC_ERROR,
+                  },
+                ],
+                stubLookupNetworkWhileSetting: true,
+              });
 
-            expect(isEIP1559Compatible).toBe(false);
-          },
-        );
+              const isEIP1559Compatible =
+                await controller.getEIP1559Compatibility('linea-mainnet');
+
+              expect(isEIP1559Compatible).toBeUndefined();
+            },
+          );
+        });
       });
+
       it('updates network metadata if undefined', async () => {
         await withController(
           {
@@ -3770,7 +3871,43 @@ describe('NetworkController', () => {
       });
     });
 
-    describe('if a provider has been set but networksMetadata[selectedNetworkClientId].EIPS in state already has a "1559" property', () => {
+    describe('if a provider has been set and the selected network was previously found not to support EIP-1559', () => {
+      it('returns false without checking the latest block again', async () => {
+        await withController(async ({ controller }) => {
+          await setFakeProvider(controller, {
+            stubs: [
+              {
+                request: {
+                  method: 'eth_getBlockByNumber',
+                  params: ['latest', false],
+                },
+                response: {
+                  result: PRE_1559_BLOCK,
+                },
+              },
+              {
+                request: {
+                  method: 'eth_getBlockByNumber',
+                  params: ['latest', false],
+                },
+                response: {
+                  result: POST_1559_BLOCK,
+                },
+              },
+            ],
+            stubLookupNetworkWhileSetting: true,
+          });
+          await controller.getEIP1559Compatibility();
+
+          const isEIP1559Compatible =
+            await controller.getEIP1559Compatibility();
+
+          expect(isEIP1559Compatible).toBe(false);
+        });
+      });
+    });
+
+    describe('if a provider has been set and networksMetadata[selectedNetworkClientId].EIPS in state has a "1559" property of true', () => {
       it('does not make any state changes', async () => {
         await withController(
           {
@@ -16089,6 +16226,47 @@ function lookupNetworkTests({
       });
     });
 
+    describe('if the target network was previously found to support EIP-1559 but the latest block does not have a "baseFeePerGas" property', () => {
+      it('does not change the "1559" property in state from true to false', async () => {
+        await withController(
+          {
+            state: {
+              ...initialState,
+              networksMetadata: {
+                [expectedNetworkClientId]: {
+                  EIPS: { 1559: true },
+                  status: NetworkStatus.Unknown,
+                },
+              },
+            },
+          },
+          async ({ controller }) => {
+            await setFakeProvider(controller, {
+              stubs: [
+                {
+                  request: {
+                    method: 'eth_getBlockByNumber',
+                    params: ['latest', false],
+                  },
+                  response: {
+                    result: PRE_1559_BLOCK,
+                  },
+                },
+              ],
+              stubLookupNetworkWhileSetting: true,
+            });
+
+            await operation(controller);
+
+            expect(
+              controller.state.networksMetadata[expectedNetworkClientId]
+                .EIPS[1559],
+            ).toBe(true);
+          },
+        );
+      });
+    });
+
     if (shouldTestInfuraMessengerEvents) {
       it('emits infuraIsUnblocked', async () => {
         await withController(
@@ -16552,6 +16730,43 @@ function lookupNetworkTests({
   });
 
   describe('if the network details request produces an internal JSON-RPC error', () => {
+    it('does not reset the "1559" property in state if it was previously true', async () => {
+      await withController(
+        {
+          state: {
+            ...initialState,
+            networksMetadata: {
+              [expectedNetworkClientId]: {
+                EIPS: { 1559: true },
+                status: NetworkStatus.Unknown,
+              },
+            },
+          },
+        },
+        async ({ controller }) => {
+          await setFakeProvider(controller, {
+            stubs: [
+              {
+                request: {
+                  method: 'eth_getBlockByNumber',
+                  params: ['latest', false],
+                },
+                error: GENERIC_JSON_RPC_ERROR,
+              },
+            ],
+            stubLookupNetworkWhileSetting: true,
+          });
+
+          await operation(controller);
+
+          expect(
+            controller.state.networksMetadata[expectedNetworkClientId]
+              .EIPS[1559],
+          ).toBe(true);
+        },
+      );
+    });
+
     it('updates the network in state to "unknown"', async () => {
       await withController(
         {

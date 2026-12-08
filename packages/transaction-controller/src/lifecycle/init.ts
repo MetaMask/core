@@ -91,6 +91,10 @@ export async function initTransaction(
 /**
  * Read EIP-1559 support for a network.
  *
+ * If support cannot be determined (for instance, because the request to the
+ * network failed), the network is assumed to support EIP-1559. This prevents
+ * EIP-1559 transactions from being wrongly rejected.
+ *
  * @param dependencies - Controller messenger access.
  * @param networkClientId - Network to query.
  * @returns Whether the network supports EIP-1559.
@@ -103,7 +107,7 @@ export async function getEIP1559Compatibility(
     (await dependencies.messenger.call(
       'NetworkController:getEIP1559Compatibility',
       networkClientId,
-    )) ?? false
+    )) ?? true
   );
 }
 
