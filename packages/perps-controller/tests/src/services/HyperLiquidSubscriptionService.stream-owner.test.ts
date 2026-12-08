@@ -9,6 +9,7 @@ import { SubscriptionClient, WebSocketTransport } from '@nktkas/hyperliquid';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
+import { HYPERLIQUID_CONFIG } from '../../../src/constants/hyperLiquidConfig.js';
 import type { HyperLiquidClientService } from '../../../src/services/HyperLiquidClientService.js';
 import { HyperLiquidSubscriptionService } from '../../../src/services/HyperLiquidSubscriptionService.js';
 import type { HyperLiquidWalletService } from '../../../src/services/HyperLiquidWalletService.js';
@@ -154,6 +155,7 @@ describe('shared streams over the HyperLiquid subscription service', () => {
   let meta: Mock;
   let isTerminated: boolean;
   let ensureTransportReady: Mock<() => Promise<void>>;
+  let restBook: Mock;
 
   const open = (type: string): FakeSubscription[] =>
     main.subscriptions.filter((item) => item.type === type && item.isOpen);
@@ -168,6 +170,7 @@ describe('shared streams over the HyperLiquid subscription service', () => {
     });
     [main] = sockets();
     ensureTransportReady = vi.fn().mockResolvedValue(undefined);
+    restBook = vi.fn();
     meta = vi.fn().mockResolvedValue({
       universe: [
         { name: 'BTC', szDecimals: 5, maxLeverage: 40 },
@@ -183,6 +186,7 @@ describe('shared streams over the HyperLiquid subscription service', () => {
       ensureTransportReady,
       getInfoClient: vi.fn().mockReturnValue({
         meta,
+        l2Book: restBook,
         userAbstraction: async () => 'standard',
         spotClearinghouseState: async () => ({ balances: [] }),
       }),
@@ -984,6 +988,281 @@ describe('shared streams over the HyperLiquid subscription service', () => {
       options?.onError?.(new Error('late'));
 
       expect(onError).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('hybrid depth order books', () => {
+    const cooldownMs = HYPERLIQUID_CONFIG.HybridOrderBookRefreshCooldownMs;
+
+    /**
+     * A book with one-unit steps around a mid.
+     *
+     * @param mid - Mid price.
+     * @param depth - Levels per side.
+     * @param time - Venue time.
+     * @param topSize - Size at the best level of each side.
+     * @returns The frame.
+     */
+    const ladder = (
+      mid: number,
+      depth: number,
+      time: number,
+      topSize = '1',
+    ): Frame => {
+      const side = (direction: 1 | -1): Frame[] =>
+        Array.from({ length: depth }, (_, index) => ({
+          px: String(mid + direction * (index + 1)),
+          sz: index === 0 ? topSize : '1',
+          n: 1,
+        }));
+      return { coin: 'BTC', time, levels: [side(-1), side(1)] };
+    };
+
+    /**
+     * The socket carrying the fast or the full-depth stream of BTC.
+     *
+     * @param fast - Fast stream.
+     * @returns The socket.
+     */
+    const streamSocket = (fast: boolean): FakeSocket => {
+      const socket = sockets().find(({ subscriptions }) =>
+        subscriptions.some(
+          ({ type, params, isOpen }) =>
+            isOpen &&
+            type === 'l2Book' &&
+            params.coin === 'BTC' &&
+            Boolean(params.fast) === fast,
+        ),
+      );
+      if (!socket) {
+        throw new Error(`no ${fast ? 'fast' : 'deep'} stream`);
+      }
+      return socket;
+    };
+    const fastFrame = (frame: Frame): void =>
+      deliver(streamSocket(true), 'l2Book', frame);
+    const deepFrame = (frame: Frame): void =>
+      deliver(streamSocket(false), 'l2Book', frame);
+
+    const bookStreams = (): FakeSubscription[] =>
+      sockets().flatMap(({ subscriptions }) =>
+        subscriptions.filter(({ type, isOpen }) => type === 'l2Book' && isOpen),
+      );
+
+    const depths = (
+      callback: Mock<(data: OrderBookData) => void>,
+    ): [number, number][] =>
+      callback.mock.calls.map(([data]) => [data.bids.length, data.asks.length]);
+
+    const subscribe = async (
+      callback: Mock<(data: OrderBookData) => void>,
+      extra: {
+        nSigFigs?: 2 | 3 | 4 | 5;
+        onError?: (error: Error) => void;
+      } = {},
+    ): Promise<() => void> => {
+      const stop = service.subscribeToOrderBook({
+        symbol: 'BTC',
+        levels: 20,
+        fast: true,
+        hybridDepth: true,
+        callback,
+        ...extra,
+      });
+      await settle();
+      return stop;
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+    });
+
+    it('keeps one fast stream and makes no REST read without the option', async () => {
+      const callback = vi.fn<(data: OrderBookData) => void>();
+      service.subscribeToOrderBook({
+        symbol: 'BTC',
+        levels: 20,
+        fast: true,
+        callback,
+      });
+      await settle();
+
+      fastFrame(ladder(100, 5, 1));
+
+      expect(bookStreams()).toHaveLength(1);
+      expect(depths(callback)).toStrictEqual([[5, 5]]);
+      expect(restBook).not.toHaveBeenCalled();
+    });
+
+    it('merges the fast levels with the deeper levels of a calm book without REST reads', async () => {
+      const callback = vi.fn<(data: OrderBookData) => void>();
+      await subscribe(callback);
+
+      expect(
+        bookStreams().map(({ params }) => Boolean(params.fast)),
+      ).toStrictEqual([true, false]);
+
+      deepFrame(ladder(100, 20, 1));
+      fastFrame(ladder(100, 5, 2, '7'));
+      fastFrame(ladder(100, 5, 3, '8'));
+
+      expect(depths(callback)).toStrictEqual([
+        [20, 20],
+        [20, 20],
+      ]);
+      const [first, second] = callback.mock.calls.map(([data]) => data);
+      expect([first.bids[0].size, second.bids[0].size]).toStrictEqual([
+        '7',
+        '8',
+      ]);
+      expect(second.bids.map(({ price }) => price)).toStrictEqual(
+        Array.from({ length: 20 }, (_, index) => String(99 - index)),
+      );
+      expect(restBook).not.toHaveBeenCalled();
+    });
+
+    it('delivers a thin book as it is without REST reads', async () => {
+      const callback = vi.fn<(data: OrderBookData) => void>();
+      await subscribe(callback);
+
+      deepFrame(ladder(100, 3, 1));
+      fastFrame(ladder(100, 3, 2));
+      fastFrame(ladder(100, 3, 3));
+
+      expect(depths(callback)).toStrictEqual([
+        [3, 3],
+        [3, 3],
+      ]);
+      expect(restBook).not.toHaveBeenCalled();
+    });
+
+    it('refills a book the price drifted past with one REST read per cooldown', async () => {
+      const callback = vi.fn<(data: OrderBookData) => void>();
+      let answer: (book: Frame) => void = () => undefined;
+      restBook.mockImplementation(
+        async () =>
+          await new Promise<Frame>((resolve) => {
+            answer = resolve;
+          }),
+      );
+      await subscribe(callback);
+      deepFrame(ladder(100, 20, 1));
+      fastFrame(ladder(100, 5, 2));
+
+      fastFrame(ladder(112, 5, 3));
+      fastFrame(ladder(113, 5, 4));
+      await settle();
+
+      expect(restBook).toHaveBeenCalledExactlyOnceWith({
+        coin: 'BTC',
+        nSigFigs: 5,
+        mantissa: undefined,
+      });
+      answer(ladder(113, 20, 5));
+      await settle();
+      expect(depths(callback)).toStrictEqual([
+        [20, 20],
+        [20, 8],
+        [20, 7],
+        [20, 20],
+      ]);
+
+      fastFrame(ladder(140, 5, 6));
+      await settle();
+      expect(restBook).toHaveBeenCalledOnce();
+
+      vi.setSystemTime(Date.now() + cooldownMs);
+      fastFrame(ladder(140, 5, 7));
+      await settle();
+      expect(restBook).toHaveBeenCalledTimes(2);
+    });
+
+    it('reads the book over REST at the new grouping when fast frames arrive before deep ones', async () => {
+      const callback = vi.fn<(data: OrderBookData) => void>();
+      restBook.mockResolvedValue(ladder(100, 20, 5));
+      await subscribe(callback, { nSigFigs: 4 });
+
+      fastFrame(ladder(100, 5, 2));
+      await settle();
+
+      expect(restBook).toHaveBeenCalledExactlyOnceWith({
+        coin: 'BTC',
+        nSigFigs: 4,
+        mantissa: undefined,
+      });
+      expect(depths(callback)).toStrictEqual([
+        [5, 5],
+        [20, 20],
+      ]);
+    });
+
+    it('keeps a newer REST snapshot over an older deep frame', async () => {
+      const callback = vi.fn<(data: OrderBookData) => void>();
+      restBook.mockResolvedValue(ladder(112, 20, 10));
+      await subscribe(callback);
+      fastFrame(ladder(112, 5, 2));
+      await settle();
+
+      deepFrame(ladder(100, 20, 3));
+
+      expect(depths(callback)).toStrictEqual([
+        [5, 5],
+        [20, 20],
+      ]);
+    });
+
+    it('delivers nothing from a REST read that returns after the stream closed', async () => {
+      const callback = vi.fn<(data: OrderBookData) => void>();
+      let answer: (book: Frame) => void = () => undefined;
+      restBook.mockImplementation(
+        async () =>
+          await new Promise<Frame>((resolve) => {
+            answer = resolve;
+          }),
+      );
+      const stop = await subscribe(callback);
+      fastFrame(ladder(100, 5, 1));
+      await settle();
+      expect(restBook).toHaveBeenCalledOnce();
+
+      stop();
+      answer(ladder(100, 20, 2));
+      await settle();
+
+      expect(depths(callback)).toStrictEqual([[5, 5]]);
+      expect(bookStreams()).toHaveLength(0);
+    });
+
+    it('keeps delivering when a REST read fails', async () => {
+      const callback = vi.fn<(data: OrderBookData) => void>();
+      const onError = vi.fn();
+      restBook.mockRejectedValue(new Error('rate limited'));
+      await subscribe(callback, { onError });
+
+      fastFrame(ladder(100, 5, 1));
+      await settle();
+      fastFrame(ladder(100, 5, 2));
+
+      expect(restBook).toHaveBeenCalledOnce();
+      expect(depths(callback)).toStrictEqual([
+        [5, 5],
+        [5, 5],
+      ]);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('reports a failed stream once and closes the other', async () => {
+      const onError = vi.fn();
+      await subscribe(vi.fn(), { onError });
+      const deep = bookStreams().find(({ params }) => !params.fast);
+
+      deep?.options?.onError?.(new Error('rejected'));
+      await settle();
+
+      expect(onError).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ message: 'rejected' }),
+      );
+      expect(bookStreams().filter(({ params }) => params.fast)).toHaveLength(0);
     });
   });
 

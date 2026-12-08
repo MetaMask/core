@@ -152,6 +152,11 @@ describe('shared Perps helpers public API', () => {
     expect(isPriceOutsideDeviationBand(10, 100, 0.5)).toBe(true);
   });
 
+  it('exports the hybrid order book depth and refresh cooldown', () => {
+    expect(HYPERLIQUID_CONFIG.FastOrderBookLevels).toBe(5);
+    expect(HYPERLIQUID_CONFIG.HybridOrderBookRefreshCooldownMs).toBe(2_000);
+  });
+
   it('exports recomputePositionAtPrice', () => {
     expect(
       recomputePositionAtPrice(

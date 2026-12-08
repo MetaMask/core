@@ -343,6 +343,11 @@ export const HYPERLIQUID_CONFIG = {
   // this limit. Expressed as a decimal fraction (0.95 = 95%).
   // Protocol rule, not a UI warning threshold (see VALIDATION_THRESHOLDS.PriceDeviation).
   OraclePriceDeviationLimit: 0.95,
+  // Levels per side of the fast (`fast: true`) l2Book stream.
+  FastOrderBookLevels: 5,
+  // Minimum time between REST l2Book reads that refill a `hybridDepth` book
+  // whose fast levels moved past its last deep snapshot.
+  HybridOrderBookRefreshCooldownMs: 2_000,
 } as const;
 
 /**

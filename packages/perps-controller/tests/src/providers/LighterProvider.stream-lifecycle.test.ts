@@ -1207,6 +1207,46 @@ describe('LighterProvider stream lifecycle', () => {
       expect(venueChannels(socket)).toStrictEqual(['market_stats/all']);
       await provider.disconnect();
     });
+    it('ignores hybridDepth: one order-book channel and the native book', async () => {
+      const { provider } = buildStreamProvider();
+      provider.subscribeToPrices({ symbols: [], callback: vi.fn() });
+      await settle();
+      const socket = latestSocket();
+      socket.open();
+      const book = vi.fn();
+      const leave = provider.subscribeToOrderBook({
+        symbol: 'M3',
+        levels: 20,
+        fast: true,
+        hybridDepth: true,
+        callback: book,
+      });
+      await settle();
+      receive(socket, {
+        type: 'subscribed/order_book',
+        channel: 'order_book:103',
+        order_book: {
+          nonce: 1,
+          bids: [{ price: '99', size: '1' }],
+          asks: [{ price: '101', size: '1' }],
+        },
+      });
+
+      expect(StreamFakeWebSocket.instances).toHaveLength(1);
+      expect(
+        venueChannels(socket).filter((channel) =>
+          channel.startsWith('order_book/'),
+        ),
+      ).toStrictEqual(['order_book/103']);
+      expect(book).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          bids: [expect.objectContaining({ price: '99' })],
+          asks: [expect.objectContaining({ price: '101' })],
+        }),
+      );
+      leave();
+      await provider.disconnect();
+    });
   });
 
   describe('idle close', () => {

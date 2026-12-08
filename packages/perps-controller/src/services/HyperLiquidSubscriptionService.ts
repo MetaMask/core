@@ -90,7 +90,10 @@ import {
   buildHyperLiquidFillId,
   parseAssetName,
 } from '../utils/hyperLiquidAdapter.js';
-import { processBboData } from '../utils/hyperLiquidOrderBookProcessor.js';
+import {
+  mergeHybridBookLevels,
+  processBboData,
+} from '../utils/hyperLiquidOrderBookProcessor.js';
 import {
   calculateOpenInterestUSD,
   isMarketTradable,
@@ -8204,6 +8207,7 @@ export class HyperLiquidSubscriptionService {
       nSigFigs = 5,
       mantissa,
       fast,
+      hybridDepth,
       callback,
       onError,
     } = params;
@@ -8226,6 +8230,57 @@ export class HyperLiquidSubscriptionService {
       };
     }
 
+    const stream = { subscriptionClient, symbol, nSigFigs, mantissa };
+    if (hybridDepth) {
+      return this.#openHybridOrderBook({
+        ...stream,
+        levels,
+        callback,
+        onError,
+      });
+    }
+    return this.#openL2Book({
+      ...stream,
+      fast,
+      onFrame: (data) => callback(this.#processOrderBookData(data, levels)),
+      onError,
+    });
+  }
+
+  /**
+   * Open one `l2Book` stream, on a socket that carries no other payload for
+   * the coin.
+   *
+   * @param params - Stream parameters.
+   * @param params.subscriptionClient - The client service's current client.
+   * @param params.symbol - Coin of the book.
+   * @param params.nSigFigs - Price aggregation significant figures.
+   * @param params.mantissa - Aggregation mantissa when `nSigFigs` is 5.
+   * @param params.fast - Fast cadence (5 levels per side).
+   * @param params.onFrame - Receives each frame newer than the last one.
+   * @param params.onError - Receives the failure that stops the stream, once.
+   * @returns Cleanup function to unsubscribe.
+   */
+  #openL2Book(params: {
+    subscriptionClient: NonNullable<
+      ReturnType<HyperLiquidClientService['getSubscriptionClient']>
+    >;
+    symbol: string;
+    nSigFigs: NonNullable<SubscribeOrderBookParams['nSigFigs']>;
+    mantissa: SubscribeOrderBookParams['mantissa'];
+    fast: boolean | undefined;
+    onFrame: (data: NonNullable<L2BookResponse>) => void;
+    onError: ((error: Error) => void) | undefined;
+  }): () => void {
+    const {
+      subscriptionClient,
+      symbol,
+      nSigFigs,
+      mantissa,
+      fast,
+      onFrame,
+      onError,
+    } = params;
     const { client, release } = this.#orderBookTransports.acquire({
       mainClient: subscriptionClient,
       isTestnet: this.#clientService.isTestnetMode(),
@@ -8284,7 +8339,7 @@ export class HyperLiquidSubscriptionService {
             return;
           }
           latestTime = data.time;
-          callback(this.#processOrderBookData(data, levels));
+          onFrame(data);
         },
         // A confirmed subscription that later fails: the SDK has already
         // dropped it.
@@ -8310,6 +8365,148 @@ export class HyperLiquidSubscriptionService {
       cancelled = true;
       if (subscription) {
         close(subscription, 'unsubscribe').catch(() => undefined);
+      }
+    };
+  }
+
+  /**
+   * Open a `hybridDepth` book: the fast stream's levels, extended past them
+   * by the deep stream (see `mergeHybridBookLevels`). A fast frame that
+   * leaves the merge starved (price drift, or no deep snapshot yet after a
+   * grouping or symbol change) triggers one REST read of the deep book, at
+   * most once per cooldown. Each fast frame and each newer deep snapshot is
+   * delivered once a fast frame has arrived.
+   *
+   * @param params - Stream parameters.
+   * @param params.subscriptionClient - The client service's current client.
+   * @param params.symbol - Coin of the book.
+   * @param params.nSigFigs - Price aggregation significant figures.
+   * @param params.mantissa - Aggregation mantissa when `nSigFigs` is 5.
+   * @param params.levels - Levels per side delivered.
+   * @param params.callback - Receives the merged book.
+   * @param params.onError - Receives the failure of either stream, once.
+   * @returns Cleanup function closing both streams.
+   */
+  #openHybridOrderBook(params: {
+    subscriptionClient: NonNullable<
+      ReturnType<HyperLiquidClientService['getSubscriptionClient']>
+    >;
+    symbol: string;
+    nSigFigs: NonNullable<SubscribeOrderBookParams['nSigFigs']>;
+    mantissa: SubscribeOrderBookParams['mantissa'];
+    levels: number;
+    callback: SubscribeOrderBookParams['callback'];
+    onError: SubscribeOrderBookParams['onError'];
+  }): () => void {
+    const { levels, callback, onError, ...stream } = params;
+    const { symbol, nSigFigs, mantissa } = stream;
+    let closed = false;
+    let fastBook: NonNullable<L2BookResponse> | undefined;
+    let deepBook: NonNullable<L2BookResponse> | undefined;
+    let refreshing = false;
+    let lastRefreshAt: number | undefined;
+
+    // Delivers the merged book and reports whether it is starved.
+    const deliver = (): boolean => {
+      if (closed || !fastBook) {
+        return false;
+      }
+      const merged = mergeHybridBookLevels({
+        fast: fastBook.levels,
+        deep: deepBook?.levels,
+        levels,
+      });
+      callback(
+        this.#processOrderBookData(
+          { ...fastBook, levels: merged.levels },
+          levels,
+        ),
+      );
+      return merged.starved;
+    };
+    const acceptDeep = (book: NonNullable<L2BookResponse>): void => {
+      if (closed || (deepBook && book.time < deepBook.time)) {
+        return;
+      }
+      deepBook = book;
+      deliver();
+    };
+    const refresh = (): void => {
+      const now = Date.now();
+      if (
+        refreshing ||
+        (lastRefreshAt !== undefined &&
+          now - lastRefreshAt <
+            HYPERLIQUID_CONFIG.HybridOrderBookRefreshCooldownMs)
+      ) {
+        return;
+      }
+      refreshing = true;
+      lastRefreshAt = now;
+      // getInfoClient throws until the client service is initialized.
+      Promise.resolve()
+        .then(
+          async () =>
+            await this.#clientService
+              .getInfoClient({ useHttp: true })
+              .l2Book({ coin: symbol, nSigFigs, mantissa }),
+        )
+        .then((book) => {
+          refreshing = false;
+          if (book?.levels) {
+            acceptDeep(book);
+          }
+        })
+        .catch((error: unknown) => {
+          refreshing = false;
+          if (!closed) {
+            this.#logErrorUnlessClearing(
+              ensureError(
+                error,
+                'HyperLiquidSubscriptionService.subscribeToOrderBook',
+              ),
+              this.#getErrorContext('subscribeToOrderBook.refresh', {
+                symbol,
+              }),
+            );
+          }
+        });
+    };
+
+    const stops: (() => void)[] = [];
+    const stop = (): void => {
+      closed = true;
+      stops.forEach((stopStream) => stopStream());
+    };
+    const fail = (error: Error): void => {
+      if (!closed) {
+        stop();
+        onError?.(error);
+      }
+    };
+    stops.push(
+      this.#openL2Book({
+        ...stream,
+        fast: true,
+        onFrame: (data) => {
+          fastBook = data;
+          if (deliver()) {
+            refresh();
+          }
+        },
+        onError: fail,
+      }),
+      this.#openL2Book({
+        ...stream,
+        fast: undefined,
+        onFrame: acceptDeep,
+        onError: fail,
+      }),
+    );
+
+    return () => {
+      if (!closed) {
+        stop();
       }
     };
   }

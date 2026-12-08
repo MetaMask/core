@@ -2672,9 +2672,17 @@ export type SubscribeOrderBookParams = {
    * Enable fast order book updates (5 levels @ ~0.5 s cadence).
    * When omitted, Hyperliquid uses the default cadence (20 levels @ ~2 s).
    * Note: with `fast: true` the widget receives at most 5 levels per side
-   * regardless of the `levels` setting.
+   * regardless of the `levels` setting, unless `hybridDepth` is set.
    */
   fast?: boolean;
+  /**
+   * Opt in to fast top-of-book updates with up to `levels` levels per side
+   * (default: false). On Hyperliquid this opens the fast and the full-depth
+   * streams and merges them (the fast levels win), and reads the book over
+   * REST, at most once per cooldown, when the price moves past the last
+   * full-depth snapshot. `fast` is implied. Other venues ignore it.
+   */
+  hybridDepth?: boolean;
   /** Callback function receiving order book updates */
   callback: (orderBook: OrderBookData) => void;
   /** Callback for errors */
