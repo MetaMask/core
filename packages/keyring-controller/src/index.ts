@@ -40,6 +40,8 @@ export type {
   KeyringControllerGetAccountKeyringTypeAction,
 } from './KeyringController-method-action-types.js';
 export type * from './types.js';
+export * from './lean-sphincs-keyring/index.js';
+export * from './ml-dsa-44-keyring/index.js';
 export * from './pq-keyring/index.js';
 export * from './errors.js';
 export { KeyringControllerErrorMessage } from './constants.js';

@@ -4,21 +4,8 @@ import type { Hex, Json } from '@metamask/utils';
 
 import type { FrameTransactionKeyring } from '../types.js';
 import { getPQAccountAddress } from './account-address.js';
-import { ML_DSA_44, createLeanSPHINCSAlgorithm } from './algorithm.js';
 import type { PQKeyPair, PQSignatureAlgorithm } from './algorithm.js';
 import { derivePQKeyPair, derivePQRoot } from './derivation.js';
-
-/** ML-DSA-44 keyring type. */
-export const ML_DSA_44_KEYRING_TYPE = 'ML-DSA-44 Keyring';
-
-/** leanSPHINCS keyring type. */
-export const LEAN_SPHINCS_KEYRING_TYPE = 'leanSPHINCS Keyring';
-
-/** On-chain ID of ML-DSA-44, in the PQ account factory and DeleGator. */
-const ML_DSA_44_ALGORITHM_ID = 1;
-
-/** On-chain ID of leanSPHINCS, in the PQ account factory and DeleGator. */
-const LEAN_SPHINCS_ALGORITHM_ID = 2;
 
 const ROOT_DOMAIN = 'MetaMask PQ Keyring v1 ML-DSA-44';
 
@@ -283,37 +270,6 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
     }
 
     return this.#root;
-  }
-}
-
-/** Post-quantum keyring using ML-DSA-44. */
-export class MLDSA44Keyring extends PQKeyring {
-  static type = ML_DSA_44_KEYRING_TYPE;
-
-  constructor() {
-    super({
-      algorithm: ML_DSA_44,
-      algorithmId: ML_DSA_44_ALGORITHM_ID,
-      type: ML_DSA_44_KEYRING_TYPE,
-    });
-  }
-}
-
-/** Post-quantum keyring using leanSPHINCS. */
-export class LeanSPHINCSKeyring extends PQKeyring {
-  static type = LEAN_SPHINCS_KEYRING_TYPE;
-
-  constructor({
-    loadWasm,
-  }: {
-    /** Load the leanSPHINCS WebAssembly module or its bytes. */
-    loadWasm: () => Promise<BufferSource | WebAssembly.Module>;
-  }) {
-    super({
-      algorithm: createLeanSPHINCSAlgorithm(loadWasm),
-      algorithmId: LEAN_SPHINCS_ALGORITHM_ID,
-      type: LEAN_SPHINCS_KEYRING_TYPE,
-    });
   }
 }
 

@@ -5,16 +5,18 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
 
 import { getPQAccountAddress } from './account-address.js';
-import { ML_DSA_44, createLeanSPHINCSAlgorithm } from './algorithm.js';
-import type { PQSignatureAlgorithm } from './algorithm.js';
 import {
   LEAN_SPHINCS_KEYRING_TYPE,
   LeanSPHINCSKeyring,
-  MLDSA44Keyring,
+  createLeanSPHINCSAlgorithm,
+} from '../lean-sphincs-keyring/index.js';
+import {
+  ML_DSA_44,
   ML_DSA_44_KEYRING_TYPE,
-  PQKeyring,
-  getPQKeyringRoot,
-} from './pq-keyring.js';
+  MLDSA44Keyring,
+} from '../ml-dsa-44-keyring/index.js';
+import type { PQSignatureAlgorithm } from './algorithm.js';
+import { PQKeyring, getPQKeyringRoot } from './pq-keyring.js';
 
 const ADDRESS_MOCK = '0x00000000000000000000000000000000000000aa';
 
@@ -279,57 +281,6 @@ describe('PQKeyring', () => {
       ),
     ).rejects.toThrow(
       'PQ account not found: 0x0000000000000000000000000000000000000001',
-    );
-  });
-});
-
-describe('ML_DSA_44', () => {
-  it('is ML-DSA-44', async () => {
-    const { publicKey, secretKey } = await ML_DSA_44.keygen(new Uint8Array(32));
-    const message = new Uint8Array([1, 2, 3]);
-
-    expect(ML_DSA_44.name).toBe('ML-DSA-44');
-    expect(
-      mlDsa44.verify(
-        await ML_DSA_44.sign(message, secretKey),
-        message,
-        publicKey,
-      ),
-    ).toBe(true);
-  });
-});
-
-describe('createLeanSPHINCSAlgorithm', () => {
-  it('derives deterministic keys and 32-byte-message signatures', async () => {
-    const seed = new Uint8Array(32).fill(5);
-    const first = await LEAN_SPHINCS.keygen(seed);
-    const second = await LEAN_SPHINCS.keygen(seed);
-
-    expect(first.publicKey).toStrictEqual(second.publicKey);
-    expect(first.secretKey).toStrictEqual(seed);
-    expect(
-      await LEAN_SPHINCS.sign(new Uint8Array(32).fill(6), first.secretKey),
-    ).toHaveLength(7740);
-  });
-
-  it('rejects messages that are not 32 bytes', async () => {
-    await expect(
-      LEAN_SPHINCS.sign(new Uint8Array(31), new Uint8Array(32)),
-    ).rejects.toThrow('leanSPHINCS signs 32-byte messages with a 32-byte key');
-  });
-
-  it('retries loading after a failure', async () => {
-    const loadWasmMock = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('load failed'))
-      .mockImplementation(loadWasm);
-    const algorithm = createLeanSPHINCSAlgorithm(loadWasmMock);
-
-    await expect(algorithm.keygen(new Uint8Array(32))).rejects.toThrow(
-      'load failed',
-    );
-    expect((await algorithm.keygen(new Uint8Array(32))).publicKey).toHaveLength(
-      32,
     );
   });
 });

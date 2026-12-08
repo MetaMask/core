@@ -1,0 +1,33 @@
+import { ml_dsa44 as mlDsa44 } from '@noble/post-quantum/ml-dsa.js';
+
+import type { PQSignatureAlgorithm } from '../pq-keyring/index.js';
+import { PQKeyring } from '../pq-keyring/index.js';
+
+/** ML-DSA-44 keyring type. */
+export const ML_DSA_44_KEYRING_TYPE = 'ML-DSA-44 Keyring';
+
+/** ML-DSA-44 algorithm name. */
+export const ML_DSA_44_NAME = 'ML-DSA-44';
+
+/** On-chain ID of ML-DSA-44, in the PQ account factory and DeleGator. */
+const ML_DSA_44_ALGORITHM_ID = 1;
+
+/** ML-DSA-44 (NIST FIPS 204, security category 2). */
+export const ML_DSA_44: PQSignatureAlgorithm = {
+  keygen: (seed) => mlDsa44.keygen(seed),
+  name: ML_DSA_44_NAME,
+  sign: (message, secretKey) => mlDsa44.sign(message, secretKey),
+};
+
+/** Post-quantum keyring using ML-DSA-44. */
+export class MLDSA44Keyring extends PQKeyring {
+  static type = ML_DSA_44_KEYRING_TYPE;
+
+  constructor() {
+    super({
+      algorithm: ML_DSA_44,
+      algorithmId: ML_DSA_44_ALGORITHM_ID,
+      type: ML_DSA_44_KEYRING_TYPE,
+    });
+  }
+}

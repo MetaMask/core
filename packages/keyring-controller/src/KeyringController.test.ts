@@ -65,8 +65,8 @@ import {
 import {
   MLDSA44Keyring,
   ML_DSA_44_KEYRING_TYPE,
-  getPQKeyringRoot,
-} from './pq-keyring/index.js';
+} from './ml-dsa-44-keyring/index.js';
+import { getPQKeyringRoot } from './pq-keyring/index.js';
 
 type AllKeyringControllerActions = MessengerActions<KeyringControllerMessenger>;
 
