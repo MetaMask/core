@@ -6124,7 +6124,7 @@ __metadata:
     "@metamask/oxlint-config-nodejs": "npm:^0.2.0"
     "@metamask/oxlint-config-typescript": "npm:^0.2.0"
     "@metamask/oxlint-config-vitest": "npm:^0.2.0"
-    "@metamask/skills": "npm:^0.5.0"
+    "@metamask/skills": "npm:^0.6.0"
     "@metamask/type-utils": "npm:^0.1.0"
     "@types/lodash": "npm:^4.17.28"
     "@types/node": "npm:^22.13.14"
@@ -8595,12 +8595,12 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/skills@npm:^0.5.0":
-  version: 0.5.0
-  resolution: "@metamask/skills@npm:0.5.0"
+"@metamask/skills@npm:^0.6.0":
+  version: 0.6.0
+  resolution: "@metamask/skills@npm:0.6.0"
   bin:
     metamask-skills: bin/metamask-skills.mjs
-  checksum: 10/73ac85a4f09c8502883c80ff95e635dea6d4476df78047d984ed99572c192ee7370b4417e50a2b48f74e9c6e81f76e43b83c53acb7fc7a1e136d0b7bc472a348
+  checksum: 10/e557d95be6b81f563c28812c7b3ebfab83f928d9e24737aa12bf4da499a6e59b8785b64894762105386d4b758f084a8a931cfae7fb4268f82488e5d671458909
   languageName: node
   linkType: hard
 
