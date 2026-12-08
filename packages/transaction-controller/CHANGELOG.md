@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add optional `assetId` (CAIP-19 asset type) to `RequiredAsset` to identify an asset that `address` alone does not, such as a balance held off-chain ([#11730](https://github.com/MetaMask/core/pull/11730))
+
+### Changed
+
+- Bump `@metamask/accounts-controller` from `^40.2.1` to `^40.2.2` ([#12005](https://github.com/MetaMask/core/pull/12005))
+
+## [74.8.0]
+
+### Added
+
 - Add `RevokeApproval` to `TransactionContainerType` ([#11928](https://github.com/MetaMask/core/pull/11928))
 
 ### Changed
@@ -3012,7 +3021,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
     All changes listed after this point were applied to this package following the monorepo conversion.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.7.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.8.0...HEAD
+[74.8.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.7.0...@metamask/transaction-controller@74.8.0
 [74.7.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.6.0...@metamask/transaction-controller@74.7.0
 [74.6.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.5.1...@metamask/transaction-controller@74.6.0
 [74.5.1]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.5.0...@metamask/transaction-controller@74.5.1

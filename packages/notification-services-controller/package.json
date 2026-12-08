@@ -81,7 +81,7 @@
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/keyring-controller": "^28.2.2",
     "@metamask/messenger": "^3.0.0",
-    "@metamask/profile-sync-controller": "^36.3.0",
+    "@metamask/profile-sync-controller": "^36.3.1",
     "@metamask/utils": "^12.1.0",
     "bignumber.js": "^9.1.2",
     "firebase": "^13.4.0",
@@ -105,8 +105,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

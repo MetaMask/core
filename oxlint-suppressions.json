@@ -2686,14 +2686,6 @@
       "count": 1
     }
   },
-  "packages/eip-5792-middleware/src/hooks/getCapabilities.ts": {
-    "typescript/explicit-function-return-type": {
-      "count": 2
-    },
-    "typescript/prefer-nullish-coalescing": {
-      "count": 1
-    }
-  },
   "packages/eip-5792-middleware/src/hooks/processSendCalls.ts": {
     "typescript/explicit-function-return-type": {
       "count": 10
@@ -5004,7 +4996,7 @@
       "count": 2
     },
     "typescript/return-await": {
-      "count": 49
+      "count": 46
     }
   },
   "packages/perps-controller/src/providers/AggregatedPerpsProvider.ts": {

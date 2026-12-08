@@ -7,12 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.8.0` ([#11997](https://github.com/MetaMask/core/pull/11997))
+
+## [28.0.0]
+
 ### Added
 
+- Add `perpsAccess` controller state: venue access for the selected wallet, resolved from the backend access policy (`GET /v1/perps/access-policy`) while the `perpsAccessEnabled` remote flag is on, and `null` while it is off ([#11700](https://github.com/MetaMask/core/pull/11700))
+  - The policy is fetched on start and network switch, cached on disk per network and refreshed at most hourly. Without a policy younger than its `ttlSeconds`, the controller falls back to `GeolocationController` and the blocked-region list: an allowed region keeps today's venues, a blocked or unknown region gets every venue as `view`
+  - Program enrollment comes from the venue provider's `getEnrollment`: approved wallets get the program's venues, reduce-only wallets get them as `view`, and wallets holding positions on a program venue without an approved state get those venues as `view`
+  - Only providers with a venue are created; a provider without `setAccess` is created only when all its venues are listed and tradable, and providers are rebuilt when the set changes. `switchProvider` to an excluded provider fails with `not permitted by perps access`
+  - Markets from venues that are not listed are dropped from `getMarkets`, `getMarketDataWithPrices` and cached market data, and the global snapshot is requested with the listed HyperLiquid venues as `dexes`
+  - `isEligible` is derived from `perpsAccess` (any `trade` venue) while the flag is on
+- Add types `PerpsAccess`, `PerpsAccessPolicy`, `PerpsProgram`, `PerpsVenueAccess`, `PerpsVenueAccessLevel` and `PerpsEnrollment`, and optional `setAccess` and `getEnrollment` members on `PerpsProvider` ([#11700](https://github.com/MetaMask/core/pull/11700))
+- Add optional `terminalApi.accessPolicyUrl` to `PerpsPlatformDependencies` ([#11700](https://github.com/MetaMask/core/pull/11700))
+- Add cross margin analytics. Trade, close, cancel and risk-management events now carry `margin_type` (`cross` or `isolated`), resolved from the order's `marginMode`, then the open position's `leverage.type`, then `TrackingData.marginType`, then the venue's margin mode lock (for markets with only resting orders). An order that names no mode and has no open position is reported as `isolated`, which is the mode both providers open it in. Batch cancel-all and close-all summary events carry `margin_type` when every item shares one, and omit it for a mixed batch. Add the optional `CrossMarginTrackingData` fields `marginRatio`, `accountLeverage`, `crossNotionalUsd` and `isolatedNotionalUsd` to `TrackingData` and `TPSLTrackingData`, emitted as `margin_ratio`, `account_leverage`, `cross_notional_usd` and `isolated_notional_usd` when present. Margin adjustment risk events are always `isolated`. ([#11970](https://github.com/MetaMask/core/pull/11970))
+- Add `PERPS_EVENT_PROPERTY` keys for the cross margin properties and events (`MARGIN_TYPE`, `MARGIN_RATIO`, `ACCOUNT_LEVERAGE`, `HAS_CROSS_POSITION`, `CROSS_NOTIONAL_USD`, `ISOLATED_NOTIONAL_USD` and the keys the new UI interactions carry), the `PERPS_EVENT_VALUE.MARGIN_TYPE` values, and the cross margin `PERPS_EVENT_VALUE.INTERACTION_TYPE` values such as `margin_mode_changed` and `margin_ratio_alert_shown`. ([#11970](https://github.com/MetaMask/core/pull/11970))
 - Add `ControllerGetAccountStateParams` with an optional `providerId` for `getAccountState`: read a named registered venue and get that venue's ordinary `AccountState` as a plain result, leaving the active provider selection and the home account snapshot untouched. Unknown venues and known but unregistered venues reject with `PROVIDER_NOT_FOUND`. The provider-facing `GetAccountStateParams` is unchanged. ([#11862](https://github.com/MetaMask/core/pull/11862))
 - Add optional `orderType` to each `BatchCancelOrdersParams` target to preserve strategy-specific cancellation. ([#11900](https://github.com/MetaMask/core/pull/11900))
 - Add optional `providerId` to `CancelOrdersParams` and `ClosePositionsParams` to restrict target selection and submission to one exchange. ([#11900](https://github.com/MetaMask/core/pull/11900))
 - Export `LIGHTER_REST_BATCH_SIZE` and `LIGHTER_NONCE_LEDGER_LIMIT` from `@metamask/perps-controller/constants/lighterConfig`. ([#11900](https://github.com/MetaMask/core/pull/11900))
+- Export `ORDER_RECONCILIATION_TTL_MS` from `@metamask/perps-controller/constants/perpsConfig`: how long an acknowledged Hyperliquid resting order is listed without a confirming `openOrders` snapshot, and how long the recorded size of an open order is kept after the order was last seen before a snapshot that no longer lists it releases it. ([#11976](https://github.com/MetaMask/core/pull/11976))
 - Lighter submits ordinary cancellations and reduce-only market closes in chunks of up to 15 transactions. `BATCH_SUBMISSION_UNCONFIRMED` identifies submitted items whose acceptance could not be confirmed. ([#11900](https://github.com/MetaMask/core/pull/11900))
 
 ### Changed
@@ -21,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Before enabling multiple venues, migrate Mobile (`usePerpsCancelAllOrders` / `usePerpsCloseAllPositions`), Extension (`perps-view.tsx`) and Terminal (`ControllerPerpsProvider`). Mobile sends unqualified IDs/all or symbols, Extension sends unqualified all flags, and Terminal sends unqualified IDs or symbols. Each must pass the confirmed venue or venue-qualified items and localize `perps.errors.batchSubmissionUnconfirmed` for `BATCH_SUBMISSION_UNCONFIRMED`.
 - Lighter TWAP orders now expose `orderType: 'twap'` rather than `'limit'`. Cancel-all reports `ORDER_STRATEGY_CANCEL_UNSUPPORTED` (`perps.errors.strategyCancelUnsupported`) instead of submitting ordinary cancellations. ([#11900](https://github.com/MetaMask/core/pull/11900))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Hyperliquid `placeOrder` and strategy orders now skip the pre-order `updateLeverage` exchange request when a live `activeAssetData` frame for the same account, market, and network already matches the requested margin mode and leverage, saving one round trip per repeat order. When the setting is unavailable or uncertain, the `updateLeverage` request is still sent. ([#11975](https://github.com/MetaMask/core/pull/11975))
+- Hyperliquid open orders no longer wait for the throttled `openOrders` snapshot (0.4–5 s). A resting limit order placed through `placeOrder` is listed on the standard order stream as soon as the exchange acknowledges it (once its DEX has delivered a snapshot on the current connection; `includeSnapshotStatus: true` complete-snapshot subscribers wait for the confirming venue snapshot), and user-wide `orderUpdates` and `userFills` subscriptions on the existing WebSocket remove filled, cancelled or rejected orders and update partially filled sizes right away. Snapshots stay authoritative. Within one WebSocket connection epoch, a delayed snapshot cannot bring back an order already reported final, including one reported while its HIP-3 DEX was disabled, and the smallest remaining size seen in any snapshot or stream frame is shown for the same order version. Stream reconciliation adds no extra WebSocket connection or steady-state HTTP polling; an on-demand `clearinghouseState` read may still run if a margin-mode lock check races a fill before the position stream catches up. ([#11976](https://github.com/MetaMask/core/pull/11976))
 
 ### Removed
 
@@ -2029,7 +2048,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/controller-utils` from `^11.18.0` to `^11.19.0` ([#7995](https://github.com/MetaMask/core/pull/7995))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@27.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@28.0.0...HEAD
+[28.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@27.0.0...@metamask/perps-controller@28.0.0
 [27.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@26.2.0...@metamask/perps-controller@27.0.0
 [26.2.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@26.1.0...@metamask/perps-controller@26.2.0
 [26.1.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@26.0.0...@metamask/perps-controller@26.1.0

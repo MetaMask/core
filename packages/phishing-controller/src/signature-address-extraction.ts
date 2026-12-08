@@ -99,11 +99,11 @@ function leadingTwentyBytesFromInteger(numeric: bigint): string {
 /**
  * Reduce an `address`-typed value to canonical 20-byte hex.
  *
- * The signer accepts more than canonical hex for an `address` field (hex of any
- * length, or a decimal string) and takes the high / leading 20 bytes of the
- * big-endian encoding (`reallyStrangeAddressToBytes(value).subarray(0, 20)` /
- * `hexToBytes(value).subarray(0, 20)` in `@metamask/eth-sig-util`), so matching
- * only `0x` + 40 hex would miss an address encoded in another form.
+ * The signer accepts more than canonical hex for an `address` field (for
+ * example odd-length hex or a decimal string), so matching only `0x` + 40 hex
+ * would miss an address encoded in another form. Oversized values are rejected
+ * by `@metamask/eth-sig-util`, but other signers may truncate them to the
+ * high / leading 20 bytes, so we deliberately take those bytes here.
  *
  * @param value - The raw field value from the message.
  * @returns Canonical lower-case address, or undefined if not address-like.

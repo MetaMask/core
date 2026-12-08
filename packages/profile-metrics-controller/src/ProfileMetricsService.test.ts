@@ -54,6 +54,38 @@ describe('ProfileMetricsService', () => {
     vi.useRealTimers();
   });
 
+  it('preserves primitive policy rejections', async () => {
+    const { service } = getService({
+      options: { policyOptions: { maxRetries: 0 } },
+      bearerTokenHandler: vi.fn().mockRejectedValue('private'),
+    });
+
+    await expect(service.fetchVerifiedAccounts()).rejects.toBe('private');
+  });
+
+  it('keeps endpoint circuits independent and preserves the original rejection', async () => {
+    const error = new Error('private');
+    const mockFetch = vi
+      .fn()
+      .mockRejectedValueOnce(error)
+      .mockResolvedValue({ ok: true, json: async () => [] });
+    const { service } = getService({
+      options: {
+        fetch: mockFetch,
+        policyOptions: { maxRetries: 0, maxConsecutiveFailures: 1 },
+      },
+    });
+
+    await expect(
+      service.submitMetrics(createMockRequest()),
+    ).rejects.toMatchObject({
+      constructor: ProfileMetricsFetchError,
+      cause: error,
+    });
+    expect(await service.fetchVerifiedAccounts()).toStrictEqual([]);
+    expect(mockFetch).toHaveBeenCalledTimes(2);
+  });
+
   describe('constructor', () => {
     it('throws when an invalid env is selected', () => {
       expect(
@@ -266,6 +298,21 @@ describe('ProfileMetricsService', () => {
           'srp',
         ),
       ).rejects.toThrow('Malformed response');
+    });
+
+    it('wraps rejected fetch calls and preserves the cause', async () => {
+      const cause = new TypeError('Failed to fetch');
+      const { service } = getService({
+        options: {
+          fetch: vi.fn().mockRejectedValue(cause),
+          policyOptions: { maxRetries: 0 },
+        },
+      });
+
+      await expect(service.fetchVerifiedAccounts()).rejects.toMatchObject({
+        constructor: ProfileMetricsFetchError,
+        cause,
+      });
     });
   });
 
@@ -621,6 +668,23 @@ describe('ProfileMetricsService', () => {
       for (const account of body.accounts) {
         expect(account).not.toHaveProperty('accountSource');
       }
+    });
+
+    it('wraps rejected fetch calls and preserves the cause', async () => {
+      const cause = new TypeError('Failed to fetch');
+      const { service } = getService({
+        options: {
+          fetch: vi.fn().mockRejectedValue(cause),
+          policyOptions: { maxRetries: 0 },
+        },
+      });
+
+      await expect(
+        service.submitMetrics(createMockRequest()),
+      ).rejects.toMatchObject({
+        constructor: ProfileMetricsFetchError,
+        cause,
+      });
     });
   });
 

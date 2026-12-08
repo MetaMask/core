@@ -47,6 +47,7 @@ import type {
   ChaseOrderLists,
   Order,
   PerpsProvider,
+  Position,
   PerpsPlatformDependencies,
   PerpsProviderType,
   SubscribeTwapOrdersParams,
@@ -713,6 +714,35 @@ describe('PerpsController', () => {
           context: expect.any(Object),
         }),
       );
+    });
+
+    it('hands the trading service the open positions so an unnamed-mode order reports its margin type', async () => {
+      const crossPosition = {
+        symbol: 'BTC',
+        size: '0.1',
+        leverage: { type: 'cross', value: 10 },
+      } as Position;
+      const orderParams = {
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.1',
+        orderType: 'market' as const,
+      };
+
+      markControllerAsInitialized();
+      controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+      vi.spyOn(controller, 'getPositions').mockResolvedValue([crossPosition]);
+      const placeOrder = vi
+        .spyOn(mockTradingServiceInstance, 'placeOrder')
+        .mockResolvedValue({ success: true, orderId: 'order-123' });
+
+      await controller.placeOrder(orderParams);
+
+      // No marginMode is named, so the service reads the position from here.
+      const { context } = placeOrder.mock.calls[0][0];
+      await expect(context.getPositions?.()).resolves.toStrictEqual([
+        crossPosition,
+      ]);
     });
 
     it('handles placeOrder error', async () => {
