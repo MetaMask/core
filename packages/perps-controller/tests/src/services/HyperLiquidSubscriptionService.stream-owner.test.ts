@@ -48,6 +48,10 @@ const sdk = vi.hoisted(() => ({
   sockets: [] as unknown[],
   /** Channels the venue refuses to open. */
   refused: new Set<string>(),
+  /** Delays a subscription's confirmation, as a socket still connecting. */
+  hold: undefined as
+    | ((type: string, params: unknown) => Promise<void> | undefined)
+    | undefined,
 }));
 
 vi.mock('@nktkas/hyperliquid', () => {
@@ -89,6 +93,7 @@ vi.mock('@nktkas/hyperliquid', () => {
         const listenerIndex = args.findIndex(
           (arg) => typeof arg === 'function',
         );
+        await sdk.hold?.(type, args[0]);
         if (sdk.refused.has(type)) {
           throw new Error(`${type} refused`);
         }
@@ -1084,6 +1089,23 @@ describe('shared streams over the HyperLiquid subscription service', () => {
       return (book) => pending.shift()?.(book);
     };
 
+    /**
+     * Hold the confirmation of every full-depth subscription, as a socket
+     * still connecting does.
+     *
+     * @returns Confirms the held subscriptions.
+     */
+    const holdDeepStreams = (): (() => void) => {
+      const held: (() => void)[] = [];
+      sdk.hold = (type, params): Promise<void> | undefined =>
+        type === 'l2Book' && !(params as { fast?: boolean }).fast
+          ? new Promise((resolve) => {
+              held.push(resolve);
+            })
+          : undefined;
+      return () => held.splice(0).forEach((resolve) => resolve());
+    };
+
     const subscribe = async (
       callback: Mock<(data: OrderBookData) => void>,
       extra: {
@@ -1105,8 +1127,17 @@ describe('shared streams over the HyperLiquid subscription service', () => {
       return stop;
     };
 
+    // HYPERLIQUID_CONFIG.HybridOrderBookSnapshotTimeoutMs and
+    // HybridOrderBookRefreshCooldownMs: a drift or a missing snapshot is
+    // refilled within this plus one REST round trip.
+    const waitMs = 250;
+
     beforeEach(() => {
-      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    });
+
+    afterEach(() => {
+      sdk.hold = undefined;
     });
 
     it('keeps one fast stream and makes no REST read without the option', async () => {
@@ -1156,6 +1187,7 @@ describe('shared streams over the HyperLiquid subscription service', () => {
       expect(second.bids.map(({ price }) => price)).toStrictEqual(
         Array.from({ length: 20 }, (_, index) => String(99 - index)),
       );
+      vi.advanceTimersByTime(10 * waitMs);
       expect(restBook).not.toHaveBeenCalled();
     });
 
@@ -1166,9 +1198,40 @@ describe('shared streams over the HyperLiquid subscription service', () => {
       fastFrame(ladder(100, 5, 1));
       deepFrame(ladder(100, 20, 2));
       fastFrame(ladder(100, 5, 3));
+      vi.advanceTimersByTime(10 * waitMs);
       await settle();
 
       expect(depths(callback)).toStrictEqual([
+        [5, 5],
+        [20, 20],
+        [20, 20],
+      ]);
+      expect(restBook).not.toHaveBeenCalled();
+    });
+
+    it('makes no REST read while the deep subscription of a calm book is still connecting', async () => {
+      const connect = holdDeepStreams();
+      const callback = vi.fn<(data: OrderBookData) => void>();
+      await subscribe(callback);
+
+      // Fast frames every 500 ms while the deep socket connects.
+      for (let time = 1; time <= 3; time++) {
+        fastFrame(ladder(100, 5, time));
+        vi.advanceTimersByTime(500);
+      }
+      await settle();
+      expect(restBook).not.toHaveBeenCalled();
+
+      connect();
+      await settle();
+      deepFrame(ladder(100, 20, 4));
+      fastFrame(ladder(100, 5, 5));
+      vi.advanceTimersByTime(10 * waitMs);
+      await settle();
+
+      expect(depths(callback)).toStrictEqual([
+        [5, 5],
+        [5, 5],
         [5, 5],
         [20, 20],
         [20, 20],
@@ -1184,6 +1247,7 @@ describe('shared streams over the HyperLiquid subscription service', () => {
       fastFrame(ladder(100, 3, 2));
       deepFrame(ladder(100, 3, 3));
       fastFrame(ladder(100, 3, 4));
+      vi.advanceTimersByTime(10 * waitMs);
       await settle();
 
       expect(depths(callback)).toStrictEqual([
@@ -1220,15 +1284,15 @@ describe('shared streams over the HyperLiquid subscription service', () => {
         [20, 20],
       ]);
 
-      // Drifts again inside the cooldown: no read until it has passed.
+      // Drifts again inside the cooldown: the read waits for its end, with
+      // no further fast frame.
+      vi.advanceTimersByTime(100);
       fastFrame(ladder(140, 5, 6));
       await settle();
+      vi.advanceTimersByTime(waitMs - 101);
       expect(restBook).toHaveBeenCalledOnce();
 
-      // The next fast frame, ~500 ms later, reads again: a repeated drift
-      // recovers within a second.
-      vi.setSystemTime(Date.now() + 500);
-      fastFrame(ladder(140, 5, 7));
+      vi.advanceTimersByTime(1);
       await settle();
       expect(restBook).toHaveBeenCalledTimes(2);
       answer(ladder(140, 20, 8));
@@ -1236,16 +1300,18 @@ describe('shared streams over the HyperLiquid subscription service', () => {
       expect(depths(callback).at(-1)).toStrictEqual([20, 20]);
     });
 
-    it('reads the book over REST when the deep snapshot is still missing at the second fast frame', async () => {
+    it('reads the book over REST when the confirmed deep stream sends no snapshot in time', async () => {
       const callback = vi.fn<(data: OrderBookData) => void>();
       restBook.mockResolvedValue(ladder(100, 20, 5));
       await subscribe(callback, { nSigFigs: 4 });
 
       fastFrame(ladder(100, 5, 1), 4);
+      vi.advanceTimersByTime(waitMs - 1);
+      fastFrame(ladder(100, 5, 2), 4);
       await settle();
       expect(restBook).not.toHaveBeenCalled();
 
-      fastFrame(ladder(100, 5, 2), 4);
+      vi.advanceTimersByTime(1);
       await settle();
 
       expect(restBook).toHaveBeenCalledExactlyOnceWith({
@@ -1266,6 +1332,7 @@ describe('shared streams over the HyperLiquid subscription service', () => {
       await subscribe(callback);
       fastFrame(ladder(112, 5, 1));
       fastFrame(ladder(112, 5, 2));
+      vi.advanceTimersByTime(waitMs);
       await settle();
 
       deepFrame(ladder(100, 20, 3));
@@ -1288,6 +1355,7 @@ describe('shared streams over the HyperLiquid subscription service', () => {
         const stop = await subscribe(before);
         fastFrame(ladder(100, 5, 1));
         fastFrame(ladder(100, 5, 2));
+        vi.advanceTimersByTime(waitMs);
         await settle();
         expect(restBook).toHaveBeenCalledOnce();
 
@@ -1324,6 +1392,7 @@ describe('shared streams over the HyperLiquid subscription service', () => {
 
       fastFrame(ladder(100, 5, 1));
       fastFrame(ladder(100, 5, 2));
+      vi.advanceTimersByTime(waitMs);
       await settle();
       fastFrame(ladder(100, 5, 3));
 

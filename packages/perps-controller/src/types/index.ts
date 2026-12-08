@@ -2680,8 +2680,8 @@ export type SubscribeOrderBookParams = {
    * (default: false). On Hyperliquid this opens the fast and the full-depth
    * streams and merges them (the fast levels win), and reads the book over
    * REST, at most once per cooldown, when the price moves past the last
-   * full-depth snapshot or that snapshot is still missing at the second fast
-   * frame. `fast` is implied. Other venues ignore it.
+   * full-depth snapshot or the confirmed full-depth stream sends no snapshot
+   * in time. `fast` is implied. Other venues ignore it.
    */
   hybridDepth?: boolean;
   /** Callback function receiving order book updates */

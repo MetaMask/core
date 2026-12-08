@@ -154,7 +154,8 @@ describe('shared Perps helpers public API', () => {
 
   it('exports the hybrid order book depth and refresh cooldown', () => {
     expect(HYPERLIQUID_CONFIG.FastOrderBookLevels).toBe(5);
-    expect(HYPERLIQUID_CONFIG.HybridOrderBookRefreshCooldownMs).toBe(500);
+    expect(HYPERLIQUID_CONFIG.HybridOrderBookRefreshCooldownMs).toBe(250);
+    expect(HYPERLIQUID_CONFIG.HybridOrderBookSnapshotTimeoutMs).toBe(250);
   });
 
   it('exports recomputePositionAtPrice', () => {
