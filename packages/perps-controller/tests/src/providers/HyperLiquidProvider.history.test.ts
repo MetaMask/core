@@ -522,6 +522,36 @@ describe('HyperLiquidProvider', () => {
       ],
     });
   });
+  describe('strict history reads', () => {
+    it.each([
+      ['getOrderFills', 'userFills'],
+      ['getOrFetchFills', 'userFills'],
+      ['getFunding', 'userFunding'],
+      ['getUserNonFundingLedgerUpdates', 'userNonFundingLedgerUpdates'],
+      ['getUserHistory', 'userNonFundingLedgerUpdates'],
+    ] as const)(
+      'rejects a failed %s only when strict',
+      async (method, clientMethod) => {
+        const error = new Error('venue unavailable');
+        mockSubscriptionService.getFillsCacheIfInitialized = vi
+          .fn()
+          .mockReturnValue(null);
+        mockClientService.getInfoClient = vi.fn().mockReturnValue({
+          [clientMethod]: vi.fn().mockRejectedValue(error),
+        });
+
+        await expect(
+          provider[method]({ throwOnUnavailable: true }),
+        ).rejects.toMatchObject({
+          errorCode: 'HISTORY_FAILED',
+          message: 'HISTORY_FAILED',
+          cause: error,
+        });
+        expect(await provider[method]()).toStrictEqual([]);
+      },
+    );
+  });
+
   describe('Additional Coverage Tests', () => {
     it('handles getUserFills with empty response', async () => {
       mockClientService.getInfoClient = vi.fn().mockReturnValue({
@@ -983,6 +1013,21 @@ describe('HyperLiquidProvider', () => {
 
       const result = await provider.getFunding();
       expect(result).toEqual([]);
+    });
+
+    it('omits the shared zero hash but keeps a real funding transaction hash', async () => {
+      const hash = `0x${'a'.repeat(64)}`;
+      const delta = { coin: 'BTC', usdc: '1', fundingRate: '0.01' };
+      mockClientService.getInfoClient = vi.fn().mockReturnValue({
+        userFunding: vi.fn().mockResolvedValue([
+          { time: 2, hash, delta },
+          { time: 1, hash: `0x${'0'.repeat(64)}`, delta },
+        ]),
+      });
+
+      const rows = await provider.getFunding({ startTime: 1, endTime: 2 });
+      expect(rows[0]).not.toHaveProperty('transactionHash');
+      expect(rows[1]?.transactionHash).toBe(hash);
     });
 
     it('fetches funding across multiple page windows to include latest records', async () => {

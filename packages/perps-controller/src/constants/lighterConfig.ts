@@ -233,6 +233,18 @@ export const LIGHTER_FILL_REPLAY_LIMIT = 100;
  */
 export const LIGHTER_HTTP_TIMEOUT_MS = 10000;
 
+/** Default number of rows for a recent funding or fills read. */
+export const LIGHTER_HISTORY_DEFAULT_LIMIT = 50;
+
+/** Venue maximum per REST funding or fills page. */
+export const LIGHTER_HISTORY_MAX_PAGE_SIZE = 100;
+
+/** Keep one funding refresh from monopolizing the authenticated REST queue. */
+export const LIGHTER_FUNDING_PAGE_BUDGET = 5;
+
+/** Stop a cursor walk that never reaches the requested history boundary. */
+export const LIGHTER_HISTORY_PAGE_CAP = 100;
+
 /** Conservative REST body limit (venue maximum: 50 transactions). */
 export const LIGHTER_REST_BATCH_SIZE = 15;
 

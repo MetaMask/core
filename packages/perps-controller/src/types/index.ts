@@ -76,6 +76,7 @@ export type SubscribeProviderHealthParams = {
 
 /** Provider-agnostic raw ledger update. Fields match the common shape across providers. */
 export type RawLedgerUpdate = {
+  providerId?: PerpsProviderType; // Venue that served this row (injected by aggregator)
   hash: string;
   time: number;
   delta: {
@@ -87,6 +88,7 @@ export type RawLedgerUpdate = {
 
 // User history item for deposits and withdrawals
 export type UserHistoryItem = {
+  providerId?: PerpsProviderType; // Venue that served this row (injected by aggregator)
   id: string;
   timestamp: number;
   type: 'deposit' | 'withdrawal';
@@ -593,6 +595,16 @@ export type OrderResult = {
   // These IDs establish ownership, not current resting status; re-read before
   // cancellation. They exclude the old protection cancelled by replacement.
   childOrderIds?: string[];
+  /**
+   * Set only when the placement's strategy was accepted while no child rests:
+   * its first attempts were refused (a confirmed post-only would-cross
+   * refusal, for example) and the session waits for its next eligible cycle.
+   * It describes the state at the moment `placeOrder` returned — the session
+   * may go on to rest or stop waiting after that. A waiting handle is neither
+   * a fill nor a resting order. Absence of this field makes no claim about
+   * whether a child rests.
+   */
+  placement?: 'waiting';
   providerId?: PerpsProviderType; // Multi-provider: which provider executed this order (injected by aggregator)
   /**
    * Structured record of venue state that was ALREADY committed before the
@@ -774,10 +786,20 @@ export type ChaseOrder = {
   originalSize: string;
   remainingSize: string;
   arrivalPrice: string;
-  restingPrice: string;
+  /**
+   * Price the chase's most recently rested child sat at. Absent while the
+   * chase has never rested: a Chase waiting to retry a refused attempt owns
+   * no child and has no resting price to show. A child that rested and has
+   * since been cancelled or filled keeps its last chased price here.
+   */
+  restingPrice?: string;
   restingOrderId: string | null;
-  /** Adverse distance of the resting child from arrival, rounded to whole bps. */
-  distanceChasedBps: number;
+  /**
+   * Adverse distance of the chase's most recently rested child from arrival,
+   * rounded to whole bps. Absent together with `restingPrice` while the
+   * chase has never rested, or independently when the distance cannot be measured.
+   */
+  distanceChasedBps?: number;
   /**
    * Optional adverse-touch stop, strictly between 0 and 10,000 bps.
    * The resting child may sit just inside this boundary after price-grid rounding.
@@ -966,11 +988,43 @@ export type ChaseOrderMaxDistanceReached = {
   symbol: string;
   side: 'buy' | 'sell';
   restingOrderId: string | null;
-  restingPrice: string;
+  /**
+   * Price the resting child sits at. Absent when nothing rests — a Chase
+   * stopped at the boundary before its first child, which never used a
+   * resting price.
+   */
+  restingPrice?: string;
   maxDistanceBps: number;
   timestamp: number;
   providerId: PerpsProviderType;
 };
+
+/**
+ * The outcome of a Chase that was accepted while no child rested, pushed
+ * once by its provider when the session settles: either its first child
+ * finally rested, it stopped without ever resting, or teardown ended observation
+ * before a submitted child could be confirmed.
+ */
+export type WaitingChaseSettled = {
+  handle: string;
+  timestamp: number;
+  providerId: PerpsProviderType;
+} & (
+  | {
+      /** The session's first child rests: first venue acceptance. */
+      outcome: 'rested';
+      restingOrderId: string;
+      restingPrice: string;
+    }
+  | {
+      /** The session stopped without ever resting: no venue acceptance. */
+      outcome: 'ended';
+    }
+  | {
+      /** Teardown ended observation before the venue confirmed the submission. */
+      outcome: 'unconfirmed';
+    }
+);
 
 export type Position = {
   symbol: string; // Asset identifier (e.g., 'ETH', 'BTC', 'xyz:TSLA')
@@ -1750,6 +1804,11 @@ export type CancelOrdersParams = {
   cancelAll?: boolean; // Explicitly cancel all orders
 };
 
+export type BatchCancelChase = Pick<
+  ChaseOrder,
+  'handle' | 'symbol' | 'restingOrderId' | 'providerId'
+>;
+
 export type CancelOrdersResult = {
   /**
    * True when at least one order cancelled, so it is also true on partial
@@ -2098,6 +2157,8 @@ export type OrderFill = {
    * hash), Lighter `tradeId`.
    */
   fillId?: string;
+  /** True when the history provider explicitly returns raw executions without time grouping. */
+  isUnaggregated?: true;
   symbol: string; // Asset symbol
   side: string; // Normalized order side ('buy' or 'sell')
   size: string; // Fill size
@@ -2204,12 +2265,16 @@ export type PerpsUserDataSnapshot = {
 };
 
 export type GetOrderFillsParams = {
+  /** Reject unavailable history with a venue error code. Aggregated reads throw
+   * HistoryDiscoveryError with the successfully fetched rows. */
+  throwOnUnavailable?: boolean;
   accountId?: CaipAccountId; // Optional: defaults to selected account
   user?: Hex; // Optional: user address (defaults to selected account)
   startTime?: number; // Optional: start timestamp (Unix milliseconds)
   endTime?: number; // Optional: end timestamp (Unix milliseconds)
   limit?: number; // Optional: max number of results for pagination
-  aggregateByTime?: boolean; // Optional: aggregate by time
+  /** Hyperliquid grouping hint. Lighter always marks its per-execution rows as unaggregated. */
+  aggregateByTime?: boolean;
 };
 
 /**
@@ -2217,6 +2282,9 @@ export type GetOrderFillsParams = {
  * Subset of GetOrderFillsParams for cache filtering.
  */
 export type GetOrFetchFillsParams = {
+  /** Reject unavailable history with a venue error code. Aggregated reads throw
+   * HistoryDiscoveryError with the successfully fetched rows. */
+  throwOnUnavailable?: boolean;
   startTime?: number; // Optional: start timestamp (Unix milliseconds)
   symbol?: string; // Optional: filter by symbol
 };
@@ -2246,11 +2314,16 @@ export type PerpsReadOptions = {
 };
 
 export type GetFundingParams = {
+  /** Reject unavailable history with a venue error code. Aggregated reads throw
+   * HistoryDiscoveryError with the successfully fetched rows. */
+  throwOnUnavailable?: boolean;
   accountId?: CaipAccountId; // Optional: defaults to selected account
   startTime?: number; // Optional: start timestamp (Unix milliseconds)
   endTime?: number; // Optional: end timestamp (Unix milliseconds)
-  limit?: number; // Optional: max number of results for pagination
-  offset?: number; // Optional: offset for pagination
+  /** On Lighter, maximum number of newest matching payments across pages;
+   * a non-positive limit requests no rows. */
+  limit?: number;
+  offset?: number; // Optional: offset for pagination (not supported on Lighter)
 };
 
 export type GetSupportedPathsParams = {
@@ -3764,7 +3837,10 @@ export type Funding = {
   amountUsd: string; // Funding amount in USD (positive = received, negative = paid)
   rate?: string; // Funding rate applied (undefined when not available from provider)
   timestamp: number; // Funding payment timestamp
-  transactionHash?: string; // Optional transaction hash
+  /** Older payments from this venue may remain beyond the read budget. */
+  historyTruncated?: true;
+  transactionHash?: string; // Present only if it identifies a real transaction
+  providerId?: PerpsProviderType; // Venue that served this row (injected by aggregator)
 };
 
 /**
@@ -3970,6 +4046,11 @@ export type PerpsProvider = {
    */
   subscribeToTwapOrders?(params: SubscribeTwapOrdersParams): () => void;
   getChaseOrders?(): Promise<ChaseOrder[]>;
+  /** Account-scoped local handles routable by batch cancel, including sessions between children.
+   * On partial discovery, OrderDiscoveryError.chases retains the known handles. */
+  getChaseOrdersForBatchCancel?(
+    venues?: ReadonlySet<PerpsProviderType>,
+  ): Promise<BatchCancelChase[]>;
   /**
    * Call back when a chase of the selected account was placed, re-priced,
    * filled or ended, so `getChaseOrders` is read on changes instead of on a
@@ -4123,6 +4204,9 @@ export type PerpsProvider = {
    * Get user non-funding ledger updates (deposits, transfers, withdrawals)
    */
   getUserNonFundingLedgerUpdates(params?: {
+    /** Reject unavailable history with a venue error code. Aggregated reads throw
+     * HistoryDiscoveryError with the successfully fetched rows. */
+    throwOnUnavailable?: boolean;
     accountId?: string;
     startTime?: number;
     endTime?: number;
@@ -4141,6 +4225,9 @@ export type PerpsProvider = {
    * Get user history (deposits, withdrawals, transfers)
    */
   getUserHistory(params?: {
+    /** Reject unavailable history with a venue error code. Aggregated reads throw
+     * HistoryDiscoveryError with the successfully fetched rows. */
+    throwOnUnavailable?: boolean;
     accountId?: CaipAccountId;
     startTime?: number;
     endTime?: number;

@@ -5,6 +5,7 @@ import {
   computeChaseQuotePrice,
   computeScalePriceLadder,
   getPriceTick,
+  measuredDistanceBps,
   splitScaleSizes,
 } from '../../../src/utils/orderCalculations.js';
 
@@ -228,6 +229,33 @@ describe('orderCalculations - scale ladder', () => {
         splitScaleSizes({ totalSize: 1, count, szDecimals: 4 }),
       ).toThrow(PERPS_ERROR_CODES.ORDER_SCALE_COUNT_INVALID);
     });
+  });
+
+  it.each([
+    ['', '10', undefined],
+    ['0', '10', undefined],
+    ['NaN', '10', undefined],
+    ['10', 'Infinity', undefined],
+    ['10', '10', 0],
+    ['10', '9', 0],
+    ['10', '10.1', 100],
+  ] as const)(
+    'measures the adverse move from %s to %s as %s bps',
+    (arrivalPrice, restingPrice, expected) => {
+      expect(
+        measuredDistanceBps({ isBuy: true, arrivalPrice, restingPrice }),
+      ).toBe(expected);
+    },
+  );
+
+  it('measures a lower resting price as adverse for a sell', () => {
+    expect(
+      measuredDistanceBps({
+        isBuy: false,
+        arrivalPrice: '200',
+        restingPrice: '199',
+      }),
+    ).toBe(50);
   });
 
   describe('computeChaseQuotePrice', () => {
