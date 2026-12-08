@@ -35,6 +35,20 @@ export {
   getValueOfUnit,
   unitMap,
 } from './unitsConversion.js';
+export type { EthereumUnit } from './unitsConversion.js';
+export {
+  addHexPrefix,
+  bigIntAbs,
+  fromTokenMinimalUnit,
+  isBigInt,
+  safeBigIntToHex,
+  safeNumberToBigInt,
+  toDecimalString,
+  toGwei,
+  toHexadecimal,
+  toTokenMinimalUnit,
+} from './bigint.js';
+export type { SignedHex } from './bigint.js';
 
 // Re-exports for backwards compatibility.
 export type { Bytes, Hex } from '@metamask/byte-utils';

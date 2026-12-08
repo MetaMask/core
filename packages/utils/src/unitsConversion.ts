@@ -75,7 +75,7 @@ const NUMBER_REGEX = /^-?[0-9.]+$/u;
 const FRACTION_REGEX = /^([0-9]*[1-9]|0)(0*)/u;
 const COMMIFY_REGEX = /\B(?=(\d{3})+(?!\d))/gu;
 
-type EthereumUnit = keyof typeof unitMap;
+export type EthereumUnit = keyof typeof unitMap;
 
 /**
  * Returns value of unit in Wei.

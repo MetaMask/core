@@ -14,6 +14,7 @@ import type {
   TransactionMeta,
 } from '@metamask/transaction-controller';
 import {
+  fromTokenMinimalUnit,
   isStrictHexString,
   isCaipChainId,
   KnownCaipNamespace,
@@ -38,7 +39,6 @@ import type {
 } from '../types.js';
 import type { GetAssetVisibility } from '../utils/assetVisibility.js';
 import { ZERO_ADDRESS } from '../utils/constants.js';
-import { formatDecimal, parseDecimal, shiftDecimal } from '../utils/decimal.js';
 import { filterFailedChainBalances } from '../utils/filterFailedChainBalances.js';
 import { normalizeAssetId } from '../utils/index.js';
 import { AbstractDataSource } from './AbstractDataSource.js';
@@ -360,14 +360,12 @@ export class RpcDataSource extends AbstractDataSource<
       return '0';
     }
 
-    const rawAmount = parseDecimal(rawBalance);
-    const humanReadable = rawAmount && shiftDecimal(rawAmount, -decimals);
-    if (!humanReadable) {
+    try {
+      return fromTokenMinimalUnit(rawBalance, Math.trunc(decimals), false);
+    } catch {
       log('Invalid raw balance — defaulting to "0"', { rawBalance, decimals });
       return '0';
     }
-
-    return formatDecimal(humanReadable);
   }
 
   /**

@@ -4,7 +4,7 @@ import type {
   BalanceUpdate,
 } from '@metamask/core-backend';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
-import { isCaipChainId } from '@metamask/utils';
+import { fromTokenMinimalUnit, isCaipChainId } from '@metamask/utils';
 
 import type { AssetsControllerMessenger } from '../AssetsController.js';
 import { projectLogger, createModuleLogger } from '../logger.js';
@@ -15,7 +15,6 @@ import type {
   DataRequest,
   DataResponse,
 } from '../types.js';
-import { formatDecimal, parseDecimal, shiftDecimal } from '../utils/decimal.js';
 import { safeNormalizeAssetId } from '../utils/index.js';
 import { AbstractDataSource } from './AbstractDataSource.js';
 import type {
@@ -73,15 +72,16 @@ function processAccountActivityBalanceUpdates(
       continue;
     }
 
-    const rawBalanceStr = postBalance.amount.startsWith('0x')
-      ? BigInt(postBalance.amount).toString()
-      : postBalance.amount;
-
-    const rawAmount = parseDecimal(rawBalanceStr);
-    const humanReadable = rawAmount && shiftDecimal(rawAmount, -asset.decimals);
-    const humanReadableAmount = humanReadable
-      ? formatDecimal(humanReadable)
-      : '0';
+    let humanReadableAmount = '0';
+    try {
+      humanReadableAmount = fromTokenMinimalUnit(
+        postBalance.amount,
+        asset.decimals,
+        false,
+      );
+    } catch {
+      // Invalid raw balance — default to "0".
+    }
 
     assetsBalance[accountId][assetId] = {
       amount: humanReadableAmount,

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add BigInt and token minimal unit conversion utilities (`addHexPrefix`, `bigIntAbs`, `fromTokenMinimalUnit`, `isBigInt`, `safeBigIntToHex`, `safeNumberToBigInt`, `toDecimalString`, `toGwei`, `toHexadecimal`, `toTokenMinimalUnit`) ([#11864](https://github.com/MetaMask/core/pull/11864))
+
 ### Changed
 
 - Bump `@types/lodash` from `^4.17.27` to `^4.17.28` ([#11843](https://github.com/MetaMask/core/pull/11843))

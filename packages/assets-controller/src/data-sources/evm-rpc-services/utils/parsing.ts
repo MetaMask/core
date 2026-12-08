@@ -1,4 +1,5 @@
 import {
+  fromTokenMinimalUnit,
   isCaipChainId,
   isStrictHexString,
   numberToHex,
@@ -6,20 +7,13 @@ import {
 } from '@metamask/utils';
 import type { CaipChainId, Hex } from '@metamask/utils';
 
-import {
-  formatDecimal,
-  parseDecimal,
-  setDecimalPlaces,
-  shiftDecimal,
-} from '../../../utils/decimal.js';
 import type { ChainId } from '../types/index.js';
 
 /**
  * Convert wei to a human-readable amount with decimals, trimming trailing
  * zeros: 1.5 ETH → "1.5", 1 ETH → "1", 100 wei at 0 decimals → "100".
  *
- * The result is exact up to `decimals` fraction digits, rounding half-up past
- * that. Invalid input returns "0".
+ * Invalid input returns "0".
  *
  * @param wei - Balance in wei as bigint or decimal string.
  * @param decimals - Token decimals (e.g. 18).
@@ -29,13 +23,14 @@ export function weiToHumanReadable(
   wei: string | bigint,
   decimals: number,
 ): string {
-  const weiStr = typeof wei === 'bigint' ? wei.toString() : wei;
-  const parsed = parseDecimal(weiStr);
-  const shifted = parsed && shiftDecimal(parsed, -decimals);
-  if (!shifted) {
+  if (!Number.isInteger(decimals) || decimals < 0) {
     return '0';
   }
-  return formatDecimal(setDecimalPlaces(shifted, decimals, 'half-up'));
+  try {
+    return fromTokenMinimalUnit(wei, decimals, false);
+  } catch {
+    return '0';
+  }
 }
 
 /**
