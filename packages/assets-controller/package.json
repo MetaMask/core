@@ -58,7 +58,7 @@
     "@ethersproject/abi": "^5.8.0",
     "@ethersproject/providers": "^5.8.0",
     "@metamask/account-tree-controller": "^11.2.0",
-    "@metamask/accounts-controller": "^40.2.1",
+    "@metamask/accounts-controller": "^40.2.2",
     "@metamask/assets-controllers": "^113.3.6",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/client-controller": "^2.0.0",
