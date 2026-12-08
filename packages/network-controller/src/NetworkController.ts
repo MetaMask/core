@@ -220,7 +220,7 @@ const EIP_1559_SUPPORTING_CHAINS = new Set([
  * @param chainId - The chain ID to check.
  * @returns Whether the chain is known to support EIP-1559.
  */
-function isKnownToSupportEIP1559(chainId: Hex): boolean {
+function hasKnownSupportForEIP1559(chainId: Hex): boolean {
   return EIP_1559_SUPPORTING_CHAINS.has(chainId.toLowerCase());
 }
 
@@ -2190,7 +2190,7 @@ export class NetworkController extends BaseController<
       this.state.selectedNetworkClientId,
     )?.chainId;
 
-    if (selectedChainId && isKnownToSupportEIP1559(selectedChainId)) {
+    if (selectedChainId && hasKnownSupportForEIP1559(selectedChainId)) {
       return true;
     }
 
@@ -2235,7 +2235,7 @@ export class NetworkController extends BaseController<
     const chainId =
       this.getNetworkConfigurationByNetworkClientId(networkClientId)?.chainId;
 
-    if (chainId && isKnownToSupportEIP1559(chainId)) {
+    if (chainId && hasKnownSupportForEIP1559(chainId)) {
       return true;
     }
 
