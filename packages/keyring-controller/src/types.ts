@@ -38,9 +38,11 @@ export type Eip7702AuthorizationParams = {
  *
  * Represents the parameters for EIP-8141 frame transaction hash signing requests.
  *
+ * algorithm - The account's post-quantum signature algorithm, e.g. `ML-DSA-44`
  * hash - The 32-byte frame transaction signature hash
  */
 export type FrameTransactionHashParams = {
+  algorithm?: string;
   hash: Hex;
 } & AbstractMessageParams;
 
@@ -55,18 +57,26 @@ export type FrameTransactionKeyring = {
    * Get the public key that verifies the account's frame transaction signatures.
    *
    * @param address - Account address.
+   * @param algorithm - The account's signature algorithm, if known. Keyrings
+   * that record each account's algorithm reject a mismatch.
    * @returns Public key.
    */
-  getFramePublicKey?(address: Hex): Promise<Hex>;
+  getFramePublicKey?(address: Hex, algorithm?: string): Promise<Hex>;
 
   /**
    * Sign an EIP-8141 frame transaction signature hash.
    *
    * @param address - Account address.
    * @param hash - 32-byte signature hash.
+   * @param algorithm - The account's signature algorithm, if known. Keyrings
+   * that record each account's algorithm reject a mismatch.
    * @returns Signature.
    */
-  signFrameTransactionHash?(address: Hex, hash: Hex): Promise<Hex>;
+  signFrameTransactionHash?(
+    address: Hex,
+    hash: Hex,
+    algorithm?: string,
+  ): Promise<Hex>;
 };
 
 /**

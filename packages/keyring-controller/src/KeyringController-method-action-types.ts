@@ -245,6 +245,7 @@ export type KeyringControllerSignEip7702AuthorizationAction = {
  * signatures.
  *
  * @param params - Parameters.
+ * @param params.algorithm - The account's post-quantum signature algorithm, e.g. `ML-DSA-44`.
  * @param params.from - Account address.
  * @returns Promise resolving to the public key.
  * @throws Will throw UnsupportedGetFramePublicKey if the keyring does not support frame transactions.

@@ -1,8 +1,10 @@
 import { HdKeyring } from '@metamask/eth-hd-keyring';
 import { hexToBytes } from '@metamask/utils';
 import { ml_dsa44 as mlDsa44 } from '@noble/post-quantum/ml-dsa.js';
+import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 
+import { ML_DSA_44, createLeanSPHINCSAlgorithm } from './algorithm.js';
 import {
   getFrameTransactionKeyring,
   getHDFrameTransactionKeyring,
@@ -72,6 +74,53 @@ describe('getHDFrameTransactionKeyring', () => {
         hexToBytes(await frameKeyring.getFramePublicKey(address)),
       ),
     ).toBe(true);
+  });
+
+  it('derives independent keys per algorithm', async () => {
+    const keyring = await createHdKeyring(1);
+    const [address] = await keyring.getAccounts();
+    const frameKeyring = getHDFrameTransactionKeyring(keyring, [
+      ML_DSA_44,
+      createLeanSPHINCSAlgorithm(
+        async () =>
+          await readFile(
+            new URL('../../tests/fixtures/lean-sphincs.wasm', import.meta.url),
+          ),
+      ),
+    ]);
+
+    const publicKey = await frameKeyring.getFramePublicKey(
+      address,
+      'leanSPHINCS',
+    );
+
+    expect(hexToBytes(publicKey)).toHaveLength(32);
+    expect(
+      hexToBytes(await frameKeyring.getFramePublicKey(address, 'ML-DSA-44')),
+    ).toHaveLength(1312);
+    expect(
+      hexToBytes(
+        await frameKeyring.signFrameTransactionHash(
+          address,
+          HASH_MOCK,
+          'leanSPHINCS',
+        ),
+      ),
+    ).toHaveLength(7740);
+  });
+
+  it('throws for an unsupported algorithm', async () => {
+    const keyring = await createHdKeyring(1);
+    const [address] = await keyring.getAccounts();
+
+    await expect(
+      getHDFrameTransactionKeyring(keyring).getFramePublicKey(
+        address,
+        'leanSPHINCS',
+      ),
+    ).rejects.toThrow(
+      'Unsupported post-quantum signature algorithm: leanSPHINCS',
+    );
   });
 
   it('throws if the account is not in the keyring', async () => {

@@ -1,7 +1,7 @@
 import { hmac } from '@noble/hashes/hmac';
 import { sha256 } from '@noble/hashes/sha2';
 
-import type { PQSignatureAlgorithm } from './algorithm.js';
+import type { PQKeyPair, PQSignatureAlgorithm } from './algorithm.js';
 
 /**
  * Derive a PQ derivation root from an SRP's BIP-39 seed.
@@ -26,13 +26,13 @@ export function derivePQRoot(
  * @param index - Account index.
  * @returns Key pair.
  */
-export function derivePQKeyPair(
+export async function derivePQKeyPair(
   algorithm: PQSignatureAlgorithm,
   root: Uint8Array,
   index: number,
-): { publicKey: Uint8Array; secretKey: Uint8Array } {
+): Promise<PQKeyPair> {
   const indexBytes = new Uint8Array(4);
   new DataView(indexBytes.buffer).setUint32(0, index);
 
-  return algorithm.keygen(hmac(sha256, root, indexBytes));
+  return await algorithm.keygen(hmac(sha256, root, indexBytes));
 }

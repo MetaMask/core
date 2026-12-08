@@ -45,6 +45,7 @@ import { ulid } from 'ulid';
 import { KeyringControllerErrorMessage } from './constants.js';
 import { KeyringControllerError } from './errors.js';
 import type { KeyringControllerMethodActions } from './KeyringController-method-action-types.js';
+import type { PQSignatureAlgorithm } from './pq-keyring/algorithm.js';
 import { getFrameTransactionKeyring } from './pq-keyring/hd-frame-keyring.js';
 import type {
   Eip7702AuthorizationParams,
@@ -259,6 +260,11 @@ export type KeyringControllerOptions<
   keyringBuilders?: { (): EthKeyring; type: string }[];
   keyringV2Builders?: KeyringV2Builder[];
   messenger: KeyringControllerMessenger;
+  /**
+   * Post-quantum signature algorithms supported for the frame transaction keys
+   * derived for HD accounts. Defaults to ML-DSA-44.
+   */
+  pqSignatureAlgorithms?: PQSignatureAlgorithm[];
   state?: { vault?: string; keyringsMetadata?: KeyringMetadata[] };
   encryptor: Encryptor<
     EncryptionKey,
@@ -843,6 +849,8 @@ export class KeyringController<
 
   readonly #keyringV2Builders: KeyringV2Builder[];
 
+  readonly #pqSignatureAlgorithms?: PQSignatureAlgorithm[];
+
   readonly #encryptor: Encryptor<
     EncryptionKey,
     SupportedKeyDerivationOptions,
@@ -863,6 +871,7 @@ export class KeyringController<
    * @param options.keyringBuilders - Set a new name for account.
    * @param options.cacheEncryptionKey - Whether to cache or not encryption key.
    * @param options.messenger - A restricted messenger.
+   * @param options.pqSignatureAlgorithms - Post-quantum signature algorithms supported for HD accounts' frame transaction keys.
    * @param options.state - Initial state to set on this controller.
    */
   constructor(
@@ -872,8 +881,14 @@ export class KeyringController<
       EncryptionResult
     >,
   ) {
-    const { encryptor, keyringBuilders, keyringV2Builders, messenger, state } =
-      options;
+    const {
+      encryptor,
+      keyringBuilders,
+      keyringV2Builders,
+      messenger,
+      pqSignatureAlgorithms,
+      state,
+    } = options;
 
     super({
       name,
@@ -920,6 +935,7 @@ export class KeyringController<
       ? keyringBuilders.concat(defaultKeyringBuilders)
       : defaultKeyringBuilders;
 
+    this.#pqSignatureAlgorithms = pqSignatureAlgorithms;
     this.#keyringV2Builders = keyringV2Builders
       ? keyringV2Builders.concat(defaultKeyringV2Builders)
       : defaultKeyringV2Builders;
@@ -1611,14 +1627,22 @@ export class KeyringController<
    * signatures.
    *
    * @param params - Parameters.
+   * @param params.algorithm - The account's post-quantum signature algorithm, e.g. `ML-DSA-44`.
    * @param params.from - Account address.
    * @returns Promise resolving to the public key.
    * @throws Will throw UnsupportedGetFramePublicKey if the keyring does not support frame transactions.
    */
-  async getFramePublicKey({ from }: { from: string }): Promise<Hex> {
+  async getFramePublicKey({
+    algorithm,
+    from,
+  }: {
+    algorithm?: string;
+    from: string;
+  }): Promise<Hex> {
     const address = ethNormalize(from) as Hex;
     const keyring = getFrameTransactionKeyring(
       (await this.getKeyringForAccount(address)) as FrameTransactionKeyring,
+      this.#pqSignatureAlgorithms,
     );
 
     if (!keyring.getFramePublicKey) {
@@ -1627,7 +1651,7 @@ export class KeyringController<
       );
     }
 
-    return await keyring.getFramePublicKey(address);
+    return await keyring.getFramePublicKey(address, algorithm);
   }
 
   /**
@@ -1644,6 +1668,7 @@ export class KeyringController<
     const address = ethNormalize(params.from) as Hex;
     const keyring = getFrameTransactionKeyring(
       (await this.getKeyringForAccount(address)) as FrameTransactionKeyring,
+      this.#pqSignatureAlgorithms,
     );
 
     if (!keyring.signFrameTransactionHash) {
@@ -1652,7 +1677,11 @@ export class KeyringController<
       );
     }
 
-    return await keyring.signFrameTransactionHash(address, params.hash);
+    return await keyring.signFrameTransactionHash(
+      address,
+      params.hash,
+      params.algorithm,
+    );
   }
 
   /**
