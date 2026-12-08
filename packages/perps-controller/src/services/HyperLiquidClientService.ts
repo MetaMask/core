@@ -20,6 +20,8 @@ import {
   PERFORMANCE_CONFIG,
   PERPS_CONSTANTS,
 } from '../constants/perpsConfig.js';
+import { createInternalGuardedHyperLiquidClient } from '../internal/guardedHyperLiquidClient.js';
+import type { InternalGuardedExchangeHooks } from '../internal/guardedHyperLiquidClient.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type { HyperLiquidNetwork } from '../types/config.js';
 import type { HyperLiquidPublicTrade } from '../types/hyperliquid-types.js';
@@ -32,8 +34,6 @@ import type {
 import type { CandleData } from '../types/perps-types.js';
 import { coalescePerpsRestRequest } from '../utils/coalescePerpsRestRequest.js';
 import { ensureError, isAbortError } from '../utils/errorUtils.js';
-import { createGuardedHyperLiquidClient } from '../utils/guardedHyperLiquidClient.js';
-import type { GuardedExchangeHooks } from '../utils/guardedHyperLiquidClient.js';
 import { getPerpsConnectionAttemptContext } from '../utils/perpsConnectionAttemptContext.js';
 
 /**
@@ -131,6 +131,10 @@ export class HyperLiquidClientService {
   readonly #connectionStateListeners: Set<
     (state: WebSocketConnectionState, reconnectionAttempt: number) => void
   > = new Set();
+
+  // Listeners notified whenever #connectionEpoch advances (raw socket close or
+  // transport retirement), including SDK-internal automatic reconnects.
+  readonly #connectionEpochListeners = new Set<(epoch: number) => void>();
 
   // Timeout reference for reconnection retry, tracked to enable cancellation on disconnect
   #reconnectionRetryTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -334,6 +338,7 @@ export class HyperLiquidClientService {
           connectionEpoch: this.#connectionEpoch,
         },
       );
+      this.#notifyConnectionEpochListeners();
     });
 
     this.#lastLatencyMs = undefined;
@@ -609,7 +614,7 @@ export class HyperLiquidClientService {
    */
   public getExchangeClient(
     beforeDispatch?: () => Promise<void>,
-    hooks?: GuardedExchangeHooks,
+    hooks?: InternalGuardedExchangeHooks,
   ): ExchangeClient {
     if (!this.#exchangeClient) {
       this.ensureInitialized();
@@ -620,7 +625,7 @@ export class HyperLiquidClientService {
     }
     const wallet = this.#walletParams;
     const onExchangeRequest = this.#onExchangeRequest;
-    return createGuardedHyperLiquidClient(
+    return createInternalGuardedHyperLiquidClient(
       this.#exchangeClient,
       beforeDispatch,
       (payload) => {
@@ -1496,6 +1501,26 @@ export class HyperLiquidClientService {
   }
 
   /**
+   * Subscribe to connection epoch changes.
+   *
+   * Invoked whenever the connection epoch advances — including on raw socket
+   * `close` during an SDK-internal automatic reconnect and when the transport
+   * is explicitly retired — so subscribers can invalidate per-connection
+   * provisional state immediately without waiting for the next frame.
+   *
+   * @param listener - Callback invoked with the new connection epoch.
+   * @returns Unsubscribe function to remove the listener.
+   */
+  public subscribeToConnectionEpoch(
+    listener: (epoch: number) => void,
+  ): () => void {
+    this.#connectionEpochListeners.add(listener);
+    return () => {
+      this.#connectionEpochListeners.delete(listener);
+    };
+  }
+
+  /**
    * Retire the current connection epoch.
    *
    * Called when the WebSocket transport is discarded, so a replacement starts on
@@ -1512,6 +1537,32 @@ export class HyperLiquidClientService {
     this.#deps.debugLogger.log('HyperLiquid: connection epoch retired', {
       connectionEpoch: this.#connectionEpoch,
     });
+    this.#notifyConnectionEpochListeners();
+  }
+
+  /**
+   * Notify all connection epoch listeners of the new connection epoch.
+   */
+  #notifyConnectionEpochListeners(): void {
+    for (const listener of [...this.#connectionEpochListeners]) {
+      try {
+        listener(this.#connectionEpoch);
+      } catch (error) {
+        this.#deps.logger.error(
+          ensureError(
+            error,
+            'HyperLiquidClientService.notifyConnectionEpochListeners',
+          ),
+          {
+            tags: { feature: PERPS_CONSTANTS.FeatureName },
+            context: {
+              name: 'HyperLiquidClientService.notifyConnectionEpochListeners',
+              data: { connectionEpoch: this.#connectionEpoch },
+            },
+          },
+        );
+      }
+    }
   }
 
   /**

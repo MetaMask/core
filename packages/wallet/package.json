@@ -72,7 +72,7 @@
     "@metamask/logging-controller": "^10.0.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/network-controller": "^38.0.1",
-    "@metamask/network-enablement-controller": "^7.1.4",
+    "@metamask/network-enablement-controller": "^7.1.5",
     "@metamask/passkey-controller": "^4.1.0",
     "@metamask/permission-controller": "^16.0.0",
     "@metamask/remote-feature-flag-controller": "^7.0.0",
@@ -95,8 +95,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"
