@@ -2690,9 +2690,9 @@ export class TradingService {
     if (batchRoute.kind === 'refused') {
       return batchRouteRefusal();
     }
-    const providerId =
+    const routedProviderId =
       batchRoute.kind === 'routed' ? batchRoute.providerId : undefined;
-    const params = { ...options.params, providerId };
+    const params = { ...options.params, providerId: routedProviderId };
 
     const traceId = uuidv4();
     // Correlation id linking every per-item event to the batch summary
@@ -2741,12 +2741,8 @@ export class TradingService {
         }
         type CancelCandidate = Pick<
           Order,
-          | 'symbol'
-          | 'orderId'
-          | 'providerId'
-          | 'detailedOrderType'
-          | 'orderType'
-        > & { restingOrderId?: string | null };
+          'symbol' | 'orderId' | 'providerId' | 'detailedOrderType'
+        > & { orderType?: Order['orderType']; restingOrderId?: string | null };
         const failures = new Map<PerpsProviderType, string>();
         const recordDiscoveryError = (
           error: unknown,
@@ -2798,17 +2794,19 @@ export class TradingService {
           options.assertCurrent?.();
         }
 
+        let chaseVenues: ReadonlySet<PerpsProviderType> | undefined;
+        if (selection.kind === 'orders') {
+          chaseVenues = new Set(
+            selection.orders.map((target) => target.providerId),
+          );
+        } else if (routedProviderId !== undefined) {
+          chaseVenues = new Set([routedProviderId]);
+        }
         // Read handles after the book so a first rest between reads is still reachable.
         let chases: BatchCancelChase[];
         try {
           chases =
-            (await provider.getChaseOrdersForBatchCancel?.(
-              selection.kind === 'orders'
-                ? new Set(selection.orders.map((target) => target.providerId))
-                : providerId === undefined
-                  ? undefined
-                  : new Set([providerId]),
-            )) ?? [];
+            (await provider.getChaseOrdersForBatchCancel?.(chaseVenues)) ?? [];
         } catch (error) {
           const partial = recordDiscoveryError(error);
           if (!partial) {
@@ -2818,24 +2816,24 @@ export class TradingService {
         } finally {
           options.assertCurrent?.();
         }
-        const handles = chases.map(
-          ({ handle, symbol, restingOrderId, providerId }) =>
-            ({
-              orderId: handle,
-              symbol,
-              restingOrderId,
-              detailedOrderType: undefined,
-              orderType: undefined,
-              providerId,
-            }) as unknown as CancelCandidate,
+        const handles = chases.map<CancelCandidate>(
+          ({ handle, symbol, restingOrderId, providerId }) => ({
+            orderId: handle,
+            symbol,
+            restingOrderId,
+            providerId,
+          }),
         );
         orders = [...orders, ...handles].filter(
           (order) =>
-            providerId === undefined ||
-            (order.providerId ?? provider.protocolId) === providerId,
+            routedProviderId === undefined ||
+            (order.providerId ?? provider.protocolId) === routedProviderId,
         );
         for (const [failedProviderId, error] of failures) {
-          if (providerId !== undefined && failedProviderId !== providerId) {
+          if (
+            routedProviderId !== undefined &&
+            failedProviderId !== routedProviderId
+          ) {
             continue;
           }
           let requestedOrderIds: string[] | undefined;
@@ -2942,9 +2940,10 @@ export class TradingService {
             ordersToCancel.map((order) => ({
               symbol: order.symbol,
               orderId: order.orderId,
-              ...(isStrategyOrderType(order.orderType) && {
-                orderType: order.orderType,
-              }),
+              ...(order.orderType !== undefined &&
+                isStrategyOrderType(order.orderType) && {
+                  orderType: order.orderType,
+                }),
               ...(order.providerId !== undefined && {
                 providerId: order.providerId,
               }),
@@ -2960,9 +2959,10 @@ export class TradingService {
               params: {
                 symbol: order.symbol,
                 orderId: order.orderId,
-                ...(isStrategyOrderType(order.orderType) && {
-                  orderType: order.orderType,
-                }),
+                ...(order.orderType !== undefined &&
+                  isStrategyOrderType(order.orderType) && {
+                    orderType: order.orderType,
+                  }),
                 // Keep each order's venue identity in the fallback path too.
                 ...(order.providerId !== undefined && {
                   providerId: order.providerId,

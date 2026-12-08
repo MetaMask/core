@@ -1611,35 +1611,39 @@ describe('PerpsController default provider', () => {
       expect(params.providerId).toBe('lighter');
     });
 
-    it.each([{ symbols: ['BTC'] }, { orderIds: ['colliding-id'] }])(
-      'refuses ambiguous multi-venue cancel filters %j',
-      async (params) => {
-        await expect(controller.cancelOrders(params)).resolves.toStrictEqual({
-          success: false,
-          successCount: 0,
-          failureCount: 0,
-          results: [],
-          error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
-          status: 'none',
-        });
-        expect(mockTradingServiceInstance.cancelOrders).not.toHaveBeenCalled();
-        aggregatedProvider.removeProvider('lighter');
-        const result = {
-          success: true,
-          successCount: 1,
-          failureCount: 0,
-          results: [],
-        };
-        mockTradingServiceInstance.cancelOrders.mockResolvedValue(result);
-        await expect(controller.cancelOrders(params)).resolves.toEqual({
-          ...result,
-          status: 'all',
-        });
-      },
-    );
+    it.each([
+      { cancelAll: true },
+      { symbols: ['BTC'] },
+      { orderIds: ['colliding-id'] },
+    ])('refuses ambiguous multi-venue cancel filters %j', async (params) => {
+      await expect(controller.cancelOrders(params)).resolves.toStrictEqual({
+        success: false,
+        successCount: 0,
+        failureCount: 0,
+        results: [],
+        error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
+        status: 'none',
+      });
+      expect(mockTradingServiceInstance.cancelOrders).not.toHaveBeenCalled();
+      aggregatedProvider.removeProvider('lighter');
+      const result = {
+        success: true,
+        successCount: 1,
+        failureCount: 0,
+        results: [],
+      };
+      mockTradingServiceInstance.cancelOrders.mockResolvedValue(result);
+      await expect(controller.cancelOrders(params)).resolves.toEqual({
+        ...result,
+        status: 'all',
+      });
+    });
 
     it.each([
-      { params: { cancelAll: true }, expectedIds: ['ordinary', 'waiting'] },
+      {
+        params: { cancelAll: true, providerId: 'hyperliquid' as const },
+        expectedIds: ['ordinary', 'waiting'],
+      },
       {
         params: {
           orders: [{ orderId: 'waiting', providerId: 'hyperliquid' as const }],
@@ -1661,6 +1665,11 @@ describe('PerpsController default provider', () => {
             orderId: 'ordinary',
             symbol: 'BTC',
             providerId: 'hyperliquid',
+          }),
+          createMockOrder({
+            orderId: 'other-venue',
+            symbol: 'ETH',
+            providerId: 'lighter',
           }),
         ]);
         mockProvider.getChaseOrdersForBatchCancel = vi.fn().mockResolvedValue([

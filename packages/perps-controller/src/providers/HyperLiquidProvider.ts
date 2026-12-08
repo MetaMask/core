@@ -10124,7 +10124,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       marksSubscriptionCloid?: boolean;
       accountContext: AccountSupportContext;
     } & (
-      | { exchangeClient: ExchangeClient }
+      | { exchangeClient: ExchangeClient; leverageGuard?: OrderLeverageGuard }
       | { onDispatch: (cloid: string) => void }
     ),
   ): Promise<string> {
@@ -10159,7 +10159,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       );
     }
     const result = await this.#executeWithOrderLeverageRetry(
-      params.leverageGuard,
+      'exchangeClient' in params ? params.leverageGuard : undefined,
       async () =>
         await client.order({
           orders: markedOrders,

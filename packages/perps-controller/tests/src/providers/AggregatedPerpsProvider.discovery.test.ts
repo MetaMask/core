@@ -512,22 +512,45 @@ describe('aggregated account and destructive-operation discovery', () => {
   );
 
   it.each([
-    { params: { cancelAll: true }, unresolved: undefined },
     {
+      scenario: 'cross-venue order IDs',
       params: {
         orders: [
-          { orderId: 'waiting', providerId: 'hyperliquid' },
-          { orderId: 'unread', providerId: 'lighter' },
+          { orderId: 'waiting', providerId: 'hyperliquid' as const },
+          { orderId: 'unread', providerId: 'lighter' as const },
         ],
       },
-      unresolved: ['unread'],
+      lighterCalls: 1,
+      status: 'partial',
+      failureCount: 1,
+      error: PERPS_ERROR_CODES.BATCH_INCOMPLETE,
+      discoveryFailures: [
+        {
+          providerId: 'lighter',
+          error: 'account unavailable',
+          orderIds: ['unread'],
+        },
+      ],
     },
-  ] satisfies {
-    params: CancelOrdersParams;
-    unresolved: string[] | undefined;
-  }[])(
-    'keeps a reachable Chase when another venue cannot list handles: $params',
-    async ({ params, unresolved }) => {
+    {
+      scenario: 'venue-scoped cancel-all',
+      params: { cancelAll: true, providerId: 'hyperliquid' as const },
+      lighterCalls: 0,
+      status: 'all',
+      failureCount: 0,
+      error: undefined,
+      discoveryFailures: undefined,
+    },
+  ])(
+    'keeps a reachable Chase when another venue cannot list handles: $scenario',
+    async ({
+      params,
+      lighterCalls,
+      status,
+      failureCount,
+      error,
+      discoveryFailures,
+    }) => {
       const { aggregate, hyperliquid, provider, clientInstance } = setup();
       hyperliquid.getOpenOrders.mockResolvedValue([]);
       clientInstance.getActiveOrders.mockResolvedValue({
@@ -543,28 +566,22 @@ describe('aggregated account and destructive-operation discovery', () => {
       hyperliquid.getChaseOrdersForBatchCancel.mockResolvedValue([
         { handle: 'waiting', symbol: 'ETH', restingOrderId: null },
       ]);
+      const listLighterChases = vi
+        .fn()
+        .mockRejectedValue(new Error('account unavailable'));
       Object.assign(provider, {
-        getChaseOrdersForBatchCancel: vi
-          .fn()
-          .mockRejectedValue(new Error('account unavailable')),
+        getChaseOrdersForBatchCancel: listLighterChases,
       });
       const { controller } = ownershipController(aggregate, 'aggregated');
       const result = await controller.cancelOrders(params);
       expect(hyperliquid.cancelOrders).toHaveBeenCalledExactlyOnceWith([
         { orderId: 'waiting', providerId: 'hyperliquid', symbol: 'ETH' },
       ]);
-      expect(result).toMatchObject({
-        status: 'partial',
-        failureCount: 1,
-        error: 'BATCH_INCOMPLETE',
-        discoveryFailures: [
-          {
-            providerId: 'lighter',
-            error: 'account unavailable',
-          },
-        ],
-      });
-      expect(result.discoveryFailures?.[0].orderIds).toStrictEqual(unresolved);
+      expect(listLighterChases).toHaveBeenCalledTimes(lighterCalls);
+      expect(result.status).toBe(status);
+      expect(result.failureCount).toBe(failureCount);
+      expect(result.error).toBe(error);
+      expect(result.discoveryFailures).toStrictEqual(discoveryFailures);
     },
   );
 
