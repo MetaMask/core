@@ -146,8 +146,8 @@ export async function readCoverage(directory: string): Promise<CoverageMap> {
   }
 
   // The summed counters of each file, by serialised maps. A file has more than
-  // one entry if its maps differ between shards.
-  const merged: Record<string, Record<string, Counters>> = {};
+  // one set of maps if its maps differ between shards.
+  const countersByFile: Record<string, Record<string, Counters>> = {};
 
   for (const filename of filenames) {
     const content = await readFile(path.join(directory, filename), 'utf8');
@@ -156,24 +156,26 @@ export async function readCoverage(directory: string): Promise<CoverageMap> {
     for (const [file, fileCoverage] of Object.entries(coverage)) {
       const maps = serialiseMaps(fileCoverage);
 
-      merged[file] ??= {};
-      const fileVariants = merged[file];
-      if (fileVariants[maps]) {
-        addCounters(fileVariants[maps], fileCoverage);
-      } else {
-        fileVariants[maps] = {
-          s: fileCoverage.s,
-          f: fileCoverage.f,
-          b: fileCoverage.b,
-        };
+      countersByFile[file] ??= {};
+
+      const countersByMaps = countersByFile[file];
+      if (countersByMaps[maps]) {
+        addCounters(countersByMaps[maps], fileCoverage);
+        continue;
       }
+
+      countersByMaps[maps] = {
+        s: fileCoverage.s,
+        f: fileCoverage.f,
+        b: fileCoverage.b,
+      };
     }
   }
 
   const coverageMap = createCoverageMap({});
-  for (const [file, variants] of Object.entries(merged)) {
-    for (const [maps, counters] of Object.entries(variants)) {
-      // This merges by location if the file has more than one variant.
+  for (const [file, countersByMaps] of Object.entries(countersByFile)) {
+    for (const [maps, counters] of Object.entries(countersByMaps)) {
+      // This merges by location if the file has more than one set of maps.
       coverageMap.addFileCoverage(deserialiseCoverage(file, maps, counters));
     }
   }
