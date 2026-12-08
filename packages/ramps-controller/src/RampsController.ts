@@ -43,7 +43,7 @@ import type {
   NeoBankServiceGetAutorampAction,
   NeoBankServiceGetAutorampsAction,
   NeoBankServiceGetCustomerAbilitiesAction,
-  NeoBankServiceGetCustomerByExternalIdAction,
+  NeoBankServiceGetCustomerAction,
   NeoBankServiceListAutorampTransactionsAction,
   NeoBankServiceGetWalletRegistrationStatusAction,
   NeoBankServiceRegisterSelfHostedWalletAction,
@@ -249,7 +249,7 @@ export const RAMPS_CONTROLLER_REQUIRED_SERVICE_ACTIONS = [
   'NeoBankService:getAutoramps',
   'NeoBankService:createAutoramp',
   'NeoBankService:listAutorampTransactions',
-  'NeoBankService:getCustomerByExternalId',
+  'NeoBankService:getCustomer',
   'NeoBankService:getWalletRegistrationStatus',
   'NeoBankService:registerSelfHostedWallet',
   'NeoBankService:getCustomerAbilities',
@@ -1218,7 +1218,7 @@ type AllowedActions =
   | NeoBankServiceGetAutorampsAction
   | NeoBankServiceCreateAutorampAction
   | NeoBankServiceListAutorampTransactionsAction
-  | NeoBankServiceGetCustomerByExternalIdAction
+  | NeoBankServiceGetCustomerAction
   | NeoBankServiceGetWalletRegistrationStatusAction
   | NeoBankServiceRegisterSelfHostedWalletAction
   | NeoBankServiceGetCustomerAbilitiesAction
@@ -4140,7 +4140,7 @@ export class RampsController extends BaseController<
           }
         : options;
 
-    const body = { ...request, customer_id: customerId };
+    const { customer_id: _omittedCustomerId, ...body } = request;
     const remote = await this.messenger.call(
       'NeoBankService:createAutoramp',
       body,
@@ -4150,10 +4150,9 @@ export class RampsController extends BaseController<
   }
 
   /**
-   * Resolves the vendor `customer_id` for autoramp / Money Account operations.
-   *
-   * Maps the wallet's Profile Sync id (the partner `external_id`) to the
-   * vendor customer via `GET /neobank/customers/{external_id}/external`.
+   * Resolves the vendor `customer_id` for autoramp / Money Account operations
+   * via `GET /neobank/customers/me` (the proxy derives the caller from the
+   * verified JWT `sub`).
    *
    * @returns The vendor customer id.
    */
@@ -4163,35 +4162,18 @@ export class RampsController extends BaseController<
   }
 
   /**
-   * Loads the MoonPay customer for the signed-in profile, including lifecycle
+   * Loads the MoonPay customer for the signed-in caller, including lifecycle
    * `status`. Wallet registration is allowed only when that status is `Active`.
    *
    * @returns The customer id and status.
    */
   async #resolveMoonpayCustomer(): Promise<MoonpayCustomerRecord> {
-    const profile = await this.messenger.call(
-      'AuthenticationController:getSessionProfile',
-    );
-    const canonical = profile?.canonicalProfileId;
-    const externalId =
-      typeof canonical === 'string' && canonical.length > 0
-        ? canonical
-        : profile?.profileId;
-    if (typeof externalId !== 'string' || externalId.length === 0) {
-      throw new Error(
-        'Cannot resolve MoonPay customer id: wallet is not signed in to Profile Sync.',
-      );
-    }
-
     const customer = readMoonpayCustomerRecord(
-      await this.messenger.call(
-        'NeoBankService:getCustomerByExternalId',
-        externalId,
-      ),
+      await this.messenger.call('NeoBankService:getCustomer'),
     );
     if (!customer) {
       throw new Error(
-        `Cannot resolve MoonPay customer id: no MoonPay customer is mapped to external id "${externalId}".`,
+        'Cannot resolve MoonPay customer id: no MoonPay customer exists for the signed-in caller.',
       );
     }
     return customer;
@@ -4258,7 +4240,7 @@ export class RampsController extends BaseController<
       try {
         return await this.messenger.call(
           'NeoBankService:getWalletRegistrationStatus',
-          { customerId, address },
+          { address },
         );
       } catch (error) {
         return toLookupUnavailableResult(error);
@@ -4340,7 +4322,6 @@ export class RampsController extends BaseController<
           'NeoBankService:registerSelfHostedWallet',
           {
             address,
-            customerId,
             message,
             signature,
             idempotencyKey,
@@ -4650,10 +4631,8 @@ export class RampsController extends BaseController<
    * `vbaAutorampListFetchedAt` only after that GET succeeds.
    */
   async #replaceAutorampCursorFromList(): Promise<void> {
-    const customerId = await this.resolveAutorampCustomerId();
     const remoteAutoramps = await this.messenger.call(
       'NeoBankService:getAutoramps',
-      { customerId },
     );
     const remoteAutorampIds = new Set(
       remoteAutoramps.map((autoramp) => autoramp.id),
