@@ -815,7 +815,7 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       },
       {
         description:
-          'the crypto payer is missing while the subscription intent is missing',
+          'the crypto payer is missing while CHOMP reports the subscription intent missing, as reconcile registers it whoever pays',
         subscriptions: [
           {
             ...buildCryptoSubscription(OTHER_ADDRESS),
@@ -823,7 +823,7 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
           },
         ],
         context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
-        status: 'unknown',
+        status: 'pending',
       },
       {
         description:
