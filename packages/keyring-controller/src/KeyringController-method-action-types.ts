@@ -241,19 +241,6 @@ export type KeyringControllerSignEip7702AuthorizationAction = {
 };
 
 /**
- * Create a frame transaction keyring of a type, if missing, and add the
- * root secret of the primary SRP its new accounts are derived from.
- *
- * @param params - Parameters.
- * @param params.keyringType - Keyring type.
- * @returns Promise resolving when the keyring exists.
- */
-export type KeyringControllerCreateFrameKeyringAction = {
-  type: `KeyringController:createFrameKeyring`;
-  handler: KeyringController['createFrameKeyring'];
-};
-
-/**
  * Get the public key that verifies an account's EIP-8141 frame transaction
  * signatures.
  *
@@ -613,7 +600,6 @@ export type KeyringControllerMethodActions =
   | KeyringControllerSetLockedAction
   | KeyringControllerSignMessageAction
   | KeyringControllerSignEip7702AuthorizationAction
-  | KeyringControllerCreateFrameKeyringAction
   | KeyringControllerGetFramePublicKeyAction
   | KeyringControllerLinkFrameAccountAction
   | KeyringControllerSignFrameTransactionHashAction

@@ -97,14 +97,6 @@ export type FrameTransactionKeyring = {
   getLinkedPublicKey?(key: FrameLinkedAccountKey): Promise<Hex>;
 
   /**
-   * Check whether the keyring has the root secret of an SRP.
-   *
-   * @param entropySource - ID of the SRP (entropy source).
-   * @returns Whether the keyring has the root secret.
-   */
-  hasRoot?(entropySource: string): boolean;
-
-  /**
    * Link an HD account.
    *
    * @param address - Account address.

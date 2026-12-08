@@ -2,13 +2,14 @@ import type { Keyring } from '@metamask/keyring-utils';
 import { bytesToHex, hexToBytes, isObject } from '@metamask/utils';
 import type { Hex, Json } from '@metamask/utils';
 
+import { deriveErc8499Root } from '../erc-8499.js';
 import type {
   FrameLinkedAccountKey,
   FrameTransactionKeyring,
 } from '../types.js';
 import { getPQAccountAddress } from './account-address.js';
 import type { PQKeyPair, PQSignatureAlgorithm } from './algorithm.js';
-import { derivePQKeyPair, derivePQRoot, getPQKeyType } from './derivation.js';
+import { derivePQKeyPair, getPQKeyType } from './derivation.js';
 import type { PQKeyRole } from './derivation.js';
 
 /** Version of new keys. A later version rotates the key of an account. */
@@ -46,13 +47,9 @@ export type PQKeyringLinkedAccount = PQKeyringKey & {
   address: Hex;
 };
 
-/** ERC-8499 root secret of an SRP. */
-export type PQKeyringRoot = {
-  /** ID of the SRP (entropy source). */
+type PQKeyringRoot = {
   entropySource: string;
-
-  /** Root secret, from its BIP-39 seed. */
-  root: Hex;
+  root: Uint8Array;
 };
 
 export type PQKeyringState = {
@@ -61,9 +58,6 @@ export type PQKeyringState = {
 
   /** Linked accounts. */
   linkedAccounts: PQKeyringLinkedAccount[];
-
-  /** Root secrets. New accounts are derived from the first. */
-  roots: PQKeyringRoot[];
 };
 
 type PQAccount = PQKeyPair &
@@ -99,7 +93,7 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
 
   #linkedAccounts: PQKeyringLinkedAccount[] = [];
 
-  #roots: PQKeyringRoot[] = [];
+  readonly #roots: PQKeyringRoot[] = [];
 
   constructor({ algorithm, algorithmId, type }: PQKeyringOptions) {
     this.#algorithm = algorithm;
@@ -107,11 +101,7 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
     this.type = type;
   }
 
-  async serialize(): Promise<Partial<PQKeyringState>> {
-    if (this.#roots.length === 0) {
-      return {};
-    }
-
+  async serialize(): Promise<PQKeyringState> {
     return {
       accounts: this.#accounts.map(({ entropySource, index, version }) => ({
         entropySource,
@@ -119,33 +109,24 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
         version,
       })),
       linkedAccounts: this.#linkedAccounts.map((account) => ({ ...account })),
-      roots: this.#roots.map((root) => ({ ...root })),
     };
   }
 
   async deserialize(state: Json = {}): Promise<void> {
-    const {
-      accounts = [],
-      linkedAccounts = [],
-      roots = [],
-    } = (isObject(state) ? state : {}) as Partial<PQKeyringState>;
+    const { accounts = [], linkedAccounts = [] } = (
+      isObject(state) ? state : {}
+    ) as Partial<PQKeyringState>;
 
-    this.#roots = roots.map((root) => ({ ...root }));
+    // Drops the keys of the pre-ERC-8499 state, which had no SRP.
+    const isKey = (key: unknown): key is PQKeyringKey =>
+      isObject(key) && typeof key.entropySource === 'string';
 
-    // Drops the keys of the pre-ERC-8499 state, which had no roots per SRP.
-    const isKnownKey = (key: unknown): key is PQKeyringKey =>
-      isObject(key) &&
-      typeof key.entropySource === 'string' &&
-      this.hasRoot(key.entropySource);
-
-    this.#linkedAccounts = linkedAccounts.filter(isKnownKey).map((account) => ({
+    this.#linkedAccounts = linkedAccounts.filter(isKey).map((account) => ({
       ...account,
       address: account.address.toLowerCase() as Hex,
     }));
     this.#accounts = await Promise.all(
-      accounts
-        .filter(isKnownKey)
-        .map(async (key) => await this.#createAccount(key)),
+      accounts.filter(isKey).map(async (key) => await this.#createAccount(key)),
     );
   }
 
@@ -160,10 +141,7 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
       return;
     }
 
-    this.#roots.push({
-      entropySource,
-      root: bytesToHex(derivePQRoot(bip39Seed)),
-    });
+    this.#roots.push({ entropySource, root: deriveErc8499Root(bip39Seed) });
   }
 
   /**
@@ -375,6 +353,6 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
       throw new Error(`PQ keyring has no root for SRP: ${entropySource}`);
     }
 
-    return hexToBytes(root.root);
+    return root.root;
   }
 }

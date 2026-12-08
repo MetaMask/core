@@ -14,7 +14,6 @@ import {
 } from '../ml-dsa-44-keyring/index.js';
 import { getPQAccountAddress } from './account-address.js';
 import type { PQSignatureAlgorithm } from './algorithm.js';
-import { derivePQRoot } from './derivation.js';
 import { PQKeyring } from './pq-keyring.js';
 
 const ADDRESS_MOCK = '0x00000000000000000000000000000000000000aa';
@@ -25,12 +24,6 @@ const HASH_MOCK =
 const ENTROPY_SOURCE_MOCK = 'entropy-source-1';
 
 const SEED_MOCK = new Uint8Array(64).fill(7);
-
-/** ERC-8499 root of {@link SEED_MOCK}, computed independently. */
-const ROOT_MOCK =
-  '0x3281cc2fba6cef864fa847620019e7d55ee9dced6984806054ee34cdd03e4bd8a30d89956f43555fa16194eb98a87872f91a6b17515b0459cf2fc699c6006e2c';
-
-const ROOTS_MOCK = [{ entropySource: ENTROPY_SOURCE_MOCK, root: ROOT_MOCK }];
 
 /**
  * Build a linked key reference.
@@ -79,17 +72,28 @@ async function loadWasm(): Promise<Buffer> {
 }
 
 /**
- * Create a keyring with the mock root.
+ * Add the mock root to a keyring, then deserialize it.
  *
- * @param state - Additional serialized state.
+ * @param keyring - Keyring.
+ * @param state - Serialized state.
  * @returns Keyring.
  */
-async function createKeyring(
+async function withRoot<Keyring extends PQKeyring>(
+  keyring: Keyring,
   state: Record<string, unknown> = {},
-): Promise<PQKeyring> {
-  const keyring = new MLDSA44Keyring();
-  await keyring.deserialize({ accounts: [], roots: ROOTS_MOCK, ...state });
+): Promise<Keyring> {
+  keyring.addRoot(ENTROPY_SOURCE_MOCK, SEED_MOCK);
+  await keyring.deserialize(state);
   return keyring;
+}
+
+/**
+ * Create an ML-DSA-44 keyring with the mock root.
+ *
+ * @returns Keyring.
+ */
+async function createKeyring(): Promise<PQKeyring> {
+  return await withRoot(new MLDSA44Keyring());
 }
 
 describe('getPQAccountAddress', () => {
@@ -157,14 +161,12 @@ describe('PQKeyring', () => {
     expect(await restored.serialize()).toStrictEqual({
       accounts: [accountKey(0), accountKey(1)],
       linkedAccounts: [{ ...accountKey(3), address: ADDRESS_MOCK }],
-      roots: ROOTS_MOCK,
     });
   });
 
   it('uses independent keys per algorithm', async () => {
     const mlDsa = await createKeyring();
-    const leanSPHINCS = new LeanSPHINCSKeyring({ loadWasm });
-    await leanSPHINCS.deserialize({ accounts: [], roots: ROOTS_MOCK });
+    const leanSPHINCS = await withRoot(new LeanSPHINCSKeyring({ loadWasm }));
 
     const [mlDsaAddress] = await mlDsa.addAccounts(1);
     const [leanSPHINCSAddress] = await leanSPHINCS.addAccounts(1);
@@ -173,8 +175,7 @@ describe('PQKeyring', () => {
   });
 
   it('signs with leanSPHINCS', async () => {
-    const keyring = new LeanSPHINCSKeyring({ loadWasm });
-    await keyring.deserialize({ accounts: [], roots: ROOTS_MOCK });
+    const keyring = await withRoot(new LeanSPHINCSKeyring({ loadWasm }));
     const [address] = await keyring.addAccounts(1);
     const publicKey = await keyring.getFramePublicKey(address);
 
@@ -247,7 +248,10 @@ describe('PQKeyring', () => {
     const keyring = new MLDSA44Keyring();
     await keyring.deserialize();
 
-    expect(await keyring.serialize()).toStrictEqual({});
+    expect(await keyring.serialize()).toStrictEqual({
+      accounts: [],
+      linkedAccounts: [],
+    });
     expect(await keyring.getAccounts()).toStrictEqual([]);
   });
 
@@ -267,7 +271,10 @@ describe('PQKeyring', () => {
     const keyring = await createKeyring();
     await keyring.deserialize(null);
 
-    expect(await keyring.serialize()).toStrictEqual({});
+    expect(await keyring.serialize()).toStrictEqual({
+      accounts: [],
+      linkedAccounts: [],
+    });
   });
 
   it('throws when adding accounts without a root', async () => {
@@ -294,11 +301,17 @@ describe('PQKeyring', () => {
 
     expect(keyring.hasRoot(ENTROPY_SOURCE_MOCK)).toBe(true);
     expect(keyring.hasRoot('other')).toBe(false);
-    expect(await keyring.serialize()).toStrictEqual({
-      accounts: [],
-      linkedAccounts: [],
-      roots: ROOTS_MOCK,
-    });
+    const [address] = await keyring.addAccounts(1);
+
+    expect(address).toBe((await (await createKeyring()).addAccounts(1))[0]);
+  });
+
+  it('keeps roots when deserializing', async () => {
+    const keyring = await createKeyring();
+    await keyring.deserialize({ accounts: [accountKey(0)] });
+
+    expect(keyring.hasRoot(ENTROPY_SOURCE_MOCK)).toBe(true);
+    expect(await keyring.getAccounts()).toHaveLength(1);
   });
 
   it('derives ERC-8499 stateless key seeds', async () => {
@@ -363,7 +376,7 @@ describe('PQKeyring', () => {
       algorithmId: 1,
       type: 'Test Keyring',
     });
-    await keyring.deserialize({ accounts: [accountKey(0)], roots: ROOTS_MOCK });
+    await withRoot(keyring, { accounts: [accountKey(0)] });
 
     const [address] = await keyring.getAccounts();
 
@@ -386,11 +399,5 @@ describe('PQKeyring', () => {
     ).rejects.toThrow(
       'PQ account not found: 0x0000000000000000000000000000000000000001',
     );
-  });
-});
-
-describe('derivePQRoot', () => {
-  it('derives the ERC-8499 root secret', () => {
-    expect(derivePQRoot(SEED_MOCK)).toStrictEqual(hexToBytes(ROOT_MOCK));
   });
 });

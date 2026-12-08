@@ -2246,9 +2246,7 @@ describe('KeyringController', () => {
           ],
         },
         async ({ controller, initialState }) => {
-          await controller.createFrameKeyring({
-            keyringType: ML_DSA_44_KEYRING_TYPE,
-          });
+          await controller.addNewKeyring(ML_DSA_44_KEYRING_TYPE);
           await controller.withKeyring(
             { type: ML_DSA_44_KEYRING_TYPE },
             async ({ keyring }) => await keyring.addAccounts(1),
@@ -2314,12 +2312,10 @@ describe('KeyringController', () => {
           const expected = await controller.withKeyring(
             { type: ML_DSA_44_KEYRING_TYPE },
             async ({ keyring }) =>
-              await (keyring as unknown as MLDSA44Keyring).getLinkedPublicKey(
-                {
-                  entropySource: controller.state.keyrings[0].metadata.id,
-                  index: 2,
-                },
-              ),
+              await (keyring as unknown as MLDSA44Keyring).getLinkedPublicKey({
+                entropySource: controller.state.keyrings[0].metadata.id,
+                index: 2,
+              }),
           );
 
           expect(publicKey).toBe(expected);
@@ -2337,7 +2333,57 @@ describe('KeyringController', () => {
         });
       });
 
-      it('throws if the account is not in the primary SRP', async () => {
+      it('uses the root of the SRP of the account', async () => {
+        await withPQAccount(async ({ controller }) => {
+          const { id } = await controller.addNewKeyring(KeyringTypes.hd);
+          const [address] = await controller.withKeyring(
+            { id },
+            async ({ keyring }) => await keyring.getAccounts(),
+          );
+
+          const publicKey = await controller.getFramePublicKey({
+            from: address,
+            keyringType: ML_DSA_44_KEYRING_TYPE,
+          });
+
+          const expected = await controller.withKeyring(
+            { type: ML_DSA_44_KEYRING_TYPE },
+            async ({ keyring }) =>
+              await (keyring as unknown as MLDSA44Keyring).getLinkedPublicKey({
+                entropySource: id,
+                index: 0,
+              }),
+          );
+
+          expect(publicKey).toBe(expected);
+        });
+      });
+
+      it('derives the same keys again after unlocking', async () => {
+        await withPQAccount(async ({ controller, hdAddress, pqAddress }) => {
+          await controller.linkFrameAccount({
+            from: hdAddress,
+            keyringType: ML_DSA_44_KEYRING_TYPE,
+          });
+          const publicKeys = [
+            await controller.getFramePublicKey({ from: pqAddress }),
+            await controller.getFramePublicKey({ from: hdAddress }),
+          ];
+
+          await controller.setLocked();
+          await controller.submitPassword(password);
+
+          expect(controller.state.keyrings[1].accounts).toStrictEqual([
+            pqAddress,
+          ]);
+          expect([
+            await controller.getFramePublicKey({ from: pqAddress }),
+            await controller.getFramePublicKey({ from: hdAddress }),
+          ]).toStrictEqual(publicKeys);
+        });
+      });
+
+      it('throws if the account is not of an SRP', async () => {
         await withPQAccount(async ({ controller }) => {
           const address = await controller.importAccountWithStrategy(
             AccountImportStrategy.privateKey,

@@ -102,14 +102,10 @@ const importers = walletModule.thirdparty;
 
 const name = 'KeyringController';
 
-/**
- * Number of BIP-44 address indices past an HD keyring's account count
- * searched for an account, since removed accounts leave gaps.
- */
+/** Addresses past the last account searched for the BIP-44 index of an account. */
 const HD_INDEX_SEARCH_GAP = 20;
 
 const MESSENGER_EXPOSED_METHODS = [
-  'createFrameKeyring',
   'signMessage',
   'signEip7702Authorization',
   'getFramePublicKey',
@@ -323,11 +319,7 @@ type LinkableFrameKeyring = FrameTransactionKeyring &
   Required<
     Pick<
       FrameTransactionKeyring,
-      | 'addRoot'
-      | 'getLinkedPublicKey'
-      | 'hasRoot'
-      | 'linkAccount'
-      | 'signLinkedHash'
+      'getLinkedPublicKey' | 'linkAccount' | 'signLinkedHash'
     >
   >;
 
@@ -819,9 +811,7 @@ function isLinkableFrameKeyring(
   keyring: FrameTransactionKeyring,
 ): keyring is LinkableFrameKeyring {
   return (
-    typeof keyring.addRoot === 'function' &&
     typeof keyring.getLinkedPublicKey === 'function' &&
-    typeof keyring.hasRoot === 'function' &&
     typeof keyring.linkAccount === 'function' &&
     typeof keyring.signLinkedHash === 'function'
   );
@@ -1661,43 +1651,6 @@ export class KeyringController<
   }
 
   /**
-   * Create a frame transaction keyring of a type, if missing, and add the
-   * root secret of the primary SRP its new accounts are derived from.
-   *
-   * @param params - Parameters.
-   * @param params.keyringType - Keyring type.
-   * @returns Promise resolving when the keyring exists.
-   */
-  async createFrameKeyring({
-    keyringType,
-  }: {
-    keyringType: string;
-  }): Promise<void> {
-    this.#assertIsUnlocked();
-
-    await this.#withTransaction({ type: 'wallet' }, async () => {
-      if (this.getKeyringsByType(keyringType).length === 0) {
-        await this.#newKeyring(keyringType);
-      }
-
-      const keyring = this.#getLinkableFrameKeyring(keyringType);
-      const primaryEntry = this.#keyrings[0];
-      const seed =
-        primaryEntry && this.#isPrimaryKeyring(primaryEntry, this.#keyrings)
-          ? (primaryEntry.keyring as unknown as HdKeyring).seed
-          : undefined;
-
-      if (!seed) {
-        throw new KeyringControllerError(
-          KeyringControllerErrorMessage.KeyringNotFound,
-        );
-      }
-
-      keyring.addRoot(primaryEntry.metadata.id, seed);
-    });
-  }
-
-  /**
    * Get the public key that verifies an account's EIP-8141 frame transaction
    * signatures.
    *
@@ -1831,18 +1784,19 @@ export class KeyringController<
 
     const keyring = this.#getLinkableFrameKeyring(keyringType);
 
-    for (const { keyring: hdKeyring, metadata } of this.#keyrings) {
-      if (hdKeyring.type !== (KeyringTypes.hd as string)) {
+    for (const {
+      keyring: legacyKeyring,
+      keyringV2,
+      metadata,
+    } of this.#keyrings) {
+      const root = getSRPKeyring(keyringV2)?.root;
+      const accounts = await legacyKeyring.getAccounts();
+
+      if (!root || !accounts.includes(address)) {
         continue;
       }
 
-      const { root, seed } = hdKeyring as unknown as HdKeyring;
-      const accounts = await hdKeyring.getAccounts();
-
-      if (!root || !seed || !accounts.some((account) => account === address)) {
-        continue;
-      }
-
+      // Not the account position, which changes when an account is removed.
       for (
         let index = 0;
         index < accounts.length + HD_INDEX_SEARCH_GAP;
@@ -1854,8 +1808,6 @@ export class KeyringController<
           publicKey &&
           bytesToHex(publicToAddress(publicKey, true)) === address
         ) {
-          keyring.addRoot(metadata.id, seed);
-
           return { key: { entropySource: metadata.id, index }, keyring };
         }
       }
@@ -3299,6 +3251,10 @@ export class KeyringController<
     }
 
     const keyring = keyringBuilder();
+
+    // Before deserializing, as accounts are derived from the roots.
+    this.#addFrameKeyringRoots(keyring);
+
     if (data) {
       // @ts-expect-error Enforce data type after updating clients
       await keyring.deserialize(data);
@@ -3332,7 +3288,48 @@ export class KeyringController<
       keyringV2 = keyringBuilderV2(keyring, keyringMetadata);
     }
 
+    this.#addSRPFrameKeyringRoots(keyringV2, keyringMetadata);
+
     return { keyring, keyringV2, metadata: keyringMetadata };
+  }
+
+  /**
+   * Add to a frame transaction keyring the root secrets of all SRPs, which
+   * are derived again on every unlock rather than stored.
+   *
+   * @param keyring - Keyring.
+   */
+  #addFrameKeyringRoots(keyring: EthKeyring): void {
+    const frameKeyring = keyring as FrameTransactionKeyring;
+
+    for (const { keyringV2, metadata } of this.#keyrings) {
+      const seed = getSRPKeyring(keyringV2)?.seed;
+
+      if (seed) {
+        frameKeyring.addRoot?.(metadata.id, seed);
+      }
+    }
+  }
+
+  /**
+   * Add the root secret of an SRP to all frame transaction keyrings.
+   *
+   * @param keyringV2 - Keyring, ignored if not of an SRP.
+   * @param metadata - Metadata of the keyring.
+   */
+  #addSRPFrameKeyringRoots(
+    keyringV2: KeyringV2 | undefined,
+    metadata: KeyringMetadata,
+  ): void {
+    const seed = getSRPKeyring(keyringV2)?.seed;
+
+    if (!seed) {
+      return;
+    }
+
+    for (const entry of this.#keyrings) {
+      (entry.keyring as FrameTransactionKeyring).addRoot?.(metadata.id, seed);
+    }
   }
 
   /**
@@ -3867,3 +3864,13 @@ async function assertNoDuplicateAccounts(
 }
 
 export default KeyringController;
+
+/**
+ * Get a keyring as an SRP keyring, whose seed and root are public.
+ *
+ * @param keyringV2 - Keyring.
+ * @returns The SRP keyring, or `undefined` if the keyring is not of an SRP.
+ */
+function getSRPKeyring(keyringV2?: KeyringV2): HdKeyringV2 | undefined {
+  return keyringV2 instanceof HdKeyringV2 ? keyringV2 : undefined;
+}
