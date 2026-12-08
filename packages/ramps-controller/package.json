@@ -66,12 +66,11 @@
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
-    "@typescript/native": "npm:typescript@^7.0.2",
     "nock": "^15.0.7",
     "rimraf": "^6.1.4",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
-    "typescript": "npm:@typescript/typescript6@^6.0.2",
+    "typescript": "7.1.1-rc",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
   },
