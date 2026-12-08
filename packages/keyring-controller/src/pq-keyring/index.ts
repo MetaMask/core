@@ -5,9 +5,16 @@ export {
   createLeanSPHINCSAlgorithm,
 } from './algorithm.js';
 export type { PQKeyPair, PQSignatureAlgorithm } from './algorithm.js';
-export { PQKeyring, PQ_KEYRING_TYPE, getPQKeyringRoot } from './pq-keyring.js';
+export {
+  LEAN_SPHINCS_KEYRING_TYPE,
+  LeanSPHINCSKeyring,
+  MLDSA44Keyring,
+  ML_DSA_44_KEYRING_TYPE,
+  PQKeyring,
+  getPQKeyringRoot,
+} from './pq-keyring.js';
 export type {
-  PQKeyringAccount,
+  PQKeyringLinkedAccount,
   PQKeyringOptions,
   PQKeyringState,
 } from './pq-keyring.js';

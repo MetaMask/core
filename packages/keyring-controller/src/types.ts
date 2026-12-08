@@ -38,11 +38,9 @@ export type Eip7702AuthorizationParams = {
  *
  * Represents the parameters for EIP-8141 frame transaction hash signing requests.
  *
- * algorithm - The account's post-quantum signature algorithm, e.g. `ML-DSA-44`
  * hash - The 32-byte frame transaction signature hash
  */
 export type FrameTransactionHashParams = {
-  algorithm?: string;
   hash: Hex;
 } & AbstractMessageParams;
 
@@ -56,27 +54,50 @@ export type FrameTransactionKeyring = {
   /**
    * Get the public key that verifies the account's frame transaction signatures.
    *
-   * @param address - Account address.
-   * @param algorithm - The account's signature algorithm, if known. Keyrings
-   * that record each account's algorithm reject a mismatch.
+   * @param address - Account or linked account address.
    * @returns Public key.
    */
-  getFramePublicKey?(address: Hex, algorithm?: string): Promise<Hex>;
+  getFramePublicKey?(address: Hex): Promise<Hex>;
+
+  /**
+   * Get the accounts of other keyrings linked to this keyring, whose frame
+   * transactions it signs.
+   *
+   * @returns Linked account addresses.
+   */
+  getLinkedAccounts?(): Promise<Hex[]>;
+
+  /**
+   * Get the public key a primary SRP HD account uses once linked.
+   *
+   * @param hdIndex - Index of the account in the primary SRP's HD keyring.
+   * @returns Public key.
+   */
+  getLinkedPublicKey?(hdIndex: number): Promise<Hex>;
+
+  /**
+   * Link a primary SRP HD account.
+   *
+   * @param address - Account address.
+   * @param hdIndex - Index of the account in the primary SRP's HD keyring.
+   */
+  linkAccount?(address: Hex, hdIndex: number): Promise<void>;
 
   /**
    * Sign an EIP-8141 frame transaction signature hash.
    *
-   * @param address - Account address.
+   * @param address - Account or linked account address.
    * @param hash - 32-byte signature hash.
-   * @param algorithm - The account's signature algorithm, if known. Keyrings
-   * that record each account's algorithm reject a mismatch.
    * @returns Signature.
    */
-  signFrameTransactionHash?(
-    address: Hex,
-    hash: Hex,
-    algorithm?: string,
-  ): Promise<Hex>;
+  signFrameTransactionHash?(address: Hex, hash: Hex): Promise<Hex>;
+
+  /**
+   * Unlink an account, if linked.
+   *
+   * @param address - Account address.
+   */
+  unlinkAccount?(address: Hex): void;
 };
 
 /**

@@ -5,63 +5,72 @@ import { ml_dsa44 as mlDsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  LEAN_SPHINCS_NAME,
-  ML_DSA_44,
-  createLeanSPHINCSAlgorithm,
-} from './algorithm.js';
+import { ML_DSA_44, createLeanSPHINCSAlgorithm } from './algorithm.js';
 import type { PQSignatureAlgorithm } from './algorithm.js';
-import { PQ_KEYRING_TYPE, PQKeyring, getPQKeyringRoot } from './pq-keyring.js';
+import {
+  LEAN_SPHINCS_KEYRING_TYPE,
+  LeanSPHINCSKeyring,
+  MLDSA44Keyring,
+  ML_DSA_44_KEYRING_TYPE,
+  PQKeyring,
+  getPQKeyringRoot,
+} from './pq-keyring.js';
+
+const ADDRESS_MOCK = '0x00000000000000000000000000000000000000aa';
 
 const HASH_MOCK =
   '0x1111111111111111111111111111111111111111111111111111111111111111';
 
 const ROOT_MOCK = getPQKeyringRoot(new Uint8Array(64).fill(7));
 
-const LEAN_SPHINCS = createLeanSPHINCSAlgorithm(
-  async () =>
-    await readFile(
-      new URL('../../tests/fixtures/lean-sphincs.wasm', import.meta.url),
-    ),
-);
+/**
+ * Load the leanSPHINCS WebAssembly module fixture.
+ *
+ * @returns Module bytes.
+ */
+async function loadWasm(): Promise<Buffer> {
+  return await readFile(
+    new URL('../../tests/fixtures/lean-sphincs.wasm', import.meta.url),
+  );
+}
+
+const LEAN_SPHINCS = createLeanSPHINCSAlgorithm(loadWasm);
 
 /**
  * Derive a mock address from a public key.
  *
  * @param publicKey - Public key.
- * @param algorithm - Algorithm name.
  * @returns Address.
  */
-function getAddress(publicKey: Hex, algorithm: string): Hex {
-  const address = bytesToHex(
-    keccak256(
-      new Uint8Array([
-        ...new TextEncoder().encode(algorithm),
-        ...hexToBytes(publicKey),
-      ]),
-    ).slice(12),
-  );
+function getAddress(publicKey: Hex): Hex {
+  const address = bytesToHex(keccak256(hexToBytes(publicKey)).slice(12));
   return `0x${address.slice(2).toUpperCase()}`;
 }
 
 /**
  * Create a keyring with the mock root.
  *
+ * @param state - Additional serialized state.
  * @returns Keyring.
  */
-async function createKeyring(): Promise<PQKeyring> {
-  const keyring = new PQKeyring({
-    algorithms: [ML_DSA_44, LEAN_SPHINCS],
-    getAddress,
-  });
-  await keyring.deserialize({ accounts: [], root: ROOT_MOCK });
+async function createKeyring(
+  state: Record<string, unknown> = {},
+): Promise<PQKeyring> {
+  const keyring = new MLDSA44Keyring({ getAddress });
+  await keyring.deserialize({ accounts: [], root: ROOT_MOCK, ...state });
   return keyring;
 }
 
 describe('PQKeyring', () => {
-  it('has the keyring type', () => {
-    expect(PQKeyring.type).toBe(PQ_KEYRING_TYPE);
-    expect(new PQKeyring({ getAddress }).type).toBe(PQ_KEYRING_TYPE);
+  it('has the keyring types', () => {
+    expect(MLDSA44Keyring.type).toBe(ML_DSA_44_KEYRING_TYPE);
+    expect(new MLDSA44Keyring({ getAddress }).type).toBe(
+      ML_DSA_44_KEYRING_TYPE,
+    );
+    expect(LeanSPHINCSKeyring.type).toBe(LEAN_SPHINCS_KEYRING_TYPE);
+    expect(new LeanSPHINCSKeyring({ getAddress, loadWasm }).type).toBe(
+      LEAN_SPHINCS_KEYRING_TYPE,
+    );
   });
 
   it('derives the same accounts from the same root', async () => {
@@ -77,14 +86,14 @@ describe('PQKeyring', () => {
 
   it('derives different accounts from different roots', async () => {
     const first = await createKeyring();
-    const second = new PQKeyring({ getAddress });
+    const second = new MLDSA44Keyring({ getAddress });
     await second.deserialize({
       accounts: [],
       root: getPQKeyringRoot(new Uint8Array(64).fill(8)),
     });
 
-    expect(await second.addAccounts(1)).not.toStrictEqual(
-      await first.addAccounts(1),
+    expect(await first.addAccounts(1)).not.toStrictEqual(
+      await second.addAccounts(1),
     );
   });
 
@@ -92,92 +101,99 @@ describe('PQKeyring', () => {
     const keyring = await createKeyring();
     const [first, second] = await keyring.addAccounts(2);
 
-    keyring.removeAccount(`0x${first.slice(2).toUpperCase()}`);
+    keyring.removeAccount(first);
 
-    expect(await keyring.getAccounts()).toStrictEqual([second]);
     expect(await keyring.addAccounts(1)).toStrictEqual([first]);
+    expect(await keyring.getAccounts()).toStrictEqual([second, first]);
   });
 
-  it('restores accounts from serialized state', async () => {
+  it('restores accounts and linked accounts from serialized state', async () => {
     const keyring = await createKeyring();
     const accounts = await keyring.addAccounts(2);
-    const state = await keyring.serialize();
+    await keyring.linkAccount(ADDRESS_MOCK, 3);
 
-    const restored = new PQKeyring({ getAddress });
-    await restored.deserialize(state);
-
-    expect(state).toStrictEqual({
-      accounts: [
-        { algorithm: 'ML-DSA-44', index: 0 },
-        { algorithm: 'ML-DSA-44', index: 1 },
-      ],
-      root: ROOT_MOCK,
-    });
-    expect(await restored.getAccounts()).toStrictEqual(accounts);
-  });
-
-  it('restores ML-DSA-44 accounts from legacy indices', async () => {
-    const keyring = await createKeyring();
-    const accounts = await keyring.addAccounts(2);
-
-    const restored = new PQKeyring({ getAddress });
-    await restored.deserialize({ indices: [0, 1], root: ROOT_MOCK });
+    const restored = await createKeyring();
+    await restored.deserialize(await keyring.serialize());
 
     expect(await restored.getAccounts()).toStrictEqual(accounts);
-  });
-
-  it('adds accounts per algorithm, each with its own indices', async () => {
-    const keyring = await createKeyring();
-    const [mlDsa] = await keyring.addAccounts(1);
-    const [leanSphincs] = await keyring.addAccounts(1, LEAN_SPHINCS_NAME);
-
-    expect(leanSphincs).not.toBe(mlDsa);
-    expect(keyring.getAccountAlgorithm(mlDsa)).toBe('ML-DSA-44');
-    expect(keyring.getAccountAlgorithm(leanSphincs)).toBe('leanSPHINCS');
-    expect(await keyring.serialize()).toStrictEqual({
-      accounts: [
-        { algorithm: 'ML-DSA-44', index: 0 },
-        { algorithm: 'leanSPHINCS', index: 0 },
-      ],
+    expect(await restored.getLinkedAccounts()).toStrictEqual([ADDRESS_MOCK]);
+    expect(await restored.serialize()).toStrictEqual({
+      accounts: [0, 1],
+      linkedAccounts: [{ address: ADDRESS_MOCK, hdIndex: 3 }],
       root: ROOT_MOCK,
     });
+  });
+
+  it('uses independent keys per algorithm', async () => {
+    const mlDsa = await createKeyring();
+    const leanSPHINCS = new LeanSPHINCSKeyring({ getAddress, loadWasm });
+    await leanSPHINCS.deserialize({ accounts: [], root: ROOT_MOCK });
+
+    const [mlDsaAddress] = await mlDsa.addAccounts(1);
+    const [leanSPHINCSAddress] = await leanSPHINCS.addAccounts(1);
+
+    expect(mlDsaAddress).not.toBe(leanSPHINCSAddress);
   });
 
   it('signs with leanSPHINCS', async () => {
-    const keyring = await createKeyring();
-    const [address] = await keyring.addAccounts(1, LEAN_SPHINCS_NAME);
-    const publicKey = await keyring.getFramePublicKey(address, 'leanSPHINCS');
+    const keyring = new LeanSPHINCSKeyring({ getAddress, loadWasm });
+    await keyring.deserialize({ accounts: [], root: ROOT_MOCK });
+    const [address] = await keyring.addAccounts(1);
+    const publicKey = await keyring.getFramePublicKey(address);
 
     const signature = await keyring.signFrameTransactionHash(
       address,
       HASH_MOCK,
-      'leanSPHINCS',
     );
 
     expect(hexToBytes(publicKey)).toHaveLength(32);
     expect(hexToBytes(signature)).toHaveLength(7740);
-    expect(getAddress(publicKey, 'leanSPHINCS').toLowerCase()).toBe(address);
+    expect(getAddress(publicKey).toLowerCase()).toBe(address);
   });
 
-  it('throws if the algorithm does not match the account', async () => {
+  it('signs for linked accounts with independent keys', async () => {
     const keyring = await createKeyring();
     const [address] = await keyring.addAccounts(1);
+    const linkedPublicKey = await keyring.getLinkedPublicKey(0);
 
-    await expect(
-      keyring.signFrameTransactionHash(address, HASH_MOCK, 'leanSPHINCS'),
-    ).rejects.toThrow(`PQ account ${address} uses ML-DSA-44, not leanSPHINCS`);
+    await keyring.linkAccount(ADDRESS_MOCK.toUpperCase() as Hex, 0);
+
+    const signature = await keyring.signFrameTransactionHash(
+      ADDRESS_MOCK,
+      HASH_MOCK,
+    );
+
+    expect(await keyring.getAccounts()).toStrictEqual([address]);
+    expect(await keyring.getFramePublicKey(ADDRESS_MOCK)).toBe(linkedPublicKey);
+    expect(linkedPublicKey).not.toBe(await keyring.getFramePublicKey(address));
+    expect(
+      mlDsa44.verify(
+        hexToBytes(signature),
+        hexToBytes(HASH_MOCK),
+        hexToBytes(linkedPublicKey),
+      ),
+    ).toBe(true);
   });
 
-  it('throws for an unsupported algorithm', async () => {
+  it('relinks and unlinks accounts', async () => {
     const keyring = await createKeyring();
+    await keyring.linkAccount(ADDRESS_MOCK, 0);
+    await keyring.linkAccount(ADDRESS_MOCK, 1);
 
-    await expect(keyring.addAccounts(1, 'Unknown')).rejects.toThrow(
-      'Unsupported post-quantum signature algorithm: Unknown',
+    expect(await keyring.getFramePublicKey(ADDRESS_MOCK)).toBe(
+      await keyring.getLinkedPublicKey(1),
+    );
+
+    keyring.unlinkAccount(ADDRESS_MOCK);
+
+    expect(await keyring.getLinkedAccounts()).toStrictEqual([]);
+    await expect(keyring.getFramePublicKey(ADDRESS_MOCK)).rejects.toThrow(
+      `PQ account not found: ${ADDRESS_MOCK}`,
     );
   });
 
   it('serializes to empty state without a root', async () => {
-    const keyring = new PQKeyring({ getAddress });
+    const keyring = new MLDSA44Keyring({ getAddress });
     await keyring.deserialize();
 
     expect(await keyring.serialize()).toStrictEqual({});
@@ -192,7 +208,7 @@ describe('PQKeyring', () => {
   });
 
   it('throws when adding accounts without a root', async () => {
-    const keyring = new PQKeyring({ getAddress });
+    const keyring = new MLDSA44Keyring({ getAddress });
 
     await expect(keyring.addAccounts(1)).rejects.toThrow(
       'PQ keyring has no root; create it from the SRP',
@@ -206,7 +222,7 @@ describe('PQKeyring', () => {
     const publicKey = await keyring.getFramePublicKey(address);
 
     expect(hexToBytes(publicKey)).toHaveLength(1312);
-    expect(getAddress(publicKey, 'ML-DSA-44').toLowerCase()).toBe(address);
+    expect(getAddress(publicKey).toLowerCase()).toBe(address);
   });
 
   it('signs a hash that verifies with the public key', async () => {
@@ -239,17 +255,16 @@ describe('PQKeyring', () => {
     };
 
     const keyring = new PQKeyring({
-      algorithms: [algorithm],
+      algorithm,
       getAddress: (): Hex => '0x00000000000000000000000000000000000000AA',
+      type: 'Test Keyring',
     });
-    await keyring.deserialize({
-      accounts: [{ algorithm: 'Test', index: 0 }],
-      root: ROOT_MOCK,
-    });
+    await keyring.deserialize({ accounts: [0], root: ROOT_MOCK });
 
     const [address] = await keyring.getAccounts();
 
-    expect(address).toBe('0x00000000000000000000000000000000000000aa');
+    expect(keyring.type).toBe('Test Keyring');
+    expect(address).toBe(ADDRESS_MOCK);
     expect(await keyring.getFramePublicKey(address)).toBe('0x01');
     expect(await keyring.signFrameTransactionHash(address, '0x03')).toBe(
       '0x0203',
@@ -306,16 +321,11 @@ describe('createLeanSPHINCSAlgorithm', () => {
   });
 
   it('retries loading after a failure', async () => {
-    const loadWasm = vi
+    const loadWasmMock = vi
       .fn()
       .mockRejectedValueOnce(new Error('load failed'))
-      .mockImplementation(
-        async () =>
-          await readFile(
-            new URL('../../tests/fixtures/lean-sphincs.wasm', import.meta.url),
-          ),
-      );
-    const algorithm = createLeanSPHINCSAlgorithm(loadWasm);
+      .mockImplementation(loadWasm);
+    const algorithm = createLeanSPHINCSAlgorithm(loadWasmMock);
 
     await expect(algorithm.keygen(new Uint8Array(32))).rejects.toThrow(
       'load failed',

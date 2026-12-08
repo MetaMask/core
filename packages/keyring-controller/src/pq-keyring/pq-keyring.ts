@@ -3,75 +3,95 @@ import { bytesToHex, hexToBytes, isObject } from '@metamask/utils';
 import type { Hex, Json } from '@metamask/utils';
 
 import type { FrameTransactionKeyring } from '../types.js';
-import { ML_DSA_44, getPQSignatureAlgorithm } from './algorithm.js';
-import type { PQSignatureAlgorithm } from './algorithm.js';
+import { ML_DSA_44, createLeanSPHINCSAlgorithm } from './algorithm.js';
+import type { PQKeyPair, PQSignatureAlgorithm } from './algorithm.js';
 import { derivePQKeyPair, derivePQRoot } from './derivation.js';
 
-/** Keyring type. */
-export const PQ_KEYRING_TYPE = 'PQ Keyring';
+/** ML-DSA-44 keyring type. */
+export const ML_DSA_44_KEYRING_TYPE = 'ML-DSA-44 Keyring';
+
+/** leanSPHINCS keyring type. */
+export const LEAN_SPHINCS_KEYRING_TYPE = 'leanSPHINCS Keyring';
 
 const ROOT_DOMAIN = 'MetaMask PQ Keyring v1 ML-DSA-44';
 
-export type PQKeyringOptions = {
-  /** Supported signature algorithms. Defaults to ML-DSA-44. */
-  algorithms?: PQSignatureAlgorithm[];
+/**
+ * Separate from the account keys, so the public key of a linked account
+ * cannot be linked on-chain to a PQ account from the same SRP.
+ */
+const LINKED_DOMAIN_SUFFIX = 'linked';
 
+export type PQKeyringOptions = {
   /**
    * Derive the account address controlled by a public key.
    *
    * @param publicKey - Public key.
-   * @param algorithm - Signature algorithm name.
    * @returns Account address.
    */
-  getAddress: (publicKey: Hex, algorithm: string) => Hex;
+  getAddress: (publicKey: Hex) => Hex;
 };
 
-/** A derived account: its algorithm and its index among that algorithm's keys. */
-export type PQKeyringAccount = {
-  algorithm: string;
-  index: number;
+/** An account of another keyring whose frame transactions the keyring signs. */
+export type PQKeyringLinkedAccount = {
+  /** Account address. */
+  address: Hex;
+
+  /** Index of the account in the primary SRP's HD keyring. */
+  hdIndex: number;
 };
 
 export type PQKeyringState = {
-  /** Derived accounts. */
-  accounts: PQKeyringAccount[];
+  /** Indices of the derived accounts. */
+  accounts: number[];
+
+  /** Linked accounts. */
+  linkedAccounts: PQKeyringLinkedAccount[];
 
   /** Derivation root, from {@link getPQKeyringRoot}. */
   root: Hex;
 };
 
-type PQAccount = PQKeyringAccount & {
+type PQAccount = PQKeyPair & {
   address: Hex;
-  publicKey: Hex;
-  secretKey: Uint8Array;
+  index: number;
 };
 
 /**
- * Experimental post-quantum keyring for EIP-8141 frame transaction accounts.
+ * Experimental post-quantum keyring for EIP-8141 frame transaction accounts,
+ * using one signature algorithm.
  *
- * Each account has one signature algorithm, chosen when it is added, which
- * also determines its address. Accounts are deterministic: account `i` of an
- * algorithm uses the key pair generated from
+ * Accounts are deterministic: account `i` uses the key pair generated from
  * `HMAC-SHA256(HMAC-SHA256(root, name), uint32be(i))`, where `root` is derived
- * from the SRP's BIP-39 seed by {@link getPQKeyringRoot}. Removed indices are
- * reused, so re-adding an account restores the same address.
+ * from the primary SRP's BIP-39 seed by {@link getPQKeyringRoot}. Removed
+ * indices are reused, so re-adding an account restores the same address.
+ *
+ * The keyring also signs the frame transactions of linked accounts, such as
+ * HD accounts of the primary SRP upgraded with EIP-7702 to an account
+ * validating post-quantum signatures. HD account `i` uses the key pair at
+ * index `i` of an independent root. Linked accounts are not returned by
+ * `getAccounts`.
  */
 export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
-  static type = PQ_KEYRING_TYPE;
+  readonly type: string;
 
-  type = PQ_KEYRING_TYPE;
+  readonly #algorithm: PQSignatureAlgorithm;
 
-  readonly #algorithms: PQSignatureAlgorithm[];
-
-  readonly #getAddress: (publicKey: Hex, algorithm: string) => Hex;
+  readonly #getAddress: (publicKey: Hex) => Hex;
 
   #accounts: PQAccount[] = [];
 
+  #linkedAccounts: PQKeyringLinkedAccount[] = [];
+
   #root?: Uint8Array;
 
-  constructor({ algorithms = [ML_DSA_44], getAddress }: PQKeyringOptions) {
-    this.#algorithms = algorithms;
+  constructor({
+    algorithm,
+    getAddress,
+    type,
+  }: PQKeyringOptions & { algorithm: PQSignatureAlgorithm; type: string }) {
+    this.#algorithm = algorithm;
     this.#getAddress = getAddress;
+    this.type = type;
   }
 
   async serialize(): Promise<Partial<PQKeyringState>> {
@@ -80,10 +100,8 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
     }
 
     return {
-      accounts: this.#accounts.map(({ algorithm, index }) => ({
-        algorithm,
-        index,
-      })),
+      accounts: this.#accounts.map(({ index }) => index),
+      linkedAccounts: this.#linkedAccounts.map((account) => ({ ...account })),
       root: bytesToHex(this.#root),
     };
   }
@@ -91,43 +109,25 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
   async deserialize(state: Json = {}): Promise<void> {
     const {
       accounts = [],
-      indices = [],
+      linkedAccounts = [],
       root,
-    } = (isObject(state) ? state : {}) as Partial<PQKeyringState> & {
-      /** Indices of ML-DSA-44 accounts, in state from before `accounts`. */
-      indices?: number[];
-    };
+    } = (isObject(state) ? state : {}) as Partial<PQKeyringState>;
 
     this.#root = root ? hexToBytes(root) : undefined;
+    this.#linkedAccounts = linkedAccounts.map(({ address, hdIndex }) => ({
+      address: address.toLowerCase() as Hex,
+      hdIndex,
+    }));
     this.#accounts = await Promise.all(
-      [
-        ...indices.map((index) => ({ algorithm: ML_DSA_44.name, index })),
-        ...accounts,
-      ].map(
-        async ({ algorithm, index }) =>
-          await this.#createAccount(algorithm, index),
-      ),
+      accounts.map(async (index) => await this.#createAccount(index)),
     );
   }
 
-  /**
-   * Add accounts.
-   *
-   * @param count - Number of accounts.
-   * @param algorithm - Signature algorithm name. Defaults to ML-DSA-44.
-   * @returns Addresses of the new accounts.
-   */
-  async addAccounts(
-    count: number,
-    algorithm: string = ML_DSA_44.name,
-  ): Promise<Hex[]> {
+  async addAccounts(count: number): Promise<Hex[]> {
     const newAccounts: PQAccount[] = [];
 
     for (let i = 0; i < count; i++) {
-      const account = await this.#createAccount(
-        algorithm,
-        this.#getNextIndex(algorithm),
-      );
+      const account = await this.#createAccount(this.#getNextIndex());
       this.#accounts.push(account);
       newAccounts.push(account);
     }
@@ -146,83 +146,123 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
   }
 
   /**
-   * Get the signature algorithm of an account.
+   * Get the linked accounts.
    *
-   * @param address - Account address.
-   * @returns Algorithm name.
+   * @returns Addresses of the linked accounts.
    */
-  getAccountAlgorithm(address: Hex): string {
-    return this.#getAccount(address).algorithm;
+  async getLinkedAccounts(): Promise<Hex[]> {
+    return this.#linkedAccounts.map((account) => account.address);
   }
 
   /**
-   * Get the public key of an account.
+   * Get the public key a linked HD account uses, whether or not it is linked.
    *
-   * @param address - Account address.
-   * @param algorithm - Expected algorithm name, if known.
+   * @param hdIndex - Index of the account in the primary SRP's HD keyring.
    * @returns Public key.
    */
-  async getFramePublicKey(address: Hex, algorithm?: string): Promise<Hex> {
-    return this.#getAccount(address, algorithm).publicKey;
+  async getLinkedPublicKey(hdIndex: number): Promise<Hex> {
+    return bytesToHex((await this.#getLinkedKeyPair(hdIndex)).publicKey);
+  }
+
+  /**
+   * Link an HD account of the primary SRP, so the keyring signs its frame
+   * transactions.
+   *
+   * @param address - Account address.
+   * @param hdIndex - Index of the account in the primary SRP's HD keyring.
+   */
+  async linkAccount(address: Hex, hdIndex: number): Promise<void> {
+    this.unlinkAccount(address);
+    this.#linkedAccounts.push({
+      address: address.toLowerCase() as Hex,
+      hdIndex,
+    });
+  }
+
+  /**
+   * Unlink an account.
+   *
+   * @param address - Account address.
+   */
+  unlinkAccount(address: Hex): void {
+    this.#linkedAccounts = this.#linkedAccounts.filter(
+      (account) => account.address !== address.toLowerCase(),
+    );
+  }
+
+  /**
+   * Get the public key of an account or linked account.
+   *
+   * @param address - Account address.
+   * @returns Public key.
+   */
+  async getFramePublicKey(address: Hex): Promise<Hex> {
+    return bytesToHex((await this.#getKeyPair(address)).publicKey);
   }
 
   /**
    * Sign an EIP-8141 frame transaction signature hash.
    *
-   * @param address - Account address.
+   * @param address - Account or linked account address.
    * @param hash - 32-byte signature hash.
-   * @param algorithm - Expected algorithm name, if known.
    * @returns Signature.
    */
-  async signFrameTransactionHash(
-    address: Hex,
-    hash: Hex,
-    algorithm?: string,
-  ): Promise<Hex> {
-    const account = this.#getAccount(address, algorithm);
+  async signFrameTransactionHash(address: Hex, hash: Hex): Promise<Hex> {
+    const { secretKey } = await this.#getKeyPair(address);
 
-    return bytesToHex(
-      await getPQSignatureAlgorithm(this.#algorithms, account.algorithm).sign(
-        hexToBytes(hash),
-        account.secretKey,
-      ),
-    );
+    return bytesToHex(await this.#algorithm.sign(hexToBytes(hash), secretKey));
   }
 
-  async #createAccount(
-    algorithmName: string,
-    index: number,
-  ): Promise<PQAccount> {
-    if (!this.#root) {
-      throw new Error('PQ keyring has no root; create it from the SRP');
-    }
-
-    const algorithm = getPQSignatureAlgorithm(this.#algorithms, algorithmName);
-    const { publicKey, secretKey } = await derivePQKeyPair(
-      algorithm,
-      derivePQRoot(algorithm.name, this.#root),
+  async #createAccount(index: number): Promise<PQAccount> {
+    const keyPair = await derivePQKeyPair(
+      this.#algorithm,
+      derivePQRoot(this.#algorithm.name, this.#getRoot()),
       index,
     );
-    const publicKeyHex = bytesToHex(publicKey);
 
     return {
+      ...keyPair,
       address: this.#getAddress(
-        publicKeyHex,
-        algorithm.name,
+        bytesToHex(keyPair.publicKey),
       ).toLowerCase() as Hex,
-      algorithm: algorithm.name,
       index,
-      publicKey: publicKeyHex,
-      secretKey,
     };
   }
 
-  #getNextIndex(algorithm: string): number {
-    const used = new Set(
-      this.#accounts
-        .filter((account) => account.algorithm === algorithm)
-        .map((account) => account.index),
+  async #getKeyPair(address: Hex): Promise<PQKeyPair> {
+    const normalizedAddress = address.toLowerCase();
+    const account = this.#accounts.find(
+      (candidate) => candidate.address === normalizedAddress,
     );
+
+    if (account) {
+      return account;
+    }
+
+    const linkedAccount = this.#linkedAccounts.find(
+      (candidate) => candidate.address === normalizedAddress,
+    );
+
+    if (!linkedAccount) {
+      throw new Error(`PQ account not found: ${address}`);
+    }
+
+    return await this.#getLinkedKeyPair(linkedAccount.hdIndex);
+  }
+
+  async #getLinkedKeyPair(hdIndex: number): Promise<PQKeyPair> {
+    return await derivePQKeyPair(
+      this.#algorithm,
+      derivePQRoot(
+        `${this.#algorithm.name} ${LINKED_DOMAIN_SUFFIX}`,
+        this.#getRoot(),
+      ),
+      hdIndex,
+    );
+  }
+
+  #getNextIndex(): number {
+    const used = new Set(this.#accounts.map((account) => account.index));
     let index = 0;
 
     while (used.has(index)) {
@@ -232,27 +272,45 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
     return index;
   }
 
-  #getAccount(address: string, algorithm?: string): PQAccount {
-    const account = this.#accounts.find(
-      (candidate) => candidate.address === address.toLowerCase(),
-    );
-
-    if (!account) {
-      throw new Error(`PQ account not found: ${address}`);
+  #getRoot(): Uint8Array {
+    if (!this.#root) {
+      throw new Error('PQ keyring has no root; create it from the SRP');
     }
 
-    if (algorithm && algorithm !== account.algorithm) {
-      throw new Error(
-        `PQ account ${address} uses ${account.algorithm}, not ${algorithm}`,
-      );
-    }
+    return this.#root;
+  }
+}
 
-    return account;
+/** Post-quantum keyring using ML-DSA-44. */
+export class MLDSA44Keyring extends PQKeyring {
+  static type = ML_DSA_44_KEYRING_TYPE;
+
+  constructor(options: PQKeyringOptions) {
+    super({ ...options, algorithm: ML_DSA_44, type: ML_DSA_44_KEYRING_TYPE });
+  }
+}
+
+/** Post-quantum keyring using leanSPHINCS. */
+export class LeanSPHINCSKeyring extends PQKeyring {
+  static type = LEAN_SPHINCS_KEYRING_TYPE;
+
+  constructor({
+    loadWasm,
+    ...options
+  }: PQKeyringOptions & {
+    /** Load the leanSPHINCS WebAssembly module or its bytes. */
+    loadWasm: () => Promise<BufferSource | WebAssembly.Module>;
+  }) {
+    super({
+      ...options,
+      algorithm: createLeanSPHINCSAlgorithm(loadWasm),
+      type: LEAN_SPHINCS_KEYRING_TYPE,
+    });
   }
 }
 
 /**
- * Derive the PQ keyring root from an SRP's BIP-39 seed.
+ * Derive the PQ keyring root from the primary SRP's BIP-39 seed.
  *
  * @param bip39Seed - BIP-39 seed of the SRP.
  * @returns 32-byte root.

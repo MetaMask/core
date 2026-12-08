@@ -63,8 +63,8 @@ import {
   keyringBuilderFactory,
 } from './KeyringController.js';
 import {
-  PQKeyring,
-  PQ_KEYRING_TYPE,
+  MLDSA44Keyring,
+  ML_DSA_44_KEYRING_TYPE,
   getPQKeyringRoot,
 } from './pq-keyring/index.js';
 
@@ -2227,39 +2227,37 @@ describe('KeyringController', () => {
 
     const getAddress = (): Hex => '0x00000000000000000000000000000000000000AA';
 
+    const pqAddress = '0x00000000000000000000000000000000000000aa';
+
     /**
-     * Run a callback with a controller containing one PQ account.
+     * Run a callback with a controller containing one ML-DSA-44 account.
      *
      * @param fn - Callback.
      * @returns Callback result.
      */
     const withPQAccount = async (
       fn: (args: {
-        address: Hex;
         controller: KeyringController;
+        hdAddress: string;
       }) => Promise<void>,
     ): Promise<void> =>
       await withController(
         {
           keyringBuilders: [
-            keyringBuilderFactory(
-              class extends PQKeyring {
-                constructor() {
-                  super({ getAddress });
-                }
-              },
-            ),
+            Object.assign(() => new MLDSA44Keyring({ getAddress }), {
+              type: ML_DSA_44_KEYRING_TYPE,
+            }),
           ],
         },
-        async ({ controller }) => {
-          await controller.addNewKeyring(PQ_KEYRING_TYPE, {
-            indices: [0],
+        async ({ controller, initialState }) => {
+          await controller.addNewKeyring(ML_DSA_44_KEYRING_TYPE, {
+            accounts: [0],
             root: getPQKeyringRoot(new Uint8Array(64)),
           });
 
           await fn({
-            address: '0x00000000000000000000000000000000000000aa',
             controller,
+            hdAddress: initialState.keyrings[0].accounts[0],
           });
         },
       );
@@ -2268,37 +2266,59 @@ describe('KeyringController', () => {
       '0x4c0883a69102937d6231471b5dbb6204fe5129617082792ae468d01a3f362318';
 
     describe('getFramePublicKey', () => {
-      it('derives a deterministic public key for HD accounts', async () => {
-        await withController(async ({ controller, initialState }) => {
-          const from = initialState.keyrings[0].accounts[0];
-          const publicKey = await controller.getFramePublicKey({ from });
+      it('returns the public key from the keyring', async () => {
+        await withPQAccount(async ({ controller }) => {
+          const publicKey = await controller.getFramePublicKey({
+            from: pqAddress,
+          });
 
           expect(hexToBytes(publicKey)).toHaveLength(1312);
-          expect(await controller.getFramePublicKey({ from })).toBe(publicKey);
         });
       });
 
-      it('derives a different public key for each HD account', async () => {
-        await withController(async ({ controller, initialState }) => {
-          const secondAddress = await controller.addNewAccount();
+      it('returns the public key of an account before it is linked', async () => {
+        await withPQAccount(async ({ controller, hdAddress }) => {
+          const publicKey = await controller.getFramePublicKey({
+            from: hdAddress,
+            keyringType: ML_DSA_44_KEYRING_TYPE,
+          });
 
-          expect(
-            await controller.getFramePublicKey({ from: secondAddress }),
-          ).not.toBe(
-            await controller.getFramePublicKey({
-              from: initialState.keyrings[0].accounts[0],
-            }),
+          await controller.linkFrameAccount({
+            from: hdAddress,
+            keyringType: ML_DSA_44_KEYRING_TYPE,
+          });
+
+          expect(hexToBytes(publicKey)).toHaveLength(1312);
+          expect(await controller.getFramePublicKey({ from: hdAddress })).toBe(
+            publicKey,
           );
         });
       });
 
-      it('returns the public key from the keyring', async () => {
-        await withPQAccount(async ({ address, controller }) => {
-          const publicKey = await controller.getFramePublicKey({
-            from: address,
-          });
+      it('throws if the keyring type is missing', async () => {
+        await withController(async ({ controller, initialState }) => {
+          await expect(
+            controller.getFramePublicKey({
+              from: initialState.keyrings[0].accounts[0],
+              keyringType: ML_DSA_44_KEYRING_TYPE,
+            }),
+          ).rejects.toThrow(KeyringControllerErrorMessage.KeyringNotFound);
+        });
+      });
 
-          expect(hexToBytes(publicKey)).toHaveLength(1312);
+      it('throws if the account is not in the primary SRP', async () => {
+        await withPQAccount(async ({ controller }) => {
+          const address = await controller.importAccountWithStrategy(
+            AccountImportStrategy.privateKey,
+            [importedPrivateKey],
+          );
+
+          await expect(
+            controller.getFramePublicKey({
+              from: address,
+              keyringType: ML_DSA_44_KEYRING_TYPE,
+            }),
+          ).rejects.toThrow('Only accounts of the primary SRP can be linked');
         });
       });
 
@@ -2320,14 +2340,35 @@ describe('KeyringController', () => {
       });
     });
 
+    describe('linkFrameAccount', () => {
+      it('adds the account to the keyring frame accounts in state', async () => {
+        await withPQAccount(async ({ controller, hdAddress }) => {
+          await controller.linkFrameAccount({
+            from: hdAddress,
+            keyringType: ML_DSA_44_KEYRING_TYPE,
+          });
+
+          expect(controller.state.keyrings[0]).not.toHaveProperty(
+            'frameAccounts',
+          );
+          expect(controller.state.keyrings[1]).toMatchObject({
+            accounts: [pqAddress],
+            frameAccounts: [hdAddress],
+            type: ML_DSA_44_KEYRING_TYPE,
+          });
+        });
+      });
+    });
+
     describe('signFrameTransactionHash', () => {
-      it('signs the hash with the derived key for HD accounts', async () => {
-        await withController(async ({ controller, initialState }) => {
-          const from = initialState.keyrings[0].accounts[0];
-          const publicKey = await controller.getFramePublicKey({ from });
+      it('signs the hash with the keyring', async () => {
+        await withPQAccount(async ({ controller }) => {
+          const publicKey = await controller.getFramePublicKey({
+            from: pqAddress,
+          });
 
           const signature = await controller.signFrameTransactionHash({
-            from,
+            from: pqAddress,
             hash,
           });
 
@@ -2341,14 +2382,18 @@ describe('KeyringController', () => {
         });
       });
 
-      it('signs the hash with the keyring', async () => {
-        await withPQAccount(async ({ address, controller }) => {
+      it('signs the hash with the keyring an account is linked to', async () => {
+        await withPQAccount(async ({ controller, hdAddress }) => {
+          await controller.linkFrameAccount({
+            from: hdAddress,
+            keyringType: ML_DSA_44_KEYRING_TYPE,
+          });
           const publicKey = await controller.getFramePublicKey({
-            from: address,
+            from: hdAddress,
           });
 
           const signature = await controller.signFrameTransactionHash({
-            from: address,
+            from: hdAddress,
             hash,
           });
 
@@ -2363,15 +2408,10 @@ describe('KeyringController', () => {
       });
 
       it('throws if the keyring does not support it', async () => {
-        await withController(async ({ controller }) => {
-          const address = await controller.importAccountWithStrategy(
-            AccountImportStrategy.privateKey,
-            [importedPrivateKey],
-          );
-
+        await withController(async ({ controller, initialState }) => {
           await expect(
             controller.signFrameTransactionHash({
-              from: address,
+              from: initialState.keyrings[0].accounts[0],
               hash,
             }),
           ).rejects.toThrow(

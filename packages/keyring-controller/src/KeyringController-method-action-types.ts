@@ -244,9 +244,13 @@ export type KeyringControllerSignEip7702AuthorizationAction = {
  * Get the public key that verifies an account's EIP-8141 frame transaction
  * signatures.
  *
+ * The account's keyring, or the keyring it is linked to, provides the key.
+ * Given a keyring type, returns instead the key that keyring would use for
+ * the account once linked, such as to preview an EIP-7702 upgrade.
+ *
  * @param params - Parameters.
- * @param params.algorithm - The account's post-quantum signature algorithm, e.g. `ML-DSA-44`.
  * @param params.from - Account address.
+ * @param params.keyringType - Type of the keyring to link the account to.
  * @returns Promise resolving to the public key.
  * @throws Will throw UnsupportedGetFramePublicKey if the keyring does not support frame transactions.
  */
@@ -256,8 +260,24 @@ export type KeyringControllerGetFramePublicKeyAction = {
 };
 
 /**
- * Signs an EIP-8141 frame transaction signature hash by calling down into a
- * specific keyring.
+ * Link an HD account of the primary SRP to a keyring, so that keyring signs
+ * its EIP-8141 frame transactions, such as once the account is upgraded
+ * with EIP-7702 to validate the keyring's signatures. Unlinks the account
+ * from any other keyring.
+ *
+ * @param params - Parameters.
+ * @param params.from - Account address.
+ * @param params.keyringType - Type of the keyring to link the account to.
+ * @returns Promise resolving when the account is linked.
+ */
+export type KeyringControllerLinkFrameAccountAction = {
+  type: `KeyringController:linkFrameAccount`;
+  handler: KeyringController['linkFrameAccount'];
+};
+
+/**
+ * Signs an EIP-8141 frame transaction signature hash by calling down into
+ * the account's keyring, or the keyring it is linked to.
  *
  * @param params - FrameTransactionHashParams object to sign.
  * @returns Promise resolving to the signature.
@@ -579,6 +599,7 @@ export type KeyringControllerMethodActions =
   | KeyringControllerSignMessageAction
   | KeyringControllerSignEip7702AuthorizationAction
   | KeyringControllerGetFramePublicKeyAction
+  | KeyringControllerLinkFrameAccountAction
   | KeyringControllerSignFrameTransactionHashAction
   | KeyringControllerSignPersonalMessageAction
   | KeyringControllerSignTypedMessageAction

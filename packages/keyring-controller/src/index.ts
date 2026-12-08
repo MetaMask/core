@@ -15,6 +15,7 @@ export type {
   KeyringControllerSignMessageAction,
   KeyringControllerSignEip7702AuthorizationAction,
   KeyringControllerGetFramePublicKeyAction,
+  KeyringControllerLinkFrameAccountAction,
   KeyringControllerSignFrameTransactionHashAction,
   KeyringControllerSignPersonalMessageAction,
   KeyringControllerSignTransactionAction,

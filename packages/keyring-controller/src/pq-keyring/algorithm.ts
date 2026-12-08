@@ -136,24 +136,3 @@ export function createLeanSPHINCSAlgorithm(
     },
   };
 }
-
-/**
- * Get an algorithm by name.
- *
- * @param algorithms - Supported algorithms.
- * @param name - Algorithm name.
- * @returns The algorithm.
- * @throws If the algorithm is unsupported.
- */
-export function getPQSignatureAlgorithm(
-  algorithms: PQSignatureAlgorithm[],
-  name: string,
-): PQSignatureAlgorithm {
-  const algorithm = algorithms.find((candidate) => candidate.name === name);
-
-  if (!algorithm) {
-    throw new Error(`Unsupported post-quantum signature algorithm: ${name}`);
-  }
-
-  return algorithm;
-}
