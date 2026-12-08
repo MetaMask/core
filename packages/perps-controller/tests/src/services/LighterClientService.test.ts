@@ -779,6 +779,42 @@ describe('LighterClientService', () => {
   });
 
   describe('financial history decoders', () => {
+    it('sends funding bounds and an encoded cursor, and decodes the next cursor', async () => {
+      fetchMock.mockResolvedValueOnce(
+        mockJsonResponse({
+          code: 200,
+          position_fundings: [],
+          next_cursor: 'following-page=',
+        }),
+      );
+
+      const result = await buildService().getPositionFundings(
+        28,
+        'auth-token',
+        {
+          limit: 100,
+          cursor: 'current+/=',
+          startTimestamp: 1796605200,
+          endTimestamp: 1796608800,
+        },
+      );
+
+      expect(result).toStrictEqual({
+        code: 200,
+        positionFundings: [],
+        nextCursor: 'following-page=',
+      });
+      const requestUrl = fetchMock.mock.calls[0][0];
+      expect(requestUrl).toContain('&start_timestamp=1796605200');
+      expect(requestUrl).toContain('&end_timestamp=1796608800');
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('&cursor=current%2B%2F%3D'),
+        expect.objectContaining({
+          headers: expect.objectContaining({ authorization: 'auth-token' }),
+        }),
+      );
+    });
+
     it('rejects malformed funding, deposit, withdrawal, and transfer amounts', async () => {
       const service = buildService();
       fetchMock.mockResolvedValueOnce(

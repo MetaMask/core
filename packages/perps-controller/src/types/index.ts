@@ -76,6 +76,7 @@ export type SubscribeProviderHealthParams = {
 
 /** Provider-agnostic raw ledger update. Fields match the common shape across providers. */
 export type RawLedgerUpdate = {
+  providerId?: PerpsProviderType; // Venue that served this row (injected by aggregator)
   hash: string;
   time: number;
   delta: {
@@ -87,6 +88,7 @@ export type RawLedgerUpdate = {
 
 // User history item for deposits and withdrawals
 export type UserHistoryItem = {
+  providerId?: PerpsProviderType; // Venue that served this row (injected by aggregator)
   id: string;
   timestamp: number;
   type: 'deposit' | 'withdrawal';
@@ -2155,6 +2157,8 @@ export type OrderFill = {
    * hash), Lighter `tradeId`.
    */
   fillId?: string;
+  /** True when the history provider explicitly returns raw executions without time grouping. */
+  isUnaggregated?: true;
   symbol: string; // Asset symbol
   side: string; // Normalized order side ('buy' or 'sell')
   size: string; // Fill size
@@ -2261,12 +2265,16 @@ export type PerpsUserDataSnapshot = {
 };
 
 export type GetOrderFillsParams = {
+  /** Reject unavailable history with a venue error code. Aggregated reads throw
+   * HistoryDiscoveryError with the successfully fetched rows. */
+  throwOnUnavailable?: boolean;
   accountId?: CaipAccountId; // Optional: defaults to selected account
   user?: Hex; // Optional: user address (defaults to selected account)
   startTime?: number; // Optional: start timestamp (Unix milliseconds)
   endTime?: number; // Optional: end timestamp (Unix milliseconds)
   limit?: number; // Optional: max number of results for pagination
-  aggregateByTime?: boolean; // Optional: aggregate by time
+  /** Hyperliquid grouping hint. Lighter always marks its per-execution rows as unaggregated. */
+  aggregateByTime?: boolean;
 };
 
 /**
@@ -2274,6 +2282,9 @@ export type GetOrderFillsParams = {
  * Subset of GetOrderFillsParams for cache filtering.
  */
 export type GetOrFetchFillsParams = {
+  /** Reject unavailable history with a venue error code. Aggregated reads throw
+   * HistoryDiscoveryError with the successfully fetched rows. */
+  throwOnUnavailable?: boolean;
   startTime?: number; // Optional: start timestamp (Unix milliseconds)
   symbol?: string; // Optional: filter by symbol
 };
@@ -2303,11 +2314,16 @@ export type PerpsReadOptions = {
 };
 
 export type GetFundingParams = {
+  /** Reject unavailable history with a venue error code. Aggregated reads throw
+   * HistoryDiscoveryError with the successfully fetched rows. */
+  throwOnUnavailable?: boolean;
   accountId?: CaipAccountId; // Optional: defaults to selected account
   startTime?: number; // Optional: start timestamp (Unix milliseconds)
   endTime?: number; // Optional: end timestamp (Unix milliseconds)
-  limit?: number; // Optional: max number of results for pagination
-  offset?: number; // Optional: offset for pagination
+  /** On Lighter, maximum number of newest matching payments across pages;
+   * a non-positive limit requests no rows. */
+  limit?: number;
+  offset?: number; // Optional: offset for pagination (not supported on Lighter)
 };
 
 export type GetSupportedPathsParams = {
@@ -3821,7 +3837,10 @@ export type Funding = {
   amountUsd: string; // Funding amount in USD (positive = received, negative = paid)
   rate?: string; // Funding rate applied (undefined when not available from provider)
   timestamp: number; // Funding payment timestamp
-  transactionHash?: string; // Optional transaction hash
+  /** Older payments from this venue may remain beyond the read budget. */
+  historyTruncated?: true;
+  transactionHash?: string; // Present only if it identifies a real transaction
+  providerId?: PerpsProviderType; // Venue that served this row (injected by aggregator)
 };
 
 /**
@@ -4185,6 +4204,9 @@ export type PerpsProvider = {
    * Get user non-funding ledger updates (deposits, transfers, withdrawals)
    */
   getUserNonFundingLedgerUpdates(params?: {
+    /** Reject unavailable history with a venue error code. Aggregated reads throw
+     * HistoryDiscoveryError with the successfully fetched rows. */
+    throwOnUnavailable?: boolean;
     accountId?: string;
     startTime?: number;
     endTime?: number;
@@ -4203,6 +4225,9 @@ export type PerpsProvider = {
    * Get user history (deposits, withdrawals, transfers)
    */
   getUserHistory(params?: {
+    /** Reject unavailable history with a venue error code. Aggregated reads throw
+     * HistoryDiscoveryError with the successfully fetched rows. */
+    throwOnUnavailable?: boolean;
     accountId?: CaipAccountId;
     startTime?: number;
     endTime?: number;

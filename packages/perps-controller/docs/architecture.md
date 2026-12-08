@@ -71,6 +71,14 @@ Code: `src/utils/`, `src/constants/`, `src/selectors.ts`, `src/PerpsController.t
 
 `activeProvider` defaults to `hyperliquid`. When the `perpsMultiProviderModeEnabled` remote flag is on, the migration moves a direct venue to `aggregated`, unless the user picked a provider explicitly. On the first migration that venue becomes `defaultProvider` when the user has not saved one. A flag set to disabled restores direct mode. `effectiveProvider` records the venue writes go to and is never restored from a persisted snapshot.
 
+### Activity history
+
+In aggregated mode, fills, cached fills, funding, user history and non-funding ledger reads query all active venues and return rows newest first, each tagged with its `providerId`. The default is best effort. Pass `throwOnUnavailable: true` to reject instead of treating unavailable history as empty. Direct venue reads retain the original failure as `cause`. `HISTORY_FAILED` is the fallback code; Lighter reports `HISTORY_UNSUPPORTED` for account capability gates and `PROVIDER_LIFECYCLE_STALE` for session cancellation. Aggregated reads throw `HistoryDiscoveryError` with sorted, tagged partial rows (narrow `error.partial.method` to get typed `error.partial.rows`) and `failures` with the `providerId` and classified `errorCode` for each failed venue. The shared failure code is also the top-level code; mixed failures use `HISTORY_FAILED`. Localize by code, not by message. Strict and lenient funding and fill requests do not share coalesced results.
+
+Direct Lighter history reads reject a mismatched explicit account in either mode. Lighter history fills are marked `isUnaggregated: true` even when `aggregateByTime` is set; their result limit is clamped to one REST page. Funding rejects inverted time ranges, sends the bounds to the venue and checks exact millisecond bounds locally. Its limit applies across pages (non-positive limits return no rows); without a time range or limit it reads the newest 50 entries. It does not support `offset`. Funding checks newest-first order on every fetched page before using it to stop early. If more pages remain after the default page or the five-page funding budget, the oldest matching row carries `historyTruncated: true`, including in direct strict mode. Best-effort aggregated funding keeps all available rows and preserves the marker by venue. Only strict aggregated funding bounds `error.partial.rows` at the newest marked cutoff and reports a `HISTORY_TRUNCATED` venue failure. See [Lighter history capabilities](venues/lighter/capabilities.md#activity-history).
+
+For funding explorer links, use `getBlockExplorerUrl({ address, providerId })`. If the venue is no longer registered, suppress the link on `PROVIDER_NOT_FOUND` rather than opening another venue. Funding rows may lack a transaction hash; do not rely on the hash for row identity. Locally recorded Perps deposits and withdrawals expose their venue as `data.providerId` in `@metamask/client-utils`.
+
 ### Routing helpers
 
 | Helper                          | Job                                                                                                                                                                                              |
@@ -303,8 +311,8 @@ Code: `src/types/index.ts` `AccountState`, `CrossMarginSummary`, `PerpsProviderA
 
 ## Errors
 
-- `PERPS_ERROR_CODES` holds 105 stable codes returned to clients for translation. `isPerpsErrorCode` checks a value. Adding a code is a minor change, so clients need a catch-all.
-- `PerpsControllerError` carries `errorCode` and optional `errorDetails`. `createPriceMovedError` and `createTpslLegReplaceUnsupportedError` build typed errors. `OrderDiscoveryError` is thrown by strict open-order reads (`throwOnUnavailable`) and carries the orders read from reachable venues plus per-venue `failures`. The package entry exports `OrderDiscoveryError` and the detail types from this file.
+- `PERPS_ERROR_CODES` holds stable codes returned to clients for translation. `isPerpsErrorCode` checks a value. Adding a code is a minor change, so clients need a catch-all.
+- `PerpsControllerError` carries `errorCode` and optional `errorDetails`. The package entry exports `OrderDiscoveryError` for strict open-order reads, `HistoryDiscoveryError` for strict aggregated activity reads, and the detail types. Both discovery errors preserve results from reachable venues and report per-venue failures.
 - `ORDER_NO_LONGER_OPEN` means a cancellation found no resting order or TWAP (never placed, already canceled, or filled). It does not identify which outcome occurred or claim the cancellation succeeded. Ordinary `cancelOrder` still returns `success: false`; clients can reconcile the already-gone state without displaying a generic failure. It is not `POSITION_NOT_FOUND` and must not trigger closing a position. Strategy cancels use the same classification when deciding whether a child is gone.
 - The controller and services log through the injected `logger`.
 

@@ -428,6 +428,25 @@ export const PERPS_ERROR_COPY: Readonly<
     key: 'perps.errors.ordersFailed',
     defaultMessage: 'Unable to load orders. Please refresh and try again.',
   },
+  [PERPS_ERROR_CODES.HISTORY_INVALID_REQUEST]: {
+    key: 'perps.errors.historyInvalidRequest',
+    defaultMessage:
+      'Check the selected account and activity history time range.',
+  },
+  [PERPS_ERROR_CODES.HISTORY_TRUNCATED]: {
+    key: 'perps.errors.historyTruncated',
+    defaultMessage:
+      'Only part of the funding history was loaded. Select a shorter time range.',
+  },
+  [PERPS_ERROR_CODES.HISTORY_FAILED]: {
+    key: 'perps.errors.historyFailed',
+    defaultMessage:
+      'Unable to load activity history. Please refresh and try again.',
+  },
+  [PERPS_ERROR_CODES.HISTORY_UNSUPPORTED]: {
+    key: 'perps.errors.historyUnsupported',
+    defaultMessage: 'Activity history is unavailable for this account.',
+  },
   [PERPS_ERROR_CODES.ORDERS_STREAM_PAUSED]: {
     key: 'perps.errors.ordersStreamPaused',
     defaultMessage: 'Your open orders will appear once trading is set up.',
