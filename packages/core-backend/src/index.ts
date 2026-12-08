@@ -20,6 +20,7 @@ export type {
   ChannelCallback,
   WebSocketSubscription,
   UnsubscribeResult,
+  SharedChannelSubscription,
   WebSocketConnectionInfo,
   BackendWebSocketServiceActions,
   BackendWebSocketServiceConnectionStateChangedEvent,

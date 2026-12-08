@@ -635,10 +635,45 @@ interface BackendWebSocketServiceOptions {
 - `connect(): Promise<void>` - Establish authenticated WebSocket connection
 - `disconnect(): Promise<void>` - Close WebSocket connection
 - `subscribe(options: SubscriptionOptions): Promise<SubscriptionResult>` - Subscribe to channels
+- `subscribeShared(options): SharedChannelSubscription` - Hold a channel through the shared subscription registry (see below)
+- `addChannelListener(options): () => void` - Listen to a channel without a server subscription; any number of listeners per channel
 - `sendRequest(message: ClientRequestMessage): Promise<ServerResponseMessage>` - Send request/response messages
 - `channelHasSubscription(channel: string): boolean` - Check subscription status
 - `findSubscriptionsByChannelPrefix(prefix: string): SubscriptionInfo[]` - Find subscriptions by prefix
 - `getConnectionInfo(): WebSocketConnectionInfo` - Get detailed connection state
+
+#### Shared subscription registry
+
+`subscribe` creates one server subscription per call with one callback, and the caller has to resubscribe after a reconnect. `subscribeShared` is for channels that several consumers may want, or that should survive a reconnect:
+
+```typescript
+const hold = backendWebSocketService.subscribeShared({
+  channel: 'account-activity.v1.eip155:0:0x1234...',
+  channelType: 'account-activity.v1',
+  callback: (notification) => handleActivity(notification.data),
+  onError: (error) => console.warn('Could not restore the channel', error),
+});
+
+// Optional: rejects if the channel could not be opened. The hold is then dropped.
+await hold.ready;
+
+// Later. Safe to call before `ready` settles, and more than once.
+await hold.unsubscribe();
+```
+
+- Holders of the same channel share one server subscription. Each holder has its own callback.
+- The channel is closed on the server after the last holder releases it and a 3 second grace period passes.
+- After a reconnect, including one caused by `forceReconnection`, every channel that still has a holder is opened again. `onError` is called if that fails, and the channel is tried again on the next reconnect.
+- A callback receives the notifications whose `channel` equals the held channel. Some domains deliver batches on a top level channel (`market-stats.v1`) and not on the per-asset channel that was subscribed. Add a listener for that channel as well:
+
+```typescript
+const removeListener = backendWebSocketService.addChannelListener({
+  channelName: 'market-stats.v1',
+  callback: (notification) => handleBatch(notification.data),
+});
+```
+
+A channel should be held either through the registry or through `subscribe`, not both: the registry would reuse and later close the other caller's subscription.
 
 ### AccountActivityService
 

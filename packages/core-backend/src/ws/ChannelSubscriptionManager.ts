@@ -69,6 +69,8 @@ export const CHANNEL_SUBSCRIPTION_MANAGER_ALLOWED_EVENTS = [
 
 type ChannelEntry = {
   refCount: number;
+  /** Channel type this channel was opened with. Reused when resubscribing. */
+  channelType: string;
   gracePeriodTimer?: ReturnType<typeof setTimeout>;
   retryAbort?: AbortController;
 };
@@ -115,6 +117,19 @@ export type ChannelSubscriptionManagerOptions = {
   onConnectionStateChange?: (connectionInfo: WebSocketConnectionInfo) => void;
   /** Prefix used in log lines (defaults to the channel type). */
   logPrefix?: string;
+  /**
+   * Called when a channel that is still wanted could not be restored after a
+   * reconnect. The channel stays tracked and is tried again on the next
+   * reconnect.
+   */
+  onResubscribeError?: (channel: string, error: string) => void;
+  /**
+   * Whether opening a new channel first closes the other channels that are
+   * waiting out their grace period (default: true). A manager that is shared
+   * by unrelated consumers turns this off so one consumer's subscribe does not
+   * cut another consumer's grace period short.
+   */
+  flushOtherChannelsOnSubscribe?: boolean;
   /** Override the grace period (primarily for tests). */
   gracePeriodMs?: number;
   /** Override the unsubscribe retry backoff delays (primarily for tests). */
@@ -142,6 +157,8 @@ export class ChannelSubscriptionManager {
 
   readonly #gracePeriodMs: number;
 
+  readonly #flushOtherChannelsOnSubscribe: boolean;
+
   readonly #log: (message: string, data?: Record<string, unknown>) => void;
 
   readonly #unsubRetryPolicy: ReturnType<typeof retry>;
@@ -151,6 +168,8 @@ export class ChannelSubscriptionManager {
     this.#messenger = options.messenger;
     this.#channelType = options.channelType;
     this.#gracePeriodMs = options.gracePeriodMs ?? DEFAULT_GRACE_PERIOD_MS;
+    this.#flushOtherChannelsOnSubscribe =
+      options.flushOtherChannelsOnSubscribe ?? true;
 
     const retryDelays = options.unsubRetryDelaysMs ?? [
       ...DEFAULT_UNSUB_RETRY_DELAYS_MS,
@@ -205,19 +224,49 @@ export class ChannelSubscriptionManager {
    * subscription is created; additional calls for the same channel only bump the
    * reference count.
    *
+   * A failure does not reject. It is reported through `onSubscriptionError`
+   * and the channel is not tracked.
+   *
    * @param channel - The fully-qualified channel name.
    * @returns A promise that resolves once the subscription is established.
    */
   async subscribe(channel: string): Promise<void> {
+    try {
+      await this.acquire(channel);
+    } catch {
+      // Already reported through `onSubscriptionError`.
+    }
+  }
+
+  /**
+   * Same as {@link ChannelSubscriptionManager.subscribe}, but rejects when the
+   * subscription could not be established, so the caller knows whether it
+   * holds a reference. A caller that gets a rejection holds nothing and must
+   * not call `unsubscribe` for it.
+   *
+   * @param channel - The fully-qualified channel name.
+   * @param options - Per-channel options.
+   * @param options.channelType - Channel type to open this channel with.
+   * Defaults to the manager's `channelType`. Only used by the call that opens
+   * the channel on the server.
+   * @returns A promise that resolves once the subscription is established.
+   */
+  async acquire(
+    channel: string,
+    options: { channelType?: string } = {},
+  ): Promise<void> {
     const releaseLock = await this.#mutex.acquire();
     try {
-      await this.#subscribeInner(channel);
+      await this.#subscribeInner(
+        channel,
+        options.channelType ?? this.#channelType,
+      );
     } finally {
       releaseLock();
     }
   }
 
-  async #subscribeInner(channel: string): Promise<void> {
+  async #subscribeInner(channel: string, channelType: string): Promise<void> {
     const entry = this.#channels.get(channel);
 
     if (entry?.retryAbort) {
@@ -283,19 +332,19 @@ export class ChannelSubscriptionManager {
             channel,
           },
         );
-        this.#channels.set(channel, { refCount: 1 });
+        this.#channels.set(channel, { refCount: 1, channelType });
         return;
       }
 
       await this.#messenger.call('BackendWebSocketService:subscribe', {
         channels: [channel],
-        channelType: this.#channelType,
+        channelType,
         callback: (notification: ServerNotificationMessage) => {
           this.#options.onMessage(channel, notification);
         },
       });
 
-      this.#channels.set(channel, { refCount: 1 });
+      this.#channels.set(channel, { refCount: 1, channelType });
       this.#log('Subscribe succeeded — new WS subscription created', {
         channel,
       });
@@ -303,6 +352,7 @@ export class ChannelSubscriptionManager {
       this.#log('Subscription failed', { channel, error });
       this.#channels.delete(channel);
       this.#options.onSubscriptionError?.(channel, String(error), 'subscribe');
+      throw error;
     }
   }
 
@@ -355,6 +405,10 @@ export class ChannelSubscriptionManager {
    * @param exceptChannel - Channel being subscribed; excluded from flush.
    */
   async #flushOtherChannels(exceptChannel: string): Promise<void> {
+    if (!this.#flushOtherChannelsOnSubscribe) {
+      return;
+    }
+
     for (const [channel, channelEntry] of this.#channels.entries()) {
       if (channel === exceptChannel || channelEntry.refCount > 0) {
         continue;
@@ -375,7 +429,9 @@ export class ChannelSubscriptionManager {
     }
   }
 
-  #clearChannelTimers(entry: ChannelEntry): void {
+  #clearChannelTimers(
+    entry: Pick<ChannelEntry, 'gracePeriodTimer' | 'retryAbort'>,
+  ): void {
     if (entry.gracePeriodTimer) {
       clearTimeout(entry.gracePeriodTimer);
       entry.gracePeriodTimer = undefined;
@@ -485,7 +541,7 @@ export class ChannelSubscriptionManager {
         channel,
       });
 
-      this.#clearChannelTimers(this.#channels.get(channel) ?? { refCount: 0 });
+      this.#clearChannelTimers(this.#channels.get(channel) ?? {});
     } finally {
       releaseLock();
     }
@@ -530,7 +586,7 @@ export class ChannelSubscriptionManager {
 
           await this.#messenger.call('BackendWebSocketService:subscribe', {
             channels: [channel],
-            channelType: this.#channelType,
+            channelType: entry.channelType,
             callback: (notification: ServerNotificationMessage) => {
               this.#options.onMessage(channel, notification);
             },
@@ -541,6 +597,7 @@ export class ChannelSubscriptionManager {
             channel,
             error,
           });
+          this.#options.onResubscribeError?.(channel, String(error));
         }
       }
     } finally {

@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add a shared subscription registry to `BackendWebSocketService`, as the `subscribeShared` and `addChannelListener` methods and the `BackendWebSocketService:subscribeShared` and `BackendWebSocketService:addChannelListener` actions ([#NNNNN](https://github.com/MetaMask/core/pull/NNNNN))
+  - `subscribeShared({ channel, channelType, callback, onError })` returns a `SharedChannelSubscription` (`{ channel, ready, unsubscribe }`). Holders of the same channel share one server subscription, and each has its own callback. The channel is closed on the server after the last holder releases it and a 3 second grace period passes.
+  - Channels that still have a holder are opened again after a reconnect, including one caused by `forceReconnection`. A channel that cannot be restored is reported to `onError` and tried again on the next reconnect.
+  - A hold can be released before `ready` settles. The channel is then closed on the server once the subscribe in flight completes.
+  - `ready` rejects, and the hold is dropped, when the channel cannot be opened.
+  - `addChannelListener({ channelName, callback })` registers a callback without a server subscription and returns a function that removes it. Unlike `addChannelCallback`, a channel can have any number of listeners. Use it for channels that deliver without a subscription of their own, such as `market-stats.v1` batches.
+  - The existing `subscribe`, `unsubscribeChannels`, `addChannelCallback` and `removeChannelCallback` are unchanged, and existing consumers are not migrated.
+- Export the `SharedChannelSubscription` type ([#NNNNN](https://github.com/MetaMask/core/pull/NNNNN))
+- Add `ChannelSubscriptionManager.acquire`, which behaves like `subscribe` but rejects when the subscription cannot be created, and takes an optional `channelType` for the channel ([#NNNNN](https://github.com/MetaMask/core/pull/NNNNN))
+- Add the `onResubscribeError` and `flushOtherChannelsOnSubscribe` options to `ChannelSubscriptionManager` ([#NNNNN](https://github.com/MetaMask/core/pull/NNNNN))
+  - `onResubscribeError` is called when a channel cannot be restored after a reconnect.
+  - `flushOtherChannelsOnSubscribe` defaults to `true`, the existing behaviour. Set it to `false` so that opening a channel does not close the other channels that are in their grace period.
+
 ### Changed
 
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
