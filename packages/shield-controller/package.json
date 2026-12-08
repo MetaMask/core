@@ -60,7 +60,7 @@
     "@metamask/signature-controller": "^40.1.2",
     "@metamask/transaction-controller": "^74.7.0",
     "@metamask/utils": "^12.1.0",
-    "@tanstack/query-core": "^5.108.4",
+    "@tanstack/query-core": "^5.108.5",
     "cockatiel": "^3.2.1"
   },
   "devDependencies": {
