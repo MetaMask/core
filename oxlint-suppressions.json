@@ -7071,11 +7071,6 @@
       "count": 2
     }
   },
-  "packages/transaction-pay-controller/src/TransactionPayController.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 1
-    }
-  },
   "packages/transaction-pay-controller/src/actions/update-fiat-payment.test.ts": {
     "typescript/no-unsafe-call": {
       "count": 4
@@ -7317,20 +7312,15 @@
       "count": 1
     },
     "typescript/no-unsafe-call": {
-      "count": 23
+      "count": 24
     },
     "typescript/no-unsafe-member-access": {
-      "count": 31
+      "count": 32
     }
   },
   "packages/transaction-pay-controller/src/strategy/server/server-submit.ts": {
     "typescript/return-await": {
       "count": 2
-    }
-  },
-  "packages/transaction-pay-controller/src/strategy/server/server-support.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/server/server-validation.test.ts": {
@@ -7526,13 +7516,13 @@
       "count": 1
     },
     "typescript/no-unsafe-argument": {
-      "count": 72
+      "count": 73
     },
     "typescript/no-unsafe-call": {
-      "count": 68
+      "count": 69
     },
     "typescript/no-unsafe-member-access": {
-      "count": 68
+      "count": 69
     }
   },
   "packages/transaction-pay-controller/src/utils/token.ts": {
