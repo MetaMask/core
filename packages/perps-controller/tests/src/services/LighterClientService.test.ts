@@ -779,7 +779,7 @@ describe('LighterClientService', () => {
   });
 
   describe('financial history decoders', () => {
-    it('decodes the funding next_cursor and URL-encodes the request cursor', async () => {
+    it('sends funding bounds and an encoded cursor, and decodes the next cursor', async () => {
       fetchMock.mockResolvedValueOnce(
         mockJsonResponse({
           code: 200,
@@ -791,8 +791,12 @@ describe('LighterClientService', () => {
       const result = await buildService().getPositionFundings(
         28,
         'auth-token',
-        100,
-        'current+/=',
+        {
+          limit: 100,
+          cursor: 'current+/=',
+          startTimestamp: 1796605200,
+          endTimestamp: 1796608800,
+        },
       );
 
       expect(result).toStrictEqual({
@@ -800,6 +804,9 @@ describe('LighterClientService', () => {
         positionFundings: [],
         nextCursor: 'following-page=',
       });
+      const requestUrl = fetchMock.mock.calls[0][0];
+      expect(requestUrl).toContain('&start_timestamp=1796605200');
+      expect(requestUrl).toContain('&end_timestamp=1796608800');
       expect(fetchMock).toHaveBeenCalledWith(
         expect.stringContaining('&cursor=current%2B%2F%3D'),
         expect.objectContaining({

@@ -3583,8 +3583,8 @@ describe('LighterProvider', () => {
         .mockRejectedValue(new Error('queried past start boundary'));
 
       const rows = await provider.getFunding({
-        startTime: 3000,
-        endTime: 4000,
+        startTime: 2999,
+        endTime: 4001,
         throwOnUnavailable: true,
       });
       expect(rows).toStrictEqual(
@@ -3598,10 +3598,82 @@ describe('LighterProvider', () => {
       expect(clientInstance.getPositionFundings).toHaveBeenCalledWith(
         28,
         expect.any(String),
-        100,
-        'page-2',
+        { limit: 100, cursor: 'page-2', startTimestamp: 3, endTimestamp: 4 },
       );
     });
+
+    it('sends the old funding window on the first request', async () => {
+      const { provider, clientInstance } = buildProvider();
+      const startTimestamp = 1796605200;
+      const endTimestamp = 1796608800;
+      clientInstance.getPositionFundings.mockResolvedValueOnce({
+        code: 200,
+        positionFundings: [{ ...fundingEntry, timestamp: startTimestamp }],
+      });
+
+      const rows = await provider.getFunding({
+        startTime: startTimestamp * 1000,
+        endTime: endTimestamp * 1000,
+        throwOnUnavailable: true,
+      });
+      expect(rows.map(({ timestamp }) => timestamp)).toStrictEqual([
+        startTimestamp * 1000,
+      ]);
+      expect(clientInstance.getPositionFundings).toHaveBeenNthCalledWith(
+        1,
+        28,
+        expect.any(String),
+        {
+          limit: 100,
+          startTimestamp,
+          endTimestamp,
+        },
+      );
+    });
+
+    it.each([0, 3500, 4000])(
+      'can include funding at the end bound with startTime %s',
+      async (startTime) => {
+        const { provider, clientInstance } = buildProvider();
+        clientInstance.getPositionFundings.mockResolvedValueOnce({
+          code: 200,
+          positionFundings: [{ ...fundingEntry, timestamp: 4 }],
+        });
+
+        const rows = await provider.getFunding({
+          startTime,
+          endTime: 4200,
+          throwOnUnavailable: true,
+        });
+        expect(rows.map(({ timestamp }) => timestamp)).toStrictEqual([4000]);
+        expect(clientInstance.getPositionFundings).toHaveBeenCalledWith(
+          28,
+          expect.any(String),
+          {
+            limit: 100,
+            endTimestamp: 4,
+          },
+        );
+      },
+    );
+
+    it.each([
+      { startTime: 4001, endTime: 4999 },
+      { startTime: 5000, endTime: 4000 },
+      { endTime: 0 },
+    ])(
+      'returns empty when no venue timestamps can match $startTime–$endTime',
+      async (params) => {
+        const { provider, clientInstance } = buildProvider();
+        clientInstance.getPositionFundings.mockRejectedValue(
+          new Error('fetched an empty interval'),
+        );
+
+        expect(
+          await provider.getFunding({ ...params, throwOnUnavailable: true }),
+        ).toStrictEqual([]);
+      },
+    );
 
     it('returns only the requested count of matching rows and stops at the limit', async () => {
       const { provider, clientInstance } = buildProvider();

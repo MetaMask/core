@@ -1154,18 +1154,30 @@ export class LighterClientService {
    *
    * @param accountIndex - The Lighter account index.
    * @param authToken - Auth token minted by the signer.
-   * @param limit - Max entries.
-   * @param cursor - Opaque next-page cursor from the previous response.
+   * @param query - Funding range and pagination options.
+   * @param query.limit - Max entries.
+   * @param query.cursor - Opaque next-page cursor from the previous response.
+   * @param query.startTimestamp - Inclusive range start (Unix seconds).
+   * @param query.endTimestamp - Inclusive range end (Unix seconds).
    * @returns Position fundings payload.
    */
   async getPositionFundings(
     accountIndex: number,
     authToken: string,
-    limit = 50,
-    cursor?: string,
+    query: {
+      limit?: number;
+      cursor?: string;
+      startTimestamp?: number;
+      endTimestamp?: number;
+    } = {},
   ): Promise<LighterPositionFundingsResponse> {
+    const { limit = 50, cursor, startTimestamp, endTimestamp } = query;
     return await this.#get<LighterPositionFundingsResponse>(
-      `/api/v1/positionFunding?account_index=${accountIndex}&market_id=255&limit=${limit}&sort_by=timestamp&side=all${cursor === undefined ? '' : `&cursor=${encodeURIComponent(cursor)}`}`,
+      `/api/v1/positionFunding?account_index=${accountIndex}&market_id=255&limit=${limit}&sort_by=timestamp&side=all${
+        cursor === undefined ? '' : `&cursor=${encodeURIComponent(cursor)}`
+      }${startTimestamp === undefined ? '' : `&start_timestamp=${startTimestamp}`}${
+        endTimestamp === undefined ? '' : `&end_timestamp=${endTimestamp}`
+      }`,
       ResponseStructs.fundings,
       { authorization: authToken },
     );

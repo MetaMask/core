@@ -1561,6 +1561,7 @@ const LIGHTER_SIGNER_UNAVAILABLE_ERROR = 'Lighter signer bridge not configured';
 const LIGHTER_HISTORY_PAGE_CAP = 100;
 const LIGHTER_FUNDING_MAX_PAGE_SIZE = 100;
 const LIGHTER_FUNDING_DEFAULT_LIMIT = 50;
+const MILLISECONDS_PER_SECOND = 1000;
 const LIGHTER_MAINNET_EXPLORER_URL = 'https://app.lighter.xyz/explorer';
 const LIGHTER_TESTNET_EXPLORER_URL = 'https://testnet.app.lighter.xyz/explorer';
 const LIGHTER_TRIGGER_WIRE_TYPES: Readonly<Record<TriggerOrderType, number>> =
@@ -18329,9 +18330,30 @@ export class LighterProvider implements PerpsProvider {
     const pageSize = useDefaultPage
       ? LIGHTER_FUNDING_DEFAULT_LIMIT
       : LIGHTER_FUNDING_MAX_PAGE_SIZE;
-    if (requestedLimit <= 0) {
+    const startTimestamp =
+      startTime !== undefined && startTime > 0
+        ? Math.ceil(startTime / MILLISECONDS_PER_SECOND)
+        : undefined;
+    const endTimestamp =
+      endTime === undefined
+        ? undefined
+        : Math.floor(endTime / MILLISECONDS_PER_SECOND);
+    if (
+      requestedLimit <= 0 ||
+      (endTimestamp !== undefined &&
+        (endTimestamp <= 0 ||
+          (startTimestamp !== undefined && startTimestamp > endTimestamp)))
+    ) {
       return [];
     }
+
+    // The venue rejects equal bounds. For one second, seek to the end and
+    // let the local start check stop the scan after that second.
+    const range = {
+      startTimestamp:
+        startTimestamp === endTimestamp ? undefined : startTimestamp,
+      endTimestamp,
+    };
 
     try {
       this.#assertHistoryAccount(params?.accountId);
@@ -18344,15 +18366,14 @@ export class LighterProvider implements PerpsProvider {
       let cursor: string | undefined;
       for (let page = 0; page < LIGHTER_HISTORY_PAGE_CAP; page += 1) {
         const { positionFundings, nextCursor } =
-          await this.#clientService.getPositionFundings(
-            accountIndex,
-            token,
-            pageSize,
+          await this.#clientService.getPositionFundings(accountIndex, token, {
+            ...range,
+            limit: pageSize,
             cursor,
-          );
+          });
         this.#assertSession(generation);
         for (const entry of positionFundings) {
-          const timestamp = entry.timestamp * 1000;
+          const timestamp = entry.timestamp * MILLISECONDS_PER_SECOND;
           if (startTime !== undefined && timestamp < startTime) {
             return rows;
           }
