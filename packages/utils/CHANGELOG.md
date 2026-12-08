@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@types/lodash` from `^4.17.27` to `^4.17.28` ([#11843](https://github.com/MetaMask/core/pull/11843))
+- Bump `@ethereumjs/tx` from `^5.4.0` to `^10.1.3` ([#12001](https://github.com/MetaMask/core/pull/12001))
 
 ## [12.1.0]
 
