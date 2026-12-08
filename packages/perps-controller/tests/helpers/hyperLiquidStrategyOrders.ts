@@ -457,10 +457,14 @@ export function setUpStrategyProvider(): {
     getUserAddressWithDefault: vi
       .fn()
       .mockResolvedValue('0x1234567890123456789012345678901234567890'),
+    getAccountStreamAddress: vi
+      .fn()
+      .mockReturnValue('0x1234567890123456789012345678901234567890'),
     isMainAccountSignerReady: vi.fn().mockReturnValue(true),
     requiresSignatureConfirmation: vi.fn().mockReturnValue(false),
   } as Partial<HyperLiquidWalletService> as Mocked<HyperLiquidWalletService>;
 
+  const getLiveActiveAssetLeverage = vi.fn().mockReturnValue(null);
   const mockSubscriptionService = {
     subscribeToPrices: vi.fn().mockResolvedValue(vi.fn()), // Returns Promise
     subscribeToPositions: vi.fn().mockReturnValue(vi.fn()), // Returns function directly
@@ -471,6 +475,11 @@ export function setUpStrategyProvider(): {
     getCachedOpenOrdersForDex: vi.fn().mockReturnValue(null),
     getCachedActiveTwapOrders: vi.fn().mockReturnValue(null),
     getCachedActiveAssetLeverage: vi.fn().mockReturnValue(null),
+    getLiveActiveAssetLeverage,
+    beginActiveAssetLeverageWrite: vi.fn(() => {
+      getLiveActiveAssetLeverage.mockReturnValue(null);
+      return vi.fn();
+    }),
     getFreshPositionsForAllDexs: vi.fn().mockReturnValue(null),
     getCachedPositions: vi.fn().mockReturnValue([]),
     updateFeatureFlags: vi.fn().mockResolvedValue(undefined),

@@ -27,6 +27,7 @@ import {
 } from '../../helpers/hyperLiquidStrategyOrders.js';
 import type { MockClient } from '../../helpers/hyperLiquidStrategyOrders.js';
 import { createMockPosition } from '../../helpers/providerMocks.js';
+import { createDeferred } from '../../helpers/serviceMocks.js';
 
 vi.mock('../../../src/services/HyperLiquidClientService');
 vi.mock('../../../src/services/HyperLiquidWalletService');
@@ -2355,6 +2356,211 @@ describe('HyperLiquidProvider - strategy order types', () => {
 
       expect(await provider.disconnect()).toStrictEqual({ success: true });
       expect(sendAsset).toHaveBeenCalledTimes(3);
+    });
+  });
+
+  describe('skipped leverage verification for initial Chase child', () => {
+    const chaseRested = {
+      status: 'ok',
+      response: { data: { statuses: [{ resting: { oid: 55 } }] } },
+    };
+
+    it('skips updateLeverage for the initial chase child when a matching live frame is active', async () => {
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+      const { exchangeClient } = useStrategyClients({
+        exchange: { order: vi.fn().mockResolvedValue(chaseRested) },
+      });
+
+      const result = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'chase',
+        leverage: 5,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+
+      expect(result).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).not.toHaveBeenCalled();
+      expect(exchangeClient.order).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back to updateLeverage before initial chase child dispatch on late invalidation', async () => {
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+      const { exchangeClient } = useStrategyClients({
+        exchange: { order: vi.fn().mockResolvedValue(chaseRested) },
+      });
+      const chasePaused = createDeferred<void>();
+      const releaseChase = createDeferred<void>();
+      const pauseFirstOrder = vi
+        .fn<() => Promise<void>>()
+        .mockImplementationOnce(async () => {
+          chasePaused.resolve();
+          await releaseChase.promise;
+        })
+        .mockResolvedValue(undefined);
+
+      mockClientService.getExchangeClient.mockImplementation(
+        (beforeDispatch, hooks) =>
+          ({
+            ...exchangeClient,
+            order: vi.fn(async (params: unknown): Promise<unknown> => {
+              await hooks?.beforeSign?.();
+              await pauseFirstOrder();
+              await beforeDispatch?.();
+              const response: unknown = await exchangeClient.order(params);
+              return response;
+            }),
+          }) as never,
+      );
+
+      const chasePromise = provider.placeOrder({
+        ...baseOrder,
+        orderType: 'chase',
+        leverage: 5,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+      await chasePaused.promise;
+      expect(exchangeClient.updateLeverage).not.toHaveBeenCalled();
+
+      // Competing 10x write invalidates the skipped 5x decision before dispatch.
+      const competingResult = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'market',
+        leverage: 10,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+      expect(competingResult).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).toHaveBeenCalledTimes(1);
+      expect(exchangeClient.updateLeverage).toHaveBeenNthCalledWith(1, {
+        asset: 1,
+        isCross: true,
+        leverage: 10,
+      });
+
+      releaseChase.resolve();
+      const chaseResult = await chasePromise;
+
+      expect(chaseResult).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).toHaveBeenCalledTimes(2);
+      expect(exchangeClient.updateLeverage).toHaveBeenNthCalledWith(2, {
+        asset: 1,
+        isCross: true,
+        leverage: 5,
+      });
+      expect(exchangeClient.order).toHaveBeenCalledTimes(2);
+      expect(
+        exchangeClient.updateLeverage.mock.invocationCallOrder[1],
+      ).toBeLessThan(exchangeClient.order.mock.invocationCallOrder[1]);
+    });
+
+    it('re-applies leverage on an initial chase retry when another write runs during quote refresh after a fallback', async () => {
+      // Live frame matches 5x in #prepareAssetForTrading, then drops so the
+      // first attempt falls back to updateLeverage(5x).
+      mockSubscriptionService.getLiveActiveAssetLeverage
+        .mockReturnValueOnce({
+          type: 'cross',
+          value: 5,
+        })
+        .mockReturnValue(null);
+
+      const quoteRefreshHeld = createDeferred<void>();
+      const releaseQuoteRefresh = createDeferred<void>();
+
+      const order = vi
+        .fn()
+        .mockRejectedValueOnce(
+          new Error('Post only order would have immediately matched'),
+        )
+        .mockResolvedValue(chaseRested);
+      const l2Book = vi
+        .fn()
+        .mockResolvedValueOnce({
+          coin: 'ETH',
+          levels: [
+            [{ px: '2999', sz: '10', n: 1 }],
+            [{ px: '3001', sz: '10', n: 1 }],
+          ],
+        })
+        .mockImplementationOnce(async () => {
+          quoteRefreshHeld.resolve();
+          await releaseQuoteRefresh.promise;
+          return {
+            coin: 'ETH',
+            levels: [
+              [{ px: '2998', sz: '10', n: 1 }],
+              [{ px: '3001', sz: '10', n: 1 }],
+            ],
+          };
+        });
+
+      const { exchangeClient } = useStrategyClients({
+        exchange: { order },
+        info: { l2Book },
+      });
+      mockClientService.getExchangeClient.mockImplementation(
+        (beforeDispatch, hooks) =>
+          ({
+            ...exchangeClient,
+            order: vi.fn(async (params: unknown): Promise<unknown> => {
+              await hooks?.beforeSign?.();
+              await beforeDispatch?.();
+              const response: unknown = await exchangeClient.order(params);
+              return response;
+            }),
+          }) as never,
+      );
+
+      const chasePromise = provider.placeOrder({
+        ...baseOrder,
+        orderType: 'chase',
+        leverage: 5,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+      await quoteRefreshHeld.promise;
+
+      // Attempt 1 sent fallback updateLeverage(5x) and hit a retryable post-only rejection.
+      expect(exchangeClient.updateLeverage).toHaveBeenCalledTimes(1);
+      expect(exchangeClient.updateLeverage).toHaveBeenNthCalledWith(1, {
+        asset: 1,
+        isCross: true,
+        leverage: 5,
+      });
+
+      // Competing 10x write runs while the chase refreshes its quote before attempt 2.
+      const competingResult = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'market',
+        leverage: 10,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+      expect(competingResult).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).toHaveBeenCalledTimes(2);
+      expect(exchangeClient.updateLeverage).toHaveBeenNthCalledWith(2, {
+        asset: 1,
+        isCross: true,
+        leverage: 10,
+      });
+
+      // Release quote refresh: attempt 2 must re-apply 5x before dispatching.
+      releaseQuoteRefresh.resolve();
+      const chaseResult = await chasePromise;
+
+      expect(chaseResult).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).toHaveBeenCalledTimes(3);
+      expect(exchangeClient.updateLeverage).toHaveBeenNthCalledWith(3, {
+        asset: 1,
+        isCross: true,
+        leverage: 5,
+      });
+      expect(exchangeClient.order).toHaveBeenCalledTimes(3);
+      expect(
+        exchangeClient.updateLeverage.mock.invocationCallOrder[2],
+      ).toBeLessThan(exchangeClient.order.mock.invocationCallOrder[2]);
     });
   });
 });

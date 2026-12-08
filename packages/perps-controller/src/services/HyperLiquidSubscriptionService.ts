@@ -139,6 +139,41 @@ type ActiveAssetFrame = {
   data: ActiveAssetDataWsEvent;
 };
 
+type LeverageSetting = Pick<
+  ActiveAssetDataWsEvent['leverage'],
+  'type' | 'value'
+>;
+
+type LeverageWriteOutcome = 'applied' | 'rejected' | 'unknown';
+
+// This client's leverage writes for one wallet and market.
+type LeverageWriteState = {
+  // Writes registered and not yet answered.
+  inFlight: number;
+  // A write started while another was in flight, so the answer order does not
+  // tell which setting the venue applied last.
+  overlapped: boolean;
+  // A write in the current in-flight batch confirmed on the venue.
+  hadApplied: boolean;
+  // A write in the current in-flight batch failed with an unknown outcome
+  // (e.g. timeout or transport loss), so the venue may still apply it later.
+  hadUnknown: boolean;
+  // An earlier write failed with an unknown outcome and has not yet been
+  // resolved by a later non-overlapping accepted write receiving a matching
+  // post-settlement frame on the same connection.
+  hasUnresolvedUnknown: boolean;
+  // The setting the venue may hold after the last answer, and the connection
+  // it was answered on. `setting` is null when overlapping writes or an
+  // unknown outcome leave the setting indeterminate. `lastPostSettlementLeverage`
+  // records the latest live `activeAssetData` leverage received after that
+  // settlement while reads remain suppressed.
+  awaiting?: {
+    setting: LeverageSetting | null;
+    epoch: number;
+    lastPostSettlementLeverage?: LeverageSetting;
+  };
+};
+
 type SubscriptionWallet = Pick<
   HyperLiquidWalletService,
   | 'createWalletAdapter'
@@ -393,6 +428,11 @@ export class HyperLiquidSubscriptionService {
   readonly #fastAssetCtxsCoins = new Set<string>();
 
   readonly #globalActiveAssetSubscriptions = new Map<string, ISubscription>();
+
+  // This client's leverage writes per `user|coin`. While one is in flight, or
+  // until a frame received after the last answer reports its setting, frames
+  // may predate the venue's state, so the live reader serves no leverage.
+  readonly #activeAssetLeverageWrites = new Map<string, LeverageWriteState>();
 
   // Per-caller activeAssetData streams (available to trade). The service owns
   // them so restoreSubscriptions() can reopen them on a replacement transport
@@ -6612,6 +6652,144 @@ export class HyperLiquidSubscriptionService {
     return null;
   }
 
+  /**
+   * Get a market's leverage setting only when it is known to be current: the
+   * frame comes from a stream that is still delivering on this connection,
+   * and no leverage write sent since then is still awaiting its frame.
+   *
+   * @param symbol - Market symbol, including any DEX prefix.
+   * @param userAddress - Wallet the frame must belong to.
+   * @returns The venue's current leverage setting for the market, or null.
+   */
+  public getLiveActiveAssetLeverage(
+    symbol: string,
+    userAddress: string,
+  ): ActiveAssetDataWsEvent['leverage'] | null {
+    const key = `${userAddress.toLowerCase()}|${symbol}`;
+    const liveFrame = this.#findLiveActiveAssetFrame(symbol, userAddress);
+    const writes = this.#activeAssetLeverageWrites.get(key);
+    if (writes) {
+      if (writes.inFlight > 0) {
+        return null;
+      }
+      if (
+        writes.hasUnresolvedUnknown ||
+        (writes.awaiting &&
+          writes.awaiting.epoch === this.#clientService.getConnectionEpoch())
+      ) {
+        return null;
+      }
+      // Answered on an earlier connection with no unresolved unknown write:
+      // frames on this connection postdate every answered write, so they
+      // reflect it. Keep an unconfirmed post-settlement conflict until a
+      // frame arrives on this connection so callers do not treat null as safe.
+      if (liveFrame || !writes.awaiting?.lastPostSettlementLeverage) {
+        this.#activeAssetLeverageWrites.delete(key);
+      }
+    }
+    return liveFrame?.leverage ?? null;
+  }
+
+  /**
+   * Check whether a live `activeAssetData` frame received after a leverage
+   * write settled reports a different setting than `expected` while
+   * `getLiveActiveAssetLeverage` is still suppressing reads.
+   *
+   * @param symbol - Market symbol, including any DEX prefix.
+   * @param userAddress - Wallet the frame must belong to.
+   * @param expected - The margin mode and leverage the caller expects.
+   * @returns True when a post-settlement frame reported a conflicting setting.
+   */
+  public hasPostSettlementActiveAssetLeverageConflict(
+    symbol: string,
+    userAddress: string,
+    expected: LeverageSetting,
+  ): boolean {
+    const key = `${userAddress.toLowerCase()}|${symbol}`;
+    const postSettlementLeverage =
+      this.#activeAssetLeverageWrites.get(key)?.awaiting
+        ?.lastPostSettlementLeverage;
+    if (!postSettlementLeverage) {
+      return false;
+    }
+    return (
+      postSettlementLeverage.type !== expected.type ||
+      postSettlementLeverage.value !== expected.value
+    );
+  }
+
+  /**
+   * Register a leverage write about to be sent for a market. Until it is
+   * answered, and then until a frame received after the answer reports its
+   * setting on the same connection (or a later non-overlapping accepted write
+   * receives a matching post-settlement frame on the same connection after an
+   * unknown outcome), `getLiveActiveAssetLeverage` serves no leverage for that
+   * market.
+   *
+   * @param symbol - Market symbol, including any DEX prefix.
+   * @param userAddress - Wallet the write is for.
+   * @param setting - The margin mode and leverage being sent.
+   * @returns Call once with the write's outcome: `applied` when the venue
+   * accepted it, `rejected` when the venue refused it, or `unknown` when the
+   * request failed without a venue response (e.g. timeout or transport loss).
+   */
+  public beginActiveAssetLeverageWrite(
+    symbol: string,
+    userAddress: string,
+    setting: LeverageSetting,
+  ): (outcome: LeverageWriteOutcome) => void {
+    const key = `${userAddress.toLowerCase()}|${symbol}`;
+    const writes = this.#activeAssetLeverageWrites.get(key) ?? {
+      inFlight: 0,
+      overlapped: false,
+      hadApplied: false,
+      hadUnknown: false,
+      hasUnresolvedUnknown: false,
+    };
+    if (writes.inFlight > 0) {
+      writes.overlapped = true;
+    }
+    writes.inFlight += 1;
+    this.#activeAssetLeverageWrites.set(key, writes);
+    let finished = false;
+    return (outcome) => {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      // clearAll() retired this registration; a newer one may own the key.
+      if (this.#activeAssetLeverageWrites.get(key) !== writes) {
+        return;
+      }
+      writes.inFlight -= 1;
+      if (outcome === 'applied') {
+        writes.hadApplied = true;
+      } else if (outcome === 'unknown') {
+        writes.hadUnknown = true;
+        writes.hasUnresolvedUnknown = true;
+      }
+      if (writes.hadUnknown) {
+        writes.awaiting = {
+          setting: null,
+          epoch: this.#clientService.getConnectionEpoch(),
+        };
+      } else if (writes.hadApplied) {
+        writes.awaiting = {
+          setting: writes.overlapped ? null : setting,
+          epoch: this.#clientService.getConnectionEpoch(),
+        };
+      }
+      if (writes.inFlight === 0) {
+        writes.overlapped = false;
+        writes.hadApplied = false;
+        writes.hadUnknown = false;
+        if (!writes.awaiting && !writes.hasUnresolvedUnknown) {
+          this.#activeAssetLeverageWrites.delete(key);
+        }
+      }
+    };
+  }
+
   #findLiveActiveAssetFrame(
     symbol: string,
     userAddress: string,
@@ -8288,6 +8466,41 @@ export class HyperLiquidSubscriptionService {
               epoch: this.#clientService.getConnectionEpoch(),
               data,
             };
+            // A frame received after every write was answered, on the same
+            // connection epoch and reporting the last answered setting,
+            // confirms the venue holds it (and resolves any prior unknown
+            // outcome). Any other post-settlement frame is recorded so
+            // order-dispatch guards can distinguish a conflicting live frame
+            // from an unavailable stream while reads remain suppressed.
+            const writesKey = `${latest.user}|${symbol}`;
+            const writes = this.#activeAssetLeverageWrites.get(writesKey);
+            if (writes?.inFlight === 0 && writes.awaiting) {
+              if (
+                !writes.hasUnresolvedUnknown &&
+                writes.awaiting.epoch !== latest.epoch
+              ) {
+                this.#activeAssetLeverageWrites.delete(writesKey);
+              } else if (
+                writes.awaiting.epoch === latest.epoch &&
+                writes.awaiting.setting?.type === data.leverage.type &&
+                writes.awaiting.setting.value === data.leverage.value
+              ) {
+                this.#activeAssetLeverageWrites.delete(writesKey);
+              } else if (latest.epoch >= writes.awaiting.epoch) {
+                writes.awaiting.lastPostSettlementLeverage = {
+                  type: data.leverage.type,
+                  value: data.leverage.value,
+                };
+              }
+            } else if (
+              writes?.awaiting &&
+              latest.epoch >= writes.awaiting.epoch
+            ) {
+              writes.awaiting.lastPostSettlementLeverage = {
+                type: data.leverage.type,
+                value: data.leverage.value,
+              };
+            }
             callback(data);
           },
           {
@@ -8911,6 +9124,7 @@ export class HyperLiquidSubscriptionService {
     // Retire activeAssetData streams: pending opens drop their subscription
     // and open ones stop delivering frames.
     this.#activeAssetDataStreams.forEach((stream) => stream.retire());
+    this.#activeAssetLeverageWrites.clear();
 
     // Clear order fill subscriptions; generations were bumped above.
     this.#orderFillSubscriptions.forEach((subscription) => {

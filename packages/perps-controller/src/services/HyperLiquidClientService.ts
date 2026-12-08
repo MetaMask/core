@@ -20,6 +20,8 @@ import {
   PERFORMANCE_CONFIG,
   PERPS_CONSTANTS,
 } from '../constants/perpsConfig.js';
+import { createInternalGuardedHyperLiquidClient } from '../internal/guardedHyperLiquidClient.js';
+import type { InternalGuardedExchangeHooks } from '../internal/guardedHyperLiquidClient.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type { HyperLiquidNetwork } from '../types/config.js';
 import type { HyperLiquidPublicTrade } from '../types/hyperliquid-types.js';
@@ -32,8 +34,6 @@ import type {
 import type { CandleData } from '../types/perps-types.js';
 import { coalescePerpsRestRequest } from '../utils/coalescePerpsRestRequest.js';
 import { ensureError, isAbortError } from '../utils/errorUtils.js';
-import { createGuardedHyperLiquidClient } from '../utils/guardedHyperLiquidClient.js';
-import type { GuardedExchangeHooks } from '../utils/guardedHyperLiquidClient.js';
 import { getPerpsConnectionAttemptContext } from '../utils/perpsConnectionAttemptContext.js';
 
 /**
@@ -614,7 +614,7 @@ export class HyperLiquidClientService {
    */
   public getExchangeClient(
     beforeDispatch?: () => Promise<void>,
-    hooks?: GuardedExchangeHooks,
+    hooks?: InternalGuardedExchangeHooks,
   ): ExchangeClient {
     if (!this.#exchangeClient) {
       this.ensureInitialized();
@@ -625,7 +625,7 @@ export class HyperLiquidClientService {
     }
     const wallet = this.#walletParams;
     const onExchangeRequest = this.#onExchangeRequest;
-    return createGuardedHyperLiquidClient(
+    return createInternalGuardedHyperLiquidClient(
       this.#exchangeClient,
       beforeDispatch,
       (payload) => {
