@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add opt-in `hybridDepth` to `SubscribeOrderBookParams` (default `false`). On Hyperliquid, `subscribeToOrderBook({ hybridDepth: true })` opens the fast (5 levels, ~0.5 s) and full-depth `l2Book` streams and delivers one merged book of up to `levels` levels per side, with the fast levels authoritative. When fast levels move past the last full-depth snapshot (price drift, or a grouping or symbol change), one REST `l2Book` read refills the book, at most once per cooldown; calm and thin books make no REST read. Other venues ignore the option, and subscriptions without it are unchanged ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Add opt-in `hybridDepth` to `SubscribeOrderBookParams` (default `false`). On Hyperliquid, `subscribeToOrderBook({ hybridDepth: true })` opens the fast (5 levels, ~0.5 s) and full-depth `l2Book` streams and delivers one merged book of up to `levels` levels per side, with the fast levels authoritative. When fast levels move past the last full-depth snapshot (price drift), or the full-depth snapshot is still missing at the second fast frame after subscribing, one REST `l2Book` read refills the book, at most once per 500 ms. A calm or thin book makes no REST read, including when its first fast frame arrives before the first full-depth snapshot. Other venues ignore the option, and subscriptions without it are unchanged ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 - Add `FastOrderBookLevels` and `HybridOrderBookRefreshCooldownMs` to `HYPERLIQUID_CONFIG` ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 
 ## [28.0.0]

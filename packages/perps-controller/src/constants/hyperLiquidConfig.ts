@@ -346,8 +346,9 @@ export const HYPERLIQUID_CONFIG = {
   // Levels per side of the fast (`fast: true`) l2Book stream.
   FastOrderBookLevels: 5,
   // Minimum time between REST l2Book reads that refill a `hybridDepth` book
-  // whose fast levels moved past its last deep snapshot.
-  HybridOrderBookRefreshCooldownMs: 2_000,
+  // whose fast levels moved past its last deep snapshot. One fast frame, so a
+  // repeated drift still recovers within a second.
+  HybridOrderBookRefreshCooldownMs: 500,
 } as const;
 
 /**

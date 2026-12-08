@@ -90,10 +90,7 @@ import {
   buildHyperLiquidFillId,
   parseAssetName,
 } from '../utils/hyperLiquidAdapter.js';
-import {
-  mergeHybridBookLevels,
-  processBboData,
-} from '../utils/hyperLiquidOrderBookProcessor.js';
+import { processBboData } from '../utils/hyperLiquidOrderBookProcessor.js';
 import {
   calculateOpenInterestUSD,
   isMarketTradable,
@@ -108,6 +105,7 @@ import {
   parseBoundedNonNegativeDecimal,
   parseFiniteDecimal,
 } from '../utils/stringParseUtils.js';
+import { mergeHybridBookLevels } from './hybridOrderBook.js';
 import type { HyperLiquidClientService } from './HyperLiquidClientService.js';
 import type { HyperLiquidWalletService } from './HyperLiquidWalletService.js';
 import { MarketChangeDetector } from './MarketChangeDetector.js';
@@ -8372,10 +8370,10 @@ export class HyperLiquidSubscriptionService {
   /**
    * Open a `hybridDepth` book: the fast stream's levels, extended past them
    * by the deep stream (see `mergeHybridBookLevels`). A fast frame that
-   * leaves the merge starved (price drift, or no deep snapshot yet after a
-   * grouping or symbol change) triggers one REST read of the deep book, at
-   * most once per cooldown. Each fast frame and each newer deep snapshot is
-   * delivered once a fast frame has arrived.
+   * leaves the merge starved (price drift, or still no deep snapshot at the
+   * second fast frame) triggers one REST read of the deep book, at most once
+   * per cooldown. Each fast frame and each newer deep snapshot is delivered
+   * once a fast frame has arrived.
    *
    * @param params - Stream parameters.
    * @param params.subscriptionClient - The client service's current client.
@@ -8489,8 +8487,12 @@ export class HyperLiquidSubscriptionService {
         ...stream,
         fast: true,
         onFrame: (data) => {
+          const isFirstFrame = fastBook === undefined;
           fastBook = data;
-          if (deliver()) {
+          // The deep snapshot follows its subscription at once, so a first
+          // fast frame that beats it is not starved; the next one reads REST
+          // if the snapshot is still missing.
+          if (deliver() && (deepBook !== undefined || !isFirstFrame)) {
             refresh();
           }
         },
