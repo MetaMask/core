@@ -3945,7 +3945,7 @@
   },
   "packages/mfa-recovery-controller/src/MfaRecoveryController.ts": {
     "typescript/return-await": {
-      "count": 2
+      "count": 1
     }
   },
   "packages/mfa-recovery-controller/src/crypto.ts": {

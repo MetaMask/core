@@ -33,9 +33,9 @@ flowchart LR
 | Piece                    | Role                                                                                 |
 | ------------------------ | ------------------------------------------------------------------------------------ |
 | `pendingOperation`       | Persisted `authorizing` / `writing` mutation without its recovery secret, or `null`  |
-| `lockId`                 | Persisted lease ID, reused on retry and restart, or `null`                           |
+| `lockId`                 | Persisted lock ID, reused on retry and restart, or `null`                            |
 | `escrows[]`              | Build-time replica set; non-empty, unique `id`s; mutations require **all**           |
-| `lockProvider`           | Per-profile lease, acquired before every approval                                    |
+| `lockProvider`           | Acquires and caches the per-profile lease in memory                                  |
 | `identifierAuthProvider` | Key-bound IdP assertion (passkey / OIDC / SIWE)                                      |
 | `now`                    | Clock (Unix seconds) for AuthController token expiry; defaults to `unixNow`          |
 | `#withLock`              | Serializes every public method except `authenticateIdentifier`                       |
@@ -78,7 +78,9 @@ and their escrow version as `epoch`, plus Auth's identifiers. A new device
 builds the `updateIdentifiers` set and `expectedEpoch` from it. Like a
 mutation, it requires every escrow and the same version on each
 (`replica_lagging`), so lagging escrows are repaired before Auth changes:
-repair copies identifiers that Auth must still approve.
+repair copies identifiers that Auth must still approve. Identifier reads
+contact escrows directly without pinging and propagate the read error if
+any escrow fails.
 
 ## State machine
 
@@ -168,17 +170,16 @@ sequenceDiagram
 
   C->>M: register / updateRecoverySecret / updateIdentifiers
   M->>M: lock, reject if a mutation is already pending
-  M->>E: isAvailable (every escrow required)
-  M->>E: getIdentifiers (AAL1); differing versions → replica_lagging
+  M->>E: getIdentifiers (AAL1, every escrow required); differing versions → replica_lagging
   M->>M: update identifier not enrolled everywhere → identifier_not_enrolled
   M->>A: refreshCanonicalProfileId
   M->>M: expectedVersion from caller epoch (register uses 0)
   M->>M: build mutation, requestHash = hash(mutation fields)
   M->>M: persist pending = authorizing
+  M->>M: reuse a confirmed lease or acquire one
   M->>A: requestMfaApproval (AuthController token)
   M->>M: skip escrows with a stored receipt, re-verify stored receipts
-  M->>E: isAvailable (remaining escrows)
-  M->>E: getIdentifiers (remaining escrows, live token or read-only approval)
+  M->>E: getIdentifiers (every remaining escrow required)
   M->>M: approval for another profile → invalid_pending_operation
   opt some escrow off expectedVersion
     M->>E: getMutationReceipt(mutation) on those escrows
@@ -284,11 +285,13 @@ addressed only to them: `register` if they have no record,
 `updateRecoverySecret` with the secret read from the highest escrow. Escrows
 further behind fail with `replica_corruption`.
 
-`resume()` is the same write path without creating a new mutation:
-authorizing pending gets a fresh token then replicates; writing pending
-retries only escrows that do not already have a stored receipt. Updates and
-mutations adding SIWE wallets re-run identifier auth (a new key-bound token and PoP) for those escrows on
-every attempt, so the identifier provider must be able to authenticate again.
+`resume()` uses the same write path without creating a new mutation. In
+`authorizing`, it pings every target escrow before requesting a fresh write
+approval, so an unavailable escrow stops the retry before the Auth request.
+In `writing`, it retries only escrows without a stored receipt. Updates and
+mutations adding SIWE wallets re-run identifier auth (a new key-bound token
+and PoP) for those escrows on every attempt, so the identifier provider must
+be able to authenticate again.
 
 ## Cubist integration
 

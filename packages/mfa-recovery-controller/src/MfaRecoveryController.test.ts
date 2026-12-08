@@ -36,6 +36,7 @@ import {
   MfaRecoveryError,
   MutationRejectedError,
 } from './errors.js';
+import { ConfirmedLeaseInterruptedError } from './index.js';
 import type {
   MfaRecoveryControllerMessenger,
   MfaRecoveryControllerOptions,
@@ -122,7 +123,7 @@ describe('MfaRecoveryController', () => {
         () =>
           new MfaRecoveryController({
             messenger: getMessenger(rootMessenger),
-            lockProvider: new StubRecoveryLockProvider(),
+            lockProvider: new StubRecoveryLockProvider(new StubAuthProvider()),
             identifierAuthProvider: new StubIdentifierAuthProvider(),
             trustedIdentifierStore: new StubTrustedIdentifierStore(),
             escrows: [],
@@ -138,7 +139,7 @@ describe('MfaRecoveryController', () => {
         () =>
           new MfaRecoveryController({
             messenger: getMessenger(rootMessenger),
-            lockProvider: new StubRecoveryLockProvider(),
+            lockProvider: new StubRecoveryLockProvider(new StubAuthProvider()),
             identifierAuthProvider: new StubIdentifierAuthProvider(),
             trustedIdentifierStore: new StubTrustedIdentifierStore(),
             escrows: [
@@ -206,13 +207,199 @@ describe('MfaRecoveryController', () => {
   });
 
   describe('recovery lock', () => {
+    it('discards a write approval if the lease was invalidated during Auth', async () => {
+      await withController(
+        async ({ controller, authProvider, escrowA, lockProvider }) => {
+          const acquire = vi
+            .spyOn(lockProvider, 'acquire')
+            .mockResolvedValueOnce({
+              profileId: authProvider.profileId,
+              remainingSeconds: () => {
+                throw new MfaRecoveryError(
+                  'Recovery lease was interrupted',
+                  'recovery_lock_unavailable',
+                );
+              },
+            });
+          const approvals = vi.spyOn(authProvider, 'requestMfaApproval');
+          const apply = vi.spyOn(escrowA, 'applyMutation');
+
+          await expect(
+            controller.register(SECRET, IDENTIFIERS),
+          ).rejects.toMatchObject({ code: 'recovery_lock_unavailable' });
+          expect(apply).not.toHaveBeenCalled();
+          expect(controller.state.pendingOperation?.phase).toBe('authorizing');
+
+          await controller.resume();
+
+          expect(acquire).toHaveBeenCalledTimes(2);
+          expect(approvals).toHaveBeenCalledTimes(3);
+          expect(apply).toHaveBeenCalledOnce();
+        },
+      );
+    });
+
+    it('delegates public lease renewal without refreshing Auth directly', async () => {
+      await withController(
+        async ({ controller, lockProvider, authProvider }) => {
+          const refresh = vi.spyOn(authProvider, 'refreshCanonicalProfileId');
+          const acquire = vi.spyOn(lockProvider, 'acquire');
+
+          await controller.acquireLock();
+
+          expect(acquire).toHaveBeenCalledExactlyOnceWith(
+            controller.state.lockId,
+            undefined,
+          );
+          expect(refresh).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    it('rejects a lease for another profile before requesting a write approval', async () => {
+      await withController(
+        async ({ controller, lockProvider, authProvider }) => {
+          vi.spyOn(lockProvider, 'acquire').mockResolvedValueOnce({
+            profileId: 'profile-2',
+            remainingSeconds: () => 360,
+          });
+          const authorize = vi.spyOn(authProvider, 'requestMfaApproval');
+
+          await expect(
+            controller.register(SECRET, IDENTIFIERS),
+          ).rejects.toMatchObject({ code: 'recovery_lock_unavailable' });
+
+          expect(authorize).not.toHaveBeenCalledWith(
+            expect.objectContaining({ requireVerification: true }),
+          );
+        },
+      );
+    });
+
+    it('does not retry when the lease covers the first approval', async () => {
+      await withController(
+        async ({ controller, lockProvider, authProvider, escrowA }) => {
+          const acquire = vi.spyOn(lockProvider, 'acquire').mockResolvedValue({
+            profileId: authProvider.profileId,
+            remainingSeconds: () => 360,
+          });
+          const approve = vi.spyOn(authProvider, 'requestMfaApproval');
+          const apply = vi.spyOn(escrowA, 'applyMutation');
+
+          await controller.register(SECRET, IDENTIFIERS);
+
+          expect(acquire).toHaveBeenCalledExactlyOnceWith(
+            controller.state.lockId,
+            0,
+          );
+          expect(approve).toHaveBeenCalledTimes(2); // Read approval, then write approval.
+          expect(apply).toHaveBeenCalledOnce();
+        },
+      );
+    });
+
+    it.each([241, 0])(
+      'requests a replacement approval with %i seconds left',
+      async (remainingAfterApproval) => {
+        let now = unixNow();
+        let remainingSeconds = 360;
+        await withController(
+          { now: () => now },
+          async ({ controller, lockProvider, authProvider, escrowA }) => {
+            const expiresIn = 240;
+            const acquire = vi
+              .spyOn(lockProvider, 'acquire')
+              .mockResolvedValueOnce({
+                profileId: authProvider.profileId,
+                remainingSeconds: () => remainingSeconds,
+              })
+              .mockResolvedValueOnce({
+                profileId: authProvider.profileId,
+                remainingSeconds: () => 360,
+              });
+            const apply = vi.spyOn(escrowA, 'applyMutation');
+            const authorize =
+              authProvider.requestMfaApproval.bind(authProvider);
+            const approvals: string[] = [];
+            const requestApproval = vi
+              .spyOn(authProvider, 'requestMfaApproval')
+              .mockImplementationOnce(authorize)
+              .mockImplementation(async (request) => {
+                now += 1;
+                remainingSeconds = remainingAfterApproval;
+                const result = await authorize(request);
+                approvals.push(result.approval);
+                return { ...result, expiresIn };
+              });
+            await controller.register(SECRET, IDENTIFIERS);
+
+            expect(acquire.mock.calls).toStrictEqual([
+              [controller.state.lockId, 0],
+              [controller.state.lockId, expiresIn],
+            ]);
+            expect(requestApproval).toHaveBeenCalledTimes(3);
+            expect(requestApproval.mock.calls[2]).toStrictEqual(
+              requestApproval.mock.calls[1],
+            );
+            expect(acquire.mock.invocationCallOrder[1]).toBeGreaterThan(
+              requestApproval.mock.invocationCallOrder[1],
+            );
+            expect(acquire.mock.invocationCallOrder[1]).toBeLessThan(
+              requestApproval.mock.invocationCallOrder[2],
+            );
+            expect(approvals[1]).not.toBe(approvals[0]);
+            expect(apply).toHaveBeenCalledTimes(1);
+            expect(apply.mock.calls[0][1]).toBe(approvals[1]);
+          },
+        );
+      },
+    );
+
+    it.each([
+      ['the lease timing is invalid', NaN, 1, 2],
+      ['the retry lease has expired', 0, 2, 3],
+      ['the retry lease is still too short', 299, 2, 3],
+    ] as const)(
+      'does not write when %s',
+      async (_, remainingSeconds, acquireCount, approvalCount) => {
+        await withController(
+          async ({ controller, lockProvider, authProvider, escrowA }) => {
+            const acquire = vi
+              .spyOn(lockProvider, 'acquire')
+              .mockResolvedValue({
+                profileId: authProvider.profileId,
+                remainingSeconds: () => remainingSeconds,
+              });
+            const apply = vi.spyOn(escrowA, 'applyMutation');
+            const requestApproval = vi.spyOn(
+              authProvider,
+              'requestMfaApproval',
+            );
+
+            await expect(
+              controller.register(SECRET, IDENTIFIERS),
+            ).rejects.toMatchObject({ code: 'recovery_lock_unavailable' });
+
+            expect(acquire).toHaveBeenCalledTimes(acquireCount);
+            expect(requestApproval).toHaveBeenCalledTimes(approvalCount);
+            expect(apply).not.toHaveBeenCalled();
+            expect(controller.state.pendingOperation?.phase).toBe(
+              'authorizing',
+            );
+          },
+        );
+      },
+    );
+
     it('acquires the lease with the same ID before every approval', async () => {
       await withController(
         async ({ controller, authProvider, lockProvider, escrowA }) => {
           const calls: string[] = [];
+          const acquire = lockProvider.acquire.bind(lockProvider);
           vi.spyOn(lockProvider, 'acquire').mockImplementation(
             async (lockId) => {
               calls.push(`acquire ${lockId}`);
+              return await acquire(lockId);
             },
           );
           const authorize = authProvider.requestMfaApproval.bind(authProvider);
@@ -286,15 +473,58 @@ describe('MfaRecoveryController', () => {
       });
     });
 
-    it('keeps the lock ID when acquiring fails otherwise', async () => {
+    it('retries an unconfirmed acquisition with the same lock ID', async () => {
       await withController(async ({ controller, lockProvider }) => {
-        vi.spyOn(lockProvider, 'acquire').mockRejectedValueOnce(
-          new MfaRecoveryError('Unavailable', 'recovery_lock_unavailable'),
-        );
+        const acquire = vi
+          .spyOn(lockProvider, 'acquire')
+          .mockRejectedValueOnce(new Error('Lease request timed out'));
+        const release = vi.spyOn(lockProvider, 'release');
+
         await expect(controller.acquireLock()).rejects.toMatchObject({
-          code: 'recovery_lock_unavailable',
+          message: 'Lease request timed out',
         });
-        expect(controller.state.lockId).toStrictEqual(expect.any(String));
+        const { lockId } = controller.state;
+        await controller.acquireLock();
+
+        expect(lockId).toStrictEqual(expect.any(String));
+        expect(acquire.mock.calls).toStrictEqual([
+          [lockId, undefined],
+          [lockId, undefined],
+        ]);
+        expect(release).not.toHaveBeenCalled();
+      });
+    });
+
+    it('releases an interrupted, confirmed lease', async () => {
+      await withController(async ({ controller, lockProvider }) => {
+        const interrupted = new ConfirmedLeaseInterruptedError();
+        const acquire = vi
+          .spyOn(lockProvider, 'acquire')
+          .mockRejectedValueOnce(interrupted);
+        const release = vi.spyOn(lockProvider, 'release');
+
+        await expect(controller.acquireLock()).rejects.toBe(interrupted);
+
+        const [lockId] = acquire.mock.calls[0];
+        expect(release).toHaveBeenCalledExactlyOnceWith(lockId);
+        expect(controller.state.lockId).toBeNull();
+      });
+    });
+
+    it('keeps the lock ID when cleanup of an interrupted lease fails', async () => {
+      await withController(async ({ controller, lockProvider }) => {
+        const interrupted = new ConfirmedLeaseInterruptedError();
+        const acquire = vi
+          .spyOn(lockProvider, 'acquire')
+          .mockRejectedValueOnce(interrupted);
+        vi.spyOn(lockProvider, 'release').mockRejectedValueOnce(
+          new Error('Cannot release lease'),
+        );
+
+        await expect(controller.acquireLock()).rejects.toBe(interrupted);
+
+        const [lockId] = acquire.mock.calls[0];
+        expect(controller.state.lockId).toBe(lockId);
       });
     });
 
@@ -319,11 +549,16 @@ describe('MfaRecoveryController', () => {
 
     it('reuses the persisted lock ID and releases it', async () => {
       await withController(async ({ controller, lockProvider }) => {
+        const acquire = vi.spyOn(lockProvider, 'acquire');
         await controller.acquireLock();
         const { lockId } = controller.state;
         await controller.acquireLock();
         expect(controller.state.lockId).toBe(lockId);
         expect(lockProvider.lockId).toBe(lockId);
+        expect(acquire.mock.calls).toStrictEqual([
+          [lockId, undefined],
+          [lockId, undefined],
+        ]);
 
         await controller.releaseLock();
         expect(controller.state.lockId).toBeNull();
@@ -345,15 +580,23 @@ describe('MfaRecoveryController', () => {
     });
 
     it('keeps the lease while a mutation is pending', async () => {
-      await withController(async ({ controller, escrowA }) => {
+      await withController(async ({ controller, escrowA, lockProvider }) => {
         escrowA.failNextApplyCount = 1;
         await expect(
           controller.register(SECRET, IDENTIFIERS),
         ).rejects.toBeInstanceOf(IncompleteMutationError);
 
+        const { lockId } = controller.state;
+        const interrupted = new ConfirmedLeaseInterruptedError();
+        vi.spyOn(lockProvider, 'acquire').mockRejectedValueOnce(interrupted);
+        const release = vi.spyOn(lockProvider, 'release');
+
+        await expect(controller.acquireLock()).rejects.toBe(interrupted);
         await expect(controller.releaseLock()).rejects.toMatchObject({
           code: 'pending_mutation',
         });
+        expect(release).not.toHaveBeenCalled();
+        expect(controller.state.lockId).toBe(lockId);
       });
     });
   });
@@ -431,6 +674,19 @@ describe('MfaRecoveryController', () => {
   });
 
   describe('register', () => {
+    it('reads identifiers and registers without pinging the escrows', async () => {
+      await withController(async ({ controller, escrowA }) => {
+        const ping = vi.spyOn(escrowA, 'isAvailable');
+        const read = vi.spyOn(escrowA, 'getIdentifiers');
+
+        await controller.getIdentifiers();
+        await controller.register(SECRET, IDENTIFIERS);
+
+        expect(ping).not.toHaveBeenCalled();
+        expect(read).toHaveBeenCalledTimes(3);
+      });
+    });
+
     it('replicates the recovery secret to every escrow', async () => {
       await withController(async ({ controller, escrowA, escrowB }) => {
         const verifyReceipt = vi.spyOn(escrowA, 'verifyReceipt');
@@ -1594,16 +1850,20 @@ describe('MfaRecoveryController', () => {
       });
     });
 
-    it('throws when a configured escrow is unavailable', async () => {
+    it('stops before write approval when a configured escrow cannot be read', async () => {
       await withController(async ({ controller, escrowB, options }) => {
         await controller.register(SECRET, IDENTIFIERS);
-        escrowB.available = false;
+        const error = new Error('Escrow read failed');
+        vi.spyOn(escrowB, 'getIdentifiers').mockRejectedValueOnce(error);
         const auth = vi.spyOn(options.authProvider, 'requestMfaApproval');
-        auth.mockClear();
+
         await expect(
           controller.updateRecoverySecret(PASSKEY, SECRET_2, REGISTERED_EPOCH),
-        ).rejects.toThrow('All configured escrows are required for mutation');
-        expect(auth).not.toHaveBeenCalled();
+        ).rejects.toBe(error);
+
+        expect(auth.mock.calls).toStrictEqual([
+          [expect.objectContaining({ requireVerification: false })],
+        ]);
         expect(await controller.getPhase()).toBe('idle');
       });
     });
@@ -1972,26 +2232,16 @@ describe('MfaRecoveryController', () => {
       });
     });
 
-    it('throws when one escrow cannot be read', async () => {
+    it('propagates an escrow read failure without pinging', async () => {
       await withController(async ({ controller, escrowB }) => {
         await controller.register(SECRET, IDENTIFIERS);
-        vi.spyOn(escrowB, 'getIdentifiers').mockRejectedValue(
-          new Error('read failed'),
-        );
-        await expect(controller.getIdentifiers()).rejects.toThrow(
-          'read failed',
-        );
-      });
-    });
+        const ping = vi.spyOn(escrowB, 'isAvailable');
+        const error = new Error('Read failed');
+        vi.spyOn(escrowB, 'getIdentifiers').mockRejectedValueOnce(error);
 
-    // A lagging escrow that is offline would otherwise hide `replica_lagging`.
-    it('throws when one escrow is unavailable', async () => {
-      await withController(async ({ controller, escrowB }) => {
-        await controller.register(SECRET, IDENTIFIERS);
-        escrowB.available = false;
-        await expect(controller.getIdentifiers()).rejects.toMatchObject({
-          code: 'escrow_unavailable',
-        });
+        await expect(controller.getIdentifiers()).rejects.toBe(error);
+
+        expect(ping).not.toHaveBeenCalled();
       });
     });
   });
@@ -2196,9 +2446,10 @@ describe('MfaRecoveryController', () => {
       });
     });
 
-    it('reads each escrow once per write to find new SIWE identifiers', async () => {
+    it('reads each escrow for the version check and new SIWE identifiers without pinging', async () => {
       await withController(async ({ controller, escrowA }) => {
         await controller.register(SECRET, IDENTIFIERS);
+        const ping = vi.spyOn(escrowA, 'isAvailable');
         const read = vi.spyOn(escrowA, 'getIdentifiers');
         await controller.updateIdentifiers(
           PASSKEY,
@@ -2207,6 +2458,29 @@ describe('MfaRecoveryController', () => {
         );
         // One version check before approval, one before the write.
         expect(read).toHaveBeenCalledTimes(2);
+        expect(ping).not.toHaveBeenCalled();
+      });
+    });
+
+    it('propagates the pre-write read error without pinging or writing', async () => {
+      await withController(async ({ controller, escrowA }) => {
+        const ping = vi.spyOn(escrowA, 'isAvailable');
+        const read = escrowA.getIdentifiers.bind(escrowA);
+        const error = new MfaRecoveryError(
+          'Read failed',
+          'escrow_request_failed',
+        );
+        vi.spyOn(escrowA, 'getIdentifiers')
+          .mockImplementationOnce(read)
+          .mockRejectedValueOnce(error);
+        const apply = vi.spyOn(escrowA, 'applyMutation');
+
+        await expect(controller.register(SECRET, IDENTIFIERS)).rejects.toBe(
+          error,
+        );
+
+        expect(ping).not.toHaveBeenCalled();
+        expect(apply).not.toHaveBeenCalled();
       });
     });
 
@@ -2881,6 +3155,36 @@ describe('MfaRecoveryController', () => {
             code: 'invalid_pending_operation',
           });
 
+          expect(await controller.getPhase()).toBe('writing');
+        },
+      );
+    });
+
+    it('keeps an expired writing mutation when the read-only retry fails', async () => {
+      let now = unixNow();
+      await withController(
+        { now: () => now },
+        async ({ controller, escrowA }) => {
+          await controller.register(SECRET, IDENTIFIERS);
+          escrowA.failNextApplyCount = 1;
+          await expect(
+            controller.updateRecoverySecret(
+              PASSKEY,
+              SECRET_2,
+              REGISTERED_EPOCH,
+            ),
+          ).rejects.toBeInstanceOf(IncompleteMutationError);
+          now += 301;
+          const ping = vi.spyOn(escrowA, 'isAvailable');
+          vi.spyOn(escrowA, 'getIdentifiers').mockRejectedValueOnce(
+            new Error('Read-only retry failed'),
+          );
+
+          await expect(controller.resume()).rejects.toThrow(
+            'Read-only retry failed',
+          );
+
+          expect(ping).not.toHaveBeenCalled();
           expect(await controller.getPhase()).toBe('writing');
         },
       );
@@ -4108,7 +4412,7 @@ function getOptions(
   return {
     messenger: getMessenger(getRootMessenger(authProvider)),
     authProvider,
-    lockProvider: new StubRecoveryLockProvider(),
+    lockProvider: new StubRecoveryLockProvider(authProvider),
     identifierAuthProvider: new StubIdentifierAuthProvider(),
     trustedIdentifierStore: new StubTrustedIdentifierStore([...TRUSTED]),
     escrows: [escrowA, escrowB],
