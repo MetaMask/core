@@ -110,7 +110,7 @@ export async function getFrameAccount({
   return PQ_7702_ACCOUNT;
 }
 
-export { getPQAccount, getPQAccountAddress } from './pq-account/pq-account.js';
+export { getPQAccount } from './pq-account/pq-account.js';
 export {
   PQ_7702_ACCOUNT,
   getPQ7702DelegatorAddress,

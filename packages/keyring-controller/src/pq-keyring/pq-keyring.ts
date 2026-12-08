@@ -3,6 +3,7 @@ import { bytesToHex, hexToBytes, isObject } from '@metamask/utils';
 import type { Hex, Json } from '@metamask/utils';
 
 import type { FrameTransactionKeyring } from '../types.js';
+import { getPQAccountAddress } from './account-address.js';
 import { ML_DSA_44, createLeanSPHINCSAlgorithm } from './algorithm.js';
 import type { PQKeyPair, PQSignatureAlgorithm } from './algorithm.js';
 import { derivePQKeyPair, derivePQRoot } from './derivation.js';
@@ -13,6 +14,12 @@ export const ML_DSA_44_KEYRING_TYPE = 'ML-DSA-44 Keyring';
 /** leanSPHINCS keyring type. */
 export const LEAN_SPHINCS_KEYRING_TYPE = 'leanSPHINCS Keyring';
 
+/** On-chain ID of ML-DSA-44, in the PQ account factory and DeleGator. */
+const ML_DSA_44_ALGORITHM_ID = 1;
+
+/** On-chain ID of leanSPHINCS, in the PQ account factory and DeleGator. */
+const LEAN_SPHINCS_ALGORITHM_ID = 2;
+
 const ROOT_DOMAIN = 'MetaMask PQ Keyring v1 ML-DSA-44';
 
 /**
@@ -22,13 +29,14 @@ const ROOT_DOMAIN = 'MetaMask PQ Keyring v1 ML-DSA-44';
 const LINKED_DOMAIN_SUFFIX = 'linked';
 
 export type PQKeyringOptions = {
-  /**
-   * Derive the account address controlled by a public key.
-   *
-   * @param publicKey - Public key.
-   * @returns Account address.
-   */
-  getAddress: (publicKey: Hex) => Hex;
+  /** Signature algorithm. */
+  algorithm: PQSignatureAlgorithm;
+
+  /** On-chain ID of the algorithm, committed to by account addresses. */
+  algorithmId: number;
+
+  /** Keyring type. */
+  type: string;
 };
 
 /** An account of another keyring whose frame transactions the keyring signs. */
@@ -76,7 +84,7 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
 
   readonly #algorithm: PQSignatureAlgorithm;
 
-  readonly #getAddress: (publicKey: Hex) => Hex;
+  readonly #algorithmId: number;
 
   #accounts: PQAccount[] = [];
 
@@ -84,13 +92,9 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
 
   #root?: Uint8Array;
 
-  constructor({
-    algorithm,
-    getAddress,
-    type,
-  }: PQKeyringOptions & { algorithm: PQSignatureAlgorithm; type: string }) {
+  constructor({ algorithm, algorithmId, type }: PQKeyringOptions) {
     this.#algorithm = algorithm;
-    this.#getAddress = getAddress;
+    this.#algorithmId = algorithmId;
     this.type = type;
   }
 
@@ -222,9 +226,10 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
 
     return {
       ...keyPair,
-      address: this.#getAddress(
+      address: getPQAccountAddress(
         bytesToHex(keyPair.publicKey),
-      ).toLowerCase() as Hex,
+        this.#algorithmId,
+      ),
       index,
     };
   }
@@ -285,8 +290,12 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
 export class MLDSA44Keyring extends PQKeyring {
   static type = ML_DSA_44_KEYRING_TYPE;
 
-  constructor(options: PQKeyringOptions) {
-    super({ ...options, algorithm: ML_DSA_44, type: ML_DSA_44_KEYRING_TYPE });
+  constructor() {
+    super({
+      algorithm: ML_DSA_44,
+      algorithmId: ML_DSA_44_ALGORITHM_ID,
+      type: ML_DSA_44_KEYRING_TYPE,
+    });
   }
 }
 
@@ -296,14 +305,13 @@ export class LeanSPHINCSKeyring extends PQKeyring {
 
   constructor({
     loadWasm,
-    ...options
-  }: PQKeyringOptions & {
+  }: {
     /** Load the leanSPHINCS WebAssembly module or its bytes. */
     loadWasm: () => Promise<BufferSource | WebAssembly.Module>;
   }) {
     super({
-      ...options,
       algorithm: createLeanSPHINCSAlgorithm(loadWasm),
+      algorithmId: LEAN_SPHINCS_ALGORITHM_ID,
       type: LEAN_SPHINCS_KEYRING_TYPE,
     });
   }

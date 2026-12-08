@@ -1,3 +1,4 @@
+export { PQ_ACCOUNT_FACTORY, getPQAccountAddress } from './account-address.js';
 export {
   LEAN_SPHINCS_NAME,
   ML_DSA_44,

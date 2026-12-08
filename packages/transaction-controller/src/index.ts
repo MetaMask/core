@@ -164,7 +164,6 @@ export {
   getPQ7702RegisterKeyData,
   getPQ7702RegisterKeyKeyringType,
   getPQAccount,
-  getPQAccountAddress,
   getPQAlgorithmId,
   getPQKeyringType,
   isPQ7702AdoptedCode,

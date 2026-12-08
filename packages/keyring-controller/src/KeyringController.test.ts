@@ -2225,10 +2225,6 @@ describe('KeyringController', () => {
     const hash =
       '0x1111111111111111111111111111111111111111111111111111111111111111';
 
-    const getAddress = (): Hex => '0x00000000000000000000000000000000000000AA';
-
-    const pqAddress = '0x00000000000000000000000000000000000000aa';
-
     /**
      * Run a callback with a controller containing one ML-DSA-44 account.
      *
@@ -2239,12 +2235,13 @@ describe('KeyringController', () => {
       fn: (args: {
         controller: KeyringController;
         hdAddress: string;
+        pqAddress: string;
       }) => Promise<void>,
     ): Promise<void> =>
       await withController(
         {
           keyringBuilders: [
-            Object.assign(() => new MLDSA44Keyring({ getAddress }), {
+            Object.assign(() => new MLDSA44Keyring(), {
               type: ML_DSA_44_KEYRING_TYPE,
             }),
           ],
@@ -2258,6 +2255,7 @@ describe('KeyringController', () => {
           await fn({
             controller,
             hdAddress: initialState.keyrings[0].accounts[0],
+            pqAddress: controller.state.keyrings[1].accounts[0],
           });
         },
       );
@@ -2267,7 +2265,7 @@ describe('KeyringController', () => {
 
     describe('getFramePublicKey', () => {
       it('returns the public key from the keyring', async () => {
-        await withPQAccount(async ({ controller }) => {
+        await withPQAccount(async ({ controller, pqAddress }) => {
           const publicKey = await controller.getFramePublicKey({
             from: pqAddress,
           });
@@ -2342,7 +2340,7 @@ describe('KeyringController', () => {
 
     describe('linkFrameAccount', () => {
       it('adds the account to the keyring frame accounts in state', async () => {
-        await withPQAccount(async ({ controller, hdAddress }) => {
+        await withPQAccount(async ({ controller, hdAddress, pqAddress }) => {
           await controller.linkFrameAccount({
             from: hdAddress,
             keyringType: ML_DSA_44_KEYRING_TYPE,
@@ -2362,7 +2360,7 @@ describe('KeyringController', () => {
 
     describe('signFrameTransactionHash', () => {
       it('signs the hash with the keyring', async () => {
-        await withPQAccount(async ({ controller }) => {
+        await withPQAccount(async ({ controller, pqAddress }) => {
           const publicKey = await controller.getFramePublicKey({
             from: pqAddress,
           });

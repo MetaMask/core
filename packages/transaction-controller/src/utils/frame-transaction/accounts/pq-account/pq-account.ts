@@ -1,10 +1,4 @@
-import {
-  add0x,
-  bytesToHex,
-  concatBytes,
-  hexToBytes,
-  remove0x,
-} from '@metamask/utils';
+import { bytesToHex, concatBytes, hexToBytes } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
 
@@ -67,29 +61,6 @@ export function getPQAccount(keyringType: string): FrameAccount {
  */
 export function getPQKeyHash(publicKey: Hex): Hex {
   return bytesToHex(keccak256(hexToBytes(publicKey)));
-}
-
-/**
- * Get the counterfactual PQ account address for a public key.
- *
- * @param publicKey - Public key.
- * @param keyringType - Type of the keyring holding the key.
- * @returns CREATE2 address deployed by the factory.
- */
-export function getPQAccountAddress(publicKey: Hex, keyringType: string): Hex {
-  const key = getPQAccountKey(publicKey, keyringType);
-  const initCodeHash = keccak256(
-    concatBytes([hexToBytes(PQ_ACCOUNT_CONFIG.initCode), key]),
-  );
-  const hash = keccak256(
-    concatBytes([
-      new Uint8Array([0xff]),
-      hexToBytes(PQ_ACCOUNT_CONFIG.factoryAddress),
-      keccak256(key),
-      initCodeHash,
-    ]),
-  );
-  return add0x(remove0x(bytesToHex(hash)).slice(24));
 }
 
 /**

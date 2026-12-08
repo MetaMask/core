@@ -11,7 +11,6 @@ import {
   getPQ7702Key,
   getPQ7702RegisterKeyData,
   getPQ7702RegisterKeyKeyringType,
-  getPQAccountAddress,
   isPQ7702DisableECDSAData,
   isPQ7702RegisterKeyData,
 } from './index.js';
@@ -237,20 +236,6 @@ describe('Frame accounts', () => {
       ).toBeUndefined();
 
       expect(rpcRequestMock).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('PQ account', () => {
-    it('derives a different address per keyring type', () => {
-      expect(getPQAccountAddress('0x12', ML_DSA_44_KEYRING_TYPE)).not.toBe(
-        getPQAccountAddress('0x12', LEAN_SPHINCS_KEYRING_TYPE),
-      );
-    });
-
-    it('throws for unsupported keyring types', () => {
-      expect(() => getPQAccountAddress('0x12', 'HD Key Tree')).toThrow(
-        'Unsupported post-quantum keyring type: HD Key Tree',
-      );
     });
   });
 

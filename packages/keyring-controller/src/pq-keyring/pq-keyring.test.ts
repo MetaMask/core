@@ -1,10 +1,10 @@
-import { bytesToHex, hexToBytes } from '@metamask/utils';
+import { hexToBytes } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
-import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
 import { ml_dsa44 as mlDsa44 } from '@noble/post-quantum/ml-dsa.js';
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it, vi } from 'vitest';
 
+import { getPQAccountAddress } from './account-address.js';
 import { ML_DSA_44, createLeanSPHINCSAlgorithm } from './algorithm.js';
 import type { PQSignatureAlgorithm } from './algorithm.js';
 import {
@@ -37,17 +37,6 @@ async function loadWasm(): Promise<Buffer> {
 const LEAN_SPHINCS = createLeanSPHINCSAlgorithm(loadWasm);
 
 /**
- * Derive a mock address from a public key.
- *
- * @param publicKey - Public key.
- * @returns Address.
- */
-function getAddress(publicKey: Hex): Hex {
-  const address = bytesToHex(keccak256(hexToBytes(publicKey)).slice(12));
-  return `0x${address.slice(2).toUpperCase()}`;
-}
-
-/**
  * Create a keyring with the mock root.
  *
  * @param state - Additional serialized state.
@@ -56,19 +45,28 @@ function getAddress(publicKey: Hex): Hex {
 async function createKeyring(
   state: Record<string, unknown> = {},
 ): Promise<PQKeyring> {
-  const keyring = new MLDSA44Keyring({ getAddress });
+  const keyring = new MLDSA44Keyring();
   await keyring.deserialize({ accounts: [], root: ROOT_MOCK, ...state });
   return keyring;
 }
 
+describe('getPQAccountAddress', () => {
+  it('derives the PQ account factory CREATE2 address', () => {
+    expect(getPQAccountAddress('0x12', 1)).toBe(
+      '0x8fb59644f4e538b28766480e8b3823d4126018f5',
+    );
+    expect(getPQAccountAddress('0x12', 2)).toBe(
+      '0x92bf9b649f881b15f08a794b7b2a2125dbde11e5',
+    );
+  });
+});
+
 describe('PQKeyring', () => {
   it('has the keyring types', () => {
     expect(MLDSA44Keyring.type).toBe(ML_DSA_44_KEYRING_TYPE);
-    expect(new MLDSA44Keyring({ getAddress }).type).toBe(
-      ML_DSA_44_KEYRING_TYPE,
-    );
+    expect(new MLDSA44Keyring().type).toBe(ML_DSA_44_KEYRING_TYPE);
     expect(LeanSPHINCSKeyring.type).toBe(LEAN_SPHINCS_KEYRING_TYPE);
-    expect(new LeanSPHINCSKeyring({ getAddress, loadWasm }).type).toBe(
+    expect(new LeanSPHINCSKeyring({ loadWasm }).type).toBe(
       LEAN_SPHINCS_KEYRING_TYPE,
     );
   });
@@ -86,7 +84,7 @@ describe('PQKeyring', () => {
 
   it('derives different accounts from different roots', async () => {
     const first = await createKeyring();
-    const second = new MLDSA44Keyring({ getAddress });
+    const second = new MLDSA44Keyring();
     await second.deserialize({
       accounts: [],
       root: getPQKeyringRoot(new Uint8Array(64).fill(8)),
@@ -126,7 +124,7 @@ describe('PQKeyring', () => {
 
   it('uses independent keys per algorithm', async () => {
     const mlDsa = await createKeyring();
-    const leanSPHINCS = new LeanSPHINCSKeyring({ getAddress, loadWasm });
+    const leanSPHINCS = new LeanSPHINCSKeyring({ loadWasm });
     await leanSPHINCS.deserialize({ accounts: [], root: ROOT_MOCK });
 
     const [mlDsaAddress] = await mlDsa.addAccounts(1);
@@ -136,7 +134,7 @@ describe('PQKeyring', () => {
   });
 
   it('signs with leanSPHINCS', async () => {
-    const keyring = new LeanSPHINCSKeyring({ getAddress, loadWasm });
+    const keyring = new LeanSPHINCSKeyring({ loadWasm });
     await keyring.deserialize({ accounts: [], root: ROOT_MOCK });
     const [address] = await keyring.addAccounts(1);
     const publicKey = await keyring.getFramePublicKey(address);
@@ -148,7 +146,7 @@ describe('PQKeyring', () => {
 
     expect(hexToBytes(publicKey)).toHaveLength(32);
     expect(hexToBytes(signature)).toHaveLength(7740);
-    expect(getAddress(publicKey).toLowerCase()).toBe(address);
+    expect(getPQAccountAddress(publicKey, 2)).toBe(address);
   });
 
   it('signs for linked accounts with independent keys', async () => {
@@ -193,7 +191,7 @@ describe('PQKeyring', () => {
   });
 
   it('serializes to empty state without a root', async () => {
-    const keyring = new MLDSA44Keyring({ getAddress });
+    const keyring = new MLDSA44Keyring();
     await keyring.deserialize();
 
     expect(await keyring.serialize()).toStrictEqual({});
@@ -208,7 +206,7 @@ describe('PQKeyring', () => {
   });
 
   it('throws when adding accounts without a root', async () => {
-    const keyring = new MLDSA44Keyring({ getAddress });
+    const keyring = new MLDSA44Keyring();
 
     await expect(keyring.addAccounts(1)).rejects.toThrow(
       'PQ keyring has no root; create it from the SRP',
@@ -222,7 +220,7 @@ describe('PQKeyring', () => {
     const publicKey = await keyring.getFramePublicKey(address);
 
     expect(hexToBytes(publicKey)).toHaveLength(1312);
-    expect(getAddress(publicKey).toLowerCase()).toBe(address);
+    expect(getPQAccountAddress(publicKey, 1)).toBe(address);
   });
 
   it('signs a hash that verifies with the public key', async () => {
@@ -256,7 +254,7 @@ describe('PQKeyring', () => {
 
     const keyring = new PQKeyring({
       algorithm,
-      getAddress: (): Hex => '0x00000000000000000000000000000000000000AA',
+      algorithmId: 1,
       type: 'Test Keyring',
     });
     await keyring.deserialize({ accounts: [0], root: ROOT_MOCK });
@@ -264,7 +262,7 @@ describe('PQKeyring', () => {
     const [address] = await keyring.getAccounts();
 
     expect(keyring.type).toBe('Test Keyring');
-    expect(address).toBe(ADDRESS_MOCK);
+    expect(address).toBe(getPQAccountAddress('0x01', 1));
     expect(await keyring.getFramePublicKey(address)).toBe('0x01');
     expect(await keyring.signFrameTransactionHash(address, '0x03')).toBe(
       '0x0203',

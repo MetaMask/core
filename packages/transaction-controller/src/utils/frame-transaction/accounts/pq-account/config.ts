@@ -12,7 +12,8 @@ export const PQ_ACCOUNT_CONFIG = {
 
   /**
    * Stateless CREATE2 factory deploying PQ accounts of any supported
-   * algorithm, with salt `keccak256(algorithm || keyHash)`.
+   * algorithm, with salt `keccak256(algorithm || keyHash)`. Must match the
+   * factory the PQ keyrings derive account addresses from.
    */
   factoryAddress: '0x57Be249256bEC2F121007744fF64D139975f5E0c' as Hex,
 
