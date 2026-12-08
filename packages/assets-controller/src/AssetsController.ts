@@ -5,7 +5,11 @@ import type {
   AccountTreeControllerSelectedAccountGroupChangeEvent,
   AccountTreeControllerUninitializedEvent,
 } from '@metamask/account-tree-controller';
-import type { AccountsControllerGetSelectedAccountAction } from '@metamask/accounts-controller';
+import type {
+  AccountsControllerAccountsAddedEvent,
+  AccountsControllerAccountsRemovedEvent,
+  AccountsControllerGetSelectedAccountAction,
+} from '@metamask/accounts-controller';
 import type {
   AuthenticatedUserStorageServiceGetUserAssetsAction,
   AuthenticatedUserStorageServiceHideTokensAction,
@@ -352,6 +356,11 @@ type AllowedEvents =
   | AccountTreeControllerSelectedAccountGroupChangeEvent
   | AccountTreeControllerInitializedEvent
   | AccountTreeControllerUninitializedEvent
+  // Mid-session account membership changes (same-group Snap recreate, etc.)
+  // — selectedAccountGroupChange alone misses these because the group id is
+  // unchanged.
+  | AccountsControllerAccountsAddedEvent
+  | AccountsControllerAccountsRemovedEvent
   | ClientControllerStateChangeEvent
   | KeyringControllerLockEvent
   | KeyringControllerUnlockEvent
@@ -1127,6 +1136,23 @@ export class AssetsController extends BaseController<
     this.messenger.subscribe('AccountTreeController:uninitialized', () => {
       this.#updateActive();
     });
+
+    // Same-group Snap recreate (and other mid-session creates) do not change
+    // the selected group id, so selectedAccountGroupChange never fires. Fetch
+    // the new accounts from the event payload directly — do not wait for
+    // AccountTree / selection to catch up.
+    this.messenger.subscribe(
+      'AccountsController:accountsAdded',
+      (accounts) => {
+        this.#handleAccountsAdded(accounts).catch(console.error);
+      },
+    );
+    this.messenger.subscribe(
+      'AccountsController:accountsRemoved',
+      (accountIds) => {
+        this.#handleAccountsRemoved(accountIds);
+      },
+    );
 
     // Subscribe to network enablement changes (only enabledNetworkMap)
     this.messenger.subscribe(
@@ -3613,6 +3639,69 @@ export class AssetsController extends BaseController<
       this.#subscribeAssets({ skipInitialFetch: true });
     } finally {
       releaseLock();
+    }
+  }
+
+  /**
+   * Refresh balances for accounts created while tracking is already running.
+   *
+   * Covers same-group Snap recreate (delete + create at the same groupIndex)
+   * where `selectedAccountGroupChange` is a no-op because the group id did
+   * not change. Uses the event payload so we do not depend on selection or
+   * AccountTree having caught up yet.
+   *
+   * @param accounts - Newly added accounts from `AccountsController:accountsAdded`.
+   */
+  async #handleAccountsAdded(accounts: InternalAccount[]): Promise<void> {
+    if (this.#activeSubscriptions.size === 0 || accounts.length === 0) {
+      return;
+    }
+
+    log('Accounts added', {
+      accountCount: accounts.length,
+      accountIds: accounts.map((account) => account.id),
+    });
+
+    const releaseLock = await this.#accountRefreshMutex.acquire();
+    try {
+      await this.getAssets(accounts, {
+        chainIds: [...this.#enabledChains],
+        forceUpdate: true,
+      });
+      this.#subscribeAssets({ skipInitialFetch: true });
+    } finally {
+      releaseLock();
+    }
+  }
+
+  /**
+   * Drop per-account asset bags when accounts are removed so stale balances
+   * cannot linger under deleted ids (e.g. after same-group Snap recreate).
+   *
+   * @param accountIds - Removed account ids from `AccountsController:accountsRemoved`.
+   */
+  #handleAccountsRemoved(accountIds: string[]): void {
+    if (accountIds.length === 0) {
+      return;
+    }
+
+    log('Accounts removed', { accountIds });
+
+    this.update((state) => {
+      for (const accountId of accountIds) {
+        delete state.assetsBalance[accountId];
+        delete state.customAssets[accountId];
+        if (state.assetsLoadingStatus) {
+          delete state.assetsLoadingStatus[accountId];
+        }
+        if (state.assetsBackgroundLoadingStatus) {
+          delete state.assetsBackgroundLoadingStatus[accountId];
+        }
+      }
+    });
+
+    if (this.#activeSubscriptions.size > 0) {
+      this.#subscribeAssets({ skipInitialFetch: true });
     }
   }
 
