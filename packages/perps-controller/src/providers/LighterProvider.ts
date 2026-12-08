@@ -18287,7 +18287,7 @@ export class LighterProvider implements PerpsProvider {
               fill.timestamp >= params.startTime) &&
             (params?.endTime === undefined || fill.timestamp <= params.endTime)
           ) {
-            fills.push(fill);
+            fills.push({ ...fill, isUnaggregated: true });
           }
           if (
             params?.startTime !== undefined &&
@@ -18449,11 +18449,19 @@ export class LighterProvider implements PerpsProvider {
             timestamp,
           });
           if (rows.length >= requestedLimit) {
-            return rows;
+            break;
           }
         }
-        if (useDefaultPage || !nextCursor || positionFundings.length === 0) {
+        if (
+          !nextCursor ||
+          positionFundings.length === 0 ||
+          (!useDefaultPage && rows.length >= requestedLimit)
+        ) {
           return rows;
+        }
+        // The implicit page is a read budget, not a caller-requested limit.
+        if (useDefaultPage) {
+          break;
         }
         cursor = nextCursor;
       }

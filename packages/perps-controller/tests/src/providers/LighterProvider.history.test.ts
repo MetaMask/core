@@ -358,26 +358,38 @@ describe('LighterProvider history', () => {
       throwOnUnavailable: true,
     });
     expect(rows.map(({ timestamp }) => timestamp)).toStrictEqual([4000]);
+    expect(rows[0]).not.toHaveProperty('historyTruncated');
   });
 
-  it('keeps the newest 50 rows by default and does not follow their cursor', async () => {
-    const { provider, clientInstance } = buildProvider();
-    clientInstance.getPositionFundings
-      .mockResolvedValueOnce({
+  it.each([
+    { nextCursor: undefined, markedTimestamps: [] },
+    { nextCursor: 'next-page', markedTimestamps: [51000] },
+  ])(
+    'reads only the default funding page (next cursor: $nextCursor)',
+    async ({ nextCursor, markedTimestamps }) => {
+      const { provider, clientInstance } = buildProvider();
+      clientInstance.getPositionFundings.mockResolvedValueOnce({
         code: 200,
-        nextCursor: 'unused',
+        nextCursor,
         positionFundings: Array.from({ length: 50 }, (_, index) => ({
           ...fundingEntry,
           timestamp: 100 - index,
         })),
-      })
-      .mockRejectedValue(new Error('queried past default page'));
+      });
 
-    const rows = await provider.getFunding();
-    expect(rows.map(({ timestamp }) => timestamp)).toStrictEqual(
-      Array.from({ length: 50 }, (_, index) => (100 - index) * 1000),
-    );
-  });
+      const rows = await provider.getFunding();
+
+      expect(rows.map(({ timestamp }) => timestamp)).toStrictEqual(
+        Array.from({ length: 50 }, (_, index) => (100 - index) * 1000),
+      );
+      expect(
+        rows
+          .filter(({ historyTruncated }) => historyTruncated)
+          .map(({ timestamp }) => timestamp),
+      ).toStrictEqual(markedTimestamps);
+      expect(clientInstance.getPositionFundings).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it('stops on an empty page even if it has a cursor', async () => {
     const { provider, clientInstance } = buildProvider();
@@ -612,6 +624,9 @@ describe('LighterProvider history', () => {
       '11',
       '11',
     ]);
+    expect(
+      executions.map(({ isUnaggregated }) => isUnaggregated),
+    ).toStrictEqual([true, true]);
     expect(executions[0]?.fillId).toBeDefined();
     expect(executions[1]?.fillId).not.toBe(executions[0]?.fillId);
   });

@@ -2157,6 +2157,8 @@ export type OrderFill = {
    * hash), Lighter `tradeId`.
    */
   fillId?: string;
+  /** True when the history provider explicitly returns raw executions without time grouping. */
+  isUnaggregated?: true;
   symbol: string; // Asset symbol
   side: string; // Normalized order side ('buy' or 'sell')
   size: string; // Fill size
@@ -2271,7 +2273,7 @@ export type GetOrderFillsParams = {
   startTime?: number; // Optional: start timestamp (Unix milliseconds)
   endTime?: number; // Optional: end timestamp (Unix milliseconds)
   limit?: number; // Optional: max number of results for pagination
-  /** Hyperliquid grouping hint. Lighter always returns one fill per execution. */
+  /** Hyperliquid grouping hint. Lighter always marks its per-execution rows as unaggregated. */
   aggregateByTime?: boolean;
 };
 

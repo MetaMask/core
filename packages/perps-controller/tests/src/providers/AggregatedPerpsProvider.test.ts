@@ -1003,6 +1003,7 @@ describe('AggregatedPerpsProvider', () => {
       mockLighterProvider.getOrderFills.mockResolvedValue([
         {
           orderId: '2',
+          isUnaggregated: true,
           symbol: 'ETH',
           side: 'sell',
           size: '1',
@@ -1021,7 +1022,11 @@ describe('AggregatedPerpsProvider', () => {
 
       expect(result).toHaveLength(2);
       expect(result).toContainEqual(
-        expect.objectContaining({ orderId: '2', providerId: 'lighter' }),
+        expect.objectContaining({
+          orderId: '2',
+          providerId: 'lighter',
+          isUnaggregated: true,
+        }),
       );
       expect(result).toContainEqual(
         expect.objectContaining({ orderId: '1', providerId: 'hyperliquid' }),
@@ -1230,7 +1235,7 @@ describe('AggregatedPerpsProvider', () => {
       },
     );
 
-    it('bounds merged funding at a truncated venue and reports the partial range in strict mode', async () => {
+    it('keeps older healthy funding in best-effort mode but bounds the strict partial range', async () => {
       const payment = { symbol: 'BTC', amountUsd: '1', timestamp: 200 };
       const cutoff = {
         ...payment,
@@ -1246,7 +1251,10 @@ describe('AggregatedPerpsProvider', () => {
         { ...payment, providerId: 'hyperliquid' },
         { ...cutoff, providerId: 'lighter' },
       ];
-      expect(await aggregatedProvider.getFunding()).toStrictEqual(rows);
+      expect(await aggregatedProvider.getFunding()).toStrictEqual([
+        ...rows,
+        { ...payment, timestamp: 50, providerId: 'hyperliquid' },
+      ]);
       await expect(
         aggregatedProvider.getFunding({ throwOnUnavailable: true }),
       ).rejects.toMatchObject({

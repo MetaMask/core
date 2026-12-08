@@ -80,9 +80,13 @@ Clients that overlay live values on rows before sorting (Mobile's `usePerpsTopMo
 | `buildProviderCacheKey`                                                               | The `provider:network` key the controller caches per-venue data under                                                                                                                                                                                                                                                |
 | `calculateAccountReturnOnEquity`                                                      | Account return on equity in percent from its totals, `ΣunrealizedPnl / ΣmarginUsed`, as REST and aggregated account states report it. The Hyperliquid account stream's `returnOnEquity` is instead the margin-weighted venue position RoE, and venue RoE is over each position's entry margin, so the two can differ |
 
-`aggregateByTime` does not imply one row per trade across venues: Hyperliquid can return time-grouped fills while Lighter returns executions. Group by `getFillAggregationKey` before counting trades or displaying combined size; leave fills without a key separate.
+`aggregateByTime` does not imply one row per trade across venues. Lighter history rows report `isUnaggregated: true` because they are individual executions, even when grouping was requested. An absent flag does not guarantee grouping. Group by `getFillAggregationKey` before counting trades or displaying combined size; leave fills without a key separate.
 
 A missing or unreadable number gives `undefined` rather than 0: the whole result for the scalar helpers, the affected fields for `estimateOrderBookSlippage`, and the position unchanged for `recomputePositionAtPrice`. `isPriceOutsideDeviationBand` fails open instead: it returns `false` for unusable input so an unknown price never blocks an order.
+
+## Funding history coverage
+
+Lighter's default read returns up to 50 payments and marks the oldest `historyTruncated: true` if more pages remain, even when `throwOnUnavailable` is set on the direct venue. For more coverage, fetch explicit time windows and check for the marker again. Best-effort aggregated reads keep all available rows; a different venue's older rows don't imply complete coverage for Lighter. Inspect the marker by `providerId` before advancing a window cursor. Strict aggregate reads report `HISTORY_TRUNCATED` for that venue and return the common time range in `HistoryDiscoveryError.partial` (narrow `method` to `getFunding` for the funding rows).
 
 ## Leverage display
 
@@ -114,6 +118,15 @@ Pass tiers from `resolveHyperLiquidMarginTiers`; do not assume a default max lev
 `previewPositionModify` on a HyperLiquid Cross position returns the same `open` / `full_close` / `none` shapes as isolated. `resulting.margin` is the resulting notional at `leverage`, and `resulting.leverage` is `leverage`. An unavailable `resulting.liquidationPrice` carries `reason: 'covered_by_account'` (render N/A) or `'missing_inputs'` (the account's Cross figures, the fee of an add or flip, or the tiers are unknown; the account holds no Cross position in that market (none, or an isolated one), or its position value is unknown). When the account read succeeds, the projection starts from the position the account holds, not the `position` passed in. Isolated previews and `current.*` omit `reason`. HyperLiquid no longer returns `reason: 'cross_margin'`.
 
 Clients that map every `PerpsErrorCode` need entries for `ORDERS_FAILED`, `LIQUIDATION_PRICE_UNAVAILABLE` and `MARKET_NOT_FOUND` when they bump this package. Use `perps.errors.ordersFailed` for an unavailable orders read, `perps.errors.liquidationPriceUnavailable` for an unavailable estimate and `perps.errors.marketNotFound` when `getMarketMeta` finds no market with that symbol. Update Mobile's exhaustive map and Extension's map and coverage test.
+
+Also add these history codes to exhaustive `PerpsErrorCode` maps and their tests (including Mobile and Extension):
+
+| Code                      | Locale key                           |
+| ------------------------- | ------------------------------------ |
+| `HISTORY_INVALID_REQUEST` | `perps.errors.historyInvalidRequest` |
+| `HISTORY_TRUNCATED`       | `perps.errors.historyTruncated`      |
+| `HISTORY_FAILED`          | `perps.errors.historyFailed`         |
+| `HISTORY_UNSUPPORTED`     | `perps.errors.historyUnsupported`    |
 
 ## Error copy
 

@@ -4,11 +4,11 @@ What `LighterProvider` declares and implements. Lighter is a POC provider; how i
 
 ## Activity history
 
-| Read          | Lighter behavior                                                                                                                                                                                                                                                                           |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Fills         | One row per execution even with `aggregateByTime`; at most one REST page.                                                                                                                                                                                                                  |
-| Funding       | Inclusive millisecond bounds, newest first. Defaults to 50 recent payments without a range or limit. The requested limit applies across pages; `offset` is not supported. After five pages, `historyTruncated: true` on the oldest returned payment signals that older results may remain. |
-| Account scope | Explicit accounts must match the selected wallet. Invalid account or inverted funding bounds reject with `HISTORY_INVALID_REQUEST` in both read modes.                                                                                                                                     |
+| Read          | Lighter behavior                                                                                                                                                                                                                                                                                                  |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fills         | One row per execution, marked `isUnaggregated: true` even with `aggregateByTime`; the result limit is clamped to one REST page.                                                                                                                                                                                   |
+| Funding       | Inclusive millisecond bounds, newest first. Defaults to 50 recent payments without a range or limit. The requested limit applies across pages; `offset` is not supported. If the default page or the five-page budget runs out while more pages remain, the oldest returned payment has `historyTruncated: true`. |
+| Account scope | Explicit accounts must match the selected wallet. Invalid account or inverted funding bounds reject with `HISTORY_INVALID_REQUEST` in both read modes.                                                                                                                                                            |
 
 ## Batch cancellation and closing
 

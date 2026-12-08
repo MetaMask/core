@@ -575,11 +575,11 @@ export class AggregatedPerpsProvider implements PerpsProvider {
       }
       return result.value;
     });
-    // Keep a common time range: older rows from the other venues would imply coverage we do not have.
+    // Strict callers get a common time range; best-effort callers keep every venue's available rows.
     const rows =
-      cutoff === -Infinity
-        ? successful
-        : successful.filter((row) => options.getTimestamp(row) >= cutoff);
+      options.throwOnUnavailable && cutoff !== -Infinity
+        ? successful.filter((row) => options.getTimestamp(row) >= cutoff)
+        : successful;
     rows.sort(
       (first, second) =>
         options.getTimestamp(second) - options.getTimestamp(first),
