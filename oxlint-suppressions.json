@@ -1038,9 +1038,6 @@
     },
     "typescript/no-unsafe-call": {
       "count": 1
-    },
-    "vitest/no-commented-out-tests": {
-      "count": 1
     }
   },
   "packages/assets-controllers/src/Standards/ERC20Standard.ts": {
