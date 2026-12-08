@@ -433,6 +433,10 @@ export const PERPS_ERROR_COPY: Readonly<
     defaultMessage:
       'Unable to load activity history. Please refresh and try again.',
   },
+  [PERPS_ERROR_CODES.HISTORY_UNSUPPORTED]: {
+    key: 'perps.errors.historyUnsupported',
+    defaultMessage: 'Activity history is unavailable for this account.',
+  },
   [PERPS_ERROR_CODES.ORDERS_STREAM_PAUSED]: {
     key: 'perps.errors.ordersStreamPaused',
     defaultMessage: 'Your open orders will appear once trading is set up.',

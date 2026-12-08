@@ -2263,7 +2263,7 @@ export type PerpsUserDataSnapshot = {
 };
 
 export type GetOrderFillsParams = {
-  /** Reject unavailable history with HISTORY_FAILED. Aggregated reads throw
+  /** Reject unavailable history with a venue error code. Aggregated reads throw
    * HistoryDiscoveryError with the successfully fetched rows. */
   throwOnUnavailable?: boolean;
   accountId?: CaipAccountId; // Optional: defaults to selected account
@@ -2280,7 +2280,7 @@ export type GetOrderFillsParams = {
  * Subset of GetOrderFillsParams for cache filtering.
  */
 export type GetOrFetchFillsParams = {
-  /** Reject unavailable history with HISTORY_FAILED. Aggregated reads throw
+  /** Reject unavailable history with a venue error code. Aggregated reads throw
    * HistoryDiscoveryError with the successfully fetched rows. */
   throwOnUnavailable?: boolean;
   startTime?: number; // Optional: start timestamp (Unix milliseconds)
@@ -2312,7 +2312,7 @@ export type PerpsReadOptions = {
 };
 
 export type GetFundingParams = {
-  /** Reject unavailable history with HISTORY_FAILED. Aggregated reads throw
+  /** Reject unavailable history with a venue error code. Aggregated reads throw
    * HistoryDiscoveryError with the successfully fetched rows. */
   throwOnUnavailable?: boolean;
   accountId?: CaipAccountId; // Optional: defaults to selected account
@@ -4200,7 +4200,7 @@ export type PerpsProvider = {
    * Get user non-funding ledger updates (deposits, transfers, withdrawals)
    */
   getUserNonFundingLedgerUpdates(params?: {
-    /** Reject unavailable history with HISTORY_FAILED. Aggregated reads throw
+    /** Reject unavailable history with a venue error code. Aggregated reads throw
      * HistoryDiscoveryError with the successfully fetched rows. */
     throwOnUnavailable?: boolean;
     accountId?: string;
@@ -4221,7 +4221,7 @@ export type PerpsProvider = {
    * Get user history (deposits, withdrawals, transfers)
    */
   getUserHistory(params?: {
-    /** Reject unavailable history with HISTORY_FAILED. Aggregated reads throw
+    /** Reject unavailable history with a venue error code. Aggregated reads throw
      * HistoryDiscoveryError with the successfully fetched rows. */
     throwOnUnavailable?: boolean;
     accountId?: CaipAccountId;

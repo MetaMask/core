@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add venue attribution in `data.providerId` for locally recorded Perps deposits and withdrawals. ([#11986](https://github.com/MetaMask/core/pull/11986))
+
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.8.0` ([#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997))
@@ -15,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Classify local `perpsLighterDeposit` and `perpsLighterDepositAndOrder` transactions as Perps add-funds activity and `perpsLighterWithdraw` as Perps withdrawal activity. Locally recorded Perps deposits and withdrawals now carry the venue in `data.providerId`. ([#11986](https://github.com/MetaMask/core/pull/11986))
+- Classify local `perpsLighterDeposit` and `perpsLighterDepositAndOrder` transactions as Perps add-funds activity and `perpsLighterWithdraw` as Perps withdrawal activity. ([#11986](https://github.com/MetaMask/core/pull/11986))
 
 ## [3.5.0]
 

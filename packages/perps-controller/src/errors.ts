@@ -136,15 +136,14 @@ export function createTpslLegReplaceUnsupportedError(): PerpsControllerError {
  * Classify a strict history read failure without exposing a venue message.
  *
  * @param cause - The original provider error for diagnostics.
+ * @param errorCode - The provider's classification, if more specific than HISTORY_FAILED.
  * @returns A history read error with a stable client-facing code.
  */
-export function createHistoryReadError(cause: unknown): PerpsControllerError {
-  return new PerpsControllerError(
-    PERPS_ERROR_CODES.HISTORY_FAILED,
-    PERPS_ERROR_CODES.HISTORY_FAILED,
-    undefined,
-    { cause },
-  );
+export function createHistoryReadError(
+  cause: unknown,
+  errorCode: PerpsErrorCode = PERPS_ERROR_CODES.HISTORY_FAILED,
+): PerpsControllerError {
+  return new PerpsControllerError(errorCode, errorCode, undefined, { cause });
 }
 
 type VenueReadFailure<TFailure extends object> = {
@@ -153,9 +152,7 @@ type VenueReadFailure<TFailure extends object> = {
 
 type OrderReadFailure = VenueReadFailure<{ error: string }>;
 
-type HistoryReadFailure = VenueReadFailure<{
-  errorCode: typeof PERPS_ERROR_CODES.HISTORY_FAILED;
-}>;
+type HistoryReadFailure = VenueReadFailure<{ errorCode: PerpsErrorCode }>;
 
 /** Strict discovery was incomplete; known venue orders and local handles remain usable. */
 export class OrderDiscoveryError extends Error {

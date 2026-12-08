@@ -3562,6 +3562,56 @@ describe('LighterProvider', () => {
       },
     );
 
+    describe.each([
+      ['getOrderFills', 'getTrades', { trades: [] }],
+      ['getOrFetchFills', 'getTrades', { trades: [] }],
+      ['getFunding', 'getPositionFundings', { positionFundings: [] }],
+      ['getUserNonFundingLedgerUpdates', 'getDepositHistory', { deposits: [] }],
+      ['getUserHistory', 'getDepositHistory', { deposits: [] }],
+    ] as const)(
+      '%s strict capability and lifecycle failures',
+      (method, endpoint, response) => {
+        it('distinguishes an unsupported account from a retryable read failure', async () => {
+          const { provider, clientInstance } = buildProvider();
+          clientInstance.getAccountByIndex.mockResolvedValue({
+            code: 200,
+            accounts: [{ ...ACCOUNT, accountType: 1 }],
+          });
+
+          await expect(
+            provider[method]({ throwOnUnavailable: true }),
+          ).rejects.toMatchObject({
+            errorCode: 'HISTORY_UNSUPPORTED',
+            message: 'HISTORY_UNSUPPORTED',
+            cause: expect.objectContaining({
+              message: expect.stringContaining('Premium accounts'),
+            }),
+          });
+          await expect(provider[method]()).rejects.toThrow('Premium accounts');
+          expect(clientInstance[endpoint]).not.toHaveBeenCalled();
+        });
+
+        it('classifies an in-flight account switch as stale', async () => {
+          const { provider, clientInstance, getUserAddressMock } =
+            buildProvider();
+          clientInstance[endpoint].mockImplementationOnce(async () => {
+            getUserAddressMock.mockReturnValue('0xbbbb');
+            return { code: 200, ...response };
+          });
+
+          await expect(
+            provider[method]({ throwOnUnavailable: true }),
+          ).rejects.toMatchObject({
+            errorCode: 'PROVIDER_LIFECYCLE_STALE',
+            message: 'PROVIDER_LIFECYCLE_STALE',
+            cause: expect.objectContaining({
+              name: 'LighterSessionCancelledError',
+            }),
+          });
+        });
+      },
+    );
+
     const fundingEntry = {
       marketId: 1,
       fundingId: 1,

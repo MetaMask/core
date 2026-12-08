@@ -6,7 +6,10 @@ import {
   PERPS_CONSTANTS,
   PROVIDER_CONFIG,
 } from '../../../src/constants/perpsConfig.js';
-import { HistoryDiscoveryError } from '../../../src/errors.js';
+import {
+  HistoryDiscoveryError,
+  PerpsControllerError,
+} from '../../../src/errors.js';
 import {
   PERPS_ERROR_CODES,
   isPerpsErrorCode,
@@ -1203,6 +1206,25 @@ describe('AggregatedPerpsProvider', () => {
         expect(await aggregatedProvider[method]()).toStrictEqual(rows);
       });
     });
+
+    it.each(['HISTORY_UNSUPPORTED', 'PROVIDER_LIFECYCLE_STALE'] as const)(
+      'preserves the venue code %s alongside healthy history',
+      async (errorCode) => {
+        const funding = { symbol: 'BTC', amountUsd: '10', timestamp: 1000 };
+        mockHLProvider.getFunding.mockResolvedValue([funding]);
+        mockLighterProvider.getFunding.mockRejectedValue(
+          new PerpsControllerError(errorCode, 'venue details'),
+        );
+
+        await expect(
+          aggregatedProvider.getFunding({ throwOnUnavailable: true }),
+        ).rejects.toMatchObject({
+          message: 'HISTORY_FAILED',
+          rows: [{ ...funding, providerId: 'hyperliquid' }],
+          failures: [{ providerId: 'lighter', errorCode }],
+        });
+      },
+    );
 
     it('reports every failed venue', async () => {
       mockHLProvider.getFunding.mockRejectedValue(new Error('timeout'));

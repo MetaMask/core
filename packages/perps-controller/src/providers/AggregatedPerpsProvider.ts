@@ -22,6 +22,7 @@ import {
   createTpslLegReplaceUnsupportedError,
   HistoryDiscoveryError,
   OrderDiscoveryError,
+  PerpsControllerError,
 } from '../errors.js';
 import { createAvailableToTradeUnavailableError } from '../internal/availableToTrade.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
@@ -555,7 +556,10 @@ export class AggregatedPerpsProvider implements PerpsProvider {
           ? [
               {
                 providerId: providers[index][0],
-                errorCode: PERPS_ERROR_CODES.HISTORY_FAILED,
+                errorCode:
+                  result.reason instanceof PerpsControllerError
+                    ? result.reason.errorCode
+                    : PERPS_ERROR_CODES.HISTORY_FAILED,
               },
             ]
           : [],

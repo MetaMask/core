@@ -10909,6 +10909,28 @@ export class LighterProvider implements PerpsProvider {
   }
 
   /**
+   * Keep retryable history outages distinct from lifecycle and account gates.
+   *
+   * @param cause - The caught history read failure.
+   * @returns The classified error for strict history callers.
+   */
+  #strictHistoryReadFailure(cause: unknown): PerpsControllerError {
+    if (cause instanceof LighterSessionCancelledError) {
+      return createHistoryReadError(
+        cause,
+        PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
+      );
+    }
+    if (this.#isUnsupportedCapabilityError(cause)) {
+      return createHistoryReadError(
+        cause,
+        PERPS_ERROR_CODES.HISTORY_UNSUPPORTED,
+      );
+    }
+    return createHistoryReadError(cause);
+  }
+
+  /**
    * Reject wallet scopes that the selected Lighter session cannot serve.
    *
    * @param params - Requested wallet scope.
@@ -18287,7 +18309,7 @@ export class LighterProvider implements PerpsProvider {
         error: String(error),
       });
       if (params?.throwOnUnavailable) {
-        throw createHistoryReadError(error);
+        throw this.#strictHistoryReadFailure(error);
       }
       throw error;
     }
@@ -18433,7 +18455,7 @@ export class LighterProvider implements PerpsProvider {
       );
     } catch (error) {
       if (params?.throwOnUnavailable) {
-        throw createHistoryReadError(error);
+        throw this.#strictHistoryReadFailure(error);
       }
       if (this.#mustSurfaceReadError(error)) {
         throw error;
@@ -18493,7 +18515,7 @@ export class LighterProvider implements PerpsProvider {
       );
     } catch (error) {
       if (params?.throwOnUnavailable) {
-        throw createHistoryReadError(error);
+        throw this.#strictHistoryReadFailure(error);
       }
       if (this.#mustSurfaceReadError(error)) {
         throw error;
@@ -18564,7 +18586,7 @@ export class LighterProvider implements PerpsProvider {
       );
     } catch (error) {
       if (params?.throwOnUnavailable) {
-        throw createHistoryReadError(error);
+        throw this.#strictHistoryReadFailure(error);
       }
       if (this.#mustSurfaceReadError(error)) {
         throw error;
