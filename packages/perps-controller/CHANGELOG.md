@@ -23,6 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Before enabling multiple venues, migrate Mobile (`usePerpsCancelAllOrders` / `usePerpsCloseAllPositions`), Extension (`perps-view.tsx`) and Terminal (`ControllerPerpsProvider`). Mobile sends unqualified IDs/all or symbols, Extension sends unqualified all flags, and Terminal sends unqualified IDs or symbols. Each must pass the confirmed venue or venue-qualified items and localize `perps.errors.batchSubmissionUnconfirmed` for `BATCH_SUBMISSION_UNCONFIRMED`.
 - Lighter TWAP orders now expose `orderType: 'twap'` rather than `'limit'`. Cancel-all reports `ORDER_STRATEGY_CANCEL_UNSUPPORTED` (`perps.errors.strategyCancelUnsupported`) instead of submitting ordinary cancellations. ([#11900](https://github.com/MetaMask/core/pull/11900))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Hyperliquid `placeOrder` and strategy orders now skip the pre-order `updateLeverage` exchange request when a live `activeAssetData` frame for the same account, market, and network already matches the requested margin mode and leverage, saving one round trip per repeat order. When the setting is unavailable or uncertain, the `updateLeverage` request is still sent. ([#11975](https://github.com/MetaMask/core/pull/11975))
 
 ### Removed
 

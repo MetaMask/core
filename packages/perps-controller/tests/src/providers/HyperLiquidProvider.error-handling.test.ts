@@ -1,5 +1,7 @@
 /* eslint-disable */
-vi.mock('@nktkas/hyperliquid', () => ({}));
+vi.mock('@nktkas/hyperliquid', () => ({
+  HyperliquidError: class MockHyperliquidError extends Error {},
+}));
 
 import type { CaipAssetId, Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -460,6 +462,9 @@ describe('HyperLiquidProvider', () => {
       getCachedPositions: vi.fn().mockReturnValue([]),
       getFreshPositionsForAllDexs: vi.fn().mockReturnValue(null),
       getCachedPositionsForDex: vi.fn().mockReturnValue(null),
+      getCachedActiveAssetLeverage: vi.fn().mockReturnValue(null),
+      getLiveActiveAssetLeverage: vi.fn().mockReturnValue(null),
+      beginActiveAssetLeverageWrite: vi.fn().mockReturnValue(vi.fn()),
       updateFeatureFlags: vi.fn().mockResolvedValue(undefined),
       // Cache methods used by buildAssetMapping optimization
       setDexMetaCache: vi.fn(),

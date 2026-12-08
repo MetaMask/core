@@ -1248,6 +1248,460 @@ describe('HyperLiquidSubscriptionService', () => {
       expect(service.getCachedActiveAssetLeverage('BTC', '0x123')).toBeNull();
     });
 
+    it('serves the leverage from the latest frame', async () => {
+      const { emit } = captureListener();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      emit(frame);
+
+      emit({ ...frame, leverage: { type: 'cross', value: 7 } });
+
+      expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toStrictEqual({
+        type: 'cross',
+        value: 7,
+      });
+    });
+
+    it('keeps the cached leverage of a dropped stream but serves no live leverage', async () => {
+      const { emit, fail } = captureListener();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      emit(frame);
+
+      fail(new Error('resubscribe rejected'));
+
+      // The margin-mode lock keeps reading the last frame on this connection
+      // without a venue request; the leverage-write skip does not trust it.
+      expect(
+        service.getCachedActiveAssetLeverage('BTC', '0x123'),
+      ).toStrictEqual(frame.leverage);
+      expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+    });
+
+    it('serves no live leverage after a transport replacement until a fresh frame arrives', async () => {
+      const previous = captureListener();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      previous.emit(frame);
+      const replacement = captureListener();
+
+      await service.restoreSubscriptions();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+      replacement.emit(frame);
+      expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toStrictEqual(
+        frame.leverage,
+      );
+    });
+
+    describe('after a local leverage write', () => {
+      const sent = { type: 'isolated', value: 10 } as const;
+      const sentFrame = {
+        ...frame,
+        leverage: { ...sent, rawUsd: '0' },
+      };
+
+      const openStream = async (): Promise<(data: unknown) => void> => {
+        const { emit } = captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit(frame);
+        return emit;
+      };
+
+      it('serves no live leverage while the write is in flight, even for a frame matching it', async () => {
+        const emit = await openStream();
+
+        const finish = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          sent,
+        );
+        // Sent before the venue applied the write, so it proves nothing.
+        emit(sentFrame);
+
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        finish('applied');
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(sentFrame);
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(sentFrame.leverage);
+      });
+
+      it('serves no live leverage after the write is applied until a frame reports the sent setting', async () => {
+        const emit = await openStream();
+
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', sent)('applied');
+
+        // The earlier 2x frame, and any other pre-write frame, must not count.
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(frame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        // The margin-mode lock reader keeps serving the latest frame.
+        expect(
+          service.getCachedActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(frame.leverage);
+        emit(sentFrame);
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(sentFrame.leverage);
+      });
+
+      it('reports a post-settlement leverage conflict when a conflicting frame arrives after an applied write', async () => {
+        const emit = await openStream();
+        const fiveX = { type: 'cross', value: 5 } as const;
+        const tenX = { type: 'cross', value: 10 } as const;
+        const fiveXFrame = { ...frame, leverage: fiveX };
+        const tenXFrame = { ...frame, leverage: tenX };
+
+        // Start from a pre-write 10x frame, then apply 5x.
+        emit(tenXFrame);
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', fiveX)('applied');
+
+        // Pre-write 10x frame does not count as a post-settlement conflict.
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        expect(
+          service.hasPostSettlementActiveAssetLeverageConflict(
+            'BTC',
+            '0x123',
+            fiveX,
+          ),
+        ).toBe(false);
+
+        // Once a post-settlement 10x frame arrives, live leverage remains null
+        // while the conflict is surfaced explicitly.
+        emit(tenXFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        expect(
+          service.hasPostSettlementActiveAssetLeverageConflict(
+            'BTC',
+            '0x123',
+            fiveX,
+          ),
+        ).toBe(true);
+
+        // Reconnecting without a fresh frame preserves the conflict.
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        expect(
+          service.hasPostSettlementActiveAssetLeverageConflict(
+            'BTC',
+            '0x123',
+            fiveX,
+          ),
+        ).toBe(true);
+
+        // Reapplying 5x supersedes the earlier post-settlement conflict.
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', fiveX)('applied');
+        expect(
+          service.hasPostSettlementActiveAssetLeverageConflict(
+            'BTC',
+            '0x123',
+            fiveX,
+          ),
+        ).toBe(false);
+
+        // A matching post-settlement 5x frame clears the awaiting guard.
+        emit(fiveXFrame);
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(fiveX);
+        expect(
+          service.hasPostSettlementActiveAssetLeverageConflict(
+            'BTC',
+            '0x123',
+            fiveX,
+          ),
+        ).toBe(false);
+      });
+
+      it('serves live leverage again once the venue rejects the write', async () => {
+        await openStream();
+
+        const finish = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          sent,
+        );
+        finish('rejected');
+        // A second call is ignored.
+        finish('applied');
+
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(frame.leverage);
+      });
+
+      it('serves no live leverage after overlapping writes until a fresh connection', async () => {
+        const emit = await openStream();
+        const finishFirst = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          { type: 'cross', value: 3 },
+        );
+        const finishSecond = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          sent,
+        );
+
+        finishSecond('applied');
+        finishFirst('applied');
+        // Either write may have been applied last.
+        emit(sentFrame);
+        emit({ ...frame, leverage: { type: 'cross', value: 3 } });
+
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        emit({ ...frame, leverage: { type: 'cross', value: 3 } });
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual({ type: 'cross', value: 3 });
+      });
+
+      it('serves the fresh snapshot of a later connection', async () => {
+        const emit = await openStream();
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', sent)('applied');
+
+        // The socket reconnected; its snapshot postdates the write's answer.
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        emit(frame);
+
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(frame.leverage);
+      });
+
+      it('keeps serving no live leverage across reconnect after an unknown outcome until a later write is confirmed', async () => {
+        const emit = await openStream();
+        const fiveX = { type: 'cross', value: 5 } as const;
+        const fiveXFrame = { ...frame, leverage: fiveX };
+        emit(fiveXFrame);
+
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', sent)('unknown');
+
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(sentFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+
+        // A reconnect snapshot may still predate the venue processing the
+        // timed-out write, so the guard must survive the new epoch.
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        emit(fiveXFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+
+        // A venue refusal leaves the earlier unknown write unresolved.
+        service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          fiveX,
+        )('rejected');
+        mockClientService.getConnectionEpoch.mockReturnValue(3);
+        emit(fiveXFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+
+        // A subsequent confirmed write resolves the unknown guard once a fresh
+        // post-settlement frame confirms its setting.
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', fiveX)('applied');
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        // A delayed push from the earlier timed-out write does not clear it.
+        emit(sentFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(fiveXFrame);
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(fiveX);
+      });
+
+      it.each([
+        ['unknown then applied', ['unknown', 'applied']],
+        ['applied then unknown', ['applied', 'unknown']],
+      ] as const)(
+        'keeps serving no live leverage across reconnect after overlapping writes (%s)',
+        async (_label, [firstOutcome, secondOutcome]) => {
+          const emit = await openStream();
+          const finishFirst = service.beginActiveAssetLeverageWrite(
+            'BTC',
+            '0x123',
+            { type: 'cross', value: 3 },
+          );
+          const finishSecond = service.beginActiveAssetLeverageWrite(
+            'BTC',
+            '0x123',
+            sent,
+          );
+
+          finishFirst(firstOutcome);
+          finishSecond(secondOutcome);
+
+          mockClientService.getConnectionEpoch.mockReturnValue(2);
+          emit(frame);
+          emit(sentFrame);
+
+          expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        },
+      );
+
+      it('preserves an unknown-outcome guard when later overlapping writes are all rejected', async () => {
+        const emit = await openStream();
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', sent)('unknown');
+
+        const finishFirst = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          { type: 'cross', value: 3 },
+        );
+        const finishSecond = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          { type: 'cross', value: 5 },
+        );
+        finishFirst('rejected');
+        finishSecond('rejected');
+
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        emit(frame);
+
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+      });
+
+      it('preserves an unknown-outcome guard across reconnect when a later overlapping batch has accepted writes', async () => {
+        const emit = await openStream();
+        const threeX = { type: 'cross', value: 3 } as const;
+        const fiveX = { type: 'cross', value: 5 } as const;
+        const threeXFrame = { ...frame, leverage: threeX };
+        const fiveXFrame = { ...frame, leverage: fiveX };
+
+        // A 10x write times out with an unknown outcome.
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', sent)('unknown');
+
+        // A later overlapping batch has accepted writes; it must not clear the
+        // unknown guard or allow the next reconnect snapshot to authorize a skip.
+        const finishFirst = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          threeX,
+        );
+        const finishSecond = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          fiveX,
+        );
+        finishFirst('applied');
+        finishSecond('applied');
+
+        emit(threeXFrame);
+        emit(fiveXFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        emit(threeXFrame);
+        emit(fiveXFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+
+        // Only a later standalone accepted write confirmed by a post-settlement
+        // frame on the same connection resolves the unknown state.
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', fiveX)('applied');
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(fiveXFrame);
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(fiveX);
+      });
+
+      it('preserves an unknown-outcome guard when reconnect occurs before a standalone accepted write is confirmed', async () => {
+        const emit = await openStream();
+        const fiveX = { type: 'cross', value: 5 } as const;
+        const fiveXFrame = { ...frame, leverage: fiveX };
+
+        // A 10x write times out with an unknown outcome.
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', sent)('unknown');
+
+        // A later standalone write is accepted on epoch 1, but reconnect happens
+        // before a matching post-settlement frame confirms it.
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', fiveX)('applied');
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        emit(frame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(fiveXFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+
+        // A fresh standalone accepted write on epoch 2 followed by a matching
+        // post-settlement frame on epoch 2 clears the guard.
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', fiveX)('applied');
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(fiveXFrame);
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(fiveX);
+      });
+
+      it('drops write state on clearAll', async () => {
+        const { emit } = captureListener();
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', {
+          type: 'cross',
+          value: 3,
+        });
+        service.clearAll();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        emit(frame);
+
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(frame.leverage);
+      });
+
+      it('ignores a late answer from a write retired by clearAll', async () => {
+        const finishRetired = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          { type: 'cross', value: 3 },
+        );
+        service.clearAll();
+        const emit = await openStream();
+        const finishCurrent = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          sent,
+        );
+
+        // The retired write's refusal arrives after the new write registered.
+        finishRetired('rejected');
+
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        finishCurrent('applied');
+        // The 2x frame predates the current write.
+        emit(frame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(sentFrame);
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(sentFrame.leverage);
+      });
+    });
+
     it('stops streaming and unsubscribes on cleanup', async () => {
       const { emit, subscription } = captureListener();
       const callback = vi.fn();
