@@ -7,8 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [3.1.0]
-
 ### Added
 
 - Add `phone_invalid` to `KYC_KALSHI_ERROR_CODES`, so `getKycKalshiErrorCode` and the `KycKalshiErrorCode` type cover the error Kalshi returns for a phone number it rejects ([#11987](https://github.com/MetaMask/core/pull/11987))
@@ -370,8 +368,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial Release ([#10145](https://github.com/MetaMask/core/pull/10145))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@3.1.0...HEAD
-[3.1.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@3.0.0...@metamask/kyc-controller@3.1.0
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@3.0.0...HEAD
 [3.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@2.0.0...@metamask/kyc-controller@3.0.0
 [2.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.2.0...@metamask/kyc-controller@2.0.0
 [1.2.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.1.0...@metamask/kyc-controller@1.2.0
