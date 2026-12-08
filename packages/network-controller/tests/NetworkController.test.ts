@@ -3675,98 +3675,7 @@ describe('NetworkController', () => {
       });
     });
 
-    describe('if a networkClientId is passed in', () => {
-      it('uses the built in state for networksMetadata', async () => {
-        await withController(
-          {
-            state: {
-              networksMetadata: {
-                'linea-mainnet': {
-                  EIPS: {
-                    1559: true,
-                  },
-                  status: NetworkStatus.Unknown,
-                },
-              },
-            },
-          },
-          async ({ controller }) => {
-            const isEIP1559Compatible =
-              await controller.getEIP1559Compatibility('linea-mainnet');
-
-            expect(isEIP1559Compatible).toBe(true);
-          },
-        );
-      });
-      it('returns true even if the cached status is false for a known chain', async () => {
-        await withController(
-          {
-            state: {
-              selectedNetworkClientId: 'linea-mainnet',
-              networksMetadata: {
-                'linea-mainnet': {
-                  EIPS: {
-                    1559: false,
-                  },
-                  status: NetworkStatus.Unknown,
-                },
-              },
-            },
-          },
-          async ({ controller }) => {
-            const isEIP1559Compatible =
-              await controller.getEIP1559Compatibility('linea-mainnet');
-
-            expect(isEIP1559Compatible).toBe(true);
-          },
-        );
-      });
-      it('returns true without making a request if metadata is undefined', async () => {
-        await withController(
-          {
-            infuraProjectId: 'some-infura-project-id',
-            state: { selectedNetworkClientId: 'mainnet' },
-          },
-          async ({ controller }) => {
-            await setFakeProvider(controller, {
-              stubLookupNetworkWhileSetting: true,
-            });
-            const { provider } = controller.getProviderAndBlockTracker();
-            assert(provider);
-            const requestMock = vi.spyOn(provider, 'request');
-
-            const isEIP1559Compatible =
-              await controller.getEIP1559Compatibility('mainnet');
-
-            expect(isEIP1559Compatible).toBe(true);
-            expect(requestMock).not.toHaveBeenCalledWith(
-              expect.objectContaining({ method: 'eth_getBlockByNumber' }),
-            );
-          },
-        );
-      });
-      it('returns true if EIP-1559 compatibility is missing for a known chain', async () => {
-        await withController(
-          {
-            infuraProjectId: 'some-infura-project-id',
-            state: {
-              selectedNetworkClientId: 'mainnet',
-              networksMetadata: {
-                mainnet: { EIPS: {}, status: NetworkStatus.Unknown },
-              },
-            },
-          },
-          async ({ controller }) => {
-            await setFakeProvider(controller, {
-              stubLookupNetworkWhileSetting: true,
-            });
-            const isEIP1559Compatible =
-              await controller.getEIP1559Compatibility('mainnet');
-            expect(isEIP1559Compatible).toBe(true);
-          },
-        );
-      });
-
+    describe('if no networkClientId is passed', () => {
       it('returns cached compatibility for an unlisted chain', async () => {
         await withController(
           {
@@ -3796,6 +3705,102 @@ describe('NetworkController', () => {
             const isEIP1559Compatible =
               await controller.getEIP1559Compatibility();
 
+            expect(isEIP1559Compatible).toBe(true);
+          },
+        );
+      });
+    });
+
+    describe('if a networkClientId is passed in', () => {
+      it('uses the built in state for networksMetadata', async () => {
+        await withController(
+          {
+            state: {
+              networksMetadata: {
+                'linea-mainnet': {
+                  EIPS: {
+                    1559: true,
+                  },
+                  status: NetworkStatus.Unknown,
+                },
+              },
+            },
+          },
+          async ({ controller }) => {
+            const isEIP1559Compatible =
+              await controller.getEIP1559Compatibility('linea-mainnet');
+
+            expect(isEIP1559Compatible).toBe(true);
+          },
+        );
+      });
+
+      it('returns true even if the cached status is false for a known chain', async () => {
+        await withController(
+          {
+            state: {
+              selectedNetworkClientId: 'linea-mainnet',
+              networksMetadata: {
+                'linea-mainnet': {
+                  EIPS: {
+                    1559: false,
+                  },
+                  status: NetworkStatus.Unknown,
+                },
+              },
+            },
+          },
+          async ({ controller }) => {
+            const isEIP1559Compatible =
+              await controller.getEIP1559Compatibility('linea-mainnet');
+
+            expect(isEIP1559Compatible).toBe(true);
+          },
+        );
+      });
+
+      it('returns true without making a request if metadata is undefined', async () => {
+        await withController(
+          {
+            infuraProjectId: 'some-infura-project-id',
+            state: { selectedNetworkClientId: 'mainnet' },
+          },
+          async ({ controller }) => {
+            await setFakeProvider(controller, {
+              stubLookupNetworkWhileSetting: true,
+            });
+            const { provider } = controller.getProviderAndBlockTracker();
+            assert(provider);
+            const requestMock = vi.spyOn(provider, 'request');
+
+            const isEIP1559Compatible =
+              await controller.getEIP1559Compatibility('mainnet');
+
+            expect(isEIP1559Compatible).toBe(true);
+            expect(requestMock).not.toHaveBeenCalledWith(
+              expect.objectContaining({ method: 'eth_getBlockByNumber' }),
+            );
+          },
+        );
+      });
+
+      it('returns true if EIP-1559 compatibility is missing for a known chain', async () => {
+        await withController(
+          {
+            infuraProjectId: 'some-infura-project-id',
+            state: {
+              selectedNetworkClientId: 'mainnet',
+              networksMetadata: {
+                mainnet: { EIPS: {}, status: NetworkStatus.Unknown },
+              },
+            },
+          },
+          async ({ controller }) => {
+            await setFakeProvider(controller, {
+              stubLookupNetworkWhileSetting: true,
+            });
+            const isEIP1559Compatible =
+              await controller.getEIP1559Compatibility('mainnet');
             expect(isEIP1559Compatible).toBe(true);
           },
         );
