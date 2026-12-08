@@ -5,6 +5,7 @@ import type {
   StellarTradeData,
   TronTradeData,
   TxData,
+  XrplTradeData,
 } from '@metamask/bridge-controller';
 
 import { handleNonEvmTx } from '../utils/snaps.js';
@@ -21,7 +22,12 @@ import type { SubmitStrategyParams, SubmitStepResult } from './types.js';
  */
 const handleTronApproval = async (
   args: SubmitStrategyParams<
-    TronTradeData | BitcoinTradeData | StellarTradeData | string | TxData
+    | TronTradeData
+    | BitcoinTradeData
+    | StellarTradeData
+    | XrplTradeData
+    | string
+    | TxData
   >,
 ) => {
   const {
@@ -65,7 +71,12 @@ const handleTronApproval = async (
  */
 export async function* submitNonEvmHandler(
   args: SubmitStrategyParams<
-    BitcoinTradeData | StellarTradeData | TronTradeData | string | TxData
+    | BitcoinTradeData
+    | StellarTradeData
+    | XrplTradeData
+    | TronTradeData
+    | string
+    | TxData
   >,
 ): AsyncGenerator<SubmitStepResult, void, void> {
   const {

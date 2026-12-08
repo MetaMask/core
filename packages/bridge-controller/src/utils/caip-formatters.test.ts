@@ -1,5 +1,11 @@
 import { AddressZero } from '@ethersproject/constants';
-import { BtcScope, SolScope, TrxScope, XlmScope } from '@metamask/keyring-api';
+import {
+  BtcScope,
+  SolScope,
+  TrxScope,
+  XlmScope,
+  XrpScope,
+} from '@metamask/keyring-api';
 import { describe, expect, it } from 'vitest';
 
 import { CHAIN_IDS } from '../constants/chains.js';
@@ -48,6 +54,11 @@ describe('CAIP Formatters', () => {
       expect(formatChainIdToCaip(XlmScope.Testnet)).toBe(XlmScope.Testnet);
     });
 
+    it('should convert XRPL chainId to XrpScope.Mainnet', () => {
+      expect(formatChainIdToCaip(ChainId.XRPL)).toBe(XrpScope.Mainnet);
+      expect(formatChainIdToCaip(XrpScope.Mainnet)).toBe(XrpScope.Mainnet);
+    });
+
     it('should convert number to CAIP format', () => {
       expect(formatChainIdToCaip(1)).toBe('eip155:1');
     });
@@ -79,6 +90,12 @@ describe('CAIP Formatters', () => {
       expect(formatChainIdToDec(XlmScope.Pubnet)).toBe(ChainId.STELLAR);
       expect(formatChainIdToDec(XlmScope.Testnet)).toBe(ChainId.STELLAR);
       expect(formatChainIdToDec(ChainId.STELLAR)).toBe(ChainId.STELLAR);
+    });
+
+    it('should handle XRPL mainnet without collapsing xrpl:0 to 0', () => {
+      expect(formatChainIdToDec(XrpScope.Mainnet)).toBe(ChainId.XRPL);
+      expect(formatChainIdToDec(ChainId.XRPL)).toBe(ChainId.XRPL);
+      expect(formatChainIdToDec(String(ChainId.XRPL))).toBe(ChainId.XRPL);
     });
 
     it('should parse CAIP chainId to decimal', () => {

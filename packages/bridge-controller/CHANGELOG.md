@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add XRPL support for bridge token flows: `isXrplChainId`, `ChainId.XRPL`, native XRP metadata, CAIP/decimal formatting aligned with Bridge API (`xrpl:0`), XRPL in `isNonEvmChainId`, `ALLOWED_BRIDGE_CHAIN_IDS`, and `XrplTradeDataSchema` / `isXrplTrade` / `extractTradeData` for `txJson` / `tx_json` / `tx_blob` payloads
+- Keep XRPL out of `DEFAULT_CHAIN_RANKING` until launch
+
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.5.0` to `^74.9.0` ([#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840), [#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))

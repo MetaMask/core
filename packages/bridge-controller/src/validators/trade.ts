@@ -60,12 +60,23 @@ export const StellarTradeDataSchema = union([
   type({ xdr: string() }),
 ]);
 
+/**
+ * XRPL bridge quote: unsigned transaction as JSON string (`txJson` / `tx_json`)
+ * or hex-encoded binary blob (`tx_blob`).
+ */
+export const XrplTradeDataSchema = union([
+  type({ txJson: string() }),
+  type({ tx_json: string() }),
+  type({ tx_blob: string() }),
+]);
+
 export type Trade =
   | TxData
   | string
   | BitcoinTradeData
   | TronTradeData
-  | StellarTradeData;
+  | StellarTradeData
+  | XrplTradeData;
 /**
  * Type guard to check if a trade is an EVM TxData object
  *
@@ -133,8 +144,40 @@ export const isStellarTrade = (trade: Trade): trade is StellarTradeData => {
   return false;
 };
 
+/**
+ * Type guard to check if a trade is an XRPL trade with tx JSON or blob payload
+ *
+ * @param trade - The trade object to check
+ * @returns True if the trade is an XRPL trade with txJson, tx_json, or tx_blob
+ */
+export const isXrplTrade = (trade: Trade): trade is XrplTradeData => {
+  if (typeof trade !== 'object' || trade === null) {
+    return false;
+  }
+  if (
+    hasOwnProp(trade, 'txJson') &&
+    typeof (trade as { txJson: unknown }).txJson === 'string'
+  ) {
+    return true;
+  }
+  if (
+    hasOwnProp(trade, 'tx_json') &&
+    typeof (trade as { tx_json: unknown }).tx_json === 'string'
+  ) {
+    return true;
+  }
+  if (
+    hasOwnProp(trade, 'tx_blob') &&
+    typeof (trade as { tx_blob: unknown }).tx_blob === 'string'
+  ) {
+    return true;
+  }
+  return false;
+};
+
 export type BitcoinTradeData = Infer<typeof BitcoinTradeDataSchema>;
 
 export type TronTradeData = Infer<typeof TronTradeDataSchema>;
 export type TxData = Infer<typeof TxDataSchema>;
 export type StellarTradeData = Infer<typeof StellarTradeDataSchema>;
+export type XrplTradeData = Infer<typeof XrplTradeDataSchema>;

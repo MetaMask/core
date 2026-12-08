@@ -10,6 +10,7 @@ import {
   isEvmTxData,
   isBitcoinTrade,
   isStellarTrade,
+  isXrplTrade,
   isTronTrade,
 } from '../validators/trade.js';
 import { extractTradeData } from './trade-utils.js';
@@ -170,6 +171,28 @@ describe('Trade utils', () => {
     });
   });
 
+  describe('isXrplTrade', () => {
+    it('returns true for txJson object', () => {
+      expect(isXrplTrade({ txJson: '{"TransactionType":"Payment"}' })).toBe(
+        true,
+      );
+    });
+
+    it('returns true for tx_json object', () => {
+      expect(isXrplTrade({ tx_json: '{"TransactionType":"Payment"}' })).toBe(
+        true,
+      );
+    });
+
+    it('returns true for tx_blob object', () => {
+      expect(isXrplTrade({ tx_blob: '1200002280' })).toBe(true);
+    });
+
+    it('returns false for Stellar trade', () => {
+      expect(isXrplTrade({ xdrBase64: 'AAAABg==' })).toBe(false);
+    });
+  });
+
   describe('extractTradeData', () => {
     it('returns string as-is for Solana trades', () => {
       const solanaTrade = 'base64EncodedSolanaTransaction';
@@ -199,6 +222,30 @@ describe('Trade utils', () => {
           xdr: 'stellarXdrAlt',
         } as unknown as Trade),
       ).toBe('stellarXdrAlt');
+    });
+
+    it('returns txJson for XRPL trade object', () => {
+      expect(
+        extractTradeData({
+          txJson: '{"TransactionType":"Payment"}',
+        }),
+      ).toBe('{"TransactionType":"Payment"}');
+    });
+
+    it('returns tx_json for XRPL trade object', () => {
+      expect(
+        extractTradeData({
+          tx_json: '{"TransactionType":"Payment"}',
+        }),
+      ).toBe('{"TransactionType":"Payment"}');
+    });
+
+    it('returns tx_blob for XRPL trade object', () => {
+      expect(
+        extractTradeData({
+          tx_blob: '1200002280',
+        }),
+      ).toBe('1200002280');
     });
 
     it('extracts data property from EVM TxData object', () => {

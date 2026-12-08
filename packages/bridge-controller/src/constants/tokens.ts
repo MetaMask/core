@@ -1,4 +1,10 @@
-import { BtcScope, SolScope, TrxScope, XlmScope } from '@metamask/keyring-api';
+import {
+  BtcScope,
+  SolScope,
+  TrxScope,
+  XlmScope,
+  XrpScope,
+} from '@metamask/keyring-api';
 
 import type { AllowedBridgeChainIds } from './bridge.js';
 import { CHAIN_IDS } from './chains.js';
@@ -60,6 +66,7 @@ const CURRENCY_SYMBOLS = {
   HYPE: 'HYPE',
   MEGAETH: 'ETH',
   XLM: 'XLM',
+  XRP: 'XRP',
   ARC: 'USDC',
   ROBINHOOD: 'ETH',
 } as const;
@@ -180,6 +187,14 @@ const XLM_SWAPS_TOKEN_OBJECT = {
   iconUrl: '',
 } as const;
 
+const XRP_SWAPS_TOKEN_OBJECT = {
+  symbol: CURRENCY_SYMBOLS.XRP,
+  name: 'XRP',
+  address: DEFAULT_TOKEN_ADDRESS,
+  decimals: 6,
+  iconUrl: '',
+} as const;
+
 const MONAD_SWAPS_TOKEN_OBJECT = {
   symbol: CURRENCY_SYMBOLS.MON,
   name: 'Mon',
@@ -237,6 +252,7 @@ export const SWAPS_CHAINID_DEFAULT_TOKEN_MAP = {
   [BtcScope.Mainnet]: BTC_SWAPS_TOKEN_OBJECT,
   [TrxScope.Mainnet]: TRX_SWAPS_TOKEN_OBJECT,
   [XlmScope.Pubnet]: XLM_SWAPS_TOKEN_OBJECT,
+  [XrpScope.Mainnet]: XRP_SWAPS_TOKEN_OBJECT,
 } as const;
 
 export type SupportedSwapsNativeCurrencySymbols =
@@ -262,6 +278,7 @@ export const SYMBOL_TO_SLIP44_MAP: Record<
   SEI: 'slip44:19000118',
   TRX: 'slip44:195',
   XLM: 'slip44:148',
+  XRP: 'slip44:144',
   MON: 'slip44:268435779',
   HYPE: 'slip44:2457',
   USDC: 'slip44:5042',

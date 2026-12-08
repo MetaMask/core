@@ -4,6 +4,7 @@ import {
   isTronTrade,
   isEvmTxData,
   isStellarTrade,
+  isXrplTrade,
   hasOwnProp,
 } from '../validators/trade.js';
 
@@ -33,6 +34,22 @@ export const extractTradeData = (trade: Trade): string => {
       return (trade as { xdrBase64: string }).xdrBase64;
     }
     return (trade as { xdr: string }).xdr;
+  }
+
+  if (isXrplTrade(trade)) {
+    if (
+      hasOwnProp(trade, 'txJson') &&
+      typeof (trade as { txJson: unknown }).txJson === 'string'
+    ) {
+      return (trade as { txJson: string }).txJson;
+    }
+    if (
+      hasOwnProp(trade, 'tx_json') &&
+      typeof (trade as { tx_json: unknown }).tx_json === 'string'
+    ) {
+      return (trade as { tx_json: string }).tx_json;
+    }
+    return (trade as { tx_blob: string }).tx_blob;
   }
 
   if (typeof trade === 'string') {

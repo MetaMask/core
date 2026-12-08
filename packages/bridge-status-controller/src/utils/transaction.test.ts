@@ -1845,6 +1845,87 @@ describe('Bridge Status Controller Transaction Utils', () => {
       ).not.toHaveProperty('destAssetId');
     });
 
+    it('should include XRPL source and destination asset IDs as options when trade is XRPL', () => {
+      const xrplTrade = {
+        txJson: '{"TransactionType":"Payment"}',
+      } as never;
+
+      const mockAccount = {
+        id: 'test-account-id',
+        metadata: {
+          snap: { id: 'test-snap-id' },
+        },
+      };
+
+      const sourceAssetId = getNativeAssetForChainId(ChainId.XRPL).assetId;
+      const destAssetId = getNativeAssetForChainId(ChainId.ETH).assetId;
+
+      const result = snaps.getClientRequest(
+        xrplTrade,
+        ChainId.XRPL,
+        mockAccount.id,
+        mockAccount.metadata.snap.id,
+        sourceAssetId,
+        destAssetId,
+      );
+
+      expect(result).toMatchObject({
+        origin: 'metamask',
+        snapId: 'test-snap-id',
+        handler: 'onClientRequest',
+        request: {
+          id: expect.any(String),
+          jsonrpc: '2.0',
+          method: 'signAndSendTransaction',
+          params: {
+            transaction: '{"TransactionType":"Payment"}',
+            scope: formatChainIdToCaip(ChainId.XRPL),
+            accountId: 'test-account-id',
+            options: {
+              sourceAssetId,
+              destAssetId,
+            },
+          },
+        },
+      });
+    });
+
+    it('should omit destAssetId option for XRPL trades when destination asset ID is not provided', () => {
+      const xrplTrade = {
+        tx_blob: '1200002280',
+      } as never;
+
+      const mockAccount = {
+        id: 'test-account-id',
+        metadata: {
+          snap: { id: 'test-snap-id' },
+        },
+      };
+
+      const sourceAssetId = getNativeAssetForChainId(ChainId.XRPL).assetId;
+
+      const result = snaps.getClientRequest(
+        xrplTrade,
+        ChainId.XRPL,
+        mockAccount.id,
+        mockAccount.metadata.snap.id,
+        sourceAssetId,
+      );
+
+      expect(result).toMatchObject({
+        request: {
+          params: {
+            options: {
+              sourceAssetId,
+            },
+          },
+        },
+      });
+      expect(
+        (result.request.params as { options: Record<string, unknown> }).options,
+      ).not.toHaveProperty('destAssetId');
+    });
+
     it('should include Bitcoin asset ID options when asset IDs are provided', () => {
       const bitcoinTrade = {
         unsignedPsbtBase64: 'AAAABg==',
