@@ -6,10 +6,7 @@ export { MultichainMiddlewareManager } from './middlewares/MultichainMiddlewareM
 export { MultichainSubscriptionManager } from './middlewares/MultichainSubscriptionManager.js';
 export { MultichainApiNotifications } from './handlers/types.js';
 
-export {
-  createSessionCapabilitiesCache,
-  SESSION_CAPABILITIES_FRESH_MS,
-} from './sessionCapabilitiesCache.js';
+export { createSessionCapabilitiesCache } from './sessionCapabilitiesCache.js';
 export type {
   SessionCapabilities,
   SessionCapabilitiesCache,
