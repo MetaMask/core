@@ -6,7 +6,6 @@ import type {
 import { createDeferredPromise } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
-import { flushPromises } from '../../../tests/vitest/helpers.js';
 import {
   createSessionCapabilitiesCache,
   SESSION_CAPABILITIES_FRESH_MS,
@@ -16,6 +15,13 @@ import type { SessionCapabilitiesCache } from './sessionCapabilitiesCache.js';
 vi.mock('@metamask/eip-5792-middleware', () => ({
   getCapabilities: vi.fn(),
 }));
+
+/**
+ * Lets pending promise callbacks run.
+ */
+async function flushPromises(): Promise<void> {
+  await new Promise((resolve) => setImmediate(resolve));
+}
 
 const ADDRESS = '0xAbC0000000000000000000000000000000000001';
 const CAPABILITIES = { '0x1': { atomic: { status: 'supported' } } };
