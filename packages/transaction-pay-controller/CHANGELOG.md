@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Report origin gas covered by the provider on gasless quotes as the source network fee, rather than as part of the provider fee ([#PR](https://github.com/MetaMask/core/pull/PR))
+- Report origin gas covered by the provider on gasless quotes as the source network fee, rather than as part of the provider fee ([#11998](https://github.com/MetaMask/core/pull/11998))
   - Relay strategy uses `fees.relayerGas` on execute quotes.
   - Server strategy uses the optional `fees.network` from the quote response.
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
