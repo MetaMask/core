@@ -100,14 +100,6 @@ export async function loadPackageCoverage(
 }
 
 /**
- * The coverage thresholds of a glob. Positive values are minimum percentages,
- * and negative values are the maximum number of uncovered items.
- */
-export type Thresholds = Partial<
-  Record<'statements' | 'branches' | 'functions' | 'lines', number>
->;
-
-/**
  * Translate the thresholds of a package to thresholds for the root config. The
  * thresholds of a package are relative to the package, and global thresholds
  * apply to everything in the package.
@@ -119,15 +111,13 @@ export type Thresholds = Partial<
 export function translateThresholds(
   directory: string,
   thresholds: Exclude<CoverageOptions['thresholds'], undefined>,
-): Record<string, Thresholds> {
+): Record<string, unknown> {
   const shared: Record<string, unknown> = {};
-  const files: Record<string, Thresholds> = {};
+  const files: Record<string, unknown> = {};
 
-  for (const [key, value] of Object.entries(
-    thresholds as Record<string, unknown>,
-  )) {
+  for (const [key, value] of Object.entries(thresholds)) {
     if (typeof value === 'object') {
-      files[`${directory}/${key}`] = value as Thresholds;
+      files[`${directory}/${key}`] = value;
     } else {
       shared[key] = value;
     }

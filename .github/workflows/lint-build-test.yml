@@ -388,8 +388,6 @@ jobs:
       - prepare-environment
       - test
       - test-unloaded
-    # The coverage of failed or cancelled shards is not uploaded, so the merged
-    # coverage would be incomplete.
     if: ${{ needs.test.result == 'success' && needs.test-unloaded.result == 'success' }}
     steps:
       - name: Checkout and setup environment
@@ -405,8 +403,6 @@ jobs:
           path: .vitest/shard-coverage/
           merge-multiple: true
       - name: Merge and check coverage
-        # The coverage thresholds of each package can only be checked on the
-        # merged data, because a package's files are split over shards.
         run: yarn merge-coverage .vitest/shard-coverage
         env:
           CHANGED_PATHS: ${{ needs.prepare.outputs.changed-paths }}

@@ -100,7 +100,7 @@ describe('readCoverage', () => {
     expect(coverageMap.fileCoverageFor(file).s).toStrictEqual({ 0: 1, 1: 2 });
   });
 
-  it('adds up the counters of many files over multiple workers', async () => {
+  it('adds up the counters of many files', async () => {
     const file = '/root/packages/foo/src/index.ts';
     const directory = await createCoverageDirectory(
       Object.fromEntries(
@@ -111,7 +111,7 @@ describe('readCoverage', () => {
       ),
     );
 
-    const coverageMap = await readCoverage(directory, 2);
+    const coverageMap = await readCoverage(directory);
 
     expect(coverageMap.fileCoverageFor(file).s).toStrictEqual({ 0: 5, 1: 10 });
   });
