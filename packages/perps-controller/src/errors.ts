@@ -132,18 +132,43 @@ export function createTpslLegReplaceUnsupportedError(): PerpsControllerError {
   );
 }
 
+/**
+ * Classify a strict history read failure without exposing a venue message.
+ *
+ * @param cause - The original provider error for diagnostics.
+ * @returns A history read error with a stable client-facing code.
+ */
+export function createHistoryReadError(cause: unknown): PerpsControllerError {
+  return new PerpsControllerError(
+    PERPS_ERROR_CODES.HISTORY_FAILED,
+    PERPS_ERROR_CODES.HISTORY_FAILED,
+    undefined,
+    { cause },
+  );
+}
+
+type VenueReadFailure<TFailure extends object> = {
+  providerId: PerpsProviderType;
+} & TFailure;
+
+type OrderReadFailure = VenueReadFailure<{ error: string }>;
+
+type HistoryReadFailure = VenueReadFailure<{
+  errorCode: typeof PERPS_ERROR_CODES.HISTORY_FAILED;
+}>;
+
 /** Strict discovery was incomplete; known venue orders and local handles remain usable. */
 export class OrderDiscoveryError extends Error {
   readonly orders: Order[];
 
   readonly chases: BatchCancelChase[];
 
-  readonly failures: { providerId: PerpsProviderType; error: string }[];
+  readonly failures: OrderReadFailure[];
 
   constructor(options: {
     orders?: Order[];
     chases?: BatchCancelChase[];
-    failures: { providerId: PerpsProviderType; error: string }[];
+    failures: OrderReadFailure[];
   }) {
     super(
       options.failures
@@ -158,20 +183,16 @@ export class OrderDiscoveryError extends Error {
 }
 
 /** A strict history read was incomplete; successfully fetched rows remain usable. */
-export class HistoryDiscoveryError<TRow> extends Error {
-  readonly rows: TRow[];
+export class HistoryDiscoveryError extends PerpsControllerError {
+  readonly rows: readonly unknown[];
 
-  readonly failures: OrderDiscoveryError['failures'];
+  readonly failures: readonly HistoryReadFailure[];
 
   constructor(options: {
-    rows: TRow[];
-    failures: OrderDiscoveryError['failures'];
+    rows: readonly unknown[];
+    failures: readonly HistoryReadFailure[];
   }) {
-    super(
-      options.failures
-        .map(({ providerId, error }) => `${providerId}: ${error}`)
-        .join('; '),
-    );
+    super(PERPS_ERROR_CODES.HISTORY_FAILED, PERPS_ERROR_CODES.HISTORY_FAILED);
     this.name = 'HistoryDiscoveryError';
     this.rows = options.rows;
     this.failures = options.failures;

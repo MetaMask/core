@@ -172,6 +172,7 @@ export type ActivityItem =
       'perpsAddFunds' | 'perpsWithdraw',
       {
         from?: string;
+        providerId?: 'hyperliquid' | 'lighter';
         fiat?: FiatAmount;
         networkFee?: FiatAmount;
         token?: TokenAmount;

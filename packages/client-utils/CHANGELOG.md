@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Classify local `perpsLighterDeposit` and `perpsLighterDepositAndOrder` transactions as Perps add-funds activity and `perpsLighterWithdraw` as Perps withdrawal activity, with the same data as their Hyperliquid counterparts. ([#11986](https://github.com/MetaMask/core/pull/11986))
+- Classify local `perpsLighterDeposit` and `perpsLighterDepositAndOrder` transactions as Perps add-funds activity and `perpsLighterWithdraw` as Perps withdrawal activity. Locally recorded Perps deposits and withdrawals now carry the venue in `data.providerId`. ([#11986](https://github.com/MetaMask/core/pull/11986))
 
 ## [3.5.0]
 

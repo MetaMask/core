@@ -542,7 +542,11 @@ describe('HyperLiquidProvider', () => {
 
         await expect(
           provider[method]({ throwOnUnavailable: true }),
-        ).rejects.toBe(error);
+        ).rejects.toMatchObject({
+          errorCode: 'HISTORY_FAILED',
+          message: 'HISTORY_FAILED',
+          cause: error,
+        });
         expect(await provider[method]()).toStrictEqual([]);
       },
     );

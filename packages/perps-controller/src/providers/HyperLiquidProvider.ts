@@ -52,7 +52,11 @@ import {
   WITHDRAWAL_CONSTANTS,
 } from '../constants/perpsConfig.js';
 import { PERPS_TRANSACTIONS_HISTORY_CONSTANTS } from '../constants/transactionsHistoryConfig.js';
-import { OrderDiscoveryError, PerpsControllerError } from '../errors.js';
+import {
+  createHistoryReadError,
+  OrderDiscoveryError,
+  PerpsControllerError,
+} from '../errors.js';
 import { isTransportDispatchTracked } from '../internal/guardedHyperLiquidClient.js';
 import { calculateHip3RebalanceAmount } from '../internal/hyperLiquidHip3Rebalance.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
@@ -16441,7 +16445,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     } catch (error) {
       this.#deps.debugLogger.log('Error getting user fills:', error);
       if (params?.throwOnUnavailable) {
-        throw error;
+        throw createHistoryReadError(error);
       }
       return [];
     }
@@ -16904,7 +16908,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     } catch (error) {
       this.#deps.debugLogger.log('Error getting user funding:', error);
       if (params?.throwOnUnavailable) {
-        throw error;
+        throw createHistoryReadError(error);
       }
       return [];
     }
@@ -16952,7 +16956,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         this.#getErrorContext('getUserNonFundingLedgerUpdates', params),
       );
       if (params?.throwOnUnavailable) {
-        throw error;
+        throw createHistoryReadError(error);
       }
       return [];
     }
@@ -17028,7 +17032,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         this.#getErrorContext('getUserHistory'),
       );
       if (params?.throwOnUnavailable) {
-        throw error;
+        throw createHistoryReadError(error);
       }
       return [];
     }

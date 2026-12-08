@@ -107,6 +107,9 @@ describe('@metamask/perps-controller public API', () => {
     const error = new HistoryDiscoveryError({ rows: [], failures: [] });
     expect(error).toBeInstanceOf(Error);
     expect(error.name).toBe('HistoryDiscoveryError');
+    expect(error).toHaveProperty('errorCode', 'HISTORY_FAILED');
+    expect(isPerpsErrorCode('HISTORY_FAILED')).toBe(true);
+    expectTypeOf(error.rows).toEqualTypeOf<readonly unknown[]>();
   });
 
   it('exports the durable recovery account capacity', () => {

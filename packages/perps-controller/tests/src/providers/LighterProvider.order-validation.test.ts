@@ -3516,7 +3516,11 @@ describe('LighterProvider', () => {
 
         await expect(
           provider[method]({ throwOnUnavailable: true }),
-        ).rejects.toBe(error);
+        ).rejects.toMatchObject({
+          errorCode: 'HISTORY_FAILED',
+          message: 'HISTORY_FAILED',
+          cause: error,
+        });
         expect(await provider[method]()).toStrictEqual([]);
       },
     );
@@ -3534,7 +3538,9 @@ describe('LighterProvider', () => {
         await expect(
           provider[method]({ accountId, throwOnUnavailable: true }),
         ).rejects.toThrow('selected wallet account');
-        expect(await provider[method]({ accountId })).toStrictEqual([]);
+        await expect(provider[method]({ accountId })).rejects.toThrow(
+          'selected wallet account',
+        );
       },
     );
 
@@ -3547,7 +3553,11 @@ describe('LighterProvider', () => {
 
         await expect(
           provider[method]({ throwOnUnavailable: true }),
-        ).rejects.toBe(error);
+        ).rejects.toMatchObject({
+          errorCode: 'HISTORY_FAILED',
+          message: 'HISTORY_FAILED',
+          cause: error,
+        });
         await expect(provider[method]()).rejects.toBe(error);
       },
     );
@@ -3657,11 +3667,7 @@ describe('LighterProvider', () => {
       },
     );
 
-    it.each([
-      { startTime: 4001, endTime: 4999 },
-      { startTime: 5000, endTime: 4000 },
-      { endTime: 0 },
-    ])(
+    it.each([{ startTime: 4001, endTime: 4999 }, { endTime: 0 }])(
       'returns empty when no venue timestamps can match $startTime–$endTime',
       async (params) => {
         const { provider, clientInstance } = buildProvider();
@@ -3747,6 +3753,83 @@ describe('LighterProvider', () => {
         throwOnUnavailable: true,
       });
       expect(rows.map(({ timestamp }) => timestamp)).toStrictEqual([4000]);
+    });
+
+    it.each([false, true])(
+      'rejects an inverted funding range (strict=%s)',
+      async (throwOnUnavailable) => {
+        const { provider, clientInstance } = buildProvider();
+
+        await expect(
+          provider.getFunding({
+            startTime: 1501,
+            endTime: 1500,
+            throwOnUnavailable,
+          }),
+        ).rejects.toThrow('startTime must not exceed endTime');
+        expect(clientInstance.getPositionFundings).not.toHaveBeenCalled();
+      },
+    );
+
+    it('validates the funding account even when no rows are requested', async () => {
+      const { provider, clientInstance } = buildProvider();
+      const accountId = 'eip155:1:0x0000000000000000000000000000000000000001';
+
+      await expect(
+        provider.getFunding({ accountId, limit: 0 }),
+      ).rejects.toThrow('selected wallet account');
+      expect(clientInstance.getPositionFundings).not.toHaveBeenCalled();
+    });
+
+    it('rejects a misordered funding page before trusting its limit or start boundary', async () => {
+      const { provider, clientInstance } = buildProvider();
+      clientInstance.getPositionFundings.mockResolvedValue({
+        code: 200,
+        positionFundings: [2, 4].map((timestamp) => ({
+          ...fundingEntry,
+          timestamp,
+        })),
+      });
+
+      await expect(
+        provider.getFunding({ startTime: 3000, limit: 1 }),
+      ).rejects.toThrow('funding history is not ordered newest first');
+    });
+
+    it('rejects funding that goes back to newer rows on the next cursor page', async () => {
+      const { provider, clientInstance } = buildProvider();
+      clientInstance.getPositionFundings
+        .mockResolvedValueOnce({
+          code: 200,
+          nextCursor: 'next',
+          positionFundings: [{ ...fundingEntry, timestamp: 4 }],
+        })
+        .mockResolvedValueOnce({
+          code: 200,
+          positionFundings: [{ ...fundingEntry, timestamp: 5 }],
+        });
+
+      await expect(
+        provider.getFunding({ startTime: 3000, throwOnUnavailable: true }),
+      ).rejects.toMatchObject({
+        errorCode: 'HISTORY_FAILED',
+        cause: expect.objectContaining({
+          message: expect.stringContaining(
+            'funding history is not ordered newest first',
+          ),
+        }),
+      });
+    });
+
+    it('rejects a malformed fill account even if its last segment matches the wallet', async () => {
+      const { provider, clientInstance } = buildProvider();
+
+      await expect(
+        provider.getOrderFills({
+          accountId: `eip155:1:extra:${ACCOUNT.l1Address}`,
+        }),
+      ).rejects.toThrow('selected wallet account');
+      expect(clientInstance.getTrades).not.toHaveBeenCalled();
     });
 
     it('returns no funding for an explicit zero limit', async () => {

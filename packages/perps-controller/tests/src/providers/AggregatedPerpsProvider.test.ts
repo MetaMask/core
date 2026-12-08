@@ -1125,7 +1125,7 @@ describe('AggregatedPerpsProvider', () => {
       'getFunding',
       'getUserHistory',
       'getUserNonFundingLedgerUpdates',
-    ] as const)('%s strict reads', (method) => {
+    ] as const)('%s history ordering and failures', (method) => {
       const row = {
         timestamp: 1000,
         time: 1000,
@@ -1170,17 +1170,35 @@ describe('AggregatedPerpsProvider', () => {
         );
       });
 
-      it('exposes successful rows and failed venues in strict mode only', async () => {
+      it('interleaves both venues newest first in best-effort mode', async () => {
+        const early = { ...row, timestamp: 500, time: 500 };
+        const late = { ...row, timestamp: 1500, time: 1500 };
+        mockHLProvider[method].mockResolvedValue([early, late]);
+
+        expect(await aggregatedProvider[method]()).toStrictEqual([
+          { ...late, providerId: 'hyperliquid' },
+          { ...row, providerId: 'lighter' },
+          { ...early, providerId: 'hyperliquid' },
+        ]);
+      });
+
+      it('exposes sorted successful rows and coded failures without leaking venue messages', async () => {
+        const newer = { ...row, timestamp: 2000, time: 2000 };
+        mockHLProvider[method].mockResolvedValue([row, newer]);
         mockLighterProvider[method].mockRejectedValue(new Error('down'));
-        const rows = [{ ...row, providerId: 'hyperliquid' }];
+        const rows = [
+          { ...newer, providerId: 'hyperliquid' },
+          { ...row, providerId: 'hyperliquid' },
+        ];
         const failure = aggregatedProvider[method](strict);
 
         await expect(failure).rejects.toBeInstanceOf(HistoryDiscoveryError);
         await expect(failure).rejects.toMatchObject({
           name: 'HistoryDiscoveryError',
-          message: 'lighter: down',
+          message: 'HISTORY_FAILED',
+          errorCode: 'HISTORY_FAILED',
           rows,
-          failures: [{ providerId: 'lighter', error: 'down' }],
+          failures: [{ providerId: 'lighter', errorCode: 'HISTORY_FAILED' }],
         });
         expect(await aggregatedProvider[method]()).toStrictEqual(rows);
       });
@@ -1193,11 +1211,11 @@ describe('AggregatedPerpsProvider', () => {
       await expect(
         aggregatedProvider.getFunding({ throwOnUnavailable: true }),
       ).rejects.toMatchObject({
-        message: 'hyperliquid: timeout; lighter: down',
+        errorCode: 'HISTORY_FAILED',
         rows: [],
         failures: [
-          { providerId: 'hyperliquid', error: 'timeout' },
-          { providerId: 'lighter', error: 'down' },
+          { providerId: 'hyperliquid', errorCode: 'HISTORY_FAILED' },
+          { providerId: 'lighter', errorCode: 'HISTORY_FAILED' },
         ],
       });
     });
@@ -1214,34 +1232,24 @@ describe('AggregatedPerpsProvider', () => {
       await expect(failure).rejects.toBeInstanceOf(HistoryDiscoveryError);
       await expect(failure).rejects.toMatchObject({
         rows: [],
-        failures: [{ providerId: 'hyperliquid', error: 'down' }],
+        failures: [{ providerId: 'hyperliquid', errorCode: 'HISTORY_FAILED' }],
       });
     });
   });
 
-  it('uses the named venue for explorer links without changing the default', () => {
+  it('uses the current default venue for an unqualified explorer link', () => {
     const address = '0x123';
-    mockHLProvider.getBlockExplorerUrl.mockReturnValue(
-      'https://hl.example/account',
+    mockLighterProvider.getBlockExplorerUrl.mockReturnValue(
+      'https://lighter.example/account',
     );
-    mockLighterProvider.getBlockExplorerUrl.mockImplementation(
-      (account) => `https://lighter.example/address/${account}`,
-    );
+    aggregatedProvider.setDefaultProvider('lighter');
 
-    expect(aggregatedProvider.getBlockExplorerUrl(address, 'lighter')).toBe(
-      'https://lighter.example/address/0x123',
-    );
     expect(aggregatedProvider.getBlockExplorerUrl(address)).toBe(
-      'https://hl.example/account',
+      'https://lighter.example/account',
     );
-    expect(() => {
-      const single = new AggregatedPerpsProvider({
-        providers: new Map([['hyperliquid', mockHLProvider]]),
-        defaultProvider: 'hyperliquid',
-        infrastructure: mockInfrastructure,
-      });
-      single.getBlockExplorerUrl(address, 'lighter');
-    }).toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    expect(mockLighterProvider.getBlockExplorerUrl).toHaveBeenCalledWith(
+      address,
+    );
   });
 
   describe('TWAP lifecycle operations', () => {

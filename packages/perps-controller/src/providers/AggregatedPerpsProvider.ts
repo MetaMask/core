@@ -524,14 +524,14 @@ export class AggregatedPerpsProvider implements PerpsProvider {
    * @param options.method - The history method being read.
    * @param options.readVenue - The read to run on each venue.
    * @param options.throwOnUnavailable - Whether failed venues reject the merged read.
-   * @param options.compareRows - Optional ordering for merged rows, including partial results.
+   * @param options.getTimestamp - Row timestamp in milliseconds for newest-first ordering.
    * @returns History from successful venues.
    */
   async #readHistory<TRow extends { providerId?: PerpsProviderType }>(options: {
     method: string;
     readVenue: (provider: PerpsProvider) => Promise<TRow[]>;
     throwOnUnavailable?: boolean;
-    compareRows?: (first: TRow, second: TRow) => number;
+    getTimestamp: (row: TRow) => number;
   }): Promise<TRow[]> {
     const providers = this.#getActiveProviders();
     const results = await Promise.allSettled(
@@ -543,22 +543,25 @@ export class AggregatedPerpsProvider implements PerpsProvider {
       ),
     );
     const rows = this.#extractSuccessfulResults(results, options.method).flat();
-    if (options.compareRows) {
-      rows.sort(options.compareRows);
-    }
+    rows.sort(
+      (first, second) =>
+        options.getTimestamp(second) - options.getTimestamp(first),
+    );
     if (options.throwOnUnavailable) {
-      const failures = results.flatMap((result, index) =>
+      const failures = results.flatMap<
+        HistoryDiscoveryError['failures'][number]
+      >((result, index) =>
         result.status === 'rejected'
           ? [
               {
                 providerId: providers[index][0],
-                error: ensureError(result.reason).message,
+                errorCode: PERPS_ERROR_CODES.HISTORY_FAILED,
               },
             ]
           : [],
       );
       if (failures.length > 0) {
-        throw new HistoryDiscoveryError<TRow>({ rows, failures });
+        throw new HistoryDiscoveryError({ rows, failures });
       }
     }
     return rows;
@@ -1073,6 +1076,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
       method: 'getOrderFills',
       readVenue: (provider) => provider.getOrderFills(params, options),
       throwOnUnavailable: params?.throwOnUnavailable,
+      getTimestamp: (row) => row.timestamp,
     });
   }
 
@@ -1081,6 +1085,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
       method: 'getOrFetchFills',
       readVenue: (provider) => provider.getOrFetchFills(params),
       throwOnUnavailable: params?.throwOnUnavailable,
+      getTimestamp: (row) => row.timestamp,
     });
   }
 
@@ -1152,6 +1157,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
       method: 'getFunding',
       readVenue: (provider) => provider.getFunding(params, options),
       throwOnUnavailable: params?.throwOnUnavailable,
+      getTimestamp: (row) => row.timestamp,
     });
   }
 
@@ -1182,7 +1188,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
       method: 'getUserNonFundingLedgerUpdates',
       readVenue: (provider) => provider.getUserNonFundingLedgerUpdates(params),
       throwOnUnavailable: params?.throwOnUnavailable,
-      compareRows: (first, second) => second.time - first.time,
+      getTimestamp: (row) => row.time,
     });
   }
 
@@ -1217,6 +1223,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
       method: 'getUserHistory',
       readVenue: (provider) => provider.getUserHistory(params),
       throwOnUnavailable: params?.throwOnUnavailable,
+      getTimestamp: (row) => row.timestamp,
     });
   }
 
@@ -2966,12 +2973,8 @@ export class AggregatedPerpsProvider implements PerpsProvider {
   // Block Explorer
   // ============================================================================
 
-  getBlockExplorerUrl(
-    address?: string,
-    providerId?: PerpsProviderType,
-  ): string {
-    const [, provider] = this.#getProviderOrDefault(providerId);
-    return provider.getBlockExplorerUrl(address);
+  getBlockExplorerUrl(address?: string): string {
+    return this.#getDefaultProvider().getBlockExplorerUrl(address);
   }
 
   // ============================================================================

@@ -2263,8 +2263,8 @@ export type PerpsUserDataSnapshot = {
 };
 
 export type GetOrderFillsParams = {
-  /** Reject unavailable history instead of returning an empty list.
-   * Aggregated strict reads throw HistoryDiscoveryError carrying any successfully fetched rows. */
+  /** Reject unavailable history with HISTORY_FAILED. Aggregated reads throw
+   * HistoryDiscoveryError with the successfully fetched rows. */
   throwOnUnavailable?: boolean;
   accountId?: CaipAccountId; // Optional: defaults to selected account
   user?: Hex; // Optional: user address (defaults to selected account)
@@ -2280,8 +2280,8 @@ export type GetOrderFillsParams = {
  * Subset of GetOrderFillsParams for cache filtering.
  */
 export type GetOrFetchFillsParams = {
-  /** Reject unavailable history instead of returning an empty list.
-   * Aggregated strict reads throw HistoryDiscoveryError carrying any successfully fetched rows. */
+  /** Reject unavailable history with HISTORY_FAILED. Aggregated reads throw
+   * HistoryDiscoveryError with the successfully fetched rows. */
   throwOnUnavailable?: boolean;
   startTime?: number; // Optional: start timestamp (Unix milliseconds)
   symbol?: string; // Optional: filter by symbol
@@ -2312,13 +2312,15 @@ export type PerpsReadOptions = {
 };
 
 export type GetFundingParams = {
-  /** Reject unavailable history instead of returning an empty list.
-   * Aggregated strict reads throw HistoryDiscoveryError carrying any successfully fetched rows. */
+  /** Reject unavailable history with HISTORY_FAILED. Aggregated reads throw
+   * HistoryDiscoveryError with the successfully fetched rows. */
   throwOnUnavailable?: boolean;
   accountId?: CaipAccountId; // Optional: defaults to selected account
   startTime?: number; // Optional: start timestamp (Unix milliseconds)
   endTime?: number; // Optional: end timestamp (Unix milliseconds)
-  limit?: number; // Optional: max number of results for pagination
+  /** On Lighter, maximum number of newest matching payments across pages;
+   * a non-positive limit requests no rows. */
+  limit?: number;
   offset?: number; // Optional: offset for pagination (not supported on Lighter)
 };
 
@@ -4198,8 +4200,8 @@ export type PerpsProvider = {
    * Get user non-funding ledger updates (deposits, transfers, withdrawals)
    */
   getUserNonFundingLedgerUpdates(params?: {
-    /** Reject unavailable history instead of returning an empty list.
-     * Aggregated strict reads throw HistoryDiscoveryError carrying any successfully fetched rows. */
+    /** Reject unavailable history with HISTORY_FAILED. Aggregated reads throw
+     * HistoryDiscoveryError with the successfully fetched rows. */
     throwOnUnavailable?: boolean;
     accountId?: string;
     startTime?: number;
@@ -4219,8 +4221,8 @@ export type PerpsProvider = {
    * Get user history (deposits, withdrawals, transfers)
    */
   getUserHistory(params?: {
-    /** Reject unavailable history instead of returning an empty list.
-     * Aggregated strict reads throw HistoryDiscoveryError carrying any successfully fetched rows. */
+    /** Reject unavailable history with HISTORY_FAILED. Aggregated reads throw
+     * HistoryDiscoveryError with the successfully fetched rows. */
     throwOnUnavailable?: boolean;
     accountId?: CaipAccountId;
     startTime?: number;

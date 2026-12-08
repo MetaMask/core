@@ -440,7 +440,7 @@ describe('mapLocalTransaction', () => {
       'perpsWithdraw',
     ],
   ] as const)(
-    'maps %s with the same activity data as Hyperliquid',
+    'maps %s as venue-qualified Perps activity',
     (type, fixture, activityType) => {
       const transaction = { ...fixture.initialTransaction, type };
       const activity = mapLocal({
@@ -451,7 +451,15 @@ describe('mapLocalTransaction', () => {
       });
 
       expect(activity.type).toBe(activityType);
-      expect(activity).toStrictEqual(mapLocal(fixture));
+      const hyperliquidActivity = mapLocal(fixture);
+      expect(hyperliquidActivity.data).toHaveProperty(
+        'providerId',
+        'hyperliquid',
+      );
+      expect(activity).toStrictEqual({
+        ...hyperliquidActivity,
+        data: { ...hyperliquidActivity.data, providerId: 'lighter' },
+      });
     },
   );
   it('maps a Perps deposit local transaction to a Perps add funds activity', () => {

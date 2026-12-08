@@ -44,6 +44,7 @@ import {
   getLighterHttpEndpoint,
   LIGHTER_DATA_INTEGRITY_PREFIX,
   LIGHTER_HTTP_TIMEOUT_MS,
+  LIGHTER_HISTORY_DEFAULT_LIMIT,
   LIGHTER_RECENT_TRADES_MAX_LIMIT,
 } from '../constants/lighterConfig.js';
 import type { PerpsPlatformDependencies } from '../types/index.js';
@@ -1171,7 +1172,12 @@ export class LighterClientService {
       endTimestamp?: number;
     } = {},
   ): Promise<LighterPositionFundingsResponse> {
-    const { limit = 50, cursor, startTimestamp, endTimestamp } = query;
+    const {
+      limit = LIGHTER_HISTORY_DEFAULT_LIMIT,
+      cursor,
+      startTimestamp,
+      endTimestamp,
+    } = query;
     return await this.#get<LighterPositionFundingsResponse>(
       `/api/v1/positionFunding?account_index=${accountIndex}&market_id=255&limit=${limit}&sort_by=timestamp&side=all${
         cursor === undefined ? '' : `&cursor=${encodeURIComponent(cursor)}`

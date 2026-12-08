@@ -367,6 +367,10 @@ export function mapLocalTransaction(
     case TransactionType.perpsLighterDepositAndOrder:
     case TransactionType.perpsWithdraw:
     case TransactionType.perpsLighterWithdraw: {
+      const isLighter =
+        transactionType === TransactionType.perpsLighterDeposit ||
+        transactionType === TransactionType.perpsLighterDepositAndOrder ||
+        transactionType === TransactionType.perpsLighterWithdraw;
       const token = to
         ? {
             direction: 'out' as const,
@@ -391,6 +395,7 @@ export function mapLocalTransaction(
         ...common,
         data: {
           from,
+          providerId: isLighter ? 'lighter' : 'hyperliquid',
           token,
           fiat,
           networkFee,
