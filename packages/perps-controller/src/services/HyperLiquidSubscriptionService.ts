@@ -18,16 +18,20 @@ import type {
   FrontendOpenOrdersResponse,
   ClearinghouseStateWsEvent,
   OpenOrdersWsEvent,
+  OrderUpdatesWsEvent,
   SpotStateWsEvent,
 } from '@nktkas/hyperliquid';
+import { BigNumber } from 'bignumber.js';
 
 import { HYPERLIQUID_CONFIG } from '../constants/hyperLiquidConfig.js';
 import {
   TP_SL_CONFIG,
   ABSTRACTION_MODE_REFRESH_THROTTLE_MS,
+  ORDER_RECONCILIATION_TTL_MS,
 } from '../constants/perpsConfig.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type {
+  FrontendOrder,
   SpotClearinghouseStateResponse,
   HyperLiquidAbstractionMode,
 } from '../types/hyperliquid-types.js';
@@ -97,7 +101,10 @@ import {
   hashTriggerOrders,
   resolvePositionTriggerSummaryPrice,
 } from '../utils/orderTypes.js';
-import { parseFiniteDecimal } from '../utils/stringParseUtils.js';
+import {
+  parseBoundedNonNegativeDecimal,
+  parseFiniteDecimal,
+} from '../utils/stringParseUtils.js';
 import type { HyperLiquidClientService } from './HyperLiquidClientService.js';
 import type { HyperLiquidWalletService } from './HyperLiquidWalletService.js';
 import { MarketChangeDetector } from './MarketChangeDetector.js';
@@ -108,6 +115,19 @@ import { OrderBookTransportPool } from './OrderBookTransportPool.js';
  * adapters it (re)initializes the SDK clients with.
  */
 type UserDataBinding = { address: Hex; discoveringDexs: boolean };
+
+/**
+ * Snapshot of the active user-data stream binding and connection epoch
+ * captured before submitting an order to the exchange. Passed back to
+ * `reconcileRestingOrderAck` so a deferred ACK that settles after a reconnect,
+ * stream reset, DEX toggle, or account switch is not published into the new
+ * stream's caches.
+ */
+export type RestingOrderAckContext = {
+  readonly binding?: object;
+  readonly dexBinding?: object;
+  readonly epoch: number;
+};
 
 // The last activeAssetData frame for a wallet and market, with its leverage
 // setting and the connection it arrived on.
@@ -188,6 +208,18 @@ export type TwapOrderAdapter = {
 const MAX_RETAINED_TWAP_ORDERS = 100;
 
 /**
+ * Cap on deduplicated live fill identities retained per connection epoch for
+ * open-order reconciliation so a long-lived session stays bounded.
+ */
+const MAX_RECONCILED_FILL_KEYS = 2000;
+
+/**
+ * Cap on pre-snapshot / pre-ACK pending fill accumulations retained per
+ * connection epoch so IOC/market fills never grow unboundedly.
+ */
+const MAX_PENDING_ORDER_FILLS = 1000;
+
+/**
  * Per-symbol view of the trigger orders attached to a position, keyed by symbol.
  */
 type PositionTriggerOrderMap = Map<
@@ -197,6 +229,86 @@ type PositionTriggerOrderMap = Map<
     stopLossOrders: PositionTriggerOrder[];
   }
 >;
+
+/**
+ * Whether two order original sizes represent the same numeric value.
+ * Venue payloads may keep trailing fractional zeros (e.g. `'1.0'`), while
+ * formatted ACK rows strip them (`'1'`).
+ *
+ * @param left - First original-size string.
+ * @param right - Second original-size string.
+ * @returns True when both represent the same order version size.
+ */
+function hasSameOriginalSize(left: string, right: string): boolean {
+  const parsedLeft = parseBoundedNonNegativeDecimal(left);
+  const parsedRight = parseBoundedNonNegativeDecimal(right);
+  return (
+    parsedLeft !== null && parsedRight !== null && parsedLeft === parsedRight
+  );
+}
+
+/**
+ * Validate a candidate `openOrders` row (and any nested `children`) before it
+ * replaces the cached venue snapshot.
+ *
+ * @param row - Candidate order row from a wire frame.
+ * @returns True when the row has finite numeric `oid`, string `coin`, and valid nested `children`.
+ */
+function isValidFrontendOrderRow(row: unknown): row is FrontendOrder {
+  if (row === null || typeof row !== 'object' || Array.isArray(row)) {
+    return false;
+  }
+  const candidate = row as {
+    oid?: unknown;
+    coin?: unknown;
+    children?: unknown;
+  };
+  if (
+    typeof candidate.oid !== 'number' ||
+    !Number.isFinite(candidate.oid) ||
+    typeof candidate.coin !== 'string'
+  ) {
+    return false;
+  }
+  if (
+    candidate.children !== undefined &&
+    (!Array.isArray(candidate.children) ||
+      !candidate.children.every((child) => isValidFrontendOrderRow(child)))
+  ) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Build a stable per-epoch deduplication key for a live Hyperliquid fill so
+ * duplicate WebSocket deliveries or concurrent `userFills` listeners never
+ * double-decrement an open order's remaining size.
+ *
+ * @param oid - Normalized numeric order id.
+ * @param fill - Raw Hyperliquid fill entry.
+ * @returns Stable fill identity key.
+ */
+function buildReconciliationFillKey(
+  oid: number,
+  fill: UserFillsWsEvent['fills'][number],
+): string {
+  const fillId =
+    typeof fill.tid === 'number' && Number.isFinite(fill.tid)
+      ? buildHyperLiquidFillId({
+          coin: fill.coin,
+          time: fill.time,
+          tid: fill.tid,
+        })
+      : undefined;
+  if (fillId !== undefined) {
+    return `tid:${oid}:${fillId}`;
+  }
+  const timePart = Number.isFinite(fill.time) ? fill.time : '';
+  const pxPart = typeof fill.px === 'string' ? fill.px : '';
+  const hashPart = typeof fill.hash === 'string' ? fill.hash : '';
+  return `fallback:${oid}:${fill.coin}:${timePart}:${fill.sz}:${pxPart}:${hashPart}`;
+}
 
 /**
  * Service for managing HyperLiquid WebSocket subscriptions
@@ -564,6 +676,135 @@ export class HyperLiquidSubscriptionService {
 
   readonly #pendingOpenOrdersSubscriptions = new Map<string, Promise<void>>();
 
+  // One user-wide orderUpdates subscription (all DEXs) on the shared
+  // subscription client. Its frames correct the throttled per-DEX openOrders
+  // snapshots, which stay the authoritative order list.
+  #orderUpdatesSubscription?: ISubscription;
+
+  #orderUpdatesSubscriptionPromise?: Promise<void>;
+
+  // One user-wide userFills subscription (all DEXs) on the shared subscription
+  // client so live partial fills immediately update open-order remaining sizes
+  // and arm position-cache invalidation even when Hyperliquid does not emit an
+  // intervening `orderUpdates` frame.
+  #orderReconciliationFillsSubscription?: ISubscription;
+
+  #orderReconciliationFillsSubscriptionPromise?: Promise<void>;
+
+  // Connection epoch for which reconciliation maps (#finalOrderIds,
+  // #openOrderOverlays, #reconciledRestingOrders, #dexMaterializedAckOrders,
+  // #reconciledFillKeys, #pendingOrderFills)
+  // have already been rotated. Reset to undefined on teardown so the next
+  // connection starts fresh.
+  #reconciliationEpoch?: number;
+
+  // Order ids reported final (filled, cancelled, rejected...) by orderUpdates
+  // or fully filled via live userFills,
+  // mapped to the connection epoch that reported them. A final status is never
+  // undone within the same connection epoch: snapshot rows, ACKs and later
+  // frames for these ids are dropped until the connection epoch changes or
+  // teardown runs, because no frame proves a delayed snapshot can no longer
+  // arrive on the same connection.
+  readonly #finalOrderIds = new Map<number, number>();
+
+  // Per open order id: the smallest remaining size seen for its order version
+  // (`origSz`) from either the stream or a snapshot (`sz`), the fill baseline
+  // remaining size (`fillBaselineSz`) and cumulative deduplicated live fill
+  // size (`liveFilledSz`) used to derive remaining size from live `userFills`
+  // without double-decrementing when `orderUpdates` or snapshots also arrive,
+  // the smallest remaining size seen from `orderUpdates` / fills independently
+  // of snapshots (`streamSz`, used to detect partial-fill position sync even
+  // when a smaller snapshot arrived first), the latest streamed
+  // statusTimestamp, the connection epoch that recorded it, and whether a
+  // snapshot in that epoch has already listed it. Fills only shrink an order,
+  // so a delayed snapshot or frame on the same connection cannot raise the
+  // size again. Released when the connection epoch changes, once a snapshot of
+  // its DEX received ORDER_RECONCILIATION_TTL_MS or more after the order was
+  // last seen no longer lists it, or when its DEX is retired.
+  readonly #openOrderOverlays = new Map<
+    number,
+    {
+      dex: string;
+      sz: string;
+      origSz: string;
+      fillBaselineSz: string;
+      liveFilledSz: string;
+      streamSz?: string;
+      statusTimestamp?: number;
+      seenAt: number;
+      epoch: number;
+      seenInSnapshot: boolean;
+    }
+  >();
+
+  // Deduplicated live `userFills` identities already applied to open-order
+  // reconciliation in the active connection epoch (FIFO-bounded).
+  readonly #reconciledFillKeys = new Map<string, number>();
+
+  // Cumulative live `userFills` size per order id for fills that arrived
+  // before the order had an `#openOrderOverlays` entry in the active
+  // connection epoch (e.g. pre-ACK or pre-snapshot fills). Consumed when the
+  // order first appears in a snapshot, resting ACK, or `orderUpdates` frame.
+  readonly #pendingOrderFills = new Map<
+    number,
+    { dex: string; filledSz: string; seenAt: number; epoch: number }
+  >();
+
+  // The last openOrders snapshot per DEX as the venue sent it. Corrections are
+  // always applied to this list, never to an already corrected one.
+  readonly #dexVenueOrders = new Map<string, FrontendOpenOrdersResponse>();
+
+  // Resting orders this client placed, inserted from the exchange ACK and kept
+  // until a snapshot carries them, they turn final, the connection changes or
+  // ORDER_RECONCILIATION_TTL_MS passes.
+  readonly #reconciledRestingOrders = new Map<
+    number,
+    { dex: string; order: FrontendOrder; recordedAt: number; epoch: number }
+  >();
+
+  // Per-DEX ACK-only order ids currently materialized into `#dexOrdersCache` /
+  // `#dexRawOrdersCache` / `#cachedOrders`, tagged with their connection epoch
+  // so epoch rotation strips provisional rows before the next snapshot arrives
+  // and `includeSnapshotStatus: true` complete-order subscribers exclude them
+  // until a venue `openOrders` snapshot confirms them.
+  readonly #dexMaterializedAckOrders = new Map<
+    string,
+    { epoch: number; oids: Set<number>; orderIds: Set<string> }
+  >();
+
+  // Per-DEX connection epoch and newest fill venue timestamp in which
+  // `orderUpdates` reported a full or partial fill and `clearinghouseState`
+  // has not yet delivered a frame at or after that fill timestamp.
+  // While set for the live epoch, `getCachedPositionsForDex` and
+  // `getFreshPositionsForAllDexs` return null so callers such as
+  // `#readMarginModeLock` and `closePositions({ closeAll: true })` do not rely
+  // on a stale pre-fill position slice.
+  readonly #dexPendingFillPositionSync = new Map<
+    string,
+    { epoch: number; fillTimestamp: number }
+  >();
+
+  // Per-DEX monotonic venue timestamp floor for `clearinghouseState` frames in
+  // the active connection epoch. Raised by accepted `clearinghouseState` frames
+  // with a positive venue `time` and by fills reported on `orderUpdates`; any
+  // subsequent `clearinghouseState` frame in the same epoch that is older than
+  // the floor or lacks a valid venue timestamp is ignored before mutating
+  // actionable position/account caches.
+  readonly #dexClearinghouseTimeFloor = new Map<
+    string,
+    { epoch: number; time: number }
+  >();
+
+  // Per-DEX venue timestamp of the last accepted `clearinghouseState` frame in
+  // the active connection epoch. Kept separate from `#dexClearinghouseTimeFloor`
+  // (which fills can also advance) so a fill whose `statusTimestamp` is already
+  // covered by an accepted snapshot does not needlessly arm
+  // `#dexPendingFillPositionSync`.
+  readonly #dexAcceptedClearinghouseTime = new Map<
+    string,
+    { epoch: number; time: number }
+  >();
+
   // Meta cache per DEX - populated by metaAndAssetCtxs, used by createAssetCtxsSubscription
   // This avoids redundant meta() API calls since metaAndAssetCtxs already returns meta data
   readonly #dexMetaCache = new Map<
@@ -649,6 +890,8 @@ export class HyperLiquidSubscriptionService {
   /** Error handlers of the open subscriptions, by the venue feed they read. */
   readonly #errorHandlers = new Map<string, Set<(error: Error) => void>>();
 
+  #stopConnectionEpochWatch?: () => void;
+
   constructor(
     clientService: HyperLiquidClientService,
     walletService: SubscriptionWallet,
@@ -673,6 +916,21 @@ export class HyperLiquidSubscriptionService {
     this.#priceDeviationLimit =
       priceDeviationLimit ?? HYPERLIQUID_CONFIG.OraclePriceDeviationLimit;
     this.#discoverEnabledDexs = discoverEnabledDexs;
+  }
+
+  #ensureConnectionEpochWatch(): void {
+    if (this.#stopConnectionEpochWatch) {
+      return;
+    }
+    this.#stopConnectionEpochWatch =
+      this.#clientService.subscribeToConnectionEpoch?.((epoch) => {
+        this.#handleConnectionEpochChange(epoch);
+      });
+  }
+
+  #clearConnectionEpochWatch(): void {
+    this.#stopConnectionEpochWatch?.();
+    this.#stopConnectionEpochWatch = undefined;
   }
 
   /**
@@ -1073,6 +1331,8 @@ export class HyperLiquidSubscriptionService {
           this.#dexPositionsCache.delete(dex);
           this.#dexOrdersCache.delete(dex);
           this.#dexRawOrdersCache.delete(dex);
+          this.#dexVenueOrders.delete(dex);
+          this.#forgetDexReconciliation(dex);
           this.#dexPositionsEpoch.delete(dex);
           this.#dexOrdersEpoch.delete(dex);
           this.#expectedDexs.delete(dex);
@@ -1231,12 +1491,32 @@ export class HyperLiquidSubscriptionService {
     if (!orders || orders.length === 0) {
       return '0';
     }
-    return orders
-      .map(
-        (ord) =>
-          `${ord.symbol}:${ord.side}:${ord.size}:${ord.price}:${ord.orderType}`,
-      )
-      .join('|');
+    return JSON.stringify(
+      orders.map((ord) => ({
+        orderId: ord.orderId,
+        symbol: ord.symbol,
+        side: ord.side,
+        size: ord.size,
+        originalSize: ord.originalSize,
+        price: ord.price,
+        orderType: ord.orderType,
+        detailedOrderType: ord.detailedOrderType,
+        status: ord.status,
+        triggerPrice: ord.triggerPrice,
+        isTrigger: Boolean(ord.isTrigger),
+        triggerOrderType: ord.triggerOrderType,
+        reduceOnly: Boolean(ord.reduceOnly),
+        isPositionTpsl: Boolean(ord.isPositionTpsl),
+        isSynthetic: Boolean(ord.isSynthetic),
+        parentOrderId: ord.parentOrderId,
+        takeProfitOrderId: ord.takeProfitOrderId,
+        takeProfitPrice: ord.takeProfitPrice,
+        stopLossOrderId: ord.stopLossOrderId,
+        stopLossPrice: ord.stopLossPrice,
+        strategyGroupId: ord.strategyGroupId,
+        timestamp: ord.timestamp,
+      })),
+    );
   }
 
   #hashAccountState(account: AccountState): string {
@@ -1277,6 +1557,9 @@ export class HyperLiquidSubscriptionService {
    * @param positions - Current positions for TP/SL matching
    * @param cachedProcessedOrders - Optional pre-processed orders (skips conversion if provided)
    * @param positionSizesAreFresh - Whether the supplied positions can size orders.
+   * @param inheritedParentIdByChildId - Optional parent-to-child linkage from
+   * the venue snapshot so children of a final parent stay linked until the
+   * venue confirms a topology change.
    * @returns Maps for TP/SL prices and counts, plus processed Order array
    */
   #extractTPSLFromOrders(
@@ -1284,6 +1567,7 @@ export class HyperLiquidSubscriptionService {
     positions: Position[],
     cachedProcessedOrders?: Order[],
     positionSizesAreFresh = true,
+    inheritedParentIdByChildId?: ReadonlyMap<number, number>,
   ): {
     tpslMap: Map<string, { takeProfitPrice?: string; stopLossPrice?: string }>;
     tpslCountMap: Map<
@@ -1439,7 +1723,9 @@ export class HyperLiquidSubscriptionService {
     // parent and as top-level entries. Map each child back to its parent so the
     // converted order carries the link and the position trigger view can exclude
     // them: they protect that order, not a position.
-    const parentIdByChildId = new Map<number, number>();
+    const parentIdByChildId = new Map<number, number>(
+      inheritedParentIdByChildId,
+    );
     orders.forEach((order) => {
       order.children?.forEach((child) => {
         parentIdByChildId.set(child.oid, order.oid);
@@ -2438,6 +2724,7 @@ export class HyperLiquidSubscriptionService {
   async #ensureSharedWebData3Subscription(
     accountId?: CaipAccountId,
   ): Promise<void> {
+    this.#ensureConnectionEpochWatch();
     // Establish webData3 subscription (if not exists)
     if (!this.#webData3Subscriptions.has('')) {
       if (this.#webData3SubscriptionPromise) {
@@ -2458,9 +2745,18 @@ export class HyperLiquidSubscriptionService {
       return;
     }
     // Open what an earlier attempt could not: webData3 may have opened while a
-    // DEX's own streams failed.
-    const address = this.#userDataBinding?.address;
-    if (address !== undefined) {
+    // DEX's own streams or orderUpdates failed or later dropped.
+    const binding = this.#userDataBinding;
+    const address = binding?.address;
+    if (binding !== undefined && address !== undefined) {
+      const subscriptionClient = this.#clientService.getSubscriptionClient();
+      if (subscriptionClient) {
+        this.#ensureOrderUpdatesSubscription(binding, subscriptionClient);
+        this.#ensureOrderReconciliationFillsSubscription(
+          binding,
+          subscriptionClient,
+        );
+      }
       await Promise.all(
         [...this.#accountSnapshotDexs].flatMap((dex) => [
           this.#ensureClearinghouseStateSubscription(address, dex),
@@ -2622,6 +2918,16 @@ export class HyperLiquidSubscriptionService {
           this.#ensureOpenOrdersSubscription(userAddress, currentDexName),
         );
       }
+
+      // One user-wide orderUpdates subscription and one user-wide userFills
+      // subscription cover every DEX. Both are optional and never reject, so
+      // open them in parallel without blocking the baseline feeds or
+      // restoreSubscriptions().
+      this.#ensureOrderUpdatesSubscription(binding, subscriptionClient);
+      this.#ensureOrderReconciliationFillsSubscription(
+        binding,
+        subscriptionClient,
+      );
 
       const handleWebData3 = (data: WebData3WsEvent): void => {
         if (!this.#isCurrentUserDataStream(binding, subscriptionClient)) {
@@ -2887,11 +3193,11 @@ export class HyperLiquidSubscriptionService {
           ) {
             return;
           }
-          this.#crossMarginAccountDexs.delete(cacheKey);
-
           if (!Array.isArray(data.clearinghouseState?.assetPositions)) {
+            this.#crossMarginAccountDexs.delete(cacheKey);
             this.#dexAccountCache.delete(cacheKey);
             this.#dexPositionsEpoch.delete(cacheKey);
+            this.#dexAcceptedClearinghouseTime.delete(cacheKey);
             const notifyPositions =
               this.#invalidateDexProtectionCoverage(cacheKey);
             try {
@@ -2899,6 +3205,29 @@ export class HyperLiquidSubscriptionService {
             } finally {
               notifyPositions?.();
             }
+            return;
+          }
+
+          const epoch = this.#clientService.getConnectionEpoch();
+          this.#pruneStaleEpochReconciliation(epoch);
+          const snapshotTime = data.clearinghouseState.time;
+          const hasValidSnapshotTime =
+            Number.isFinite(snapshotTime) && snapshotTime > 0;
+          const timeFloor = this.#dexClearinghouseTimeFloor.get(cacheKey);
+          if (
+            timeFloor?.epoch === epoch &&
+            timeFloor.time > 0 &&
+            (!hasValidSnapshotTime || snapshotTime < timeFloor.time)
+          ) {
+            this.#deps.debugLogger.log(
+              'Ignoring stale or unverified clearinghouseState update behind venue timestamp floor',
+              {
+                dex: cacheKey || 'main',
+                snapshotTime,
+                floorTime: timeFloor.time,
+              },
+            );
+            this.#expireOverdueAckOrdersForDex(cacheKey, epoch);
             return;
           }
 
@@ -2914,10 +3243,10 @@ export class HyperLiquidSubscriptionService {
               ),
             );
 
-          const epoch = this.#clientService.getConnectionEpoch();
           const latestRawOrders =
-            this.#dexOrdersEpoch.get(cacheKey) === epoch
-              ? this.#dexRawOrdersCache.get(cacheKey)
+            this.#dexOrdersEpoch.get(cacheKey) === epoch &&
+            this.#dexVenueOrders.has(cacheKey)
+              ? this.#reconcileDexOpenOrders(cacheKey, false)
               : undefined;
           const cachedOrders = this.#dexOrdersCache.get(cacheKey) ?? [];
           let positionsWithTPSL: Position[] = positions.map((position) => ({
@@ -2928,10 +3257,17 @@ export class HyperLiquidSubscriptionService {
           if (latestRawOrders || cachedOrders.length > 0) {
             const { tpslMap, tpslCountMap, triggerOrderMap, processedOrders } =
               latestRawOrders
-                ? this.#extractTPSLFromOrders(latestRawOrders, positions)
+                ? this.#extractTPSLFromOrders(
+                    latestRawOrders,
+                    positions,
+                    undefined,
+                    true,
+                    this.#getVenueParentIdByChildId(cacheKey),
+                  )
                 : this.#extractTPSLFromOrders([], positions, cachedOrders);
             if (latestRawOrders) {
               this.#dexOrdersCache.set(cacheKey, processedOrders);
+              this.#dexRawOrdersCache.set(cacheKey, latestRawOrders);
             }
             positionsWithTPSL = this.#mergeTPSLIntoPositions(
               positions,
@@ -2956,10 +3292,38 @@ export class HyperLiquidSubscriptionService {
           // the epoch cannot interleave with this callback. Only this
           // clearinghouseState path stamps because openOrders carries no
           // authoritative size or side.
-          this.#dexPositionsEpoch.set(
-            cacheKey,
-            this.#clientService.getConnectionEpoch(),
-          );
+          this.#dexPositionsEpoch.set(cacheKey, epoch);
+          if (hasValidSnapshotTime) {
+            const nextFloorTime =
+              timeFloor?.epoch === epoch
+                ? Math.max(timeFloor.time, snapshotTime)
+                : snapshotTime;
+            this.#dexClearinghouseTimeFloor.set(cacheKey, {
+              epoch,
+              time: nextFloorTime,
+            });
+            const existingAccepted =
+              this.#dexAcceptedClearinghouseTime.get(cacheKey);
+            const acceptedTime =
+              existingAccepted?.epoch === epoch
+                ? Math.max(existingAccepted.time, snapshotTime)
+                : snapshotTime;
+            this.#dexAcceptedClearinghouseTime.set(cacheKey, {
+              epoch,
+              time: acceptedTime,
+            });
+          }
+          const pendingFillSync =
+            this.#dexPendingFillPositionSync.get(cacheKey);
+          if (
+            pendingFillSync !== undefined &&
+            (pendingFillSync.epoch !== epoch ||
+              pendingFillSync.fillTimestamp <= 0 ||
+              (hasValidSnapshotTime &&
+                snapshotTime >= pendingFillSync.fillTimestamp))
+          ) {
+            this.#dexPendingFillPositionSync.delete(cacheKey);
+          }
 
           if (
             this.#positionSubscriberCount > 0 ||
@@ -3108,11 +3472,22 @@ export class HyperLiquidSubscriptionService {
             return;
           }
 
-          const cacheKey = data.dex || '';
+          const cacheKey = data?.dex || '';
           if (
             cacheKey !== dexName ||
             this.#userDataDexBindings.get(dexName) !== dexBinding
           ) {
+            return;
+          }
+
+          if (
+            !Array.isArray(data?.orders) ||
+            !data.orders.every((row) => isValidFrontendOrderRow(row))
+          ) {
+            this.#deps.debugLogger.log(
+              'Ignoring malformed openOrders update without valid orders array',
+              { dex: cacheKey || 'main' },
+            );
             return;
           }
 
@@ -3121,47 +3496,11 @@ export class HyperLiquidSubscriptionService {
             this.#orderSubscriberCount > 0 ||
             this.#positionSubscriberCount > 0
           ) {
-            // Retained positions can display whether protection is still active
-            // but can only size new orders after a valid clearinghouse frame.
-            const cachedPositions = this.#dexPositionsCache.get(cacheKey) ?? [];
-
-            // Extract TP/SL and process orders
-            const {
-              tpslMap,
-              tpslCountMap,
-              triggerOrderMap,
-              processedOrders: orders,
-            } = this.#extractTPSLFromOrders(
-              data.orders,
-              cachedPositions,
-              undefined,
-              this.#isPositionDexFresh(cacheKey),
-            );
-
-            // Update orders cache with processed orders
-            this.#dexOrdersCache.set(cacheKey, orders);
-            this.#dexRawOrdersCache.set(cacheKey, data.orders);
-            this.#dexOrdersEpoch.set(
+            this.#dexVenueOrders.set(cacheKey, data.orders);
+            this.#publishDexOpenOrders(
               cacheKey,
-              this.#clientService.getConnectionEpoch(),
+              this.#reconcileDexOpenOrders(cacheKey, true),
             );
-
-            // Update positions with TP/SL if we have positions
-            if (cachedPositions.length > 0) {
-              const positionsWithTPSL = this.#mergeTPSLIntoPositions(
-                cachedPositions,
-                tpslMap,
-                tpslCountMap,
-                triggerOrderMap,
-              );
-              this.#dexPositionsCache.set(cacheKey, positionsWithTPSL);
-            }
-
-            // Mark this DEX as initialized (has sent first data)
-            this.#initializedDexs.add(cacheKey);
-
-            // Trigger aggregation and notify subscribers
-            this.#aggregateAndNotifySubscribers();
           }
         },
         this.#failureOptions(
@@ -3207,6 +3546,1291 @@ export class HyperLiquidSubscriptionService {
   }
 
   /**
+   * Cache one DEX's raw open orders, re-derive its orders and TP/SL, and
+   * notify subscribers.
+   *
+   * @param cacheKey - The DEX identifier (empty string for main DEX).
+   * @param rawOrders - The DEX's open orders, already reconciled.
+   */
+  #publishDexOpenOrders(
+    cacheKey: string,
+    rawOrders: FrontendOpenOrdersResponse,
+  ): void {
+    // Retained positions can display whether protection is still active
+    // but can only size new orders after a valid clearinghouse frame.
+    const cachedPositions = this.#dexPositionsCache.get(cacheKey) ?? [];
+
+    const epoch = this.#clientService.getConnectionEpoch();
+
+    // Extract TP/SL and process orders
+    const {
+      tpslMap,
+      tpslCountMap,
+      triggerOrderMap,
+      processedOrders: orders,
+    } = this.#extractTPSLFromOrders(
+      rawOrders,
+      cachedPositions,
+      undefined,
+      this.#isPositionDexFresh(cacheKey) &&
+        !this.#hasPendingFillPositionSync(cacheKey, epoch),
+      this.#getVenueParentIdByChildId(cacheKey),
+    );
+
+    // Update orders cache with processed orders
+    this.#dexOrdersCache.set(cacheKey, orders);
+    this.#dexRawOrdersCache.set(cacheKey, rawOrders);
+    this.#dexOrdersEpoch.set(cacheKey, epoch);
+
+    // Update positions with TP/SL if we have positions
+    if (cachedPositions.length > 0) {
+      const positionsWithTPSL = this.#mergeTPSLIntoPositions(
+        cachedPositions,
+        tpslMap,
+        tpslCountMap,
+        triggerOrderMap,
+      );
+      this.#dexPositionsCache.set(cacheKey, positionsWithTPSL);
+    }
+
+    // Mark this DEX as initialized (has sent first data)
+    this.#initializedDexs.add(cacheKey);
+
+    // Trigger aggregation and notify subscribers
+    this.#aggregateAndNotifySubscribers();
+  }
+
+  /**
+   * Map each child order id in a DEX's last venue snapshot back to its parent
+   * order id. Passing this linkage into `#extractTPSLFromOrders` preserves the
+   * snapshot's parent/child relationship even when the parent has already been
+   * dropped as final before its children's terminal frames or the next venue
+   * snapshot arrive.
+   *
+   * @param dex - The DEX identifier (empty string for main DEX).
+   * @returns Child-to-parent order id map from the last venue snapshot.
+   */
+  #getVenueParentIdByChildId(dex: string): Map<number, number> {
+    const parentIdByChildId = new Map<number, number>();
+    const venueOrders = this.#dexVenueOrders.get(dex);
+    if (!venueOrders) {
+      return parentIdByChildId;
+    }
+    const collect = (order: FrontendOrder): void => {
+      order.children?.forEach((child) => {
+        parentIdByChildId.set(child.oid, order.oid);
+        collect(child);
+      });
+    };
+    venueOrders.forEach(collect);
+    return parentIdByChildId;
+  }
+
+  /**
+   * Whether an order id has been reported final on the given connection epoch.
+   *
+   * @param oid - Order id.
+   * @param epoch - Active connection epoch.
+   * @returns True when `oid` is final on `epoch`.
+   */
+  #isFinalOrder(oid: number, epoch: number): boolean {
+    return this.#finalOrderIds.get(oid) === epoch;
+  }
+
+  /**
+   * Discard order reconciliation records from older connection epochs while
+   * keeping anything recorded on the current epoch (including updates that
+   * arrived on a new connection before its first snapshot). Runs at most once
+   * per connection epoch so repeated frames on the same connection stay O(1).
+   *
+   * @param epoch - Active connection epoch.
+   * @returns True when one or more prior-epoch materialized ACK-only rows were
+   * removed from cached order slices.
+   */
+  #pruneStaleEpochReconciliation(epoch: number): boolean {
+    if (this.#reconciliationEpoch === epoch) {
+      return false;
+    }
+    for (const [oid, entryEpoch] of this.#finalOrderIds) {
+      if (entryEpoch !== epoch) {
+        this.#finalOrderIds.delete(oid);
+      }
+    }
+    for (const [oid, overlay] of this.#openOrderOverlays) {
+      if (overlay.epoch !== epoch) {
+        this.#openOrderOverlays.delete(oid);
+      }
+    }
+    for (const [fillKey, entryEpoch] of this.#reconciledFillKeys) {
+      if (entryEpoch !== epoch) {
+        this.#reconciledFillKeys.delete(fillKey);
+      }
+    }
+    for (const [oid, pendingFill] of this.#pendingOrderFills) {
+      if (pendingFill.epoch !== epoch) {
+        this.#pendingOrderFills.delete(oid);
+      }
+    }
+    for (const [oid, entry] of this.#reconciledRestingOrders) {
+      if (entry.epoch !== epoch) {
+        this.#reconciledRestingOrders.delete(oid);
+      }
+    }
+    for (const [dex, pending] of this.#dexPendingFillPositionSync) {
+      if (pending.epoch !== epoch) {
+        this.#dexPendingFillPositionSync.delete(dex);
+      }
+    }
+    for (const [dex, floor] of this.#dexClearinghouseTimeFloor) {
+      if (floor.epoch !== epoch) {
+        this.#dexClearinghouseTimeFloor.delete(dex);
+      }
+    }
+    for (const [dex, accepted] of this.#dexAcceptedClearinghouseTime) {
+      if (accepted.epoch !== epoch) {
+        this.#dexAcceptedClearinghouseTime.delete(dex);
+      }
+    }
+    let retiredMaterializedAck = false;
+    for (const [dex, materialized] of this.#dexMaterializedAckOrders) {
+      if (materialized.epoch === epoch) {
+        continue;
+      }
+      this.#dexMaterializedAckOrders.delete(dex);
+      const cachedDexOrders = this.#dexOrdersCache.get(dex);
+      if (cachedDexOrders) {
+        const filtered = cachedDexOrders.filter(
+          (order) => !materialized.orderIds.has(order.orderId),
+        );
+        if (filtered.length !== cachedDexOrders.length) {
+          this.#dexOrdersCache.set(dex, filtered);
+          retiredMaterializedAck = true;
+        }
+      }
+      const rawDexOrders = this.#dexRawOrdersCache.get(dex);
+      if (rawDexOrders) {
+        const filteredRaw = rawDexOrders.filter(
+          (order) => !materialized.oids.has(order.oid),
+        );
+        if (filteredRaw.length !== rawDexOrders.length) {
+          this.#dexRawOrdersCache.set(dex, filteredRaw);
+        }
+      }
+    }
+    if (retiredMaterializedAck) {
+      if (this.#cachedOrders !== null) {
+        this.#cachedOrders = this.#collectAggregatedOrders();
+      }
+      this.#cachedOrdersHash = '';
+    }
+    this.#reconciliationEpoch = epoch;
+    return retiredMaterializedAck;
+  }
+
+  /**
+   * React to a WebSocket connection epoch change (including SDK-internal
+   * automatic reconnects where only the raw socket closes). If any prior-epoch
+   * ACK-only order rows were materialized into cached order slices, push the
+   * pruned order list to standard order subscribers immediately so shared
+   * replay layers drop the retired provisional row before another reader joins.
+   * Complete-only subscribers (`includeSnapshotStatus: true`) exclude
+   * unconfirmed ACK-only rows and never retain them across reconnect.
+   *
+   * @param epoch - The newly active connection epoch.
+   */
+  #handleConnectionEpochChange(epoch: number): void {
+    const binding = this.#userDataBinding;
+    if (!binding) {
+      return;
+    }
+    const retiredMaterializedAck = this.#pruneStaleEpochReconciliation(epoch);
+    if (!retiredMaterializedAck || binding !== this.#userDataBinding) {
+      return;
+    }
+    if (this.#ordersCacheInitialized && this.#cachedOrders !== null) {
+      const aggregatedOrders = this.#cachedOrders;
+      this.#cachedOrdersHash = this.#hashOrders(aggregatedOrders);
+      for (const callback of [...this.#orderSubscribers]) {
+        if (binding !== this.#userDataBinding) {
+          return;
+        }
+        if (this.#orderSubscribers.has(callback)) {
+          callback(aggregatedOrders);
+        }
+      }
+    }
+  }
+
+  /**
+   * Correct a DEX's last venue snapshot with what `orderUpdates` and exchange
+   * ACKs reported since: drop orders that are final (a late snapshot cannot
+   * resurrect them), keep the smaller remaining size of the snapshot and the
+   * stream for the same order version, add ACK-reconciled resting orders the
+   * snapshot does not list yet, and list each order id once.
+   *
+   * @param dex - The DEX identifier (empty string for main DEX).
+   * @param fromSnapshot - True when the venue snapshot just arrived; it
+   * confirms the reconciled orders it lists and releases ledger entries it no
+   * longer lists.
+   * @returns The reconciled open orders.
+   */
+  #reconcileDexOpenOrders(
+    dex: string,
+    fromSnapshot: boolean,
+  ): FrontendOpenOrdersResponse {
+    const orders = this.#dexVenueOrders.get(dex) ?? [];
+    const now = Date.now();
+    const epoch = this.#clientService.getConnectionEpoch();
+    this.#pruneStaleEpochReconciliation(epoch);
+    const inSnapshot = new Set(orders.map((order) => order.oid));
+    const isFinal = (oid: number): boolean => this.#isFinalOrder(oid, epoch);
+    if (fromSnapshot) {
+      const isFirstSnapshotForDexInEpoch =
+        this.#dexOrdersEpoch.get(dex) !== epoch;
+      for (const order of orders) {
+        if (isFinal(order.oid)) {
+          this.#pendingOrderFills.delete(order.oid);
+          continue;
+        }
+        const parsedOrderSz = parseBoundedNonNegativeDecimal(order.sz);
+        const overlay = this.#openOrderOverlays.get(order.oid);
+        const pendingFill = this.#pendingOrderFills.get(order.oid);
+        const pendingFilledSz =
+          pendingFill?.epoch === epoch ? pendingFill.filledSz : '0';
+        if (pendingFill !== undefined) {
+          this.#pendingOrderFills.delete(order.oid);
+        }
+        if (
+          overlay === undefined ||
+          !hasSameOriginalSize(overlay.origSz, order.origSz)
+        ) {
+          if (parsedOrderSz !== null) {
+            const parsedOrigSz = parseBoundedNonNegativeDecimal(order.origSz);
+            const hasPendingFills =
+              pendingFilledSz !== '0' && new BigNumber(pendingFilledSz).gt(0);
+            // On the first snapshot of a DEX in this epoch, an order with no
+            // pre-snapshot live fills may already be partially filled from
+            // before we connected, so start fill tracking from `order.sz`.
+            // If live fills already arrived in this epoch (or on subsequent
+            // snapshots of a newly appearing order), start from `order.origSz`
+            // so a fill that raced the snapshot cannot double-decrement.
+            const fillBaselineSz =
+              parsedOrigSz !== null &&
+              (hasPendingFills || !isFirstSnapshotForDexInEpoch)
+                ? order.origSz
+                : order.sz;
+            let effectiveSz = order.sz;
+            if (hasPendingFills) {
+              const fillRemainingBn = new BigNumber(fillBaselineSz).minus(
+                pendingFilledSz,
+              );
+              if (fillRemainingBn.lte(0)) {
+                this.#finalOrderIds.set(order.oid, epoch);
+                this.#openOrderOverlays.delete(order.oid);
+                continue;
+              }
+              if (fillRemainingBn.lt(order.sz)) {
+                effectiveSz = fillRemainingBn.toFixed();
+              }
+            }
+            this.#openOrderOverlays.set(order.oid, {
+              dex,
+              sz: effectiveSz,
+              origSz: order.origSz,
+              fillBaselineSz,
+              liveFilledSz: pendingFilledSz,
+              ...(hasPendingFills ? { streamSz: effectiveSz } : {}),
+              statusTimestamp: overlay?.statusTimestamp,
+              seenAt: now,
+              epoch,
+              seenInSnapshot: true,
+            });
+          } else if (overlay !== undefined) {
+            this.#openOrderOverlays.delete(order.oid);
+          }
+        } else {
+          overlay.seenAt = now;
+          overlay.seenInSnapshot = true;
+          const parsedOverlaySz = parseBoundedNonNegativeDecimal(overlay.sz);
+          if (
+            parsedOrderSz !== null &&
+            (parsedOverlaySz === null || parsedOrderSz < parsedOverlaySz)
+          ) {
+            overlay.sz = order.sz;
+          }
+        }
+      }
+      for (const [oid, overlay] of this.#openOrderOverlays) {
+        if (
+          overlay.dex === dex &&
+          !inSnapshot.has(oid) &&
+          now - overlay.seenAt >= ORDER_RECONCILIATION_TTL_MS
+        ) {
+          this.#openOrderOverlays.delete(oid);
+        }
+      }
+      for (const [oid, pendingFill] of this.#pendingOrderFills) {
+        if (
+          pendingFill.dex === dex &&
+          now - pendingFill.seenAt >= ORDER_RECONCILIATION_TTL_MS
+        ) {
+          this.#pendingOrderFills.delete(oid);
+        }
+      }
+    }
+    // A different original size means the order was modified; the venue row
+    // is used for that version.
+    const withRetainedSize = (order: FrontendOrder): FrontendOrder => {
+      const overlay = this.#openOrderOverlays.get(order.oid);
+      if (
+        overlay === undefined ||
+        !hasSameOriginalSize(overlay.origSz, order.origSz)
+      ) {
+        return order;
+      }
+      const parsedOverlaySz = parseBoundedNonNegativeDecimal(overlay.sz);
+      const parsedOrderSz = parseBoundedNonNegativeDecimal(order.sz);
+      if (
+        parsedOverlaySz === null ||
+        (parsedOrderSz !== null && parsedOverlaySz >= parsedOrderSz)
+      ) {
+        return order;
+      }
+      return { ...order, sz: overlay.sz };
+    };
+
+    // Project a surviving order row immutably: clamp size, prune final nested
+    // children, and clear any parent-level TP/SL fallback metadata that points
+    // to a final child so adaptOrderFromSDK cannot publish stale child details.
+    const reconcileOrderRow = (order: FrontendOrder): FrontendOrder => {
+      const sized = withRetainedSize(order);
+      const rawChildren = sized.children;
+      let nextChildren = rawChildren;
+      if (rawChildren && rawChildren.length > 0) {
+        let childrenChanged = false;
+        const filtered: FrontendOrder[] = [];
+        for (const child of rawChildren) {
+          if (isFinal(child.oid)) {
+            childrenChanged = true;
+            continue;
+          }
+          const reconciledChild = reconcileOrderRow(child);
+          if (reconciledChild !== child) {
+            childrenChanged = true;
+          }
+          filtered.push(reconciledChild);
+        }
+        if (childrenChanged) {
+          nextChildren = filtered;
+        }
+      }
+
+      const withMeta = sized as FrontendOrder & {
+        takeProfitOrderId?: string | number;
+        takeProfitPrice?: string;
+        stopLossOrderId?: string | number;
+        stopLossPrice?: string;
+      };
+      const tpOid =
+        withMeta.takeProfitOrderId === undefined
+          ? Number.NaN
+          : Number(withMeta.takeProfitOrderId);
+      const slOid =
+        withMeta.stopLossOrderId === undefined
+          ? Number.NaN
+          : Number(withMeta.stopLossOrderId);
+      const clearTpMeta = Number.isFinite(tpOid) && isFinal(tpOid);
+      const clearSlMeta = Number.isFinite(slOid) && isFinal(slOid);
+
+      if (nextChildren === rawChildren && !clearTpMeta && !clearSlMeta) {
+        return sized;
+      }
+      const cloned = { ...withMeta, children: nextChildren };
+      if (clearTpMeta) {
+        delete cloned.takeProfitOrderId;
+        delete cloned.takeProfitPrice;
+      }
+      if (clearSlMeta) {
+        delete cloned.stopLossOrderId;
+        delete cloned.stopLossPrice;
+      }
+      return cloned;
+    };
+
+    const listed = new Set<number>();
+    const reconciled: FrontendOpenOrdersResponse = [];
+    for (const order of orders) {
+      if (listed.has(order.oid) || isFinal(order.oid)) {
+        continue;
+      }
+      listed.add(order.oid);
+      reconciled.push(reconcileOrderRow(order));
+    }
+
+    const materializedAckOids = new Set<number>();
+    const orderUpdatesActive = this.#orderUpdatesSubscription !== undefined;
+    for (const [oid, entry] of this.#reconciledRestingOrders) {
+      if (entry.dex !== dex) {
+        continue;
+      }
+      if (fromSnapshot && inSnapshot.has(oid)) {
+        // Always publish venue confirmation even when all displayed fields match.
+        this.#cachedOrdersHash = '';
+        this.#reconciledRestingOrders.delete(oid);
+        continue;
+      }
+      if (
+        isFinal(oid) ||
+        entry.epoch !== epoch ||
+        now - entry.recordedAt > ORDER_RECONCILIATION_TTL_MS ||
+        (fromSnapshot && !orderUpdatesActive)
+      ) {
+        this.#reconciledRestingOrders.delete(oid);
+        continue;
+      }
+      if (!listed.has(oid)) {
+        listed.add(oid);
+        materializedAckOids.add(oid);
+        reconciled.push(reconcileOrderRow(entry.order));
+      }
+    }
+    if (materializedAckOids.size > 0) {
+      const materializedOrderIds = new Set<string>();
+      for (const oid of materializedAckOids) {
+        materializedOrderIds.add(oid.toString());
+      }
+      this.#dexMaterializedAckOrders.set(dex, {
+        epoch,
+        oids: materializedAckOids,
+        orderIds: materializedOrderIds,
+      });
+    } else {
+      this.#dexMaterializedAckOrders.delete(dex);
+    }
+    return reconciled;
+  }
+
+  /**
+   * Republish a DEX's open orders after a correction, provided this
+   * connection has already delivered its snapshot. Before that, the
+   * correction is applied when the snapshot arrives.
+   *
+   * @param dex - The DEX identifier (empty string for main DEX).
+   */
+  #republishReconciledDexOrders(dex: string): void {
+    if (
+      !this.#dexVenueOrders.has(dex) ||
+      this.#dexOrdersEpoch.get(dex) !==
+        this.#clientService.getConnectionEpoch() ||
+      (this.#orderSubscriberCount === 0 && this.#positionSubscriberCount === 0)
+    ) {
+      return;
+    }
+    this.#publishDexOpenOrders(dex, this.#reconcileDexOpenOrders(dex, false));
+  }
+
+  /**
+   * Expire overdue ACK-reconciled resting orders for one DEX without replacing
+   * its accepted position slice. Runs even when a delayed `clearinghouseState`
+   * frame is rejected by the venue timestamp floor so ACK TTL expiry still
+   * fires on that frame.
+   *
+   * @param dex - The DEX identifier (empty string for main DEX).
+   * @param epoch - Active connection epoch.
+   */
+  #expireOverdueAckOrdersForDex(dex: string, epoch: number): void {
+    const now = Date.now();
+    let hasOverdueAck = false;
+    for (const [oid, entry] of this.#reconciledRestingOrders) {
+      if (entry.dex !== dex) {
+        continue;
+      }
+      if (
+        this.#isFinalOrder(oid, epoch) ||
+        entry.epoch !== epoch ||
+        now - entry.recordedAt > ORDER_RECONCILIATION_TTL_MS
+      ) {
+        hasOverdueAck = true;
+        break;
+      }
+    }
+    if (!hasOverdueAck) {
+      return;
+    }
+    if (
+      this.#dexOrdersEpoch.get(dex) === epoch &&
+      this.#dexVenueOrders.has(dex)
+    ) {
+      this.#publishDexOpenOrders(dex, this.#reconcileDexOpenOrders(dex, false));
+      return;
+    }
+    for (const [oid, entry] of this.#reconciledRestingOrders) {
+      if (
+        entry.dex === dex &&
+        (this.#isFinalOrder(oid, epoch) ||
+          entry.epoch !== epoch ||
+          now - entry.recordedAt > ORDER_RECONCILIATION_TTL_MS)
+      ) {
+        this.#reconciledRestingOrders.delete(oid);
+      }
+    }
+  }
+
+  /**
+   * Arm the per-DEX pending-fill position-sync guard and advance the
+   * clearinghouse venue timestamp floor after a full or partial fill.
+   *
+   * @param dex - The DEX identifier (empty string for main DEX).
+   * @param epoch - Active connection epoch.
+   * @param timestamp - Venue timestamp (ms) of the fill, or 0 if unavailable.
+   */
+  #recordDexFillPositionSync(
+    dex: string,
+    epoch: number,
+    timestamp: number,
+  ): void {
+    const nextFillTimestamp =
+      Number.isFinite(timestamp) && timestamp > 0 ? timestamp : 0;
+    const acceptedClearinghouse = this.#dexAcceptedClearinghouseTime.get(dex);
+    const alreadyCoveredByAcceptedSnapshot =
+      nextFillTimestamp > 0 &&
+      acceptedClearinghouse?.epoch === epoch &&
+      acceptedClearinghouse.time >= nextFillTimestamp;
+    if (!alreadyCoveredByAcceptedSnapshot) {
+      const existingPending = this.#dexPendingFillPositionSync.get(dex);
+      const fillTimestamp =
+        existingPending?.epoch === epoch
+          ? Math.max(existingPending.fillTimestamp, nextFillTimestamp)
+          : nextFillTimestamp;
+      this.#dexPendingFillPositionSync.set(dex, { epoch, fillTimestamp });
+    }
+    if (nextFillTimestamp > 0) {
+      const existingFloor = this.#dexClearinghouseTimeFloor.get(dex);
+      const floorTime =
+        existingFloor?.epoch === epoch
+          ? Math.max(existingFloor.time, nextFillTimestamp)
+          : nextFillTimestamp;
+      this.#dexClearinghouseTimeFloor.set(dex, { epoch, time: floorTime });
+    }
+  }
+
+  /**
+   * Find an order row by `oid` in a DEX's latest venue snapshot, including
+   * nested child orders (e.g. attached TP/SL legs).
+   *
+   * @param dex - The DEX identifier (empty string for main DEX).
+   * @param oid - Order id to search for.
+   * @returns The matching venue row, or undefined if absent.
+   */
+  #findVenueOrderByOid(dex: string, oid: number): FrontendOrder | undefined {
+    const venueOrders = this.#dexVenueOrders.get(dex);
+    if (!venueOrders) {
+      return undefined;
+    }
+    const search = (
+      rows: readonly FrontendOrder[],
+    ): FrontendOrder | undefined => {
+      for (const row of rows) {
+        if (row.oid === oid) {
+          return row;
+        }
+        if (row.children && row.children.length > 0) {
+          const found = search(row.children);
+          if (found) {
+            return found;
+          }
+        }
+      }
+      return undefined;
+    };
+    return search(venueOrders);
+  }
+
+  /**
+   * Apply one `orderUpdates` frame. Statuses and remaining sizes are kept per
+   * order id in `statusTimestamp` order; a final status removes the order at
+   * once, and an `open` status sets the remaining size of a known order
+   * (partial fill), also for an ACK that arrives later. An unknown `open`
+   * order is left to the snapshot, because `orderUpdates` carries no trigger
+   * or TP/SL details to build its row from.
+   *
+   * @param updates - The frame's order statuses.
+   */
+  #handleOrderUpdates(updates: OrderUpdatesWsEvent): void {
+    const now = Date.now();
+    const epoch = this.#clientService.getConnectionEpoch();
+    this.#pruneStaleEpochReconciliation(epoch);
+    const touchedDexs = new Set<string>();
+    for (const { order, status, statusTimestamp } of updates) {
+      const dex = parseAssetName(order.coin).dex ?? '';
+      const bound = this.#userDataDexBindings.has(dex);
+      if (bound) {
+        touchedDexs.add(dex);
+      }
+      const final = status !== 'open' && status !== 'triggered';
+      // The stream stays bound to the wallet while a HIP-3 DEX is disabled, so
+      // its final statuses are still recorded; a delayed snapshot after the DEX
+      // is enabled again must not bring the order back.
+      if ((!bound && !final) || this.#isFinalOrder(order.oid, epoch)) {
+        continue;
+      }
+      const previous = this.#openOrderOverlays.get(order.oid);
+      if (
+        previous?.statusTimestamp !== undefined &&
+        previous.statusTimestamp > statusTimestamp
+      ) {
+        continue;
+      }
+      const sameVersionPrevious =
+        previous !== undefined &&
+        hasSameOriginalSize(previous.origSz, order.origSz)
+          ? previous
+          : undefined;
+      const parsedOrderSz = parseBoundedNonNegativeDecimal(order.sz);
+      if (!final && parsedOrderSz === null) {
+        continue;
+      }
+      const parsedPreviousSz = sameVersionPrevious
+        ? parseBoundedNonNegativeDecimal(sameVersionPrevious.sz)
+        : null;
+      const keepPrevious =
+        sameVersionPrevious !== undefined &&
+        parsedPreviousSz !== null &&
+        (parsedOrderSz === null || parsedPreviousSz < parsedOrderSz);
+      let effectiveSz = keepPrevious ? sameVersionPrevious.sz : order.sz;
+      const fillBaseline = sameVersionPrevious?.streamSz ?? order.origSz;
+      const parsedFillBaseline = parseBoundedNonNegativeDecimal(fillBaseline);
+      const shrankSize =
+        parsedOrderSz !== null &&
+        parsedFillBaseline !== null &&
+        parsedOrderSz < parsedFillBaseline;
+      const mayChangePosition =
+        status === 'filled' ||
+        status === 'siblingFilledCanceled' ||
+        status === 'liquidatedCanceled' ||
+        shrankSize;
+      if (bound && mayChangePosition) {
+        this.#recordDexFillPositionSync(dex, epoch, statusTimestamp);
+      }
+      if (final) {
+        this.#finalOrderIds.set(order.oid, epoch);
+        this.#openOrderOverlays.delete(order.oid);
+        this.#pendingOrderFills.delete(order.oid);
+      } else {
+        const previousStreamSz = sameVersionPrevious?.streamSz;
+        const parsedPreviousStreamSz =
+          previousStreamSz === undefined
+            ? null
+            : parseBoundedNonNegativeDecimal(previousStreamSz);
+        let nextStreamSz =
+          previousStreamSz !== undefined &&
+          parsedPreviousStreamSz !== null &&
+          parsedOrderSz !== null &&
+          parsedPreviousStreamSz < parsedOrderSz
+            ? previousStreamSz
+            : order.sz;
+
+        const pendingFill =
+          sameVersionPrevious === undefined
+            ? this.#pendingOrderFills.get(order.oid)
+            : undefined;
+        if (pendingFill !== undefined) {
+          this.#pendingOrderFills.delete(order.oid);
+        }
+        const parsedOrigSz = parseBoundedNonNegativeDecimal(order.origSz);
+        const fillBaselineSz =
+          sameVersionPrevious?.fillBaselineSz ??
+          (parsedOrigSz === null ? order.sz : order.origSz);
+        const liveFilledSz =
+          sameVersionPrevious?.liveFilledSz ??
+          (pendingFill?.epoch === epoch ? pendingFill.filledSz : '0');
+
+        if (
+          sameVersionPrevious === undefined &&
+          liveFilledSz !== '0' &&
+          new BigNumber(liveFilledSz).gt(0)
+        ) {
+          const fillRemainingBn = new BigNumber(fillBaselineSz).minus(
+            liveFilledSz,
+          );
+          if (fillRemainingBn.lte(0)) {
+            this.#finalOrderIds.set(order.oid, epoch);
+            this.#openOrderOverlays.delete(order.oid);
+            continue;
+          }
+          const fillRemainingSz = fillRemainingBn.toFixed();
+          if (fillRemainingBn.lt(effectiveSz)) {
+            effectiveSz = fillRemainingSz;
+          }
+          if (fillRemainingBn.lt(nextStreamSz)) {
+            nextStreamSz = fillRemainingSz;
+          }
+        }
+
+        this.#openOrderOverlays.set(order.oid, {
+          dex,
+          sz: effectiveSz,
+          origSz: order.origSz,
+          fillBaselineSz,
+          liveFilledSz,
+          streamSz: nextStreamSz,
+          statusTimestamp,
+          seenAt: now,
+          epoch,
+          seenInSnapshot: previous?.seenInSnapshot ?? false,
+        });
+      }
+    }
+    for (const dex of touchedDexs) {
+      this.#republishReconciledDexOrders(dex);
+    }
+  }
+
+  /**
+   * Reconcile live incremental `userFills` events into the open-orders cache
+   * and arm per-DEX position-cache invalidation until `clearinghouseState`
+   * catches up. Hyperliquid mainnet can deliver partial fills on `userFills`
+   * without an intervening `orderUpdates` frame.
+   *
+   * Snapshot payloads (`isSnapshot === true`) are ignored; live fills are
+   * deduplicated per connection epoch so replays or concurrent `userFills`
+   * listeners never double-decrement an order's remaining size.
+   *
+   * @param expectedAddress - Wallet address bound to the active user-data stream.
+   * @param data - Raw `userFills` WebSocket event.
+   */
+  #handleUserFillsForOrderReconciliation(
+    expectedAddress: string,
+    data: UserFillsWsEvent,
+  ): void {
+    if (
+      !data ||
+      data.isSnapshot === true ||
+      !Array.isArray(data.fills) ||
+      data.fills.length === 0
+    ) {
+      return;
+    }
+    if (
+      typeof data.user === 'string' &&
+      data.user.toLowerCase() !== expectedAddress.toLowerCase()
+    ) {
+      return;
+    }
+
+    const now = Date.now();
+    const epoch = this.#clientService.getConnectionEpoch();
+    this.#pruneStaleEpochReconciliation(epoch);
+    const touchedDexs = new Set<string>();
+
+    for (const fill of data.fills) {
+      if (!fill || typeof fill !== 'object') {
+        continue;
+      }
+      if (typeof fill.coin !== 'string' || fill.coin.length === 0) {
+        continue;
+      }
+      const rawOid: unknown = fill.oid;
+      const oid = typeof rawOid === 'bigint' ? Number(rawOid) : rawOid;
+      if (typeof oid !== 'number' || !Number.isFinite(oid)) {
+        continue;
+      }
+      const parsedFillSz = parseBoundedNonNegativeDecimal(fill.sz);
+      if (parsedFillSz === null || parsedFillSz <= 0) {
+        continue;
+      }
+      const fillSzBn = new BigNumber(fill.sz);
+      if (!fillSzBn.isFinite() || fillSzBn.lte(0)) {
+        continue;
+      }
+
+      const fillKey = buildReconciliationFillKey(oid, fill);
+      if (this.#reconciledFillKeys.get(fillKey) === epoch) {
+        continue;
+      }
+      if (this.#reconciledFillKeys.size >= MAX_RECONCILED_FILL_KEYS) {
+        const oldestKey = this.#reconciledFillKeys.keys().next().value;
+        if (oldestKey !== undefined) {
+          this.#reconciledFillKeys.delete(oldestKey);
+        }
+      }
+      this.#reconciledFillKeys.set(fillKey, epoch);
+
+      const dex = parseAssetName(fill.coin).dex ?? '';
+      const bound = this.#userDataDexBindings.has(dex);
+      if (!bound) {
+        continue;
+      }
+
+      const fillTime =
+        typeof fill.time === 'number' &&
+        Number.isFinite(fill.time) &&
+        fill.time > 0
+          ? fill.time
+          : 0;
+      this.#recordDexFillPositionSync(dex, epoch, fillTime);
+      touchedDexs.add(dex);
+
+      if (this.#isFinalOrder(oid, epoch)) {
+        continue;
+      }
+
+      let overlay = this.#openOrderOverlays.get(oid);
+      if (overlay === undefined) {
+        const restingEntry = this.#reconciledRestingOrders.get(oid);
+        const restingOrder =
+          restingEntry?.dex === dex && restingEntry.epoch === epoch
+            ? restingEntry.order
+            : undefined;
+        const venueOrder =
+          restingOrder === undefined
+            ? this.#findVenueOrderByOid(dex, oid)
+            : undefined;
+        const knownOrder = restingOrder ?? venueOrder;
+        if (
+          knownOrder !== undefined &&
+          parseBoundedNonNegativeDecimal(knownOrder.sz) !== null
+        ) {
+          const parsedOrigSz = parseBoundedNonNegativeDecimal(
+            knownOrder.origSz,
+          );
+          const fillBaselineSz =
+            restingOrder !== undefined && parsedOrigSz !== null
+              ? knownOrder.origSz
+              : knownOrder.sz;
+          const pendingFill = this.#pendingOrderFills.get(oid);
+          const priorFilledSz =
+            pendingFill?.epoch === epoch ? pendingFill.filledSz : '0';
+          if (pendingFill !== undefined) {
+            this.#pendingOrderFills.delete(oid);
+          }
+          overlay = {
+            dex,
+            sz: knownOrder.sz,
+            origSz: knownOrder.origSz,
+            fillBaselineSz,
+            liveFilledSz: priorFilledSz,
+            seenAt: now,
+            epoch,
+            seenInSnapshot: venueOrder !== undefined,
+          };
+          this.#openOrderOverlays.set(oid, overlay);
+        }
+      }
+
+      if (overlay === undefined) {
+        const existingPending = this.#pendingOrderFills.get(oid);
+        const nextPendingFilled =
+          existingPending?.epoch === epoch
+            ? new BigNumber(existingPending.filledSz).plus(fillSzBn)
+            : fillSzBn;
+        if (
+          !this.#pendingOrderFills.has(oid) &&
+          this.#pendingOrderFills.size >= MAX_PENDING_ORDER_FILLS
+        ) {
+          const oldestOid = this.#pendingOrderFills.keys().next().value;
+          if (oldestOid !== undefined) {
+            this.#pendingOrderFills.delete(oldestOid);
+          }
+        }
+        this.#pendingOrderFills.set(oid, {
+          dex,
+          filledSz: nextPendingFilled.toFixed(),
+          seenAt: now,
+          epoch,
+        });
+        continue;
+      }
+
+      const nextLiveFilledBn = new BigNumber(overlay.liveFilledSz).plus(
+        fillSzBn,
+      );
+      const fillRemainingBn = new BigNumber(overlay.fillBaselineSz).minus(
+        nextLiveFilledBn,
+      );
+      if (fillRemainingBn.lte(0)) {
+        this.#finalOrderIds.set(oid, epoch);
+        this.#openOrderOverlays.delete(oid);
+        this.#pendingOrderFills.delete(oid);
+      } else {
+        const fillRemainingSz = fillRemainingBn.toFixed();
+        const currentSzBn = new BigNumber(overlay.sz);
+        overlay.sz = fillRemainingBn.lt(currentSzBn)
+          ? fillRemainingSz
+          : overlay.sz;
+        overlay.liveFilledSz = nextLiveFilledBn.toFixed();
+        if (
+          overlay.streamSz === undefined ||
+          fillRemainingBn.lt(overlay.streamSz)
+        ) {
+          overlay.streamSz = fillRemainingSz;
+        }
+        overlay.seenAt = now;
+      }
+    }
+
+    for (const dex of touchedDexs) {
+      this.#republishReconciledDexOrders(dex);
+    }
+  }
+
+  /**
+   * Capture the active user-data stream binding and connection epoch before
+   * dispatching an order to the exchange. Pass the returned context to
+   * `reconcileRestingOrderAck` so a deferred ACK that settles after a
+   * reconnect, stream reset, DEX toggle, or account switch is ignored.
+   *
+   * @param symbol - Asset symbol (with optional HIP-3 DEX prefix) being ordered.
+   * @returns The captured stream binding and connection epoch context.
+   */
+  public captureOrderAckContext(symbol: string): RestingOrderAckContext {
+    const dex = parseAssetName(symbol).dex ?? '';
+    return {
+      binding: this.#userDataBinding,
+      dexBinding: this.#userDataDexBindings.get(dex),
+      epoch: this.#clientService.getConnectionEpoch(),
+    };
+  }
+
+  /**
+   * Show a resting order the exchange just acknowledged without waiting for
+   * the next throttled `openOrders` snapshot. The order is kept until a
+   * snapshot lists it and is dropped as soon as `orderUpdates` reports it
+   * final, so the snapshot stays the authoritative order list.
+   *
+   * @param userAddress - The wallet that placed the order.
+   * @param order - The acknowledged order, shaped as an `openOrders` row.
+   * @param context - Optional pre-await stream binding and epoch context
+   * captured via `captureOrderAckContext`; when provided, the ACK is skipped
+   * if the initiating binding or connection epoch was retired.
+   */
+  public reconcileRestingOrderAck(
+    userAddress: string,
+    order: FrontendOrder,
+    context?: RestingOrderAckContext,
+  ): void {
+    if (
+      this.#userDataBinding?.address.toLowerCase() !== userAddress.toLowerCase()
+    ) {
+      return;
+    }
+    this.#ensureConnectionEpochWatch();
+    const dex = parseAssetName(order.coin).dex ?? '';
+    const epoch = this.#clientService.getConnectionEpoch();
+    this.#pruneStaleEpochReconciliation(epoch);
+    const dexBinding = this.#userDataDexBindings.get(dex);
+    if (!dexBinding) {
+      return;
+    }
+    if (
+      context !== undefined &&
+      (context.binding === undefined ||
+        context.dexBinding === undefined ||
+        context.binding !== this.#userDataBinding ||
+        context.dexBinding !== dexBinding ||
+        context.epoch !== epoch)
+    ) {
+      return;
+    }
+    if (this.#isFinalOrder(order.oid, epoch)) {
+      return;
+    }
+    // Skip recording a late ACK if a current-epoch venue snapshot has already
+    // listed this OID; otherwise, when orderUpdates is unavailable, a later
+    // empty snapshot after cancellation would resurrect the ACK row.
+    const venueOrders =
+      this.#dexOrdersEpoch.get(dex) === epoch
+        ? this.#dexVenueOrders.get(dex)
+        : undefined;
+    const overlay = this.#openOrderOverlays.get(order.oid);
+    if (
+      venueOrders?.some((existing) => existing.oid === order.oid) ||
+      (overlay?.epoch === epoch && overlay.seenInSnapshot)
+    ) {
+      return;
+    }
+    const pendingFill = this.#pendingOrderFills.get(order.oid);
+    if (pendingFill !== undefined) {
+      this.#pendingOrderFills.delete(order.oid);
+      if (
+        pendingFill.epoch === epoch &&
+        parseBoundedNonNegativeDecimal(order.sz) !== null
+      ) {
+        const parsedOrigSz = parseBoundedNonNegativeDecimal(order.origSz);
+        const fillBaselineSz = parsedOrigSz === null ? order.sz : order.origSz;
+        const fillRemainingBn = new BigNumber(fillBaselineSz).minus(
+          pendingFill.filledSz,
+        );
+        if (fillRemainingBn.lte(0)) {
+          this.#finalOrderIds.set(order.oid, epoch);
+          this.#openOrderOverlays.delete(order.oid);
+          return;
+        }
+        const fillRemainingSz = fillRemainingBn.toFixed();
+        const currentSz =
+          overlay !== undefined &&
+          hasSameOriginalSize(overlay.origSz, order.origSz) &&
+          parseBoundedNonNegativeDecimal(overlay.sz) !== null &&
+          new BigNumber(overlay.sz).lt(fillRemainingBn)
+            ? overlay.sz
+            : fillRemainingSz;
+        this.#openOrderOverlays.set(order.oid, {
+          dex,
+          sz: currentSz,
+          origSz: order.origSz,
+          fillBaselineSz,
+          liveFilledSz: pendingFill.filledSz,
+          streamSz: currentSz,
+          statusTimestamp: overlay?.statusTimestamp,
+          seenAt: Date.now(),
+          epoch,
+          seenInSnapshot: false,
+        });
+      }
+    }
+    this.#reconciledRestingOrders.set(order.oid, {
+      dex,
+      order,
+      recordedAt: Date.now(),
+      epoch,
+    });
+    this.#republishReconciledDexOrders(dex);
+  }
+
+  /**
+   * Ensure the single user-wide `orderUpdates` subscription exists on the
+   * shared subscription client. It only speeds up the order list, so a
+   * failure is logged and the `openOrders` snapshots carry on alone.
+   *
+   * @param binding - The user-data binding the subscription belongs to.
+   * @param subscriptionClient - The shared subscription client.
+   */
+  #ensureOrderUpdatesSubscription(
+    binding: UserDataBinding,
+    subscriptionClient: NonNullable<
+      ReturnType<HyperLiquidClientService['getSubscriptionClient']>
+    >,
+  ): void {
+    if (
+      this.#orderUpdatesSubscription ||
+      this.#orderUpdatesSubscriptionPromise
+    ) {
+      return;
+    }
+    const open = async (): Promise<void> => {
+      try {
+        const active: { subscription?: ISubscription } = {};
+        const subscription = await subscriptionClient.orderUpdates(
+          { user: binding.address },
+          (data: OrderUpdatesWsEvent) => {
+            if (this.#isCurrentUserDataStream(binding, subscriptionClient)) {
+              this.#handleOrderUpdates(data);
+            }
+          },
+          this.#failureOptions(
+            subscriptionClient,
+            [],
+            'ensureOrderUpdatesSubscription',
+            () => {
+              if (
+                this.#isCurrentUserDataStream(binding, subscriptionClient) &&
+                (!active.subscription ||
+                  this.#orderUpdatesSubscription === active.subscription)
+              ) {
+                this.#orderUpdatesSubscription = undefined;
+              }
+            },
+          ),
+        );
+        active.subscription = subscription;
+        if (!this.#isCurrentUserDataStream(binding, subscriptionClient)) {
+          await subscription.unsubscribe().catch((error: Error) => {
+            this.#logErrorUnlessClearing(
+              ensureError(
+                error,
+                'HyperLiquidSubscriptionService.ensureOrderUpdatesSubscription',
+              ),
+              this.#getErrorContext(
+                'ensureOrderUpdatesSubscription.retireLateSubscription',
+              ),
+            );
+          });
+          return;
+        }
+        this.#orderUpdatesSubscription = subscription;
+      } catch (error) {
+        this.#logErrorUnlessClearing(
+          ensureError(
+            error,
+            'HyperLiquidSubscriptionService.ensureOrderUpdatesSubscription',
+          ),
+          this.#getErrorContext('ensureOrderUpdatesSubscription'),
+        );
+      }
+    };
+    const pending = open().finally(() => {
+      if (this.#orderUpdatesSubscriptionPromise === pending) {
+        this.#orderUpdatesSubscriptionPromise = undefined;
+      }
+    });
+    this.#orderUpdatesSubscriptionPromise = pending;
+  }
+
+  /**
+   * Ensure the single user-wide `userFills` subscription exists on the shared
+   * subscription client for live partial-fill reconciliation. Like
+   * `orderUpdates`, it only speeds up order reconciliation and position-cache
+   * invalidation, so a failure is logged and snapshots carry on.
+   *
+   * @param binding - The user-data binding the subscription belongs to.
+   * @param subscriptionClient - The shared subscription client.
+   */
+  #ensureOrderReconciliationFillsSubscription(
+    binding: UserDataBinding,
+    subscriptionClient: NonNullable<
+      ReturnType<HyperLiquidClientService['getSubscriptionClient']>
+    >,
+  ): void {
+    if (
+      this.#orderReconciliationFillsSubscription ||
+      this.#orderReconciliationFillsSubscriptionPromise ||
+      typeof subscriptionClient.userFills !== 'function'
+    ) {
+      return;
+    }
+    const open = async (): Promise<void> => {
+      try {
+        const active: { subscription?: ISubscription } = {};
+        const subscription = await subscriptionClient.userFills(
+          { user: binding.address },
+          (data: UserFillsWsEvent) => {
+            if (this.#isCurrentUserDataStream(binding, subscriptionClient)) {
+              this.#handleUserFillsForOrderReconciliation(
+                binding.address,
+                data,
+              );
+            }
+          },
+          this.#failureOptions(
+            subscriptionClient,
+            [],
+            'ensureOrderReconciliationFillsSubscription',
+            () => {
+              if (
+                this.#isCurrentUserDataStream(binding, subscriptionClient) &&
+                (!active.subscription ||
+                  this.#orderReconciliationFillsSubscription ===
+                    active.subscription)
+              ) {
+                this.#orderReconciliationFillsSubscription = undefined;
+              }
+            },
+          ),
+        );
+        active.subscription = subscription;
+        if (!this.#isCurrentUserDataStream(binding, subscriptionClient)) {
+          await subscription.unsubscribe().catch((error: Error) => {
+            this.#logErrorUnlessClearing(
+              ensureError(
+                error,
+                'HyperLiquidSubscriptionService.ensureOrderReconciliationFillsSubscription',
+              ),
+              this.#getErrorContext(
+                'ensureOrderReconciliationFillsSubscription.retireLateSubscription',
+              ),
+            );
+          });
+          return;
+        }
+        this.#orderReconciliationFillsSubscription = subscription;
+      } catch (error) {
+        this.#logErrorUnlessClearing(
+          ensureError(
+            error,
+            'HyperLiquidSubscriptionService.ensureOrderReconciliationFillsSubscription',
+          ),
+          this.#getErrorContext('ensureOrderReconciliationFillsSubscription'),
+        );
+      }
+    };
+    const pending = open().finally(() => {
+      if (this.#orderReconciliationFillsSubscriptionPromise === pending) {
+        this.#orderReconciliationFillsSubscriptionPromise = undefined;
+      }
+    });
+    this.#orderReconciliationFillsSubscriptionPromise = pending;
+  }
+
+  /**
+   * Forget the open-order sizes and ACK rows of a DEX whose streams are
+   * retired. Its non-final frames are ignored while it is disabled, so those
+   * may be outdated when it is enabled again. Final order ids are kept for the
+   * current connection epoch (and terminal frames continue to be recorded
+   * while the DEX is disabled).
+   *
+   * @param dex - The retired DEX identifier.
+   */
+  #forgetDexReconciliation(dex: string): void {
+    for (const [oid, overlay] of this.#openOrderOverlays) {
+      if (overlay.dex === dex) {
+        this.#openOrderOverlays.delete(oid);
+      }
+    }
+    for (const [oid, pendingFill] of this.#pendingOrderFills) {
+      if (pendingFill.dex === dex) {
+        this.#pendingOrderFills.delete(oid);
+      }
+    }
+    for (const [oid, entry] of this.#reconciledRestingOrders) {
+      if (entry.dex === dex) {
+        this.#reconciledRestingOrders.delete(oid);
+      }
+    }
+    this.#dexMaterializedAckOrders.delete(dex);
+    this.#dexPendingFillPositionSync.delete(dex);
+    this.#dexClearinghouseTimeFloor.delete(dex);
+    this.#dexAcceptedClearinghouseTime.delete(dex);
+  }
+
+  /**
+   * Unsubscribe the `orderUpdates` and reconciliation `userFills`
+   * subscriptions and forget what they reported.
+   *
+   * @param context - Where it is torn down, for the log.
+   */
+  #teardownOrderUpdates(context: string): void {
+    const subscription = this.#orderUpdatesSubscription;
+    this.#orderUpdatesSubscription = undefined;
+    this.#orderUpdatesSubscriptionPromise = undefined;
+    const fillsSubscription = this.#orderReconciliationFillsSubscription;
+    this.#orderReconciliationFillsSubscription = undefined;
+    this.#orderReconciliationFillsSubscriptionPromise = undefined;
+    this.#finalOrderIds.clear();
+    this.#openOrderOverlays.clear();
+    this.#reconciledFillKeys.clear();
+    this.#pendingOrderFills.clear();
+    this.#reconciledRestingOrders.clear();
+    this.#dexMaterializedAckOrders.clear();
+    this.#dexPendingFillPositionSync.clear();
+    this.#dexClearinghouseTimeFloor.clear();
+    this.#dexAcceptedClearinghouseTime.clear();
+    this.#dexVenueOrders.clear();
+    this.#reconciliationEpoch = undefined;
+    subscription?.unsubscribe().catch((error: Error) => {
+      this.#logErrorUnlessClearing(
+        ensureError(error, `HyperLiquidSubscriptionService.${context}`),
+        this.#getErrorContext(`${context}.orderUpdates`),
+      );
+    });
+    fillsSubscription?.unsubscribe().catch((error: Error) => {
+      this.#logErrorUnlessClearing(
+        ensureError(error, `HyperLiquidSubscriptionService.${context}`),
+        this.#getErrorContext(`${context}.orderReconciliationFills`),
+      );
+    });
+  }
+
+  /**
    * Whether the aggregated account covers the whole venue: every DEX the
    * current configuration requires has published an account slice on the
    * live connection, and the spot balance has loaded. A failed DEX
@@ -3226,6 +4850,72 @@ export class HyperLiquidSubscriptionService {
           this.#isPositionDexFresh(dexName),
       )
     );
+  }
+
+  #collectAggregatedOrders(): Order[] {
+    const mainDexOrders = this.#dexOrdersCache.get('') ?? [];
+    const hip3DexOrders = Array.from(this.#dexOrdersCache.entries())
+      .filter(([key]) => key !== '')
+      .flatMap(([, orders]) => orders);
+    return [...mainDexOrders, ...hip3DexOrders];
+  }
+
+  /**
+   * Collect complete-snapshot orders across all configured DEXs for the active
+   * connection epoch.
+   *
+   * @param options - Scope and sizing requirements.
+   * @param options.userAddress - Wallet the orders must belong to, if supplied.
+   * @param options.requirePositionSizes - Refuse unresolved whole-position triggers.
+   * @param options.excludeProvisionalAcks - Exclude unconfirmed ACK-only rows
+   * until a venue `openOrders` snapshot confirms them. Defaults to true.
+   * @returns Complete orders across all configured DEXs, or null until every
+   * configured DEX has delivered its snapshot on the current connection.
+   */
+  #collectCompleteOrders(
+    options: {
+      userAddress?: string;
+      requirePositionSizes?: boolean;
+      excludeProvisionalAcks?: boolean;
+    } = {},
+  ): Order[] | null {
+    const {
+      userAddress,
+      requirePositionSizes,
+      excludeProvisionalAcks = true,
+    } = options;
+    if (userAddress !== undefined && !this.#hasUserDataWallet(userAddress)) {
+      return null;
+    }
+    if (!this.#dexDiscoveryComplete || this.#accountSnapshotDexs.size === 0) {
+      return null;
+    }
+
+    const epoch = this.#clientService.getConnectionEpoch();
+    const orders: Order[] = [];
+    for (const dex of this.#accountSnapshotDexs) {
+      const slice = this.#dexOrdersCache.get(dex);
+      if (slice === undefined || this.#dexOrdersEpoch.get(dex) !== epoch) {
+        return null;
+      }
+      const materialized = excludeProvisionalAcks
+        ? this.#dexMaterializedAckOrders.get(dex)
+        : undefined;
+      const filteredSlice =
+        materialized?.epoch === epoch && materialized.orderIds.size > 0
+          ? slice.filter((order) => !materialized.orderIds.has(order.orderId))
+          : slice;
+      if (
+        requirePositionSizes &&
+        filteredSlice.some(
+          (order) => order.isPositionTpsl && Number(order.originalSize) === 0,
+        )
+      ) {
+        return null;
+      }
+      orders.push(...filteredSlice);
+    }
+    return orders;
   }
 
   /**
@@ -3262,6 +4952,13 @@ export class HyperLiquidSubscriptionService {
       }
     }
 
+    // Retire any prior-epoch ACK-only rows before aggregating across DEXs so
+    // another DEX publishing first cannot carry forward a provisional row from
+    // an older connection.
+    this.#pruneStaleEpochReconciliation(
+      this.#clientService.getConnectionEpoch(),
+    );
+
     // Aggregate data from all DEX caches
     // Order: Main DEX (crypto perps) first, then HIP-3 DEXs
     const mainDexPositions = this.#dexPositionsCache.get('') ?? [];
@@ -3270,11 +4967,7 @@ export class HyperLiquidSubscriptionService {
       .flatMap(([, positions]) => positions);
     const aggregatedPositions = [...mainDexPositions, ...hip3DexPositions];
 
-    const mainDexOrders = this.#dexOrdersCache.get('') ?? [];
-    const hip3DexOrders = Array.from(this.#dexOrdersCache.entries())
-      .filter(([key]) => key !== '')
-      .flatMap(([, orders]) => orders);
-    const aggregatedOrders = [...mainDexOrders, ...hip3DexOrders];
+    const aggregatedOrders = this.#collectAggregatedOrders();
 
     const ordersHash = this.#hashOrders(aggregatedOrders);
     const ordersChanged = ordersHash !== this.#cachedOrdersHash;
@@ -3290,6 +4983,14 @@ export class HyperLiquidSubscriptionService {
     }
   }
 
+  #hashCompleteSnapshot(payload: unknown): string {
+    const scope = [
+      this.#clientService.getConnectionEpoch(),
+      [...this.#accountSnapshotDexs],
+    ];
+    return JSON.stringify([scope, payload]);
+  }
+
   #notifyCompleteSnapshots(binding: UserDataBinding | undefined): void {
     if (
       this.#completePositionSubscribers.size === 0 &&
@@ -3297,16 +4998,12 @@ export class HyperLiquidSubscriptionService {
     ) {
       return;
     }
-    const scope = [
-      this.#clientService.getConnectionEpoch(),
-      [...this.#accountSnapshotDexs],
-    ];
-    // Complete snapshots also carry identity and order details that the
-    // legacy display hashes skip.
+    // Complete snapshots compare the full serialized payload (including
+    // timestamps and metadata) along with connection epoch and DEX scope.
     if (this.#completePositionSubscribers.size > 0) {
       const positions = this.getFreshPositionsForAllDexs();
       if (positions !== null) {
-        const hash = JSON.stringify([scope, positions]);
+        const hash = this.#hashCompleteSnapshot(positions);
         if (hash !== this.#completePositionsHash) {
           this.#completePositionsHash = hash;
           for (const callback of this.#completePositionSubscribers) {
@@ -3324,11 +5021,11 @@ export class HyperLiquidSubscriptionService {
     ) {
       return;
     }
-    const orders = this.getOrdersCacheIfInitialized(true);
+    const orders = this.#collectCompleteOrders();
     if (orders === null) {
       return;
     }
-    const hash = JSON.stringify([scope, orders]);
+    const hash = this.#hashCompleteSnapshot(orders);
     if (hash !== this.#completeOrdersHash) {
       this.#completeOrdersHash = hash;
       for (const callback of this.#completeOrderSubscribers) {
@@ -3430,6 +5127,7 @@ export class HyperLiquidSubscriptionService {
       this.#oiCapSubscriberCount;
 
     if (totalSubscribers <= 0) {
+      this.#clearConnectionEpochWatch();
       this.#userDataBinding = undefined;
       this.#webData3SubscriptionPromise = undefined;
       this.#finishDexDiscoveryWait();
@@ -3520,6 +5218,8 @@ export class HyperLiquidSubscriptionService {
         });
         this.#openOrdersSubscriptions.clear();
       }
+
+      this.#teardownOrderUpdates('cleanupSharedWebData3ISubscription');
 
       // Clear pending subscription promises (race condition prevention)
       this.#pendingClearinghouseSubscriptions.clear();
@@ -3618,26 +5318,31 @@ export class HyperLiquidSubscriptionService {
     const scopedUserAddress = includeSnapshotStatus
       ? this.#walletService.getAccountStreamAddress(accountId)
       : undefined;
-    const removeListener = includeSnapshotStatus
-      ? this.#createSubscription(
-          this.#completePositionSubscribers,
-          (positions) => {
-            if (
-              scopedUserAddress &&
-              this.#hasUserDataWallet(scopedUserAddress)
-            ) {
-              callback(positions, true);
-            }
-          },
-        )
-      : this.#createSubscription(this.#positionSubscribers, (positions) =>
-          callback(positions),
-        );
+    const subscribers = includeSnapshotStatus
+      ? this.#completePositionSubscribers
+      : this.#positionSubscribers;
+    const deliver = includeSnapshotStatus
+      ? (positions: Position[]): void => {
+          if (scopedUserAddress && this.#hasUserDataWallet(scopedUserAddress)) {
+            callback(positions, true);
+          }
+        }
+      : (positions: Position[]): void => {
+          callback(positions);
+        };
+    subscribers.add(deliver);
     this.#positionSubscriberCount += 1;
     const stopErrors = this.#listenForErrors('userData', onError);
+    let disposed = false;
     const unsubscribe = (): void => {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
       stopErrors();
-      removeListener();
+      if (!subscribers.delete(deliver)) {
+        return;
+      }
       // An empty opt-in set stops refreshing the dedup hash, so a stale hash
       // could suppress the next resubscriber's first change.
       if (this.#completePositionSubscribers.size === 0) {
@@ -3684,19 +5389,37 @@ export class HyperLiquidSubscriptionService {
     const { callback, accountId, onError } = params;
     this.#assertUserDataWallet(accountId);
 
-    // Create subscription
-    const unsubscribe = this.#createSubscription(
-      this.#oiCapSubscribers,
-      callback,
-    );
+    // Create subscription (per-registration wrapper scopes cleanup to this handle)
+    const deliver = (caps: string[]): void => {
+      callback(caps);
+    };
+    this.#oiCapSubscribers.add(deliver);
 
     // Increment OI cap subscriber count
     this.#oiCapSubscriberCount += 1;
     const stopErrors = this.#listenForErrors('userData', onError);
+    let disposed = false;
+    const unsubscribe = (): void => {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
+      stopErrors();
+      if (!this.#oiCapSubscribers.delete(deliver)) {
+        return;
+      }
+      this.#oiCapSubscriberCount -= 1;
+      this.#cleanupSharedWebData3ISubscription();
+    };
 
-    // Immediately provide cached data if available
-    if (this.#cachedOICaps) {
-      callback(this.#cachedOICaps);
+    // Replay is synchronous. A failed callback has no cleanup handle yet.
+    try {
+      if (this.#cachedOICaps) {
+        callback(this.#cachedOICaps);
+      }
+    } catch (error) {
+      unsubscribe();
+      throw error;
     }
 
     // Ensure webData3 subscription is active (OI caps come from webData3)
@@ -3704,12 +5427,7 @@ export class HyperLiquidSubscriptionService {
       this.#reportSubscriptionError('subscribeToOICaps', error, onError);
     });
 
-    return () => {
-      stopErrors();
-      unsubscribe();
-      this.#oiCapSubscriberCount -= 1;
-      this.#cleanupSharedWebData3ISubscription();
-    };
+    return unsubscribe;
   }
 
   /**
@@ -3824,6 +5542,13 @@ export class HyperLiquidSubscriptionService {
           return;
         }
         forget();
+        if (feeds.length === 0) {
+          this.#logErrorUnlessClearing(
+            ensureError(error, `HyperLiquidSubscriptionService.${method}`),
+            this.#getErrorContext(method),
+          );
+          return;
+        }
         feeds.forEach((feed) => this.#reportFeedError(feed, method, error));
       },
     };
@@ -4053,6 +5778,22 @@ export class HyperLiquidSubscriptionService {
           subscribers.forEach((callback) => {
             callback(orderFills, data.isSnapshot);
           });
+        }
+
+        // Also feed live incremental fills for the bound user-data wallet into
+        // open-order reconciliation and position-cache invalidation (deduped by
+        // fill identity so concurrent listeners never double-decrement).
+        if (
+          data.isSnapshot !== true &&
+          this.#userDataBinding !== undefined &&
+          this.#userDataBinding.address.toLowerCase() ===
+            userAddress.toLowerCase() &&
+          this.#isCurrentUserDataStream(
+            this.#userDataBinding,
+            subscriptionClient,
+          )
+        ) {
+          this.#handleUserFillsForOrderReconciliation(userAddress, data);
         }
       },
       this.#failureOptions(
@@ -4436,22 +6177,36 @@ export class HyperLiquidSubscriptionService {
   public subscribeToOrders(params: SubscribeOrdersParams): () => void {
     const { callback, accountId, includeSnapshotStatus, onError } = params;
     this.#assertUserDataWallet(accountId);
+    this.#ensureConnectionEpochWatch();
     const scopedUserAddress = includeSnapshotStatus
       ? this.#walletService.getAccountStreamAddress(accountId)
       : undefined;
-    const removeListener = includeSnapshotStatus
-      ? this.#createSubscription(this.#completeOrderSubscribers, (orders) => {
+    const subscribers = includeSnapshotStatus
+      ? this.#completeOrderSubscribers
+      : this.#orderSubscribers;
+    const deliver = includeSnapshotStatus
+      ? (orders: Order[]): void => {
           if (scopedUserAddress && this.#hasUserDataWallet(scopedUserAddress)) {
             callback(orders, undefined, true);
           }
-        })
-      : this.#createSubscription(this.#orderSubscribers, callback);
+        }
+      : (orders: Order[]): void => {
+          callback(orders);
+        };
+    subscribers.add(deliver);
     // Increment order subscriber count
     this.#orderSubscriberCount += 1;
     const stopErrors = this.#listenForErrors('userData', onError);
+    let disposed = false;
     const unsubscribe = (): void => {
+      if (disposed) {
+        return;
+      }
+      disposed = true;
       stopErrors();
-      removeListener();
+      if (!subscribers.delete(deliver)) {
+        return;
+      }
       // See subscribeToPositions: keep the dedup hash from going stale.
       if (this.#completeOrderSubscribers.size === 0) {
         this.#completeOrdersHash = '';
@@ -4463,14 +6218,26 @@ export class HyperLiquidSubscriptionService {
     // Replay is synchronous. A failed callback has no cleanup handle yet.
     try {
       if (includeSnapshotStatus) {
-        const orders = this.getOrdersCacheIfInitialized(true, {
+        const orders = this.#collectCompleteOrders({
           userAddress: scopedUserAddress,
         });
         if (orders !== null) {
+          const hash = this.#hashCompleteSnapshot(orders);
           callback(orders, undefined, true);
+          if (
+            this.#completeOrdersHash === '' &&
+            this.#completeOrderSubscribers.size > 0
+          ) {
+            this.#completeOrdersHash = hash;
+          }
         }
-      } else if (this.#cachedOrders) {
-        callback(this.#cachedOrders);
+      } else {
+        this.#pruneStaleEpochReconciliation(
+          this.#clientService.getConnectionEpoch(),
+        );
+        if (this.#cachedOrders) {
+          callback(this.#cachedOrders);
+        }
       }
     } catch (error) {
       unsubscribe();
@@ -4678,18 +6445,20 @@ export class HyperLiquidSubscriptionService {
     requireProtection = false,
     userAddress?: string,
   ): Position[] | null {
+    const epoch = this.#clientService.getConnectionEpoch();
     if (
       (userAddress !== undefined && !this.#hasUserDataWallet(userAddress)) ||
       this.#positionSnapshotDexs.size === 0 ||
-      !Array.from(this.#positionSnapshotDexs).every((dexName) =>
-        this.#isPositionDexFresh(dexName),
+      !Array.from(this.#positionSnapshotDexs).every(
+        (dexName) =>
+          this.#isPositionDexFresh(dexName) &&
+          !this.#hasPendingFillPositionSync(dexName, epoch),
       )
     ) {
       return null;
     }
 
     if (requireProtection) {
-      const epoch = this.#clientService.getConnectionEpoch();
       for (const dex of this.#positionSnapshotDexs) {
         if (
           this.#dexPositionsCache.get(dex)?.length &&
@@ -4739,13 +6508,30 @@ export class HyperLiquidSubscriptionService {
     dexName: string,
     userAddress?: string,
   ): Position[] | null {
+    const epoch = this.#clientService.getConnectionEpoch();
     if (
       (userAddress !== undefined && !this.#hasUserDataWallet(userAddress)) ||
-      !this.#isPositionDexFresh(dexName)
+      !this.#isPositionDexFresh(dexName) ||
+      this.#hasPendingFillPositionSync(dexName, epoch)
     ) {
       return null;
     }
     return this.#dexPositionsCache.get(dexName) ?? null;
+  }
+
+  /**
+   * Whether a DEX has a fill reported on `orderUpdates` whose post-fill
+   * `clearinghouseState` snapshot has not yet arrived on the live epoch.
+   *
+   * @param dexName - DEX identifier, or '' for the main DEX.
+   * @param epoch - Active connection epoch.
+   * @returns True when cached positions for `dexName` may be pre-fill.
+   */
+  #hasPendingFillPositionSync(
+    dexName: string,
+    epoch = this.#clientService.getConnectionEpoch(),
+  ): boolean {
+    return this.#dexPendingFillPositionSync.get(dexName)?.epoch === epoch;
   }
 
   /**
@@ -4785,6 +6571,9 @@ export class HyperLiquidSubscriptionService {
    * @returns Cached orders array, or null if not initialized
    */
   public getCachedOrders(): Order[] | null {
+    this.#pruneStaleEpochReconciliation(
+      this.#clientService.getConnectionEpoch(),
+    );
     return this.#cachedOrders;
   }
 
@@ -5041,36 +6830,22 @@ export class HyperLiquidSubscriptionService {
     options: { userAddress?: string; requirePositionSizes?: boolean } = {},
   ): Order[] | null {
     const { userAddress, requirePositionSizes } = options;
-    if (userAddress !== undefined && !this.#hasUserDataWallet(userAddress)) {
-      return null;
-    }
     if (!requireComplete) {
+      if (userAddress !== undefined && !this.#hasUserDataWallet(userAddress)) {
+        return null;
+      }
+      this.#pruneStaleEpochReconciliation(
+        this.#clientService.getConnectionEpoch(),
+      );
       return this.#ordersCacheInitialized
         ? [...(this.#cachedOrders ?? [])]
         : null;
     }
-    if (!this.#dexDiscoveryComplete || this.#accountSnapshotDexs.size === 0) {
-      return null;
-    }
-
-    const epoch = this.#clientService.getConnectionEpoch();
-    const orders: Order[] = [];
-    for (const dex of this.#accountSnapshotDexs) {
-      const slice = this.#dexOrdersCache.get(dex);
-      if (slice === undefined || this.#dexOrdersEpoch.get(dex) !== epoch) {
-        return null;
-      }
-      if (
-        requirePositionSizes &&
-        slice.some(
-          (order) => order.isPositionTpsl && Number(order.originalSize) === 0,
-        )
-      ) {
-        return null;
-      }
-      orders.push(...slice);
-    }
-    return orders;
+    return this.#collectCompleteOrders({
+      userAddress,
+      requirePositionSizes,
+      excludeProvisionalAcks: false,
+    });
   }
 
   /**
@@ -6952,6 +8727,13 @@ export class HyperLiquidSubscriptionService {
     this.#openOrdersSubscriptions.clear();
     this.#pendingClearinghouseSubscriptions.clear();
     this.#pendingOpenOrdersSubscriptions.clear();
+    this.#orderUpdatesSubscription = undefined;
+    this.#orderUpdatesSubscriptionPromise = undefined;
+    this.#orderReconciliationFillsSubscription = undefined;
+    this.#orderReconciliationFillsSubscriptionPromise = undefined;
+    this.#pruneStaleEpochReconciliation(
+      this.#clientService.getConnectionEpoch(),
+    );
     this.#spotStateSubscriptionGeneration += 1;
     this.#spotStateSubscriptions.clear();
     this.#spotStateSubscriptionPromises.clear();
@@ -7123,6 +8905,13 @@ export class HyperLiquidSubscriptionService {
       this.#openOrdersSubscriptions.clear();
       this.#pendingClearinghouseSubscriptions.clear();
       this.#pendingOpenOrdersSubscriptions.clear();
+      this.#orderUpdatesSubscription = undefined;
+      this.#orderUpdatesSubscriptionPromise = undefined;
+      this.#orderReconciliationFillsSubscription = undefined;
+      this.#orderReconciliationFillsSubscriptionPromise = undefined;
+      this.#pruneStaleEpochReconciliation(
+        this.#clientService.getConnectionEpoch(),
+      );
 
       this.#spotStateSubscriptionGeneration += 1;
       this.#spotStateSubscriptions.clear();
@@ -7285,6 +9074,7 @@ export class HyperLiquidSubscriptionService {
     // The WebSocket will be closed after this, causing pending unsubscribe promises to reject
     // with WebSocketRequestError - these are expected and should not be logged to Sentry.
     this.#isClearing = true;
+    this.#clearConnectionEpochWatch();
     this.#userDataBinding = undefined;
     this.#finishDexDiscoveryWait();
     this.#pendingClearinghouseSubscriptions.clear();
@@ -7321,6 +9111,7 @@ export class HyperLiquidSubscriptionService {
     this.#orderSubscribers.clear();
     this.#completeOrderSubscribers.clear();
     this.#accountSubscribers.clear();
+    this.#oiCapSubscribers.clear();
     this.#marketDataSubscribers.clear();
     this.#orderBookSubscribers.clear();
     this.#marketChangeSubscribers.clear();
@@ -7382,6 +9173,9 @@ export class HyperLiquidSubscriptionService {
     this.#orderBookCache.clear();
     this.#symbolSubscriberCounts.clear();
     this.#dexSubscriberCounts.clear();
+    this.#positionSubscriberCount = 0;
+    this.#orderSubscriberCount = 0;
+    this.#oiCapSubscriberCount = 0;
 
     // Clear hash caches
     this.#cachedPositionsHash = '';
@@ -7541,6 +9335,8 @@ export class HyperLiquidSubscriptionService {
       });
       this.#openOrdersSubscriptions.clear();
     }
+
+    this.#teardownOrderUpdates('clearAll');
 
     this.#deps.debugLogger.log(
       'HyperLiquid: Subscription service cleared (multi-DEX with individual subscriptions)',

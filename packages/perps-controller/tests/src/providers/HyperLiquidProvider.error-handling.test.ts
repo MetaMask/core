@@ -483,6 +483,10 @@ describe('HyperLiquidProvider', () => {
       getOrdersCacheIfInitialized: vi.fn().mockReturnValue(null),
       // Abstraction-mode resolved-mode setter (unified account migration)
       setUserAbstractionMode: vi.fn(),
+      captureOrderAckContext: vi
+        .fn()
+        .mockReturnValue({ binding: {}, dexBinding: {}, epoch: 1 }),
+      reconcileRestingOrderAck: vi.fn(),
       getCachedAbstractionMode: vi.fn().mockReturnValue(null),
     } as Partial<HyperLiquidSubscriptionService> as Mocked<HyperLiquidSubscriptionService>;
 

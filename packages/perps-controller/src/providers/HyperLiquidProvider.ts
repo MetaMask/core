@@ -70,6 +70,7 @@ import {
 } from '../services/HyperLiquidClientService.js';
 import type { HyperLiquidWalletParams } from '../services/HyperLiquidClientService.js';
 import { HyperLiquidSubscriptionService } from '../services/HyperLiquidSubscriptionService.js';
+import type { RestingOrderAckContext } from '../services/HyperLiquidSubscriptionService.js';
 import { HyperLiquidWalletService } from '../services/HyperLiquidWalletService.js';
 import {
   TradingReadinessCache,
@@ -8285,15 +8286,37 @@ export class HyperLiquidProvider implements PerpsProvider {
         params.accountContext,
         'Order submission',
       );
-      const markedOrders = this.#applySubscriptionCloid(orders);
+      const submittedOrders = this.#applySubscriptionCloid(orders);
+      const mainOrder = submittedOrders[0];
+      let ackContext: RestingOrderAckContext | undefined;
       const result = await this.#executeWithOrderLeverageRetry(
         params.leverageGuard,
-        async () =>
-          await exchangeClient.order({
-            orders: markedOrders,
+        async () => {
+          // Capture the active user-data stream binding and connection epoch
+          // immediately before each exchange round-trip so a deferred ACK that
+          // settles after a reconnect or stream reset is not written into the
+          // new stream's caches.
+          ackContext = undefined;
+          if (mainOrder && 'limit' in mainOrder.t) {
+            try {
+              ackContext =
+                this.#subscriptionService.captureOrderAckContext(symbol);
+            } catch (captureError) {
+              this.#deps.logger.error(
+                ensureError(
+                  captureError,
+                  'HyperLiquidProvider.submitOrderWithRollback',
+                ),
+                this.#getErrorContext('captureOrderAckContext', { symbol }),
+              );
+            }
+          }
+          return await exchangeClient.order({
+            orders: submittedOrders,
             grouping,
             ...(builder && { builder }),
-          }),
+          });
+        },
       );
 
       if (result.status !== 'ok') {
@@ -8313,6 +8336,48 @@ export class HyperLiquidProvider implements PerpsProvider {
       const filledOrder =
         isStatusObject(status) && 'filled' in status ? status.filled : null;
       /* eslint-enable no-restricted-syntax */
+
+      // Show the resting order now instead of after the next throttled
+      // openOrders snapshot. Only a plain limit order: a trigger order's row
+      // needs trigger details the snapshot supplies. The order is already
+      // accepted, so a failure here must not report it as failed.
+      if (restingOrder && mainOrder && 'limit' in mainOrder.t && ackContext) {
+        const size = String(mainOrder.s);
+        try {
+          this.#subscriptionService.reconcileRestingOrderAck(
+            params.accountContext.userAddress,
+            {
+              coin: symbol,
+              side: mainOrder.b ? 'B' : 'A',
+              limitPx: String(mainOrder.p),
+              sz: size,
+              oid: restingOrder.oid,
+              timestamp: Date.now(),
+              origSz: size,
+              triggerCondition: 'N/A',
+              isTrigger: false,
+              // HyperLiquid uses '' for an absent trigger price; adaptOrderFromSDK
+              // treats any non-empty string (including '0') as Order.triggerPrice.
+              triggerPx: '',
+              children: [],
+              isPositionTpsl: false,
+              reduceOnly: mainOrder.r ?? false,
+              orderType: DETAILED_ORDER_TYPES.LIMIT,
+              tif: mainOrder.t.limit.tif,
+              cloid: restingOrder.cloid ?? null,
+            },
+            ackContext,
+          );
+        } catch (reconcileError) {
+          this.#deps.logger.error(
+            ensureError(
+              reconcileError,
+              'HyperLiquidProvider.submitOrderWithRollback',
+            ),
+            this.#getErrorContext('reconcileRestingOrderAck', { symbol }),
+          );
+        }
+      }
 
       // Success - auto-rebalance excess funds
       if (isHip3Order && transferInfo && dexName) {
