@@ -1326,6 +1326,75 @@ describe('shared streams over the HyperLiquid subscription service', () => {
       ]);
     });
 
+    it('makes no REST read for a known thin book whose confirmed deep stream sends its snapshot late', async () => {
+      const callback = vi.fn<(data: OrderBookData) => void>();
+      await subscribe(callback);
+
+      fastFrame(ladder(100, 3, 1));
+      vi.advanceTimersByTime(350);
+      deepFrame(ladder(100, 3, 2));
+      vi.advanceTimersByTime(10 * waitMs);
+      await settle();
+
+      expect(depths(callback)).toStrictEqual([
+        [3, 3],
+        [3, 3],
+      ]);
+      expect(restBook).not.toHaveBeenCalled();
+    });
+
+    it('reads the book over REST for a replacement whose deep subscription is not confirmed yet', async () => {
+      const stop = await subscribe(vi.fn());
+      stop();
+      await settle();
+      holdDeepStreams();
+      restBook.mockResolvedValue(ladder(100, 20, 5));
+      const callback = vi.fn<(data: OrderBookData) => void>();
+      await subscribe(callback, { nSigFigs: 4 });
+
+      vi.advanceTimersByTime(100);
+      fastFrame(ladder(100, 5, 1), 4);
+      vi.advanceTimersByTime(waitMs - 101);
+      await settle();
+      expect(restBook).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(1);
+      await settle();
+
+      expect(restBook).toHaveBeenCalledExactlyOnceWith({
+        coin: 'BTC',
+        nSigFigs: 4,
+        mantissa: undefined,
+      });
+      expect(depths(callback)).toStrictEqual([
+        [5, 5],
+        [20, 20],
+      ]);
+    });
+
+    it('reads again only for a new fast frame when a REST read leaves the book starved', async () => {
+      const callback = vi.fn<(data: OrderBookData) => void>();
+      const answer = holdRestReads();
+      await subscribe(callback);
+      deepFrame(ladder(100, 20, 1));
+      fastFrame(ladder(100, 5, 2));
+      fastFrame(ladder(140, 5, 3));
+      await settle();
+      expect(restBook).toHaveBeenCalledOnce();
+
+      // The market moved back: the read still leaves the frozen frame short.
+      answer(ladder(100, 20, 4));
+      await settle();
+      vi.advanceTimersByTime(20 * waitMs);
+      await settle();
+      expect(restBook).toHaveBeenCalledOnce();
+      expect(depths(callback).at(-1)).toStrictEqual([20, 5]);
+
+      fastFrame(ladder(140, 5, 5));
+      await settle();
+      expect(restBook).toHaveBeenCalledTimes(2);
+    });
+
     it('keeps a newer REST snapshot over an older deep frame', async () => {
       const callback = vi.fn<(data: OrderBookData) => void>();
       restBook.mockResolvedValue(ladder(112, 20, 10));

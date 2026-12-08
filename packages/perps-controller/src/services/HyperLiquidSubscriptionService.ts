@@ -876,6 +876,10 @@ export class HyperLiquidSubscriptionService {
   /** Sockets that keep one coin's books of different precision apart. */
   readonly #orderBookTransports = new OrderBookTransportPool();
 
+  // When a `hybridDepth` book last closed, to tell a replacement from a cold
+  // start.
+  #hybridOrderBookClosedAt: number | undefined;
+
   /** Readers told when the venue's markets changed. */
   readonly #marketChangeSubscribers = new Set<() => void>();
 
@@ -8373,12 +8377,13 @@ export class HyperLiquidSubscriptionService {
   /**
    * Open a `hybridDepth` book: the fast stream's levels, extended past them
    * by the deep stream (see `mergeHybridBookLevels`). The deep book is read
-   * over REST when a delivery is starved (the price moved past the last deep
-   * snapshot), or when the deep stream sends no snapshot within a timeout of
-   * its subscription being confirmed. Reads are one at a time and at least a
-   * cooldown apart; a read the cooldown holds back runs when it ends, if the
-   * book is still starved. Each fast frame and each newer deep snapshot is
-   * delivered once a fast frame has arrived.
+   * over REST for a new fast frame with a full side whose merge is starved
+   * (the price moved past the last deep snapshot), or whose deep snapshot is
+   * overdue: missing a timeout after the deep subscription is confirmed, or
+   * after opening when the book replaces one just closed. Each fast frame
+   * starts at most one read; reads run one at a time, at least a cooldown
+   * apart. Each fast frame and each newer deep snapshot is delivered once a
+   * fast frame has arrived.
    *
    * @param params - Stream parameters.
    * @param params.subscriptionClient - The client service's current client.
@@ -8403,36 +8408,51 @@ export class HyperLiquidSubscriptionService {
   }): () => void {
     const { levels, callback, onError, ...stream } = params;
     const { symbol, nSigFigs, mantissa } = stream;
+    // A book opened right after another closed replaces it (a grouping or
+    // symbol change): its snapshot timeout runs from now, not from a deep
+    // confirmation that may wait on a socket handshake. A cold start waits
+    // for the confirmation, so a deep socket still connecting reads nothing.
+    const isReplacement =
+      this.#hybridOrderBookClosedAt !== undefined &&
+      Date.now() - this.#hybridOrderBookClosedAt <=
+        HYPERLIQUID_CONFIG.HybridOrderBookReplacementWindowMs;
     let closed = false;
     let fastBook: NonNullable<L2BookResponse> | undefined;
     let deepBook: NonNullable<L2BookResponse> | undefined;
+    let snapshotOverdue = false;
     let refreshing = false;
     let lastRefreshAt: number | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The fast frame the last read was started for.
+    let lastReadFast: NonNullable<L2BookResponse> | undefined;
+    let cooldownTimer: ReturnType<typeof setTimeout> | undefined;
+    let snapshotTimer: ReturnType<typeof setTimeout> | undefined;
 
-    // A delivered book is starved once its fast levels have moved past the
-    // last deep snapshot. A missing snapshot is the snapshot timer's job.
-    const isStarved = (): boolean =>
-      fastBook !== undefined &&
-      deepBook !== undefined &&
-      mergeHybridBookLevels({
+    // A REST read is needed only for a fast frame no read has served yet,
+    // with a full fast side (a shorter side is the whole book), whose merge
+    // is starved or whose deep snapshot is overdue.
+    const needsRead = (): boolean => {
+      if (!fastBook || fastBook === lastReadFast) {
+        return false;
+      }
+      if (
+        fastBook.levels.every(
+          (side) => side.length < HYPERLIQUID_CONFIG.FastOrderBookLevels,
+        )
+      ) {
+        return false;
+      }
+      if (!deepBook) {
+        return snapshotOverdue;
+      }
+      return mergeHybridBookLevels({
         fast: fastBook.levels,
         deep: deepBook.levels,
         levels,
       }).starved;
-    const schedule = (delayMs: number, run: () => void): void => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        timer = undefined;
-        if (!closed) {
-          run();
-        }
-      }, delayMs);
     };
-    // Delivers the merged book and reports whether it is starved.
-    const deliver = (): boolean => {
+    const deliver = (): void => {
       if (closed || !fastBook) {
-        return false;
+        return;
       }
       const merged = mergeHybridBookLevels({
         fast: fastBook.levels,
@@ -8445,37 +8465,37 @@ export class HyperLiquidSubscriptionService {
           levels,
         ),
       );
-      return deepBook !== undefined && merged.starved;
     };
-    const acceptDeep = (book: NonNullable<L2BookResponse>): boolean => {
+    const acceptDeep = (book: NonNullable<L2BookResponse>): void => {
       if (closed || (deepBook && book.time < deepBook.time)) {
-        return false;
+        return;
       }
       deepBook = book;
-      return deliver();
+      deliver();
     };
-    const refresh = (): void => {
+    // Reads one at a time, at least a cooldown apart; a read the cooldown
+    // holds back runs when it ends if it is still needed.
+    const refreshIfNeeded = (): void => {
+      if (closed || refreshing || !needsRead()) {
+        return;
+      }
       const now = Date.now();
-      const sinceLast =
-        lastRefreshAt === undefined ? Infinity : now - lastRefreshAt;
-      const cooldownMs = HYPERLIQUID_CONFIG.HybridOrderBookRefreshCooldownMs;
-      if (refreshing) {
+      const waitMs =
+        lastRefreshAt === undefined
+          ? 0
+          : lastRefreshAt +
+            HYPERLIQUID_CONFIG.HybridOrderBookRefreshCooldownMs -
+            now;
+      if (waitMs > 0) {
+        cooldownTimer ??= setTimeout(() => {
+          cooldownTimer = undefined;
+          refreshIfNeeded();
+        }, waitMs);
         return;
       }
-      if (sinceLast < cooldownMs) {
-        if (timer === undefined) {
-          schedule(cooldownMs - sinceLast, () => {
-            if (isStarved()) {
-              refresh();
-            }
-          });
-        }
-        return;
-      }
-      clearTimeout(timer);
-      timer = undefined;
       refreshing = true;
       lastRefreshAt = now;
+      lastReadFast = fastBook;
       // getInfoClient throws until the client service is initialized.
       Promise.resolve()
         .then(
@@ -8486,10 +8506,11 @@ export class HyperLiquidSubscriptionService {
         )
         .then((book) => {
           refreshing = false;
-          // Still starved: the price moved past this read too.
-          if (book?.levels && acceptDeep(book)) {
-            refresh();
+          if (book?.levels) {
+            acceptDeep(book);
           }
+          // Reads again only for a fast frame that arrived meanwhile.
+          refreshIfNeeded();
         })
         .catch((error: unknown) => {
           refreshing = false;
@@ -8506,10 +8527,19 @@ export class HyperLiquidSubscriptionService {
           }
         });
     };
+    const startSnapshotTimeout = (): void => {
+      snapshotTimer ??= setTimeout(() => {
+        snapshotOverdue = deepBook === undefined;
+        refreshIfNeeded();
+      }, HYPERLIQUID_CONFIG.HybridOrderBookSnapshotTimeoutMs);
+    };
+
     const stops: (() => void)[] = [];
     const stop = (): void => {
       closed = true;
-      clearTimeout(timer);
+      this.#hybridOrderBookClosedAt = Date.now();
+      clearTimeout(cooldownTimer);
+      clearTimeout(snapshotTimer);
       stops.forEach((stopStream) => stopStream());
     };
     const fail = (error: Error): void => {
@@ -8518,32 +8548,27 @@ export class HyperLiquidSubscriptionService {
         onError?.(error);
       }
     };
+    if (isReplacement) {
+      startSnapshotTimeout();
+    }
     stops.push(
       this.#openL2Book({
         ...stream,
         fast: true,
         onFrame: (data) => {
           fastBook = data;
-          if (deliver()) {
-            refresh();
-          }
+          deliver();
+          refreshIfNeeded();
         },
         onError: fail,
       }),
       this.#openL2Book({
         ...stream,
         fast: undefined,
-        onFrame: (data) => {
-          acceptDeep(data);
-        },
+        onFrame: acceptDeep,
         // The venue sends the snapshot right after confirming the
         // subscription; a socket still connecting has confirmed nothing yet.
-        onEstablished: () =>
-          schedule(HYPERLIQUID_CONFIG.HybridOrderBookSnapshotTimeoutMs, () => {
-            if (deepBook === undefined) {
-              refresh();
-            }
-          }),
+        onEstablished: startSnapshotTimeout,
         onError: fail,
       }),
     );

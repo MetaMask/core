@@ -345,14 +345,17 @@ export const HYPERLIQUID_CONFIG = {
   OraclePriceDeviationLimit: 0.95,
   // Levels per side of the fast (`fast: true`) l2Book stream.
   FastOrderBookLevels: 5,
-  // Minimum time between REST l2Book reads that refill a `hybridDepth` book
-  // whose fast levels moved past its last deep snapshot. A read it holds back
-  // runs when it ends, so a drift is refilled within this plus one REST round
-  // trip.
+  // Minimum time between REST l2Book reads that refill a `hybridDepth` book.
+  // A read it holds back runs when it ends, if still needed; a read already
+  // in flight finishes first.
   HybridOrderBookRefreshCooldownMs: 250,
-  // How long a `hybridDepth` book waits for the deep snapshot after the venue
-  // confirms the deep subscription before reading the book over REST.
+  // How long a `hybridDepth` book waits for its deep snapshot before reading
+  // the book over REST: from the deep subscription's confirmation, or from
+  // opening for a book that replaces one just closed.
   HybridOrderBookSnapshotTimeoutMs: 250,
+  // A `hybridDepth` book opened this soon after another closed replaces it
+  // (a grouping or symbol change).
+  HybridOrderBookReplacementWindowMs: 1_000,
 } as const;
 
 /**

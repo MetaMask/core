@@ -156,6 +156,7 @@ describe('shared Perps helpers public API', () => {
     expect(HYPERLIQUID_CONFIG.FastOrderBookLevels).toBe(5);
     expect(HYPERLIQUID_CONFIG.HybridOrderBookRefreshCooldownMs).toBe(250);
     expect(HYPERLIQUID_CONFIG.HybridOrderBookSnapshotTimeoutMs).toBe(250);
+    expect(HYPERLIQUID_CONFIG.HybridOrderBookReplacementWindowMs).toBe(1_000);
   });
 
   it('exports recomputePositionAtPrice', () => {
