@@ -79,7 +79,7 @@
   "dependencies": {
     "@metamask/abi-utils": "^3.0.0",
     "@metamask/base-controller": "^10.1.0",
-    "@metamask/controller-utils": "^13.1.1",
+    "@metamask/controller-utils": "^13.1.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/superstruct": "^3.4.1",
     "@metamask/utils": "^12.1.0",

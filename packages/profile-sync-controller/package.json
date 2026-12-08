@@ -77,7 +77,7 @@
   "dependencies": {
     "@metamask/address-book-controller": "^8.0.0",
     "@metamask/base-controller": "^10.1.0",
-    "@metamask/controller-utils": "^13.1.1",
+    "@metamask/controller-utils": "^13.1.0",
     "@metamask/cryptography": "^1.1.2",
     "@metamask/key-tree": "^11.0.0",
     "@metamask/keyring-controller": "^28.2.2",

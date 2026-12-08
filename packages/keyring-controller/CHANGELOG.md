@@ -33,7 +33,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `immer` from `^11.1.18` to `^11.2.14` ([#11645](https://github.com/MetaMask/core/pull/11645), [#11815](https://github.com/MetaMask/core/pull/11815), [#11965](https://github.com/MetaMask/core/pull/11965))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@ethereumjs/util` from `^9.1.0` to `^10.1.3` ([#11659](https://github.com/MetaMask/core/pull/11659))
-- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.1` ([#11966](https://github.com/MetaMask/core/pull/11966), [#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 
 ### Fixed
 

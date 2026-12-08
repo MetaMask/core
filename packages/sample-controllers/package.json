@@ -62,7 +62,7 @@
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
-    "@metamask/controller-utils": "^13.1.1",
+    "@metamask/controller-utils": "^13.1.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "nock": "^15.0.7",
     "rimraf": "^6.1.4",
