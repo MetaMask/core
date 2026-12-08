@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add optional `flow` parameter to `scanAddress` and optional `address_alert_response_flagged_by` to `AddressScanResult` ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+- Add optional `flow` parameter to `scanAddress` and optional `address_alert_response_flagged_by` to `AddressScanResult` ([#12015](https://github.com/MetaMask/core/pull/12015))
   - `flow` is sent with the client platform in the `x-request-source` header so the Security Alerts API can attribute address scans by flow.
   - `address_alert_response_flagged_by` carries opaque attribution codes returned by the Security Alerts API. It is preserved in the address scan cache, defaults to `[]` when the API does not return it, and is omitted on `ErrorResult`.
 
