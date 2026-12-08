@@ -5,12 +5,13 @@ import type {
   TransactionMeta,
 } from '@metamask/transaction-controller';
 import type { CaipAssetType, Hex } from '@metamask/utils';
-import { createModuleLogger } from '@metamask/utils';
+import { createModuleLogger, isStrictHexString } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import { CHAIN_ID_HYPERCORE, TransactionPayStrategy } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
 import type {
+  FiatRates,
   PayStrategyGetQuotesRequest,
   QuoteRequest,
   TransactionPayControllerMessenger,
@@ -39,7 +40,10 @@ import {
 } from '../../utils/polymarket/withdraw.js';
 import { processPostQuotePaymentOverride } from '../../utils/post-quote-payment-override.js';
 import { reservePostQuoteGas } from '../../utils/post-quote.js';
-import { estimateSourceGas } from '../../utils/quote-gas.js';
+import {
+  estimateSourceGas,
+  getSourceTransactions,
+} from '../../utils/quote-gas.js';
 import type { QuoteGasTransaction } from '../../utils/quote-gas.js';
 import { resolveQuoteRecipient } from '../../utils/quote-recipient.js';
 import {
@@ -48,8 +52,20 @@ import {
   getTokenFiatRate,
 } from '../../utils/token.js';
 import { getQuotePricing, TradeType } from '../../utils/trade-type.js';
-import { SERVER_HYPERLIQUID_PERPS_USDC_ASSET } from './constants.js';
+import { isQuoteError, QuoteError } from '../../utils/validation.js';
+import {
+  SERVER_HYPERLIQUID_PERPS_USDC_ASSET,
+  SERVER_LIGHTER_PERPS_USDC_ASSET,
+} from './constants.js';
 import { hasServerDepositStep } from './deposit-step.js';
+import {
+  isLighterAsset,
+  isLighterSourceRequest,
+  LighterNormalizer,
+  processLighterRequest,
+  SERVER_LIGHTER_CHAIN_ID,
+  SERVER_LIGHTER_PERPS_USDC_ADDRESS,
+} from './lighter.js';
 import { normalizeServerPerpsRequest } from './perps.js';
 import { fetchServerQuote } from './server-api.js';
 import { validateServerQuotes } from './server-validation.js';
@@ -57,6 +73,7 @@ import type {
   ServerQuote,
   ServerQuotePayload,
   ServerQuoteRequest,
+  ServerQuoteResponse,
   ServerQuoteResult,
   ServerTransactionStep,
 } from './types.js';
@@ -68,6 +85,9 @@ const TRANSFER_INTERFACE = new Interface([
 ]);
 const ZERO_AMOUNT = { fiat: '0', human: '0', raw: '0', usd: '0' };
 const ZERO_FIAT_VALUE = { fiat: '0', usd: '0' };
+
+/** Provider error code for an amount below the provider minimum. */
+const SERVER_AMOUNT_TOO_LOW_CODE = 'AMOUNT_TOO_LOW';
 
 type FulfilledServerQuoteResult = ServerQuoteResult & {
   quote: NonNullable<ServerQuoteResult['quote']>;
@@ -176,6 +196,11 @@ async function getQuotesForRequest(
     );
   } catch (error) {
     log('Error fetching quotes', { error });
+
+    if (isQuoteError(error)) {
+      throw error;
+    }
+
     return [];
   }
 }
@@ -201,8 +226,12 @@ async function fetchQuotes(
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
   const { accountSupports7702, messenger, signal, transaction } = fullRequest;
 
+  // Normalize Lighter requests up front before other normalization
+  const lighterNormalized =
+    LighterNormalizer.normalizeLighterRequest(quoteRequest);
+
   const normalizedRequest = await applyHyperliquidActivationFee(
-    normalizeServerPerpsRequest(quoteRequest, transaction),
+    normalizeServerPerpsRequest(lighterNormalized, transaction),
     messenger,
     transaction,
     signal,
@@ -234,6 +263,9 @@ async function fetchQuotes(
       isUsableDepositAddressQuote(body, result),
   );
 
+  throwIfAmountTooLow(response, fulfilledResults);
+
+  const executionAccount = transaction.txParams.from as Hex;
   const normalized = await Promise.all(
     fulfilledResults.map((result) =>
       normalizeQuote(
@@ -241,7 +273,11 @@ async function fetchQuotes(
         {
           ...quoteRequest,
           hyperliquidActivationFeeUsd,
-          recipient: body.recipient,
+          // Preserve original recipient for Lighter (account index is not Hex).
+          // Fall back to execution account when no explicit recipient is set.
+          recipient: LighterNormalizer.isLighterRequest(quoteRequest)
+            ? (quoteRequest.recipient ?? executionAccount)
+            : (body.recipient as Hex),
         },
         messenger,
         body,
@@ -266,6 +302,7 @@ async function buildServerQuoteRequest(
   const {
     atomic,
     from,
+    isTrueExactOutput,
     isMaxAmount,
     isPolymarketDepositWallet,
     isPostQuote,
@@ -275,8 +312,11 @@ async function buildServerQuoteRequest(
     targetChainId,
     targetTokenAddress,
   } = normalizedRequest;
-  const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
-    getEvmQuoteSource(normalizedRequest);
+  // A Lighter balance is not an EVM token, so it has no source chain or token
+  // address.
+  const evmSource = isLighterSourceRequest(normalizedRequest)
+    ? undefined
+    : getEvmQuoteSource(normalizedRequest);
 
   const singleData = getSingleTransactionData(transaction);
   const isHypercore = targetChainId === CHAIN_ID_HYPERCORE;
@@ -302,39 +342,73 @@ async function buildServerQuoteRequest(
     request: normalizedRequest,
     transaction,
   });
-  const recipient = await resolveQuoteRecipient({
-    messenger,
-    request: {
-      ...normalizedRequest,
-      recipient: override?.recipient ?? tokenTransferRecipient,
-    },
-    transaction,
-  });
 
-  const isHypercoreSource = sourceChainId === CHAIN_ID_HYPERCORE;
+  const lighter = await processLighterRequest(
+    normalizedRequest,
+    executionAccount,
+  );
+
+  // Lighter takes the account index as the recipient, not an address.
+  const recipient =
+    lighter?.recipient ??
+    (await resolveQuoteRecipient({
+      messenger,
+      request: {
+        ...normalizedRequest,
+        recipient: override?.recipient ?? tokenTransferRecipient,
+      },
+      transaction,
+    }));
+
+  const isHypercoreSource = evmSource?.chainId === CHAIN_ID_HYPERCORE;
 
   // Deposit wallet withdraws are broadcast by the Polymarket relayer rather
   // than as a gasless EIP-7702 batch, so the provider must not quote gasless.
   const supportsGasless =
     isServerGaslessEnabled(messenger) &&
     !isHypercoreSource &&
+    evmSource !== undefined &&
     !isPolymarketDepositWallet &&
     accountSupports7702 &&
-    isEIP7702Chain(messenger, sourceChainId);
+    isEIP7702Chain(messenger, evmSource.chainId);
 
   const body: ServerQuoteRequestDraft = {
-    sourceAsset: buildServerAsset(sourceChainId, sourceTokenAddress),
-    targetAsset: buildServerAsset(targetChainId, targetTokenAddress),
+    sourceAsset: evmSource
+      ? buildServerAsset(
+          evmSource.chainId,
+          evmSource.tokenAddress,
+          normalizedRequest,
+        )
+      : normalizedRequest.sourceAssetId,
+    targetAsset: buildServerAsset(
+      targetChainId,
+      targetTokenAddress,
+      normalizedRequest,
+    ),
     sender: from,
     recipient,
     slippage: Math.round(
-      getSlippage(messenger, sourceChainId, sourceTokenAddress) * 10000,
+      getSlippage(
+        messenger,
+        evmSource?.chainId ?? targetChainId,
+        evmSource?.tokenAddress ?? targetTokenAddress,
+      ) * 10000,
     ),
     supportsGasless,
   };
 
-  if (isPolymarketDepositWallet) {
-    await applyDepositWalletOverrides(body, from, sourceChainId, messenger);
+  if (isPolymarketDepositWallet && evmSource) {
+    await applyDepositWalletOverrides(
+      body,
+      from,
+      evmSource.chainId,
+      messenger,
+      normalizedRequest,
+    );
+  }
+
+  if (lighter?.sender) {
+    body.sender = lighter.sender;
   }
 
   const hasNoData = singleData === undefined || singleData === '0x';
@@ -343,6 +417,7 @@ async function buildServerQuoteRequest(
     isTokenTransfer ||
     isHypercore ||
     isHypercoreSource ||
+    Boolean(lighter) ||
     // Explicitly non-atomic requests want the calls run after settlement, so
     // they must not be embedded in the quote.
     atomic === false ||
@@ -390,10 +465,8 @@ async function buildServerQuoteRequest(
     // Prefer atomic execution, but let providers that cannot run the calls
     // still quote for the funds. The response determines whether execution is
     // deferred. Post-quote flows submit their own calls and must not opt in.
-    // Atomic max quotes are only valid when the calls are executed by the
-    // provider, so they must not opt in either.
+    // Max quotes whose calls are deferred run the calls as a second leg.
     if (
-      !isMaxAmount &&
       canDeferCalls({
         accountSupports7702,
         messenger,
@@ -418,10 +491,15 @@ async function buildServerQuoteRequest(
 
   const pricing = getQuotePricing({
     hasCalls: Boolean(body.calls?.length),
+    isTrueExactOutput,
     sourceTokenAmount,
     targetAmountMinimum,
     transaction,
   });
+
+  if (isTrueExactOutput) {
+    body.useTrueExactOutput = true;
+  }
 
   return {
     ...body,
@@ -485,17 +563,23 @@ function canDeferCalls({
  * @param from - The user EOA that owns the deposit wallet.
  * @param sourceChainId - Chain the deposit wallet funds the quote from.
  * @param messenger - Controller messenger.
+ * @param request - The normalized quote request.
  */
 async function applyDepositWalletOverrides(
   body: ServerQuoteRequestDraft,
   from: Hex,
   sourceChainId: Hex,
   messenger: TransactionPayControllerMessenger,
+  request: QuoteRequest,
 ): Promise<void> {
   const { depositWallet, sourceTokenAddress } =
     await getPolymarketDepositWalletOverrides(from, messenger);
 
-  body.sourceAsset = buildServerAsset(sourceChainId, sourceTokenAddress);
+  body.sourceAsset = buildServerAsset(
+    sourceChainId,
+    sourceTokenAddress,
+    request,
+  );
   body.sender = depositWallet;
   body.refundTo = depositWallet;
   body.useDepositAddress = true;
@@ -505,15 +589,33 @@ async function applyDepositWalletOverrides(
  * Build the CAIP-19 asset ID the server intents API expects for a token.
  *
  * HyperCore is only used for the Hyperliquid perps margin account, which has
- * no standard CAIP-19 asset ID.
+ * no standard CAIP-19 asset ID. Lighter perps requests are normalized with
+ * placeholder chain/address values that are mapped to the Lighter asset only
+ * when the request is confirmed to be a Lighter request.
  *
  * @param chainId - Chain ID of the token.
  * @param tokenAddress - Token address, or the native token address.
+ * @param request - The normalized quote request (used to verify Lighter).
  * @returns CAIP-19 asset ID.
  */
-function buildServerAsset(chainId: Hex, tokenAddress: Hex): CaipAssetType {
+function buildServerAsset(
+  chainId: Hex,
+  tokenAddress: Hex,
+  request: QuoteRequest,
+): CaipAssetType {
   if (chainId === CHAIN_ID_HYPERCORE) {
     return SERVER_HYPERLIQUID_PERPS_USDC_ASSET;
+  }
+
+  // Only map the Lighter placeholder to the Lighter asset if this is actually
+  // a Lighter request, preventing accidental collisions.
+  if (
+    LighterNormalizer.isLighterRequest(request) &&
+    chainId === SERVER_LIGHTER_CHAIN_ID &&
+    tokenAddress.toLowerCase() ===
+      SERVER_LIGHTER_PERPS_USDC_ADDRESS.toLowerCase()
+  ) {
+    return SERVER_LIGHTER_PERPS_USDC_ASSET;
   }
 
   return buildCaipAssetType(chainId, tokenAddress);
@@ -573,10 +675,13 @@ function isSecondLegRequired(
     return false;
   }
 
-  // HyperCore settles off-chain, so there is no target-chain transfer to read
-  // a settled amount from. Checks the built body rather than the original
-  // request, since perps deposits are only rewritten to HyperCore there.
-  if (body.targetAsset === SERVER_HYPERLIQUID_PERPS_USDC_ASSET) {
+  // HyperCore and Lighter settle off-chain, so there is no target-chain
+  // transfer to read a settled amount from. Checks the built body rather than
+  // the original request, since perps deposits are only rewritten there.
+  if (
+    body.targetAsset === SERVER_HYPERLIQUID_PERPS_USDC_ASSET ||
+    body.targetAsset === SERVER_LIGHTER_PERPS_USDC_ASSET
+  ) {
     return false;
   }
 
@@ -587,7 +692,10 @@ function isSecondLegRequired(
     return quoteRequest.atomic === false;
   }
 
-  if (body.sourceAsset === SERVER_HYPERLIQUID_PERPS_USDC_ASSET) {
+  if (
+    body.sourceAsset === SERVER_HYPERLIQUID_PERPS_USDC_ASSET ||
+    isLighterAsset(body.sourceAsset)
+  ) {
     return false;
   }
 
@@ -629,22 +737,12 @@ async function normalizeQuote(
     gasless: gasless || isSignatureOnly,
     messenger,
     quoteRequest,
-    sender: body.sender,
+    // A Lighter account index is not an address, and only matters for gas
+    // estimation of the transaction steps, which a Lighter withdrawal has none of.
+    sender: isStrictHexString(body.sender) ? body.sender : quoteRequest.from,
     steps: transactionSteps,
     transaction,
   });
-
-  const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
-    getEvmQuoteSource(quoteRequest);
-  const sourceFiatRate = getTokenFiatRate(
-    messenger,
-    sourceTokenAddress,
-    sourceChainId,
-  );
-
-  const usdToFiatRate = sourceFiatRate
-    ? new BigNumber(sourceFiatRate.fiatRate).dividedBy(sourceFiatRate.usdRate)
-    : new BigNumber(1);
 
   const targetFiatRate = getTokenFiatRate(
     messenger,
@@ -652,13 +750,23 @@ async function normalizeQuote(
     quoteRequest.targetChainId,
   );
 
+  const sourceFiatRate = getSourceFiatRate(
+    messenger,
+    quoteRequest,
+    targetFiatRate,
+  );
+
+  const usdToFiatRate = sourceFiatRate
+    ? new BigNumber(sourceFiatRate.fiatRate).dividedBy(sourceFiatRate.usdRate)
+    : new BigNumber(1);
+
   const metaMask = getFiatValueFromUsd(
     new BigNumber(quote.fees.metamask),
     usdToFiatRate,
   );
 
   // Any reserved HyperLiquid activation fee is withheld from the source send,
-  // so it is surfaced in the provider fee to keep the displayed amount intact.
+  // so it is surfaced in the provider fee as it reduces what the user receives.
   const provider = getFiatValueFromUsd(
     new BigNumber(quote.fees.provider).plus(
       quoteRequest.hyperliquidActivationFeeUsd ?? '0',
@@ -699,6 +807,8 @@ async function normalizeQuote(
       input: quote.input,
       output: quote.output,
       provider: result.provider,
+      sender: body.sender,
+      ...(quote.signature ? { signature: quote.signature } : {}),
       steps: quote.steps,
     },
     request: quoteRequest,
@@ -733,6 +843,38 @@ async function normalizeQuote(
   };
 }
 
+/**
+ * Get the fiat rate of the source of a quote request.
+ *
+ * A Lighter balance is USDC, priced 1:1 with USD, so its rate is the USD to
+ * fiat rate, which any priced token gives, such as the target token.
+ *
+ * @param messenger - Controller messenger.
+ * @param quoteRequest - Quote request.
+ * @param targetFiatRate - Fiat rate of the target token, if priced.
+ * @returns The fiat rate of the source, or undefined if it is not priced.
+ */
+function getSourceFiatRate(
+  messenger: TransactionPayControllerMessenger,
+  quoteRequest: QuoteRequest,
+  targetFiatRate: FiatRates | undefined,
+): FiatRates | undefined {
+  if (isLighterSourceRequest(quoteRequest)) {
+    return (
+      targetFiatRate && {
+        fiatRate: new BigNumber(targetFiatRate.fiatRate)
+          .dividedBy(targetFiatRate.usdRate)
+          .toString(10),
+        usdRate: '1',
+      }
+    );
+  }
+
+  const { chainId, tokenAddress } = getEvmQuoteSource(quoteRequest);
+
+  return getTokenFiatRate(messenger, tokenAddress, chainId);
+}
+
 async function calculateSourceNetworkCost({
   accountSupports7702,
   gasless,
@@ -758,6 +900,11 @@ async function calculateSourceNetworkCost({
     maxFeePerGas: undefined,
     maxPriorityFeePerGas: undefined,
   };
+
+  // A Lighter withdrawal has no source chain transaction, so no network fee.
+  if (isLighterSourceRequest(quoteRequest)) {
+    return noFees;
+  }
 
   const { from, isPolymarketDepositWallet } = quoteRequest;
   const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
@@ -814,13 +961,17 @@ async function calculateSourceNetworkCost({
     hasServerDepositStep(steps),
   );
 
+  const quoteTransactions = steps.map((step) =>
+    stepToGasTransaction(step, sender),
+  );
+
   const { gasLimits, is7702, totalGasEstimate, totalGasLimit } =
     await estimateSourceGas({
       fromOverride,
       messenger,
       request: quoteRequest,
       transaction,
-      transactions: steps.map((step) => stepToGasTransaction(step, sender)),
+      transactions: quoteTransactions,
     });
 
   const estimate = calculateGasCost({
@@ -852,11 +1003,6 @@ async function calculateSourceNetworkCost({
   const gasStationCost = await resolveGasStationCost({
     accountSupports7702,
     feeTokenAccount,
-    firstStepData: {
-      data: firstStep.data,
-      to: firstStep.to,
-      value: firstStep.value,
-    },
     messenger,
     nativeGasCostRaw: max.raw,
     request: {
@@ -865,9 +1011,13 @@ async function calculateSourceNetworkCost({
       sourceTokenAddress,
     },
     totalGasEstimate,
-    totalItemCount: feeTokenAccount
-      ? steps.length + 1
-      : Math.max(steps.length, gasLimits.length),
+    transactions: feeTokenAccount
+      ? quoteTransactions
+      : getSourceTransactions({
+          request: quoteRequest,
+          transaction,
+          transactions: quoteTransactions,
+        }),
   });
 
   if (!gasStationCost.amount) {
@@ -898,14 +1048,7 @@ function getServerMaxQuoteDetails({
   return {
     gasLimits: original.client.gasLimits,
     gasStationTransactions: firstStep
-      ? {
-          firstStepData: {
-            data: firstStep.data,
-            to: firstStep.to,
-            value: firstStep.value,
-          },
-          totalItemCount: transactionSteps.length,
-        }
+      ? transactionSteps.map(({ data, to, value }) => ({ data, to, value }))
       : undefined,
     isGasless: original.gasless || !firstStep,
     isSubsidized: original.fees.subsidized,
@@ -936,6 +1079,33 @@ function getSingleTransactionData(
   }
 
   return transaction.txParams?.data as Hex | undefined;
+}
+
+/**
+ * Throws a quote error when no provider returned a quote because the amount is
+ * below a provider minimum, so clients can tell the user why there is no quote.
+ *
+ * @param response - Response from the server quote API.
+ * @param fulfilledResults - Provider results that returned a usable quote.
+ */
+function throwIfAmountTooLow(
+  response: ServerQuoteResponse,
+  fulfilledResults: FulfilledServerQuoteResult[],
+): void {
+  if (fulfilledResults.length) {
+    return;
+  }
+
+  const amountTooLowError = response.results.find(
+    (result) => result.error?.code === SERVER_AMOUNT_TOO_LOW_CODE,
+  )?.error;
+
+  if (amountTooLowError) {
+    throw new QuoteError({
+      message: amountTooLowError.message,
+      reason: 'amount-too-low',
+    });
+  }
 }
 
 function isFulfilledResult(

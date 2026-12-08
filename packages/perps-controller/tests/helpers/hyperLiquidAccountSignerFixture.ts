@@ -302,6 +302,14 @@ export function setUpAccountSignerSuite(): AccountSignerSuite {
     clearAll: vi.fn(),
     isPositionsCacheInitialized: vi.fn().mockReturnValue(false),
     getCachedPositionsForDex: vi.fn().mockReturnValue(null),
+    getCachedOpenOrdersForDex: vi.fn().mockReturnValue(null),
+    getCachedActiveTwapOrders: vi.fn().mockReturnValue(null),
+    getCachedActiveAssetLeverage: vi.fn().mockReturnValue(null),
+    getLiveActiveAssetLeverage: vi.fn().mockReturnValue(null),
+    hasPostSettlementActiveAssetLeverageConflict: vi
+      .fn()
+      .mockReturnValue(false),
+    beginActiveAssetLeverageWrite: vi.fn().mockReturnValue(vi.fn()),
     getFreshPositionsForAllDexs: vi.fn().mockReturnValue(null),
     getCachedPositions: vi.fn().mockReturnValue([]),
     updateFeatureFlags: vi.fn().mockResolvedValue(undefined),
@@ -314,6 +322,10 @@ export function setUpAccountSignerSuite(): AccountSignerSuite {
     getCachedOrders: vi.fn().mockReturnValue([]),
     getOrdersCacheIfInitialized: vi.fn().mockReturnValue(null),
     setUserAbstractionMode: vi.fn(),
+    captureOrderAckContext: vi
+      .fn()
+      .mockReturnValue({ binding: {}, dexBinding: {}, epoch: 1 }),
+    reconcileRestingOrderAck: vi.fn(),
   } as Partial<HyperLiquidSubscriptionService> as Mocked<HyperLiquidSubscriptionService>;
   MockedHyperLiquidClientService.mockImplementation(function () {
     return mockClientService;

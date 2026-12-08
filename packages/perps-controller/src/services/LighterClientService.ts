@@ -44,6 +44,7 @@ import {
   getLighterHttpEndpoint,
   LIGHTER_DATA_INTEGRITY_PREFIX,
   LIGHTER_HTTP_TIMEOUT_MS,
+  LIGHTER_HISTORY_DEFAULT_LIMIT,
   LIGHTER_RECENT_TRADES_MAX_LIMIT,
 } from '../constants/lighterConfig.js';
 import type { PerpsPlatformDependencies } from '../types/index.js';
@@ -431,6 +432,10 @@ const ResponseStructs = {
     ...BaseResponseStruct.schema,
     txHash: string(),
   }),
+  sendTransactionBatch: type({
+    ...BaseResponseStruct.schema,
+    txHash: array(string()),
+  }),
   activeOrders: type({
     ...BaseResponseStruct.schema,
     orders: array(OrderStruct),
@@ -499,6 +504,7 @@ const ResponseStructs = {
   }),
   fundings: type({
     ...BaseResponseStruct.schema,
+    nextCursor: optional(string()),
     positionFundings: array(
       type({
         timestamp: NonNegativeIntegerStruct,
@@ -1149,16 +1155,47 @@ export class LighterClientService {
    *
    * @param accountIndex - The Lighter account index.
    * @param authToken - Auth token minted by the signer.
-   * @param limit - Max entries.
+   * @param query - Funding range and pagination options.
+   * @param query.limit - Max entries.
+   * @param query.cursor - Opaque next-page cursor from the previous response.
+   * @param query.startTimestamp - Inclusive range start (Unix seconds).
+   * @param query.endTimestamp - Inclusive range end (Unix seconds).
    * @returns Position fundings payload.
    */
   async getPositionFundings(
     accountIndex: number,
     authToken: string,
-    limit = 50,
+    query: {
+      limit?: number;
+      cursor?: string;
+      startTimestamp?: number;
+      endTimestamp?: number;
+    } = {},
   ): Promise<LighterPositionFundingsResponse> {
+    const {
+      limit = LIGHTER_HISTORY_DEFAULT_LIMIT,
+      cursor,
+      startTimestamp,
+      endTimestamp,
+    } = query;
+    const params = new URLSearchParams({
+      account_index: String(accountIndex),
+      market_id: '255',
+      limit: String(limit),
+      sort_by: 'timestamp',
+      side: 'all',
+    });
+    if (cursor !== undefined) {
+      params.set('cursor', cursor);
+    }
+    if (startTimestamp !== undefined) {
+      params.set('start_timestamp', String(startTimestamp));
+    }
+    if (endTimestamp !== undefined) {
+      params.set('end_timestamp', String(endTimestamp));
+    }
     return await this.#get<LighterPositionFundingsResponse>(
-      `/api/v1/positionFunding?account_index=${accountIndex}&market_id=255&limit=${limit}&sort_by=timestamp&side=all`,
+      `/api/v1/positionFunding?${params.toString()}`,
       ResponseStructs.fundings,
       { authorization: authToken },
     );
@@ -1236,6 +1273,35 @@ export class LighterClientService {
       'trading',
     );
     return response;
+  }
+
+  /**
+   * Submit one batch of signed transactions in nonce order.
+   * @param txTypes - Transaction type for each signed payload.
+   * @param txInfos - Signed wire payloads, unchanged from the signer.
+   * @returns Venue acceptance hashes in submission order.
+   */
+  async sendTxBatch(txTypes: number[], txInfos: string[]): Promise<string[]> {
+    if (txTypes.length !== txInfos.length) {
+      throw new Error(
+        'Lighter batch types and payloads must have equal lengths',
+      );
+    }
+    const response = await this.#request(
+      '/api/v1/sendTxBatch',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          tx_types: JSON.stringify(txTypes),
+          tx_infos: JSON.stringify(txInfos),
+        }).toString(),
+      },
+      ResponseStructs.sendTransactionBatch,
+      false,
+      'trading',
+    );
+    return response.txHash;
   }
 
   readonly #get = async <Result extends { code: number; message?: string }>(

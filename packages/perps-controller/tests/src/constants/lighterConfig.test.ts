@@ -19,6 +19,11 @@ import {
 import * as lighterPolicy from '../../../src/constants/lighterConfig.js';
 
 describe('lighterConfig', () => {
+  it('can read back the largest batch written into a nonce ledger', () => {
+    expect(lighterPolicy.LIGHTER_NONCE_LEDGER_LIMIT).toBeGreaterThanOrEqual(
+      lighterPolicy.LIGHTER_REST_BATCH_SIZE,
+    );
+  });
   it.each([
     ['LIGHTER_SCALE_SETTLEMENT_WINDOW_MS', 10000],
     ['LIGHTER_SCALE_SETTLEMENT_POLL_MS', 250],
@@ -49,7 +54,7 @@ describe('lighterConfig', () => {
   describe('endpoints', () => {
     it('returns the testnet HTTP endpoint', () => {
       expect(getLighterHttpEndpoint('testnet')).toBe(
-        'https://testnet.zklighter.elliot.ai',
+        'https://api.testnet.lighter.xyz',
       );
     });
 
@@ -61,7 +66,7 @@ describe('lighterConfig', () => {
 
     it('defines websocket endpoints per network', () => {
       expect(LIGHTER_ENDPOINTS.testnet.ws).toBe(
-        'wss://testnet.zklighter.elliot.ai/stream',
+        'wss://api.testnet.lighter.xyz/stream',
       );
       expect(LIGHTER_ENDPOINTS.mainnet.ws).toBe(
         'wss://mainnet.zklighter.elliot.ai/stream',

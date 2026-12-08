@@ -50,7 +50,7 @@ function buildMessenger(
 function buildAmountDataCallMock(
   overrides: {
     addTransactionBatch?: () => Promise<unknown>;
-    updates?: { data: string; nestedTransactionIndex: number }[];
+    updates?: { data: string; nestedTransactionIndex: number; to?: string }[];
   } = {},
 ): Mock {
   return vi.fn((action: string) => {
@@ -264,6 +264,28 @@ describe('second-leg', () => {
       );
     });
 
+    it('passes the settled amount to getAmountData as a second-leg request', async () => {
+      const callMock = buildAmountDataCallMock();
+
+      await submitSecondLeg({
+        chainId: CHAIN_ID_MOCK,
+        from: FROM_MOCK,
+        messenger: buildMessenger(callMock),
+        settlementHash: SETTLEMENT_HASH_MOCK,
+        tokenAddress: TOKEN_MOCK,
+        transaction: TRANSACTION_MOCK,
+      });
+
+      expect(callMock).toHaveBeenCalledWith(
+        'TransactionPayController:getAmountData',
+        {
+          amount: AMOUNT_MOCK,
+          secondLeg: true,
+          transaction: TRANSACTION_MOCK,
+        },
+      );
+    });
+
     it('updates the parent transaction calls and required asset amount', async () => {
       const parentTransaction = {
         ...TRANSACTION_MOCK,
@@ -291,6 +313,63 @@ describe('second-leg', () => {
         { data: '0xnewDeposit', to: '0xdeposit' },
       ]);
       expect(parentTransaction.requiredAssets?.[0].amount).toBe('0x4c4b40');
+    });
+
+    it('retargets calls when amount updates include a new to', async () => {
+      const parentTransaction = {
+        ...TRANSACTION_MOCK,
+        nestedTransactions: TRANSACTION_MOCK.nestedTransactions?.map((nt) => ({
+          ...nt,
+        })),
+      } as TransactionMeta;
+
+      updateTransactionMock.mockImplementation((_request, callback) => {
+        callback(parentTransaction);
+      });
+
+      const callMock = buildAmountDataCallMock({
+        updates: [
+          { data: '0xnewApprove', nestedTransactionIndex: 0 },
+          {
+            data: '0xnewDeposit',
+            nestedTransactionIndex: 1,
+            to: '0xpremiumTeller',
+          },
+        ],
+      });
+
+      await submitSecondLeg({
+        chainId: CHAIN_ID_MOCK,
+        from: FROM_MOCK,
+        messenger: buildMessenger(callMock),
+        settlementHash: SETTLEMENT_HASH_MOCK,
+        tokenAddress: TOKEN_MOCK,
+        transaction: TRANSACTION_MOCK,
+      });
+
+      expect(parentTransaction.nestedTransactions).toStrictEqual([
+        { data: '0xnewApprove', to: '0xapprove' },
+        { data: '0xnewDeposit', to: '0xpremiumTeller' },
+      ]);
+      expect(callMock).toHaveBeenCalledWith(
+        'TransactionController:addTransactionBatch',
+        expect.objectContaining({
+          transactions: [
+            {
+              params: { data: '0xnewApprove', to: '0xapprove', value: '0x0' },
+              type: TransactionType.tokenMethodApprove,
+            },
+            {
+              params: {
+                data: '0xnewDeposit',
+                to: '0xpremiumTeller',
+                value: '0x0',
+              },
+              type: TransactionType.contractInteraction,
+            },
+          ],
+        }),
+      );
     });
 
     it('ignores amount updates that target a call index that does not exist', async () => {
@@ -518,11 +597,52 @@ describe('second-leg', () => {
         'child-1',
         'child-2',
       ]);
+      expect(parent.metamaskPay).toBeUndefined();
+    });
+
+    it('records the second leg transaction when the parent requires a second leg', async () => {
+      collectTransactionIdsMock.mockImplementation(
+        (_chainId, _from, _messenger, onTransaction) => {
+          onTransaction('child-2');
+          return { end: vi.fn() };
+        },
+      );
+
+      await submitSecondLeg({
+        chainId: CHAIN_ID_MOCK,
+        from: FROM_MOCK,
+        messenger: buildMessenger(buildAmountDataCallMock()),
+        settlementHash: SETTLEMENT_HASH_MOCK,
+        tokenAddress: TOKEN_MOCK,
+        transaction: TRANSACTION_MOCK,
+      });
+
+      const parent = {
+        metamaskPay: { requiresSecondLeg: true },
+      } as TransactionMeta;
+
+      updateTransactionMock.mock.calls
+        .filter(
+          ([options]) =>
+            options.note ===
+            'Add required transaction ID from second leg submission',
+        )
+        .forEach(([, updater]) => updater(parent));
+
+      expect(parent.metamaskPay?.secondLegTransactionId).toBe('child-2');
     });
 
     it('updates the parent transaction even when type-specific handling skips submission', async () => {
-      withChompRecoveryMock.mockResolvedValue({
-        transactionHash: '0xexternal',
+      const parent = structuredClone(TRANSACTION_MOCK);
+      updateTransactionMock.mockImplementation((_options, updater) =>
+        updater(parent),
+      );
+      withChompRecoveryMock.mockImplementation(async () => {
+        expect(parent.requiredAssets?.[0].amount).toBe('0x4c4b40');
+        expect(
+          parent.nestedTransactions?.map(({ data }) => data),
+        ).toStrictEqual(['0xnewApprove', '0xnewDeposit']);
+        return { transactionHash: '0xexternal' };
       });
 
       const callMock = buildAmountDataCallMock();

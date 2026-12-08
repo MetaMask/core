@@ -144,7 +144,6 @@ jobs:
           - constraints
           - lint:dependencies
           - lint:misc:check
-          - lint:teams
           - lint:tsc:check
           - lint:tsconfigs:all
           - messenger-action-types:check
@@ -314,6 +313,7 @@ jobs:
           yarn vitest "${ARGS[@]}"
         env:
           CHANGED_PATHS: ${{ needs.prepare.outputs.changed-paths }}
+          VITEST_COVERAGE_ONLY_LOADED_FILES: true
           SHARD: ${{ matrix.shard }}
           SHARD_COUNT: ${{ needs.prepare.outputs.shard-count }}
           VITEST_BLOB_LABEL: ${{ matrix.node-version }}
@@ -334,6 +334,50 @@ jobs:
             exit 1
           fi
 
+  test-unloaded:
+    name: Test (unloaded files)
+    runs-on: ubuntu-latest
+    if: needs.prepare.outputs.changed-paths != '[]'
+    needs:
+      - prepare
+      - prepare-environment
+    steps:
+      - name: Checkout and setup environment
+        uses: MetaMask/action-checkout-and-setup@v3
+        with:
+          is-high-risk-environment: false
+          persist-credentials: false
+          node-version: ${{ needs.prepare-environment.outputs.latest-version }}
+      - name: Report coverage of all files
+        run: |
+          ARGS=(--silent --coverage --reporter blob --passWithNoTests __no_tests__)
+
+          if [[ "$CHANGED_PATHS" != "full" ]]; then
+            mkdir -p .vitest
+            echo "import { createRootConfig } from '../scripts/lib/create-vitest-config.js'; export default await createRootConfig($CHANGED_PATHS);" > .vitest/vitest.config.changed.ts
+            ARGS+=(--config .vitest/vitest.config.changed.ts)
+          fi
+
+          yarn vitest "${ARGS[@]}"
+        env:
+          CHANGED_PATHS: ${{ needs.prepare.outputs.changed-paths }}
+      - name: Upload blob report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: blob-report-unloaded
+          path: .vitest/blob/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+      - name: Require clean working directory
+        shell: bash
+        run: |
+          if ! git diff --exit-code; then
+            echo "Working tree dirty at end of job"
+            exit 1
+          fi
+
   merge-test-reports:
     name: Merge test reports
     runs-on: ubuntu-latest
@@ -341,6 +385,7 @@ jobs:
       - prepare
       - prepare-environment
       - test
+      - test-unloaded
     if: ${{ !cancelled() && needs.test.result != 'skipped' }}
     steps:
       - name: Checkout and setup environment
@@ -372,6 +417,8 @@ jobs:
           yarn vitest "${ARGS[@]}"
         env:
           CHANGED_PATHS: ${{ needs.prepare.outputs.changed-paths }}
+          # The blobs already contain the coverage of all files.
+          VITEST_COVERAGE_ONLY_LOADED_FILES: true
 
   build-platform-api-docs:
     name: Build Platform API docs

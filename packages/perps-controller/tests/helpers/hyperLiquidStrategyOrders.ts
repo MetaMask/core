@@ -10,6 +10,7 @@ import { HyperLiquidWalletService } from '../../src/services/HyperLiquidWalletSe
 import { TradingReadinessCache } from '../../src/services/TradingReadinessCache.js';
 import type {
   ChaseOrderMaxDistanceReached,
+  WaitingChaseSettled,
   PerpsPlatformDependencies,
 } from '../../src/types/index.js';
 import * as hyperLiquidAdapterModule from '../../src/utils/hyperLiquidAdapter.js';
@@ -353,7 +354,9 @@ let mockMessenger = createMockMessenger();
  * @param options.allowlistMarkets - HIP-3 market allowlist.
  * @param options.blocklistMarkets - HIP-3 market blocklist.
  * @param options.useUnifiedAccount - Whether HIP-3 orders use unified collateral.
+ * @param options.priceDeviationLimit - Oracle price deviation limit override.
  * @param options.onChaseOrderMaxDistanceReached - Chase boundary callback.
+ * @param options.onWaitingChaseSettled - Chase first-rest callback.
  * @returns The provider under test.
  */
 export const createTestProvider = (
@@ -364,9 +367,11 @@ export const createTestProvider = (
     allowlistMarkets?: string[];
     blocklistMarkets?: string[];
     useUnifiedAccount?: boolean;
+    priceDeviationLimit?: number;
     onChaseOrderMaxDistanceReached?: (
       event: ChaseOrderMaxDistanceReached,
     ) => void;
+    onWaitingChaseSettled?: (event: WaitingChaseSettled) => void;
   } = {},
 ): HyperLiquidProvider =>
   new HyperLiquidProvider({
@@ -455,10 +460,14 @@ export function setUpStrategyProvider(): {
     getUserAddressWithDefault: vi
       .fn()
       .mockResolvedValue('0x1234567890123456789012345678901234567890'),
+    getAccountStreamAddress: vi
+      .fn()
+      .mockReturnValue('0x1234567890123456789012345678901234567890'),
     isMainAccountSignerReady: vi.fn().mockReturnValue(true),
     requiresSignatureConfirmation: vi.fn().mockReturnValue(false),
   } as Partial<HyperLiquidWalletService> as Mocked<HyperLiquidWalletService>;
 
+  const getLiveActiveAssetLeverage = vi.fn().mockReturnValue(null);
   const mockSubscriptionService = {
     subscribeToPrices: vi.fn().mockResolvedValue(vi.fn()), // Returns Promise
     subscribeToPositions: vi.fn().mockReturnValue(vi.fn()), // Returns function directly
@@ -466,6 +475,14 @@ export function setUpStrategyProvider(): {
     clearAll: vi.fn(),
     isPositionsCacheInitialized: vi.fn().mockReturnValue(false),
     getCachedPositionsForDex: vi.fn().mockReturnValue(null),
+    getCachedOpenOrdersForDex: vi.fn().mockReturnValue(null),
+    getCachedActiveTwapOrders: vi.fn().mockReturnValue(null),
+    getCachedActiveAssetLeverage: vi.fn().mockReturnValue(null),
+    getLiveActiveAssetLeverage,
+    beginActiveAssetLeverageWrite: vi.fn(() => {
+      getLiveActiveAssetLeverage.mockReturnValue(null);
+      return vi.fn();
+    }),
     getFreshPositionsForAllDexs: vi.fn().mockReturnValue(null),
     getCachedPositions: vi.fn().mockReturnValue([]),
     updateFeatureFlags: vi.fn().mockResolvedValue(undefined),
@@ -486,6 +503,10 @@ export function setUpStrategyProvider(): {
     getOrdersCacheIfInitialized: vi.fn().mockReturnValue(null),
     // Abstraction-mode resolved-mode setter (unified account migration)
     setUserAbstractionMode: vi.fn(),
+    captureOrderAckContext: vi
+      .fn()
+      .mockReturnValue({ binding: {}, dexBinding: {}, epoch: 1 }),
+    reconcileRestingOrderAck: vi.fn(),
   } as Partial<HyperLiquidSubscriptionService> as Mocked<HyperLiquidSubscriptionService>;
 
   // Mock constructors

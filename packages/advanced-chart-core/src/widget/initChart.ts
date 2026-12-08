@@ -91,13 +91,21 @@ function resolveEnabledFeatures(features: ChartFeaturesConfig): string[] {
   return list;
 }
 
-function resolveDisabledFeatures(features: ChartFeaturesConfig): string[] {
+function resolveDisabledFeatures(
+  features: ChartFeaturesConfig,
+  legendOverlayEnabled = false,
+): string[] {
   const list = (features.disabledFeatures ?? []).slice();
   if (!features.enableDrawingTools) {
     list.push('left_toolbar', 'context_menus');
   }
   if (!features.showBuiltInLegend) {
     list.push('legend_widget');
+  }
+  if (legendOverlayEnabled) {
+    // v30.1.0 featureset: hides show/hide, settings and delete buttons in
+    // TV's legend (replaces relying only on the CSS in legend.ts).
+    list.push('edit_buttons_in_legend');
   }
   list.push('use_localstorage_for_settings');
   return list;
@@ -188,7 +196,10 @@ export function createChartWidget(
   }
 
   const features = config.features ?? {};
-  const disabledFeatures = resolveDisabledFeatures(features);
+  const disabledFeatures = resolveDisabledFeatures(
+    features,
+    config.legendOverlay?.enabled === true,
+  );
 
   const TvWidget = TradingView.widget;
   const widget = new TvWidget({
@@ -237,6 +248,7 @@ export function createChartWidget(
       }
     }
 
+    applyPaneButtonsVisibility(widget, features);
     hideLoadingOverlay();
     installTradingViewExternalOpenBridge();
     postToRN('CHART_READY', {});
@@ -251,6 +263,28 @@ export function createChartWidget(
   });
 
   return widget;
+}
+
+/**
+ * Hides TradingView's per-pane toolbar (delete / maximize / move) unless the
+ * host opts out with `features.hidePaneButtons: false`. There is no featureset
+ * for these buttons; `paneButtonsVisibility()` is the documented API.
+ *
+ * @param widget - The TradingView widget instance.
+ * @param features - Host-supplied chart features config.
+ */
+function applyPaneButtonsVisibility(
+  widget: TVChartingLibraryWidget,
+  features: ChartFeaturesConfig,
+): void {
+  if (features.hidePaneButtons === false) {
+    return;
+  }
+  try {
+    widget.paneButtonsVisibility?.().setValue('alwaysOff');
+  } catch (error) {
+    reportErrorToRN(error);
+  }
 }
 
 function hideLoadingOverlay(): void {

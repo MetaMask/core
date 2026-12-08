@@ -7,6 +7,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Export existing history entry matcher utils: `getMatchingHistoryEntryForTxMeta`, `getMatchingHistoryEntryForApprovalTxMeta`, `getMatchingHistoryEntryForDepositTxMeta`, `getMatchingHistoryEntryForWithdrawTxMeta` ([#11923](https://github.com/MetaMask/core/pull/11923))
+
+### Changed
+
+- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.2` ([#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/polling-controller` from `^17.0.0` to `^17.1.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/profile-sync-controller` from `^36.2.0` to `^36.3.1` ([#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/transaction-pay-controller` from `^34.0.0` to `^34.1.0` ([#11949](https://github.com/MetaMask/core/pull/11949))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.8.0` ([#11997](https://github.com/MetaMask/core/pull/11997))
+
+## [80.0.1]
+
+### Changed
+
+- Bump `@metamask/assets-controller` from `^22.0.1` to `^22.0.2` ([#11912](https://github.com/MetaMask/core/pull/11912))
+- Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.7.0` ([#11926](https://github.com/MetaMask/core/pull/11926))
+- Bump `@metamask/transaction-pay-controller` from `^33.5.0` to `^34.0.0` ([#11926](https://github.com/MetaMask/core/pull/11926))
+
+## [80.0.0]
+
+### Changed
+
+- **BREAKING:** `BridgeStatusControllerMessenger` requires the `MultichainTransactionsController:transactionConfirmed` and `MultichainTransactionsController:transactionFailed` events ([#11853](https://github.com/MetaMask/core/pull/11853))
+  - Fixes an issue where non-EVM swaps report FINALIZED_SUCCESS immediatly after SUBMITTED without waiting for blockchain completion status.
+  - Clients must delegate them to the `BridgeStatusController` messenger. They are used to finalize the quote status of Solana, Stellar and Bitcoin swaps once the Snap reports the source transaction as confirmed or failed.
+  - Adds `@metamask/multichain-transactions-controller` `^9.0.0` as a dependency.
+- Bump `@metamask/transaction-controller` from `^74.5.0` to `^74.6.0` ([#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840))
+- Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
+- Bump `@metamask/assets-controller` from `^22.0.0` to `^22.0.1` ([#11797](https://github.com/MetaMask/core/pull/11797))
+- Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.2.0` ([#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851))
+- Bump `@metamask/transaction-pay-controller` from `^33.2.0` to `^33.5.0` ([#11807](https://github.com/MetaMask/core/pull/11807), [#11810](https://github.com/MetaMask/core/pull/11810), [#11840](https://github.com/MetaMask/core/pull/11840))
+
+### Fixed
+
+- Prioritize deposit tx when matching txMeta to txHistory items to unblock publishing post-deposit Completed event ([#11772](https://github.com/MetaMask/core/pull/11772))
+- Stop reporting Solana and Stellar swaps as `FINALIZED_SUCCESS` at broadcast, before the outcome is known on chain ([#0000](https://github.com/MetaMask/core/pull/0000))
+  - A swap whose source transaction failed was reported as successful, which the backend rejected with `QUOTE_STATUS_ONCHAIN_MISMATCH`, leaving the quote without a final status.
+  - The quote status is now finalized once the Snap reports the source transaction as confirmed or failed, or by the backend from its on-chain check of the reported `SUBMITTED` status.
+
+## [79.0.3]
+
+### Changed
+
+- Bump `@metamask/assets-controller` from `^21.0.0` to `^22.0.0` ([#11784](https://github.com/MetaMask/core/pull/11784))
+- Bump `@metamask/bridge-controller` from `^84.0.0` to `^84.0.1` ([#11784](https://github.com/MetaMask/core/pull/11784))
+- Bump `@metamask/transaction-controller` from `^74.4.1` to `^74.5.0` ([#11784](https://github.com/MetaMask/core/pull/11784))
+- Bump `@metamask/transaction-pay-controller` from `^33.1.1` to `^33.2.0` ([#11784](https://github.com/MetaMask/core/pull/11784))
+
+## [79.0.2]
+
+### Changed
+
+- Bump `@metamask/transaction-pay-controller` from `^33.0.0` to `^33.1.1` ([#11759](https://github.com/MetaMask/core/pull/11759), [#11763](https://github.com/MetaMask/core/pull/11763))
+- Bump `@metamask/transaction-controller` from `^74.4.0` to `^74.4.1` ([#11761](https://github.com/MetaMask/core/pull/11761))
+- Bump `@metamask/bridge-controller` from `^83.4.0` to `^84.0.0` ([#11768](https://github.com/MetaMask/core/pull/11768))
+
+## [79.0.1]
+
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.3.0` to `^74.4.0` ([#11732](https://github.com/MetaMask/core/pull/11732))
+- Bump `@metamask/transaction-pay-controller` from `^32.1.1` to `^33.0.0` ([#11732](https://github.com/MetaMask/core/pull/11732))
+
 ## [79.0.0]
 
 ### Added
@@ -1795,7 +1861,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#5317](https://github.com/MetaMask/core/pull/5317))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.0.1...HEAD
+[80.0.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.0.0...@metamask/bridge-status-controller@80.0.1
+[80.0.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.3...@metamask/bridge-status-controller@80.0.0
+[79.0.3]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.2...@metamask/bridge-status-controller@79.0.3
+[79.0.2]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.1...@metamask/bridge-status-controller@79.0.2
+[79.0.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.0...@metamask/bridge-status-controller@79.0.1
 [79.0.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@78.1.0...@metamask/bridge-status-controller@79.0.0
 [78.1.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@78.0.3...@metamask/bridge-status-controller@78.1.0
 [78.0.3]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@78.0.2...@metamask/bridge-status-controller@78.0.3

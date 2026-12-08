@@ -47,8 +47,8 @@ export const LIGHTER_ENDPOINTS: LighterEndpoints = {
     ws: 'wss://mainnet.zklighter.elliot.ai/stream',
   },
   testnet: {
-    http: 'https://testnet.zklighter.elliot.ai',
-    ws: 'wss://testnet.zklighter.elliot.ai/stream',
+    http: 'https://api.testnet.lighter.xyz',
+    ws: 'wss://api.testnet.lighter.xyz/stream',
   },
 };
 
@@ -71,6 +71,9 @@ export function getLighterHttpEndpoint(network: LighterNetwork): string {
 export function getLighterWsEndpoint(network: LighterNetwork): string {
   return LIGHTER_ENDPOINTS[network].ws;
 }
+
+/** L2 transaction type: Transfer (funds move to another Lighter account). */
+export const LIGHTER_TX_TYPE_TRANSFER = 12;
 
 /** L2 transaction type: Withdraw (funds exit to L1). */
 export const LIGHTER_TX_TYPE_WITHDRAW = 13;
@@ -230,6 +233,24 @@ export const LIGHTER_FILL_REPLAY_LIMIT = 100;
  */
 export const LIGHTER_HTTP_TIMEOUT_MS = 10000;
 
+/** Default number of rows for a recent funding or fills read. */
+export const LIGHTER_HISTORY_DEFAULT_LIMIT = 50;
+
+/** Venue maximum per REST funding or fills page. */
+export const LIGHTER_HISTORY_MAX_PAGE_SIZE = 100;
+
+/** Keep one funding refresh from monopolizing the authenticated REST queue. */
+export const LIGHTER_FUNDING_PAGE_BUDGET = 5;
+
+/** Stop a cursor walk that never reaches the requested history boundary. */
+export const LIGHTER_HISTORY_PAGE_CAP = 100;
+
+/** Conservative REST body limit (venue maximum: 50 transactions). */
+export const LIGHTER_REST_BATCH_SIZE = 15;
+
+/** Must accommodate a full REST batch and previously persisted ledgers. */
+export const LIGHTER_NONCE_LEDGER_LIMIT = 16;
+
 /**
  * Most trades `GET /api/v1/recentTrades` returns; a larger `limit` is rejected.
  */
@@ -280,6 +301,19 @@ export const LIGHTER_RECONNECT_MAX_DELAY_MS = 30_000;
 
 /** How long the socket may stay down with listeners before health degrades. */
 export const LIGHTER_SOCKET_DOWN_GRACE_MS = 10_000;
+
+/** Bounded discovery while Lighter account streams await a first deposit. */
+export const LIGHTER_ACCOUNT_DISCOVERY_CONFIG = {
+  InitialIntervalMs: 3_000,
+  MaxIntervalMs: 15_000,
+  DeadlineMs: 180_000,
+} as const;
+
+/** Bounded re-mint when a reconnect fails to re-subscribe the orders channel. */
+export const LIGHTER_ORDERS_RESUBSCRIBE_RETRY = {
+  DelayMs: 5_000,
+  MaxAttempts: 3,
+} as const;
 
 /**
  * Maximum leverage placeholder until per-market margin fractions are wired.
@@ -494,6 +528,11 @@ export const LIGHTER_MAX_MARKET_ID = 65535;
 export const LIGHTER_MAX_BASE_AMOUNT = '281474976710655';
 /** Inclusive uint48 client-order identity bound. */
 export const LIGHTER_MAX_CLIENT_ORDER_INDEX = '281474976710655';
+/**
+ * Bits 47..32 of the client order index of MetaMask stop loss and take profit
+ * orders. notify-perps decodes the same value from fills, so it must not change.
+ */
+export const LIGHTER_METAMASK_TAG_PREFIX = 0xa5c3;
 export const LIGHTER_MAX_ORDER_PRICE = '4294967295';
 export const LIGHTER_MAX_ORDER_ID = '1152921504606846975';
 export const LIGHTER_MAX_DECIMALS = 255;

@@ -20,8 +20,11 @@ import { SubscriptionMultiplexer } from '../aggregation/SubscriptionMultiplexer.
 import { PERPS_CONSTANTS } from '../constants/perpsConfig.js';
 import {
   createTpslLegReplaceUnsupportedError,
+  HistoryDiscoveryError,
   OrderDiscoveryError,
+  PerpsControllerError,
 } from '../errors.js';
+import { createAvailableToTradeUnavailableError } from '../internal/availableToTrade.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import { ProviderRouter } from '../routing/ProviderRouter.js';
 import { isProviderOnTestnet } from '../services/providerNetwork.js';
@@ -31,6 +34,7 @@ import type {
   AggregatedProviderConfig,
   AggregationMode,
   AssetRoute,
+  BatchCancelChase,
   BatchCancelOrdersParams,
   CancelOrderParams,
   CancelOrderResult,
@@ -52,11 +56,14 @@ import type {
   Funding,
   GetAccountStateParams,
   GetAccountSupportParams,
+  GetExchangeAccountStatusParams,
+  ExchangeAccountStatus,
   GetAvailableDexsParams,
   GetFundingParams,
   GetHistoricalPortfolioParams,
   GetMarketsParams,
   GetOrderCapabilitiesParams,
+  GetMarginAdjustmentLimitsParams,
   GetMarginModeLockParams,
   GetScalePriceLadderParams,
   GetOrderFillsParams,
@@ -75,6 +82,8 @@ import type {
   MaintenanceMarginParams,
   PositionModifyPreviewParams,
   PositionModifyPreviewResult,
+  CrossLiquidationEstimate,
+  EstimateCrossLiquidationParams,
   MarginResult,
   MarketInfo,
   Order,
@@ -85,6 +94,7 @@ import type {
   PerpsMarketData,
   PerpsAccountSupport,
   PerpsOrderCapabilities,
+  MarginAdjustmentLimits,
   PerpsMarginModeLock,
   PerpsScalePriceLadder,
   PerpsPendingManualRecovery,
@@ -99,8 +109,13 @@ import type {
   ReadyToTradeResult,
   SubscribeAccountParams,
   SubscribeCandlesParams,
+  SubscribeChaseOrderChangesParams,
+  SubscribeMarketChangesParams,
   SubscribeOICapsParams,
   SubscribeAvailableToTradeParams,
+  SubscribeConnectionLatencyParams,
+  SubscribeMarginAdjustmentLimitsParams,
+  SubscribeTradingAgentValidityParams,
   SubscribeOrderBookParams,
   SubscribeOrderFillsParams,
   SubscribeOrdersParams,
@@ -124,10 +139,23 @@ import {
   buildAggregatedAccountState,
   getAccountAggregateMetadata,
 } from '../utils/accountAggregation.js';
+import {
+  batchRouteRefusal,
+  hasConflictingBatchRoute,
+} from '../utils/batchRoute.js';
 import { resolveCloseSelection } from '../utils/closePositions.js';
 import { carryProviderErrorCause } from '../utils/errorContext.js';
 import { ensureError } from '../utils/errorUtils.js';
 import { hasFeeSetter } from '../utils/feeSupport.js';
+
+/** A venue read whose price or metadata can expire before it reaches the caller. */
+export type VenueMarketData =
+  | PerpsMarketData[]
+  | {
+      markets: PerpsMarketData[];
+      expiresAt: number;
+      getFallback: () => Promise<PerpsMarketData[]>;
+    };
 
 /** Error returned when only some providers suspend their Chase orders. */
 export class ChaseOrderSuspensionError extends Error {
@@ -491,6 +519,81 @@ export class AggregatedPerpsProvider implements PerpsProvider {
   }
 
   /**
+   * Collect attributed history, preserving successful rows if a strict read fails.
+   *
+   * @param options - History read settings.
+   * @param options.isTruncated - Identifies the venue boundary of an incomplete read.
+   * @param options.partial - Associates healthy rows with the requested method.
+   * @param options.readVenue - The read to run on each venue.
+   * @param options.throwOnUnavailable - Whether failed venues reject the merged read.
+   * @param options.getTimestamp - Row timestamp in milliseconds for newest-first ordering.
+   * @returns History from successful venues.
+   */
+  async #readHistory<TRow extends { providerId?: PerpsProviderType }>(options: {
+    isTruncated?: (row: TRow) => boolean;
+    partial: (rows: TRow[]) => HistoryDiscoveryError['partial'];
+    readVenue: (provider: PerpsProvider) => Promise<TRow[]>;
+    throwOnUnavailable?: boolean;
+    getTimestamp: (row: TRow) => number;
+  }): Promise<TRow[]> {
+    const providers = this.#getActiveProviders();
+    const results = await Promise.allSettled(
+      providers.map(async ([providerId, provider]) =>
+        (await options.readVenue(provider)).map((row) => ({
+          ...row,
+          providerId,
+        })),
+      ),
+    );
+    const failures: HistoryDiscoveryError['failures'][number][] = [];
+    let cutoff = -Infinity;
+    const successful = results.flatMap((result, index) => {
+      const providerId = providers[index][0];
+      if (result.status === 'rejected') {
+        const error: unknown = result.reason;
+        this.#deps.debugLogger.log(
+          `[AggregatedPerpsProvider] ${options.partial([]).method} failed for ${providerId}`,
+          { error },
+        );
+        failures.push({
+          providerId,
+          errorCode:
+            error instanceof PerpsControllerError
+              ? error.errorCode
+              : PERPS_ERROR_CODES.HISTORY_FAILED,
+        });
+        return [];
+      }
+      const boundary =
+        options.isTruncated && result.value.find(options.isTruncated);
+      if (boundary) {
+        cutoff = Math.max(cutoff, options.getTimestamp(boundary));
+        failures.push({
+          providerId,
+          errorCode: PERPS_ERROR_CODES.HISTORY_TRUNCATED,
+        });
+      }
+      return result.value;
+    });
+    // Strict callers get a common time range; best-effort callers keep every venue's available rows.
+    const rows =
+      options.throwOnUnavailable && cutoff !== -Infinity
+        ? successful.filter((row) => options.getTimestamp(row) >= cutoff)
+        : successful;
+    rows.sort(
+      (first, second) =>
+        options.getTimestamp(second) - options.getTimestamp(first),
+    );
+    if (options.throwOnUnavailable && failures.length) {
+      throw new HistoryDiscoveryError({
+        partial: options.partial(rows),
+        failures,
+      });
+    }
+    return rows;
+  }
+
+  /**
    * Values of a read across venues. A venue whose read failed leaves the
    * merged list unknown, never shorter: the first failure is rethrown when it
    * is already classified, else wrapped in `failureCode` with the cause.
@@ -559,6 +662,23 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     return provider.getAccountSupport
       ? provider.getAccountSupport(params)
       : { isSupported: true };
+  }
+
+  /**
+   * @param params - Explicit venue to check, independent of the default route.
+   * @returns The venue's registration status.
+   */
+  async getExchangeAccountStatus(
+    params: GetExchangeAccountStatusParams,
+  ): Promise<ExchangeAccountStatus> {
+    const provider = this.#providers.get(params.providerId);
+    if (!provider) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+    if (!provider.getExchangeAccountStatus) {
+      return { registered: true };
+    }
+    return await provider.getExchangeAccountStatus(params);
   }
 
   /**
@@ -661,6 +781,38 @@ export class AggregatedPerpsProvider implements PerpsProvider {
         providerId,
         reason: 'provider_unavailable',
       };
+    }
+  }
+
+  /**
+   * Resolve margin adjustment limits with the same explicit-provider/default-
+   * provider selection used by order placement.
+   *
+   * @param params - Market and optional provider route.
+   * @returns The limits reported by the selected provider.
+   */
+  async getMarginAdjustmentLimits(
+    params: GetMarginAdjustmentLimitsParams,
+  ): Promise<MarginAdjustmentLimits> {
+    const providerId = params.providerId ?? this.#defaultProvider;
+    const provider = this.#providers.get(providerId);
+    if (!provider?.getMarginAdjustmentLimits) {
+      return { status: 'unavailable', reason: 'provider' };
+    }
+    try {
+      return await provider.getMarginAdjustmentLimits({
+        ...params,
+        providerId,
+      });
+    } catch (error) {
+      this.#deps.debugLogger.log(
+        '[AggregatedPerpsProvider] Margin adjustment limits unavailable',
+        {
+          providerId,
+          error: error instanceof Error ? error.message : String(error),
+        },
+      );
+      return { status: 'unavailable', reason: 'provider' };
     }
   }
 
@@ -828,6 +980,28 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     return account;
   }
 
+  /**
+   * Read one venue's markets, stamped with its id. Unlike `getMarkets`, a
+   * failed venue read rejects instead of leaving a short list.
+   *
+   * @param providerId - Registered venue to read.
+   * @param params - Market filter passed to the venue.
+   * @returns The venue's markets.
+   * @throws `PROVIDER_NOT_FOUND` when the venue is not registered, or the
+   * venue's own error.
+   */
+  async getProviderMarkets(
+    providerId: PerpsProviderType,
+    params?: GetMarketsParams,
+  ): Promise<MarketInfo[]> {
+    const provider = this.#providers.get(providerId);
+    if (!provider) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+    const markets = await provider.getMarkets(params);
+    return markets.map((market) => ({ ...market, providerId }));
+  }
+
   async getMarkets(params?: GetMarketsParams): Promise<MarketInfo[]> {
     const results = await Promise.allSettled(
       this.#getActiveProviders().map(async ([id, provider]) => {
@@ -854,43 +1028,91 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     });
   }
 
-  async getMarketDataWithPrices(): Promise<PerpsMarketData[]> {
+  /**
+   * Read market data from every venue and stamp each row with its venue.
+   *
+   * @param readVenue - Per-venue read, such as one that applies the venue's
+   * own Terminal snapshot. Defaults to the venue's `getMarketDataWithPrices`.
+   * @returns Rows from every venue whose read succeeded.
+   */
+  async getMarketDataWithPrices(
+    readVenue: (
+      providerId: PerpsProviderType,
+      provider: PerpsProvider,
+    ) => Promise<VenueMarketData> = async (_providerId, provider) =>
+      provider.getMarketDataWithPrices(),
+  ): Promise<PerpsMarketData[]> {
     const results = await Promise.allSettled(
-      this.#getActiveProviders().map(async ([id, provider]) => {
-        const data = await provider.getMarketDataWithPrices();
-        return data.map((item) => ({ ...item, providerId: id }));
-      }),
+      this.#getActiveProviders().map(async ([id, provider]) => ({
+        providerId: id,
+        data: await readVenue(id, provider),
+      })),
     );
+
+    // A sibling read or fallback may outlast another venue's snapshot.
+    // Each expired read is replaced by live rows or a rejection once.
+    while (true) {
+      const now = Date.now();
+      const fallbacks = results.flatMap((result, index) => {
+        if (result.status === 'rejected') {
+          return [];
+        }
+        const { providerId, data } = result.value;
+        if (Array.isArray(data) || data.expiresAt > now) {
+          return [];
+        }
+        return [
+          Promise.resolve()
+            .then(data.getFallback)
+            .then(
+              (markets) => {
+                results[index] = {
+                  status: 'fulfilled',
+                  value: { providerId, data: markets },
+                };
+              },
+              (reason: unknown) => {
+                results[index] = { status: 'rejected', reason };
+              },
+            ),
+        ];
+      });
+      if (fallbacks.length === 0) {
+        break;
+      }
+      await Promise.all(fallbacks);
+    }
 
     return this.#extractSuccessfulResults(
       results,
       'getMarketDataWithPrices',
-    ).flat();
+    ).flatMap(({ providerId, data }) =>
+      (Array.isArray(data) ? data : data.markets).map((item) => ({
+        ...item,
+        providerId,
+      })),
+    );
   }
 
   async getOrderFills(
     params?: GetOrderFillsParams,
     options?: PerpsReadOptions,
   ): Promise<OrderFill[]> {
-    const results = await Promise.allSettled(
-      this.#getActiveProviders().map(async ([id, provider]) => {
-        const fills = await provider.getOrderFills(params, options);
-        return fills.map((fill) => ({ ...fill, providerId: id }));
-      }),
-    );
-
-    return this.#extractSuccessfulResults(results, 'getOrderFills').flat();
+    return await this.#readHistory({
+      partial: (rows) => ({ method: 'getOrderFills', rows }),
+      readVenue: (provider) => provider.getOrderFills(params, options),
+      throwOnUnavailable: params?.throwOnUnavailable,
+      getTimestamp: (row) => row.timestamp,
+    });
   }
 
   async getOrFetchFills(params?: GetOrFetchFillsParams): Promise<OrderFill[]> {
-    const results = await Promise.allSettled(
-      this.#getActiveProviders().map(async ([id, provider]) => {
-        const fills = await provider.getOrFetchFills(params);
-        return fills.map((fill) => ({ ...fill, providerId: id }));
-      }),
-    );
-
-    return this.#extractSuccessfulResults(results, 'getOrFetchFills').flat();
+    return await this.#readHistory({
+      partial: (rows) => ({ method: 'getOrFetchFills', rows }),
+      readVenue: (provider) => provider.getOrFetchFills(params),
+      throwOnUnavailable: params?.throwOnUnavailable,
+      getTimestamp: (row) => row.timestamp,
+    });
   }
 
   async getOrders(
@@ -957,15 +1179,13 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     params?: GetFundingParams,
     options?: PerpsReadOptions,
   ): Promise<Funding[]> {
-    const results = await Promise.allSettled(
-      this.#getActiveProviders().map(async ([_providerId, provider]) => {
-        const funding = await provider.getFunding(params, options);
-        // Funding type doesn't have providerId - we could add it if needed
-        return funding;
-      }),
-    );
-
-    return this.#extractSuccessfulResults(results, 'getFunding').flat();
+    return await this.#readHistory({
+      isTruncated: (row) => row.historyTruncated === true,
+      partial: (rows) => ({ method: 'getFunding', rows }),
+      readVenue: (provider) => provider.getFunding(params, options),
+      throwOnUnavailable: params?.throwOnUnavailable,
+      getTimestamp: (row) => row.timestamp,
+    });
   }
 
   async getHistoricalPortfolio(
@@ -976,21 +1196,27 @@ export class AggregatedPerpsProvider implements PerpsProvider {
   }
 
   /**
-   * Get user non-funding ledger updates from default provider.
+   * Get user non-funding ledger updates from all providers, newest first.
    *
    * @param params - Optional parameters
    * @param params.accountId - Account ID to filter by
    * @param params.startTime - Start time filter
    * @param params.endTime - End time filter
+   * @param params.throwOnUnavailable - Reject if any venue could not be read.
    * @returns Raw ledger updates
    */
   async getUserNonFundingLedgerUpdates(params?: {
     accountId?: string;
     startTime?: number;
     endTime?: number;
+    throwOnUnavailable?: boolean;
   }): Promise<RawLedgerUpdate[]> {
-    // Delegate to default provider (protocol-specific)
-    return this.#getDefaultProvider().getUserNonFundingLedgerUpdates(params);
+    return await this.#readHistory({
+      partial: (rows) => ({ method: 'getUserNonFundingLedgerUpdates', rows }),
+      readVenue: (provider) => provider.getUserNonFundingLedgerUpdates(params),
+      throwOnUnavailable: params?.throwOnUnavailable,
+      getTimestamp: (row) => row.time,
+    });
   }
 
   /**
@@ -1011,21 +1237,21 @@ export class AggregatedPerpsProvider implements PerpsProvider {
    * @param params.accountId - Account ID to filter by
    * @param params.startTime - Start time filter
    * @param params.endTime - End time filter
+   * @param params.throwOnUnavailable - Reject if any venue could not be read.
    * @returns Aggregated user history with providerId
    */
   async getUserHistory(params?: {
     accountId?: CaipAccountId;
     startTime?: number;
     endTime?: number;
+    throwOnUnavailable?: boolean;
   }): Promise<UserHistoryItem[]> {
-    const results = await Promise.allSettled(
-      this.#getActiveProviders().map(async ([id, provider]) => {
-        const history = await provider.getUserHistory(params);
-        return history.map((item) => ({ ...item, providerId: id }));
-      }),
-    );
-
-    return this.#extractSuccessfulResults(results, 'getUserHistory').flat();
+    return await this.#readHistory({
+      partial: (rows) => ({ method: 'getUserHistory', rows }),
+      readVenue: (provider) => provider.getUserHistory(params),
+      throwOnUnavailable: params?.throwOnUnavailable,
+      getTimestamp: (row) => row.timestamp,
+    });
   }
 
   // ============================================================================
@@ -1065,6 +1291,48 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     );
 
     return this.#extractSuccessfulResults(results, 'getTwapOrders').flat();
+  }
+
+  /**
+   * @param venues - Venues named by a qualified selector, or all active venues.
+   * @returns Batch-routable Chase handles tagged with their owning venue.
+   */
+  async getChaseOrdersForBatchCancel(
+    venues?: ReadonlySet<PerpsProviderType>,
+  ): Promise<BatchCancelChase[]> {
+    const providers = this.#getActiveProviders().filter(
+      ([id]) => !venues || venues.has(id),
+    );
+    const results = await Promise.allSettled(
+      providers.map(async ([providerId, provider]) => {
+        const chases = await provider.getChaseOrdersForBatchCancel?.();
+        return (chases ?? []).map((chase) => ({ ...chase, providerId }));
+      }),
+    );
+    const chases: BatchCancelChase[] = [];
+    const failures: OrderDiscoveryError['failures'] = [];
+    results.forEach((result, index) => {
+      const [providerId] = providers[index];
+      if (result.status === 'fulfilled') {
+        chases.push(...result.value);
+      } else if (result.reason instanceof OrderDiscoveryError) {
+        chases.push(
+          ...result.reason.chases.map((chase) => ({ ...chase, providerId })),
+        );
+        failures.push(
+          ...result.reason.failures.map(({ error }) => ({ providerId, error })),
+        );
+      } else {
+        failures.push({
+          providerId,
+          error: ensureError(result.reason).message,
+        });
+      }
+    });
+    if (failures.length > 0) {
+      throw new OrderDiscoveryError({ chases, failures });
+    }
+    return chases;
   }
 
   /**
@@ -1380,13 +1648,21 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     const results = settled.map((result, index) => {
       if (result.status === 'fulfilled') {
         return {
-          ...targets[index],
+          orderId: targets[index].orderId,
+          symbol: targets[index].symbol,
+          ...(targets[index].providerId !== undefined && {
+            providerId: targets[index].providerId,
+          }),
           success: result.value.success,
           error: result.value.error,
         };
       }
       return {
-        ...targets[index],
+        orderId: targets[index].orderId,
+        symbol: targets[index].symbol,
+        ...(targets[index].providerId !== undefined && {
+          providerId: targets[index].providerId,
+        }),
         success: false,
         error: ensureError(result.reason).message,
       };
@@ -1398,6 +1674,20 @@ export class AggregatedPerpsProvider implements PerpsProvider {
       failureCount: results.length - successCount,
       results,
     };
+  }
+
+  /**
+   * Account index to enroll for notifications. Only Lighter keys its events by
+   * account index, so this delegates to that venue.
+   *
+   * @returns The Lighter account index.
+   */
+  async getNotificationAccountIndex(): Promise<number> {
+    const [, provider] = this.#getProviderOrDefault('lighter');
+    if (!provider.getNotificationAccountIndex) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+    return await provider.getNotificationAccountIndex();
   }
 
   async closePosition(params: ClosePositionParams): Promise<OrderResult> {
@@ -1417,10 +1707,33 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     // that only reads `symbols` and `closeAll` would treat a missing symbol
     // list as close-every-position.
     const selection = resolveCloseSelection(params);
+    if (hasConflictingBatchRoute(params)) {
+      return batchRouteRefusal();
+    }
     // An explicit empty target list closes nothing; it never falls through
-    // to the close-all fan-out below.
+    // to a bulk close.
     if (selection.kind === 'none') {
       return { success: false, successCount: 0, failureCount: 0, results: [] };
+    }
+    if (params.providerId !== undefined) {
+      const [providerId, provider] = this.#getProviderOrDefault(
+        params.providerId,
+      );
+      const local = await this.#closePositionsOnProvider(
+        provider,
+        selection.kind === 'all'
+          ? { closeAll: true }
+          : {
+              symbols:
+                selection.kind === 'symbols'
+                  ? selection.symbols
+                  : selection.targets.map((target) => target.symbol),
+            },
+      );
+      return {
+        ...local,
+        results: local.results.map((item) => ({ ...item, providerId })),
+      };
     }
     if (this.#providers.size <= 1) {
       if (selection.kind === 'targets') {
@@ -1496,36 +1809,8 @@ export class AggregatedPerpsProvider implements PerpsProvider {
       );
     }
 
-    // `closeAll` outranks a legacy `symbols` list, matching the controller
-    // guard and the direct/HyperLiquid path: `{ closeAll: true, symbols:
-    // ['BTC'] }` closes every position on every venue. Only a symbols-only
-    // request (no `closeAll`) is ambiguous once two venues are registered,
-    // and is refused rather than resolved against the default.
-    if (selection.kind === 'symbols') {
-      throw new Error(PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED);
-    }
-
-    // `closeAll`, or an empty request, means every position, so it fans out
-    // to every enabled venue. Capture the venue list once so a thrown batch
-    // is attributed to the provider that was actually called.
-    const activeProviders = this.#getActiveProviders();
-    return this.#mergeCloseResults(
-      await Promise.allSettled(
-        activeProviders.map(async ([providerId, provider]) => {
-          const result = await this.#closePositionsOnProvider(provider, {
-            closeAll: true,
-          });
-          return {
-            ...result,
-            results: result.results.map((item) => ({
-              ...item,
-              providerId,
-            })),
-          };
-        }),
-      ),
-      activeProviders.map(([providerId]) => ({ providerId })),
-    );
+    // A bulk close is one exchange's operation, never a default or a fan-out.
+    throw new Error(PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED);
   }
 
   /**
@@ -2014,6 +2299,21 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     return provider.previewPositionModify(params);
   }
 
+  async estimateCrossLiquidation(
+    params: EstimateCrossLiquidationParams,
+  ): Promise<CrossLiquidationEstimate> {
+    let provider: PerpsProvider;
+    try {
+      [, provider] = this.#getProviderOrDefault(params.providerId);
+    } catch {
+      // An unregistered route has no estimate; this method never rejects.
+      return { status: 'unavailable', reason: 'provider' };
+    }
+    return provider.estimateCrossLiquidation
+      ? provider.estimateCrossLiquidation(params)
+      : { status: 'unavailable', reason: 'provider' };
+  }
+
   // ============================================================================
   // Subscriptions (Multiplex via SubscriptionMultiplexer)
   // ============================================================================
@@ -2121,19 +2421,30 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     // `providerStates` and strip the top-level venue identity.
     if (this.#providers.size === 1) {
       const [[providerId, provider]] = this.#getActiveProviders();
-      return provider.subscribeToAccount({
-        ...(params.accountId !== undefined && {
-          accountId: params.accountId,
-        }),
-        callback: (account) => {
-          if (account === null) {
-            // Same semantics as the read path: no venue data is no data,
-            // never a zero-valued total.
+      return this.#subscriptionMux.openVenue<[AccountState | null]>({
+        method: 'subscribeToAccount',
+        providerId,
+        provider,
+        onError: (error) => {
+          // As from the provider itself: a venue that cannot open the
+          // account's wallet has no data for it.
+          if (error.message === PERPS_ERROR_CODES.PROVIDER_NOT_AVAILABLE) {
             params.callback(null);
-            return;
           }
-          params.callback({ ...account, providerId });
+          params.onError?.(error);
         },
+        open: (emit, fail) =>
+          provider.subscribeToAccount({
+            ...(params.accountId !== undefined && {
+              accountId: params.accountId,
+            }),
+            onError: fail,
+            callback: (account) => emit(account),
+          }),
+        // Same semantics as the read path: no venue data is no data, never a
+        // zero-valued total.
+        callback: (account) =>
+          params.callback(account === null ? null : { ...account, providerId }),
       });
     }
     // A null before the first snapshot leaves the venue pending. After a
@@ -2146,8 +2457,9 @@ export class AggregatedPerpsProvider implements PerpsProvider {
       ...(params.accountId !== undefined && { accountId: params.accountId }),
       requireCompleteAccount: true,
       providers: this.#getActiveProviders(),
-      onError: (_error, providerId) => {
+      onError: (error, providerId) => {
         unavailable.add(providerId);
+        params.onError?.(error);
       },
       callback: (accounts) => {
         const entries: PerpsProviderAccountStateEntry[] =
@@ -2173,6 +2485,58 @@ export class AggregatedPerpsProvider implements PerpsProvider {
         );
       },
     });
+  }
+
+  /**
+   * Call back when a chase on any venue may have changed.
+   *
+   * @param params - Subscription parameters.
+   * @returns A cleanup function to unsubscribe.
+   */
+  subscribeToChaseOrderChanges(
+    params: SubscribeChaseOrderChangesParams,
+  ): () => void {
+    const stops: (() => void)[] = [];
+    const stopAll = (): void => {
+      stops.splice(0).forEach((stop) => stop());
+    };
+    try {
+      for (const [, provider] of this.#getActiveProviders()) {
+        if (provider.subscribeToChaseOrderChanges) {
+          stops.push(provider.subscribeToChaseOrderChanges(params));
+        }
+      }
+    } catch (error) {
+      // A retry opens every venue again: keep none of this attempt's.
+      stopAll();
+      throw error;
+    }
+    return stopAll;
+  }
+
+  /**
+   * Call back when the markets of the named provider, else the default
+   * provider, changed, rebinding when the default changes.
+   *
+   * @param params - Optional route, callback and error handler.
+   * @returns A cleanup function to unsubscribe.
+   */
+  subscribeToMarketChanges(params: SubscribeMarketChangesParams): () => void {
+    if (params.providerId === undefined) {
+      return this.#trackDefaultRoutedSubscription({
+        open: (provider) =>
+          provider.subscribeToMarketChanges?.({
+            ...params,
+            providerId: this.#defaultProvider,
+          }) ?? ((): void => undefined),
+        // The new venue's markets replace the old one's.
+        onInvalidate: () => params.callback(),
+      });
+    }
+    const provider = this.#providers.get(params.providerId);
+    return (
+      provider?.subscribeToMarketChanges?.(params) ?? ((): void => undefined)
+    );
   }
 
   subscribeToOICaps(params: SubscribeOICapsParams): () => void {
@@ -2306,8 +2670,8 @@ export class AggregatedPerpsProvider implements PerpsProvider {
 
   /**
    * Stream available to trade from the explicit route, else the default
-   * provider, as order placement routes. A route without support returns a
-   * no-op cleanup and never calls back, so the value stays unknown.
+   * provider, as order placement routes. A route without support calls
+   * `onError` and returns a no-op cleanup; the value stays unknown.
    *
    * @param params - Market, optional route/account, callback and error handler.
    * @returns A cleanup function to unsubscribe.
@@ -2315,13 +2679,17 @@ export class AggregatedPerpsProvider implements PerpsProvider {
   subscribeToAvailableToTrade(
     params: SubscribeAvailableToTradeParams,
   ): () => void {
+    const unsupported = (): (() => void) => {
+      params.onError?.(createAvailableToTradeUnavailableError());
+      return () => undefined;
+    };
     if (params.providerId === undefined) {
       return this.#trackDefaultRoutedSubscription({
         open: (provider) =>
           provider.subscribeToAvailableToTrade?.({
             ...params,
             providerId: this.#defaultProvider,
-          }) ?? (() => undefined),
+          }) ?? unsupported(),
         // As with a stopped stream, the old venue's value is now unknown.
         // Notify before opening the new stream, which may emit immediately.
         onInvalidate: () =>
@@ -2333,14 +2701,109 @@ export class AggregatedPerpsProvider implements PerpsProvider {
 
     const { providerId } = params;
     // Read the map directly: #getProviderOrDefault throws when the route is
-    // unavailable, and this method's contract is a no-op cleanup.
+    // unavailable, and this method reports through `onError` instead.
     const provider = this.#providers.get(providerId);
     if (!provider?.subscribeToAvailableToTrade) {
-      return () => {
-        // No-op: route missing or without a venue value
-      };
+      return unsupported();
     }
     return provider.subscribeToAvailableToTrade({ ...params, providerId });
+  }
+
+  /**
+   * Stream margin adjustment limits through the provider that would adjust
+   * the margin: the named route, else the default provider, rebinding when
+   * the default changes.
+   *
+   * @param params - Market, optional route, callback and error handler.
+   * @returns A cleanup function to unsubscribe.
+   */
+  subscribeToMarginAdjustmentLimits(
+    params: SubscribeMarginAdjustmentLimitsParams,
+  ): () => void {
+    const unsupported = (): (() => void) => {
+      params.callback({ status: 'unavailable', reason: 'provider' });
+      return () => undefined;
+    };
+    if (params.providerId === undefined) {
+      return this.#trackDefaultRoutedSubscription({
+        open: (provider) =>
+          provider.subscribeToMarginAdjustmentLimits?.({
+            ...params,
+            providerId: this.#defaultProvider,
+          }) ?? unsupported(),
+        // The old venue's limits no longer apply until the new one reports.
+        onInvalidate: () =>
+          params.callback({ status: 'unavailable', reason: 'account_unknown' }),
+      });
+    }
+    const { providerId } = params;
+    const provider = this.#providers.get(providerId);
+    if (!provider?.subscribeToMarginAdjustmentLimits) {
+      return unsupported();
+    }
+    return provider.subscribeToMarginAdjustmentLimits({
+      ...params,
+      providerId,
+    });
+  }
+
+  /**
+   * Stream the keepalive round trip of the named provider, else the default
+   * provider, rebinding when the default changes.
+   *
+   * @param params - Optional route, callback and error handler.
+   * @returns A cleanup function to unsubscribe.
+   */
+  subscribeToConnectionLatency(
+    params: SubscribeConnectionLatencyParams,
+  ): () => void {
+    if (params.providerId === undefined) {
+      return this.#trackDefaultRoutedSubscription({
+        open: (provider) =>
+          provider.subscribeToConnectionLatency?.({
+            ...params,
+            providerId: this.#defaultProvider,
+          }) ?? ((): void => undefined),
+      });
+    }
+    const { providerId } = params;
+    const provider = this.#providers.get(providerId);
+    return (
+      provider?.subscribeToConnectionLatency?.({ ...params, providerId }) ??
+      ((): void => undefined)
+    );
+  }
+
+  /**
+   * Stream the trading-agent validity of the named provider, else the default
+   * provider, rebinding when the default changes. A venue without an agent
+   * step reports `not_required`.
+   *
+   * @param params - Optional account and route, callback and error handler.
+   * @returns A cleanup function to unsubscribe.
+   */
+  subscribeToTradingAgentValidity(
+    params: SubscribeTradingAgentValidityParams,
+  ): () => void {
+    const notRequired = (): (() => void) => {
+      params.callback({ status: 'not_required' });
+      return () => undefined;
+    };
+    if (params.providerId === undefined) {
+      return this.#trackDefaultRoutedSubscription({
+        open: (provider) =>
+          provider.subscribeToTradingAgentValidity?.({
+            ...params,
+            providerId: this.#defaultProvider,
+          }) ?? notRequired(),
+      });
+    }
+    const { providerId } = params;
+    const provider = this.#providers.get(providerId);
+    if (!provider?.subscribeToTradingAgentValidity) {
+      return notRequired();
+    }
+    return provider.subscribeToTradingAgentValidity({ ...params, providerId });
   }
 
   // ============================================================================

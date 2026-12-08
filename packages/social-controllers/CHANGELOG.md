@@ -9,6 +9,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
+- Bump `@metamask/profile-sync-controller` from `^36.1.2` to `^36.3.1` ([#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851), [#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+
+### Removed
+
+- **BREAKING:** Remove `optOutOfLeaderboard` and `optInToLeaderboard` from `SocialController` and `SocialService`, along with their messenger actions (`SocialController:optOutOfLeaderboard`, `SocialController:optInToLeaderboard`, `SocialService:optOutOfLeaderboard`, `SocialService:optInToLeaderboard`), exported action types, and `SocialServiceErrorMessage.LEADERBOARD_OPT_OUT_FAILED` / `SocialServiceErrorMessage.LEADERBOARD_OPT_IN_FAILED` (the `POST /leaderboard/opt-out` and `POST /leaderboard/opt-in` endpoints have been removed in favor of private profiles) ([#11929](https://github.com/MetaMask/core/pull/11929))
+
+## [3.24.1]
+
+### Changed
+
+- Bump `@metamask/core-backend` from `^14.1.0` to `^15.0.0` ([#11784](https://github.com/MetaMask/core/pull/11784))
+
+## [3.24.0]
+
+### Added
+
+- Add `SocialService.fetchSupportedNetworks` (and the `SocialService:fetchSupportedNetworks` messenger action) for `GET /v1/supportedNetworks` ([#11743](https://github.com/MetaMask/core/pull/11743))
+  - Returns the CAIP-2 ids social-api supports as `{ fullSupport, partialSupport }`, validated by `SupportedNetworksResponseStruct`.
+  - Also exports the `SupportedNetworksResponse` type and `SocialServiceFetchSupportedNetworksAction`.
+
+## [3.23.0]
+
+### Added
+
+- Add optional `verified` to `ProfileIdentity` and `ProfileIdentityStruct` ([#11670](https://github.com/MetaMask/core/pull/11670))
+  - Every profile shape that carries the Profile API identity gets it: `ProfileSummary`, `FeedActorSummary`, `LeaderboardEntry` and `TraderProfile`, including realtime feed actors.
+  - Responses without it still validate. Treat a missing or `null` value as not verified.
+
+### Changed
+
 - Bump `@metamask/profile-sync-controller` from `^36.1.1` to `^36.1.2` ([#11474](https://github.com/MetaMask/core/pull/11474))
 - Bump `@metamask/utils` from `^12.0.1` to `^12.0.2` ([#11474](https://github.com/MetaMask/core/pull/11474))
 
@@ -454,7 +486,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `unfollowTrader` — unfollows traders and removes addresses from state
     - `updateFollowing` — fetches following list and replaces addresses in state
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.22.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.24.1...HEAD
+[3.24.1]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.24.0...@metamask/social-controllers@3.24.1
+[3.24.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.23.0...@metamask/social-controllers@3.24.0
+[3.23.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.22.0...@metamask/social-controllers@3.23.0
 [3.22.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.21.0...@metamask/social-controllers@3.22.0
 [3.21.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.20.0...@metamask/social-controllers@3.21.0
 [3.20.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.19.0...@metamask/social-controllers@3.20.0

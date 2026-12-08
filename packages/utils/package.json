@@ -1,6 +1,6 @@
 {
   "name": "@metamask/utils",
-  "version": "12.0.2",
+  "version": "12.1.0",
   "description": "Various JavaScript/TypeScript utilities of wide relevance to the MetaMask codebase",
   "keywords": [
     "Ethereum",
@@ -64,7 +64,7 @@
     "@metamask/type-utils": "^0.1.0",
     "@noble/hashes": "^1.8.0",
     "@types/debug": "^4.1.7",
-    "@types/lodash": "^4.17.27",
+    "@types/lodash": "^4.17.28",
     "debug": "^4.4.3",
     "lodash": "^4.18.1",
     "semver": "^7.8.6"
@@ -77,8 +77,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.3.8",
-    "vitest": "5.1.1",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
     "web3": "^4.16.0"
   },
   "engines": {

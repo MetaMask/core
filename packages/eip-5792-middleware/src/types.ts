@@ -8,6 +8,7 @@ import type {
   NetworkControllerGetStateAction,
 } from '@metamask/network-controller';
 import type { PreferencesControllerGetStateAction } from '@metamask/preferences-controller';
+import type { SentinelApiServiceGetNetworksAction } from '@metamask/sentinel-api-service';
 import type { Infer } from '@metamask/superstruct';
 import {
   array,
@@ -20,7 +21,10 @@ import {
   tuple,
   type,
 } from '@metamask/superstruct';
-import type { TransactionControllerGetStateAction } from '@metamask/transaction-controller';
+import type {
+  TransactionControllerGetStateAction,
+  TransactionControllerIsAtomicBatchSupportedAction,
+} from '@metamask/transaction-controller';
 import type { Hex, Json, JsonRpcRequest } from '@metamask/utils';
 import { HexChecksumAddressStruct, StrictHexStruct } from '@metamask/utils';
 
@@ -29,8 +33,10 @@ type Actions =
   | AccountsControllerGetSelectedAccountAction
   | NetworkControllerGetNetworkClientByIdAction
   | TransactionControllerGetStateAction
+  | TransactionControllerIsAtomicBatchSupportedAction
   | PreferencesControllerGetStateAction
-  | NetworkControllerGetStateAction;
+  | NetworkControllerGetStateAction
+  | SentinelApiServiceGetNetworksAction;
 
 export type EIP5792Messenger = Messenger<'EIP5792', Actions>;
 

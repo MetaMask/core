@@ -29,7 +29,7 @@ import {
   HYPERLIQUID_ASSET_NAMES,
   HYPERLIQUID_CONFIG,
   HYPERLIQUID_WITHDRAWAL_MINUTES,
-  isUnrestrictedMarginMode,
+  isCrossMarginSupported,
   REFERRAL_CONFIG,
   TRADING_DEFAULTS,
   USDC_DECIMALS,
@@ -39,8 +39,10 @@ import { DETAILED_ORDER_TYPES, isTPSLOrder } from '../constants/orderTypes.js';
 import {
   CHASE_ORDER_CONFIG,
   CHASE_ORDER_STATUS,
+  STREAM_RETRY_CONFIG,
   DECIMAL_PRECISION_CONFIG,
   HYPERLIQUID_TWAP_LIMITS,
+  MAX_TIMEOUT_MS,
   ORDER_SLIPPAGE_CONFIG,
   PERFORMANCE_CONFIG,
   PERPS_CONSTANTS,
@@ -50,7 +52,13 @@ import {
   WITHDRAWAL_CONSTANTS,
 } from '../constants/perpsConfig.js';
 import { PERPS_TRANSACTIONS_HISTORY_CONSTANTS } from '../constants/transactionsHistoryConfig.js';
-import { OrderDiscoveryError, PerpsControllerError } from '../errors.js';
+import {
+  createHistoryReadError,
+  OrderDiscoveryError,
+  PerpsControllerError,
+} from '../errors.js';
+import { isTransportDispatchTracked } from '../internal/guardedHyperLiquidClient.js';
+import { calculateHip3RebalanceAmount } from '../internal/hyperLiquidHip3Rebalance.js';
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import type { PerpsErrorCode } from '../perpsErrorCodes.js';
 import {
@@ -66,6 +74,7 @@ import {
 } from '../services/HyperLiquidClientService.js';
 import type { HyperLiquidWalletParams } from '../services/HyperLiquidClientService.js';
 import { HyperLiquidSubscriptionService } from '../services/HyperLiquidSubscriptionService.js';
+import type { RestingOrderAckContext } from '../services/HyperLiquidSubscriptionService.js';
 import { HyperLiquidWalletService } from '../services/HyperLiquidWalletService.js';
 import {
   TradingReadinessCache,
@@ -85,6 +94,7 @@ import {
   HL_ABSTRACTION_WIRE,
   HL_UNIFIED_ACCOUNT_MODE,
   hyperLiquidModeFoldsSpot,
+  isHyperLiquidStandardMode,
 } from '../types/hyperliquid-types.js';
 import { PerpsAnalyticsEvent } from '../types/index.js';
 import type {
@@ -95,16 +105,19 @@ import type {
   CancelOrderResult,
   CancelOrdersResult,
   ChaseOrder,
+  WaitingChaseSettled,
   ChaseOrderMaxDistanceReached,
   ChaseOrderStatus,
   CandleData,
   ClosePositionParams,
   ClosePositionsParams,
   ClosePositionsResult,
+  CrossLiquidationEstimate,
   CrossMarginSummary,
   DepositParams,
   DisconnectResult,
   EditOrderParams,
+  EstimateCrossLiquidationParams,
   FeeCalculationParams,
   FeeCalculationResult,
   Funding,
@@ -115,6 +128,7 @@ import type {
   GetHistoricalPortfolioParams,
   GetMarketsParams,
   GetOrderCapabilitiesParams,
+  GetMarginAdjustmentLimitsParams,
   GetMarginModeLockParams,
   GetScalePriceLadderParams,
   GetOrderFillsParams,
@@ -137,6 +151,7 @@ import type {
   LiveDataConfig,
   MaintenanceMarginParams,
   PositionModifyPreviewParams,
+  PositionModifyPreviewSource,
   PositionModifyPreviewResult,
   MarginResult,
   MarketInfo,
@@ -159,6 +174,8 @@ import type {
   SubscribeOrderBookParams,
   SubscribeOrderFillsParams,
   SubscribeOrdersParams,
+  SubscribeChaseOrderChangesParams,
+  SubscribeMarketChangesParams,
   SubscribeTwapOrdersParams,
   SubscribePositionsParams,
   SubscribePricesParams,
@@ -182,7 +199,12 @@ import type {
   PerpsFeeResolution,
   MarginMode,
   MarginModeLockReason,
+  MarginAdjustmentLimits,
   PerpsMarginModeLock,
+  PerpsTradingAgentValidity,
+  SubscribeConnectionLatencyParams,
+  SubscribeMarginAdjustmentLimitsParams,
+  SubscribeTradingAgentValidityParams,
 } from '../types/index.js';
 import type { PerpsControllerMessengerBase } from '../types/messenger.js';
 import type { OrderType, StrategyOrderType } from '../types/perps-types.js';
@@ -201,6 +223,10 @@ import {
   reconcileTwapExecution,
   supersedesTwapOrder,
 } from '../utils/advancedOrders.js';
+import {
+  batchRouteRefusal,
+  hasConflictingBatchRoute,
+} from '../utils/batchRoute.js';
 import { isValidCapabilitySymbol } from '../utils/capabilitySymbols.js';
 import { resolveCloseSelection } from '../utils/closePositions.js';
 import {
@@ -237,15 +263,22 @@ import {
   formatHyperLiquidPrice,
   formatHyperLiquidSize,
   HYPERLIQUID_SCALE_CLOID_MARKER,
+  HYPERLIQUID_ZERO_HASH,
   parseAssetName,
   readScaleGroupId,
 } from '../utils/hyperLiquidAdapter.js';
 import {
-  estimateCrossLiquidationPrice,
-  estimateCrossMaintenanceMargin,
+  isMarginRemovalAllowed,
+  previewHyperLiquidCrossPositionModify,
   previewHyperLiquidIsolatedPositionModify,
+  projectHyperLiquidCrossPositionModify,
   resolveHyperLiquidMarginTiers,
 } from '../utils/hyperLiquidPositionPreview.js';
+import type {
+  HyperLiquidCrossAccount,
+  HyperLiquidMarginTier,
+} from '../utils/hyperLiquidPositionPreview.js';
+import { normalizeHyperLiquidScalePriceLadder } from '../utils/hyperLiquidScaleOrders.js';
 import {
   createErrorResult,
   getMaxOrderValue,
@@ -259,6 +292,7 @@ import {
 } from '../utils/hyperLiquidValidation.js';
 import type { StrategyOrderValidationParams } from '../utils/hyperLiquidValidation.js';
 import { generatePerpsId } from '../utils/idUtils.js';
+import { calculateMaxRemovableMargin } from '../utils/marginAdjustment.js';
 import { transformMarketData } from '../utils/marketDataTransform.js';
 import {
   compileMarketPattern,
@@ -270,10 +304,10 @@ import {
   calculateFinalPositionSize,
   calculateOrderPriceAndSize,
   computeChaseQuotePrice,
-  computeScalePriceLadder,
   floorToSizeDecimals,
   formatPartialTpslSize,
   getPriceTick,
+  measuredDistanceBps,
   splitScaleSizes,
   validateOrderPrecision,
 } from '../utils/orderCalculations.js';
@@ -360,22 +394,22 @@ const isStatusObject = (status: unknown): status is Record<string, unknown> =>
   typeof status === 'object' && status !== null;
 
 /**
- * Allocate an unmarked protection identity without reusing this operation's IDs.
+ * Allocate an unmarked order identity, optionally checking for reuse within a batch.
  *
- * @param allocated - IDs already allocated for replacement or restoration.
+ * @param allocated - IDs already allocated for protection replacement or restoration.
  * @returns A unique client ID with the subscription layout and no fee flag.
  */
-const createUnmarkedProtectionCloid = (allocated: Set<string>): Hex => {
+const createUnmarkedCloid = (allocated?: Set<string>): Hex => {
   const unmarkedFlags = 0;
   const flags = unmarkedFlags.toString(16).padStart(2, '0');
   const entropy = uuidv4()
     .replace(/-/gu, '')
     .slice(0, SUBSCRIPTION_CLOID_CONFIG.EntropyHexLength);
   const cloid: Hex = `0x${SUBSCRIPTION_CLOID_CONFIG.ProgramId}${flags}${entropy}`;
-  if (allocated.has(cloid)) {
+  if (allocated?.has(cloid)) {
     throw new Error('Duplicate TP/SL client order identity');
   }
-  allocated.add(cloid);
+  allocated?.add(cloid);
   return cloid;
 };
 
@@ -633,10 +667,13 @@ function getBuilderFeeRefusal(error: unknown): string | undefined {
     : undefined;
 }
 
-const RETRYABLE_CHASE_PLACEMENT_MARKERS = [
-  'post only order would have immediately matched',
-  'price too far from oracle',
-];
+/**
+ * Retryable child refusals other than a confirmed post-only would-cross
+ * rejection, which retries without bound (see `isPostOnlyWouldCrossError`).
+ * The would-cross venue phrase itself is owned by the error mappings in
+ * `errorUtils.ts`; it must not be listed here too.
+ */
+const RETRYABLE_CHASE_PLACEMENT_MARKERS = ['price too far from oracle'];
 
 const CHASE_ORDER_STATUS_RETRY_COUNT = 2;
 const CHASE_ORDER_STATUS_RETRY_DELAY_MS = 100;
@@ -658,6 +695,20 @@ const isRetryableChasePlacementError = (error: unknown): boolean => {
     message.includes(marker),
   );
 };
+
+/**
+ * A confirmed post-only would-cross refusal: the venue answered the child
+ * submission itself and rejected it outright, so nothing rested on that
+ * attempt. This is the one refusal a chase may retry without bound: the
+ * session stays active and the next eligible cycle reprices the unfilled
+ * amount from the latest book. A network timeout is never a rejection.
+ *
+ * @param error - The caught submission failure.
+ * @returns True when the venue confirmed the order would have matched.
+ */
+const isPostOnlyWouldCrossError = (error: unknown): boolean =>
+  normalizeHyperLiquidError(error).errorCode ===
+  PERPS_ERROR_CODES.ORDER_POST_ONLY_WOULD_CROSS;
 
 /**
  * What happened to one order a cancel was asked to remove.
@@ -976,6 +1027,27 @@ type Hip3TransferInfo = {
   sourceDex: string;
 };
 
+/** Why a Cross estimate is unavailable. */
+type CrossLiquidationUnavailable = Extract<
+  CrossLiquidationEstimate,
+  { status: 'unavailable' }
+>;
+
+const crossLiquidationUnavailable = (
+  reason: CrossLiquidationUnavailable['reason'],
+): CrossLiquidationUnavailable => ({ status: 'unavailable', reason });
+
+/** Cross inputs for an order, from the live streams or a venue read. */
+type CrossMarginContext = {
+  status: 'ok';
+  summary: CrossMarginSummary | undefined;
+  spotCollateral: string | undefined;
+  /** The account's open position in the market, if any. */
+  position: Position | undefined;
+  /** Standard HIP-3 DEX only: the DEX's withdrawable balance. */
+  withdrawable?: number;
+};
+
 type Hip3TransferContext = {
   accountContext: AccountSupportContext;
   dexName: string;
@@ -1006,6 +1078,43 @@ type ChaseOrderRemainder = {
   terminalStatus: ChaseTerminalStatus | null;
 };
 
+/**
+ * @param status - Venue lifecycle state.
+ * @param remaining - Size still unfilled.
+ * @returns The terminal status (if known) and unfilled size.
+ */
+function getChaseRemainder(
+  status: OrderProcessingStatus,
+  remaining: string,
+): ChaseOrderRemainder {
+  const remainingSize = parseFloat(remaining) > 0 ? remaining : null;
+  switch (status) {
+    case 'open':
+    case 'triggered':
+      return { remainingSize, terminalStatus: null };
+    case 'filled':
+      return {
+        remainingSize: null,
+        terminalStatus: CHASE_ORDER_STATUS.Filled,
+      };
+    case 'canceled':
+      return remainingSize === null
+        ? {
+            remainingSize: null,
+            terminalStatus: CHASE_ORDER_STATUS.Filled,
+          }
+        : {
+            remainingSize,
+            terminalStatus: CHASE_ORDER_STATUS.Canceled,
+          };
+    default:
+      return {
+        remainingSize,
+        terminalStatus: CHASE_ORDER_STATUS.Failed,
+      };
+  }
+}
+
 type ChaseTerminalResolution = {
   remainingSize: string | null;
   status: ChaseTerminalStatus;
@@ -1033,6 +1142,8 @@ type ChaseOrderMaxDistanceReachedHandler = (
   event: ChaseOrderMaxDistanceReached,
 ) => void;
 
+type WaitingChaseSettledHandler = (event: WaitingChaseSettled) => void;
+
 type HyperLiquidProviderOptions = {
   isTestnet?: boolean;
   // The controller can replace this provider without mutating its client mode.
@@ -1050,9 +1161,28 @@ type HyperLiquidProviderOptions = {
   subscriptionBuilderAddressTestnet?: string;
   subscriptionBuilderAddressMainnet?: string;
   onChaseOrderMaxDistanceReached?: ChaseOrderMaxDistanceReachedHandler;
+  /**
+   * Called once when a waiting Chase first rests, ends without resting, or
+   * is discarded during teardown before its submission can be confirmed.
+   */
+  onWaitingChaseSettled?: WaitingChaseSettledHandler;
   getAgentSigner?: HyperLiquidCredentials['getAgentSigner'];
+  // Whether an account can sign with an agent at all; without it, any
+  // `getAgentSigner` counts as one.
+  hasAgentSource?: (account: PerpsAgentAccount) => boolean;
   // Told when the venue rejects a resolved agent (revoked or expired).
   onAgentRejected?: HyperLiquidCredentials['onAgentRejected'];
+};
+
+/** One `subscribeToTradingAgentValidity` reader. */
+type AgentValiditySubscriber = {
+  /** The account and agent of the last read, once known. */
+  account?: PerpsAgentAccount;
+  agentAddress?: Hex;
+  /** Read the validity again. */
+  refresh: () => void;
+  /** Report a venue rejection of the agent. */
+  reject: (agentAddress: Hex) => void;
 };
 
 type HandleHip3PreOrderParams = {
@@ -1070,6 +1200,41 @@ type HandleHip3PreOrderResult = {
   transferInfo: Hip3TransferInfo | null;
 };
 
+type LeverageWriteLedger = {
+  totalStarts: number;
+  startsBySetting: Map<string, number>;
+};
+
+type InFlightLeverageWrite = {
+  promise: Promise<void>;
+  settingKey: string;
+  hadConflictingOverlap: boolean;
+};
+
+type OrderLeverageGuard = {
+  symbol: string;
+  assetId: number;
+  leverage: number;
+  marginMode: MarginMode;
+  accountContext: AccountSupportContext;
+  otherSettingWriteCount: number;
+  appliedLocally: boolean;
+  isStillValidSync: () => boolean;
+};
+
+/**
+ * Internal signal thrown at the transport dispatch boundary when an order's
+ * leverage guard is invalidated before `transport.request`. Refusing dispatch
+ * releases the SDK's per-wallet execution semaphore so the caller can safely
+ * send `updateLeverage` and re-sign the order outside the lock.
+ */
+class OrderLeverageInvalidatedError extends Error {
+  constructor(symbol: string) {
+    super(`Order leverage invalidated before order dispatch for ${symbol}`);
+    this.name = 'OrderLeverageInvalidatedError';
+  }
+}
+
 type SubmitOrderWithRollbackParams = {
   orders: SDKOrderParams[];
   grouping: 'na' | 'normalTpsl' | 'positionTpsl';
@@ -1081,6 +1246,7 @@ type SubmitOrderWithRollbackParams = {
   chargesMetamaskBuilderFee: boolean;
   accountContext: AccountSupportContext;
   builderFeeSetupContext?: BuilderFeeSetupContext;
+  leverageGuard?: OrderLeverageGuard;
 };
 
 type BuilderOrderContext = { b: string; f: number };
@@ -1117,6 +1283,8 @@ type StrategyPlacementContext = {
   userAddress: string;
   /** The validated ladder a scale placement submits; absent for other types. */
   ladder?: ScaleLadder;
+  /** Leverage guard from `#prepareAssetForTrading`, re-verified at dispatch. */
+  leverageGuard?: OrderLeverageGuard;
 };
 
 /**
@@ -1186,6 +1354,21 @@ const getChaseScope = (
   context: Pick<AccountSupportContext, 'network' | 'userAddress'>,
 ): string => `${context.network}:${context.userAddress.toLowerCase()}`;
 
+/** An account's fees as the venue answers. */
+type UserFeesResponse = Awaited<ReturnType<InfoClient['userFees']>>;
+
+/**
+ * Delay before another read of a chase that could not be settled.
+ *
+ * @param followUps - Follow-ups so far.
+ * @returns The delay in milliseconds.
+ */
+const getChaseFollowUpDelay = (followUps: number): number =>
+  Math.min(
+    STREAM_RETRY_CONFIG.BaseDelayMs * 2 ** followUps,
+    STREAM_RETRY_CONFIG.MaxDelayMs,
+  );
+
 /**
  * A running chase: the order currently resting, and the loop re-pricing it.
  */
@@ -1219,9 +1402,8 @@ type ChaseSession = {
    * Settles when an in-flight replacement has finished resting (or failed).
    * Null while no placement is in flight.
    *
-   * `orderId` is null for the whole of that round trip, which is
-   * indistinguishable from "nothing rests" unless a canceller can tell the two
-   * apart — so a cancel joins this before deciding what to cancel.
+   * `orderId` is null throughout placement. A first-rest watch must wait
+   * for the venue response before reporting that a stopped session never rested.
    */
   pendingReplacement: Promise<void> | null;
   /** Price the resting order sits at. */
@@ -1232,6 +1414,10 @@ type ChaseSession = {
   intervalMs: number;
   /** Last live remainder refresh used by client-facing snapshots. */
   lastSnapshotSizeRefreshAt: number;
+  /** The venue pushed a change of the resting child since that refresh. */
+  isRemainderStale?: boolean;
+  /** Child the last refresh read; another one has not been read yet. */
+  refreshedOrderId?: string;
   /**
    * Builder fee this chase was quoted at, in tenths of a basis point.
    *
@@ -1262,6 +1448,12 @@ type ChaseSession = {
    * A later read asks the venue again; until then the status stays unchanged.
    */
   unresolvedOrderId?: string;
+  /** Exact signed identity of a submission that may have landed without an acknowledgement. */
+  unresolvedSubmission?: { cloid: string; price: string };
+  /** Reads so far that left something of this session to settle. */
+  followUps?: number;
+  /** When the next such read may run. */
+  nextFollowUpAt?: number;
   /** Absolute deadline, as a `Date.now()` stamp. */
   deadline: number;
   maxRepricings: number;
@@ -1273,6 +1465,18 @@ type ChaseSession = {
    * but the chase is still running.
    */
   replacementRetryDue: boolean;
+  /**
+   * True while the session's first child has never rested: confirmed
+   * would-cross refusals of the initial placement left it waiting for its
+   * next tick, which rests the full approved size. Cleared once a child
+   * rests, so that first rest is not counted as a repricing.
+   */
+  pendingInitialPlacement: boolean;
+  /** True once the session's settle push has been sent, whatever it said. */
+  settledReported: boolean;
+  /** Why this session stopped without a resting child, when the status alone
+   * would read as one that kept a child on the book. */
+  stopReason?: ChaseOrderStatus;
   /** Cleared when the session stops; null while no tick is pending. */
   timer: ReturnType<typeof setTimeout> | null;
   /** False once the chase has stopped re-pricing, whatever the reason. */
@@ -1551,6 +1755,73 @@ const resolveTwapOrderStatus = (
   }
 };
 
+/**
+ * Whether a venue TWAP history entry can be read as a schedule: a safe,
+ * non-negative `twapId` and finite sizes, notional and times. The stream
+ * cache (`#adaptTwapOrder`) and the REST lock read both drop the rest, so
+ * they agree on which schedules exist.
+ *
+ * @param entry - One venue TWAP history entry.
+ * @returns True when the entry identifies a readable schedule.
+ */
+const isReadableTwapHistoryEntry = (
+  entry: HyperLiquidTwapHistoryEntry,
+): entry is HyperLiquidTwapHistoryEntry & { twapId: number } => {
+  const { state, twapId } = entry;
+  return (
+    twapId !== undefined &&
+    Number.isSafeInteger(twapId) &&
+    twapId >= 0 &&
+    new BigNumber(state.sz).isFinite() &&
+    new BigNumber(state.executedSz).isFinite() &&
+    new BigNumber(state.executedNtl).isFinite() &&
+    Number.isFinite(state.timestamp) &&
+    Number.isFinite(entry.time) &&
+    Number.isFinite(state.minutes)
+  );
+};
+
+/**
+ * Whether a raw `twapHistory` read shows a live schedule on a market. The
+ * latest entry per schedule decides; waiting and unknown venue states count
+ * as live. Native TWAP schedules are absent from frontendOpenOrders before a
+ * slice rests or fills, so the history is the only REST source for them.
+ *
+ * @param history - The venue's TWAP history for one wallet.
+ * @param symbol - Market symbol, including its DEX route when applicable.
+ * @returns True when a schedule on that market has not terminated.
+ */
+const hasActiveTwapInHistory = (
+  history: HyperLiquidTwapHistoryEntry[],
+  symbol: string,
+): boolean => {
+  const latestTwaps = new Map<
+    HyperLiquidTwapHistoryEntry['twapId'],
+    HyperLiquidTwapHistoryEntry
+  >();
+  for (const entry of history) {
+    if (entry.state.coin !== symbol || !isReadableTwapHistoryEntry(entry)) {
+      continue;
+    }
+    const previous = latestTwaps.get(entry.twapId);
+    if (
+      !previous ||
+      normalizeTwapHistoryTimestamp(entry.time) >=
+        normalizeTwapHistoryTimestamp(previous.time)
+    ) {
+      latestTwaps.set(entry.twapId, entry);
+    }
+  }
+  return [...latestTwaps.values()].some(
+    (entry) =>
+      resolveTwapOrderStatus(
+        entry,
+        new BigNumber(entry.state.executedSz),
+        new BigNumber(entry.state.sz),
+      ) === PerpsTwapLifecycleStatus.Active,
+  );
+};
+
 const adaptTwapOrderFill = (
   entry: HyperLiquidTwapSliceFillEntry,
 ): TwapOrderFill => ({
@@ -1567,22 +1838,6 @@ const adaptTwapOrderFill = (
   timestamp: entry.fill.time,
   transactionHash: entry.fill.hash,
 });
-
-const normalizeHyperLiquidScalePriceLadder = (params: {
-  minPrice: number;
-  maxPrice: number;
-  count: number;
-  szDecimals: number;
-}): string[] => {
-  const { szDecimals, ...ladderParams } = params;
-  const prices = computeScalePriceLadder(ladderParams).map((price) =>
-    formatHyperLiquidPrice({ price, szDecimals }),
-  );
-  if (new Set(prices).size !== prices.length) {
-    throw new Error(PERPS_ERROR_CODES.ORDER_SCALE_RANGE_INVALID);
-  }
-  return prices;
-};
 
 /**
  * Build a normalized readiness failure without exposing venue text.
@@ -1638,7 +1893,33 @@ export class HyperLiquidProvider implements PerpsProvider {
   // Asset mapping
   readonly #symbolToAssetId = new Map<string, number>();
 
+  // Per-(network, wallet, symbol) write ledger counting total starts and
+  // starts per `(marginMode, leverage)` so a guard detects any write for a
+  // different setting without forcing redundant fallback re-writes when two
+  // concurrent orders apply the same leverage setting.
+  readonly #leverageWriteLedgers = new Map<string, LeverageWriteLedger>();
+
+  // Active per-(network, wallet, symbol) leverage writes with their requested
+  // setting and conflicting-overlap flag so differing-setting overlap drains
+  // and re-applies cleanly while same-setting overlap preserves one write per
+  // order.
+  readonly #inFlightLeverageWrites = new Map<
+    string,
+    Set<InFlightLeverageWrite>
+  >();
+
+  // Per-(network, wallet, symbol) serialization chain for fallback leverage
+  // re-application + dispatch so concurrent orders with different leverages
+  // take turns cleanly instead of invalidating each other during signing.
+  readonly #leverageFallbackChains = new Map<string, Promise<void>>();
+
   // Cache for user fee rates to avoid excessive API calls
+  /** Venue fee reads under way, by client and account. */
+  readonly #userFeeReads = new WeakMap<
+    InfoClient,
+    Map<Hex, Promise<UserFeesResponse>>
+  >();
+
   readonly #userFeeCache = new Map<
     string,
     {
@@ -1789,6 +2070,13 @@ export class HyperLiquidProvider implements PerpsProvider {
 
   readonly #trackedTwapOrders: Map<string, TrackedTwapOrder>;
 
+  // Told when a chase session changed.
+  readonly #chaseChangeListeners = new Set<() => void>();
+
+  #chaseFollowUps = 0;
+
+  #chaseFollowUpTimer: ReturnType<typeof setTimeout> | undefined;
+
   // Chase sessions running on this provider instance, keyed by session handle.
   // Each owns a pending timer, so disconnect has to stop them.
   readonly #chaseSessions = new Map<string, ChaseSession>();
@@ -1834,6 +2122,10 @@ export class HyperLiquidProvider implements PerpsProvider {
   #clientsInitialized = false;
 
   readonly #getAgentSigner: HyperLiquidCredentials['getAgentSigner'];
+
+  readonly #hasAgentSource: HyperLiquidProviderOptions['hasAgentSource'];
+
+  readonly #agentValiditySubscribers = new Set<AgentValiditySubscriber>();
 
   // Incremented by clearAgentSigners so answers pending across a clear are
   // discarded and asked again.
@@ -1888,6 +2180,8 @@ export class HyperLiquidProvider implements PerpsProvider {
 
   readonly #onChaseOrderMaxDistanceReached?: ChaseOrderMaxDistanceReachedHandler;
 
+  readonly #onWaitingChaseSettled?: WaitingChaseSettledHandler;
+
   constructor(options: HyperLiquidProviderOptions) {
     this.#deps = options.platformDependencies;
     this.#messenger = options.messenger;
@@ -1906,10 +2200,12 @@ export class HyperLiquidProvider implements PerpsProvider {
     this.#subscriptionBuilderAddressMainnet =
       options.subscriptionBuilderAddressMainnet;
     this.#getAgentSigner = options.getAgentSigner;
+    this.#hasAgentSource = options.hasAgentSource;
     this.#onAgentRejected = options.onAgentRejected;
     this.#getCurrentIsTestnet = options.getCurrentIsTestnet;
     this.#onChaseOrderMaxDistanceReached =
       options.onChaseOrderMaxDistanceReached;
+    this.#onWaitingChaseSettled = options.onWaitingChaseSettled;
     this.#priceDeviationLimit =
       options.priceDeviationLimit ??
       HYPERLIQUID_CONFIG.OraclePriceDeviationLimit;
@@ -2052,7 +2348,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     if (result.status === 'unavailable') {
       return result;
     }
-    const crossSupported = this.#isCrossMarginSupported(result.market);
+    const crossSupported = isCrossMarginSupported(result.market);
     const supportedMarginModes: readonly MarginMode[] = Object.freeze(
       crossSupported ? ['isolated', 'cross'] : ['isolated'],
     );
@@ -2064,6 +2360,10 @@ export class HyperLiquidProvider implements PerpsProvider {
     const marginModes = crossSupported
       ? { supportedMarginModes }
       : { supportedMarginModes, crossMarginUnavailableReason };
+    // Copied: the market list is cached, and the estimates take a mutable
+    // tier array.
+    const marginTiers = result.market.marginTiers?.map((tier) => ({ ...tier }));
+    const venueMarket = { ...marginModes, ...(marginTiers && { marginTiers }) };
     const { szDecimals } = result.market;
     if (
       !Number.isInteger(szDecimals) ||
@@ -2072,12 +2372,12 @@ export class HyperLiquidProvider implements PerpsProvider {
     ) {
       return Object.freeze({
         ...HYPERLIQUID_ORDER_CAPABILITIES,
-        ...marginModes,
+        ...venueMarket,
       });
     }
     return Object.freeze({
       ...HYPERLIQUID_ORDER_CAPABILITIES,
-      ...marginModes,
+      ...venueMarket,
       pricePrecision: Object.freeze({
         type: 'significant_figures',
         maxSignificantFigures: DECIMAL_PRECISION_CONFIG.MaxSignificantFigures,
@@ -2093,26 +2393,9 @@ export class HyperLiquidProvider implements PerpsProvider {
           maxDurationMinutes: HYPERLIQUID_TWAP_LIMITS.MaxDurationMinutes,
           minNotionalUsd: HYPERLIQUID_TWAP_LIMITS.MinNotionalUsd,
         }),
+        maxOraclePriceDeviation: this.#priceDeviationLimit,
       }),
     });
-  }
-
-  /**
-   * Whether the venue accepts Cross margin for a market, main DEX or HIP-3.
-   * An absent `marginMode` or `normal` allows Cross; strictIsolated, noCross
-   * and any future restriction value prohibit it, as does the deprecated
-   * `onlyIsolated` flag.
-   *
-   * @param asset - Venue margin metadata for the market.
-   * @param asset.onlyIsolated - Whether the market only allows isolated margin.
-   * @param asset.marginMode - Venue margin-mode restriction, if any.
-   * @returns True when Cross margin orders are accepted.
-   */
-  #isCrossMarginSupported(asset: {
-    onlyIsolated?: boolean;
-    marginMode?: string;
-  }): boolean {
-    return !asset.onlyIsolated && isUnrestrictedMarginMode(asset.marginMode);
   }
 
   /**
@@ -2149,6 +2432,457 @@ export class HyperLiquidProvider implements PerpsProvider {
         reason: 'provider_unavailable',
       };
     }
+  }
+
+  /**
+   * Report how much margin an isolated position can take in and release.
+   * `maxAdd` is what `updateIsolatedMargin` accepts: on Unified and Portfolio
+   * Margin accounts the free spot USDC (`spendableBalance`, spot total less
+   * every margin in use, Cross included); on Standard accounts the perps
+   * `withdrawable` of the position's DEX. `maxRemove` is
+   * `calculateMaxRemovableMargin`, or 0 on a market that prohibits removal.
+   * An unknown market, margin mode or position figure, or a failed read, is
+   * `account_unknown`; an account mode without isolated margin limits is
+   * `provider`.
+   *
+   * @param params - Market and optional provider route.
+   * @returns The limits, or a typed unavailable result.
+   */
+  async getMarginAdjustmentLimits(
+    params: GetMarginAdjustmentLimitsParams,
+  ): Promise<MarginAdjustmentLimits> {
+    const lifecycleGeneration = this.#lifecycleGeneration;
+    try {
+      await this.#ensureClientsInitialized();
+      this.#clientService.ensureInitialized();
+      const limits = await this.#readMarginAdjustmentLimits(params.symbol);
+      if (lifecycleGeneration !== this.#lifecycleGeneration) {
+        return { status: 'unavailable', reason: 'account_unknown' };
+      }
+      return limits;
+    } catch (error) {
+      this.#deps.debugLogger.log(
+        'HyperLiquid: Margin adjustment limits unavailable',
+        {
+          symbol: params.symbol,
+          error: ensureError(
+            error,
+            'HyperLiquidProvider.getMarginAdjustmentLimits',
+          ).message,
+        },
+      );
+      // A failed read is retryable; `provider` is for unsupported modes.
+      return { status: 'unavailable', reason: 'account_unknown' };
+    }
+  }
+
+  /**
+   * Stream an isolated position's margin adjustment limits from the live
+   * account and position streams, with the same rules as
+   * `getMarginAdjustmentLimits`: Unified and Portfolio Margin add from the
+   * account's `spendableBalance`, Standard from its DEX's withdrawable. The
+   * market comes from the session's metadata cache. The callback receives the
+   * limits once the market is known, then each change.
+   *
+   * @param params - Market, optional account, callback and error handler.
+   * @returns A cleanup function to unsubscribe.
+   */
+  subscribeToMarginAdjustmentLimits(
+    params: SubscribeMarginAdjustmentLimitsParams,
+  ): () => void {
+    const { symbol, callback } = params;
+    const { dex } = parseAssetName(symbol);
+    let account: AccountState | undefined;
+    let positions: Position[] | undefined;
+    let market: MarketInfo | undefined;
+    let marketKnown = false;
+    let closed = false;
+    let last: string | undefined;
+    const emit = (): void => {
+      if (closed || !marketKnown) {
+        return;
+      }
+      let limits: MarginAdjustmentLimits;
+      const mode = account?.accountMode;
+      if (!account || !positions || mode === undefined) {
+        limits = { status: 'unavailable', reason: 'account_unknown' };
+      } else if (
+        !hyperLiquidModeFoldsSpot(mode) &&
+        !isHyperLiquidStandardMode(mode)
+      ) {
+        limits = { status: 'unavailable', reason: 'provider' };
+      } else {
+        const maxAdd = isHyperLiquidStandardMode(mode)
+          ? account.subAccountBreakdown?.[dex ?? 'main']?.withdrawableBalance
+          : account.spendableBalance;
+        limits =
+          maxAdd === undefined
+            ? { status: 'unavailable', reason: 'account_unknown' }
+            : this.#computeMarginAdjustmentLimits(
+                maxAdd,
+                positions.find((item) => item.symbol === symbol),
+                market,
+              );
+      }
+      const key = JSON.stringify(limits);
+      if (key !== last) {
+        last = key;
+        callback(limits);
+      }
+    };
+    const fail = (error: unknown): void => {
+      if (!closed) {
+        params.onError?.(
+          ensureError(
+            error,
+            'HyperLiquidProvider.subscribeToMarginAdjustmentLimits',
+          ),
+        );
+      }
+    };
+    const stopAccount = this.subscribeToAccount({
+      onError: fail,
+      callback: (next) => {
+        account = next ?? undefined;
+        emit();
+      },
+    });
+    let stopPositions: () => void;
+    try {
+      stopPositions = this.subscribeToPositions({
+        onError: fail,
+        callback: (next) => {
+          positions = next;
+          emit();
+        },
+      });
+    } catch (error) {
+      // The caller gets no cleanup for streams that did not both open.
+      closed = true;
+      stopAccount();
+      throw error;
+    }
+    this.#fetchMarketsForDex({ dex })
+      .then((markets) => {
+        market = markets.find((item) => item.name === symbol);
+        marketKnown = true;
+        emit();
+        return marketKnown;
+      })
+      // Without the market the limits would be a guess: the stream reports
+      // the failure and is opened again.
+      .catch(fail);
+    return () => {
+      closed = true;
+      stopAccount();
+      stopPositions();
+    };
+  }
+
+  /**
+   * Stream the round trip of the WebSocket keepalive ping the transport
+   * already sends, in whole milliseconds. The last measurement, when there
+   * is one, is delivered at once.
+   *
+   * @param params - Callback.
+   * @returns A cleanup function to unsubscribe.
+   */
+  subscribeToConnectionLatency(
+    params: SubscribeConnectionLatencyParams,
+  ): () => void {
+    return this.#clientService.subscribeToLatency(params.callback);
+  }
+
+  /**
+   * Report whether the account's agent is valid for the venue: resolved
+   * through `getAgentSigner` and listed by `extraAgents` before its
+   * `validUntil`. The callback receives one read at once, then a new value
+   * when agents are set or cleared (`clearAgentSigners`), when the venue
+   * rejects the agent, and at the agent's `validUntil` (a one-shot timeout).
+   *
+   * @param params - Optional account, callback and error handler.
+   * @returns A cleanup function to unsubscribe.
+   */
+  subscribeToTradingAgentValidity(
+    params: SubscribeTradingAgentValidityParams,
+  ): () => void {
+    let closed = false;
+    let readId = 0;
+    let deadline: ReturnType<typeof setTimeout> | undefined;
+    let last: string | undefined;
+    const clearDeadline = (): void => {
+      clearTimeout(deadline);
+      deadline = undefined;
+    };
+    // One timeout at the agent's expiry; a deadline beyond the longest
+    // `setTimeout` delay is re-armed when it fires.
+    function armDeadline(agentAddress: Hex, validUntil: number): void {
+      deadline = setTimeout(
+        () => {
+          deadline = undefined;
+          if (Date.now() >= validUntil) {
+            emit({ status: 'invalid', reason: 'expired', agentAddress });
+          } else {
+            armDeadline(agentAddress, validUntil);
+          }
+        },
+        Math.min(Math.max(validUntil - Date.now(), 0), MAX_TIMEOUT_MS),
+      );
+    }
+    function emit(validity: PerpsTradingAgentValidity): void {
+      clearDeadline();
+      if (validity.status === 'valid' && validity.validUntil !== null) {
+        armDeadline(validity.agentAddress, validity.validUntil);
+      }
+      const key = JSON.stringify(validity);
+      if (key !== last) {
+        last = key;
+        params.callback(validity);
+      }
+    }
+    const subscriber: AgentValiditySubscriber = {
+      refresh: () => {
+        readId += 1;
+        const id = readId;
+        this.#readTradingAgentValidity(params.accountId)
+          .then(({ account, validity }) => {
+            if (closed || id !== readId) {
+              return;
+            }
+            subscriber.account = account;
+            subscriber.agentAddress =
+              'agentAddress' in validity ? validity.agentAddress : undefined;
+            emit(validity);
+            if (
+              validity.status === 'unknown' &&
+              validity.reason === 'read_failed'
+            ) {
+              params.onError?.(new Error('Trading agent list read failed'));
+            }
+          })
+          .catch((error: unknown) => {
+            if (!closed && id === readId) {
+              params.onError?.(
+                ensureError(
+                  error,
+                  'HyperLiquidProvider.subscribeToTradingAgentValidity',
+                ),
+              );
+            }
+          });
+      },
+      reject: (agentAddress) => {
+        // A read in flight predates the rejection.
+        readId += 1;
+        emit({ status: 'invalid', reason: 'rejected', agentAddress });
+      },
+    };
+    this.#agentValiditySubscribers.add(subscriber);
+    subscriber.refresh();
+    return () => {
+      closed = true;
+      clearDeadline();
+      this.#agentValiditySubscribers.delete(subscriber);
+    };
+  }
+
+  /**
+   * Read the validity of an account's agent once.
+   *
+   * @param accountId - The account, or the selected one.
+   * @returns The account checked and its agent's validity.
+   */
+  async #readTradingAgentValidity(accountId?: CaipAccountId): Promise<{
+    account?: PerpsAgentAccount;
+    validity: PerpsTradingAgentValidity;
+  }> {
+    let account: PerpsAgentAccount;
+    try {
+      await this.#ensureClientsInitialized();
+      this.#clientService.ensureInitialized();
+      const mainAddress = this.#walletService.getUserAddress(
+        accountId ?? (await this.getCurrentAccountId()),
+      );
+      account = { mainAddress, isTestnet: this.#clientService.isTestnetMode() };
+    } catch {
+      return { validity: { status: 'unknown', reason: 'account_unknown' } };
+    }
+    const hasSource =
+      this.#hasAgentSource?.(account) ?? this.#getAgentSigner !== undefined;
+    if (!hasSource) {
+      return { account, validity: { status: 'not_required' } };
+    }
+    let agent: PerpsAgentSigner | null;
+    try {
+      agent = await this.#resolveAgentSigner(
+        account.mainAddress,
+        account.isTestnet,
+      );
+    } catch {
+      return {
+        account,
+        validity: { status: 'unknown', reason: 'account_unknown' },
+      };
+    }
+    if (!agent) {
+      return { account, validity: { status: 'invalid', reason: 'no_agent' } };
+    }
+    const agentAddress = agent.address;
+    try {
+      const agents = await this.#clientService
+        .getInfoClient({ useHttp: true })
+        .extraAgents({ user: account.mainAddress });
+      const listed = agents.find(
+        ({ address }) => address.toLowerCase() === agentAddress.toLowerCase(),
+      );
+      if (!listed) {
+        return {
+          account,
+          validity: { status: 'invalid', reason: 'not_approved', agentAddress },
+        };
+      }
+      if (listed.validUntil !== null && listed.validUntil <= Date.now()) {
+        return {
+          account,
+          validity: { status: 'invalid', reason: 'expired', agentAddress },
+        };
+      }
+      return {
+        account,
+        validity: {
+          status: 'valid',
+          agentAddress,
+          validUntil: listed.validUntil,
+        },
+      };
+    } catch (error) {
+      this.#deps.debugLogger.log('HyperLiquidProvider: extraAgents failed', {
+        error: ensureError(error, 'HyperLiquidProvider.readAgentValidity')
+          .message,
+      });
+      return {
+        account,
+        validity: { status: 'unknown', reason: 'read_failed' },
+      };
+    }
+  }
+
+  async #readMarginAdjustmentLimits(
+    symbol: string,
+  ): Promise<MarginAdjustmentLimits> {
+    const { dex } = parseAssetName(symbol);
+    const accountId = await this.getCurrentAccountId();
+    const userAddress = this.#walletService.getUserAddress(accountId);
+    const infoClient = this.#clientService.getInfoClient();
+    const mode = await infoClient.userAbstraction({ user: userAddress });
+    let maxAdd: string;
+    let position: Position | undefined;
+    if (hyperLiquidModeFoldsSpot(mode)) {
+      // The account read refuses a snapshot taken after a mode change.
+      const reads = await Promise.all([
+        this.#readAccountState({ accountId, throwOnUnavailable: true }, mode),
+        this.getPositions({
+          accountId,
+          throwOnUnavailable: true,
+          skipCache: true,
+          includeProtection: false,
+        }),
+      ]).catch(async (error: unknown) => {
+        if (
+          (await infoClient.userAbstraction({ user: userAddress })) !== mode
+        ) {
+          return null;
+        }
+        throw error;
+      });
+      if (!reads) {
+        return { status: 'unavailable', reason: 'account_unknown' };
+      }
+      const [account, positions] = reads;
+      maxAdd = account.spendableBalance;
+      position = positions.find((item) => item.symbol === symbol);
+    } else if (isHyperLiquidStandardMode(mode)) {
+      const state = await infoClient.clearinghouseState(
+        dex === null ? { user: userAddress } : { user: userAddress, dex },
+      );
+      const assetPosition = state.assetPositions.find(
+        (item) =>
+          item.position.coin === symbol && Number(item.position.szi) !== 0,
+      );
+      maxAdd = state.withdrawable;
+      position =
+        assetPosition &&
+        adaptPositionFromSDK(assetPosition, state.crossMarginSummary);
+    } else {
+      return { status: 'unavailable', reason: 'provider' };
+    }
+
+    // The account can switch, or migrate collateral mode, while the reads
+    // are in flight; a snapshot from another account or mode is not a limit.
+    const [currentMode, currentAccount] = await Promise.all([
+      infoClient.userAbstraction({ user: userAddress }),
+      this.getCurrentAccountId(),
+    ]);
+    if (currentMode !== mode || currentAccount !== accountId) {
+      return { status: 'unavailable', reason: 'account_unknown' };
+    }
+    const market = (await this.#fetchMarketsForDex({ dex })).find(
+      (item) => item.name === symbol,
+    );
+    return this.#computeMarginAdjustmentLimits(maxAdd, position, market);
+  }
+
+  /**
+   * Margin adjustment limits from an account's free margin, its position and
+   * the market, shared by the read and the stream.
+   *
+   * @param maxAdd - Free margin the position can take in.
+   * @param position - The market's position, if any.
+   * @param market - The market, if known.
+   * @returns The limits, or a typed unavailable result.
+   */
+  #computeMarginAdjustmentLimits(
+    maxAdd: string,
+    position: Position | undefined,
+    market: MarketInfo | undefined,
+  ): MarginAdjustmentLimits {
+    if (position?.leverage.type !== 'isolated') {
+      return { status: 'unavailable', reason: 'no_isolated_position' };
+    }
+
+    const addable = Number.parseFloat(maxAdd);
+    if (!Number.isFinite(addable)) {
+      return { status: 'unavailable', reason: 'account_unknown' };
+    }
+    // Only a confirmed strict-isolated market removes nothing; an unknown
+    // market, margin mode or position figure is not a limit.
+    const removalAllowed = isMarginRemovalAllowed(market);
+    const positionLeverage = position.leverage.value;
+    const currentMargin = Number.parseFloat(position.marginUsed);
+    const notionalValue = Number.parseFloat(position.positionValue);
+    if (
+      removalAllowed === undefined ||
+      positionLeverage === undefined ||
+      !Number.isFinite(positionLeverage) ||
+      !Number.isFinite(currentMargin) ||
+      !Number.isFinite(notionalValue)
+    ) {
+      return { status: 'unavailable', reason: 'account_unknown' };
+    }
+    const maxRemove = removalAllowed
+      ? calculateMaxRemovableMargin({
+          currentMargin,
+          positionLeverage,
+          notionalValue,
+        })
+      : 0;
+    // Margin moves in micro-USDC; truncate so the amount never exceeds it.
+    const usdcUnits = 10 ** USDC_DECIMALS;
+    return {
+      status: 'available',
+      maxAdd: addable > 0 ? maxAdd : '0',
+      maxRemove: (Math.floor(maxRemove * usdcUnits) / usdcUnits).toString(),
+    };
   }
 
   /**
@@ -2808,6 +3542,15 @@ export class HyperLiquidProvider implements PerpsProvider {
       'HyperLiquidProvider: agent rejected by the venue, asking again',
       { agent: agentAddress },
     );
+    for (const subscriber of this.#agentValiditySubscribers) {
+      if (
+        subscriber.account &&
+        getAgentAccountKey(subscriber.account) === key &&
+        subscriber.agentAddress?.toLowerCase() === agentAddress.toLowerCase()
+      ) {
+        subscriber.reject(agentAddress);
+      }
+    }
     try {
       this.#onAgentRejected?.(account, agentAddress);
     } catch (callbackError) {
@@ -3337,21 +4080,113 @@ export class HyperLiquidProvider implements PerpsProvider {
   }
 
   /**
+   * Synchronously revalidate the captured provider lifecycle, selected wallet,
+   * network mode, and cached account-support refusal state right before
+   * `transport.request` so a disconnect, wallet switch, or venue refusal in a
+   * microtask after the async account fence cannot dispatch a signed request
+   * on a captured HTTP client.
+   *
+   * @param context - Account, network, and lifecycle authorized for the write.
+   * @param operation - Operation name included in lifecycle diagnostics.
+   */
+  #assertAccountWritableSync(
+    context: AccountSupportContext,
+    operation: string,
+  ): void {
+    this.#assertProviderLifecycleCurrent(
+      context.lifecycleGeneration,
+      operation,
+    );
+    let currentAddress: string | undefined;
+    try {
+      currentAddress = this.#walletService.getAccountStreamAddress();
+    } catch {
+      currentAddress = undefined;
+    }
+    const isTestnet = this.#clientService.isTestnetMode();
+    const currentNetwork = isTestnet ? 'testnet' : 'mainnet';
+    if (
+      currentAddress?.toLowerCase() !== context.userAddress.toLowerCase() ||
+      currentNetwork !== context.network ||
+      (this.#getCurrentIsTestnet?.() ?? isTestnet) !== isTestnet
+    ) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE);
+    }
+    const cacheKey = this.#getAccountSupportCacheKey(
+      context.network,
+      context.userAddress,
+    );
+    this.#assertCachedAccountWritable(cacheKey, undefined);
+  }
+
+  /**
    * Create an operation-local exchange client that revalidates its captured
    * account before signing and again immediately before transport dispatch.
    *
    * @param context - Account, network, and lifecycle authorized for the write.
    * @param operation - Operation name included in lifecycle diagnostics.
+   * @param options - Optional leverage guard, support probe, and pre-transport hooks.
+   * @param options.leverageGuard - Optional order leverage guard revalidated
+   * right before transport dispatch with no async gap after the final check.
+   * @param options.retryMissingSupport - Retry a missing account-support probe
+   * at the signing and dispatch boundaries.
+   * @param options.onBeforeTransportDispatch - Invoked synchronously right
+   * before `transport.request('exchange', ...)` runs.
+   * @param options.onPreDispatchRefusal - Invoked when the account fence
+   * refuses signing or dispatch before transport.
    * @returns An exchange client fenced to the captured account context.
    */
   #getAccountGuardedExchangeClient(
     context: AccountSupportContext,
     operation: string,
+    options?: {
+      leverageGuard?: OrderLeverageGuard;
+      retryMissingSupport?: boolean;
+      onBeforeTransportDispatch?: () => void;
+      onPreDispatchRefusal?: () => void;
+    },
   ): ExchangeClient {
-    const assertWritable = async (): Promise<void> =>
-      await this.#assertNoKnownUnsupportedAccount(context, operation);
-    return this.#clientService.getExchangeClient(assertWritable, {
+    const leverageGuard = options?.leverageGuard;
+    const assertWritable = async (): Promise<void> => {
+      try {
+        await this.#assertNoKnownUnsupportedAccount(
+          context,
+          operation,
+          options?.retryMissingSupport
+            ? { retryMissingSupport: true }
+            : undefined,
+        );
+      } catch (error) {
+        options?.onPreDispatchRefusal?.();
+        throw error;
+      }
+    };
+    const assertLifecycleSync = (): void => {
+      try {
+        this.#assertAccountWritableSync(context, operation);
+      } catch (error) {
+        options?.onPreDispatchRefusal?.();
+        throw error;
+      }
+    };
+    const beforeRequestSync = (): void => {
+      assertLifecycleSync();
+      if (leverageGuard && !leverageGuard.isStillValidSync()) {
+        throw new OrderLeverageInvalidatedError(leverageGuard.symbol);
+      }
+    };
+    const beforeDispatch = leverageGuard
+      ? async (): Promise<void> => {
+          await assertWritable();
+          beforeRequestSync();
+        }
+      : assertWritable;
+    return this.#clientService.getExchangeClient(beforeDispatch, {
       beforeSign: assertWritable,
+      beforeRequestSync,
+      ...(options?.onBeforeTransportDispatch && {
+        onBeforeTransportDispatch: options.onBeforeTransportDispatch,
+      }),
     });
   }
 
@@ -4678,9 +5513,11 @@ export class HyperLiquidProvider implements PerpsProvider {
       'DEX metadata cache write',
     );
     this.#cachedMetaByDex.set(dex, meta);
+    const subscriptionDexKey = dex ?? '';
+    // The live feed maps its frames with this list, so a market listed since
+    // it opened is followed once the list is read again.
+    this.#subscriptionService.setDexMetaCache(subscriptionDexKey, meta);
     if (assetCtxs) {
-      const subscriptionDexKey = dex ?? '';
-      this.#subscriptionService.setDexMetaCache(subscriptionDexKey, meta);
       this.#subscriptionService.setDexAssetCtxsCache(
         subscriptionDexKey,
         assetCtxs,
@@ -5099,7 +5936,9 @@ export class HyperLiquidProvider implements PerpsProvider {
     }
 
     // Transform to MarketInfo format
-    const markets = meta.universe.map((asset) => adaptMarketFromSDK(asset));
+    const markets = meta.universe.map((asset) =>
+      adaptMarketFromSDK(asset, meta.marginTables),
+    );
 
     // Apply HIP-3 filtering on-demand (cheap array operation)
     // Skip filtering for main DEX (null) or if explicitly requested
@@ -6543,10 +7382,9 @@ export class HyperLiquidProvider implements PerpsProvider {
 
       // Auto-rebalance: Reclaim excess funds back to main DEX
       const desiredBuffer = HIP3_MARGIN_CONFIG.RebalanceDesiredBuffer;
-      const excessAmount = postOrderBalance - desiredBuffer;
-      const minimumTransferThreshold = HIP3_MARGIN_CONFIG.RebalanceMinThreshold;
+      const excessAmount = calculateHip3RebalanceAmount({ postOrderBalance });
 
-      if (excessAmount > minimumTransferThreshold) {
+      if (excessAmount > 0) {
         try {
           this.#deps.debugLogger.log(
             '🔄 HyperLiquidProvider: Auto-rebalancing excess margin back to main DEX',
@@ -6616,8 +7454,9 @@ export class HyperLiquidProvider implements PerpsProvider {
         this.#deps.debugLogger.log(
           'ℹ️ HyperLiquidProvider: No auto-rebalance needed',
           {
-            excessAmount: excessAmount.toFixed(2),
-            threshold: minimumTransferThreshold.toFixed(2),
+            spendableBalance: postOrderBalance.toFixed(2),
+            desiredBuffer: desiredBuffer.toFixed(2),
+            threshold: HIP3_MARGIN_CONFIG.RebalanceMinThreshold.toFixed(2),
             note: 'Excess below minimum transfer threshold',
           },
         );
@@ -6800,10 +7639,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     if (!Number.isInteger(params.leverage) || (params.leverage ?? 0) < 1) {
       throw new Error(PERPS_ERROR_CODES.ORDER_LEVERAGE_INVALID);
     }
-    if (
-      params.marginMode === 'cross' &&
-      !this.#isCrossMarginSupported(assetInfo)
-    ) {
+    if (params.marginMode === 'cross' && !isCrossMarginSupported(assetInfo)) {
       throw new Error(PERPS_ERROR_CODES.ORDER_MARGIN_MODE_UNSUPPORTED);
     }
     const lock = await this.#readMarginModeLock(params.symbol);
@@ -6820,6 +7656,13 @@ export class HyperLiquidProvider implements PerpsProvider {
    * Read the margin mode the venue currently binds to an asset. An open
    * position fixes it first; otherwise a resting order or active TWAP fixes
    * the mode reported by the asset's leverage data.
+   *
+   * Positions, orders and TWAP schedules come from the live streams when the
+   * target DEX has published them for this wallet on the current connection,
+   * and from the venue otherwise. The leverage of a market locked by an order
+   * comes from a live `activeAssetData` stream for the market (an order
+   * form's available-to-trade subscription) when one is open, and from the
+   * venue otherwise.
    *
    * @param symbol - Market symbol, including its DEX route when applicable.
    * @returns The locked mode and its cause, or null when nothing locks it.
@@ -6840,54 +7683,51 @@ export class HyperLiquidProvider implements PerpsProvider {
         throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_AVAILABLE);
       }
     };
-    const { answered, positions } = await this.#queryDexPositions(dexName);
-    if (!answered) {
-      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_AVAILABLE);
+    // Order and TWAP streams are only trusted alongside a live position
+    // stream for the same DEX and wallet.
+    const streamedPositions =
+      this.#subscriptionService.getCachedPositionsForDex(dexName ?? '', user);
+    let positions: Position[];
+    if (streamedPositions) {
+      positions = streamedPositions;
+    } else {
+      const venuePositions = await this.#queryDexPositions(dexName);
+      if (!venuePositions.answered) {
+        throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_AVAILABLE);
+      }
+      await assertSameAccount();
+      positions = venuePositions.positions;
     }
-    await assertSameAccount();
     const position = positions.find((item) => item.symbol === symbol);
     if (position) {
       return { marginMode: position.leverage.type, reason: 'position' };
     }
+    const streamedOrders = streamedPositions
+      ? this.#subscriptionService.getCachedOpenOrdersForDex(dexName ?? '', user)
+      : null;
+    const streamedTwaps = streamedPositions
+      ? this.#subscriptionService.getCachedActiveTwapOrders(user)
+      : null;
     const infoClient = this.#clientService.getInfoClient();
-    const [orders, twapHistory] = await Promise.all([
-      this.#fetchOpenOrders({ dexName }),
-      infoClient.twapHistory({ user }),
+    const [orders, hasActiveTwap] = await Promise.all([
+      streamedOrders ?? this.#fetchOpenOrders({ dexName }),
+      streamedTwaps
+        ? streamedTwaps.some((order) => order.symbol === symbol)
+        : infoClient
+            .twapHistory({ user })
+            .then((history) => hasActiveTwapInHistory(history, symbol)),
     ]);
-    await assertSameAccount();
-    // Native TWAP schedules are absent from frontendOpenOrders before a slice
-    // rests or fills. Read history directly: getTwapOrders can rebalance HIP-3
-    // collateral, which must not run as part of pre-sign validation.
-    const latestTwaps = new Map<
-      HyperLiquidTwapHistoryEntry['twapId'],
-      HyperLiquidTwapHistoryEntry
-    >();
-    for (const entry of twapHistory) {
-      if (entry.state.coin !== symbol) {
-        continue;
-      }
-      const previous = latestTwaps.get(entry.twapId);
-      if (
-        !previous ||
-        normalizeTwapHistoryTimestamp(entry.time) >=
-          normalizeTwapHistoryTimestamp(previous.time)
-      ) {
-        latestTwaps.set(entry.twapId, entry);
-      }
+    if (!streamedOrders || !streamedTwaps) {
+      await assertSameAccount();
     }
-    const hasActiveTwap = [...latestTwaps.values()].some((entry) => {
-      switch (entry.status.status) {
-        case HyperLiquidTwapLifecycleStatus.Finished:
-        case HyperLiquidTwapLifecycleStatus.Stopped:
-        case HyperLiquidTwapLifecycleStatus.Terminated:
-        case HyperLiquidTwapLifecycleStatus.Failed:
-          return false;
-        default:
-          // Waiting and future venue states are not proof of termination.
-          return true;
-      }
-    });
     if (orders.some((order) => order.coin === symbol) || hasActiveTwap) {
+      // The market's leverage setting, from a live activeAssetData stream
+      // (an order form's available-to-trade) when one is open.
+      const streamedLeverage =
+        this.#subscriptionService.getCachedActiveAssetLeverage(symbol, user);
+      if (streamedLeverage) {
+        return { marginMode: streamedLeverage.type, reason: 'open_order' };
+      }
       const asset = await infoClient.activeAssetData({
         user,
         coin: symbol,
@@ -6898,59 +7738,479 @@ export class HyperLiquidProvider implements PerpsProvider {
     return null;
   }
 
+  #getLeverageWriteKey(
+    accountContext: AccountSupportContext,
+    symbol: string,
+  ): string {
+    return `${accountContext.network}|${accountContext.userAddress.toLowerCase()}|${symbol}`;
+  }
+
+  #getLeverageSettingKey(marginMode: MarginMode, leverage: number): string {
+    return `${marginMode}:${leverage}`;
+  }
+
+  #getOtherSettingWriteCount(key: string, settingKey: string): number {
+    const ledger = this.#leverageWriteLedgers.get(key);
+    if (!ledger) {
+      return 0;
+    }
+    return ledger.totalStarts - (ledger.startsBySetting.get(settingKey) ?? 0);
+  }
+
+  #isOrderLeverageGuardValidSync(guard: OrderLeverageGuard): boolean {
+    const { symbol, leverage, marginMode, accountContext } = guard;
+    const key = this.#getLeverageWriteKey(accountContext, symbol);
+    const settingKey = this.#getLeverageSettingKey(marginMode, leverage);
+    const inFlightWrites = this.#inFlightLeverageWrites.get(key);
+
+    if (inFlightWrites && inFlightWrites.size > 0) {
+      if (!guard.appliedLocally) {
+        return false;
+      }
+      for (const write of inFlightWrites) {
+        if (write.settingKey !== settingKey) {
+          return false;
+        }
+      }
+    }
+
+    if (
+      this.#getOtherSettingWriteCount(key, settingKey) !==
+      guard.otherSettingWriteCount
+    ) {
+      return false;
+    }
+
+    const isCurrentNetwork =
+      accountContext.network === this.#clientService.getNetwork();
+    const liveLeverage = isCurrentNetwork
+      ? this.#subscriptionService.getLiveActiveAssetLeverage(
+          symbol,
+          accountContext.userAddress,
+        )
+      : null;
+
+    if (guard.appliedLocally) {
+      if (liveLeverage !== null) {
+        return (
+          liveLeverage.type === marginMode && liveLeverage.value === leverage
+        );
+      }
+      if (
+        isCurrentNetwork &&
+        this.#subscriptionService.hasPostSettlementActiveAssetLeverageConflict?.(
+          symbol,
+          accountContext.userAddress,
+          { type: marginMode, value: leverage },
+        )
+      ) {
+        return false;
+      }
+      return true;
+    }
+
+    return liveLeverage?.type === marginMode && liveLeverage.value === leverage;
+  }
+
+  /**
+   * Sends a leverage update to the venue while updating the per-setting write
+   * ledger and registering the write with the subscription service.
+   *
+   * @param params - Leverage update parameters.
+   * @param params.symbol - Market symbol.
+   * @param params.assetId - Exchange asset ID.
+   * @param params.leverage - Requested leverage value.
+   * @param params.marginMode - Requested margin mode.
+   * @param params.accountContext - Captured account context.
+   * @returns The conflicting-setting write count at start and whether any
+   * differing-setting leverage write overlapped its execution window.
+   */
+  async #sendLeverageUpdate(params: {
+    symbol: string;
+    assetId: number;
+    leverage: number;
+    marginMode: MarginMode;
+    accountContext: AccountSupportContext;
+  }): Promise<{
+    otherSettingWriteCount: number;
+    hadConflictingOverlap: boolean;
+  }> {
+    const { symbol, assetId, leverage, marginMode, accountContext } = params;
+    const key = this.#getLeverageWriteKey(accountContext, symbol);
+    const settingKey = this.#getLeverageSettingKey(marginMode, leverage);
+    let ledger = this.#leverageWriteLedgers.get(key);
+    if (!ledger) {
+      ledger = { totalStarts: 0, startsBySetting: new Map() };
+      this.#leverageWriteLedgers.set(key, ledger);
+    }
+    ledger.totalStarts += 1;
+    ledger.startsBySetting.set(
+      settingKey,
+      (ledger.startsBySetting.get(settingKey) ?? 0) + 1,
+    );
+    const otherSettingWriteCount = this.#getOtherSettingWriteCount(
+      key,
+      settingKey,
+    );
+
+    let resolveInFlight: (() => void) | undefined;
+    const inFlightPromise = new Promise<void>((resolve) => {
+      resolveInFlight = resolve;
+    });
+    const inFlightWrite: InFlightLeverageWrite = {
+      promise: inFlightPromise,
+      settingKey,
+      hadConflictingOverlap: false,
+    };
+    let inFlightSet = this.#inFlightLeverageWrites.get(key);
+    if (!inFlightSet) {
+      inFlightSet = new Set();
+      this.#inFlightLeverageWrites.set(key, inFlightSet);
+    }
+    for (const existing of inFlightSet) {
+      if (existing.settingKey !== settingKey) {
+        existing.hadConflictingOverlap = true;
+        inFlightWrite.hadConflictingOverlap = true;
+      }
+    }
+    inFlightSet.add(inFlightWrite);
+
+    try {
+      this.#deps.debugLogger.log('Updating leverage before order:', {
+        symbol,
+        assetId,
+        requestedLeverage: leverage,
+        leverageType: marginMode,
+      });
+
+      await this.#assertNoKnownUnsupportedAccount(
+        accountContext,
+        'Leverage update',
+        { retryMissingSupport: true },
+      );
+      try {
+        let transportDispatched = false;
+        let refusedBeforeTransport = false;
+        const exchangeClient = this.#getAccountGuardedExchangeClient(
+          accountContext,
+          'Leverage update dispatch',
+          {
+            retryMissingSupport: true,
+            onBeforeTransportDispatch: () => {
+              transportDispatched = true;
+            },
+            onPreDispatchRefusal: () => {
+              refusedBeforeTransport = true;
+            },
+          },
+        );
+        const tracksTransportDispatch =
+          isTransportDispatchTracked(exchangeClient);
+        // Frames received before or during this write may predate it.
+        const finishLeverageWrite =
+          this.#subscriptionService.beginActiveAssetLeverageWrite(
+            symbol,
+            accountContext.userAddress,
+            { type: marginMode, value: leverage },
+          );
+        let outcome: 'applied' | 'rejected' | 'unknown' = 'unknown';
+        try {
+          const leverageResult = await exchangeClient.updateLeverage({
+            asset: assetId,
+            isCross: marginMode === 'cross',
+            leverage,
+          });
+
+          if (leverageResult.status !== 'ok') {
+            outcome = 'rejected';
+            throw new Error(
+              `Failed to update leverage: ${JSON.stringify(leverageResult)}`,
+            );
+          }
+          outcome = 'applied';
+        } catch (error) {
+          // Local failures before transport dispatch (signing errors, account
+          // fence refusals) and explicit venue refusals (`ApiRequestError`)
+          // leave the venue's setting unchanged. Any other failure after
+          // transport dispatch (timeout, dropped transport, etc.) leaves the
+          // outcome unknown because the venue may still apply the write.
+          if (
+            refusedBeforeTransport ||
+            (tracksTransportDispatch && !transportDispatched) ||
+            (error instanceof HyperliquidError &&
+              error.name === 'ApiRequestError')
+          ) {
+            outcome = 'rejected';
+          }
+          throw error;
+        } finally {
+          finishLeverageWrite(outcome);
+        }
+      } catch (error) {
+        this.#recordUnsupportedAccountFromError(error, accountContext);
+        throw error;
+      }
+
+      this.#deps.debugLogger.log('Leverage updated successfully:', {
+        symbol,
+        leverage,
+      });
+    } finally {
+      inFlightSet.delete(inFlightWrite);
+      if (
+        inFlightSet.size === 0 &&
+        this.#inFlightLeverageWrites.get(key) === inFlightSet
+      ) {
+        this.#inFlightLeverageWrites.delete(key);
+      }
+      resolveInFlight?.();
+    }
+
+    return {
+      otherSettingWriteCount,
+      hadConflictingOverlap: inFlightWrite.hadConflictingOverlap,
+    };
+  }
+
+  /**
+   * Re-verify an order's leverage guard immediately before order dispatch.
+   * If a concurrent local leverage write started or is still in flight, or the
+   * live stream no longer confirms the requested setting, wait for competing
+   * writes to settle before falling back to sending `updateLeverage`, keep the
+   * final idle check synchronous with fallback registration, and reapply if a
+   * competing write still overlapped the fallback.
+   *
+   * @param guard - Leverage guard captured by `#prepareAssetForTrading`, if any.
+   */
+  async #verifyOrderLeverageBeforeDispatch(
+    guard: OrderLeverageGuard | undefined,
+  ): Promise<void> {
+    if (!guard) {
+      return;
+    }
+
+    const { symbol, assetId, leverage, marginMode, accountContext } = guard;
+    const key = this.#getLeverageWriteKey(accountContext, symbol);
+    const maxFallbackAttempts = 3;
+    const maxDrainRounds = 3;
+
+    for (let attempt = 1; attempt <= maxFallbackAttempts; attempt += 1) {
+      if (guard.isStillValidSync()) {
+        return;
+      }
+
+      // Wait for earlier-started leverage writes on this market to settle
+      // before sending the fallback so an older write cannot land after our
+      // fallback acknowledgement. Keep the final idle check synchronous with
+      // `#sendLeverageUpdate` registration so no competing write can slip in
+      // across an async helper boundary.
+      let drainRounds = 0;
+      while ((this.#inFlightLeverageWrites.get(key)?.size ?? 0) > 0) {
+        drainRounds += 1;
+        if (drainRounds > maxDrainRounds) {
+          throw new Error(
+            `Failed to confirm leverage before order dispatch for ${symbol}`,
+          );
+        }
+        const inFlight = this.#inFlightLeverageWrites.get(key);
+        if (inFlight && inFlight.size > 0) {
+          await Promise.allSettled([...inFlight].map((entry) => entry.promise));
+        }
+      }
+
+      if (guard.isStillValidSync()) {
+        return;
+      }
+
+      this.#deps.debugLogger.log(
+        'Order leverage guard invalidated before order dispatch; sending updateLeverage:',
+        {
+          symbol,
+          assetId,
+          requestedLeverage: leverage,
+          leverageType: marginMode,
+        },
+      );
+
+      guard.appliedLocally = false;
+      const { otherSettingWriteCount, hadConflictingOverlap } =
+        await this.#sendLeverageUpdate({
+          symbol,
+          assetId,
+          leverage,
+          marginMode,
+          accountContext,
+        });
+      if (hadConflictingOverlap) {
+        continue;
+      }
+
+      guard.otherSettingWriteCount = otherSettingWriteCount;
+      guard.appliedLocally = true;
+
+      if (guard.isStillValidSync()) {
+        return;
+      }
+    }
+
+    throw new Error(
+      `Failed to confirm leverage before order dispatch for ${symbol}`,
+    );
+  }
+
+  /**
+   * Executes an order dispatch protected by a leverage guard. If the transport
+   * boundary refuses dispatch because leverage was invalidated in a concurrent
+   * turn, the SDK's per-wallet execution lock has already been released so
+   * this helper can safely send `updateLeverage` and retry the order with a
+   * fresh nonce.
+   *
+   * @param guard - Leverage guard captured by `#prepareAssetForTrading`, if any.
+   * @param execute - Order dispatch invocation using the guarded exchange client.
+   * @returns The order dispatch result.
+   */
+  async #executeWithOrderLeverageRetry<Result>(
+    guard: OrderLeverageGuard | undefined,
+    execute: () => Promise<Result>,
+  ): Promise<Result> {
+    if (!guard) {
+      return await execute();
+    }
+
+    const maxDispatchAttempts = 4;
+    let remainingAttempts = maxDispatchAttempts;
+
+    // Fast path: if the guard is already valid (matching live stream or clean
+    // non-overlapping preparation write), dispatch without waiting on any
+    // fallback turn.
+    if (guard.isStillValidSync()) {
+      remainingAttempts -= 1;
+      try {
+        return await execute();
+      } catch (error) {
+        if (!(error instanceof OrderLeverageInvalidatedError)) {
+          throw error;
+        }
+      }
+    }
+
+    // Serialize fallback leverage re-application and order dispatch per
+    // `(network, wallet, symbol)` so concurrent orders with different leverages
+    // take turns cleanly instead of invalidating each other during signing.
+    const key = this.#getLeverageWriteKey(guard.accountContext, guard.symbol);
+    const previous = this.#leverageFallbackChains.get(key) ?? Promise.resolve();
+    let releaseCurrent: (() => void) | undefined;
+    const current = new Promise<void>((resolve) => {
+      releaseCurrent = resolve;
+    });
+    const tail = previous.then(() => current);
+    this.#leverageFallbackChains.set(key, tail);
+
+    await previous;
+    try {
+      for (let attempt = 1; attempt <= remainingAttempts; attempt += 1) {
+        await this.#verifyOrderLeverageBeforeDispatch(guard);
+        try {
+          return await execute();
+        } catch (error) {
+          if (!(error instanceof OrderLeverageInvalidatedError)) {
+            throw error;
+          }
+          if (attempt === remainingAttempts) {
+            throw new Error(
+              `Failed to confirm leverage before order dispatch for ${guard.symbol}`,
+            );
+          }
+        }
+      }
+
+      throw new Error(
+        `Failed to confirm leverage before order dispatch for ${guard.symbol}`,
+      );
+    } finally {
+      releaseCurrent?.();
+      if (this.#leverageFallbackChains.get(key) === tail) {
+        this.#leverageFallbackChains.delete(key);
+      }
+    }
+  }
+
   /**
    * Prepares asset for trading by updating leverage if specified
    *
    * @param params - The operation parameters.
+   * @returns A leverage guard to re-verify before dispatch whenever leverage
+   * was requested (whether skipped or applied immediately), or `undefined`
+   * when no leverage was requested.
    */
   async #prepareAssetForTrading(
     params: PrepareAssetForTradingParams,
-  ): Promise<void> {
+  ): Promise<OrderLeverageGuard | undefined> {
     const { symbol, assetId, leverage, accountContext } = params;
 
     if (!leverage) {
-      return;
+      return undefined;
     }
 
     const marginMode =
       params.marginMode ?? (await this.#resolveDefaultMarginMode(symbol));
-
-    this.#deps.debugLogger.log('Updating leverage before order:', {
-      symbol,
-      assetId,
-      requestedLeverage: leverage,
-      leverageType: marginMode,
-    });
-
-    await this.#assertNoKnownUnsupportedAccount(
-      accountContext,
-      'Leverage update',
+    const key = this.#getLeverageWriteKey(accountContext, symbol);
+    const settingKey = this.#getLeverageSettingKey(marginMode, leverage);
+    const otherSettingWriteCount = this.#getOtherSettingWriteCount(
+      key,
+      settingKey,
     );
-    try {
-      const exchangeClient = this.#getAccountGuardedExchangeClient(
-        accountContext,
-        'Leverage update dispatch',
-      );
-      const leverageResult = await exchangeClient.updateLeverage({
-        asset: assetId,
-        isCross: marginMode === 'cross',
-        leverage,
-      });
 
-      if (leverageResult.status !== 'ok') {
-        throw new Error(
-          `Failed to update leverage: ${JSON.stringify(leverageResult)}`,
-        );
-      }
-    } catch (error) {
-      this.#recordUnsupportedAccountFromError(error, accountContext);
-      throw error;
+    // Skip the write only when a live activeAssetData stream for this account,
+    // market and network already reports the requested setting and no leverage
+    // write is currently in flight. Without one, the venue's setting is
+    // unknown, so it is always sent.
+    const liveLeverage =
+      accountContext.network === this.#clientService.getNetwork()
+        ? this.#subscriptionService.getLiveActiveAssetLeverage(
+            symbol,
+            accountContext.userAddress,
+          )
+        : null;
+    if (
+      (this.#inFlightLeverageWrites.get(key)?.size ?? 0) === 0 &&
+      liveLeverage?.type === marginMode &&
+      liveLeverage.value === leverage
+    ) {
+      const guard: OrderLeverageGuard = {
+        symbol,
+        assetId,
+        leverage,
+        marginMode,
+        accountContext,
+        otherSettingWriteCount,
+        appliedLocally: false,
+        isStillValidSync: () => this.#isOrderLeverageGuardValidSync(guard),
+      };
+      return guard;
     }
 
-    this.#deps.debugLogger.log('Leverage updated successfully:', {
+    const {
+      otherSettingWriteCount: appliedOtherSettingWriteCount,
+      hadConflictingOverlap,
+    } = await this.#sendLeverageUpdate({
       symbol,
+      assetId,
       leverage,
+      marginMode,
+      accountContext,
     });
+    const guard: OrderLeverageGuard = {
+      symbol,
+      assetId,
+      leverage,
+      marginMode,
+      accountContext,
+      otherSettingWriteCount: appliedOtherSettingWriteCount,
+      appliedLocally: !hadConflictingOverlap,
+      isStillValidSync: () => this.#isOrderLeverageGuardValidSync(guard),
+    };
+    return guard;
   }
 
   /**
@@ -7082,6 +8342,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     const exchangeClient = this.#getAccountGuardedExchangeClient(
       params.accountContext,
       'Order submission dispatch',
+      { leverageGuard: params.leverageGuard },
     );
 
     const builder = params.chargesMetamaskBuilderFee
@@ -7109,11 +8370,38 @@ export class HyperLiquidProvider implements PerpsProvider {
         params.accountContext,
         'Order submission',
       );
-      const result = await exchangeClient.order({
-        orders: this.#applySubscriptionCloid(orders),
-        grouping,
-        ...(builder && { builder }),
-      });
+      const submittedOrders = this.#applySubscriptionCloid(orders);
+      const mainOrder = submittedOrders[0];
+      let ackContext: RestingOrderAckContext | undefined;
+      const result = await this.#executeWithOrderLeverageRetry(
+        params.leverageGuard,
+        async () => {
+          // Capture the active user-data stream binding and connection epoch
+          // immediately before each exchange round-trip so a deferred ACK that
+          // settles after a reconnect or stream reset is not written into the
+          // new stream's caches.
+          ackContext = undefined;
+          if (mainOrder && 'limit' in mainOrder.t) {
+            try {
+              ackContext =
+                this.#subscriptionService.captureOrderAckContext(symbol);
+            } catch (captureError) {
+              this.#deps.logger.error(
+                ensureError(
+                  captureError,
+                  'HyperLiquidProvider.submitOrderWithRollback',
+                ),
+                this.#getErrorContext('captureOrderAckContext', { symbol }),
+              );
+            }
+          }
+          return await exchangeClient.order({
+            orders: submittedOrders,
+            grouping,
+            ...(builder && { builder }),
+          });
+        },
+      );
 
       if (result.status !== 'ok') {
         throw new Error(`Order failed: ${JSON.stringify(result)}`);
@@ -7132,6 +8420,48 @@ export class HyperLiquidProvider implements PerpsProvider {
       const filledOrder =
         isStatusObject(status) && 'filled' in status ? status.filled : null;
       /* eslint-enable no-restricted-syntax */
+
+      // Show the resting order now instead of after the next throttled
+      // openOrders snapshot. Only a plain limit order: a trigger order's row
+      // needs trigger details the snapshot supplies. The order is already
+      // accepted, so a failure here must not report it as failed.
+      if (restingOrder && mainOrder && 'limit' in mainOrder.t && ackContext) {
+        const size = String(mainOrder.s);
+        try {
+          this.#subscriptionService.reconcileRestingOrderAck(
+            params.accountContext.userAddress,
+            {
+              coin: symbol,
+              side: mainOrder.b ? 'B' : 'A',
+              limitPx: String(mainOrder.p),
+              sz: size,
+              oid: restingOrder.oid,
+              timestamp: Date.now(),
+              origSz: size,
+              triggerCondition: 'N/A',
+              isTrigger: false,
+              // HyperLiquid uses '' for an absent trigger price; adaptOrderFromSDK
+              // treats any non-empty string (including '0') as Order.triggerPrice.
+              triggerPx: '',
+              children: [],
+              isPositionTpsl: false,
+              reduceOnly: mainOrder.r ?? false,
+              orderType: DETAILED_ORDER_TYPES.LIMIT,
+              tif: mainOrder.t.limit.tif,
+              cloid: restingOrder.cloid ?? null,
+            },
+            ackContext,
+          );
+        } catch (reconcileError) {
+          this.#deps.logger.error(
+            ensureError(
+              reconcileError,
+              'HyperLiquidProvider.submitOrderWithRollback',
+            ),
+            this.#getErrorContext('reconcileRestingOrderAck', { symbol }),
+          );
+        }
+      }
 
       // Success - auto-rebalance excess funds
       if (isHip3Order && transferInfo && dexName) {
@@ -7429,7 +8759,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       });
 
       // 5. Update leverage if specified
-      await this.#prepareAssetForTrading({
+      const leverageGuard = await this.#prepareAssetForTrading({
         symbol: params.symbol,
         assetId,
         leverage: params.leverage,
@@ -7491,6 +8821,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         chargesMetamaskBuilderFee,
         accountContext,
         builderFeeSetupContext,
+        leverageGuard,
       });
     } catch (error) {
       // The venue can reject an order the minimum check above accepted, when
@@ -7853,7 +9184,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       meta,
     });
 
-    await this.#prepareAssetForTrading({
+    const leverageGuard = await this.#prepareAssetForTrading({
       symbol: params.symbol,
       assetId,
       leverage: params.leverage,
@@ -7896,6 +9227,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       network,
       transferInfo,
       userAddress,
+      leverageGuard,
     };
   }
 
@@ -8008,6 +9340,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     const exchangeClient = this.#getAccountGuardedExchangeClient(
       accountContext,
       'TWAP order dispatch',
+      { leverageGuard: context.leverageGuard },
     );
     const rollbackClient = this.#getRollbackExchangeClient(accountContext);
 
@@ -8023,16 +9356,20 @@ export class HyperLiquidProvider implements PerpsProvider {
       accountContext,
       'TWAP order submission',
     );
-    const result = await exchangeClient.twapOrder({
-      twap: {
-        a: assetId,
-        b: params.isBuy,
-        s: formattedSize,
-        r: params.reduceOnly ?? false,
-        m: durationMinutes,
-        t: params.twapRandomize ?? false,
-      },
-    });
+    const result = await this.#executeWithOrderLeverageRetry(
+      context.leverageGuard,
+      async () =>
+        await exchangeClient.twapOrder({
+          twap: {
+            a: assetId,
+            b: params.isBuy,
+            s: formattedSize,
+            r: params.reduceOnly ?? false,
+            m: durationMinutes,
+            t: params.twapRandomize ?? false,
+          },
+        }),
+    );
 
     if (result.status !== 'ok') {
       throw new Error(`TWAP order failed: ${JSON.stringify(result)}`);
@@ -8174,6 +9511,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     const exchangeClient = this.#getAccountGuardedExchangeClient(
       accountContext,
       'Scale order dispatch',
+      { leverageGuard: context.leverageGuard },
     );
     const rollbackClient = this.#getRollbackExchangeClient(accountContext);
     let result: ScaleBulkOrderResponse;
@@ -8183,11 +9521,15 @@ export class HyperLiquidProvider implements PerpsProvider {
         accountContext,
         'Scale order submission',
       );
-      result = await exchangeClient.order({
-        orders,
-        grouping: 'na',
-        ...(builder && { builder }),
-      });
+      result = await this.#executeWithOrderLeverageRetry(
+        context.leverageGuard,
+        async () =>
+          await exchangeClient.order({
+            orders,
+            grouping: 'na',
+            ...(builder && { builder }),
+          }),
+      );
     } catch (error) {
       const bulkResponse = getScaleBulkOrderResponseFromError(error, count);
       if (!bulkResponse) {
@@ -8502,6 +9844,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     const placingClient = this.#getAccountGuardedExchangeClient(
       accountContext,
       'Chase initial placement dispatch',
+      { leverageGuard: context.leverageGuard },
     );
     // Capture the cleanup client now because disconnect drops the service's
     // client reference. Its fence can retract the order after teardown if the
@@ -8509,6 +9852,10 @@ export class HyperLiquidProvider implements PerpsProvider {
     const rollbackClient = this.#getRollbackExchangeClient(accountContext);
 
     let orderId: string | undefined;
+    // Set when the last allowed attempt was a confirmed would-cross refusal:
+    // nothing rested, so the session registers waiting and the scheduler owns
+    // the retry instead of the foreground placement.
+    let waitingAfterRefusal = false;
     for (
       let attempt = 1;
       attempt <= CHASE_ORDER_CONFIG.InitialPlacementAttempts;
@@ -8525,14 +9872,28 @@ export class HyperLiquidProvider implements PerpsProvider {
           marksSubscriptionCloid,
           accountContext,
           exchangeClient: placingClient,
+          leverageGuard: context.leverageGuard,
         });
         break;
       } catch (error) {
-        if (
-          attempt === CHASE_ORDER_CONFIG.InitialPlacementAttempts ||
-          !isRetryableChasePlacementError(error)
-        ) {
+        const wouldCross = isPostOnlyWouldCrossError(error);
+        if (!wouldCross && !isRetryableChasePlacementError(error)) {
           throw error;
+        }
+        if (attempt === CHASE_ORDER_CONFIG.InitialPlacementAttempts) {
+          if (!wouldCross) {
+            throw error;
+          }
+          if (generation !== this.#strategyGeneration) {
+            throw new Error(PERPS_ERROR_CODES.ORDER_CHASE_ABANDONED);
+          }
+          // Three confirmed would-cross refusals are not a failure: no
+          // attempt rested anything, so the session goes on waiting and
+          // reprices the full size from the latest book on its next tick.
+          // Releasing the placement here keeps a pending first rest from
+          // starving its own scheduler or other chases.
+          waitingAfterRefusal = true;
+          break;
         }
         if (generation !== this.#strategyGeneration) {
           throw new Error(PERPS_ERROR_CODES.ORDER_CHASE_ABANDONED);
@@ -8554,7 +9915,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         quotePrice = refreshedQuote;
       }
     }
-    if (!orderId) {
+    if (!orderId && !waitingAfterRefusal) {
       throw new Error(PERPS_ERROR_CODES.ORDER_CHASE_TOUCH_UNAVAILABLE);
     }
 
@@ -8570,10 +9931,12 @@ export class HyperLiquidProvider implements PerpsProvider {
       originalSize: formattedSize,
       szDecimals,
       reduceOnly: params.reduceOnly ?? false,
-      orderId,
+      orderId: orderId ?? null,
       replacingOrderId: null,
       retryingOrderId: null,
       pendingReplacement: null,
+      pendingInitialPlacement: !orderId,
+      settledReported: false,
       restingPrice: quotePrice,
       arrivalPrice: quotePrice,
       startedAt: Date.now(),
@@ -8589,7 +9952,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       maxRepricings: params.chaseMaxRepricings ?? Number.POSITIVE_INFINITY,
       repricings: 0,
       replacementRefusals: 0,
-      replacementRetryDue: false,
+      replacementRetryDue: !orderId,
       timer: null,
       active: true,
       status: CHASE_ORDER_STATUS.Active,
@@ -8607,6 +9970,10 @@ export class HyperLiquidProvider implements PerpsProvider {
     // Best-effort still: a context change or closing transport falls back to
     // reporting the live id.
     if (generation !== this.#strategyGeneration) {
+      if (!orderId) {
+        // The waiting session owns no child, so there is nothing to retract.
+        throw new Error(PERPS_ERROR_CODES.ORDER_CHASE_ABANDONED);
+      }
       this.#deps.debugLogger.log('Chase placement outlived its provider', {
         orderId,
         restingPrice: quotePrice,
@@ -8634,6 +10001,27 @@ export class HyperLiquidProvider implements PerpsProvider {
 
     this.#chaseSessions.set(sessionId, session);
     this.#scheduleChaseTick(sessionId);
+    this.#notifyChaseChange();
+
+    if (!orderId) {
+      this.#deps.debugLogger.log('Chase session waiting for its first rest', {
+        sessionId,
+        symbol: params.symbol,
+        restingPrice: quotePrice,
+        intervalMs,
+      });
+      // A confirmed would-cross refusal left the session waiting: the handle
+      // is live and cancelable now, with no child resting and no child ID to
+      // report. The next tick reprices from the latest book. `placement`
+      // tells consumers this is strategy acceptance, not a venue one.
+      return {
+        success: true,
+        orderId: sessionId,
+        childOrderIds: [],
+        placement: 'waiting',
+        submittedSize: formattedSize,
+      };
+    }
 
     this.#deps.debugLogger.log('Chase session started', {
       sessionId,
@@ -8724,53 +10112,81 @@ export class HyperLiquidProvider implements PerpsProvider {
    * when the session started. Passed explicitly rather than read live: a
    * replacement runs long after the fee resolution behind it was cleared.
    * @param params.exchangeClient - Guarded client for this placement.
+   * @param params.leverageGuard - Leverage guard to re-verify before dispatch.
+   * @param params.onDispatch - Retain the tick child ID only once its write can reach the venue.
    * @param params.accountContext - Account/network/lifecycle captured by the
    * action that owns the chase.
    * @returns The resting order's exchange ID.
    */
-  async #restChaseOrder(params: {
-    assetId: number;
-    isBuy: boolean;
-    price: string;
-    size: string;
-    reduceOnly: boolean;
-    builder?: BuilderOrderContext;
-    marksSubscriptionCloid?: boolean;
-    accountContext: AccountSupportContext;
-    exchangeClient: ExchangeClient;
-  }): Promise<string> {
+  async #restChaseOrder(
+    params: {
+      assetId: number;
+      isBuy: boolean;
+      price: string;
+      size: string;
+      reduceOnly: boolean;
+      builder?: BuilderOrderContext;
+      marksSubscriptionCloid?: boolean;
+      accountContext: AccountSupportContext;
+    } & (
+      | { exchangeClient: ExchangeClient; leverageGuard?: OrderLeverageGuard }
+      | { onDispatch: (cloid: string) => void }
+    ),
+  ): Promise<string> {
     await this.#assertAccountSupported(params.accountContext);
-    const result = await params.exchangeClient.order({
-      orders: this.#applySubscriptionCloid(
-        [
-          {
-            a: params.assetId,
-            b: params.isBuy,
-            p: params.price,
-            s: params.size,
-            r: params.reduceOnly,
-            // Post-only: a chase adds liquidity at the touch. Crossing would
-            // end the chase on its first tick at a worse price than resting.
-            t: { limit: { tif: 'Alo' as const } },
-          },
-        ],
-        undefined,
-        params.marksSubscriptionCloid,
-      ),
-      grouping: 'na',
-      ...(params.builder && { builder: params.builder }),
-    });
+    const markedOrders = this.#applySubscriptionCloid(
+      [
+        {
+          a: params.assetId,
+          b: params.isBuy,
+          p: params.price,
+          s: params.size,
+          r: params.reduceOnly,
+          // Post-only: a chase adds liquidity at the touch. Crossing would
+          // end the chase on its first tick at a worse price than resting.
+          t: { limit: { tif: 'Alo' as const } },
+        },
+      ],
+      undefined,
+      params.marksSubscriptionCloid,
+    );
+    let client: ExchangeClient;
+    if ('exchangeClient' in params) {
+      client = params.exchangeClient;
+    } else {
+      const [child] = markedOrders;
+      const cloid = child.c ?? createUnmarkedCloid();
+      child.c = cloid;
+      client = this.#getAccountGuardedExchangeClient(
+        params.accountContext,
+        'Chase replacement dispatch',
+        { onBeforeTransportDispatch: () => params.onDispatch(cloid) },
+      );
+    }
+    const result = await this.#executeWithOrderLeverageRetry(
+      'exchangeClient' in params ? params.leverageGuard : undefined,
+      async () =>
+        await client.order({
+          orders: markedOrders,
+          grouping: 'na',
+          ...(params.builder && { builder: params.builder }),
+        }),
+    );
 
     if (result.status !== 'ok') {
-      throw new Error(`Chase order failed: ${JSON.stringify(result)}`);
+      throw createStatusError(
+        `Chase order failed: ${JSON.stringify(result)}`,
+        result,
+      );
     }
 
     const orderId = this.#readOrderIdFromStatus(
       result.response?.data?.statuses?.[0],
     );
     if (!orderId) {
-      throw new Error(
+      throw createStatusError(
         `Chase order rejected: ${JSON.stringify(result.response?.data)}`,
+        result,
       );
     }
 
@@ -8817,7 +10233,8 @@ export class HyperLiquidProvider implements PerpsProvider {
             error: ensureError(error, 'HyperLiquidProvider.chaseTick').message,
           });
           this.#recoverFailedChaseTick(sessionId);
-        });
+        })
+        .then(() => this.#notifyChaseChange());
     }, session.intervalMs);
 
     // Node keeps the process alive for a pending timer; a background chase is
@@ -8877,6 +10294,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     if (session.orderId === null && !session.replacementRetryDue) {
       session.active = false;
       session.status = CHASE_ORDER_STATUS.Failed;
+      this.#reportWaitingSessionEnded(sessionId, session);
       this.#deps.debugLogger.log('Chase ended with nothing resting', {
         sessionId,
       });
@@ -8920,15 +10338,18 @@ export class HyperLiquidProvider implements PerpsProvider {
     }
 
     if (Date.now() >= session.deadline) {
-      // The window closed. The last order stays resting as an ordinary limit
-      // order and the session stays registered, so cancelling by its handle
-      // still reaches that order. A refused replacement left nothing resting,
-      // so that chase ends as the refusal would have.
+      // The window closed. A last order stays resting as an ordinary limit
+      // order, so the `duration_reached` status itself carries that; a session
+      // waiting to retry a confirmed would-cross refusal owns no child, and
+      // ending it like one would read as a limit order that is not there.
       session.active = false;
-      session.status =
-        session.orderId === null
-          ? CHASE_ORDER_STATUS.Failed
-          : CHASE_ORDER_STATUS.DurationReached;
+      if (session.orderId === null) {
+        session.status = CHASE_ORDER_STATUS.Canceled;
+        session.stopReason = CHASE_ORDER_STATUS.DurationReached;
+        this.#reportWaitingSessionEnded(sessionId, session);
+      } else {
+        session.status = CHASE_ORDER_STATUS.DurationReached;
+      }
       this.#deps.debugLogger.log('Chase session window closed', { sessionId });
       await this.#rebalanceChaseSession(session);
       return;
@@ -8954,6 +10375,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       session.active = false;
       session.status = rawQuotePrice.status;
       session.size = rawQuotePrice.remainingSize ?? '0';
+      this.#reportWaitingSessionEnded(sessionId, session);
       this.#deps.debugLogger.log('Chase order ended between ticks', {
         sessionId,
         status: session.status,
@@ -9023,8 +10445,20 @@ export class HyperLiquidProvider implements PerpsProvider {
     }
 
     if (session.orderId === null) {
-      // The venue refused the last replacement, so nothing rests and there is
-      // nothing to cancel. Rest the remainder at the touch just read.
+      // The venue refused the last attempt, so nothing rests and there is
+      // nothing to cancel. A reached distance bound must not start another
+      // retry cycle: stop here, before resting another child.
+      if (reachedMaxDistance && session.maxDistanceBps !== undefined) {
+        this.#stopChaseAtMaxDistance({
+          sessionId,
+          session,
+          maxDistanceBps: session.maxDistanceBps,
+          boundaryPrice: quotePrice,
+        });
+        await this.#rebalanceChaseSession(session);
+        return;
+      }
+      // Rest the remainder at the touch just read.
       if (
         !(await this.#restChaseReplacement(
           sessionId,
@@ -9038,22 +10472,11 @@ export class HyperLiquidProvider implements PerpsProvider {
     } else if (quotePrice !== session.restingPrice) {
       const outcome = await this.#cancelChaseChild(session);
 
-      // The cancel is a second round trip, and this is the window where a
-      // caller's `cancelOrder` does the most damage: it would cancel the order
-      // this tick has already cancelled, report the cancel incomplete, and then
-      // this tick would rest a replacement the caller has no idea exists.
-      // Stopping here leaves nothing on the book.
-      if (!session.active) {
-        // A refused cancel leaves the child resting. Preserve its ID so the
-        // caller that stopped this session can report an incomplete cancel and
-        // retry it instead of orphaning the order.
-        if (outcome !== CancelChildOutcome.Refused) {
-          session.orderId = null;
-        }
-        return;
-      }
-
       if (outcome === CancelChildOutcome.Refused) {
+        if (!session.active) {
+          // The caller that stopped the session still needs its resting ID.
+          return;
+        }
         // The exchange kept the order, so it is still resting at the old price.
         // Placing the replacement anyway would double the position. Leave it
         // alone and try again on the next tick, which is why this falls through
@@ -9063,75 +10486,68 @@ export class HyperLiquidProvider implements PerpsProvider {
           orderId: session.orderId,
         });
         reachedMaxDistance = false;
-      } else if (outcome === CancelChildOutcome.Gone) {
-        // The order left the book between ticks: it filled, or something else
-        // cancelled it. There is nothing left to chase.
-        const goneOrderId = session.orderId;
-        session.orderId = null;
-        session.active = false;
-        let remainder: ChaseOrderRemainder;
-        try {
-          remainder = await this.#readOrderRemainder(
-            goneOrderId,
-            CHASE_ORDER_STATUS_RETRY_COUNT,
-          );
-        } catch (error) {
-          session.status = CHASE_ORDER_STATUS.Failed;
-          this.#deps.debugLogger.log('Chase order status unavailable', {
-            sessionId,
-            orderId: goneOrderId,
-            error: ensureError(
-              error,
-              'HyperLiquidProvider.chaseGoneOrderStatus',
-            ).message,
-          });
-          await this.#rebalanceChaseSession(session);
+      } else {
+        const childOrderId = session.orderId;
+        if (childOrderId === null) {
+          // A snapshot already observed the child's terminal status.
           return;
         }
-        session.status = remainder.terminalStatus ?? CHASE_ORDER_STATUS.Failed;
-        if (remainder.remainingSize !== null) {
-          session.size = remainder.remainingSize;
-        }
-        this.#deps.debugLogger.log('Chase order no longer resting', {
-          sessionId,
-          status: session.status,
-          remainingSize: session.size,
-        });
-        await this.#rebalanceChaseSession(session);
-        return;
-      } else {
-        // The cancel is confirmed, so the session owns nothing from here on.
-        // Recorded before the read rather than after it: a read that rejects
-        // would otherwise leave the session naming an order that is already off
-        // the book, and recovery would reschedule a chase with nothing resting.
-        const cancelledOrderId = session.orderId;
-        session.replacingOrderId = cancelledOrderId;
+        session.replacingOrderId = childOrderId;
         session.orderId = null;
 
-        // No further fills can reach a cancelled order, so what it did not fill
-        // is now fixed. Sampling before the cancel would have left a window in
-        // which a fill lands and is then re-placed.
+        // Sample after the cancel, so fills that landed during the round trip
+        // count both toward a replacement and toward a concurrent user stop.
         let remainder: ChaseOrderRemainder;
         try {
           remainder = await this.#readOrderRemainder(
-            cancelledOrderId,
+            childOrderId,
             CHASE_ORDER_STATUS_RETRY_COUNT,
           );
         } catch (error) {
           session.replacingOrderId = null;
-          throw error;
+          if (session.active && outcome === CancelChildOutcome.Cancelled) {
+            throw error;
+          }
+          this.#deps.debugLogger.log('Chase order status unavailable', {
+            sessionId,
+            orderId: childOrderId,
+            error: ensureError(error, 'HyperLiquidProvider.chaseRepriceStatus')
+              .message,
+          });
+          if (session.active) {
+            // The active chase lost its child and could not determine why.
+            session.active = false;
+            session.status = CHASE_ORDER_STATUS.Failed;
+            await this.#rebalanceChaseSession(session);
+          } else {
+            // The user stopped this tick; don't publish a guessed ending.
+            session.unresolvedOrderId = childOrderId;
+          }
+          return;
         }
 
-        // Another round trip, another window for a cancel to land. By now the
-        // old order is already off the book, so a cancel that arrived during it
-        // found nothing to cancel and reported success — resting a replacement
-        // after that would put an order on the book the caller believes is gone
-        // and has no handle for.
-        if (!session.active || !this.#chaseSessions.has(sessionId)) {
+        if (
+          !session.active ||
+          !this.#chaseSessions.has(sessionId) ||
+          outcome === CancelChildOutcome.Gone
+        ) {
           session.replacingOrderId = null;
-          this.#deps.debugLogger.log('Chase cancelled mid-reprice', {
-            sessionId,
-          });
+          if (remainder.terminalStatus !== null) {
+            session.status = remainder.terminalStatus;
+            session.size = remainder.remainingSize ?? '0';
+          } else if (outcome === CancelChildOutcome.Cancelled) {
+            session.status = CHASE_ORDER_STATUS.Canceled;
+            session.size = remainder.remainingSize ?? session.size;
+          } else {
+            // Gone rules out a replacement, not a fill. An open status cannot
+            // distinguish a fill from a cancellation while the index catches up.
+            session.status = CHASE_ORDER_STATUS.TerminationPending;
+            session.unresolvedOrderId = childOrderId;
+          }
+          if (session.active) {
+            session.active = false;
+            await this.#rebalanceChaseSession(session);
+          }
           return;
         }
 
@@ -9147,6 +10563,7 @@ export class HyperLiquidProvider implements PerpsProvider {
           session.size = remainder.remainingSize ?? '0';
           session.status =
             remainder.terminalStatus ?? CHASE_ORDER_STATUS.Failed;
+          this.#reportWaitingSessionEnded(sessionId, session);
           this.#deps.debugLogger.log('Chase order has no remainder', {
             sessionId,
             status: session.status,
@@ -9169,22 +10586,11 @@ export class HyperLiquidProvider implements PerpsProvider {
     }
 
     if (reachedMaxDistance && session.maxDistanceBps !== undefined) {
-      session.active = false;
-      session.status = CHASE_ORDER_STATUS.MaxDistanceReached;
-      this.#deps.debugLogger.log('Chase max distance reached', {
+      this.#stopChaseAtMaxDistance({
         sessionId,
-        restingPrice: session.restingPrice,
+        session,
         maxDistanceBps: session.maxDistanceBps,
-      });
-      this.#onChaseOrderMaxDistanceReached?.({
-        handle: sessionId,
-        symbol: session.symbol,
-        side: session.isBuy ? 'buy' : 'sell',
-        restingOrderId: session.orderId,
-        restingPrice: session.restingPrice,
-        maxDistanceBps: session.maxDistanceBps,
-        timestamp: Date.now(),
-        providerId: PROVIDER_CONFIG.DefaultProvider,
+        boundaryPrice: session.restingPrice,
       });
       await this.#rebalanceChaseSession(session);
       return;
@@ -9193,6 +10599,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     if (session.repricings >= session.maxRepricings) {
       session.active = false;
       session.status = CHASE_ORDER_STATUS.RepricingLimitReached;
+      this.#reportWaitingSessionEnded(sessionId, session);
       this.#deps.debugLogger.log('Chase repricing cap reached', { sessionId });
       await this.#rebalanceChaseSession(session);
       return;
@@ -9214,8 +10621,10 @@ export class HyperLiquidProvider implements PerpsProvider {
    *   venue refused the submission.
    * - A refusal the first placement would retry, such as a post-only order that
    *   would have matched because the touch moved during the round trip, leaves
-   *   nothing resting. The session stays active and the next tick rests the
-   *   remainder at the touch it reads then, up to
+   *   nothing resting. A confirmed would-cross refusal is retried without
+   *   bound: the session stays active and the next tick rests the remainder at
+   *   the touch it reads then. A retryable refusal that is not would-cross,
+   *   such as an oracle-distance rejection, keeps its cap of
    *   `CHASE_ORDER_CONFIG.InitialPlacementAttempts` refusals in a row.
    *
    * Any other refusal, or one past that limit, still throws, and tick recovery
@@ -9243,6 +10652,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         parseFloat(size) < parseFloat(session.originalSize)
           ? CHASE_ORDER_STATUS.Filled
           : CHASE_ORDER_STATUS.Failed;
+      this.#reportWaitingSessionEnded(sessionId, session);
       this.#deps.debugLogger.log('Chase remainder below venue minimum', {
         sessionId,
         remainingSize: size,
@@ -9265,6 +10675,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       settleReplacement = resolve;
     });
 
+    let submittedCloid: string | undefined;
     try {
       // Cleared first, so a refusal that ends the chase leaves no retry due.
       session.replacementRetryDue = false;
@@ -9275,12 +10686,11 @@ export class HyperLiquidProvider implements PerpsProvider {
         size,
         reduceOnly: session.reduceOnly,
         builder: session.builder,
+        onDispatch: (cloid) => {
+          submittedCloid = cloid;
+        },
         marksSubscriptionCloid: session.marksSubscriptionCloid,
         accountContext: session.accountContext,
-        exchangeClient: this.#getAccountGuardedExchangeClient(
-          session.accountContext,
-          'Chase replacement dispatch',
-        ),
       });
       session.size = size;
       session.replacementRefusals = 0;
@@ -9289,13 +10699,32 @@ export class HyperLiquidProvider implements PerpsProvider {
       // Recorded so the next tick, or the failed session, reports what is
       // actually left to chase.
       session.size = size;
-      session.replacementRefusals += 1;
-      if (
-        !isRetryableChasePlacementError(error) ||
-        session.replacementRefusals >=
+      const wouldCross = isPostOnlyWouldCrossError(error);
+      if (!wouldCross) {
+        // Only refusals that are not a confirmed would-cross rejection count
+        // against the cap, so a run of would-cross refusals cannot consume
+        // another refusal's three attempts.
+        session.replacementRefusals += 1;
+        if (!isRetryableChasePlacementError(error)) {
+          const [status] = this.#readOrderErrorStatuses(error) ?? [];
+          if (
+            submittedCloid &&
+            !this.#isDefinitiveOrderRejection(error) &&
+            !(isStatusObject(status) && typeof status.error === 'string')
+          ) {
+            // No definitive venue refusal. Stop before retrying or reporting
+            // an ending; the client ID is the only safe way to find the child.
+            session.unresolvedSubmission = { cloid: submittedCloid, price };
+            this.#stopChaseSession(sessionId);
+          }
+          throw error;
+        }
+        if (
+          session.replacementRefusals >=
           CHASE_ORDER_CONFIG.InitialPlacementAttempts
-      ) {
-        throw error;
+        ) {
+          throw error;
+        }
       }
       session.replacementRetryDue = true;
       session.retryingOrderId ??= session.replacingOrderId;
@@ -9312,9 +10741,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       session.pendingReplacement = null;
       settleReplacement?.();
     }
-    session.restingPrice = price;
-    session.repricings += 1;
-
+    this.#recordChaseRest(sessionId, session, session.orderId, price);
     this.#deps.debugLogger.log('Chase re-priced', {
       sessionId,
       orderId: session.orderId,
@@ -9335,6 +10762,105 @@ export class HyperLiquidProvider implements PerpsProvider {
       return false;
     }
     return session.active;
+  }
+
+  /**
+   * Record a proved acceptance, from either placement or an exact status lookup.
+   *
+   * @param sessionId - Stable handle.
+   * @param session - Session owning the child.
+   * @param orderId - Exchange-assigned child ID.
+   * @param price - Submitted limit price.
+   */
+  #recordChaseRest(
+    sessionId: string,
+    session: ChaseSession,
+    orderId: string,
+    price: string,
+  ): void {
+    session.restingPrice = price;
+    if (session.pendingInitialPlacement) {
+      // The session's first child just rested. This was a placement, not a
+      // repricing, so the repricing count stays at zero and the waiting
+      // marker is cleared. First venue acceptance is the placement-success
+      // boundary: pushed once as data, so the analytics owner needs no read
+      // and no subscription to see it.
+      session.pendingInitialPlacement = false;
+      session.settledReported = true;
+      this.#onWaitingChaseSettled?.({
+        handle: sessionId,
+        outcome: 'rested',
+        restingOrderId: orderId,
+        restingPrice: price,
+        timestamp: Date.now(),
+        providerId: this.protocolId,
+      });
+    } else {
+      session.repricings += 1;
+    }
+  }
+
+  /**
+   * Recover only the submitted client ID, never a similar order on the book.
+   * Unknown IDs can be transient; they are not evidence of non-acceptance.
+   *
+   * @param handle - Stable Chase handle.
+   * @param session - Session with a possibly accepted child.
+   */
+  async #reconcileChaseSubmission(
+    handle: string,
+    session: ChaseSession,
+  ): Promise<void> {
+    const submission = session.unresolvedSubmission;
+    if (!submission) {
+      return;
+    }
+    const { accountContext } = session;
+    await this.#assertAccountContextCurrent(
+      accountContext,
+      'Chase submission reconciliation',
+    );
+    const result = await this.#clientService
+      .getInfoClient()
+      .orderStatus({
+        user: accountContext.userAddress,
+        oid: submission.cloid,
+      })
+      .catch(() => undefined);
+    await this.#assertAccountContextCurrent(
+      accountContext,
+      'Chase submission reconciliation',
+    );
+    if (
+      session.unresolvedSubmission !== submission ||
+      result?.status !== 'order'
+    ) {
+      return;
+    }
+    const { order, status } = result.order;
+    if (
+      order.cloid?.toLowerCase() !== submission.cloid.toLowerCase() ||
+      order.coin !== session.symbol ||
+      !hasProperty(HISTORICAL_ORDER_STATUS_BY_SDK_STATUS, status) ||
+      !Number.isFinite(parseFloat(order.sz)) ||
+      !Number.isSafeInteger(order.oid) ||
+      order.oid <= 0
+    ) {
+      return;
+    }
+    delete session.unresolvedSubmission;
+    if (status === 'rejected' || status.endsWith('Rejected')) {
+      session.status = CHASE_ORDER_STATUS.Failed;
+      this.#reportWaitingSessionEnded(handle, session);
+      return;
+    }
+    const childId = String(order.oid);
+    const remainder = getChaseRemainder(status, order.sz);
+    session.orderId = remainder.terminalStatus === null ? childId : null;
+    session.status =
+      remainder.terminalStatus ?? CHASE_ORDER_STATUS.TerminationPending;
+    session.size = remainder.remainingSize ?? '0';
+    this.#recordChaseRest(handle, session, childId, submission.price);
   }
 
   /**
@@ -9501,33 +11027,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       throw new ChaseOrderStatusUnavailableError();
     }
 
-    const remaining = String(status.order.order.sz);
-    const remainingSize = parseFloat(remaining) > 0 ? remaining : null;
-    switch (status.order.status) {
-      case 'open':
-      case 'triggered':
-        return { remainingSize, terminalStatus: null };
-      case 'filled':
-        return {
-          remainingSize: null,
-          terminalStatus: CHASE_ORDER_STATUS.Filled,
-        };
-      case 'canceled':
-        return remainingSize === null
-          ? {
-              remainingSize: null,
-              terminalStatus: CHASE_ORDER_STATUS.Filled,
-            }
-          : {
-              remainingSize,
-              terminalStatus: CHASE_ORDER_STATUS.Canceled,
-            };
-      default:
-        return {
-          remainingSize,
-          terminalStatus: CHASE_ORDER_STATUS.Failed,
-        };
-    }
+    return getChaseRemainder(status.order.status, status.order.order.sz);
   }
 
   /**
@@ -9648,10 +11148,205 @@ export class HyperLiquidProvider implements PerpsProvider {
     if (wasActive) {
       session.status = CHASE_ORDER_STATUS.TerminationPending;
     }
+    this.#reportWaitingSessionEnded(sessionId, session);
     if (session.timer) {
       clearTimeout(session.timer);
       session.timer = null;
     }
+    this.#notifyChaseChange();
+  }
+
+  /**
+   * Settle the first-rest watch of a session that stopped without ever
+   * resting, pushing that outcome once. Every path that stops a session
+   * calls this; it reports only one that was waiting and owns no child, so
+   * the watch of any other session stays untouched.
+   *
+   * A stop can arrive while the session's first submission is in flight — a
+   * cancel or a disconnect during the waiting tick. The venue's answer to
+   * that submission decides the outcome, so the push waits for it to
+   * settle: an accepted attempt is reported by the first-rest path instead,
+   * and only a refused one ends the watch here.
+   *
+   * @param sessionId - Session that stopped.
+   * @param session - The session itself.
+   */
+  #reportWaitingSessionEnded(sessionId: string, session: ChaseSession): void {
+    if (
+      session.unresolvedSubmission !== undefined ||
+      session.settledReported ||
+      !session.pendingInitialPlacement ||
+      session.orderId !== null
+    ) {
+      return;
+    }
+    if (session.pendingReplacement) {
+      // Re-evaluated after the in-flight submission settles: if it rested,
+      // the first-rest path reports the watch; if it was refused, the
+      // session owns nothing and the ended outcome fires below.
+      session.pendingReplacement
+        .then(() => {
+          if (session.active) {
+            // A tick re-admitted the session; its own paths report.
+            return;
+          }
+          this.#reportWaitingSessionEnded(sessionId, session);
+        })
+        .catch(() => undefined);
+      return;
+    }
+    session.settledReported = true;
+    this.#onWaitingChaseSettled?.({
+      handle: sessionId,
+      outcome: 'ended',
+      timestamp: Date.now(),
+      providerId: this.protocolId,
+    });
+  }
+
+  /**
+   * Stop a chase at its configured adverse-distance boundary: mark it stopped,
+   * log it and report the boundary through the callback.
+   *
+   * A session with a surviving child keeps the `max_distance_reached` status
+   * itself — the child really is resting as an ordinary limit order, and the
+   * event names its price. One with nothing resting takes `canceled` with the
+   * reason in `stopReason`, and its event carries no resting price: the
+   * boundary quote it never used stays in the log under its own name.
+   *
+   * @param options - Stop inputs.
+   * @param options.sessionId - Session being stopped.
+   * @param options.session - The session itself.
+   * @param options.maxDistanceBps - The configured boundary, already narrowed
+   * by the caller.
+   * @param options.boundaryPrice - The clamped quote the next attempt would
+   * have rested at.
+   */
+  #stopChaseAtMaxDistance(options: {
+    sessionId: string;
+    session: ChaseSession;
+    maxDistanceBps: number;
+    boundaryPrice: string;
+  }): void {
+    const { sessionId, session, maxDistanceBps, boundaryPrice } = options;
+    const restingOrderId = session.orderId;
+    const restingPrice =
+      restingOrderId === null ? undefined : session.restingPrice;
+    session.active = false;
+    if (restingOrderId === null) {
+      session.status = CHASE_ORDER_STATUS.Canceled;
+      session.stopReason = CHASE_ORDER_STATUS.MaxDistanceReached;
+      this.#reportWaitingSessionEnded(sessionId, session);
+    } else {
+      session.status = CHASE_ORDER_STATUS.MaxDistanceReached;
+    }
+    this.#deps.debugLogger.log('Chase max distance reached', {
+      sessionId,
+      restingOrderId,
+      ...(restingPrice === undefined ? { boundaryPrice } : { restingPrice }),
+      maxDistanceBps,
+    });
+    this.#onChaseOrderMaxDistanceReached?.({
+      handle: sessionId,
+      symbol: session.symbol,
+      side: session.isBuy ? 'buy' : 'sell',
+      restingOrderId,
+      ...(restingPrice === undefined ? {} : { restingPrice }),
+      maxDistanceBps,
+      timestamp: Date.now(),
+      providerId: this.protocolId,
+    });
+  }
+
+  /** Tell the change subscribers that a chase session may have changed. */
+  #notifyChaseChange(): void {
+    for (const listener of [...this.#chaseChangeListeners]) {
+      listener();
+    }
+  }
+
+  /**
+   * Call back when a chase may have changed: on a placement, a re-price, a stop
+   * or an ending of this provider's own sessions, and when the venue's fill and
+   * order streams show a change of a session's resting child. Nothing is read
+   * on a timer.
+   *
+   * @param params - Subscription parameters.
+   * @param params.callback - Called on each change.
+   * @returns A cleanup function.
+   */
+  subscribeToChaseOrderChanges({
+    callback,
+  }: SubscribeChaseOrderChangesParams): () => void {
+    const listener = (): void => callback();
+    const resetFollowUps = (session: ChaseSession): void => {
+      delete session.followUps;
+      delete session.nextFollowUpAt;
+    };
+    // A new reader may settle what the last one could not.
+    this.#chaseSessions.forEach(resetFollowUps);
+    const markChanged = (isChanged: (orderId: string) => boolean): void => {
+      let changed = false;
+      for (const session of this.#chaseSessions.values()) {
+        const childId = session.orderId ?? session.unresolvedOrderId;
+        if (childId !== undefined && isChanged(childId)) {
+          session.isRemainderStale = true;
+          resetFollowUps(session);
+          changed = true;
+        }
+      }
+      if (changed) {
+        // The venue answered again: what it left open may be settled anew.
+        this.#chaseFollowUps = 0;
+        callback();
+      }
+    };
+    this.#chaseChangeListeners.add(listener);
+    const stops: (() => void)[] = [
+      (): void => {
+        this.#chaseChangeListeners.delete(listener);
+        if (this.#chaseChangeListeners.size === 0) {
+          this.#scheduleChaseFollowUp(false);
+        }
+      },
+    ];
+    let resting = new Set<string>();
+    const open = (subscribe: () => () => void): void => {
+      try {
+        stops.push(subscribe());
+      } catch (error) {
+        // The sessions' own changes are still reported.
+        this.#deps.debugLogger.log('Chase child stream unavailable', {
+          error: ensureError(
+            error,
+            'HyperLiquidProvider.subscribeToChaseOrderChanges',
+          ).message,
+        });
+      }
+    };
+    open(() =>
+      this.#subscriptionService.subscribeToOrderFills({
+        callback: (fills, isSnapshot) => {
+          const filled = new Set(fills.map((fill) => fill.orderId));
+          // A snapshot follows a reconnect: a child it lists may have filled
+          // while the stream was down.
+          markChanged((orderId) => isSnapshot === true || filled.has(orderId));
+        },
+      }),
+    );
+    open(() =>
+      this.#subscriptionService.subscribeToOrders({
+        callback: (orders) => {
+          const previous = resting;
+          resting = new Set(orders.map((order) => order.orderId));
+          // A child that stopped resting was filled or cancelled elsewhere.
+          markChanged(
+            (orderId) => previous.has(orderId) && !resting.has(orderId),
+          );
+        },
+      }),
+    );
+    return () => stops.forEach((stop) => stop());
   }
 
   /**
@@ -9669,7 +11364,8 @@ export class HyperLiquidProvider implements PerpsProvider {
     if (
       session.orderId !== null ||
       session.replacingOrderId !== null ||
-      session.pendingReplacement !== null
+      session.pendingReplacement !== null ||
+      session.unresolvedSubmission !== undefined
     ) {
       return false;
     }
@@ -9703,24 +11399,14 @@ export class HyperLiquidProvider implements PerpsProvider {
    */
   #adaptTwapOrder(params: AdaptTwapOrderParams): TwapOrder | null {
     const { historyEntry, now } = params;
-    const { state, twapId } = historyEntry;
-    if (twapId === undefined || !Number.isSafeInteger(twapId) || twapId < 0) {
+    if (!isReadableTwapHistoryEntry(historyEntry)) {
       return null;
     }
+    const { state, twapId } = historyEntry;
 
     const totalSize = new BigNumber(state.sz);
     const executedSize = new BigNumber(state.executedSz);
     const executedNotional = new BigNumber(state.executedNtl);
-    if (
-      !totalSize.isFinite() ||
-      !executedSize.isFinite() ||
-      !executedNotional.isFinite() ||
-      !Number.isFinite(state.timestamp) ||
-      !Number.isFinite(historyEntry.time) ||
-      !Number.isFinite(state.minutes)
-    ) {
-      return null;
-    }
     const {
       executedSize: boundedExecutedSize,
       remainingSize,
@@ -9929,18 +11615,30 @@ export class HyperLiquidProvider implements PerpsProvider {
     return orders;
   }
 
-  /**
-   * Return stable client-facing snapshots for the Chase sessions this provider
-   * instance retains for the current account and network. Sessions placed by
-   * another account or on another network stay retained but are not listed. A
-   * read may refresh the current child order's remaining size from the venue,
-   * throttled to the Chase interval. With no account selected the list is
-   * empty; any other failure to read the account rejects, so an unknown
-   * account is never reported as having no Chases.
-   *
-   * @returns Current Chase session snapshots.
-   */
-  async getChaseOrders(): Promise<ChaseOrder[]> {
+  /** @returns Local batch-cancel targets without refreshing venue status. */
+  async getChaseOrdersForBatchCancel(): Promise<
+    Pick<ChaseOrder, 'handle' | 'symbol' | 'restingOrderId'>[]
+  > {
+    if (this.#chaseSessions.size === 0) {
+      return [];
+    }
+    const sessions = await this.#getScopedChaseSessions();
+    return sessions
+      .filter(
+        ([, session]) =>
+          session.active ||
+          session.unresolvedSubmission !== undefined ||
+          session.orderId !== null,
+      )
+      .map(([handle, session]) => ({
+        handle,
+        symbol: session.symbol,
+        restingOrderId: session.orderId,
+      }));
+  }
+
+  /** @returns Sessions belonging to the currently selected account and network. */
+  async #getScopedChaseSessions(): Promise<[string, ChaseSession][]> {
     const currentAddress = await this.#walletService
       .getUserAddressWithDefault()
       .then((address) => address.toLowerCase())
@@ -9956,21 +11654,50 @@ export class HyperLiquidProvider implements PerpsProvider {
     const currentNetwork = this.#clientService.isTestnetMode()
       ? 'testnet'
       : 'mainnet';
-    const sessions = [...this.#chaseSessions.entries()].filter(
+    return [...this.#chaseSessions.entries()].filter(
       ([, session]) =>
         session.accountContext.userAddress.toLowerCase() === currentAddress &&
         session.accountContext.network === currentNetwork,
     );
-    return await Promise.all(
+  }
+
+  /**
+   * Return stable client-facing snapshots for the Chase sessions this provider
+   * instance retains for the current account and network. Sessions placed by
+   * another account or on another network stay retained but are not listed. A
+   * read may refresh the current child order's remaining size from the venue,
+   * throttled to the Chase interval. With no account selected the list is
+   * empty; any other failure to read the account rejects, so an unknown
+   * account is never reported as having no Chases.
+   *
+   * @returns Current Chase session snapshots.
+   */
+  async getChaseOrders(): Promise<ChaseOrder[]> {
+    const sessions = await this.#getScopedChaseSessions();
+    const snapshots = await Promise.all(
       sessions.map(async ([handle, session]) => {
         const now = Date.now();
         let snapshotRemainingSize = session.size;
+        // Changes of any chase bring a subscriber here, so what an earlier read
+        // left unsettled is tried again on its own bounded schedule.
+        const followUps = session.followUps ?? 0;
+        const isFollowUpDue =
+          this.#chaseChangeListeners.size === 0 ||
+          (followUps <= STREAM_RETRY_CONFIG.MaxAttempts &&
+            now >= (session.nextFollowUpAt ?? 0));
         if (
           session.orderId !== null &&
           session.pendingReplacement === null &&
-          now - session.lastSnapshotSizeRefreshAt >= session.intervalMs
+          // A change subscriber hears the child's own pushes; a caller without
+          // one is refreshed at the Chase interval.
+          (this.#chaseChangeListeners.size > 0
+            ? (session.isRemainderStale && isFollowUpDue) ||
+              session.refreshedOrderId !== session.orderId
+            : now - session.lastSnapshotSizeRefreshAt >= session.intervalMs)
         ) {
           session.lastSnapshotSizeRefreshAt = now;
+          session.isRemainderStale = false;
+          session.refreshedOrderId = session.orderId;
           const snapshotOrderId = session.orderId;
           try {
             const liveRemainder = await this.#readOrderRemainder(
@@ -9996,9 +11723,11 @@ export class HyperLiquidProvider implements PerpsProvider {
                 }
                 session.status = liveRemainder.terminalStatus;
                 snapshotRemainingSize = session.size;
+                this.#reportWaitingSessionEnded(handle, session);
               }
             }
           } catch (error) {
+            session.isRemainderStale = true;
             this.#deps.debugLogger.log('Chase snapshot size refresh failed', {
               orderId: snapshotOrderId,
               error: ensureError(error, 'HyperLiquidProvider.getChaseOrders')
@@ -10007,7 +11736,11 @@ export class HyperLiquidProvider implements PerpsProvider {
           }
         }
 
-        if (session.unresolvedOrderId !== undefined) {
+        if (session.unresolvedSubmission && isFollowUpDue) {
+          await this.#reconcileChaseSubmission(handle, session);
+          snapshotRemainingSize = session.size;
+        }
+        if (session.unresolvedOrderId !== undefined && isFollowUpDue) {
           const remainder = await this.#readOrderRemainder(
             session.unresolvedOrderId,
           ).catch(() => undefined);
@@ -10019,16 +11752,77 @@ export class HyperLiquidProvider implements PerpsProvider {
           }
         }
 
-        if (!session.active && session.hip3Transfer) {
+        if (!session.active && session.hip3Transfer && isFollowUpDue) {
           const rebalanced = await this.#rebalanceChaseSession(session);
           if (rebalanced && session.removeAfterRebalance) {
             this.#chaseSessions.delete(handle);
           }
         }
 
+        if (!this.#isChaseUnsettled(session)) {
+          delete session.followUps;
+          delete session.nextFollowUpAt;
+        } else if (isFollowUpDue && this.#chaseChangeListeners.size > 0) {
+          session.followUps = followUps + 1;
+          session.nextFollowUpAt =
+            Date.now() + getChaseFollowUpDelay(followUps);
+        }
+
         return this.#chaseSnapshot(handle, session, snapshotRemainingSize);
       }),
     );
+    this.#scheduleChaseFollowUp(
+      sessions.some(
+        ([, session]) =>
+          this.#isChaseUnsettled(session) &&
+          (session.followUps ?? 0) <= STREAM_RETRY_CONFIG.MaxAttempts,
+      ),
+    );
+    return snapshots;
+  }
+
+  /**
+   * Whether the last read left something of a chase to settle.
+   *
+   * @param session - The chase session.
+   * @returns True when a later read may still settle something.
+   */
+  #isChaseUnsettled(session: ChaseSession): boolean {
+    return (
+      (session.isRemainderStale === true && session.orderId !== null) ||
+      session.unresolvedOrderId !== undefined ||
+      session.unresolvedSubmission !== undefined ||
+      (!session.active && session.hip3Transfer !== undefined)
+    );
+  }
+
+  /**
+   * Report another chase change later, a bounded number of times, while a read
+   * left something the venue may still answer: a child whose status could not
+   * be read, or collateral that could not be returned.
+   *
+   * @param isUnsettled - Whether the last read left something to settle.
+   */
+  #scheduleChaseFollowUp(isUnsettled: boolean): void {
+    if (!isUnsettled) {
+      this.#chaseFollowUps = 0;
+      clearTimeout(this.#chaseFollowUpTimer);
+      this.#chaseFollowUpTimer = undefined;
+      return;
+    }
+    if (
+      this.#chaseChangeListeners.size === 0 ||
+      this.#chaseFollowUpTimer !== undefined ||
+      this.#chaseFollowUps >= STREAM_RETRY_CONFIG.MaxAttempts
+    ) {
+      return;
+    }
+    const delay = getChaseFollowUpDelay(this.#chaseFollowUps);
+    this.#chaseFollowUps += 1;
+    this.#chaseFollowUpTimer = setTimeout(() => {
+      this.#chaseFollowUpTimer = undefined;
+      this.#notifyChaseChange();
+    }, delay);
   }
 
   /**
@@ -10044,19 +11838,12 @@ export class HyperLiquidProvider implements PerpsProvider {
     session: ChaseSession,
     remainingSize: string = session.size,
   ): ChaseOrder {
-    const arrival = Number.parseFloat(session.arrivalPrice);
-    const resting = Number.parseFloat(session.restingPrice);
-    const adverseDistance = session.isBuy
-      ? resting - arrival
-      : arrival - resting;
-    const measuredDistance =
-      Number.isFinite(arrival) &&
-      arrival > 0 &&
-      Number.isFinite(adverseDistance)
-        ? Math.round(
-            (Math.max(0, adverseDistance) / arrival) * BASIS_POINTS_DIVISOR,
-          )
-        : 0;
+    // A chase that has never rested owns no price at all — not the one a
+    // refused attempt used, nor the next attempt may use. One that rested
+    // and has since been cancelled or filled keeps its last chased price.
+    const distanceChasedBps = session.pendingInitialPlacement
+      ? undefined
+      : measuredDistanceBps(session);
     return {
       handle,
       symbol: session.symbol,
@@ -10064,15 +11851,18 @@ export class HyperLiquidProvider implements PerpsProvider {
       originalSize: session.originalSize,
       remainingSize,
       arrivalPrice: session.arrivalPrice,
-      restingPrice: session.restingPrice,
+      ...(!session.pendingInitialPlacement && {
+        restingPrice: session.restingPrice,
+      }),
+      ...(distanceChasedBps !== undefined && { distanceChasedBps }),
       restingOrderId: session.orderId,
-      distanceChasedBps: measuredDistance,
       ...(session.maxDistanceBps === undefined
         ? {}
         : { maxDistanceBps: session.maxDistanceBps }),
       repricings: session.repricings,
       startedAt: session.startedAt,
       status: session.status,
+      ...(session.stopReason ? { stopReason: session.stopReason } : {}),
     };
   }
 
@@ -10099,12 +11889,15 @@ export class HyperLiquidProvider implements PerpsProvider {
           continue;
         }
         this.#stopChaseSession(sessionId);
-        // A refused replacement left nothing resting, and its retry will not
-        // run while backgrounded, so it ends as the refusal would have.
-        session.status =
-          session.orderId === null
-            ? CHASE_ORDER_STATUS.Failed
-            : CHASE_ORDER_STATUS.Backgrounded;
+        // Backgrounding is what actually happened, including for a session
+        // waiting to retry a confirmed would-cross refusal: it owns no child,
+        // so its status must not read as one resting as a limit order.
+        if (session.orderId === null) {
+          session.status = CHASE_ORDER_STATUS.Canceled;
+          session.stopReason = CHASE_ORDER_STATUS.Backgrounded;
+        } else {
+          session.status = CHASE_ORDER_STATUS.Backgrounded;
+        }
       }
       return await this.getChaseOrders();
     } finally {
@@ -10394,6 +12187,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       return result;
     } finally {
       this.#chaseTerminations.delete(params.orderId);
+      this.#notifyChaseChange();
     }
   }
 
@@ -10415,21 +12209,29 @@ export class HyperLiquidProvider implements PerpsProvider {
     // otherwise re-place the very order being cancelled.
     this.#stopChaseSession(params.orderId);
 
-    // A replacement already in flight cannot be called off, so the cancel waits
-    // for it and then cancels whatever it rested. Deciding without waiting would
-    // read the session's null `orderId` as "nothing rests" and report a clean
-    // cancellation over an order that was about to appear on the book.
-    if (session.pendingReplacement) {
-      await session.pendingReplacement;
+    // A tick can own the child cancel, its remainder read, or a replacement
+    // placement. Join it before interpreting a null orderId as a known ending.
+    await this.#chaseTickQueue;
+    if (session.unresolvedSubmission) {
+      await this.#reconcileChaseSubmission(params.orderId, session);
+      if (session.unresolvedSubmission) {
+        return createErrorResult(
+          new Error(PERPS_ERROR_CODES.ORDER_STRATEGY_CANCEL_INCOMPLETE),
+          { success: false, orderId: params.orderId },
+        );
+      }
     }
 
-    // Nothing rests: the order filled, something else cancelled it, or a
-    // replacement failed to go up. Either way the session ends cleanly.
     if (session.orderId === null) {
-      // The session already holds its ending, unless it was still running.
-      const chaseOrder = isChaseOrderRunning(session)
-        ? undefined
-        : this.#chaseSnapshot(params.orderId, session);
+      if (session.unresolvedOrderId !== undefined) {
+        // Leave the session registered for a later terminal status read.
+        return { success: true, orderId: params.orderId };
+      }
+      if (isChaseOrderRunning(session)) {
+        // Stopped between placements with no outstanding child to reconcile.
+        session.status = CHASE_ORDER_STATUS.Canceled;
+      }
+      const chaseOrder = this.#chaseSnapshot(params.orderId, session);
       session.removeAfterRebalance = true;
       if (await this.#rebalanceChaseSession(session)) {
         this.#chaseSessions.delete(params.orderId);
@@ -10437,7 +12239,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       return {
         success: true,
         orderId: params.orderId,
-        ...(chaseOrder ? { chaseOrder } : {}),
+        chaseOrder,
       };
     }
 
@@ -10796,7 +12598,7 @@ export class HyperLiquidProvider implements PerpsProvider {
    * @param error - SDK exchange error.
    * @returns Exact reported statuses, or undefined for no authoritative batch.
    */
-  #readProtectionErrorStatuses(error: unknown): unknown[] | undefined {
+  #readOrderErrorStatuses(error: unknown): unknown[] | undefined {
     const response =
       error instanceof Error && hasProperty(error, 'response')
         ? error.response
@@ -10816,7 +12618,7 @@ export class HyperLiquidProvider implements PerpsProvider {
    * @param error - SDK exchange error.
    * @returns Whether the venue authoritatively rejected the entire action.
    */
-  #isDefinitiveProtectionRejection(error: unknown): boolean {
+  #isDefinitiveOrderRejection(error: unknown): boolean {
     const response =
       error instanceof Error && hasProperty(error, 'response')
         ? error.response
@@ -11424,8 +13226,12 @@ export class HyperLiquidProvider implements PerpsProvider {
     // ID while an ordinary cancel is in flight; cancelling through the stable
     // session handle stops the loop, joins any replacement, and removes the
     // current child instead of leaving a replacement chasing behind the user.
+    // The handle itself matches too: a session waiting to retry a confirmed
+    // would-cross refusal owns no child, and cancelling by its handle is the
+    // only way to reach it.
     const owningChase = [...this.#chaseSessions.entries()].find(
-      ([, session]) =>
+      ([handle, session]) =>
+        handle === params.orderId ||
         session.orderId === params.orderId ||
         session.replacingOrderId === params.orderId ||
         session.retryingOrderId === params.orderId,
@@ -11433,8 +13239,6 @@ export class HyperLiquidProvider implements PerpsProvider {
     let accountContext: AccountSupportContext | undefined;
     try {
       if (owningChase) {
-        this.#stopChaseSession(owningChase[0]);
-        await this.#chaseTickQueue;
         const result = await this.#cancelChaseOrder({
           ...params,
           orderId: owningChase[0],
@@ -11564,11 +13368,14 @@ export class HyperLiquidProvider implements PerpsProvider {
     }));
 
     // Resolve Chase ownership before the first await. A queued reprice may
-    // replace the child ID, but the stable session handle still reaches it.
+    // replace the child ID, but the stable session handle still reaches it —
+    // including a session waiting to retry a confirmed would-cross refusal,
+    // which owns no child and is reachable only by its handle.
     const chaseSessions = [...this.#chaseSessions.entries()];
     const chaseRoutes = params.flatMap((order, index) => {
       const owner = chaseSessions.find(
-        ([, session]) =>
+        ([handle, session]) =>
+          handle === order.orderId ||
           session.orderId === order.orderId ||
           session.replacingOrderId === order.orderId ||
           session.retryingOrderId === order.orderId,
@@ -11585,9 +13392,6 @@ export class HyperLiquidProvider implements PerpsProvider {
       );
       for (const handle of new Set(chaseRoutes.map((route) => route.handle))) {
         this.#stopChaseSession(handle);
-      }
-      if (chaseRoutes.length > 0) {
-        await this.#chaseTickQueue;
       }
       for (const { handle, index, order } of chaseRoutes) {
         const result = await this.#cancelStrategyOrder({
@@ -11754,6 +13558,9 @@ export class HyperLiquidProvider implements PerpsProvider {
       // target names another venue), closes nothing: a missing symbol list is
       // close-all, and a target list must not be read that way.
       const selection = resolveCloseSelection(params);
+      if (hasConflictingBatchRoute(params)) {
+        return batchRouteRefusal();
+      }
       let requestedSymbols: string[] | undefined;
       if (selection.kind === 'none') {
         requestedSymbols = [];
@@ -12818,7 +14625,7 @@ export class HyperLiquidProvider implements PerpsProvider {
 
       const generatedCloids = new Set<string>();
       for (const order of orders) {
-        order.c = createUnmarkedProtectionCloid(generatedCloids);
+        order.c = createUnmarkedCloid(generatedCloids);
       }
       const assertCurrentPosition = async (): Promise<void> => {
         await assertScope();
@@ -12978,7 +14785,7 @@ export class HyperLiquidProvider implements PerpsProvider {
 
           const restorationOrders = entries.map((entry) => ({
             ...entry.order,
-            c: createUnmarkedProtectionCloid(generatedCloids),
+            c: createUnmarkedCloid(generatedCloids),
           }));
           const sentRestorationOrders = this.#applySubscriptionCloid(
             restorationOrders,
@@ -13008,8 +14815,8 @@ export class HyperLiquidProvider implements PerpsProvider {
             );
             restorationFailure = failure;
             statuses =
-              this.#readProtectionErrorStatuses(error) ??
-              (this.#isDefinitiveProtectionRejection(error)
+              this.#readOrderErrorStatuses(error) ??
+              (this.#isDefinitiveOrderRejection(error)
                 ? entries.map(() => ({ error: failure.message }))
                 : []);
             this.#deps.debugLogger.log(
@@ -13234,12 +15041,12 @@ export class HyperLiquidProvider implements PerpsProvider {
           accountContext,
         );
         await assertScope();
-        const statuses = this.#readProtectionErrorStatuses(error);
+        const statuses = this.#readOrderErrorStatuses(error);
         if (statuses !== undefined) {
           placementStatuses = statuses;
         } else if (
           replacementMayHaveDispatched &&
-          !this.#isDefinitiveProtectionRejection(error)
+          !this.#isDefinitiveOrderRejection(error)
         ) {
           // Arbitrary transport/HTTP failures do not prove non-processing.
           placementStatuses = [];
@@ -14637,6 +16444,9 @@ export class HyperLiquidProvider implements PerpsProvider {
       return fills;
     } catch (error) {
       this.#deps.debugLogger.log('Error getting user fills:', error);
+      if (params?.throwOnUnavailable) {
+        throw createHistoryReadError(error);
+      }
       return [];
     }
   }
@@ -15091,12 +16901,15 @@ export class HyperLiquidProvider implements PerpsProvider {
         amountUsd: delta.usdc,
         rate: delta.fundingRate,
         timestamp: time,
-        transactionHash: hash,
+        ...(HYPERLIQUID_ZERO_HASH.test(hash) ? {} : { transactionHash: hash }),
       }));
 
       return funding;
     } catch (error) {
       this.#deps.debugLogger.log('Error getting user funding:', error);
+      if (params?.throwOnUnavailable) {
+        throw createHistoryReadError(error);
+      }
       return [];
     }
   }
@@ -15108,12 +16921,14 @@ export class HyperLiquidProvider implements PerpsProvider {
    * @param params.accountId - The CAIP account ID.
    * @param params.startTime - Start timestamp in milliseconds.
    * @param params.endTime - End timestamp in milliseconds.
+   * @param params.throwOnUnavailable - Reject if the history could not be read.
    * @returns The result of the operation.
    */
   async getUserNonFundingLedgerUpdates(params?: {
     accountId?: string;
     startTime?: number;
     endTime?: number;
+    throwOnUnavailable?: boolean;
   }): Promise<RawLedgerUpdate[]> {
     try {
       // Read-only operation: only need client initialization
@@ -15140,6 +16955,9 @@ export class HyperLiquidProvider implements PerpsProvider {
         ),
         this.#getErrorContext('getUserNonFundingLedgerUpdates', params),
       );
+      if (params?.throwOnUnavailable) {
+        throw createHistoryReadError(error);
+      }
       return [];
     }
   }
@@ -15181,12 +16999,14 @@ export class HyperLiquidProvider implements PerpsProvider {
    * @param params.accountId - The CAIP account ID.
    * @param params.startTime - Start timestamp in milliseconds.
    * @param params.endTime - End timestamp in milliseconds.
+   * @param params.throwOnUnavailable - Reject if the history could not be read.
    * @returns The result of the operation.
    */
   async getUserHistory(params?: {
     accountId?: CaipAccountId;
     startTime?: number;
     endTime?: number;
+    throwOnUnavailable?: boolean;
   }): Promise<UserHistoryItem[]> {
     try {
       // Read-only operation: only need client initialization
@@ -15211,6 +17031,9 @@ export class HyperLiquidProvider implements PerpsProvider {
         ensureError(error, 'HyperLiquidProvider.getUserHistory'),
         this.#getErrorContext('getUserHistory'),
       );
+      if (params?.throwOnUnavailable) {
+        throw createHistoryReadError(error);
+      }
       return [];
     }
   }
@@ -15381,8 +17204,13 @@ export class HyperLiquidProvider implements PerpsProvider {
               standaloneAbstractionResult,
             ),
             abstractionMode: standaloneAbstractionResult,
+            rejectMalformedLedger: strictAccountRead,
           },
         );
+        // The read mode, so clients can pass it to calculateAccountSummary.
+        if (standaloneAbstractionResult) {
+          aggregatedAccountState.accountMode = standaloneAbstractionResult;
+        }
         if (standalonePerpsResults.failedDexs.length > 0) {
           aggregatedAccountState.unavailableSubAccounts =
             standalonePerpsResults.failedDexs.map(({ dex }) => dex ?? '');
@@ -15539,6 +17367,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         {
           foldIntoCollateral: hyperLiquidModeFoldsSpot(abstractionMode),
           abstractionMode,
+          rejectMalformedLedger: strictAccountRead,
         },
       );
 
@@ -15565,6 +17394,10 @@ export class HyperLiquidProvider implements PerpsProvider {
 
       // Add sub-account breakdown to result
       aggregatedAccountState.subAccountBreakdown = subAccountBreakdown;
+      // The read mode, so clients can pass it to calculateAccountSummary.
+      if (abstractionMode !== null) {
+        aggregatedAccountState.accountMode = abstractionMode;
+      }
       // The totals exclude DEXs that did not answer; say which.
       if (failedPerpsDexs.length > 0) {
         aggregatedAccountState.unavailableSubAccounts = failedPerpsDexs.map(
@@ -15628,7 +17461,9 @@ export class HyperLiquidProvider implements PerpsProvider {
         }
 
         // Transform to MarketInfo format
-        const markets = meta.universe.map((asset) => adaptMarketFromSDK(asset));
+        const markets = meta.universe.map((asset) =>
+          adaptMarketFromSDK(asset, meta.marginTables),
+        );
 
         // Filter by symbols if provided
         if (params?.symbols?.length) {
@@ -15673,6 +17508,7 @@ export class HyperLiquidProvider implements PerpsProvider {
             this.#fetchMarketsForDex({
               dex,
               skipFilters: params?.skipFilters,
+              skipCache: params?.skipCache,
             }),
           ),
         );
@@ -15691,7 +17527,9 @@ export class HyperLiquidProvider implements PerpsProvider {
         // Determine which DEXs to query based on skipFilters flag
         const dexsToQuery = params?.skipFilters
           ? await this.#getAllAvailableDexs()
-          : await this.#getValidatedDexs();
+          : await (params?.requireComplete
+              ? this.#getValidatedDexsStrict()
+              : this.#getValidatedDexs());
 
         if (dexsToQuery.length > 1) {
           // More than just main DEX
@@ -15709,6 +17547,7 @@ export class HyperLiquidProvider implements PerpsProvider {
                 return await this.#fetchMarketsForDex({
                   dex,
                   skipFilters: params?.skipFilters,
+                  skipCache: params?.skipCache,
                 });
               } catch (error) {
                 this.#deps.logger.error(
@@ -15717,6 +17556,9 @@ export class HyperLiquidProvider implements PerpsProvider {
                     dex: dex ?? 'main',
                   }),
                 );
+                if (params?.requireComplete) {
+                  throw error;
+                }
                 return []; // Continue with other DEXs on error
               }
             }),
@@ -15737,6 +17579,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       return await this.#fetchMarketsForDex({
         dex: params?.dex ?? null,
         skipFilters: params?.skipFilters,
+        skipCache: params?.skipCache,
       });
     } catch (error) {
       this.#deps.logger.error(
@@ -15746,6 +17589,9 @@ export class HyperLiquidProvider implements PerpsProvider {
           symbolCount: params?.symbols?.length,
         }),
       );
+      if (params?.requireComplete) {
+        throw error;
+      }
       return [];
     }
   }
@@ -17211,12 +19057,19 @@ export class HyperLiquidProvider implements PerpsProvider {
         return;
       })
       .catch((error) => {
+        const safeError = ensureError(
+          error,
+          'HyperLiquidProvider.subscribeToPrices',
+        );
         this.#deps.logger.error(
-          ensureError(error, 'HyperLiquidProvider.subscribeToPrices'),
+          safeError,
           this.#getErrorContext('subscribeToPrices', {
             symbols: params.symbols,
           }),
         );
+        if (!cancelled) {
+          params.onError?.(safeError);
+        }
         return;
       });
 
@@ -17249,12 +19102,8 @@ export class HyperLiquidProvider implements PerpsProvider {
   }
 
   /**
-   * Stream TWAP lifecycle updates from the venue's own push channel.
-   *
-   * The venue streams schedule state without slice fills, so each pushed
-   * schedule carries an empty `fills` array. A subscriber that renders fill
-   * history should keep what a prior `getTwapOrders()` read supplied rather
-   * than replacing it from the stream.
+   * Stream TWAP lifecycle updates from the venue's own push channels: schedule
+   * state from `userTwapHistory` and slice fills from `userTwapSliceFills`.
    *
    * @param params - Subscription parameters including callback and account ID.
    * @returns A cleanup function to unsubscribe from TWAP updates.
@@ -17262,35 +19111,42 @@ export class HyperLiquidProvider implements PerpsProvider {
   subscribeToTwapOrders(params: SubscribeTwapOrdersParams): () => void {
     return this.#subscriptionService.subscribeToTwapOrders({
       ...params,
-      adapt: (history) => {
-        const now = Date.now();
-        const ordersById = new Map<string, TwapOrder>();
-        for (const historyEntry of history) {
-          const order = this.#adaptTwapOrder({
-            historyEntry,
-            sliceFills: [],
-            now,
-          });
-          if (!order) {
-            continue;
+      adapt: {
+        sliceFills: (sliceFills) =>
+          sliceFills.map((entry) => ({
+            orderId: entry.twapId.toString(),
+            fill: adaptTwapOrderFill(entry),
+          })),
+        history: (history) => {
+          const now = Date.now();
+          const ordersById = new Map<string, TwapOrder>();
+          for (const historyEntry of history) {
+            const order = this.#adaptTwapOrder({
+              historyEntry,
+              sliceFills: [],
+              now,
+            });
+            if (!order) {
+              continue;
+            }
+            const existing = ordersById.get(order.orderId);
+            if (!existing || supersedesTwapOrder(order, existing)) {
+              ordersById.set(order.orderId, order);
+            }
           }
-          const existing = ordersById.get(order.orderId);
-          if (!existing || supersedesTwapOrder(order, existing)) {
-            ordersById.set(order.orderId, order);
-          }
-        }
-        const orders = [...ordersById.values()].sort(
-          (left, right) => right.startedAt - left.startedAt,
-        );
+          const orders = [...ordersById.values()].sort(
+            (left, right) => right.startedAt - left.startedAt,
+          );
 
-        // A streamed terminal schedule must reclaim HIP-3 collateral the same
-        // way a polled read does, or a consumer that replaced polling with
-        // this subscription strands manually transferred collateral. The
-        // listener is synchronous, so this runs detached and logs its own
-        // failures rather than rejecting into the stream.
-        this.#rebalanceStreamedTerminalTwaps(orders, params.accountId);
+          // A streamed terminal schedule must reclaim HIP-3 collateral the same
+          // way a polled read does, or a consumer that replaced polling with
+          // this subscription strands manually transferred collateral. The
+          // listener is synchronous, so this runs detached and logs its own
+          // failures rather than rejecting into the stream.
+          this.#rebalanceStreamedTerminalTwaps(orders, params.accountId);
 
-        return orders;
+          return orders;
+        },
       },
     });
   }
@@ -17415,6 +19271,34 @@ export class HyperLiquidProvider implements PerpsProvider {
   }
 
   /**
+   * Call back when the venue's `assetCtxs` push shows a listing or delisting.
+   *
+   * @param params - Callback and error handler.
+   * @returns A cleanup function to unsubscribe.
+   */
+  subscribeToMarketChanges(params: SubscribeMarketChangesParams): () => void {
+    let stop: (() => void) | undefined;
+    let closed = false;
+    const open = async (): Promise<void> => {
+      await this.#ensureClientsInitialized();
+      if (!closed) {
+        stop = this.#subscriptionService.subscribeToMarketChanges(params);
+      }
+    };
+    open().catch((error: unknown) => {
+      if (!closed) {
+        params.onError?.(
+          ensureError(error, 'HyperLiquidProvider.subscribeToMarketChanges'),
+        );
+      }
+    });
+    return () => {
+      closed = true;
+      stop?.();
+    };
+  }
+
+  /**
    * A coin's most recent public trades, newest first. The venue returns its
    * last 10 trades, so `limit` only caps that count.
    *
@@ -17511,6 +19395,9 @@ export class HyperLiquidProvider implements PerpsProvider {
       // Invalidate reads that started after disconnect completed but before
       // the clients switched networks.
       this.#lifecycleGeneration += 1;
+      this.#leverageWriteLedgers.clear();
+      this.#inFlightLeverageWrites.clear();
+      this.#leverageFallbackChains.clear();
       this.#walletService.setTestnetMode(newIsTestnet);
 
       const initializeResult = await this.initialize();
@@ -17572,6 +19459,10 @@ export class HyperLiquidProvider implements PerpsProvider {
   clearAgentSigners(): void {
     this.#agentSignersGeneration += 1;
     this.#agentSigners.clear();
+    // A set or cleared agent changes what validity readers report.
+    for (const subscriber of this.#agentValiditySubscribers) {
+      subscriber.refresh();
+    }
   }
 
   /**
@@ -17728,11 +19619,14 @@ export class HyperLiquidProvider implements PerpsProvider {
   }
 
   /**
-   * Project the isolated position that would remain after a proposed order.
+   * Project the position that would remain after a proposed order.
    *
    * Fetches the asset's margin table from cached meta so liquidation uses the
-   * maintenance tier at the resulting liquidation notional. Cross-margin
-   * positions return unsupported without a table lookup.
+   * maintenance tier at the resulting liquidation notional. A Cross position
+   * is projected from the position the selected account holds and priced
+   * against its Cross collateral and maintenance, as `#readCrossOrderAccount`
+   * reads them; without them, or when the account holds no Cross position in
+   * the market, only the margin is projected.
    *
    * @param params - Live position plus the proposed order.
    * @returns Discriminated preview; margin and liquidation are independently available.
@@ -17740,10 +19634,6 @@ export class HyperLiquidProvider implements PerpsProvider {
   async previewPositionModify(
     params: PositionModifyPreviewParams,
   ): Promise<PositionModifyPreviewResult> {
-    if (params.position.leverage.type === 'cross') {
-      return { status: 'unsupported', reason: 'cross_margin' };
-    }
-
     const { dex: dexName } = parseAssetName(params.position.symbol);
     let marginTiers = null;
 
@@ -17767,6 +19657,37 @@ export class HyperLiquidProvider implements PerpsProvider {
       );
     }
 
+    if (params.position.leverage.type === 'cross') {
+      let crossAccount: HyperLiquidCrossAccount | null = null;
+      let { position } = params;
+      try {
+        const context = await this.#readCrossOrderAccount({
+          asset: params.position.symbol,
+          positionSize: Number.parseFloat(params.size),
+          orderPrice: Number.parseFloat(params.price),
+          leverage: params.leverage,
+          isBuy: params.direction === 'long',
+        });
+        // The account's maintenance must already hold the modified position,
+        // projected as the account reads it.
+        if (context.status === 'ok' && context.hasPosition) {
+          crossAccount = context.crossAccount;
+          position = context.position;
+        }
+      } catch (error) {
+        this.#deps.debugLogger.log(
+          'HyperLiquidProvider: cross account unavailable for position preview',
+          { symbol: params.position.symbol, error },
+        );
+      }
+      return previewHyperLiquidCrossPositionModify({
+        ...params,
+        position,
+        marginTiers,
+        crossAccount,
+      });
+    }
+
     return previewHyperLiquidIsolatedPositionModify({
       ...params,
       marginTiers,
@@ -17777,6 +19698,11 @@ export class HyperLiquidProvider implements PerpsProvider {
    * Calculate liquidation price using HyperLiquid's formula
    * Formula: liq_price = price - side * margin_available / position_size / (1 - maintenanceMarginRatio * side)
    * where maintenanceMarginRatio = 1 / MAINTENANCE_LEVERAGE = 1 / (2 * max_leverage)
+   *
+   * Cross (`marginType: 'cross'`) delegates to `estimateCrossLiquidation`.
+   * Like the isolated estimate it resolves `'0'` when no positive price
+   * liquidates the resulting position (`none`), and rejects
+   * `LIQUIDATION_PRICE_UNAVAILABLE` when the estimate is `unavailable`.
    *
    * @param params - The operation parameters.
    * @returns A promise that resolves to the string result.
@@ -17807,23 +19733,17 @@ export class HyperLiquidProvider implements PerpsProvider {
       ) {
         throw new PerpsControllerError(unavailable, unavailable);
       }
-      let estimate: number | null;
-      try {
-        estimate = await this.#estimateOpeningCrossLiquidationPrice({
-          asset,
-          entryPrice,
-          positionSize,
-          isLong: direction === 'long',
-        });
-      } catch (error) {
-        throw new PerpsControllerError(unavailable, unavailable, undefined, {
-          cause: error,
-        });
-      }
-      if (estimate === null) {
+      const estimate = await this.estimateCrossLiquidation({
+        symbol: asset,
+        direction,
+        size: String(positionSize),
+        entryPrice: String(entryPrice),
+        leverage,
+      });
+      if (estimate.status === 'unavailable') {
         throw new PerpsControllerError(unavailable, unavailable);
       }
-      return String(estimate);
+      return estimate.status === 'price' ? estimate.price : '0';
     }
 
     // Get asset's max leverage to calculate maintenance margin
@@ -17876,26 +19796,118 @@ export class HyperLiquidProvider implements PerpsProvider {
   }
 
   /**
-   * Estimate a new cross position using the selected wallet and venue tiers.
+   * Liquidation price of the Cross position an order would leave: an opening,
+   * or an add, reduce or flip of the market's position, priced against the
+   * selected account's Cross collateral (`projectHyperLiquidCrossPositionModify`).
+   * A `feeAmountUsd` is taken from the collateral as the fill takes it;
+   * without one the estimate excludes the fee. Never rejects.
    *
-   * @param params - Sized order and its preview price.
-   * @param params.asset - Venue market symbol.
-   * @param params.entryPrice - Expected price at entry.
-   * @param params.positionSize - Absolute size in base units.
-   * @param params.isLong - Whether the new position is long.
-   * @returns The estimated price, or null if the preview is unavailable.
+   * @param params - The proposed Cross order.
+   * @returns `price`, `none` when no positive price liquidates the resulting
+   * position, or `unavailable` with the reason.
    */
-  async #estimateOpeningCrossLiquidationPrice({
+  async estimateCrossLiquidation(
+    params: EstimateCrossLiquidationParams,
+  ): Promise<CrossLiquidationEstimate> {
+    const { symbol, direction, leverage } = params;
+    const positionSize = Number.parseFloat(params.size);
+    const entryPrice = Number.parseFloat(params.entryPrice);
+    if (
+      !symbol ||
+      (direction !== 'long' && direction !== 'short') ||
+      !(positionSize > 0 && Number.isFinite(positionSize)) ||
+      !(entryPrice > 0 && Number.isFinite(entryPrice)) ||
+      !(leverage > 0 && Number.isFinite(leverage)) ||
+      // A fee that is given must be a usable amount; it is never guessed.
+      (params.feeAmountUsd !== undefined &&
+        !(params.feeAmountUsd >= 0 && Number.isFinite(params.feeAmountUsd)))
+    ) {
+      return crossLiquidationUnavailable('missing_inputs');
+    }
+
+    try {
+      const context = await this.#readCrossOrderAccount({
+        asset: symbol,
+        positionSize,
+        orderPrice: entryPrice,
+        leverage,
+        isBuy: direction === 'long',
+      });
+      if (context.status === 'unavailable') {
+        return context;
+      }
+      const projection = projectHyperLiquidCrossPositionModify({
+        position: context.position,
+        direction,
+        size: params.size,
+        price: params.entryPrice,
+        leverage,
+        // Without a fee the estimate excludes it.
+        feeAmountUsd: params.feeAmountUsd ?? 0,
+        marginTiers: context.marginTiers,
+        crossAccount: context.crossAccount,
+      });
+      if (projection.status !== 'open') {
+        return crossLiquidationUnavailable('missing_inputs');
+      }
+      const { liquidation } = projection;
+      if (liquidation.status === 'price') {
+        return { status: 'price', price: String(liquidation.price) };
+      }
+      return liquidation.status === 'covered_by_account'
+        ? { status: 'none', reason: 'covered_by_account' }
+        : crossLiquidationUnavailable('missing_inputs');
+    } catch (error) {
+      this.#deps.debugLogger.log(
+        'HyperLiquidProvider: Cross account unavailable for liquidation estimate',
+        { symbol, error },
+      );
+      return crossLiquidationUnavailable('account_unknown');
+    }
+  }
+
+  /**
+   * Read the selected account's Cross figures for an order on `asset`: its
+   * Cross collateral and maintenance, the market's tiers and the live
+   * position, flat when the account holds none.
+   *
+   * Standard accounts keep a separate clearinghouse per DEX. On a HIP-3 DEX
+   * with `useUnifiedAccount` off, placement moves margin in from another DEX
+   * when the DEX's withdrawable balance is below the order's required margin,
+   * and returns the excess afterwards (`#handleHip3PreOrder`, `#handleHip3PostOrderRebalance`).
+   * `hip3Funding` carries that balance and the required margin placement
+   * computes, so the estimate prices the DEX as placement leaves it.
+   *
+   * @param params - The proposed order.
+   * @param params.asset - Venue market symbol.
+   * @param params.positionSize - Order size in base units.
+   * @param params.orderPrice - Expected fill or limit price.
+   * @param params.leverage - Leverage placement sets on the asset.
+   * @param params.isBuy - Whether the order buys.
+   * @returns The Cross inputs, or why they are unavailable.
+   */
+  async #readCrossOrderAccount({
     asset,
-    entryPrice,
     positionSize,
-    isLong,
+    orderPrice,
+    leverage,
+    isBuy,
   }: {
     asset: string;
-    entryPrice: number;
     positionSize: number;
-    isLong: boolean;
-  }): Promise<number | null> {
+    orderPrice: number;
+    leverage: number;
+    isBuy: boolean;
+  }): Promise<
+    | {
+        status: 'ok';
+        crossAccount: HyperLiquidCrossAccount;
+        marginTiers: HyperLiquidMarginTier[] | null;
+        position: PositionModifyPreviewSource;
+        hasPosition: boolean;
+      }
+    | CrossLiquidationUnavailable
+  > {
     const generation = this.#lifecycleGeneration;
     const accountId = await this.getCurrentAccountId();
     const userAddress = this.#walletService.getUserAddress(accountId);
@@ -17908,23 +19920,145 @@ export class HyperLiquidProvider implements PerpsProvider {
           (market) => market.name === asset,
         ))
     ) {
-      return null;
+      return crossLiquidationUnavailable('missing_inputs');
     }
 
-    const infoClient = this.#clientService.getInfoClient();
-    const [mode, meta] = await Promise.all([
-      infoClient.userAbstraction({ user: userAddress }),
-      this.#getCachedMeta({ dexName: dex }),
-    ]);
+    const meta = await this.#getCachedMeta({ dexName: dex });
+    const currentAccount = await this.getCurrentAccountId();
     const market = meta.universe.find((item) => item.name === asset);
-    if (!market || !this.#isCrossMarginSupported(market)) {
-      return null;
+    if (
+      currentAccount !== accountId ||
+      generation !== this.#lifecycleGeneration
+    ) {
+      return crossLiquidationUnavailable('account_unknown');
+    }
+    if (!market || !isCrossMarginSupported(market)) {
+      return crossLiquidationUnavailable('missing_inputs');
     }
 
-    // An add, close or flip needs the existing position's change in
-    // maintenance. This preview only models an opening in a flat market.
-    let summary: CrossMarginSummary | undefined;
-    let spotCollateral: string | undefined;
+    const streamed = this.#subscriptionService.getFreshCrossMarginContext(
+      userAddress,
+      asset,
+    );
+    let context: CrossMarginContext | CrossLiquidationUnavailable;
+    if (streamed) {
+      const position = streamed.hasPosition
+        ? this.#subscriptionService
+            .getCachedPositionsForDex(dex ?? '', userAddress)
+            ?.find((item) => item.symbol === asset)
+        : undefined;
+      context =
+        streamed.hasPosition && !position
+          ? crossLiquidationUnavailable('account_unknown')
+          : {
+              status: 'ok',
+              summary: streamed.summary,
+              spotCollateral: streamed.spotCollateral,
+              position,
+            };
+    } else {
+      context = await this.#readCrossMarginContext(
+        asset,
+        accountId,
+        userAddress,
+        generation,
+      );
+    }
+    if (context.status === 'unavailable') {
+      return context;
+    }
+    const { summary, spotCollateral, position, withdrawable } = context;
+    // An isolated position in the market holds no Cross maintenance.
+    if (position !== undefined && position.leverage.type !== 'cross') {
+      return crossLiquidationUnavailable('missing_inputs');
+    }
+    const accountValue = getCrossCollateral(summary, spotCollateral);
+    if (
+      accountValue === undefined ||
+      summary === undefined ||
+      summary.maintenanceMargin.trim() === ''
+    ) {
+      return crossLiquidationUnavailable('missing_inputs');
+    }
+    const maintenanceMargin = Number(summary.maintenanceMargin);
+    if (!Number.isFinite(maintenanceMargin) || maintenanceMargin < 0) {
+      return crossLiquidationUnavailable('missing_inputs');
+    }
+    const crossAccount: HyperLiquidCrossAccount = {
+      accountValue,
+      maintenanceMargin,
+    };
+    // Placement moves funds to the DEX only without Unified Account.
+    if (
+      dex !== null &&
+      withdrawable !== undefined &&
+      !this.#useUnifiedAccount
+    ) {
+      crossAccount.hip3Funding = {
+        withdrawable,
+        requiredMargin: await this.#calculateHip3RequiredMargin({
+          symbol: asset,
+          dexName: dex,
+          positionSize,
+          orderPrice,
+          leverage,
+          isBuy,
+        }),
+      };
+      if (
+        (await this.getCurrentAccountId()) !== accountId ||
+        generation !== this.#lifecycleGeneration
+      ) {
+        return crossLiquidationUnavailable('account_unknown');
+      }
+    }
+    return {
+      status: 'ok',
+      crossAccount,
+      marginTiers: resolveHyperLiquidMarginTiers({
+        marginTableId: market.marginTableId,
+        maxLeverage: market.maxLeverage,
+        marginTables: meta.marginTables,
+      }),
+      position: position ?? {
+        symbol: asset,
+        size: '0',
+        entryPrice: '0',
+        positionValue: '0',
+        marginUsed: '0',
+        leverage: { type: 'cross', value: leverage },
+        liquidationPrice: null,
+        maxLeverage: market.maxLeverage,
+      },
+      hasPosition: position !== undefined,
+    };
+  }
+
+  /**
+   * Read Cross inputs when live account coverage is incomplete.
+   *
+   * Unified accounts share Cross collateral across DEXs. Standard accounts
+   * keep one clearinghouse per DEX, so a HIP-3 market reads its own DEX and
+   * also returns its withdrawable balance for `#readCrossOrderAccount`.
+   *
+   * @param asset - The proposed position's market.
+   * @param accountId - Selected account when the quote began.
+   * @param userAddress - Venue address for the selected account.
+   * @param generation - Provider lifecycle when the quote began.
+   * @returns Confirmed margin inputs and any open position: `provider` for
+   * an account mode without a Cross estimate, `account_unknown` when the
+   * reads do not describe the selected account.
+   */
+  async #readCrossMarginContext(
+    asset: string,
+    accountId: CaipAccountId,
+    userAddress: Hex,
+    generation: number,
+  ): Promise<CrossMarginContext | CrossLiquidationUnavailable> {
+    const { dex } = parseAssetName(asset);
+    const infoClient = this.#clientService.getInfoClient();
+    const mode = await infoClient.userAbstraction({ user: userAddress });
+    let context: CrossMarginContext;
     if (mode === HL_UNIFIED_ACCOUNT_MODE) {
       const [account, positions] = await Promise.all([
         this.#readAccountState({ accountId, throwOnUnavailable: true }, mode),
@@ -17935,27 +20069,36 @@ export class HyperLiquidProvider implements PerpsProvider {
           includeProtection: false,
         }),
       ]);
-      if (positions.some((position) => position.symbol === asset)) {
-        return null;
+      context = {
+        status: 'ok',
+        summary: account.crossMarginSummary,
+        spotCollateral: account.spotCollateral,
+        position: positions.find((position) => position.symbol === asset),
+      };
+    } else if (isHyperLiquidStandardMode(mode)) {
+      const state = await infoClient.clearinghouseState(
+        dex === null ? { user: userAddress } : { user: userAddress, dex },
+      );
+      const assetPosition = state.assetPositions.find(
+        ({ position }) => position.coin === asset && Number(position.szi) !== 0,
+      );
+      context = {
+        status: 'ok',
+        summary: adaptAccountStateFromSDK(state).crossMarginSummary,
+        spotCollateral: '0',
+        position:
+          assetPosition &&
+          adaptPositionFromSDK(assetPosition, state.crossMarginSummary),
+      };
+      if (dex !== null) {
+        const withdrawable = Number.parseFloat(state.withdrawable);
+        if (!Number.isFinite(withdrawable)) {
+          return crossLiquidationUnavailable('account_unknown');
+        }
+        context.withdrawable = withdrawable;
       }
-      summary = account.crossMarginSummary;
-      spotCollateral = account.spotCollateral;
-    } else if ((mode === 'disabled' || mode === 'default') && dex === null) {
-      // Standard mode keeps separate DEX margin pools. A HIP-3 addition may
-      // first move collateral into its DEX, which this preview cannot model.
-      const state = await infoClient.clearinghouseState({ user: userAddress });
-      if (
-        state.assetPositions.some(
-          ({ position }) =>
-            position.coin === asset && Number(position.szi) !== 0,
-        )
-      ) {
-        return null;
-      }
-      summary = adaptAccountStateFromSDK(state).crossMarginSummary;
-      spotCollateral = '0';
     } else {
-      return null;
+      return crossLiquidationUnavailable('provider');
     }
 
     // Account setup can migrate the same wallet while the exchange reads are
@@ -17969,39 +20112,9 @@ export class HyperLiquidProvider implements PerpsProvider {
       currentAccount !== accountId ||
       generation !== this.#lifecycleGeneration
     ) {
-      return null;
+      return crossLiquidationUnavailable('account_unknown');
     }
-    const accountValue = getCrossCollateral(summary, spotCollateral);
-    if (
-      accountValue === undefined ||
-      summary === undefined ||
-      summary.maintenanceMargin.trim() === ''
-    ) {
-      return null;
-    }
-    const priorMaintenance = Number(summary.maintenanceMargin);
-    if (!Number.isFinite(priorMaintenance) || priorMaintenance < 0) {
-      return null;
-    }
-    const marginTiers = resolveHyperLiquidMarginTiers({
-      marginTableId: market.marginTableId,
-      maxLeverage: market.maxLeverage,
-      marginTables: meta.marginTables,
-    });
-    const addedMaintenance = estimateCrossMaintenanceMargin([
-      { notional: entryPrice * positionSize, marginTiers },
-    ]);
-    if (addedMaintenance === null) {
-      return null;
-    }
-    return estimateCrossLiquidationPrice({
-      isLong,
-      markPrice: entryPrice,
-      positionSize,
-      accountValue,
-      maintenanceMargin: priorMaintenance + addedMaintenance,
-      marginTiers,
-    });
+    return context;
   }
 
   /**
@@ -18179,6 +20292,7 @@ export class HyperLiquidProvider implements PerpsProvider {
     });
 
     // Try to get user-specific rates if wallet is connected
+    let mustRead = false;
     try {
       const userAddress = await this.#walletService.getUserAddressWithDefault();
       this.#assertProviderLifecycleCurrent(
@@ -18192,7 +20306,7 @@ export class HyperLiquidProvider implements PerpsProvider {
       });
 
       // Check cache first
-      if (this.#isFeeCacheValid(userAddress)) {
+      if (!params.skipCache && this.#isFeeCacheValid(userAddress)) {
         const cached = this.#userFeeCache.get(userAddress);
         if (cached) {
           // Same maker/taker decision as the base rates above, including the
@@ -18223,6 +20337,7 @@ export class HyperLiquidProvider implements PerpsProvider {
           });
         }
       } else {
+        mustRead = params.skipCache === true;
         this.#deps.debugLogger.log(
           'Fetching Fresh Fee Rates from HyperLiquid API',
           {
@@ -18244,9 +20359,7 @@ export class HyperLiquidProvider implements PerpsProvider {
         );
         this.#clientService.ensureInitialized();
         const infoClient = this.#clientService.getInfoClient();
-        const userFees = await infoClient.userFees({
-          user: userAddress,
-        });
+        const userFees = await this.#readUserFees(infoClient, userAddress);
 
         this.#deps.debugLogger.log('HyperLiquid userFees API Response', {
           userCrossRate: userFees.userCrossRate,
@@ -18394,7 +20507,11 @@ export class HyperLiquidProvider implements PerpsProvider {
         error,
         'HyperLiquidProvider.getFeeSchedule',
       );
-      if (safeError.message === PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE) {
+      // A caller that asked for the venue's own rates gets no base rates.
+      if (
+        mustRead ||
+        safeError.message === PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE
+      ) {
         throw safeError;
       }
       this.#deps.debugLogger.log(
@@ -18512,6 +20629,32 @@ export class HyperLiquidProvider implements PerpsProvider {
   }
 
   /**
+   * Read an account's venue fees, sharing a read that is under way: one change
+   * makes every open fee stream ask at once.
+   *
+   * @param infoClient - The client to read with.
+   * @param userAddress - The account.
+   * @returns The venue's answer.
+   */
+  async #readUserFees(
+    infoClient: InfoClient,
+    userAddress: Hex,
+  ): Promise<UserFeesResponse> {
+    const reads =
+      this.#userFeeReads.get(infoClient) ??
+      new Map<Hex, Promise<UserFeesResponse>>();
+    this.#userFeeReads.set(infoClient, reads);
+    let read = reads.get(userAddress);
+    if (!read) {
+      read = infoClient.userFees({ user: userAddress }).finally(() => {
+        reads.delete(userAddress);
+      });
+      reads.set(userAddress, read);
+    }
+    return await read;
+  }
+
+  /**
    * Clear fee cache for a specific user or all users
    *
    * @param userAddress - Optional address to clear cache for
@@ -18611,6 +20754,23 @@ export class HyperLiquidProvider implements PerpsProvider {
           async (session) => await this.#rebalanceChaseSession(session),
         ),
       );
+      // A dispatched child may still be live. Release its watch without claiming
+      // a refusal: once this registry is gone there can be no reconciliation.
+      for (const [handle, session] of this.#chaseSessions) {
+        if (
+          session.pendingInitialPlacement &&
+          !session.settledReported &&
+          session.unresolvedSubmission
+        ) {
+          session.settledReported = true;
+          this.#onWaitingChaseSettled?.({
+            handle,
+            outcome: 'unconfirmed',
+            timestamp: Date.now(),
+            providerId: this.protocolId,
+          });
+        }
+      }
       this.#chaseSessions.clear();
       this.#chaseTerminations.clear();
       this.#terminatedChaseHandles.clear();
@@ -18622,6 +20782,9 @@ export class HyperLiquidProvider implements PerpsProvider {
       this.clearFeeCache();
       this.#accountSupportByContext.clear();
       this.#accountSupportExpiresAt.clear();
+      this.#leverageWriteLedgers.clear();
+      this.#inFlightLeverageWrites.clear();
+      this.#leverageFallbackChains.clear();
       this.#referralCheckCache.clear();
       this.#builderFeeCheckCache.clear();
       this.#builderFeeRefusals.clear();

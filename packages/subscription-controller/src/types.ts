@@ -152,10 +152,12 @@ export const CRYPTO_PAYMENT_METHOD_ERRORS = {
     'approval_transaction_max_verification_attempts_reached',
   INSUFFICIENT_BALANCE: 'insufficient_balance',
   INSUFFICIENT_ALLOWANCE: 'insufficient_allowance',
+  ACCOUNT_MIGRATING: 'account_migrating',
 } as const;
 
 export type CryptoPaymentMethodError =
-  (typeof CRYPTO_PAYMENT_METHOD_ERRORS)[keyof typeof CRYPTO_PAYMENT_METHOD_ERRORS];
+  | (typeof CRYPTO_PAYMENT_METHOD_ERRORS)[keyof typeof CRYPTO_PAYMENT_METHOD_ERRORS]
+  | (string & {});
 
 /**
  * Errors returned by the Subscription API after crypto payment execution.
@@ -171,10 +173,12 @@ export const CRYPTO_PAYMENT_ERRORS = {
   DELEGATION_REVOKED: 'delegation_revoked',
   RECIPIENT_NOT_ALLOWLISTED: 'recipient_not_allowlisted',
   INTERNAL_SERVER_ERROR: 'internal_server_error',
+  ACCOUNT_MIGRATING: 'account_migrating',
 } as const;
 
 export type CryptoPaymentError =
-  (typeof CRYPTO_PAYMENT_ERRORS)[keyof typeof CRYPTO_PAYMENT_ERRORS];
+  | (typeof CRYPTO_PAYMENT_ERRORS)[keyof typeof CRYPTO_PAYMENT_ERRORS]
+  | (string & {});
 
 export const MODAL_TYPE = {
   A: 'A',
@@ -188,7 +192,7 @@ export type Currency = 'usd';
 
 export type Product = {
   name: ProductType;
-  currency: Currency;
+  currency: string;
   unitAmount: number;
   unitDecimals: number;
 };
@@ -231,7 +235,8 @@ export type SubscriptionInvoice = {
 
 export type SubscriptionCardPaymentMethod = {
   type: Extract<PaymentType, 'card'>;
-  card: {
+  /** Omitted when the API returns missing or invalid card details. */
+  card?: {
     brand: string;
     /** display brand account for dual brand card */
     displayBrand?: string;
@@ -241,7 +246,8 @@ export type SubscriptionCardPaymentMethod = {
 
 export type SubscriptionCryptoPaymentMethod = {
   type: Extract<PaymentType, 'crypto'>;
-  crypto: {
+  /** Omitted when the API returns missing or invalid crypto details. */
+  crypto?: {
     payerAddress: Hex;
     chainId: Hex;
     tokenSymbol: string;
@@ -261,7 +267,7 @@ export type GetSubscriptionsResponse = {
   /** The last subscription that user has subscribed to if any. */
   lastSubscription?: Subscription;
   /** The reward account ID if user has linked rewards to the subscription. */
-  rewardAccountId?: CaipAccountId;
+  rewardAccountId?: string;
 };
 
 /**
@@ -299,6 +305,11 @@ type SubscriptionBenefitsProducts = {
 
 export type SubscriptionBenefitsResponse = {
   eligible: boolean;
+  benefitPeriodId?: string | null;
+  benefitPeriodStart?: string | null;
+  /** Exclusive end of the monthly benefit window (ISO 8601). */
+  benefitPeriodEnd?: string | null;
+  /** @deprecated Use `benefitPeriodId`. */
   billingPeriodId: string | null;
   products: SubscriptionBenefitsProducts;
 };
@@ -308,6 +319,10 @@ export type SubscriptionBenefitsResponse = {
  */
 export type SubscriptionBenefitsState = SubscriptionBenefitsProducts & {
   billingPeriodId: string | null;
+  benefitPeriodId?: string | null;
+  benefitPeriodStart?: string | null;
+  /** Exclusive end of the monthly benefit window (ISO 8601). */
+  benefitPeriodEnd?: string | null;
 };
 
 export type StartSubscriptionRequest = {
@@ -765,6 +780,13 @@ export type ISubscriptionService = {
   updatePaymentMethodCrypto(
     request: UpdatePaymentMethodCryptoRequest,
   ): Promise<void>;
+  replacePaymentMethod(
+    request: ReplacePaymentMethodRequest,
+  ): Promise<ReplacePaymentMethodResponse>;
+  payLastInvoice(request: { subscriptionId: string }): Promise<Subscription>;
+  verifyPaymentMethod(request: {
+    subscriptionId: string;
+  }): Promise<Subscription>;
   getSubscriptionsEligibilities(
     request?: GetSubscriptionsEligibilitiesRequest,
   ): Promise<SubscriptionEligibility[]>;
@@ -835,7 +857,9 @@ type UpdatePaymentMethodCryptoRequestBase = {
 /**
  * ERC-20 approval crypto payment-method update request.
  *
- * `rawTransaction` may be omitted when retrying after a balance top-up.
+ * Omitting `rawTransaction` retries the charge after a balance top-up through
+ * a route the Subscription API has deprecated. Use
+ * `SubscriptionController:retryCryptoCharge` to retry instead.
  */
 export type UpdateErc20PaymentMethodCryptoRequest =
   UpdatePaymentMethodCryptoRequestBase & {
@@ -867,6 +891,44 @@ export type UpdateDelegationPaymentMethodCryptoRequest =
 export type UpdatePaymentMethodCryptoRequest =
   | UpdateErc20PaymentMethodCryptoRequest
   | UpdateDelegationPaymentMethodCryptoRequest;
+
+type ReplaceCryptoPaymentMethodBase = {
+  chainId: Hex;
+  payerAddress: Hex;
+  tokenSymbol: string;
+  recurringInterval?: RecurringInterval;
+};
+
+/**
+ * ERC-20 approval payload of `POST /subscriptions/:id/payment-method`.
+ */
+export type ReplaceErc20PaymentMethod = ReplaceCryptoPaymentMethodBase & {
+  authMethod: typeof CRYPTO_AUTH_METHODS.ERC20_APPROVAL;
+  rawTransaction: Hex;
+  billingCycles: number;
+  delegationHash?: never;
+};
+
+/**
+ * Delegation payload of `POST /subscriptions/:id/payment-method`.
+ */
+export type ReplaceDelegationPaymentMethod = ReplaceCryptoPaymentMethodBase & {
+  authMethod: typeof CRYPTO_AUTH_METHODS.DELEGATION;
+  delegationHash: Hex;
+  rawTransaction?: never;
+};
+
+/**
+ * Request of `POST /subscriptions/:id/payment-method`. Crypto only. Use
+ * `updatePaymentMethod` for card.
+ */
+export type ReplacePaymentMethodRequest = {
+  subscriptionId: string;
+  type: Extract<PaymentType, 'crypto'>;
+  crypto: ReplaceErc20PaymentMethod | ReplaceDelegationPaymentMethod;
+};
+
+export type ReplacePaymentMethodResponse = Subscription;
 
 export type BillingPortalResponse = {
   url: string;

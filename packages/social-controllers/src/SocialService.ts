@@ -43,6 +43,7 @@ import type {
   Position,
   PositionsResponse,
   QuoteTokensResponse,
+  SupportedNetworksResponse,
   ReactToCommentOptions,
   RemoveCommentReactionOptions,
   SwapCommentResponse,
@@ -68,6 +69,7 @@ import {
   PositionStruct,
   PositionsResponseStruct,
   QuoteTokensResponseStruct,
+  SupportedNetworksResponseStruct,
   SwapCommentResponseStruct,
   TraderProfileResponseStruct,
   UnfollowResponseStruct,
@@ -100,8 +102,6 @@ const MESSENGER_EXPOSED_METHODS = [
   'createCopyTradeIntent',
   'follow',
   'unfollow',
-  'optOutOfLeaderboard',
-  'optInToLeaderboard',
   'refreshNotificationPreferencesCache',
   'block',
   'unblockProfile',
@@ -109,6 +109,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'fetchBlockedContent',
   'fetchModerationStatus',
   'fetchQuoteTokens',
+  'fetchSupportedNetworks',
   'fetchTrendingGifs',
   'searchGifs',
 ] as const;
@@ -1077,52 +1078,6 @@ export class SocialService extends BaseDataService<
   }
 
   /**
-   * Opts the current user out of the PnL leaderboard.
-   */
-  async optOutOfLeaderboard(): Promise<void> {
-    await this.fetchQuery({
-      queryKey: [`${this.name}:optOutOfLeaderboard`],
-      staleTime: 0,
-      queryFn: async () => {
-        const url = `${this.#v1Url}/leaderboard/opt-out`;
-        const authHeaders = await this.#getAuthHeaders();
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: authHeaders,
-        });
-        SocialService.#throwIfNotOk(
-          response,
-          SocialServiceErrorMessage.LEADERBOARD_OPT_OUT_FAILED,
-        );
-        return null;
-      },
-    });
-  }
-
-  /**
-   * Opts the current user back into the PnL leaderboard.
-   */
-  async optInToLeaderboard(): Promise<void> {
-    await this.fetchQuery({
-      queryKey: [`${this.name}:optInToLeaderboard`],
-      staleTime: 0,
-      queryFn: async () => {
-        const url = `${this.#v1Url}/leaderboard/opt-in`;
-        const authHeaders = await this.#getAuthHeaders();
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: authHeaders,
-        });
-        SocialService.#throwIfNotOk(
-          response,
-          SocialServiceErrorMessage.LEADERBOARD_OPT_IN_FAILED,
-        );
-        return null;
-      },
-    });
-  }
-
-  /**
    * Asks the social-api to refresh its cached copy of the current user's
    * notification preferences.
    *
@@ -1371,6 +1326,36 @@ export class SocialService extends BaseDataService<
           );
         }
         return quoteTokens;
+      },
+    });
+  }
+
+  /**
+   * Fetches the networks social-api supports.
+   *
+   * Calls `GET ${baseUrl}/supportedNetworks`.
+   *
+   * @returns CAIP-2 chain ids, split into fully and partially supported.
+   */
+  async fetchSupportedNetworks(): Promise<SupportedNetworksResponse> {
+    return await this.fetchQuery({
+      queryKey: [`${this.name}:fetchSupportedNetworks`],
+      queryFn: async () => {
+        const authHeaders = await this.#getAuthHeaders();
+        const response = await fetch(`${this.#v1Url}/supportedNetworks`, {
+          headers: authHeaders,
+        });
+        SocialService.#throwIfNotOk(
+          response,
+          SocialServiceErrorMessage.FETCH_SUPPORTED_NETWORKS_FAILED,
+        );
+        const supportedNetworks = (await response.json()) as unknown;
+        if (!is(supportedNetworks, SupportedNetworksResponseStruct)) {
+          throw new Error(
+            SocialServiceErrorMessage.FETCH_SUPPORTED_NETWORKS_INVALID_RESPONSE,
+          );
+        }
+        return supportedNetworks;
       },
     });
   }

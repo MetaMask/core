@@ -1,6 +1,6 @@
 {
   "name": "@metamask/polling-controller",
-  "version": "17.0.0",
+  "version": "17.1.0",
   "description": "Polling Controller is the base for controllers that polling by networkClientId",
   "keywords": [
     "Ethereum",
@@ -51,7 +51,7 @@
   },
   "dependencies": {
     "@metamask/base-controller": "^10.1.0",
-    "@metamask/utils": "^12.0.2",
+    "@metamask/utils": "^12.1.0",
     "fast-json-stable-stringify": "^2.1.0",
     "uuid": "^14.0.3"
   },
@@ -63,8 +63,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.3.8",
-    "vitest": "5.1.1"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

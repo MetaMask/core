@@ -19,8 +19,12 @@ function safeStripHexPrefix(str: string): string {
   return remove0x(str);
 }
 
+const HEX_DATA_REGEX = /^[0-9a-f]*$/iu;
+
 /**
  * This function converts a hex string to text if it's not a 32 byte hex string.
+ * Values that are not valid hex, such as plain text messages, are returned
+ * unchanged.
  *
  * @param hexValue - The hex string to convert to text
  * @returns The text representation of the hex string
@@ -28,6 +32,9 @@ function safeStripHexPrefix(str: string): string {
 function msgHexToText(hexValue: string): string {
   try {
     const stripped = safeStripHexPrefix(hexValue);
+    if (!HEX_DATA_REGEX.test(stripped) || stripped.length % 2 !== 0) {
+      return hexValue;
+    }
     // TODO: Use `@metamask/utils` version of this function to avoid Buffer
     // usage here.
     // eslint-disable-next-line no-restricted-globals

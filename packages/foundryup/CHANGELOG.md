@@ -13,11 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Bump `tar` from `^7.4.3` to `^7.5.23` ([#10444](https://github.com/MetaMask/core/pull/10444), [#11645](https://github.com/MetaMask/core/pull/11645))
+- Bump `tar` from `^7.4.3` to `^8.1.2` ([#10444](https://github.com/MetaMask/core/pull/10444), [#11645](https://github.com/MetaMask/core/pull/11645), [#11793](https://github.com/MetaMask/core/pull/11793), [#11896](https://github.com/MetaMask/core/pull/11896), [#11946](https://github.com/MetaMask/core/pull/11946), [#11953](https://github.com/MetaMask/core/pull/11953), [#11965](https://github.com/MetaMask/core/pull/11965))
 - Bump `yargs` from `^17.7.2` to `^18.2.0` ([#10446](https://github.com/MetaMask/core/pull/10446), [#10603](https://github.com/MetaMask/core/pull/10603))
-- Bump `minipass` from `^7.1.2` to `^7.1.3` ([#10725](https://github.com/MetaMask/core/pull/10725))
 - Bump `yargs-parser` from `^21.1.1` to `^22.0.0` ([#10604](https://github.com/MetaMask/core/pull/10604))
 - Bump `unzipper` from `^0.12.3` to `^0.12.5` ([#11645](https://github.com/MetaMask/core/pull/11645))
+- Remove the direct `minipass` dependency ([#11896](https://github.com/MetaMask/core/pull/11896))
 
 ## [2.0.0]
 

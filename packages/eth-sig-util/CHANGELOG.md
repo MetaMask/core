@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
+- Bump `@ethereumjs/util` from `^9.1.0` to `^10.1.3` ([#11659](https://github.com/MetaMask/core/pull/11659))
+- Bump `@ethereumjs/rlp` from `^5.0.2` to `^10.1.3` ([#11907](https://github.com/MetaMask/core/pull/11907))
+
+### Fixed
+
+- **BREAKING:** Stop truncating encoded `address` values to 20 bytes in `signTypedData` ([#11875](https://github.com/MetaMask/core/pull/11875))
+  - Address strings that are longer than 20 bytes are now rejected with an error instead of being silently shortened, so callers that relied on the previous behavior will now see a validation error.
+
 ## [10.0.1]
 
 ### Fixed
