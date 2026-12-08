@@ -152,12 +152,12 @@ export function createSessionCapabilitiesCache({
     if (!pending) {
       pending = computeAndCache(key, params);
       cache.set(key, { timestamp: 0, pending });
+      if (!waitOnCold) {
+        // Nobody awaits this computation, so avoid an unhandled rejection.
+        pending.catch(() => undefined);
+      }
     }
-    if (waitOnCold) {
-      return pending;
-    }
-    pending.catch(() => undefined);
-    return Promise.resolve({});
+    return waitOnCold ? pending : Promise.resolve({});
   };
 
   return {
