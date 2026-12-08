@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Uncategorized
+
+- test: switch coverage provider from V8 back to Istanbul ([#11979](https://github.com/MetaMask/core/pull/11979))
+- chore(deps): bump the external-non-major group across 1 directory with 7 updates ([#11965](https://github.com/MetaMask/core/pull/11965))
+- Release 1482.0.0 ([#11941](https://github.com/MetaMask/core/pull/11941))
+- Release 1480.0.0 ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Release 1479.0.0 ([#11926](https://github.com/MetaMask/core/pull/11926))
+- Release 1471.0.0 ([#11851](https://github.com/MetaMask/core/pull/11851))
+
 ### Added
 
 - Add `perpsAccess` controller state: venue access for the selected wallet, resolved from the backend access policy (`GET /v1/perps/access-policy`) while the `perpsAccessEnabled` remote flag is on, and `null` while it is off ([#11700](https://github.com/MetaMask/core/pull/11700))
