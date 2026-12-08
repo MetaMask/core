@@ -333,9 +333,10 @@ describe('HyperLiquidSubscriptionService', () => {
         return Promise.resolve(mockSubscription);
       }),
       userFills: vi.fn((_params: any, callback: any) => {
-        // Simulate order fill data
+        // Simulate initial userFills snapshot delivered on subscribe
         setTimeout(() => {
           callback({
+            isSnapshot: true,
             fills: [
               {
                 oid: 12345,
@@ -2201,6 +2202,28 @@ describe('HyperLiquidSubscriptionService', () => {
     });
 
     it('should transform order fill data correctly', async () => {
+      mockSubscriptionClient.userFills.mockImplementationOnce(
+        (_params: any, callback: any) => {
+          setTimeout(() => {
+            callback({
+              fills: [
+                {
+                  oid: 12345,
+                  coin: 'BTC',
+                  side: 'B',
+                  sz: '0.1',
+                  px: '50000',
+                  fee: '5',
+                  time: Date.now(),
+                },
+              ],
+            });
+          }, 0);
+          return Promise.resolve({
+            unsubscribe: vi.fn().mockResolvedValue(undefined),
+          });
+        },
+      );
       const mockCallback = vi.fn();
 
       const unsubscribe = service.subscribeToOrderFills({

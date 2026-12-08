@@ -8,6 +8,7 @@ import type {
   ClearinghouseStateWsEvent,
   OpenOrdersWsEvent,
   OrderUpdatesWsEvent,
+  UserFillsWsEvent,
 } from '@nktkas/hyperliquid';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
@@ -29,7 +30,11 @@ type LiveClient = NonNullable<
 >;
 type FakeClient = Pick<
   LiveClient,
-  'webData3' | 'clearinghouseState' | 'openOrders' | 'orderUpdates'
+  | 'webData3'
+  | 'clearinghouseState'
+  | 'openOrders'
+  | 'orderUpdates'
+  | 'userFills'
 >;
 type OrderStatus = OrderUpdatesWsEvent[number]['status'];
 
@@ -83,6 +88,9 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
   let orderUpdatesListeners: ((data: OrderUpdatesWsEvent) => void)[];
   let orderUpdatesErrorHandlers: (((error: Error) => void) | undefined)[];
   let orderUpdatesSubscriptions: { unsubscribe: Mock<() => Promise<void>> }[];
+  let userFillsListeners: ((data: UserFillsWsEvent) => void)[];
+  let userFillsErrorHandlers: (((error: Error) => void) | undefined)[];
+  let userFillsSubscriptions: { unsubscribe: Mock<() => Promise<void>> }[];
   let published: Order[][];
   let publishedPositions: Position[][];
 
@@ -128,6 +136,45 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
 
   const updates = (statuses: Parameters<typeof frames>[0]): void => {
     orderUpdatesListeners.at(-1)?.(frames(statuses));
+  };
+
+  const fillRow = (
+    overrides: Partial<UserFillsWsEvent['fills'][number]> = {},
+  ): UserFillsWsEvent['fills'][number] => ({
+    coin: 'BTC',
+    px: '40000',
+    sz: '0.6',
+    side: 'B',
+    time: 200,
+    startPosition: '0',
+    dir: 'Open Long',
+    closedPnl: '0',
+    hash: '0x0000000000000000000000000000000000000000000000000000000000000001',
+    oid: 100,
+    crossed: false,
+    fee: '1',
+    tid: 1,
+    feeToken: 'USDC',
+    twapId: null,
+    ...overrides,
+  });
+
+  const emitUserFills = (
+    fills: UserFillsWsEvent['fills'],
+    options: { isSnapshot?: true; user?: Hex; broadcastAll?: boolean } = {},
+  ): void => {
+    const payload: UserFillsWsEvent = {
+      user: options.user ?? USER,
+      fills,
+      ...(options.isSnapshot === true ? { isSnapshot: true } : {}),
+    };
+    if (options.broadcastAll) {
+      for (const listener of userFillsListeners) {
+        listener(payload);
+      }
+      return;
+    }
+    userFillsListeners.at(-1)?.(payload);
   };
 
   const listed = (): { id: string; symbol: string; size: string }[] =>
@@ -247,6 +294,15 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
         return sub;
       },
     ),
+    userFills: vi.fn<FakeClient['userFills']>(
+      async (_params, listener, options) => {
+        userFillsListeners.push(listener);
+        userFillsErrorHandlers.push(options?.onError);
+        const sub = subscription();
+        userFillsSubscriptions.push(sub);
+        return sub;
+      },
+    ),
   });
 
   /**
@@ -301,6 +357,9 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
     orderUpdatesListeners = [];
     orderUpdatesErrorHandlers = [];
     orderUpdatesSubscriptions = [];
+    userFillsListeners = [];
+    userFillsErrorHandlers = [];
+    userFillsSubscriptions = [];
     published = [];
     publishedPositions = [];
     client = createClient();
@@ -2571,5 +2630,395 @@ describe('HyperLiquidSubscriptionService open orders reconciliation', () => {
 
     unsubPositions();
     unsubOrders();
+  });
+
+  it('reconciles a 0.6 BTC partial fill delivered only on userFills while withholding both openOrders and clearinghouseState snapshots', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubPositions = service.subscribeToPositions({
+      callback: (positions) => publishedPositions.push(positions),
+    });
+    await flush();
+
+    flatAccount('', 100);
+    flatAccount(HIP3_DEX, 100);
+    snapshot('', [row(100, { sz: '1', origSz: '1' })]);
+    snapshot(HIP3_DEX, []);
+
+    expect(listed()).toStrictEqual([{ id: '100', symbol: 'BTC', size: '1' }]);
+    expect(service.getCachedPositionsForDex('', USER)).toStrictEqual([]);
+    expect(service.getFreshPositionsForAllDexs(false, USER)).toStrictEqual([]);
+
+    // Deliver ONLY a live userFills event for 0.6 BTC — no orderUpdates,
+    // no openOrders snapshot, and no clearinghouseState snapshot.
+    emitUserFills([
+      fillRow({ oid: 100, coin: 'BTC', sz: '0.6', time: 200, tid: 1 }),
+    ]);
+
+    // Displayed remainder updates immediately with exact decimal math ('0.4'),
+    // raw cached order preserves origSz, and the position-cache guard is armed.
+    expect(listed()).toStrictEqual([{ id: '100', symbol: 'BTC', size: '0.4' }]);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([
+      expect.objectContaining({ oid: 100, sz: '0.4', origSz: '1' }),
+    ]);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+    expect(service.getFreshPositionsForAllDexs(false, USER)).toBeNull();
+    // Unrelated HIP-3 DEX position cache remains live.
+    expect(service.getCachedPositionsForDex(HIP3_DEX, USER)).toStrictEqual([]);
+
+    // Delayed pre-fill clearinghouseState cannot clear the guard.
+    flatAccount('', 150);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+
+    // Catch-up clearinghouseState at t>=200 clears the guard.
+    openLongBtcPosition('', 200);
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+    expect(service.getFreshPositionsForAllDexs(false, USER)).toHaveLength(1);
+
+    unsubPositions();
+    unsubOrders();
+  });
+
+  it('deduplicates repeated live userFills by tid, fallback key, and concurrent subscribeToOrderFills listeners', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubFills = service.subscribeToOrderFills({
+      callback: vi.fn(),
+    });
+    await flush();
+
+    snapshot('', [
+      row(101, { sz: '1', origSz: '1' }),
+      row(102, { sz: '1', origSz: '1' }),
+    ]);
+    snapshot(HIP3_DEX, []);
+
+    // Same fill delivered across both userFills listeners (reconciliation +
+    // subscribeToOrderFills) and then replayed a second time must only
+    // decrement once.
+    const dupWithTid = fillRow({
+      oid: 101,
+      coin: 'BTC',
+      sz: '0.6',
+      time: 200,
+      tid: 42,
+    });
+    emitUserFills([dupWithTid], { broadcastAll: true });
+    emitUserFills([dupWithTid], { broadcastAll: true });
+
+    // Fill missing tid is deduplicated via composite fallback key.
+    const dupWithoutTid = {
+      ...fillRow({ oid: 102, coin: 'BTC', sz: '0.6', time: 210 }),
+      tid: undefined as unknown as number,
+    };
+    emitUserFills([dupWithoutTid], { broadcastAll: true });
+    emitUserFills([dupWithoutTid], { broadcastAll: true });
+
+    expect(listed()).toStrictEqual([
+      { id: '101', symbol: 'BTC', size: '0.4' },
+      { id: '102', symbol: 'BTC', size: '0.4' },
+    ]);
+
+    unsubFills();
+    unsubOrders();
+  });
+
+  it('ignores snapshot userFills payloads (isSnapshot: true) for order reconciliation and position invalidation', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubPositions = service.subscribeToPositions({
+      callback: (positions) => publishedPositions.push(positions),
+    });
+    await flush();
+
+    flatAccount('', 100);
+    flatAccount(HIP3_DEX, 100);
+    snapshot('', [row(103, { sz: '1', origSz: '1' })]);
+    snapshot(HIP3_DEX, []);
+
+    emitUserFills(
+      [fillRow({ oid: 103, coin: 'BTC', sz: '0.6', time: 200, tid: 77 })],
+      { isSnapshot: true },
+    );
+
+    expect(listed()).toStrictEqual([{ id: '103', symbol: 'BTC', size: '1' }]);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([
+      expect.objectContaining({ oid: 103, sz: '1', origSz: '1' }),
+    ]);
+    expect(service.getCachedPositionsForDex('', USER)).toStrictEqual([]);
+
+    unsubPositions();
+    unsubOrders();
+  });
+
+  it('removes orders immediately on full fills via userFills (cumulative and single fill) and blocks stale snapshot resurrection', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubPositions = service.subscribeToPositions({
+      callback: (positions) => publishedPositions.push(positions),
+    });
+    await flush();
+
+    flatAccount('', 100);
+    flatAccount(HIP3_DEX, 100);
+    snapshot('', [
+      row(104, { sz: '1', origSz: '1' }),
+      row(105, { sz: '1', origSz: '1' }),
+    ]);
+    snapshot(HIP3_DEX, []);
+
+    // Order 104: two partial fills summing to 1.0 BTC (0.6 + 0.4).
+    emitUserFills([
+      fillRow({ oid: 104, coin: 'BTC', sz: '0.6', time: 200, tid: 10 }),
+    ]);
+    expect(listed()).toStrictEqual([
+      { id: '104', symbol: 'BTC', size: '0.4' },
+      { id: '105', symbol: 'BTC', size: '1' },
+    ]);
+
+    emitUserFills([
+      fillRow({ oid: 104, coin: 'BTC', sz: '0.4', time: 250, tid: 11 }),
+    ]);
+    expect(listed()).toStrictEqual([{ id: '105', symbol: 'BTC', size: '1' }]);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+
+    // Catch up positions, then fully fill order 105 in a single live fill.
+    openLongBtcPosition('', 250);
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+
+    emitUserFills([
+      fillRow({ oid: 105, coin: 'BTC', sz: '1', time: 300, tid: 12 }),
+    ]);
+    expect(listed()).toStrictEqual([]);
+    expect(service.getCachedOpenOrdersForDex('', USER)).toStrictEqual([]);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+
+    // Delayed openOrders snapshot still listing 104 and 105 cannot resurrect them.
+    snapshot('', [
+      row(104, { sz: '1', origSz: '1' }),
+      row(105, { sz: '1', origSz: '1' }),
+    ]);
+    expect(listed()).toStrictEqual([]);
+
+    unsubPositions();
+    unsubOrders();
+  });
+
+  it('does not double-decrement when both userFills and orderUpdates arrive in either order', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    await flush();
+
+    snapshot('', [
+      row(106, { sz: '1', origSz: '1' }),
+      row(107, { sz: '1', origSz: '1' }),
+    ]);
+    snapshot(HIP3_DEX, []);
+
+    // Order 106: userFills arrives FIRST, then orderUpdates arrives SECOND.
+    emitUserFills([
+      fillRow({ oid: 106, coin: 'BTC', sz: '0.6', time: 200, tid: 20 }),
+    ]);
+    updates([
+      {
+        order: row(106, { sz: '0.4', origSz: '1' }),
+        status: 'open',
+        statusTimestamp: 200,
+      },
+    ]);
+
+    // Order 107: orderUpdates arrives FIRST, then userFills arrives SECOND.
+    updates([
+      {
+        order: row(107, { sz: '0.4', origSz: '1' }),
+        status: 'open',
+        statusTimestamp: 200,
+      },
+    ]);
+    emitUserFills([
+      fillRow({ oid: 107, coin: 'BTC', sz: '0.6', time: 200, tid: 21 }),
+    ]);
+
+    expect(listed()).toStrictEqual([
+      { id: '106', symbol: 'BTC', size: '0.4' },
+      { id: '107', symbol: 'BTC', size: '0.4' },
+    ]);
+
+    // A subsequent genuine partial fill of 0.2 BTC on order 107 decrements to 0.2.
+    emitUserFills([
+      fillRow({ oid: 107, coin: 'BTC', sz: '0.2', time: 300, tid: 22 }),
+    ]);
+    expect(listed()).toStrictEqual([
+      { id: '106', symbol: 'BTC', size: '0.4' },
+      { id: '107', symbol: 'BTC', size: '0.2' },
+    ]);
+
+    unsubOrders();
+  });
+
+  it('reconciles authoritative openOrders snapshots arriving before or after live userFills, including pre-existing partial orders', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    await flush();
+
+    // Order 108 starts full (1/1); order 109 is already partially filled (0.7/1)
+    // in the initial snapshot of this epoch.
+    snapshot('', [
+      row(108, { sz: '1', origSz: '1' }),
+      row(109, { sz: '0.7', origSz: '1' }),
+    ]);
+    snapshot(HIP3_DEX, []);
+
+    // Live fill on 108 (0.6 BTC) and on pre-existing partial 109 (0.2 BTC).
+    emitUserFills([
+      fillRow({ oid: 108, coin: 'BTC', sz: '0.6', time: 200, tid: 30 }),
+      fillRow({ oid: 109, coin: 'BTC', sz: '0.2', time: 200, tid: 31 }),
+    ]);
+    expect(listed()).toStrictEqual([
+      { id: '108', symbol: 'BTC', size: '0.4' },
+      { id: '109', symbol: 'BTC', size: '0.5' },
+    ]);
+
+    // Stale openOrders snapshot cannot raise remaining sizes back up.
+    snapshot('', [
+      row(108, { sz: '1', origSz: '1' }),
+      row(109, { sz: '0.7', origSz: '1' }),
+    ]);
+    expect(listed()).toStrictEqual([
+      { id: '108', symbol: 'BTC', size: '0.4' },
+      { id: '109', symbol: 'BTC', size: '0.5' },
+    ]);
+
+    // Authoritative snapshot confirming 108 at 0.4 and introducing a new order
+    // 110 already partially filled (0.4/1) before its userFills arrives.
+    snapshot('', [
+      row(108, { sz: '0.4', origSz: '1' }),
+      row(109, { sz: '0.5', origSz: '1' }),
+      row(110, { sz: '0.4', origSz: '1' }),
+    ]);
+    expect(listed()).toStrictEqual([
+      { id: '108', symbol: 'BTC', size: '0.4' },
+      { id: '109', symbol: 'BTC', size: '0.5' },
+      { id: '110', symbol: 'BTC', size: '0.4' },
+    ]);
+
+    // Late live fill of 0.6 BTC for 110 must not double-decrement below 0.4,
+    // while a new 0.1 BTC fill on 108 shrinks 108 from 0.4 to 0.3.
+    emitUserFills([
+      fillRow({ oid: 110, coin: 'BTC', sz: '0.6', time: 250, tid: 32 }),
+      fillRow({ oid: 108, coin: 'BTC', sz: '0.1', time: 260, tid: 33 }),
+    ]);
+    expect(listed()).toStrictEqual([
+      { id: '108', symbol: 'BTC', size: '0.3' },
+      { id: '109', symbol: 'BTC', size: '0.5' },
+      { id: '110', symbol: 'BTC', size: '0.4' },
+    ]);
+
+    unsubOrders();
+  });
+
+  it('arms position-cache invalidation on IOC/market userFills without creating phantom open orders, and applies pre-ACK fills to later ACKs', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    const unsubPositions = service.subscribeToPositions({
+      callback: (positions) => publishedPositions.push(positions),
+    });
+    await flush();
+
+    flatAccount('', 100);
+    flatAccount(HIP3_DEX, 100);
+    snapshot('', []);
+    snapshot(HIP3_DEX, []);
+
+    // IOC/market fill for unknown oid 999 invalidates main DEX positions without
+    // adding a phantom open order.
+    emitUserFills([
+      fillRow({ oid: 999, coin: 'BTC', sz: '0.5', time: 200, tid: 40 }),
+    ]);
+    expect(listed()).toStrictEqual([]);
+    expect(service.getCachedPositionsForDex('', USER)).toBeNull();
+    expect(service.getCachedPositionsForDex(HIP3_DEX, USER)).toStrictEqual([]);
+
+    // Pre-ACK partial fill for oid 111 is applied as soon as its resting ACK lands.
+    emitUserFills([
+      fillRow({ oid: 111, coin: 'BTC', sz: '0.6', time: 210, tid: 41 }),
+    ]);
+    service.reconcileRestingOrderAck(USER, row(111, { sz: '1', origSz: '1' }));
+    expect(listed()).toStrictEqual([{ id: '111', symbol: 'BTC', size: '0.4' }]);
+
+    // Pre-ACK full fill for oid 112 suppresses the already-filled ACK.
+    emitUserFills([
+      fillRow({ oid: 112, coin: 'BTC', sz: '1', time: 220, tid: 42 }),
+    ]);
+    service.reconcileRestingOrderAck(USER, row(112, { sz: '1', origSz: '1' }));
+    expect(listed()).toStrictEqual([{ id: '111', symbol: 'BTC', size: '0.4' }]);
+
+    // HIP-3 fill updates only the HIP-3 order and invalidates only the HIP-3 DEX.
+    openLongBtcPosition('', 220);
+    snapshot(HIP3_DEX, [
+      row(113, { coin: `${HIP3_DEX}:TSLA`, sz: '10', origSz: '10' }),
+    ]);
+    emitUserFills([
+      fillRow({
+        oid: 113,
+        coin: `${HIP3_DEX}:TSLA`,
+        sz: '4',
+        time: 230,
+        tid: 43,
+      }),
+    ]);
+    expect(listed()).toStrictEqual([
+      { id: '111', symbol: 'BTC', size: '0.4' },
+      { id: '113', symbol: `${HIP3_DEX}:TSLA`, size: '6' },
+    ]);
+    expect(service.getCachedPositionsForDex('', USER)).toHaveLength(1);
+    expect(service.getCachedPositionsForDex(HIP3_DEX, USER)).toBeNull();
+
+    unsubPositions();
+    unsubOrders();
+  });
+
+  it('clears fill deduplication state and unsubscribes reconciliation userFills on teardown and reconnect', async () => {
+    const unsubOrders = service.subscribeToOrders({
+      callback: (orders) => published.push(orders),
+    });
+    await flush();
+
+    const firstFillsSub = userFillsSubscriptions.at(-1);
+    expect(client.userFills).toHaveBeenCalledTimes(1);
+
+    snapshot('', [row(114, { sz: '1', origSz: '1' })]);
+    snapshot(HIP3_DEX, []);
+
+    emitUserFills([
+      fillRow({ oid: 114, coin: 'BTC', sz: '0.6', time: 200, tid: 50 }),
+    ]);
+    expect(listed()).toStrictEqual([{ id: '114', symbol: 'BTC', size: '0.4' }]);
+
+    // Advance epoch + restore subscriptions: old epoch fill keys and overlays are
+    // cleared so a fresh snapshot establishes the new epoch's remaining size.
+    epoch += 1;
+    await service.restoreSubscriptions();
+    await flush();
+
+    expect(client.userFills).toHaveBeenCalledTimes(2);
+    snapshot('', [row(114, { sz: '0.4', origSz: '1' })]);
+    snapshot(HIP3_DEX, []);
+
+    // Same tid on a new epoch is no longer blocked by stale prior-epoch state,
+    // and tearing down unsubscribes the live reconciliation userFills stream.
+    const secondFillsSub = userFillsSubscriptions.at(-1);
+    unsubOrders();
+    await flush();
+
+    expect(firstFillsSub).toBeDefined();
+    expect(secondFillsSub?.unsubscribe).toHaveBeenCalledTimes(1);
   });
 });
