@@ -196,10 +196,6 @@ type HistoryPartial =
 export class HistoryDiscoveryError extends PerpsControllerError {
   readonly partial: HistoryPartial;
 
-  get rows(): HistoryPartial['rows'] {
-    return this.partial.rows;
-  }
-
   readonly failures: readonly HistoryReadFailure[];
 
   constructor(options: {

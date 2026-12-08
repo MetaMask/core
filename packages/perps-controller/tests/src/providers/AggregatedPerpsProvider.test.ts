@@ -1200,7 +1200,6 @@ describe('AggregatedPerpsProvider', () => {
           name: 'HistoryDiscoveryError',
           message: 'HISTORY_FAILED',
           errorCode: 'HISTORY_FAILED',
-          rows,
           partial: { method, rows },
           failures: [{ providerId: 'lighter', errorCode: 'HISTORY_FAILED' }],
         });
@@ -1222,11 +1221,40 @@ describe('AggregatedPerpsProvider', () => {
         ).rejects.toMatchObject({
           message: errorCode,
           errorCode,
-          rows: [{ ...funding, providerId: 'hyperliquid' }],
+          partial: {
+            method: 'getFunding',
+            rows: [{ ...funding, providerId: 'hyperliquid' }],
+          },
           failures: [{ providerId: 'lighter', errorCode }],
         });
       },
     );
+
+    it('bounds merged funding at a truncated venue and reports the partial range in strict mode', async () => {
+      const payment = { symbol: 'BTC', amountUsd: '1', timestamp: 200 };
+      const cutoff = {
+        ...payment,
+        timestamp: 100,
+        historyTruncated: true as const,
+      };
+      mockHLProvider.getFunding.mockResolvedValue([
+        payment,
+        { ...payment, timestamp: 50 },
+      ]);
+      mockLighterProvider.getFunding.mockResolvedValue([cutoff]);
+      const rows = [
+        { ...payment, providerId: 'hyperliquid' },
+        { ...cutoff, providerId: 'lighter' },
+      ];
+      expect(await aggregatedProvider.getFunding()).toStrictEqual(rows);
+      await expect(
+        aggregatedProvider.getFunding({ throwOnUnavailable: true }),
+      ).rejects.toMatchObject({
+        errorCode: 'HISTORY_TRUNCATED',
+        partial: { method: 'getFunding', rows },
+        failures: [{ providerId: 'lighter', errorCode: 'HISTORY_TRUNCATED' }],
+      });
+    });
 
     it('uses the fallback code for mixed venue failures', async () => {
       mockHLProvider.getFunding.mockRejectedValue(new Error('timeout'));
@@ -1238,7 +1266,7 @@ describe('AggregatedPerpsProvider', () => {
         aggregatedProvider.getFunding({ throwOnUnavailable: true }),
       ).rejects.toMatchObject({
         errorCode: 'HISTORY_FAILED',
-        rows: [],
+        partial: { method: 'getFunding', rows: [] },
         failures: [
           { providerId: 'hyperliquid', errorCode: 'HISTORY_FAILED' },
           { providerId: 'lighter', errorCode: 'HISTORY_UNSUPPORTED' },
@@ -1260,7 +1288,7 @@ describe('AggregatedPerpsProvider', () => {
       await expect(failure).rejects.toBeInstanceOf(HistoryDiscoveryError);
       await expect(failure).rejects.toMatchObject({
         errorCode: 'HISTORY_UNSUPPORTED',
-        rows: [],
+        partial: { method: 'getFunding', rows: [] },
         failures: [{ providerId: 'lighter', errorCode: 'HISTORY_UNSUPPORTED' }],
       });
     });

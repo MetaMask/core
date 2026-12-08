@@ -62,6 +62,7 @@ import {
   LIGHTER_FILL_REPLAY_LIMIT,
   LIGHTER_HISTORY_DEFAULT_LIMIT,
   LIGHTER_HISTORY_MAX_PAGE_SIZE,
+  LIGHTER_FUNDING_PAGE_BUDGET,
   LIGHTER_HISTORY_PAGE_CAP,
   LIGHTER_NO_TRIGGER_PRICE,
   LIGHTER_ORDER_EXPIRY_NONE,
@@ -1562,8 +1563,6 @@ const LIGHTER_TWAP_CANCEL_UNSUPPORTED =
 
 const LIGHTER_NOT_SUPPORTED_ERROR = 'Lighter operation not yet supported';
 const LIGHTER_SIGNER_UNAVAILABLE_ERROR = 'Lighter signer bridge not configured';
-// Keep one activity refresh from monopolizing the authenticated REST queue.
-const FUNDING_PAGE_BUDGET = 5;
 const MILLISECONDS_PER_SECOND = 1000;
 const LIGHTER_MAINNET_EXPLORER_URL = 'https://app.lighter.xyz/explorer';
 const LIGHTER_TESTNET_EXPLORER_URL = 'https://testnet.app.lighter.xyz/explorer';
@@ -18414,7 +18413,7 @@ export class LighterProvider implements PerpsProvider {
       const rows: Funding[] = [];
       let cursor: string | undefined;
       let previousTimestamp = Infinity;
-      for (let page = 0; page < FUNDING_PAGE_BUDGET; page += 1) {
+      for (let page = 0; page < LIGHTER_FUNDING_PAGE_BUDGET; page += 1) {
         const { positionFundings, nextCursor } =
           await this.#clientService.getPositionFundings(accountIndex, token, {
             ...range,
@@ -18465,7 +18464,7 @@ export class LighterProvider implements PerpsProvider {
       }
       // No matching row can carry a truncation marker (venue ignored the end bound).
       throw new Error(
-        'Funding page budget exhausted before reaching the end bound',
+        `${LIGHTER_DATA_INTEGRITY_PREFIX} funding page budget exhausted before reaching the end bound`,
       );
     } catch (error) {
       if (params?.throwOnUnavailable) {

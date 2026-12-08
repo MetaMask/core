@@ -522,6 +522,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
    * Collect attributed history, preserving successful rows if a strict read fails.
    *
    * @param options - History read settings.
+   * @param options.isTruncated - Identifies the venue boundary of an incomplete read.
    * @param options.partial - Associates healthy rows with the requested method.
    * @param options.readVenue - The read to run on each venue.
    * @param options.throwOnUnavailable - Whether failed venues reject the merged read.
@@ -529,6 +530,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
    * @returns History from successful venues.
    */
   async #readHistory<TRow extends { providerId?: PerpsProviderType }>(options: {
+    isTruncated?: (row: TRow) => boolean;
     partial: (rows: TRow[]) => HistoryDiscoveryError['partial'];
     readVenue: (provider: PerpsProvider) => Promise<TRow[]>;
     throwOnUnavailable?: boolean;
@@ -543,36 +545,50 @@ export class AggregatedPerpsProvider implements PerpsProvider {
         })),
       ),
     );
-    const rows = this.#extractSuccessfulResults(
-      results,
-      'activity history',
-    ).flat();
+    const failures: HistoryDiscoveryError['failures'][number][] = [];
+    let cutoff = -Infinity;
+    const successful = results.flatMap((result, index) => {
+      const providerId = providers[index][0];
+      if (result.status === 'rejected') {
+        const error: unknown = result.reason;
+        this.#deps.debugLogger.log(
+          `[AggregatedPerpsProvider] ${options.partial([]).method} failed for ${providerId}`,
+          { error },
+        );
+        failures.push({
+          providerId,
+          errorCode:
+            error instanceof PerpsControllerError
+              ? error.errorCode
+              : PERPS_ERROR_CODES.HISTORY_FAILED,
+        });
+        return [];
+      }
+      const boundary =
+        options.isTruncated && result.value.find(options.isTruncated);
+      if (boundary) {
+        cutoff = Math.max(cutoff, options.getTimestamp(boundary));
+        failures.push({
+          providerId,
+          errorCode: PERPS_ERROR_CODES.HISTORY_TRUNCATED,
+        });
+      }
+      return result.value;
+    });
+    // Keep a common time range: older rows from the other venues would imply coverage we do not have.
+    const rows =
+      cutoff === -Infinity
+        ? successful
+        : successful.filter((row) => options.getTimestamp(row) >= cutoff);
     rows.sort(
       (first, second) =>
         options.getTimestamp(second) - options.getTimestamp(first),
     );
-    if (options.throwOnUnavailable) {
-      const failures = results.flatMap<
-        HistoryDiscoveryError['failures'][number]
-      >((result, index) =>
-        result.status === 'rejected'
-          ? [
-              {
-                providerId: providers[index][0],
-                errorCode:
-                  result.reason instanceof PerpsControllerError
-                    ? result.reason.errorCode
-                    : PERPS_ERROR_CODES.HISTORY_FAILED,
-              },
-            ]
-          : [],
-      );
-      if (failures.length > 0) {
-        throw new HistoryDiscoveryError({
-          partial: options.partial(rows),
-          failures,
-        });
-      }
+    if (options.throwOnUnavailable && failures.length) {
+      throw new HistoryDiscoveryError({
+        partial: options.partial(rows),
+        failures,
+      });
     }
     return rows;
   }
@@ -1164,6 +1180,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     options?: PerpsReadOptions,
   ): Promise<Funding[]> {
     return await this.#readHistory({
+      isTruncated: (row) => row.historyTruncated === true,
       partial: (rows) => ({ method: 'getFunding', rows }),
       readVenue: (provider) => provider.getFunding(params, options),
       throwOnUnavailable: params?.throwOnUnavailable,

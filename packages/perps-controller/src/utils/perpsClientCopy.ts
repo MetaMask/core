@@ -433,6 +433,11 @@ export const PERPS_ERROR_COPY: Readonly<
     defaultMessage:
       'Check the selected account and activity history time range.',
   },
+  [PERPS_ERROR_CODES.HISTORY_TRUNCATED]: {
+    key: 'perps.errors.historyTruncated',
+    defaultMessage:
+      'Only part of the funding history was loaded. Select a shorter time range.',
+  },
   [PERPS_ERROR_CODES.HISTORY_FAILED]: {
     key: 'perps.errors.historyFailed',
     defaultMessage:

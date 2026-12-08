@@ -239,6 +239,9 @@ export const LIGHTER_HISTORY_DEFAULT_LIMIT = 50;
 /** Venue maximum per REST funding or fills page. */
 export const LIGHTER_HISTORY_MAX_PAGE_SIZE = 100;
 
+/** Keep one funding refresh from monopolizing the authenticated REST queue. */
+export const LIGHTER_FUNDING_PAGE_BUDGET = 5;
+
 /** Stop a cursor walk that never reaches the requested history boundary. */
 export const LIGHTER_HISTORY_PAGE_CAP = 100;
 
