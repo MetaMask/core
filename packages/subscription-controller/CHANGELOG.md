@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@tanstack/query-core` from `^5.108.4` to `^5.108.5` ([#12003](https://github.com/MetaMask/core/pull/12003))
+
 ### Fixed
 
 - The `money-account-plus-payer` migrator no longer refuses or waits on a premium migration the Money Account doesn't pay for in crypto; the MPC Money Account signs its subscription delegation anyway, with the interval of the latest Money Account Plus subscription or monthly, and `checkBeforeLink` refuses it when that interval has no price ([#11930](https://github.com/MetaMask/core/pull/11930))
