@@ -189,7 +189,7 @@ export {
   KYC_VENDOR_SIGN_OPERATIONS,
   KYC_VENDOR_SIGN_PATHS,
   toKycStep,
-  toKycStepData,
+  toKycStepObject,
   toKycStepStatus,
 } from './VendorOnboardingTypes.js';
 export type {
@@ -198,10 +198,10 @@ export type {
   KycKalshiErrorCode,
   KycSignedRequest,
   KycStep,
-  KycStepData,
   KycStepInfo,
   KycStepMetadataById,
   KycStepMetadataStructs,
+  KycStepObject,
   KycStepStatus,
   KycVendorSignOperation,
   KycVendorSignRequest,

@@ -5,7 +5,7 @@ import {
   KYC_STEP_STATUSES,
   KYC_STEPS,
   toKycStep,
-  toKycStepData,
+  toKycStepObject,
   toKycStepStatus,
 } from './VendorOnboardingTypes.js';
 
@@ -33,25 +33,25 @@ describe('toKycStep', () => {
   });
 });
 
-describe('toKycStepData', () => {
+describe('toKycStepObject', () => {
   const structs = {
     sumsub: object({ method: string(), hint: optional(string()) }),
     decision: literal(undefined),
   };
 
   it.each(KYC_STEPS)('keeps the known step %s', (id) => {
-    expect(toKycStepData({ id })).toStrictEqual({ id });
+    expect(toKycStepObject({ id })).toStrictEqual({ id });
   });
 
   it('ignores metadata for a step that takes none', () => {
     expect(
-      toKycStepData({ id: 'sumsub', metadata: { method: 'sms' } }),
+      toKycStepObject({ id: 'sumsub', metadata: { method: 'sms' } }),
     ).toStrictEqual({ id: 'sumsub' });
   });
 
   it('keeps the metadata that matches the schema of its step', () => {
     expect(
-      toKycStepData(
+      toKycStepObject(
         { id: 'sumsub', metadata: { method: 'sms', hint: '0126' } },
         structs,
       ),
@@ -67,26 +67,26 @@ describe('toKycStepData', () => {
   });
 
   it('leaves metadata off a step whose schema allows none', () => {
-    expect(toKycStepData({ id: 'decision' }, structs)).toStrictEqual({
+    expect(toKycStepObject({ id: 'decision' }, structs)).toStrictEqual({
       id: 'decision',
     });
   });
 
   it('turns metadata that does not match the schema of its step into error', () => {
     expect(
-      toKycStepData({ id: 'sumsub', metadata: { method: 1 } }, structs),
+      toKycStepObject({ id: 'sumsub', metadata: { method: 1 } }, structs),
     ).toStrictEqual({ id: 'error' });
   });
 
   it('turns missing metadata that the step needs into error', () => {
-    expect(toKycStepData({ id: 'sumsub' }, structs)).toStrictEqual({
+    expect(toKycStepObject({ id: 'sumsub' }, structs)).toStrictEqual({
       id: 'error',
     });
   });
 
   it('turns a step this version does not know into error without its metadata', () => {
     expect(
-      toKycStepData({ id: 'brand_new_step', metadata: { method: 'sms' } }),
+      toKycStepObject({ id: 'brand_new_step', metadata: { method: 'sms' } }),
     ).toStrictEqual({ id: 'error' });
   });
 });

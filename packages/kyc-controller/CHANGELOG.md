@@ -9,11 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add the `KycStepData`, `KycStepMetadataById` and `KycStepMetadataStructs` types, `KYC_STEP_METADATA_STRUCTS`, and `toKycStepData`. `KycStepData` is a union keyed on `id` with step-specific data under `metadata`, and `toKycStepData` checks a step's `metadata` against the schema for its `id` and turns a step with an unknown id or invalid metadata into `{ id: 'error' }` ([#12016](https://github.com/MetaMask/core/pull/12016))
+- Add the `KycStepObject`, `KycStepMetadataById` and `KycStepMetadataStructs` types, `KYC_STEP_METADATA_STRUCTS`, and `toKycStepObject`. `KycStepObject` is a union keyed on `id` with step-specific data under `metadata`, and `toKycStepObject` checks a step's `metadata` against the schema for its `id` and turns a step with an unknown id or invalid metadata into `{ id: 'error' }` ([#12016](https://github.com/MetaMask/core/pull/12016))
 
 ### Changed
 
-- **BREAKING:** The vendor step is step data, `{ id, metadata? }`, instead of a string, in what `getStep` returns, in the `VendorOnboardingController` state's `step`, and in what each action returns, including `refreshStep`. Code that compares a step to a string, such as `step === 'mfa'`, must read `step.id` instead ([#12016](https://github.com/MetaMask/core/pull/12016))
+- **BREAKING:** The vendor step is a step object, `{ id, metadata? }`, instead of a string, in what `getStep` returns, in the `VendorOnboardingController` state's `step`, and in what each action returns, including `refreshStep`. Code that compares a step to a string, such as `step === 'mfa'`, must read `step.id` instead ([#12016](https://github.com/MetaMask/core/pull/12016))
 
 ## [4.0.0]
 

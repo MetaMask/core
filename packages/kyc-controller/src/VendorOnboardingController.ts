@@ -37,7 +37,7 @@ import type {
   KalshiRequestSigner,
   KycClientContext,
   KycSignedRequest,
-  KycStepData,
+  KycStepObject,
   KycStepInfo,
   KycStepStatus,
   KycVendorSignRequest,
@@ -63,7 +63,7 @@ export const vendorOnboardingControllerName = 'VendorOnboardingController';
  */
 export type OnboardingVendorState = {
   /** The last step kyc-api answered with, or `null` before it has answered. */
-  step: KycStepData | null;
+  step: KycStepObject | null;
   /**
    * How verification is going, as of that answer. Separate from the step: a
    * user asked to redo the identity provider is on the same step as one
@@ -390,7 +390,7 @@ export class VendorOnboardingController extends BaseController<
     vendor,
   }: {
     vendor: OnboardingVendor;
-  }): Promise<KycStepData> {
+  }): Promise<KycStepObject> {
     const { step } = await this.#readStepInfo(vendor);
     return step;
   }
@@ -407,7 +407,7 @@ export class VendorOnboardingController extends BaseController<
    */
   async recordMfaCompleted(params: {
     vendor: OnboardingVendor;
-  }): Promise<KycStepData> {
+  }): Promise<KycStepObject> {
     this.#write(params.vendor, { mfaCompleted: true });
     const { step } = await this.#readStepInfo(params.vendor, {
       supersede: true,
@@ -450,7 +450,7 @@ export class VendorOnboardingController extends BaseController<
    */
   async submitTerms(
     params: SubmitKalshiTermsParams | SubmitVendorTermsParams,
-  ): Promise<KycStepData> {
+  ): Promise<KycStepObject> {
     if (params.vendor === 'kalshi') {
       this.#write('kalshi', {
         acceptedDisclaimerIds: params.kycConsumer.map(({ key }) => key),
@@ -520,7 +520,7 @@ export class VendorOnboardingController extends BaseController<
     vendor: OnboardingVendor;
     aal2Token?: string;
     intentOpen?: boolean;
-  }): Promise<KycStepData> {
+  }): Promise<KycStepObject> {
     const { vendor } = params;
     // The step reports the session id when kyc-api already has a session for
     // the vendor, in which case it is resumed.
@@ -737,7 +737,7 @@ export class VendorOnboardingController extends BaseController<
     idOS: KycConsentRecord[];
     kycProvider: KycConsentRecord[];
     credentialReusabilityConsentGiven: boolean;
-  }): Promise<KycStepData> {
+  }): Promise<KycStepObject> {
     const sessionId = await this.#getSessionId(params.vendor);
     await this.messenger.call('KycService:submitSessionDisclaimers', {
       sessionId,
@@ -842,7 +842,7 @@ export class VendorOnboardingController extends BaseController<
   async sendPhoneOtp(params: {
     vendor: OnboardingVendor;
     phoneNumber: string;
-  }): Promise<KycStepData> {
+  }): Promise<KycStepObject> {
     const sessionId = await this.#getSessionId(params.vendor);
     await this.messenger.call('KycService:sendPhoneOtp', {
       sessionId,
@@ -865,7 +865,7 @@ export class VendorOnboardingController extends BaseController<
   async verifyPhoneOtp(params: {
     vendor: OnboardingVendor;
     code: string;
-  }): Promise<KycStepData> {
+  }): Promise<KycStepObject> {
     const sessionId = await this.#getSessionId(params.vendor);
     await this.messenger.call('KycService:verifyPhoneOtp', {
       sessionId,
@@ -888,7 +888,7 @@ export class VendorOnboardingController extends BaseController<
   async verifyEmailOtp(params: {
     vendor: OnboardingVendor;
     code: string;
-  }): Promise<KycStepData> {
+  }): Promise<KycStepObject> {
     const sessionId = await this.#getSessionId(params.vendor);
     if (params.vendor !== 'kalshi') {
       await this.messenger.call('KycService:verifyEmailOtp', {
@@ -928,7 +928,7 @@ export class VendorOnboardingController extends BaseController<
   async sendEmailOtp(params: {
     vendor: OnboardingVendor;
     email?: string;
-  }): Promise<KycStepData> {
+  }): Promise<KycStepObject> {
     const sessionId = await this.#getSessionId(params.vendor);
     if (params.vendor !== 'kalshi') {
       await this.messenger.call('KycService:sendEmailOtp', { sessionId });

@@ -40,7 +40,7 @@ import type {
   KycVendorSigning,
 } from './types.js';
 import { UKYC_JWKS_PATH } from './ukyc/constants.js';
-import { toKycStepData, toKycStepStatus } from './VendorOnboardingTypes.js';
+import { toKycStepObject, toKycStepStatus } from './VendorOnboardingTypes.js';
 import type {
   KycClientContext,
   KycSignedRequest,
@@ -1211,7 +1211,7 @@ export class KycService extends BaseDataService<
       'vendor step',
     );
     return {
-      step: toKycStepData(step),
+      step: toKycStepObject(step),
       status: toKycStepStatus(status),
       sessionId: sessionId ?? null,
       reasons: reasons ?? [],
