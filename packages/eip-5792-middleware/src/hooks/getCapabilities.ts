@@ -1,7 +1,7 @@
+import { ALLOWED_BRIDGE_CHAIN_IDS } from '@metamask/bridge-controller';
 import type {
   IsAtomicBatchSupportedResult,
   IsAtomicBatchSupportedResultEntry,
-  TransactionController,
 } from '@metamask/transaction-controller';
 import type { Hex } from '@metamask/utils';
 
@@ -17,16 +17,12 @@ export type GetCapabilitiesHooks = {
   getDismissSmartAccountSuggestionEnabled: () => boolean;
   /** Function to check if a chain supports smart transactions */
   getIsSmartTransaction: (chainId: Hex) => boolean;
-  /** Function to check if atomic batching is supported */
-  isAtomicBatchSupported: TransactionController['isAtomicBatchSupported'];
   /** Function to check if relay is supported on a chain */
   isRelaySupported: (chainId: Hex) => Promise<boolean>;
   /** Function to get chains that support send bundle */
   getSendBundleSupportedChains: (
     chainIds: Hex[],
   ) => Promise<Record<string, boolean>>;
-  /** Function to validate if auxiliary funds capability is supported. */
-  isAuxiliaryFundsSupported: (chainId: Hex) => boolean;
 };
 
 /**
@@ -47,10 +43,8 @@ export async function getCapabilities(
   const {
     getDismissSmartAccountSuggestionEnabled,
     getIsSmartTransaction,
-    isAtomicBatchSupported,
     isRelaySupported,
     getSendBundleSupportedChains,
-    isAuxiliaryFundsSupported,
   } = hooks;
 
   let chainIdsNormalized = chainIds?.map(
@@ -64,10 +58,10 @@ export async function getCapabilities(
     chainIdsNormalized = Object.keys(networkConfigurations) as Hex[];
   }
 
-  const batchSupport = await isAtomicBatchSupported({
-    address,
-    chainIds: chainIdsNormalized,
-  });
+  const batchSupport = await messenger.call(
+    'TransactionController:isAtomicBatchSupported',
+    { address, chainIds: chainIdsNormalized },
+  );
 
   const alternateGasFeesAcc = await getAlternateGasFeesCapability(
     chainIdsNormalized,
@@ -119,7 +113,10 @@ export async function getCapabilities(
       status,
     };
 
-    if (isSupportedAccount && isAuxiliaryFundsSupported(chainId)) {
+    if (
+      isSupportedAccount &&
+      (ALLOWED_BRIDGE_CHAIN_IDS as readonly Hex[]).includes(chainId)
+    ) {
       acc[hexChainId].auxiliaryFunds = {
         supported: true,
       };
