@@ -79,6 +79,7 @@ export enum SubscriptionServiceErrorMessage {
   FailedToUpdatePaymentMethodCard = 'Failed to update payment method card',
   FailedToUpdatePaymentMethodCrypto = 'Failed to update payment method crypto',
   FailedToPayLastInvoice = 'Failed to pay last invoice',
+  FailedToReplacePaymentMethod = 'Failed to replace payment method',
   FailedToVerifyPaymentMethod = 'Failed to verify payment method',
   FailedToGetSubscriptionsEligibilities = 'Failed to get subscriptions eligibilities',
   FailedToSubmitUserEvent = 'Failed to submit user event',
@@ -118,6 +119,14 @@ export const ACTIVE_SUBSCRIPTION_STATUSES = [
   SUBSCRIPTION_STATUSES.trialing,
   SUBSCRIPTION_STATUSES.provisional,
 ] as string[];
+
+export const EXISTING_SUBSCRIPTION_STATUSES = [
+  ...ACTIVE_SUBSCRIPTION_STATUSES,
+  SUBSCRIPTION_STATUSES.awaitingFunds,
+  SUBSCRIPTION_STATUSES.paused,
+  SUBSCRIPTION_STATUSES.pastDue,
+  SUBSCRIPTION_STATUSES.unpaid,
+];
 
 /**
  * ISO 3166-1 alpha-2 country codes eligible for refund (EU 27 + EEA).

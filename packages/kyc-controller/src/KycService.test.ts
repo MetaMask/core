@@ -373,6 +373,30 @@ describe('KycService', () => {
       ).toStrictEqual(response);
     });
 
+    it('sends kycLevel on the session request when it is given, including zero', async () => {
+      nock(MOCK_API_URL)
+        .post('/sessions', {
+          vendorId: 'kalshi',
+          vendorUserId: 'mockedId',
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          residenceCountry: RESIDENCE_COUNTRY,
+          vendorMetadata: {},
+          kycLevel: 0,
+        })
+        .reply(200, response);
+      const { service } = getService();
+
+      expect(
+        await service.createUkycSession({
+          sessionClientPublicKey: SESSION_CLIENT_PUBLIC_KEY,
+          residenceCountry: RESIDENCE_COUNTRY,
+          vendor: 'kalshi',
+          aal2Token: AAL2_TOKEN,
+          kycLevel: 0,
+        }),
+      ).toStrictEqual(response);
+    });
+
     it('sends the partner identity token, and no email, for kalshi', async () => {
       nock(MOCK_API_URL)
         .post('/sessions', {
@@ -1113,6 +1137,7 @@ describe('KycService', () => {
         step: 'mfa',
         status: 'none',
         sessionId: null,
+        reasons: [],
       });
     });
 
@@ -1133,7 +1158,12 @@ describe('KycService', () => {
         await service.getStep('kalshi', {
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
         }),
-      ).toStrictEqual({ step: 'mfa', status: 'none', sessionId: null });
+      ).toStrictEqual({
+        step: 'mfa',
+        status: 'none',
+        sessionId: null,
+        reasons: [],
+      });
     });
 
     it("returns the vendor's relay session id", async () => {
@@ -1149,7 +1179,70 @@ describe('KycService', () => {
         step: 'sumsub',
         status: 'none',
         sessionId: 'relay-session-1',
+        reasons: [],
       });
+    });
+
+    it('returns the retry reasons kyc-api sends', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: 'sumsub',
+          status: 'retry',
+          sessionId: 'relay-session-1',
+          reasons: ['invalid_address', 'poa_required'],
+        });
+      const { service } = getService();
+
+      expect(await service.getStep('kalshi')).toStrictEqual({
+        step: 'sumsub',
+        status: 'retry',
+        sessionId: 'relay-session-1',
+        reasons: ['invalid_address', 'poa_required'],
+      });
+    });
+
+    it.each(['none', 'pending', 'approved', 'rejected', 'unrecognised'])(
+      'returns the reasons kyc-api sends for the %s status',
+      async (status) => {
+        nock(MOCK_API_URL)
+          .get('/vendors/kalshi/step')
+          .reply(200, {
+            vendor: 'kalshi',
+            step: 'sumsub',
+            status,
+            sessionId: 'relay-session-1',
+            reasons: ['invalid_address'],
+          });
+        const { service } = getService();
+
+        expect((await service.getStep('kalshi')).reasons)
+          .toMatchInlineSnapshot(`
+          [
+            "invalid_address",
+          ]
+        `);
+      },
+    );
+
+    it('returns no reasons for a retry answer that omits them', async () => {
+      nock(MOCK_API_URL).get('/vendors/kalshi/step').reply(200, {
+        vendor: 'kalshi',
+        step: 'sumsub',
+        status: 'retry',
+        sessionId: 'relay-session-1',
+      });
+      const { service } = getService();
+
+      expect(await service.getStep('kalshi')).toMatchInlineSnapshot(`
+        {
+          "reasons": [],
+          "sessionId": "relay-session-1",
+          "status": "retry",
+          "step": "sumsub",
+        }
+      `);
     });
 
     it('returns a null session id when kyc-api omits it', async () => {
@@ -1159,6 +1252,65 @@ describe('KycService', () => {
       const { service } = getService();
 
       expect((await service.getStep('kalshi')).sessionId).toBeNull();
+    });
+
+    it('sends the country the accepted terms were loaded for', async () => {
+      const queries: unknown[] = [];
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .query((query) => {
+          queries.push(query);
+          return true;
+        })
+        .reply(200, { vendor: 'kalshi', step: 'mfa', status: 'none' });
+      const { service } = getService();
+
+      await service.getStep('kalshi', {
+        vendorTermsAcceptedLocally: true,
+        acceptedDisclaimerIds: ['kalshi_privacy_policy'],
+        country: 'USA',
+      });
+
+      expect(queries).toMatchInlineSnapshot(`
+        [
+          {
+            "acceptedDisclaimerIds": "kalshi_privacy_policy",
+            "country": "USA",
+            "vendorTermsAcceptedLocally": "true",
+          },
+        ]
+      `);
+    });
+
+    it('sends an empty acceptedDisclaimerIds value for an empty list and omits it when undefined', async () => {
+      const queries: unknown[] = [];
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .query((query) => {
+          queries.push(query);
+          return true;
+        })
+        .times(2)
+        .reply(200, { vendor: 'kalshi', step: 'mfa', status: 'none' });
+      const { service } = getService();
+
+      await service.getStep('kalshi', {
+        acceptedDisclaimerIds: [],
+        country: 'USA',
+      });
+      await service.getStep('kalshi', { country: 'USA' });
+
+      expect(queries).toMatchInlineSnapshot(`
+        [
+          {
+            "acceptedDisclaimerIds": "",
+            "country": "USA",
+          },
+          {
+            "country": "USA",
+          },
+        ]
+      `);
     });
 
     it('sends the MFA and Iron terms flags as query parameters', async () => {
@@ -1182,10 +1334,20 @@ describe('KycService', () => {
 
       expect(
         await service.getStep('kalshi', { mfaCompleted: true }),
-      ).toStrictEqual({ step: 'terms', status: 'none', sessionId: null });
+      ).toStrictEqual({
+        step: 'terms',
+        status: 'none',
+        sessionId: null,
+        reasons: [],
+      });
       expect(
         await service.getStep('iron', { vendorTermsAcceptedLocally: true }),
-      ).toStrictEqual({ step: 'mfa', status: 'none', sessionId: null });
+      ).toStrictEqual({
+        step: 'mfa',
+        status: 'none',
+        sessionId: null,
+        reasons: [],
+      });
     });
 
     it('ignores a field kyc-api adds that this version does not know', async () => {
@@ -1201,6 +1363,7 @@ describe('KycService', () => {
         step: 'kalshi_email_link',
         status: 'pending',
         sessionId: null,
+        reasons: [],
       });
     });
 
@@ -1682,6 +1845,7 @@ describe('KycService', () => {
           url: 'https://sumsub.example/tos',
         },
       ],
+      kycConsumer: [],
     };
 
     it('returns the global disclaimer catalog for a country', async () => {
@@ -1694,6 +1858,74 @@ describe('KycService', () => {
       expect(
         await service.fetchSessionDisclaimersByCountry({ country: 'USA' }),
       ).toStrictEqual(documents);
+    });
+
+    it('keeps kycConsumer documents, including an empty list', async () => {
+      nock(MOCK_API_URL)
+        .get('/disclaimers')
+        .query({ country: 'USA' })
+        .reply(200, {
+          ...documents,
+          kycConsumer: [
+            {
+              key: 'kalshi_privacy_policy',
+              version: 'current',
+              url: 'https://kalshi.example/privacy',
+            },
+            {
+              key: 'kalshi_exchange_rulebook',
+              version: 'current',
+              title: 'Exchange Rulebook',
+              url: 'https://kalshi.example/rulebook',
+            },
+          ],
+        });
+      nock(MOCK_API_URL)
+        .get('/disclaimers')
+        .query({ country: 'GBR' })
+        .reply(200, documents);
+      const { service } = getService();
+
+      const catalogs = {
+        withDocuments: (
+          await service.fetchSessionDisclaimersByCountry({ country: 'USA' })
+        ).kycConsumer,
+        empty: (
+          await service.fetchSessionDisclaimersByCountry({ country: 'GBR' })
+        ).kycConsumer,
+      };
+
+      expect(catalogs).toMatchInlineSnapshot(`
+        {
+          "empty": [],
+          "withDocuments": [
+            {
+              "key": "kalshi_privacy_policy",
+              "url": "https://kalshi.example/privacy",
+              "version": "current",
+            },
+            {
+              "key": "kalshi_exchange_rulebook",
+              "title": "Exchange Rulebook",
+              "url": "https://kalshi.example/rulebook",
+              "version": "current",
+            },
+          ],
+        }
+      `);
+    });
+
+    it('throws when the global catalog is missing kycConsumer', async () => {
+      const { kycConsumer: _kycConsumer, ...withoutConsumer } = documents;
+      nock(MOCK_API_URL)
+        .get('/disclaimers')
+        .query({ country: 'USA' })
+        .reply(200, withoutConsumer);
+      const { service } = getService();
+
+      await expect(
+        service.fetchSessionDisclaimersByCountry({ country: 'USA' }),
+      ).rejects.toThrow(/Malformed response received from disclaimers API/u);
     });
 
     it('throws when country is not a 3-character code', async () => {
@@ -1761,6 +1993,7 @@ describe('KycService', () => {
           consented: false,
         },
       ],
+      kycConsumer: [],
     };
     const catalog = {
       ...documents,
@@ -1778,8 +2011,56 @@ describe('KycService', () => {
       ).toStrictEqual(catalog);
     });
 
+    it('keeps kycConsumer documents with their consent state', async () => {
+      nock(MOCK_API_URL)
+        .get('/sessions/sid-1/disclaimers')
+        .reply(200, {
+          ...catalog,
+          kycConsumer: [
+            {
+              key: 'kalshi_klear_rulebook',
+              version: 'current',
+              title: 'Klear Rulebook',
+              url: 'https://kalshi.example/klear',
+              consented: false,
+            },
+          ],
+        });
+      const { service } = getService();
+
+      const { kycConsumer } = await service.fetchSessionDisclaimersBySessionId({
+        sessionId: 'sid-1',
+      });
+
+      expect(kycConsumer).toMatchInlineSnapshot(`
+        [
+          {
+            "consented": false,
+            "key": "kalshi_klear_rulebook",
+            "title": "Klear Rulebook",
+            "url": "https://kalshi.example/klear",
+            "version": "current",
+          },
+        ]
+      `);
+    });
+
     it('throws on a malformed response', async () => {
       nock(MOCK_API_URL).get('/sessions/sid-1/disclaimers').reply(200, {});
+      const { service } = getService();
+
+      await expect(
+        service.fetchSessionDisclaimersBySessionId({ sessionId: 'sid-1' }),
+      ).rejects.toThrow(
+        /Malformed response received from session disclaimers API/u,
+      );
+    });
+
+    it('throws when the session catalog is missing kycConsumer', async () => {
+      const { kycConsumer: _kycConsumer, ...withoutConsumer } = catalog;
+      nock(MOCK_API_URL)
+        .get('/sessions/sid-1/disclaimers')
+        .reply(200, withoutConsumer);
       const { service } = getService();
 
       await expect(
@@ -1856,6 +2137,7 @@ describe('KycService', () => {
           consented: true,
         },
       ],
+      kycConsumer: [],
       credentialReusabilityConsentGiven: true,
     };
 
@@ -1877,6 +2159,95 @@ describe('KycService', () => {
           credentialReusabilityConsentGiven: true,
         }),
       ).toStrictEqual(recorded);
+    });
+
+    it('posts kycConsumer records, including an empty list', async () => {
+      const bodies: unknown[] = [];
+      nock(MOCK_API_URL)
+        .post('/sessions/sid-1/disclaimers', (body) => {
+          bodies.push(body);
+          return true;
+        })
+        .times(3)
+        .reply(200, recorded);
+      const { service } = getService();
+      const params = {
+        sessionId: 'sid-1',
+        idOS: [{ key: 'idos-tos', version: '1' }],
+        kycProvider: [{ key: 'sumsub-tos', version: '1' }],
+        credentialReusabilityConsentGiven: true,
+      };
+
+      await service.submitSessionDisclaimers({
+        ...params,
+        kycConsumer: [
+          { key: 'kalshi_exchange_rulebook', version: 'current' },
+          { key: 'kalshi_privacy_policy', version: 'current' },
+        ],
+      });
+      await service.submitSessionDisclaimers({ ...params, kycConsumer: [] });
+      await service.submitSessionDisclaimers(params);
+
+      expect(bodies).toMatchInlineSnapshot(`
+        [
+          {
+            "credentialReusabilityConsentGiven": true,
+            "idOS": [
+              {
+                "key": "idos-tos",
+                "version": "1",
+              },
+            ],
+            "kycConsumer": [
+              {
+                "key": "kalshi_exchange_rulebook",
+                "version": "current",
+              },
+              {
+                "key": "kalshi_privacy_policy",
+                "version": "current",
+              },
+            ],
+            "kycProvider": [
+              {
+                "key": "sumsub-tos",
+                "version": "1",
+              },
+            ],
+          },
+          {
+            "credentialReusabilityConsentGiven": true,
+            "idOS": [
+              {
+                "key": "idos-tos",
+                "version": "1",
+              },
+            ],
+            "kycConsumer": [],
+            "kycProvider": [
+              {
+                "key": "sumsub-tos",
+                "version": "1",
+              },
+            ],
+          },
+          {
+            "credentialReusabilityConsentGiven": true,
+            "idOS": [
+              {
+                "key": "idos-tos",
+                "version": "1",
+              },
+            ],
+            "kycProvider": [
+              {
+                "key": "sumsub-tos",
+                "version": "1",
+              },
+            ],
+          },
+        ]
+      `);
     });
 
     it('throws on a malformed response', async () => {

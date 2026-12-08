@@ -74,7 +74,7 @@ type KeyringTransactionOptions = {
   type: 'keyring';
   v2: boolean;
   select: () => Promise<KeyringEntry | undefined>;
-  create: () => Promise<KeyringEntry | undefined>;
+  create?: () => Promise<KeyringEntry | undefined>;
   setLogContext: (context: LogContext) => void;
 };
 
@@ -1016,9 +1016,11 @@ export class KeyringController<
     this.#assertIsUnlocked();
 
     return this.#withKeyringOrRollback(
-      { v2: false },
-      async () => this.#keyrings.find((entry) => entry.keyring === keyring),
-      async () => undefined,
+      {
+        v2: false,
+        select: async () =>
+          this.#keyrings.find((entry) => entry.keyring === keyring),
+      },
       async () => {
         // TODO: For atomic keyrings, these checks and the mutation do not share
         // a lock. Concurrent operations can invalidate the checks.
@@ -1035,11 +1037,8 @@ export class KeyringController<
           return existingAccount;
         }
 
-        await keyring.addAccounts(1);
-
-        const addedAccountAddress = (
-          await this.#getAccountsFromKeyrings()
-        ).find((selectedAddress) => !oldAccounts.includes(selectedAddress));
+        const [createdAddress] = await keyring.addAccounts(1);
+        const addedAccountAddress = normalize(createdAddress);
         assertIsStrictHexString(addedAccountAddress);
 
         return addedAccountAddress;
@@ -1512,19 +1511,20 @@ export class KeyringController<
     this.#assertIsUnlocked();
 
     await this.#withKeyringOrRollback(
-      { v2: false },
-      async () => {
-        const keyringIndex = await this.#findKeyringIndexForAccount(address);
+      {
+        v2: false,
+        select: async () => {
+          const keyringIndex = await this.#findKeyringIndexForAccount(address);
 
-        if (keyringIndex === -1) {
-          throw new KeyringControllerError(
-            KeyringControllerErrorMessage.NoKeyring,
-          );
-        }
+          if (keyringIndex === -1) {
+            throw new KeyringControllerError(
+              KeyringControllerErrorMessage.NoKeyring,
+            );
+          }
 
-        return this.#keyrings[keyringIndex];
+          return this.#keyrings[keyringIndex];
+        },
       },
-      async () => undefined,
       async (entry, transaction) => {
         const { keyring } = entry;
 
@@ -1556,9 +1556,11 @@ export class KeyringController<
         // eslint-disable-next-line @typescript-eslint/await-thenable
         await keyring.removeAccount(address as Hex);
 
-        if (transaction && shouldRemoveKeyring) {
-          await transaction.remove(entry);
-        } else if (shouldRemoveKeyring) {
+        if (transaction) {
+          if (shouldRemoveKeyring) {
+            await transaction.remove(entry);
+          }
+        } else {
           // Atomic execution is unlocked. Reacquire the lock for deregistration.
           await this.#withTransaction(
             'removeAccount:cleanup',
@@ -2119,17 +2121,19 @@ export class KeyringController<
     this.#assertIsUnlocked();
 
     return this.#withKeyringOrRollback(
-      { v2: false },
-      () => this.#selectKeyringEntry({ v2: false, selector }),
-      async () => {
-        if (!options.createIfMissing || !('type' in selector)) {
-          return;
-        }
-        const newKeyring = (await this.#newKeyring(
-          selector.type,
-          options.createWithData,
-        )) as SelectedKeyring;
-        return this.#keyrings.find(({ keyring }) => keyring === newKeyring);
+      {
+        v2: false,
+        select: () => this.#selectKeyringEntry({ v2: false, selector }),
+        create: async () => {
+          if (!options.createIfMissing || !('type' in selector)) {
+            return;
+          }
+          const newKeyring = (await this.#newKeyring(
+            selector.type,
+            options.createWithData,
+          )) as SelectedKeyring;
+          return this.#keyrings.find(({ keyring }) => keyring === newKeyring);
+        },
       },
       async ({ keyring, metadata }) =>
         this.#assertNoUnsafeDirectKeyringAccess(
@@ -2253,9 +2257,10 @@ export class KeyringController<
     this.#assertIsUnlocked();
 
     return this.#withKeyringOrRollback(
-      { v2: true },
-      () => this.#selectKeyringEntry({ v2: true, selector }),
-      async () => undefined,
+      {
+        v2: true,
+        select: () => this.#selectKeyringEntry({ v2: true, selector }),
+      },
       async ({ keyringV2, metadata }) =>
         this.#assertNoUnsafeDirectKeyringAccess(
           await operation({
@@ -3070,7 +3075,8 @@ export class KeyringController<
   }
 
   /**
-   * Run an atomic mutation under the controller lock and persist session changes.
+   * Run an atomic mutation under the controller lock and persist the session,
+   * even if the action leaves it unchanged.
    * Atomic keyrings serialize their own operations outside this lock.
    * If the action fails, its mutations remain in memory but are not persisted
    * by this call. No rollback is attempted.
@@ -3106,9 +3112,7 @@ export class KeyringController<
           },
         });
 
-        const transaction = await this.#beginWalletTransaction(
-          persistWhenSessionChanged,
-        );
+        const transaction = await this.#beginWalletTransaction(() => true);
         await action();
         await transaction.commit();
       },
@@ -3340,17 +3344,14 @@ export class KeyringController<
    * @param options - Transaction options.
    * @param options.v2 - Whether the transaction operates on the keyring's
    *   V2 adapter. The selected or created entry must then have one.
-   * @param select - Selects the keyring entry to operate on, if any.
-   * @param create - Creates the keyring entry to operate on when selection
-   *   found nothing, if needed.
+   * @param options.select - Selects the keyring entry to operate on, if any.
+   * @param options.create - Optional factory used when selection finds no entry.
    * @param run - Runs the operation with the selected or created entry and,
    * for normal keyrings, its active transaction.
    * @returns The result of the operation.
    */
   async #withKeyringOrRollback<Result>(
-    { v2 }: { v2: boolean },
-    select: () => Promise<KeyringEntry | undefined>,
-    create: () => Promise<KeyringEntry | undefined>,
+    options: Omit<KeyringTransactionOptions, 'type' | 'setLogContext'>,
     run: (
       entry: KeyringEntry,
       transaction?: VaultTransaction,
@@ -3358,12 +3359,10 @@ export class KeyringController<
   ): Promise<Result> {
     let logContext: LogContext | undefined;
     const outcome = await this.#withTransaction<TransactionOutcome<Result>>(
-      v2 ? 'withKeyringV2' : 'withKeyring',
+      options.v2 ? 'withKeyringV2' : 'withKeyring',
       {
         type: 'keyring',
-        v2,
-        select,
-        create,
+        ...options,
         setLogContext: (context) => {
           logContext = context;
         },
@@ -3414,7 +3413,7 @@ export class KeyringController<
       const details = {
         ...logContext,
         id: this.#nextAtomicOperationId,
-        operation: v2 ? 'withKeyringV2' : 'withKeyring',
+        operation: options.v2 ? 'withKeyringV2' : 'withKeyring',
       };
       this.#nextAtomicOperationId += 1;
       let success = false;
@@ -3453,23 +3452,22 @@ export class KeyringController<
    * @param options - Transaction options.
    * @param options.v2 - Whether the transaction operates on the keyring's
    *   V2 adapter.
-   * @param select - Selects the keyring entry to operate on, if any.
-   * @param create - Creates the keyring entry to operate on when selection
-   *   found nothing, if needed.
-   * @param setLogContext - Adds the selected identity to subsequent lock logs.
+   * @param options.select - Selects the keyring entry to operate on, if any.
+   * @param options.create - Optional factory used when selection finds no entry.
+   * @param options.setLogContext - Adds the selected identity to subsequent lock logs.
    * @returns The transaction, and the operated entry.
    */
-  async #beginKeyringTransaction(
-    { v2 }: { v2: boolean },
-    select: () => Promise<KeyringEntry | undefined>,
-    create: () => Promise<KeyringEntry | undefined>,
-    setLogContext: (context: LogContext) => void,
-  ): Promise<{
+  async #beginKeyringTransaction({
+    v2,
+    select,
+    create,
+    setLogContext,
+  }: Omit<KeyringTransactionOptions, 'type'>): Promise<{
     transaction: VaultTransaction;
     setup: KeyringEntry;
   }> {
     const selected = await select();
-    const entry = selected ?? (await create());
+    const entry = selected ?? (await create?.());
 
     if (!entry) {
       throw new KeyringControllerError(
@@ -3597,15 +3595,13 @@ export class KeyringController<
       let transaction: VaultTransaction;
       let operation: () => Promise<Result>;
       if (options.type === 'keyring') {
-        const begun = await this.#beginKeyringTransaction(
-          { v2: options.v2 },
-          options.select,
-          options.create,
-          (context) => {
+        const begun = await this.#beginKeyringTransaction({
+          ...options,
+          setLogContext: (context) => {
             options.setLogContext(context);
             setLogContext(context);
           },
-        );
+        });
         transaction = begun.transaction;
         operation = async (): Promise<Result> =>
           await run(transaction, begun.setup);

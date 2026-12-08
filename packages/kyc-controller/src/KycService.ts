@@ -195,6 +195,7 @@ const StepResponseStruct = type({
   step: string(),
   status: string(),
   sessionId: optional(nullable(string())),
+  reasons: optional(array(string())),
 });
 
 const CreateSessionResponseStruct = type({ sessionToken: string() });
@@ -294,6 +295,16 @@ const CatalogDocumentFields = {
 
 const CatalogDocumentStruct = type(CatalogDocumentFields);
 
+// The consuming vendor's documents. Only `key` and `version` are required,
+// because kyc-api passes through what the relay sends.
+const ConsumerDocumentStruct = type({
+  key: string(),
+  version: string(),
+  title: optional(string()),
+  url: optional(string()),
+  consented: optional(boolean()),
+});
+
 // Session documents also report whether that version was already consented to.
 const ConsentDocumentStruct = type({
   ...CatalogDocumentFields,
@@ -307,12 +318,14 @@ const ConsentDocumentStruct = type({
 const GlobalDisclaimersResponseStruct = type({
   idOS: array(CatalogDocumentStruct),
   kycProvider: array(CatalogDocumentStruct),
+  kycConsumer: array(ConsumerDocumentStruct),
 });
 
 /** Session catalog from `GET`/`POST /sessions/{id}/disclaimers`. */
 const SessionDisclaimersResponseStruct = type({
   idOS: array(ConsentDocumentStruct),
   kycProvider: array(ConsentDocumentStruct),
+  kycConsumer: array(ConsumerDocumentStruct),
   credentialReusabilityConsentGiven: boolean(),
 });
 
@@ -356,6 +369,11 @@ export type SubmitSessionDisclaimersParams = {
    * from the catalog).
    */
   kycProvider: KycConsentRecord[];
+  /**
+   * Consents to the consuming vendor's legal documents. Sent as `[]`
+   * when empty. Omit for vendors that have none.
+   */
+  kycConsumer?: KycConsentRecord[];
   /** Consent to reuse the user's existing idOS credentials. */
   credentialReusabilityConsentGiven: boolean;
 };
@@ -403,6 +421,11 @@ export type CreateUkycSessionParams = {
    * vendors that do not link an account this way.
    */
   signedRequests?: readonly KycSignedRequest[];
+  /**
+   * KYC level for the session, sent as `kycLevel` on `POST /sessions`.
+   * Omitted from the body when not provided. `0` is sent.
+   */
+  kycLevel?: number;
 };
 
 /**
@@ -776,6 +799,7 @@ export class KycService extends BaseDataService<
       body: JSON.stringify({
         idOS: params.idOS,
         kycProvider: params.kycProvider,
+        ...(params.kycConsumer && { kycConsumer: params.kycConsumer }),
         credentialReusabilityConsentGiven:
           params.credentialReusabilityConsentGiven,
       }),
@@ -884,6 +908,8 @@ export class KycService extends BaseDataService<
    * Authorization bearer value.
    * @param params.partnerIdentityToken - Optional partner identity token for
    * the session's vendor audience, sent as `partnerIdentityToken`.
+   * @param params.kycLevel - Optional KYC level, sent as `kycLevel`. Omitted
+   * from the request body when not provided. `0` is sent.
    * @returns The UKYC session id and encryption schemas.
    */
   async createUkycSession(
@@ -911,6 +937,10 @@ export class KycService extends BaseDataService<
           }),
           ...(params.signedRequests && {
             signedRequests: params.signedRequests,
+          }),
+          // `0` is a real level, so this cannot use a truthiness check.
+          ...(params.kycLevel !== undefined && {
+            kycLevel: params.kycLevel,
           }),
         }),
       },
@@ -1161,17 +1191,20 @@ export class KycService extends BaseDataService<
     if (clientContext.vendorTermsAcceptedLocally) {
       url.searchParams.set('vendorTermsAcceptedLocally', 'true');
     }
-    if (clientContext.acceptedDisclaimerIds?.length) {
+    if (clientContext.acceptedDisclaimerIds) {
       url.searchParams.set(
         'acceptedDisclaimerIds',
         clientContext.acceptedDisclaimerIds.join(','),
       );
     }
+    if (clientContext.country) {
+      url.searchParams.set('country', clientContext.country);
+    }
     if (clientContext.mfaCompleted) {
       url.searchParams.set('mfaCompleted', 'true');
     }
     const data = await this.#requestJson(url, { method: 'GET' });
-    const { step, status, sessionId } = this.#validateResponse(
+    const { step, status, sessionId, reasons } = this.#validateResponse(
       data,
       StepResponseStruct,
       'vendor step',
@@ -1180,6 +1213,7 @@ export class KycService extends BaseDataService<
       step: toKycStep(step),
       status: toKycStepStatus(status),
       sessionId: sessionId ?? null,
+      reasons: reasons ?? [],
     };
   }
 

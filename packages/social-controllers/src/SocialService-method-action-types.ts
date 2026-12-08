@@ -376,22 +376,6 @@ export type SocialServiceUnfollowAction = {
 };
 
 /**
- * Opts the current user out of the PnL leaderboard.
- */
-export type SocialServiceOptOutOfLeaderboardAction = {
-  type: `SocialService:optOutOfLeaderboard`;
-  handler: SocialService['optOutOfLeaderboard'];
-};
-
-/**
- * Opts the current user back into the PnL leaderboard.
- */
-export type SocialServiceOptInToLeaderboardAction = {
-  type: `SocialService:optInToLeaderboard`;
-  handler: SocialService['optInToLeaderboard'];
-};
-
-/**
  * Asks the social-api to refresh its cached copy of the current user's
  * notification preferences.
  *
@@ -570,8 +554,6 @@ export type SocialServiceMethodActions =
   | SocialServiceFetchMyFollowersAction
   | SocialServiceFollowAction
   | SocialServiceUnfollowAction
-  | SocialServiceOptOutOfLeaderboardAction
-  | SocialServiceOptInToLeaderboardAction
   | SocialServiceRefreshNotificationPreferencesCacheAction
   | SocialServiceBlockAction
   | SocialServiceUnblockProfileAction

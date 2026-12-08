@@ -1,4 +1,8 @@
 import { getDefaultAddressBookControllerState } from '@metamask/address-book-controller';
+import {
+  Caip25CaveatType,
+  Caip25EndowmentPermissionName,
+} from '@metamask/chain-agnostic-permission';
 import { getDefaultClaimsControllerState } from '@metamask/claims-controller';
 import {
   ClientController,
@@ -73,9 +77,11 @@ function getInstanceOptions(): WalletOptions['instanceOptions'] {
   };
 }
 
-async function setupWallet(): Promise<Wallet> {
+async function setupWallet(
+  instanceOptions: Partial<WalletOptions['instanceOptions']> = {},
+): Promise<Wallet> {
   const wallet = new Wallet({
-    instanceOptions: getInstanceOptions(),
+    instanceOptions: { ...getInstanceOptions(), ...instanceOptions },
   });
 
   await importSecretRecoveryPhrase(wallet, TEST_PASSWORD, TEST_SRP);
@@ -499,6 +505,82 @@ describe('Wallet', () => {
           'https://example.com',
         ),
       ).toBe(false);
+    });
+
+    describe('CAIP-25 permission', () => {
+      const SOLANA_SCOPE = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
+      const SOLANA_ACCOUNT = `${SOLANA_SCOPE}:7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z`;
+
+      function grantCaip25(
+        wallet: Wallet,
+        scope: string,
+        account: string,
+      ): void {
+        wallet.getInstance('PermissionController').grantPermissions({
+          subject: { origin: 'https://example.com' },
+          approvedPermissions: {
+            [Caip25EndowmentPermissionName]: {
+              caveats: [
+                {
+                  type: Caip25CaveatType,
+                  value: {
+                    requiredScopes: {},
+                    optionalScopes: { [scope]: { accounts: [account] } },
+                    sessionProperties: {},
+                    isMultichainOrigin: false,
+                  },
+                },
+              ],
+            },
+          },
+        });
+      }
+
+      it('can be granted for EVM accounts', async () => {
+        const wallet = await setupWallet();
+        const [{ address }] = wallet.messenger.call(
+          'AccountsController:listAccounts',
+        );
+
+        grantCaip25(wallet, 'eip155:1', `eip155:1:${address}`);
+
+        expect(
+          wallet.messenger.call(
+            'PermissionController:hasPermission',
+            'https://example.com',
+            Caip25EndowmentPermissionName,
+          ),
+        ).toBe(true);
+      });
+
+      it('can not be granted for non-EVM accounts by default', async () => {
+        const wallet = await setupWallet();
+        const walletSupportingScope = await setupWallet({
+          permissionController: { isNonEvmScopeSupported: () => true },
+        });
+
+        expect(() => grantCaip25(wallet, SOLANA_SCOPE, SOLANA_ACCOUNT)).toThrow(
+          `endowment:caip25 error: Received scopeString value(s): ${SOLANA_SCOPE} for caveat of type "authorizedScopes" that are not supported by the wallet.`,
+        );
+        expect(() =>
+          grantCaip25(walletSupportingScope, SOLANA_SCOPE, SOLANA_ACCOUNT),
+        ).toThrow(
+          'endowment:caip25 error: Received account value(s) for caveat of type "authorizedScopes" that are not supported by the wallet.',
+        );
+      });
+
+      it('uses the provided non-EVM hooks', async () => {
+        const wallet = await setupWallet({
+          permissionController: {
+            isNonEvmScopeSupported: () => true,
+            getNonEvmAccountAddresses: () => [SOLANA_ACCOUNT],
+          },
+        });
+
+        expect(() =>
+          grantCaip25(wallet, SOLANA_SCOPE, SOLANA_ACCOUNT),
+        ).not.toThrow();
+      });
     });
   });
 

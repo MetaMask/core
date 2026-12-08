@@ -55,6 +55,8 @@ import type {
   SubscriptionApiGeneralResponse,
   SubscriptionBenefitsResponse,
   SubscriptionEligibility,
+  ReplacePaymentMethodRequest,
+  ReplacePaymentMethodResponse,
   UpdatePaymentMethodCardRequest,
   UpdatePaymentMethodCardResponse,
   UpdatePaymentMethodCryptoRequest,
@@ -72,6 +74,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'unCancelSubscription',
   'startSubscriptionWithCard',
   'startSubscriptionWithCrypto',
+  'replacePaymentMethod',
   'updatePaymentMethodCard',
   'updatePaymentMethodCrypto',
   'payLastInvoice',
@@ -202,7 +205,34 @@ export class SubscriptionService extends BaseDataService<
       errorMessage: SubscriptionServiceErrorMessage.FailedToGetSubscriptions,
     });
 
-    return create(jsonResponse, GetSubscriptionsResponseStruct);
+    let response: GetSubscriptionsResponse;
+    try {
+      response = create(jsonResponse, GetSubscriptionsResponseStruct);
+    } catch (error) {
+      // A StructError can contain the full response, including payment details.
+      this.#captureException?.(new Error('Invalid getSubscriptions response'));
+      throw error;
+    }
+
+    for (const subscription of [
+      ...response.subscriptions,
+      response.lastSubscription,
+    ]) {
+      if (
+        subscription &&
+        !(
+          'card' in subscription.paymentMethod ||
+          'crypto' in subscription.paymentMethod
+        )
+      ) {
+        this.#captureException?.(
+          new Error(
+            `Missing ${subscription.paymentMethod.type} payment details for subscription ${subscription.id}`,
+          ),
+        );
+      }
+    }
+    return response;
   }
 
   /**
@@ -350,6 +380,45 @@ export class SubscriptionService extends BaseDataService<
       body: request,
       errorMessage:
         SubscriptionServiceErrorMessage.FailedToStartSubscriptionWithCrypto,
+    });
+
+    return create(jsonResponse, SubscriptionStruct);
+  }
+
+  /**
+   * Replaces a subscription's crypto payment method.
+   *
+   * @param request - The replace payment method request.
+   * @returns The updated subscription.
+   */
+  async replacePaymentMethod(
+    request: ReplacePaymentMethodRequest,
+  ): Promise<ReplacePaymentMethodResponse> {
+    const { subscriptionId, type, crypto: cryptoMethod } = request;
+    // The backend requires `authMethod`, unlike the start flow, which defaults
+    // to ERC-20 approval.
+    if (!cryptoMethod.authMethod) {
+      throw new SubscriptionServiceError(
+        SubscriptionServiceErrorMessage.InvalidCryptoAuthCombo,
+      );
+    }
+    this.#assertValidCryptoAuthCombo({
+      cryptoAuthMethod: cryptoMethod.authMethod,
+      rawTransaction: cryptoMethod.rawTransaction,
+      delegationHash: cryptoMethod.delegationHash,
+    });
+
+    const { profileKey, bearerToken } = await this.#getAuthenticatedContext();
+    const jsonResponse = await this.#fetchJson({
+      profileKey,
+      bearerToken,
+      methodName: 'replacePaymentMethod',
+      requestParams: request,
+      path: `subscriptions/${subscriptionId}/payment-method`,
+      method: 'POST',
+      body: { type, crypto: cryptoMethod },
+      errorMessage:
+        SubscriptionServiceErrorMessage.FailedToReplacePaymentMethod,
     });
 
     return create(jsonResponse, SubscriptionStruct);
@@ -715,7 +784,12 @@ export class SubscriptionService extends BaseDataService<
    * @param request - The start crypto subscription request.
    * @throws If both, neither, or a mismatched combo of auth fields is provided.
    */
-  #assertValidCryptoAuthCombo(request: StartCryptoSubscriptionRequest): void {
+  #assertValidCryptoAuthCombo(
+    request: Pick<
+      StartCryptoSubscriptionRequest,
+      'cryptoAuthMethod' | 'rawTransaction' | 'delegationHash'
+    >,
+  ): void {
     const method =
       request.cryptoAuthMethod ?? CRYPTO_AUTH_METHODS.ERC20_APPROVAL;
     const hasRawTransaction = Boolean(request.rawTransaction);

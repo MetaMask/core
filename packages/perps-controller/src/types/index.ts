@@ -211,6 +211,23 @@ export type TradeAction =
   | 'flip_long_to_short'
   | 'flip_short_to_long';
 
+/**
+ * Cross margin context carried on analytics tracking data. Emitted as
+ * `margin_type`, `margin_ratio`, `account_leverage`, `cross_notional_usd` and
+ * `isolated_notional_usd` on trade, close, cancel and risk events when
+ * present, and omitted when unset.
+ *
+ * `marginType` is only a fallback: the order's `marginMode` or the live
+ * position's `leverage.type` take precedence where the service has them.
+ */
+export type CrossMarginTrackingData = {
+  marginType?: MarginMode; // Collateral mode of the position or order
+  marginRatio?: number; // Cross account margin ratio, 0 to 1
+  accountLeverage?: number; // Cross account leverage (notional / account value)
+  crossNotionalUsd?: number; // Total cross position notional in USD
+  isolatedNotionalUsd?: number; // Total isolated position notional in USD
+};
+
 // Unified tracking data interface for analytics events (never persisted in state)
 // Note: Numeric values are already parsed by hooks (usePerpsOrderFees, etc.) from API responses
 export type TrackingData = {
@@ -265,7 +282,7 @@ export type TrackingData = {
 
   // A/B test context to attribute trade events to specific experiments
   abTests?: Record<string, string>;
-};
+} & CrossMarginTrackingData;
 
 // TP/SL-specific tracking data for analytics events
 export type TPSLTrackingData = {
@@ -289,7 +306,7 @@ export type TPSLTrackingData = {
 
   // UI surface that started the action. Omitted from the event when unset.
   environmentType?: string;
-};
+} & CrossMarginTrackingData;
 
 /** Collateral mode requested for a new order. */
 export type MarginMode = 'isolated' | 'cross';
@@ -1252,6 +1269,8 @@ export type ClosePositionParams = {
 };
 
 export type ClosePositionsParams = {
+  /** Limit this batch to the selected venue, including an all request. */
+  providerId?: PerpsProviderType;
   symbols?: string[]; // Optional: specific symbols to close (omit or empty array to close all)
   closeAll?: boolean; // Explicitly close all positions
   /**
@@ -1485,9 +1504,8 @@ export type PerpsMarketData = {
    */
   fundingRate?: number;
   /**
-   * Market source DEX identifier (HIP-3 support)
-   * - null or undefined: Main validator DEX
-   * - "xyz", "abc", etc: HIP-3 builder-deployed DEX
+   * Venue within the provider that lists this market. Null or undefined is
+   * the provider's main venue. For HyperLiquid it is the HIP-3 DEX ("xyz").
    */
   marketSource?: string | null;
   /**
@@ -1708,6 +1726,7 @@ export type CancelOrderResult = {
 };
 
 export type BatchCancelOrdersParams = {
+  orderType?: OrderType;
   orderId: string;
   symbol: string;
   /**
@@ -1719,8 +1738,10 @@ export type BatchCancelOrdersParams = {
 }[];
 
 export type CancelOrdersParams = {
+  /** Limit this batch to the selected venue, including an all request. */
+  providerId?: PerpsProviderType;
   symbols?: string[]; // Optional: specific symbols (omit to cancel all orders)
-  /** Legacy single-venue filter. Refused when multiple venues are registered;
+  /** Single-venue filter. In multi-venue mode, pass `providerId` or
    * use `orders` to identify the venue for each ID. */
   orderIds?: string[];
   /** Venue-scoped targets, matched on both fields. Takes precedence over
@@ -2142,6 +2163,27 @@ export type GetAccountStateParams = {
    * empty. An unavailable cross-margin summary does not invalidate balances.
    */
   throwOnUnavailable?: boolean;
+};
+
+/**
+ * Parameters for the controller's `getAccountState` read: the venue-local
+ * read options plus an optional explicit route. The route is consumed by the
+ * controller and never reaches a provider.
+ */
+export type ControllerGetAccountStateParams = GetAccountStateParams & {
+  /**
+   * Read this registered venue instead of the active provider. The result is
+   * the venue's ordinary account state as a plain result: the active account
+   * snapshot and the home error state are left untouched. An explicit route
+   * selects the venue, preserving standalone and wallet-scope options. Unsupported
+   * scopes reject. Changes to the action context reject with `PROVIDER_LIFECYCLE_STALE`.
+   * A routed read needs an initialized controller — a
+   * cold controller rejects with `CLIENT_NOT_INITIALIZED` without reporting
+   * it to home state. Rejects with `PROVIDER_NOT_FOUND` when the ID is not a
+   * supported venue or is not registered on the ready registry. Omit it to
+   * read the active provider as before.
+   */
+  providerId?: PerpsProviderType;
 };
 
 export type GetUserDataSnapshotParams = {
@@ -3886,6 +3928,26 @@ export type PerpsProvider = {
     params: GetScalePriceLadderParams,
   ): Promise<PerpsScalePriceLadder>;
 
+  /**
+   * Apply the venue access resolved for the selected wallet. `null` means the
+   * access feature is off.
+   *
+   * @param access - Resolved access, or null.
+   */
+  setAccess?(access: PerpsAccess | null): void;
+
+  /**
+   * Read a wallet's enrollment in a program venue served by this provider.
+   *
+   * @param address - Wallet address.
+   * @param venue - Program venue.
+   * @returns The wallet's state on that venue.
+   */
+  getEnrollment?(
+    address: Hex,
+    venue: PerpsVenueAccess,
+  ): Promise<PerpsEnrollment>;
+
   // Unified asset and route information
   getDepositRoutes(params?: GetSupportedPathsParams): AssetRoute[]; // Assets and their deposit routes
   getWithdrawalRoutes(params?: GetSupportedPathsParams): AssetRoute[]; // Assets and their withdrawal routes
@@ -4190,7 +4252,7 @@ export type PerpsProvider = {
    * Registered execution venues for an aggregating provider. Unlike position
    * reads, this includes venues whose balances or positions are unavailable.
    *
-   * @returns Every venue a close-all operation will reach.
+   * @returns Registered venues available for selection.
    */
   getProviderIds?(): PerpsProviderType[];
 
@@ -4264,6 +4326,58 @@ export type PerpsProviderType = 'hyperliquid' | 'lighter';
  * - 'aggregated': Multi-provider aggregation mode
  */
 export type PerpsActiveProviderMode = PerpsProviderType | 'aggregated';
+
+/**
+ * What a wallet may do on a venue. More levels may be added later.
+ */
+export type PerpsVenueAccessLevel = 'trade' | 'view';
+
+/**
+ * Access to one venue: a provider and one of its market sources.
+ */
+export type PerpsVenueAccess = Readonly<{
+  providerId: PerpsProviderType;
+  /** As in `PerpsMarketData.marketSource`; null is the provider's main venue. */
+  marketSource: string | null;
+  /** Whether the venue's markets are shown. */
+  listed: boolean;
+  access: PerpsVenueAccessLevel;
+}>;
+
+/**
+ * A regulated program, such as a permissioned venue behind a KYC partner.
+ */
+export type PerpsProgram = Readonly<{
+  id: string;
+  /** Whether onboarding is offered in the caller's region. */
+  enrollable: boolean;
+  /** Venues for wallets enrolled in this program. */
+  venues: readonly PerpsVenueAccess[];
+}>;
+
+/**
+ * Access policy served by the backend for the caller's region.
+ */
+export type PerpsAccessPolicy = Readonly<{
+  venues: readonly PerpsVenueAccess[];
+  programs: readonly PerpsProgram[];
+  ttlSeconds: number;
+}>;
+
+/**
+ * Venue access resolved for the selected wallet. A venue missing from
+ * `venues` is hidden and blocked.
+ */
+export type PerpsAccess = Readonly<{
+  address: Hex;
+  // Mutable array type so the value fits controller state (`Json`).
+  venues: PerpsVenueAccess[];
+}>;
+
+/**
+ * A wallet's state in a program venue.
+ */
+export type PerpsEnrollment = 'approved' | 'reduceOnly' | 'none';
 
 /**
  * Aggregation mode for read operations.
@@ -4898,6 +5012,12 @@ export type PerpsPlatformDependencies = {
      * (`GET /v4/perpetuals`).
      */
     globalSnapshotUrl?: string;
+
+    /**
+     * Full endpoint URL for the Perps access policy
+     * (`GET /v1/perps/access-policy`). The controller appends `network`.
+     */
+    accessPolicyUrl?: string;
   };
 
   // === notify-perps API (Lighter account enrollment) ===

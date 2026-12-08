@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import {
   LIGHTER_MAX_WIRE_PRICE,
@@ -14,6 +14,7 @@ import {
   LIGHTER_RECOVERY_ACCOUNT_INDEX_LIMIT,
   LIGHTER_ORDER_TYPE_STOP_LOSS_LIMIT,
   LIGHTER_ORDER_TYPE_TAKE_PROFIT_LIMIT,
+  ORDER_RECONCILIATION_TTL_MS,
 } from '../src/constants/index.js';
 // Checks the account-signer and agent surface through the package entrypoint,
 // the way a client imports it, so a dropped or renamed export fails here.
@@ -69,6 +70,9 @@ import type {
   PerpsControllerGetExchangeAccountStatusAction,
   GetExchangeAccountStatusParams,
   ExchangeAccountStatus,
+  GetAccountStateParams,
+  ControllerGetAccountStateParams,
+  AccountState,
   UpdatePositionTPSLParams,
   ReplacePositionTPSLLegParams,
   MarketInfo,
@@ -182,6 +186,18 @@ describe('@metamask/perps-controller public API', () => {
     expect(action).toBe('PerpsController:getExchangeAccountStatus');
   });
 
+  it('exports the routed account-state read and keeps provider options venue-local', () => {
+    const handler: (
+      params?: ControllerGetAccountStateParams,
+    ) => Promise<AccountState> = PerpsController.prototype.getAccountState;
+    expect(typeof handler).toBe('function');
+
+    expectTypeOf<ControllerGetAccountStateParams>().toHaveProperty(
+      'providerId',
+    );
+    expectTypeOf<GetAccountStateParams>().not.toHaveProperty('providerId');
+  });
+
   it('exports the withdrawal route resolution method and action', () => {
     expect(typeof PerpsController.prototype.resolveWithdrawalRoute).toBe(
       'function',
@@ -210,6 +226,10 @@ describe('@metamask/perps-controller public API', () => {
 
   it('exports the paused orders stream error code', () => {
     expect(PERPS_ERROR_CODES.ORDERS_STREAM_PAUSED).toBe('ORDERS_STREAM_PAUSED');
+  });
+
+  it('exports the open-order reconciliation window', () => {
+    expect(ORDER_RECONCILIATION_TTL_MS).toBe(30_000);
   });
 
   it('exports the trading configuration constants', () => {

@@ -781,6 +781,21 @@ describe('KeyringController', () => {
   });
 
   describe('addNewAccountForKeyring', () => {
+    it('rejects an unregistered keyring without adding an account', async () => {
+      await withController(async ({ controller }) => {
+        const keyring = new HdKeyring();
+        const addAccounts = vi.spyOn(keyring, 'addAccounts');
+        const { vault } = controller.state;
+
+        await expect(
+          controller.addNewAccountForKeyring(keyring),
+        ).rejects.toThrow(KeyringControllerErrorMessage.KeyringNotFound);
+
+        expect(addAccounts).not.toHaveBeenCalled();
+        expect(controller.state.vault).toBe(vault);
+      });
+    });
+
     describe('when accountCount is not provided', () => {
       it('should add new account', async () => {
         await withController(async ({ controller, initialState }) => {
@@ -8212,6 +8227,62 @@ describe('KeyringController atomic keyring support', () => {
     );
   });
 
+  it("returns each concurrent atomic addition's own normalized address", async () => {
+    await withController(
+      {
+        keyringBuilders: [
+          buildFakeAtomicKeyringBuilder(createFakeRemoteService()),
+        ],
+      },
+      async ({ controller }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const [keyring] = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        ) as FakeAtomicKeyring[];
+        const addresses: Hex[] = [
+          FAKE_ATOMIC_ACCOUNT_ADDRESS,
+          '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        ];
+        const accounts: Hex[] = [];
+        const secondStarted = createDeferred<void>();
+        const firstCommitted = createDeferred<void>();
+        const bothCommitted = createDeferred<void>();
+        vi.spyOn(keyring, 'getAccounts').mockImplementation(async () => [
+          ...accounts,
+        ]);
+        vi.spyOn(keyring, 'addAccounts')
+          .mockImplementationOnce(async () => {
+            await secondStarted.promise;
+            await keyring.commit(() => {
+              accounts.push(addresses[0]);
+            });
+            firstCommitted.resolve();
+            await bothCommitted.promise;
+            return [addresses[0]];
+          })
+          .mockImplementationOnce(async () => {
+            secondStarted.resolve();
+            // Model the keyring's write lock: mutations run sequentially.
+            await firstCommitted.promise;
+            await keyring.commit(() => {
+              accounts.push(addresses[1]);
+            });
+            bothCommitted.resolve();
+            return [addresses[1]];
+          });
+
+        const results = await Promise.all([
+          controller.addNewAccountForKeyring(keyring),
+          controller.addNewAccountForKeyring(keyring),
+        ]);
+
+        expect(results).toStrictEqual(
+          addresses.map((address) => address.toLowerCase()),
+        );
+      },
+    );
+  });
+
   it('removes an account through an atomic update and destroys its empty keyring', async () => {
     await withController(
       {
@@ -8244,6 +8315,71 @@ describe('KeyringController atomic keyring support', () => {
         expect(accountRemoved).toHaveBeenCalledWith(
           FAKE_ATOMIC_ACCOUNT_ADDRESS,
         );
+      },
+    );
+  });
+
+  it('destroys an empty atomic keyring exactly once after concurrent removals', async () => {
+    await withController(
+      {
+        keyringBuilders: [
+          buildFakeAtomicKeyringBuilder(createFakeRemoteService()),
+        ],
+      },
+      async ({ controller, messenger }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const [keyring] = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        ) as FakeAtomicKeyring[];
+        const addresses: Hex[] = [
+          FAKE_ATOMIC_ACCOUNT_ADDRESS,
+          '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        ];
+        let accounts = [...addresses];
+        vi.spyOn(keyring, 'getAccounts').mockImplementation(async () => [
+          ...accounts,
+        ]);
+        const secondStarted = createDeferred<void>();
+        const firstCommitted = createDeferred<void>();
+        const bothCommitted = createDeferred<void>();
+        const removeAccount = vi
+          .fn()
+          .mockImplementationOnce(async (address: Hex) => {
+            await secondStarted.promise;
+            await keyring.commit(() => {
+              accounts = accounts.filter((account) => account !== address);
+            });
+            firstCommitted.resolve();
+            await bothCommitted.promise;
+          })
+          .mockImplementationOnce(async (address: Hex) => {
+            secondStarted.resolve();
+            // Model the keyring's write lock: mutations run sequentially.
+            await firstCommitted.promise;
+            await keyring.commit(() => {
+              accounts = accounts.filter((account) => account !== address);
+            });
+            bothCommitted.resolve();
+          });
+        const destroy = vi.fn();
+        Object.assign(keyring, { removeAccount, destroy });
+        const accountRemoved = vi.fn();
+        messenger.subscribe('KeyringController:accountRemoved', accountRemoved);
+
+        await Promise.all(
+          addresses.map(
+            async (address) => await controller.removeAccount(address),
+          ),
+        );
+
+        expect(accounts).toStrictEqual([]);
+        expect(
+          controller.getKeyringsByType(ATOMIC_TEST_KEYRING_TYPE),
+        ).toStrictEqual([]);
+        expect(destroy).toHaveBeenCalledTimes(1);
+        expect(accountRemoved).toHaveBeenCalledTimes(2);
+        expect(accountRemoved).toHaveBeenCalledWith(addresses[0]);
+        expect(accountRemoved).toHaveBeenCalledWith(addresses[1]);
       },
     );
   });
@@ -8410,6 +8546,96 @@ describe('KeyringController atomic keyring support', () => {
         expect(restoredFake.state.status).toBe('ready');
         expect(remote.performCeremony).toHaveBeenCalledTimes(1);
         expect(remote.activate).toHaveBeenCalledTimes(2);
+      },
+    );
+  });
+
+  it('persists an identical atomic update after a failed vault write', async () => {
+    const remote = createFakeRemoteService();
+
+    await withController(
+      { keyringBuilders: [buildFakeAtomicKeyringBuilder(remote)] },
+      async ({ controller, encryptor }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const fake = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+        const { vault } = controller.state;
+        const encryptSpy = vi
+          .spyOn(encryptor, 'encryptWithKey')
+          .mockRejectedValueOnce(new Error('vault write failed'));
+
+        await expect(fake.stage()).rejects.toThrow('vault write failed');
+        expect(fake.state.status).toBe('staged');
+        expect(controller.state.vault).toBe(vault);
+
+        // The retry assigns the same state, but must still persist it.
+        await fake.stage();
+        expect(encryptSpy).toHaveBeenCalledTimes(2);
+
+        await controller.setLocked();
+        await controller.submitPassword(password);
+
+        const restored = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+        expect(restored.state.status).toBe('staged');
+      },
+    );
+  });
+
+  it('persists an identical atomic update after an action mutates and throws', async () => {
+    const remote = createFakeRemoteService();
+
+    await withController(
+      { keyringBuilders: [buildFakeAtomicKeyringBuilder(remote)] },
+      async ({ controller, encryptor }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const fake = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+        const { vault } = controller.state;
+        const encryptSpy = vi.spyOn(encryptor, 'encryptWithKey');
+
+        await expect(
+          fake.commit(() => {
+            fake.state.status = 'staged';
+            throw new Error('action failed');
+          }),
+        ).rejects.toThrow('action failed');
+        expect(fake.state.status).toBe('staged');
+        expect(controller.state.vault).toBe(vault);
+        expect(encryptSpy).not.toHaveBeenCalled();
+
+        await fake.stage();
+        expect(encryptSpy).toHaveBeenCalledTimes(1);
+
+        await controller.setLocked();
+        await controller.submitPassword(password);
+
+        const restored = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+        expect(restored.state.status).toBe('staged');
+      },
+    );
+  });
+
+  it('persists a successful atomic update even when its action does nothing', async () => {
+    const remote = createFakeRemoteService();
+
+    await withController(
+      { keyringBuilders: [buildFakeAtomicKeyringBuilder(remote)] },
+      async ({ controller, encryptor }) => {
+        await controller.addNewKeyring(ATOMIC_TEST_KEYRING_TYPE);
+        const fake = controller.getKeyringsByType(
+          ATOMIC_TEST_KEYRING_TYPE,
+        )[0] as FakeAtomicKeyring;
+        const encryptSpy = vi.spyOn(encryptor, 'encryptWithKey');
+
+        await fake.commit(() => undefined);
+
+        expect(encryptSpy).toHaveBeenCalledTimes(1);
       },
     );
   });

@@ -3080,9 +3080,6 @@
     "id-length": {
       "count": 2
     },
-    "no-useless-return": {
-      "count": 1
-    },
     "typescript/explicit-function-return-type": {
       "count": 4
     },
@@ -3958,7 +3955,7 @@
   },
   "packages/money-account-api-data-service/src/money-account-api-data-service.ts": {
     "typescript/return-await": {
-      "count": 23
+      "count": 28
     }
   },
   "packages/money-account-balance-service/src/constants.ts": {
@@ -5007,7 +5004,7 @@
       "count": 2
     },
     "typescript/return-await": {
-      "count": 49
+      "count": 46
     }
   },
   "packages/perps-controller/src/providers/AggregatedPerpsProvider.ts": {
@@ -6508,7 +6505,7 @@
       "count": 1
     },
     "typescript/explicit-function-return-type": {
-      "count": 6
+      "count": 5
     },
     "typescript/no-base-to-string": {
       "count": 1

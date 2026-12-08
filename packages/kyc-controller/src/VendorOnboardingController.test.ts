@@ -108,11 +108,14 @@ const KALSHI_SESSION_STEP: KycStepInfo = {
   step: 'kalshi_email_link',
   status: 'none',
   sessionId: 'sid-1',
+  reasons: [],
 };
 
 const VENDOR_DEFAULTS = {
+  reasons: [],
   mfaCompleted: false,
-  acceptedDisclaimerIds: [],
+  acceptedDisclaimerIds: undefined,
+  country: undefined,
   pendingConsents: null,
 };
 
@@ -202,6 +205,7 @@ describe('VendorOnboardingController', () => {
           step: 'mfa',
           status: 'none',
           sessionId: null,
+          reasons: [],
         });
 
         const step = await controller.refreshStep({ vendor: 'kalshi' });
@@ -213,6 +217,34 @@ describe('VendorOnboardingController', () => {
           step: 'mfa',
           status: 'none',
         });
+      });
+    });
+
+    it('saves retry reasons and replaces them on the next answer', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep.mockResolvedValueOnce({
+          step: 'sumsub',
+          status: 'retry',
+          sessionId: 'sid-1',
+          reasons: ['invalid_address'],
+        });
+
+        await controller.refreshStep({ vendor: 'kalshi' });
+
+        expect(controller.state.vendors.kalshi?.reasons).toStrictEqual([
+          'invalid_address',
+        ]);
+
+        handlers.getStep.mockResolvedValueOnce({
+          step: 'decision',
+          status: 'pending',
+          sessionId: 'sid-1',
+          reasons: [],
+        });
+
+        await controller.refreshStep({ vendor: 'kalshi' });
+
+        expect(controller.state.vendors.kalshi?.reasons).toStrictEqual([]);
       });
     });
 
@@ -236,6 +268,7 @@ describe('VendorOnboardingController', () => {
             step: 'decision',
             status: 'none',
             sessionId: 'sid-2',
+            reasons: [],
           });
 
           await controller.refreshStep({ vendor: 'kalshi' });
@@ -252,8 +285,18 @@ describe('VendorOnboardingController', () => {
     it('keeps each vendor apart', async () => {
       await withController(async ({ controller, handlers }) => {
         handlers.getStep
-          .mockResolvedValueOnce({ step: 'decision', status: 'approved' })
-          .mockResolvedValueOnce({ step: 'mfa', status: 'none' });
+          .mockResolvedValueOnce({
+            step: 'decision',
+            status: 'approved',
+            sessionId: null,
+            reasons: [],
+          })
+          .mockResolvedValueOnce({
+            step: 'mfa',
+            status: 'none',
+            sessionId: null,
+            reasons: [],
+          });
 
         await controller.refreshStep({ vendor: 'iron' });
         await controller.refreshStep({ vendor: 'kalshi' });
@@ -275,7 +318,7 @@ describe('VendorOnboardingController', () => {
 
         const first = controller.refreshStep({ vendor: 'kalshi' });
         const second = controller.refreshStep({ vendor: 'kalshi' });
-        answer({ step: 'mfa', status: 'none', sessionId: null });
+        answer({ step: 'mfa', status: 'none', sessionId: null, reasons: [] });
 
         expect(await Promise.all([first, second])).toStrictEqual([
           'mfa',
@@ -288,8 +331,18 @@ describe('VendorOnboardingController', () => {
     it('asks again once the earlier read has finished', async () => {
       await withController(async ({ controller, handlers }) => {
         handlers.getStep
-          .mockResolvedValueOnce({ step: 'terms', status: 'none' })
-          .mockResolvedValueOnce({ step: 'mfa', status: 'none' });
+          .mockResolvedValueOnce({
+            step: 'terms',
+            status: 'none',
+            sessionId: null,
+            reasons: [],
+          })
+          .mockResolvedValueOnce({
+            step: 'mfa',
+            status: 'none',
+            sessionId: null,
+            reasons: [],
+          });
 
         await controller.refreshStep({ vendor: 'kalshi' });
         const step = await controller.refreshStep({ vendor: 'kalshi' });
@@ -302,8 +355,18 @@ describe('VendorOnboardingController', () => {
     it('does not share reads between vendors', async () => {
       await withController(async ({ controller, handlers }) => {
         handlers.getStep
-          .mockResolvedValueOnce({ step: 'decision', status: 'approved' })
-          .mockResolvedValueOnce({ step: 'mfa', status: 'none' });
+          .mockResolvedValueOnce({
+            step: 'decision',
+            status: 'approved',
+            sessionId: null,
+            reasons: [],
+          })
+          .mockResolvedValueOnce({
+            step: 'mfa',
+            status: 'none',
+            sessionId: null,
+            reasons: [],
+          });
 
         await Promise.all([
           controller.refreshStep({ vendor: 'iron' }),
@@ -318,7 +381,12 @@ describe('VendorOnboardingController', () => {
       await withController(async ({ controller, handlers }) => {
         handlers.getStep
           .mockRejectedValueOnce(new Error('down'))
-          .mockResolvedValueOnce({ step: 'mfa', status: 'none' });
+          .mockResolvedValueOnce({
+            step: 'mfa',
+            status: 'none',
+            sessionId: null,
+            reasons: [],
+          });
 
         const first = controller.refreshStep({ vendor: 'kalshi' });
         const second = controller.refreshStep({ vendor: 'kalshi' });
@@ -347,12 +415,18 @@ describe('VendorOnboardingController', () => {
           const old = controller.refreshStep({ vendor: 'kalshi' });
           const step = await controller.submitTerms({
             vendor: 'kalshi',
-            disclaimerIds: ['a'],
+            country: 'USA',
             idOS: [],
             kycProvider: [],
+            kycConsumer: [],
             credentialReusabilityConsentGiven: false,
           });
-          answerOld({ step: 'mfa', status: 'none', sessionId: null });
+          answerOld({
+            step: 'mfa',
+            status: 'none',
+            sessionId: null,
+            reasons: [],
+          });
           await old;
 
           expect(step).toBe('mfa');
@@ -372,14 +446,15 @@ describe('VendorOnboardingController', () => {
 
           const action = controller.submitTerms({
             vendor: 'kalshi',
-            disclaimerIds: ['a'],
+            country: 'USA',
             idOS: [],
             kycProvider: [],
+            kycConsumer: [],
             credentialReusabilityConsentGiven: false,
           });
           await flushPromises();
           const plain = controller.refreshStep({ vendor: 'kalshi' });
-          answer({ step: 'mfa', status: 'none', sessionId: null });
+          answer({ step: 'mfa', status: 'none', sessionId: null, reasons: [] });
 
           expect(await Promise.all([action, plain])).toStrictEqual([
             'mfa',
@@ -407,12 +482,18 @@ describe('VendorOnboardingController', () => {
           // An action starts its own read, which answers first.
           await controller.submitTerms({
             vendor: 'kalshi',
-            disclaimerIds: ['a'],
+            country: 'USA',
             idOS: [],
             kycProvider: [],
+            kycConsumer: [],
             credentialReusabilityConsentGiven: false,
           });
-          answerOld({ step: 'terms', status: 'none', sessionId: null });
+          answerOld({
+            step: 'terms',
+            status: 'none',
+            sessionId: null,
+            reasons: [],
+          });
           await old;
 
           expect(controller.state.vendors.kalshi?.step).toBe('mfa');
@@ -428,7 +509,12 @@ describe('VendorOnboardingController', () => {
                 answerOld = resolve;
               }),
             )
-            .mockResolvedValueOnce({ step: 'mfa', status: 'none' })
+            .mockResolvedValueOnce({
+              step: 'mfa',
+              status: 'none',
+              sessionId: null,
+              reasons: [],
+            })
             .mockResolvedValueOnce({
               step: 'mfa',
               status: 'none',
@@ -437,13 +523,19 @@ describe('VendorOnboardingController', () => {
           const old = controller.refreshStep({ vendor: 'kalshi' });
           await controller.submitTerms({
             vendor: 'kalshi',
-            disclaimerIds: ['a'],
+            country: 'USA',
             idOS: [],
             kycProvider: [],
+            kycConsumer: [],
             credentialReusabilityConsentGiven: false,
           });
           const fresh = await controller.refreshStep({ vendor: 'kalshi' });
-          answerOld({ step: 'terms', status: 'none', sessionId: null });
+          answerOld({
+            step: 'terms',
+            status: 'none',
+            sessionId: null,
+            reasons: [],
+          });
           await old;
 
           expect(fresh).toBe('mfa');
@@ -486,6 +578,8 @@ describe('VendorOnboardingController', () => {
         handlers.getStep.mockResolvedValue({
           step: 'terms',
           status: 'none',
+          sessionId: null,
+          reasons: [],
         });
 
         const step = await controller.recordMfaCompleted({ vendor: 'kalshi' });
@@ -507,9 +601,13 @@ describe('VendorOnboardingController', () => {
   describe('submitTerms', () => {
     const KALSHI_TERMS = {
       vendor: 'kalshi' as const,
-      disclaimerIds: ['tos-v1', 'privacy-v1'],
+      country: 'USA',
       idOS: [{ key: 'idos-tos', version: '1' }],
       kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+      kycConsumer: [
+        { key: 'tos-v1', version: 'current' },
+        { key: 'privacy-v1', version: 'current' },
+      ],
       credentialReusabilityConsentGiven: false,
     };
 
@@ -518,6 +616,8 @@ describe('VendorOnboardingController', () => {
         handlers.getStep.mockResolvedValue({
           step: 'kalshi_email_link',
           status: 'none',
+          sessionId: null,
+          reasons: [],
         });
 
         const step = await controller.submitTerms(KALSHI_TERMS);
@@ -526,6 +626,7 @@ describe('VendorOnboardingController', () => {
         expect(handlers.acceptVendorTerms).not.toHaveBeenCalled();
         expect(handlers.submitSessionDisclaimers).not.toHaveBeenCalled();
         expect(handlers.getStep).toHaveBeenCalledWith('kalshi', {
+          country: 'USA',
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
         });
         expect(controller.state.vendors.kalshi).toStrictEqual({
@@ -533,13 +634,151 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
+          country: 'USA',
           pendingConsents: {
             idOS: [{ key: 'idos-tos', version: '1' }],
             kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+            kycConsumer: [
+              { key: 'tos-v1', version: 'current' },
+              { key: 'privacy-v1', version: 'current' },
+            ],
             credentialReusabilityConsentGiven: false,
           },
         });
       });
+    });
+
+    it('treats an empty kycConsumer list as accepted and posts it as an empty list', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep.mockResolvedValue({
+          step: 'kalshi_email_link',
+          status: 'none',
+          sessionId: 'sid-1',
+        });
+
+        await controller.submitTerms({ ...KALSHI_TERMS, kycConsumer: [] });
+
+        expect({
+          stepRead: handlers.getStep.mock.calls[0],
+          posted: handlers.submitSessionDisclaimers.mock.calls[0],
+          state: controller.state.vendors.kalshi,
+        }).toMatchInlineSnapshot(`
+          {
+            "posted": [
+              {
+                "credentialReusabilityConsentGiven": false,
+                "idOS": [
+                  {
+                    "key": "idos-tos",
+                    "version": "1",
+                  },
+                ],
+                "kycConsumer": [],
+                "kycProvider": [
+                  {
+                    "key": "sumsub-tos",
+                    "version": "2",
+                  },
+                ],
+                "sessionId": "sid-1",
+              },
+            ],
+            "state": {
+              "acceptedDisclaimerIds": [],
+              "country": "USA",
+              "mfaCompleted": false,
+              "pendingConsents": null,
+              "reasons": undefined,
+              "status": "none",
+              "step": "kalshi_email_link",
+            },
+            "stepRead": [
+              "kalshi",
+              {
+                "acceptedDisclaimerIds": [],
+                "country": "USA",
+              },
+            ],
+          }
+        `);
+      });
+    });
+
+    it('forgets accepted terms saved without a country, and keeps those saved with one', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              vendors: {
+                kalshi: {
+                  ...VENDOR_DEFAULTS,
+                  step: 'terms',
+                  status: 'none',
+                  acceptedDisclaimerIds: [],
+                },
+                iron: {
+                  ...VENDOR_DEFAULTS,
+                  step: 'terms',
+                  status: 'none',
+                  acceptedDisclaimerIds: ['tos-v1'],
+                  country: 'USA',
+                },
+              },
+            },
+          },
+        },
+        async ({ controller, handlers }) => {
+          handlers.getStep.mockResolvedValue({ step: 'terms', status: 'none' });
+
+          await controller.refreshStep({ vendor: 'kalshi' });
+          await controller.refreshStep({ vendor: 'iron' });
+
+          expect({
+            state: controller.state.vendors,
+            stepReads: handlers.getStep.mock.calls,
+          }).toMatchInlineSnapshot(`
+            {
+              "state": {
+                "iron": {
+                  "acceptedDisclaimerIds": [
+                    "tos-v1",
+                  ],
+                  "country": "USA",
+                  "mfaCompleted": false,
+                  "pendingConsents": null,
+                  "reasons": undefined,
+                  "status": "none",
+                  "step": "terms",
+                },
+                "kalshi": {
+                  "acceptedDisclaimerIds": undefined,
+                  "country": undefined,
+                  "mfaCompleted": false,
+                  "pendingConsents": null,
+                  "reasons": undefined,
+                  "status": "none",
+                  "step": "terms",
+                },
+              },
+              "stepReads": [
+                [
+                  "kalshi",
+                  {},
+                ],
+                [
+                  "iron",
+                  {
+                    "acceptedDisclaimerIds": [
+                      "tos-v1",
+                    ],
+                    "country": "USA",
+                  },
+                ],
+              ],
+            }
+          `);
+        },
+      );
     });
 
     it('posts the consents to a session that already exists, then forgets them and keeps the terms', async () => {
@@ -548,6 +787,7 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           sessionId: 'sid-1',
+          reasons: [],
         });
 
         await controller.submitTerms(KALSHI_TERMS);
@@ -556,6 +796,10 @@ describe('VendorOnboardingController', () => {
           sessionId: 'sid-1',
           idOS: [{ key: 'idos-tos', version: '1' }],
           kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+          kycConsumer: [
+            { key: 'tos-v1', version: 'current' },
+            { key: 'privacy-v1', version: 'current' },
+          ],
           credentialReusabilityConsentGiven: false,
         });
         expect(controller.state.vendors.kalshi).toStrictEqual({
@@ -563,6 +807,7 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
+          country: 'USA',
         });
       });
     });
@@ -573,6 +818,7 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           sessionId: 'sid-1',
+          reasons: [],
         });
         handlers.submitSessionDisclaimers.mockRejectedValueOnce(
           new Error('offline'),
@@ -591,7 +837,12 @@ describe('VendorOnboardingController', () => {
 
     it('sends Iron terms to kyc-api and reads the step', async () => {
       await withController(async ({ controller, handlers }) => {
-        handlers.getStep.mockResolvedValue({ step: 'mfa', status: 'none' });
+        handlers.getStep.mockResolvedValue({
+          step: 'mfa',
+          status: 'none',
+          sessionId: null,
+          reasons: [],
+        });
 
         const step = await controller.submitTerms({
           vendor: 'iron',
@@ -611,7 +862,12 @@ describe('VendorOnboardingController', () => {
 
     it('leaves the country out for Iron when none is given', async () => {
       await withController(async ({ controller, handlers }) => {
-        handlers.getStep.mockResolvedValue({ step: 'mfa', status: 'none' });
+        handlers.getStep.mockResolvedValue({
+          step: 'mfa',
+          status: 'none',
+          sessionId: null,
+          reasons: [],
+        });
 
         await controller.submitTerms({
           vendor: 'iron',
@@ -642,16 +898,32 @@ describe('VendorOnboardingController', () => {
   });
 
   describe('Kalshi signed requests', () => {
-    it('requires an email before it creates a Kalshi session', async () => {
+    it('opens a Kalshi session without a typed email', async () => {
       await withController(async ({ controller, handlers }) => {
-        await expect(
-          controller.startSession({
-            vendor: 'kalshi',
-            aal2Token: AAL2_TOKEN,
-          }),
-        ).rejects.toThrow('Kalshi email is required');
-        expect(handlers.createUkycSession).not.toHaveBeenCalled();
+        await controller.startSession({
+          vendor: 'kalshi',
+          aal2Token: AAL2_TOKEN,
+        });
+
+        expect(handlers.createUkycSession).toHaveBeenCalledTimes(1);
       });
+    });
+
+    it('requires an email to send a Kalshi code, and signs and sends nothing', async () => {
+      const signer: KalshiRequestSigner = vi.fn();
+      await withController(
+        { options: { kalshiRequestSigner: signer } },
+        async ({ controller, handlers }) => {
+          handlers.getStep.mockResolvedValue(KALSHI_SESSION_STEP);
+
+          await expect(
+            controller.sendEmailOtp({ vendor: 'kalshi' }),
+          ).rejects.toThrow('a Kalshi email is required');
+
+          expect(signer).not.toHaveBeenCalled();
+          expect(handlers.sendEmailOtp).not.toHaveBeenCalled();
+        },
+      );
     });
 
     it('does not open the session when signing fails', async () => {
@@ -665,7 +937,6 @@ describe('VendorOnboardingController', () => {
             controller.startSession({
               vendor: 'kalshi',
               aal2Token: AAL2_TOKEN,
-              email: KALSHI_EMAIL,
             }),
           ).rejects.toThrow('sign failed');
 
@@ -783,7 +1054,6 @@ describe('VendorOnboardingController', () => {
             controller.startSession({
               vendor: 'kalshi',
               aal2Token: AAL2_TOKEN,
-              email: KALSHI_EMAIL,
             }),
           ).rejects.toThrow('no Kalshi request signer');
           expect(handlers.createUkycSession).not.toHaveBeenCalled();
@@ -796,6 +1066,8 @@ describe('VendorOnboardingController', () => {
         handlers.getStep.mockResolvedValue({
           step: 'sumsub',
           status: 'none',
+          sessionId: null,
+          reasons: [],
         });
 
         const step = await controller.startSession({
@@ -819,6 +1091,7 @@ describe('VendorOnboardingController', () => {
           step: 'sumsub',
           status: 'none',
           sessionId: 'sid-iron',
+          reasons: [],
         });
 
         await controller.verifyEmailOtp({ vendor: 'iron', code: '123456' });
@@ -836,6 +1109,7 @@ describe('VendorOnboardingController', () => {
           step: 'mfa',
           status: 'none',
           sessionId: 'sid-iron',
+          reasons: [],
         });
 
         await controller.sendEmailOtp({ vendor: 'iron' });
@@ -878,6 +1152,7 @@ describe('VendorOnboardingController', () => {
             step: 'sumsub',
             status: 'none',
             sessionId: 'sid-1',
+            reasons: [],
           });
 
           const next = await controller[method]({
@@ -902,6 +1177,7 @@ describe('VendorOnboardingController', () => {
           step: 'sumsub',
           status: 'none',
           sessionId: 'sid-1',
+          reasons: [],
         });
 
         await controller.sendEmailOtp({
@@ -922,6 +1198,7 @@ describe('VendorOnboardingController', () => {
           step: 'sumsub',
           status: 'none',
           sessionId: 'sid-1',
+          reasons: [],
         });
 
         await controller.verifyEmailOtp({ vendor: 'kalshi', code: '123456' });
@@ -946,21 +1223,25 @@ describe('VendorOnboardingController', () => {
             step: 'sumsub',
             status: 'none',
             sessionId: 'sid-1',
+            reasons: [],
           })
           .mockResolvedValueOnce({
             step: 'sumsub',
             status: 'none',
             sessionId: 'sid-1',
+            reasons: [],
           })
           .mockResolvedValueOnce({
             step: 'sumsub',
             status: 'none',
             sessionId: 'sid-2',
+            reasons: [],
           })
           .mockResolvedValueOnce({
             step: 'sumsub',
             status: 'none',
             sessionId: 'sid-2',
+            reasons: [],
           });
 
         await controller.sendPhoneOtp({
@@ -1004,17 +1285,18 @@ describe('VendorOnboardingController', () => {
             step: 'terms',
             status: 'none',
             sessionId: null,
+            reasons: [],
           })
           .mockResolvedValueOnce({
             step: 'sumsub',
             status: 'none',
             sessionId: 'sid-1',
+            reasons: [],
           });
 
         const step = await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
-          email: KALSHI_EMAIL,
         });
 
         expect(step).toBe('sumsub');
@@ -1026,6 +1308,7 @@ describe('VendorOnboardingController', () => {
           aal2Token: AAL2_TOKEN,
           partnerIdentityToken: PARTNER_TOKEN,
           signedRequests: [SIGNED_INTENT, SIGNED_LINK],
+          kycLevel: 0,
         });
         expect(handlers.setAuthorizations).toHaveBeenCalledWith({
           sessionId: 'sid-1',
@@ -1040,12 +1323,11 @@ describe('VendorOnboardingController', () => {
       });
     });
 
-    it('signs the trimmed Kalshi email into users/link and does not send it beside the session', async () => {
+    it('signs the verified email into users/link and does not send it beside the session', async () => {
       await withController(async ({ controller, handlers }) => {
         await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
-          email: `  ${KALSHI_EMAIL} `,
         });
 
         const [params] = handlers.createUkycSession.mock.calls[0] as [
@@ -1064,7 +1346,6 @@ describe('VendorOnboardingController', () => {
         await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
-          email: KALSHI_EMAIL,
           intentOpen: true,
         });
 
@@ -1082,19 +1363,19 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           sessionId: null,
+          reasons: [],
         });
 
         await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
-          email: KALSHI_EMAIL,
         });
 
         expect(controller.state.vendors.kalshi?.mfaCompleted).toBe(false);
       });
     });
 
-    it('signs the identity token address when the user typed it in another letter case', async () => {
+    it('signs the verified address exactly as the token gives it', async () => {
       const signer: KalshiRequestSigner = vi
         .fn()
         .mockResolvedValue([SIGNED_INTENT, SIGNED_LINK]);
@@ -1108,7 +1389,6 @@ describe('VendorOnboardingController', () => {
           await controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
-            email: 'ann+kalshi@example.com',
           });
 
           expect(signer).toHaveBeenCalledWith({
@@ -1116,36 +1396,6 @@ describe('VendorOnboardingController', () => {
               { operation: 'enrollment/intents' },
               { operation: 'users/link', email: 'Ann+Kalshi@Example.com' },
             ],
-          });
-        },
-      );
-    });
-
-    it('refuses an address other than the verified one with the relay code, without naming it, and signs nothing', async () => {
-      const signer: KalshiRequestSigner = vi.fn();
-      await withController(
-        { options: { kalshiRequestSigner: signer } },
-        async ({ controller, handlers }) => {
-          handlers.getPartnerIdentityToken.mockResolvedValue(
-            partnerTokenFor('ann@example.com'),
-          );
-
-          await expect(
-            controller.startSession({
-              vendor: 'kalshi',
-              aal2Token: AAL2_TOKEN,
-              email: 'other@example.com',
-            }),
-          ).rejects.toThrow(
-            'VendorOnboardingController: the Kalshi email has to be the verified MetaMask email (kalshi_signed_request_email_mismatch).',
-          );
-
-          expect(signer).not.toHaveBeenCalled();
-          expect(handlers.createUkycSession).not.toHaveBeenCalled();
-          expect(controller.state.vendors.kalshi).toStrictEqual({
-            ...VENDOR_DEFAULTS,
-            step: 'terms',
-            status: 'none',
           });
         },
       );
@@ -1171,7 +1421,6 @@ describe('VendorOnboardingController', () => {
               controller.startSession({
                 vendor: 'kalshi',
                 aal2Token: AAL2_TOKEN,
-                email: KALSHI_EMAIL,
               }),
             ).rejects.toThrow(
               'VendorOnboardingController: the partner identity token has no verified MetaMask email.',
@@ -1184,22 +1433,30 @@ describe('VendorOnboardingController', () => {
       },
     );
 
-    it('refuses to send a code when the token has no verified email, and signs nothing', async () => {
-      const signer: KalshiRequestSigner = vi.fn();
+    it('signs the address the user typed for the code, not the token address', async () => {
+      const signer: KalshiRequestSigner = vi
+        .fn()
+        .mockResolvedValue([SIGNED_LINK]);
       await withController(
         { options: { kalshiRequestSigner: signer } },
         async ({ controller, handlers }) => {
           handlers.getStep.mockResolvedValue(KALSHI_SESSION_STEP);
           handlers.getPartnerIdentityToken.mockResolvedValue(
-            partnerTokenFor(KALSHI_EMAIL, false),
+            partnerTokenFor('ann@example.com'),
           );
 
-          await expect(
-            controller.sendEmailOtp({ vendor: 'kalshi', email: KALSHI_EMAIL }),
-          ).rejects.toThrow('has no verified MetaMask email');
+          await controller.sendEmailOtp({
+            vendor: 'kalshi',
+            email: 'other@example.com',
+          });
 
-          expect(signer).not.toHaveBeenCalled();
-          expect(handlers.sendEmailOtp).not.toHaveBeenCalled();
+          expect(signer).toHaveBeenCalledWith({
+            requests: [{ operation: 'users/link', email: 'other@example.com' }],
+          });
+          expect(handlers.sendEmailOtp).toHaveBeenCalledWith({
+            sessionId: 'sid-1',
+            signedRequest: SIGNED_LINK,
+          });
         },
       );
     });
@@ -1225,7 +1482,6 @@ describe('VendorOnboardingController', () => {
           await controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
-            email: KALSHI_EMAIL,
           });
 
           expect(order).toStrictEqual(['geo', 'sign', 'create']);
@@ -1238,7 +1494,6 @@ describe('VendorOnboardingController', () => {
         await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
-          email: KALSHI_EMAIL,
         });
 
         expect(handlers.fetchIdosEnclaveJwks).toHaveBeenCalledOnce();
@@ -1252,7 +1507,6 @@ describe('VendorOnboardingController', () => {
         await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
-          email: KALSHI_EMAIL,
         });
 
         expect(handlers.performGetStorage).toHaveBeenCalled();
@@ -1265,7 +1519,6 @@ describe('VendorOnboardingController', () => {
         await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
-          email: KALSHI_EMAIL,
         });
 
         expect(handlers.putIdentitySharingConsent).toHaveBeenCalledWith({
@@ -1320,6 +1573,10 @@ describe('VendorOnboardingController', () => {
         expect(handlers.createUkycSession).toHaveBeenCalledWith(
           expect.objectContaining({ partnerIdentityToken: PARTNER_TOKEN }),
         );
+        const [params] = handlers.createUkycSession.mock.calls[0] as [
+          CreateUkycSessionParams,
+        ];
+        expect(params).not.toHaveProperty('kycLevel');
       });
     });
 
@@ -1329,6 +1586,7 @@ describe('VendorOnboardingController', () => {
           step: 'decision',
           status: 'none',
           sessionId: 'sid-1',
+          reasons: [],
         });
 
         const step = await controller.startSession({ vendor: 'kalshi' });
@@ -1388,7 +1646,6 @@ describe('VendorOnboardingController', () => {
           controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
-            email: KALSHI_EMAIL,
           }),
         ).rejects.toThrow('Failed to verify the wrapping keys');
 
@@ -1404,7 +1661,6 @@ describe('VendorOnboardingController', () => {
           controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
-            email: KALSHI_EMAIL,
           }),
         ).rejects.toThrow('Unable to fetch JWKS');
 
@@ -1465,9 +1721,10 @@ describe('VendorOnboardingController', () => {
   describe('startSession with the terms on the phone', () => {
     const KALSHI_TERMS = {
       vendor: 'kalshi' as const,
-      disclaimerIds: ['tos-v1'],
+      country: 'USA',
       idOS: [{ key: 'idos-tos', version: '1' }],
       kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+      kycConsumer: [{ key: 'tos-v1', version: 'current' }],
       credentialReusabilityConsentGiven: false,
     };
 
@@ -1479,23 +1736,25 @@ describe('VendorOnboardingController', () => {
             step: 'kalshi_email_link',
             status: 'none',
             sessionId: null,
+            reasons: [],
           })
           .mockResolvedValue({
             step: 'kalshi_email_link',
             status: 'none',
             sessionId: 'sid-1',
+            reasons: [],
           });
 
         await controller.startSession({
           vendor: 'kalshi',
           aal2Token: AAL2_TOKEN,
-          email: KALSHI_EMAIL,
         });
 
         expect(handlers.submitSessionDisclaimers).toHaveBeenCalledWith({
           sessionId: 'sid-1',
           idOS: [{ key: 'idos-tos', version: '1' }],
           kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+          kycConsumer: [{ key: 'tos-v1', version: 'current' }],
           credentialReusabilityConsentGiven: false,
         });
         expect(
@@ -1508,6 +1767,7 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_email_link',
           status: 'none',
           acceptedDisclaimerIds: ['tos-v1'],
+          country: 'USA',
         });
       });
     });
@@ -1520,6 +1780,7 @@ describe('VendorOnboardingController', () => {
             step: 'terms',
             status: 'none',
             sessionId: null,
+            reasons: [],
           })
           .mockResolvedValue(KALSHI_SESSION_STEP);
         handlers.submitSessionDisclaimers.mockRejectedValueOnce(
@@ -1530,7 +1791,6 @@ describe('VendorOnboardingController', () => {
           controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
-            email: KALSHI_EMAIL,
           }),
         ).rejects.toThrow('offline');
 
@@ -1548,68 +1808,45 @@ describe('VendorOnboardingController', () => {
       });
     });
 
-    it('sends a code to a new address when it resumes a session with an email', async () => {
-      await withController(async ({ controller, handlers }) => {
-        handlers.getStep.mockResolvedValue({
-          step: 'kalshi_email_link',
-          status: 'none',
-          sessionId: 'sid-1',
-        });
+    it('sends no code and signs nothing when it resumes a session', async () => {
+      const signer: KalshiRequestSigner = vi.fn();
+      await withController(
+        { options: { kalshiRequestSigner: signer } },
+        async ({ controller, handlers }) => {
+          handlers.getStep.mockResolvedValue({
+            step: 'kalshi_email_link',
+            status: 'none',
+            sessionId: 'sid-1',
+            reasons: [],
+          });
 
-        await controller.startSession({
-          vendor: 'kalshi',
-          email: `  ${KALSHI_EMAIL} `,
-        });
+          await controller.startSession({
+            vendor: 'kalshi',
+          });
 
-        expect(handlers.createUkycSession).not.toHaveBeenCalled();
-        expect(handlers.sendEmailOtp).toHaveBeenCalledWith({
-          sessionId: 'sid-1',
-          signedRequest: SIGNED_LINK,
-        });
-      });
+          expect(handlers.createUkycSession).not.toHaveBeenCalled();
+          expect(signer).not.toHaveBeenCalled();
+          expect(handlers.sendEmailOtp).not.toHaveBeenCalled();
+        },
+      );
     });
 
-    it('posts the waiting consents and still sends the code when it resumes with an email', async () => {
+    it('posts the waiting consents and sends no code when it resumes a session', async () => {
       await withController(async ({ controller, handlers }) => {
         await controller.submitTerms(KALSHI_TERMS);
         handlers.getStep.mockResolvedValue({
           step: 'kalshi_email_link',
           status: 'none',
           sessionId: 'sid-1',
+          reasons: [],
         });
         handlers.submitSessionDisclaimers.mockClear();
 
         await controller.startSession({
           vendor: 'kalshi',
-          email: KALSHI_EMAIL,
         });
 
         expect(handlers.submitSessionDisclaimers).toHaveBeenCalledTimes(1);
-        expect(handlers.sendEmailOtp).toHaveBeenCalledWith({
-          sessionId: 'sid-1',
-          signedRequest: SIGNED_LINK,
-        });
-      });
-    });
-
-    it('refuses to resume with an address other than the verified one', async () => {
-      await withController(async ({ controller, handlers }) => {
-        handlers.getStep.mockResolvedValue({
-          step: 'kalshi_email_link',
-          status: 'none',
-          sessionId: 'sid-1',
-        });
-        handlers.getPartnerIdentityToken.mockResolvedValue(
-          partnerTokenFor('ann@example.com'),
-        );
-
-        await expect(
-          controller.startSession({
-            vendor: 'kalshi',
-            email: 'other@example.com',
-          }),
-        ).rejects.toThrow('kalshi_signed_request_email_mismatch');
-
         expect(handlers.sendEmailOtp).not.toHaveBeenCalled();
       });
     });
@@ -1629,6 +1866,7 @@ describe('VendorOnboardingController', () => {
               step: 'kalshi_email_link',
               status: 'none',
               sessionId: 'sid-1',
+              reasons: [],
             };
           });
 
@@ -1650,6 +1888,7 @@ describe('VendorOnboardingController', () => {
             step: 'terms',
             status: 'none',
             sessionId: null,
+            reasons: [],
           })
           .mockResolvedValue(KALSHI_SESSION_STEP);
         handlers.submitSessionDisclaimers.mockRejectedValueOnce(
@@ -1659,7 +1898,6 @@ describe('VendorOnboardingController', () => {
           controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
-            email: KALSHI_EMAIL,
           }),
         ).rejects.toThrow('offline');
 
@@ -1681,6 +1919,7 @@ describe('VendorOnboardingController', () => {
           step: 'kalshi_phone_link',
           status: 'none',
           sessionId: 'sid-1',
+          reasons: [],
         });
 
         await controller.verifyEmailOtp({ vendor: 'kalshi', code: '123456' });
@@ -1707,18 +1946,19 @@ describe('VendorOnboardingController', () => {
               step: 'kalshi_email_link',
               status: 'none',
               sessionId: null,
+              reasons: [],
             })
             .mockResolvedValue({
               step: 'terms',
               status: 'none',
               sessionId: 'sid-1',
+              reasons: [],
             });
 
           await expect(
             controller.startSession({
               vendor: 'kalshi',
               aal2Token: AAL2_TOKEN,
-              email: KALSHI_EMAIL,
             }),
           ).rejects.toBe(rejection);
 
@@ -1741,6 +1981,7 @@ describe('VendorOnboardingController', () => {
             step: 'kalshi_email_link',
             status: 'none',
             sessionId: null,
+            reasons: [],
           })
           .mockRejectedValue(new Error('offline'));
 
@@ -1748,7 +1989,6 @@ describe('VendorOnboardingController', () => {
           controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
-            email: KALSHI_EMAIL,
           }),
         ).rejects.toBe(rejection);
 
@@ -1767,7 +2007,6 @@ describe('VendorOnboardingController', () => {
           controller.startSession({
             vendor: 'kalshi',
             aal2Token: AAL2_TOKEN,
-            email: KALSHI_EMAIL,
           }),
         ).rejects.toThrow('relay down');
 
@@ -1797,6 +2036,7 @@ describe('VendorOnboardingController', () => {
       step: 'sumsub',
       status: 'none',
       sessionId: 'sid-1',
+      reasons: [],
     };
 
     it('fetches the documents for the session from the step, without saving them or the session', async () => {
@@ -1839,6 +2079,7 @@ describe('VendorOnboardingController', () => {
           step: 'decision',
           status: 'none',
           sessionId: 'sid-1',
+          reasons: [],
         });
 
         const step = await controller.recordSessionDisclaimers({
@@ -1914,6 +2155,7 @@ describe('VendorOnboardingController', () => {
       step: 'sumsub',
       status: 'none',
       sessionId: 'sid-1',
+      reasons: [],
     };
 
     type Launcher = NonNullable<
@@ -1939,6 +2181,7 @@ describe('VendorOnboardingController', () => {
                   pendingConsents: {
                     idOS: [{ key: 'idos-tos', version: '1' }],
                     kycProvider: [{ key: 'sumsub-tos', version: '2' }],
+                    kycConsumer: [],
                     credentialReusabilityConsentGiven: false,
                   },
                 },
@@ -1973,6 +2216,7 @@ describe('VendorOnboardingController', () => {
             step: 'decision',
             status: 'none',
             sessionId: 'sid-1',
+            reasons: [],
           });
 
           const outcome = await controller.launchProviderFlow({
@@ -2241,6 +2485,8 @@ describe('VendorOnboardingController', () => {
         handlers.getStep.mockResolvedValue({
           step: 'mfa',
           status: 'none',
+          sessionId: null,
+          reasons: [],
         });
 
         const step = await controller.submitTerms({
@@ -2270,6 +2516,7 @@ describe('VendorOnboardingController', () => {
             step: 'kalshi_phone_link',
             status: 'none',
             sessionId: 'sid-1',
+            reasons: [],
           });
 
           const step = await controller[method]({
@@ -2352,6 +2599,7 @@ describe('VendorOnboardingController', () => {
               step: 'kalshi_phone_link',
               status: 'none',
               sessionId: null,
+              reasons: [],
             });
             await pending;
 
@@ -2391,6 +2639,7 @@ describe('VendorOnboardingController', () => {
             step: 'decision',
             status: 'pending',
             sessionId: 'sid-1',
+            reasons: [],
           });
 
           expect(handlers.getStep).not.toHaveBeenCalled();
@@ -2472,6 +2721,7 @@ describe('VendorOnboardingController', () => {
             step: 'decision',
             status: 'pending',
             sessionId: 'sid-1',
+            reasons: [],
           });
 
           await vi.advanceTimersByTimeAsync(5_000);
@@ -2491,6 +2741,7 @@ describe('VendorOnboardingController', () => {
           step: 'decision',
           status: 'none',
           sessionId: null,
+          reasons: [],
         });
 
         await controller.refreshStep({ vendor: 'kalshi' });
@@ -2531,6 +2782,8 @@ describe('VendorOnboardingController', () => {
         handlers.getStep.mockResolvedValue({
           step: 'terms',
           status: 'none',
+          sessionId: null,
+          reasons: [],
         });
 
         const step = await rootMessenger.call(
@@ -2626,9 +2879,12 @@ function withController<ReturnValue>(
   });
 
   const handlers: ServiceHandlers = {
-    getStep: vi
-      .fn()
-      .mockResolvedValue({ step: 'terms', status: 'none', sessionId: null }),
+    getStep: vi.fn().mockResolvedValue({
+      step: 'terms',
+      status: 'none',
+      sessionId: null,
+      reasons: [],
+    }),
     acceptVendorTerms: vi.fn().mockResolvedValue(undefined),
     sendEmailOtp: vi.fn().mockResolvedValue(SESSION_STATUS),
     verifyEmailOtp: vi.fn().mockResolvedValue(SESSION_STATUS),

@@ -1,6 +1,6 @@
 {
   "name": "@metamask/controller-utils",
-  "version": "13.0.0",
+  "version": "13.1.0",
   "description": "Data and convenience functions shared by multiple packages",
   "keywords": [
     "Ethereum",
@@ -75,8 +75,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "peerDependencies": {
     "@babel/runtime": "^7.0.0"
