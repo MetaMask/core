@@ -53,12 +53,9 @@ import type {
   PerpsTraceStatus,
   WaitingChaseSettled,
 } from '../types/index.js';
-
-import {
-  resolveCancelSelection,
-} from '../utils/cancelOrders.js';
 import { batchRouteRefusal, resolveBatchRoute } from '../utils/batchRoute.js';
 import type { ResolvedBatchRoute } from '../utils/batchRoute.js';
+import { resolveCancelSelection } from '../utils/cancelOrders.js';
 import { resolveCloseSelection } from '../utils/closePositions.js';
 import type { CloseSelection } from '../utils/closePositions.js';
 import {
@@ -2744,7 +2741,11 @@ export class TradingService {
         }
         type CancelCandidate = Pick<
           Order,
-          'symbol' | 'orderId' | 'providerId' | 'detailedOrderType' | 'orderType'
+          | 'symbol'
+          | 'orderId'
+          | 'providerId'
+          | 'detailedOrderType'
+          | 'orderType'
         > & { restingOrderId?: string | null };
         const failures = new Map<PerpsProviderType, string>();
         const recordDiscoveryError = (
@@ -2804,7 +2805,9 @@ export class TradingService {
             (await provider.getChaseOrdersForBatchCancel?.(
               selection.kind === 'orders'
                 ? new Set(selection.orders.map((target) => target.providerId))
-                : undefined,
+                : providerId === undefined
+                  ? undefined
+                  : new Set([providerId]),
             )) ?? [];
         } catch (error) {
           const partial = recordDiscoveryError(error);
@@ -2824,14 +2827,21 @@ export class TradingService {
               detailedOrderType: undefined,
               orderType: undefined,
               providerId,
-            } as unknown as CancelCandidate),
+            }) as unknown as CancelCandidate,
         );
-        orders = [...orders, ...handles];
-        for (const [providerId, error] of failures) {
+        orders = [...orders, ...handles].filter(
+          (order) =>
+            providerId === undefined ||
+            (order.providerId ?? provider.protocolId) === providerId,
+        );
+        for (const [failedProviderId, error] of failures) {
+          if (providerId !== undefined && failedProviderId !== providerId) {
+            continue;
+          }
           let requestedOrderIds: string[] | undefined;
           if (selection.kind === 'orders') {
             requestedOrderIds = selection.orders
-              .filter((target) => target.providerId === providerId)
+              .filter((target) => target.providerId === failedProviderId)
               .map((target) => target.orderId);
           } else if (selection.kind === 'orderIds') {
             requestedOrderIds = selection.orderIds;
@@ -2843,7 +2853,8 @@ export class TradingService {
               !orders.some(
                 (order) =>
                   order.orderId === orderId &&
-                  (order.providerId ?? provider.protocolId) === providerId,
+                  (order.providerId ?? provider.protocolId) ===
+                    failedProviderId,
               ),
           );
           // A scoped request on another venue is unaffected by this failure.
@@ -2851,7 +2862,7 @@ export class TradingService {
             continue;
           }
           discoveryFailures.push({
-            providerId,
+            providerId: failedProviderId,
             error,
             ...(orderIds !== undefined && {
               orderIds: [...new Set(orderIds)],

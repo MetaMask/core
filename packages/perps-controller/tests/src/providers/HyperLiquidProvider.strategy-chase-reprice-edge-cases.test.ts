@@ -1253,6 +1253,10 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
         mockClientService.getExchangeClient.mock.lastCall?.[0];
       assert(beforeDispatch);
       await beforeDispatch();
+      const guards = mockClientService.getExchangeClient.mock.lastCall?.[1];
+      assert(guards?.onBeforeTransportDispatch);
+      guards.beforeRequestSync?.();
+      guards.onBeforeTransportDispatch();
       return await held.promise;
     });
     await vi.advanceTimersByTimeAsync(1000);
@@ -1400,6 +1404,10 @@ describe('HyperLiquidProvider - Chase re-pricing edge cases', () => {
         mockClientService.getExchangeClient.mock.lastCall?.[0];
       assert(beforeDispatch);
       await beforeDispatch();
+      const guards = mockClientService.getExchangeClient.mock.lastCall?.[1];
+      assert(guards?.onBeforeTransportDispatch);
+      guards.beforeRequestSync?.();
+      guards.onBeforeTransportDispatch();
       throw new Error('Transport timeout');
     });
     await vi.advanceTimersByTimeAsync(1000);
