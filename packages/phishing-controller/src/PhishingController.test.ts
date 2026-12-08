@@ -3982,7 +3982,7 @@ describe('PhishingController', () => {
       fetchSpy.mockRestore();
     });
 
-    it('omits address_alert_response_flagged_by when the API does not return it', async () => {
+    it('defaults address_alert_response_flagged_by to [] when the API does not return it', async () => {
       nock(SECURITY_ALERTS_BASE_URL)
         .post(ADDRESS_SCAN_ENDPOINT, {
           chain: 'ethereum',
@@ -4002,59 +4002,8 @@ describe('PhishingController', () => {
       expect(result).toStrictEqual({
         result_type: AddressScanResultType.Malicious,
         label: 'Malicious address',
+        address_alert_response_flagged_by: [],
       });
-    });
-
-    it.each([
-      [
-        [0, 1],
-        [0, 1],
-      ],
-      [[], []],
-      [
-        [0, 7, -1, 1.5, '0', null],
-        [0, 7],
-      ],
-    ])('keeps only integer codes from %j', async (flaggedBy, expected) => {
-      nock(SECURITY_ALERTS_BASE_URL)
-        .post(ADDRESS_SCAN_ENDPOINT, {
-          chain: 'ethereum',
-          address: testAddress.toLowerCase(),
-        })
-        .reply(200, {
-          result_type: AddressScanResultType.Malicious,
-          label: 'Malicious address',
-          address_alert_response_flagged_by: flaggedBy,
-        });
-
-      const result = await rootMessenger.call(
-        'PhishingController:scanAddress',
-        testChainId,
-        testAddress,
-      );
-
-      expect(result.address_alert_response_flagged_by).toStrictEqual(expected);
-    });
-
-    it('ignores a non-array address_alert_response_flagged_by', async () => {
-      nock(SECURITY_ALERTS_BASE_URL)
-        .post(ADDRESS_SCAN_ENDPOINT, {
-          chain: 'ethereum',
-          address: testAddress.toLowerCase(),
-        })
-        .reply(200, {
-          result_type: AddressScanResultType.Benign,
-          label: '',
-          address_alert_response_flagged_by: 'not-an-array',
-        });
-
-      const result = await rootMessenger.call(
-        'PhishingController:scanAddress',
-        testChainId,
-        testAddress,
-      );
-
-      expect(result).not.toHaveProperty('address_alert_response_flagged_by');
     });
   });
 

@@ -274,8 +274,8 @@ export type AddressScanResult = {
   label: string;
   /**
    * Opaque attribution codes returned by the Security Alerts API, forwarded
-   * to analytics unchanged. Omitted when the API did not return attribution
-   * (e.g. errors, non-EVM chains, older API versions).
+   * to analytics unchanged. `[]` when the API returns none; omitted on
+   * `ErrorResult`.
    */
   address_alert_response_flagged_by?: number[];
 };
