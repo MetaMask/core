@@ -26,6 +26,19 @@ import type { TransactionLifecycleRequest } from './types.js';
 vi.mock('../utils/prepare.js');
 vi.mock('../utils/provider.js');
 
+/**
+ * Mock messenger calls, returning no keyrings for the KeyringController state.
+ *
+ * @param handler - Handler of other calls.
+ * @returns Messenger call implementation.
+ */
+function withEmptyKeyrings(
+  handler: () => Promise<unknown>,
+): (action: string) => unknown {
+  return (action) =>
+    action === 'KeyringController:getState' ? { keyrings: [] } : handler();
+}
+
 describe('Transaction lifecycle coordination', () => {
   beforeEach(() => {
     vi.mocked(serializeTransaction).mockReturnValue('0xsigned');
@@ -103,7 +116,9 @@ describe('Transaction lifecycle coordination', () => {
       createRequest();
     const error = new Error('Hardware wallet disconnected');
     request.addTransactionRequest.options.actionId = 'action';
-    messengerCall.mockRejectedValue(error);
+    messengerCall.mockImplementation(
+      withEmptyKeyrings(async () => await Promise.reject(error)),
+    );
 
     await awaitApproval(request);
     await approveTransaction(request);
@@ -227,15 +242,19 @@ describe('Transaction lifecycle coordination', () => {
       v: bigint;
     }>();
 
-    first.messengerCall.mockImplementation(() => {
-      firstStarted.resolve();
-      return firstSignature.promise;
-    });
+    first.messengerCall.mockImplementation(
+      withEmptyKeyrings(async () => {
+        firstStarted.resolve();
+        return await firstSignature.promise;
+      }),
+    );
 
-    second.messengerCall.mockImplementation(() => {
-      secondStarted.resolve();
-      return secondSignature.promise;
-    });
+    second.messengerCall.mockImplementation(
+      withEmptyKeyrings(async () => {
+        secondStarted.resolve();
+        return await secondSignature.promise;
+      }),
+    );
 
     await awaitApproval(first.request);
     await awaitApproval(second.request);
@@ -490,7 +509,9 @@ function createRequest(): {
       internalEvents,
       layer1GasFeeFlows: [],
       messenger: {
-        call: messengerCall.mockResolvedValue({ r: 1n, s: 2n, v: 27n }),
+        call: messengerCall.mockImplementation(
+          withEmptyKeyrings(async () => ({ r: 1n, s: 2n, v: 27n })),
+        ),
         publish: messengerPublish,
       } as unknown as TransactionLifecycleRequest['dependencies']['messenger'],
       publishTransaction: vi.fn(),

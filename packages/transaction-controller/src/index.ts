@@ -157,9 +157,17 @@ export type {
 } from './api/accounts-api.js';
 export { generateBatchId } from './utils/batch.js';
 export {
+  PQ_7702_ACCOUNT,
   getPQ7702DelegatorAddress,
+  getPQ7702Key,
+  getPQ7702MigratorAddress,
   getPQ7702RegisterKeyData,
+  getPQ7702RegisterKeyKeyringType,
+  getPQAccount,
   getPQAccountAddress,
+  getPQAlgorithmId,
+  getPQKeyringType,
+  isPQ7702AdoptedCode,
   isPQ7702Delegator,
   isPQ7702DisableECDSAData,
   isPQ7702RegisterKeyData,

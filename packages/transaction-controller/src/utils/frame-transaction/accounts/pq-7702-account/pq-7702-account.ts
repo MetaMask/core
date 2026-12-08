@@ -4,30 +4,48 @@ import { keccak256 } from 'ethereum-cryptography/keccak';
 
 import { FrameFlags, FrameMode } from '../../constants.js';
 import type { FrameAccount } from '../../types.js';
-import { getMLDSASignatures } from '../ml-dsa.js';
+import { getPQAlgorithmId, getPQKeyringType } from '../pq-algorithm.js';
+import { getPQSignatures } from '../signatures.js';
 import { PQ_7702_ACCOUNT_CONFIG } from './config.js';
 
-/** `registerPQKey(bytes32)` selector. */
-const REGISTER_PQ_KEY_SELECTOR = '0x6f2ac11c';
+/** `registerPQKey(uint8,bytes32)` selector. */
+const REGISTER_PQ_KEY_SELECTOR = '0xe6275841';
 
-/** `registerPQKeyAndDisableECDSA(bytes32)` selector. */
-const REGISTER_PQ_KEY_AND_DISABLE_ECDSA_SELECTOR = '0xb73c86c9';
+/**
+ * `registerPQKeyAndDisableECDSA(uint8,bytes32)` selector, implemented by the
+ * PQECDSAMigrator.
+ */
+const REGISTER_PQ_KEY_AND_DISABLE_ECDSA_SELECTOR = '0x1ad5b78a';
 
-/** `pqKeyHash()` selector. */
-export const PQ_KEY_HASH_SELECTOR: Hex = '0xe10e6a89';
+/** `pqKey()` selector, returning `(uint8 algorithm, bytes32 keyHash)`. */
+export const PQ_KEY_SELECTOR: Hex = '0xd8aa95b8';
 
 /** `validateFrame()` selector, the VERIFY frame entry point. */
 const VALIDATE_FRAME_SELECTOR: Hex = '0x634b01e8';
 
+/** Post-quantum key registered on an account. */
+export type PQ7702Key = {
+  /** keccak256 of the public key. */
+  keyHash: Hex;
+
+  /**
+   * Type of the keyring holding keys of the registered algorithm, or
+   * undefined if the algorithm is unsupported.
+   */
+  keyringType?: string;
+};
+
 /**
- * Experimental EOA upgraded with EIP-7702 to the PQ EIP-7702 DeleGator.
+ * Experimental EOA upgraded with EIP-7702 to the PQ EIP-7702 DeleGator, or
+ * that adopted its code with SETCODEFROM to disable ECDSA.
  *
- * The EOA keeps its address and registers the keccak256 hash of an ML-DSA-44
- * public key. Its VERIFY frame calls `validateFrame()` on itself, which checks
- * a single ARBITRARY signature entry holding `publicKey || signature`.
+ * The EOA keeps its address and registers its algorithm and the keccak256
+ * hash of its public key. Its VERIFY frame calls `validateFrame()` on itself,
+ * which checks a single ARBITRARY signature entry holding
+ * `publicKey || signature`.
  */
 export const PQ_7702_ACCOUNT: FrameAccount = {
-  getSignatures: getMLDSASignatures,
+  getSignatures: getPQSignatures,
 
   getValidationFrames: () => [
     {
@@ -48,51 +66,112 @@ export const PQ_7702_ACCOUNT: FrameAccount = {
  * @returns Delegator address, if supported on the chain.
  */
 export function getPQ7702DelegatorAddress(chainId: Hex): Hex | undefined {
-  return getPQ7702DelegatorAddresses(chainId)[0];
+  return PQ_7702_ACCOUNT_CONFIG.delegatorAddresses[
+    chainId.toLowerCase() as Hex
+  ];
 }
 
 /**
- * Get the supported PQ EIP-7702 DeleGator addresses on a chain, including
- * older versions.
+ * Get the PQ ECDSA migrator address on a chain, the authorization address of
+ * upgrades that also disable ECDSA.
  *
  * @param chainId - Chain ID.
- * @returns Delegator addresses, newest first.
+ * @returns Migrator address, if supported on the chain.
  */
-export function getPQ7702DelegatorAddresses(chainId: Hex): Hex[] {
-  return (
-    PQ_7702_ACCOUNT_CONFIG.delegatorAddresses[chainId.toLowerCase() as Hex] ??
-    []
-  );
+export function getPQ7702MigratorAddress(chainId: Hex): Hex | undefined {
+  return PQ_7702_ACCOUNT_CONFIG.migratorAddresses[chainId.toLowerCase() as Hex];
 }
 
 /**
- * Whether an address is a supported PQ EIP-7702 DeleGator on a chain,
- * including older versions.
+ * Whether an address is the PQ EIP-7702 DeleGator on a chain.
  *
  * @param chainId - Chain ID.
  * @param address - Delegation address.
- * @returns True if the address is a supported delegator.
+ * @returns True if the address is the delegator.
  */
 export function isPQ7702Delegator(chainId: Hex, address: Hex): boolean {
-  return getPQ7702DelegatorAddresses(chainId).some(
-    (delegator) => delegator.toLowerCase() === address.toLowerCase(),
+  return (
+    getPQ7702DelegatorAddress(chainId)?.toLowerCase() === address.toLowerCase()
   );
+}
+
+/**
+ * Whether account code is the PQ EIP-7702 DeleGator's code, adopted with
+ * SETCODEFROM by an account that disabled ECDSA.
+ *
+ * @param request - Request.
+ * @param request.chainId - Chain ID.
+ * @param request.code - Account code.
+ * @param request.getCode - Get the code of an address.
+ * @returns True if the account adopted the DeleGator's code.
+ */
+export async function isPQ7702AdoptedCode({
+  chainId,
+  code,
+  getCode,
+}: {
+  chainId: Hex;
+  code: Hex | undefined;
+  getCode: (address: Hex) => Promise<Hex>;
+}): Promise<boolean> {
+  const delegatorAddress = getPQ7702DelegatorAddress(chainId);
+
+  // Longer than an EIP-7702 delegation indicator.
+  if (!delegatorAddress || !code || code.length <= 48) {
+    return false;
+  }
+
+  return (await getCode(delegatorAddress)).toLowerCase() === code.toLowerCase();
+}
+
+/**
+ * Get the post-quantum key registered on an account with the PQ EIP-7702
+ * DeleGator's code, delegated or adopted.
+ *
+ * @param call - Call a view of the account, returning its result.
+ * @returns Registered key, or undefined if none is registered.
+ */
+export async function getPQ7702Key(
+  call: (data: Hex) => Promise<Hex>,
+): Promise<PQ7702Key | undefined> {
+  const result = remove0x((await call(PQ_KEY_SELECTOR)) ?? '0x');
+
+  if (result.length < 128) {
+    return undefined;
+  }
+
+  const keyHash = add0x(result.slice(64, 128));
+
+  if (BigInt(keyHash) === 0n) {
+    return undefined;
+  }
+
+  return {
+    keyHash,
+    keyringType: getPQKeyringType(Number.parseInt(result.slice(0, 64), 16)),
+  };
 }
 
 /**
  * Get the call data registering a post-quantum key on an upgraded EOA, sent
  * to the EOA itself in the EIP-7702 upgrade transaction.
  *
- * @param publicKey - ML-DSA-44 public key.
+ * @param publicKey - Public key.
  * @param options - Options.
  * @param options.disableECDSA - Whether to also permanently disable the
- * EOA's ECDSA authority (EIP-7851).
- * @returns `registerPQKey(keccak256(publicKey))` or
- * `registerPQKeyAndDisableECDSA(keccak256(publicKey))` call data.
+ * EOA's ECDSA authority, in which case the upgrade must delegate to the
+ * migrator from {@link getPQ7702MigratorAddress}.
+ * @param options.keyringType - Type of the keyring holding the key, which
+ * determines the signature algorithm.
+ * @returns `registerPQKey(algorithm, keccak256(publicKey))` or
+ * `registerPQKeyAndDisableECDSA(algorithm, keccak256(publicKey))` call data.
  */
 export function getPQ7702RegisterKeyData(
   publicKey: Hex,
-  { disableECDSA = false }: { disableECDSA?: boolean } = {},
+  {
+    disableECDSA = false,
+    keyringType,
+  }: { disableECDSA?: boolean; keyringType: string },
 ): Hex {
   const keyHash = bytesToHex(keccak256(hexToBytes(publicKey)));
 
@@ -100,7 +179,28 @@ export function getPQ7702RegisterKeyData(
     ? REGISTER_PQ_KEY_AND_DISABLE_ECDSA_SELECTOR
     : REGISTER_PQ_KEY_SELECTOR;
 
-  return add0x(remove0x(selector) + remove0x(keyHash));
+  return add0x(
+    remove0x(selector) +
+      getPQAlgorithmId(keyringType).toString(16).padStart(64, '0') +
+      remove0x(keyHash),
+  );
+}
+
+/**
+ * Get the type of the keyring holding the key registered by call data.
+ *
+ * @param data - Call data.
+ * @returns Keyring type, or undefined if the data does not register a key of
+ * a supported algorithm.
+ */
+export function getPQ7702RegisterKeyKeyringType(
+  data?: string,
+): string | undefined {
+  if (!data || !isPQ7702RegisterKeyData(data)) {
+    return undefined;
+  }
+
+  return getPQKeyringType(Number.parseInt(remove0x(data).slice(8, 72), 16));
 }
 
 /**

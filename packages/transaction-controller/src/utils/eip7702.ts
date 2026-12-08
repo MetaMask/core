@@ -28,6 +28,10 @@ import {
   getEIP7702ContractAddresses,
   getEIP7702SupportedChains,
 } from './feature-flags.js';
+import {
+  getPQ7702DelegatorAddress,
+  isPQ7702AdoptedCode,
+} from './frame-transaction/accounts/pq-7702-account/pq-7702-account.js';
 import { rpcRequest } from './provider.js';
 
 export const DELEGATION_PREFIX = '0xef0100';
@@ -194,11 +198,26 @@ export async function isAccountUpgradedToEIP7702(
     publicKey,
   );
 
-  const delegationAddress = await getDelegationAddress(
-    address,
-    messenger,
-    networkClientId,
-  );
+  const getCode = async (codeAddress: Hex): Promise<Hex> =>
+    (await rpcRequest({
+      messenger,
+      networkClientId,
+      method: 'eth_getCode',
+      params: [codeAddress, 'latest'],
+    })) as Hex;
+
+  const code = await getCode(address);
+  const delegatorAddress = getPQ7702DelegatorAddress(chainId);
+
+  // Accounts that disabled ECDSA adopted the PQ DeleGator's code.
+  if (
+    delegatorAddress &&
+    (await isPQ7702AdoptedCode({ chainId, code, getCode }))
+  ) {
+    return { delegationAddress: delegatorAddress, isSupported: true };
+  }
+
+  const delegationAddress = parseDelegationAddress(code);
 
   const isSupported = Boolean(
     delegationAddress &&

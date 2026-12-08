@@ -5,15 +5,16 @@ import { SignatureScheme } from '../constants.js';
 import type { FrameSignature } from '../types.js';
 
 /**
- * Get the signature list of accounts validating ML-DSA-44 signatures from a
- * single ARBITRARY entry holding `publicKey || signature`.
+ * Get the signature list of accounts validating post-quantum signatures from
+ * a single ARBITRARY entry holding `publicKey || signature`, for any
+ * algorithm.
  *
  * @param request - Request.
  * @param request.publicKey - Public key of the account.
  * @param request.signature - Signature, or `0x` before signing.
  * @returns Signature list.
  */
-export function getMLDSASignatures({
+export function getPQSignatures({
   publicKey,
   signature,
 }: {

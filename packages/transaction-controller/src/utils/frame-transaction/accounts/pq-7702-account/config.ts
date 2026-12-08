@@ -9,18 +9,22 @@ import type { Hex } from '@metamask/utils';
 export const PQ_7702_ACCOUNT_CONFIG = {
   /**
    * PQEIP7702StatelessDeleGator deployments, the delegation framework's
-   * EIP7702StatelessDeleGator extended with post-quantum frame validation.
-   * Keyed by chain ID. The first is used for upgrades, the rest are older
-   * versions still supported for sending frame transactions.
+   * EIP7702StatelessDeleGator extended with post-quantum frame validation,
+   * keyed by chain ID. Used for upgrades, and adopted with SETCODEFROM by
+   * accounts that disable ECDSA.
    */
   delegatorAddresses: {
-    '0x539': [
-      // v0.2.0, can disable ECDSA authority (EIP-7851).
-      '0xB1F6b2e6B6E28bFcE0B670F284b4D3D9056FD2c7',
-      // v0.1.0
-      '0x03315D269B530Facbbfc43dB07dd673E2EB2892A',
-    ],
-  } as Record<Hex, Hex[]>,
+    '0x539': '0x45345e00eCE66551C48fe9E965f4783F3daDC50a',
+  } as Record<Hex, Hex>,
+
+  /**
+   * PQECDSAMigrator deployments, keyed by chain ID. Delegated to by upgrades
+   * that also disable ECDSA: it registers the key and adopts the DeleGator's
+   * code with EIP-8298 SETCODEFROM.
+   */
+  migratorAddresses: {
+    '0x539': '0x55932D1326B58fD244b940C1179b42397f219242',
+  } as Record<Hex, Hex>,
 
   /** Gas limits of the VERIFY frame (mempool cap is 100k execution). */
   verifyFrameGas: { execution: 60_000, state: 0 },

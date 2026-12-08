@@ -10,13 +10,19 @@ export const PQ_ACCOUNT_CONFIG = {
   /** Gas limits of the frame deploying the account through the factory. */
   deployFrameGas: { execution: 60_000, state: 500_000 },
 
-  /** Stateless CREATE2 factory deploying PQ accounts. */
-  factoryAddress: '0x00000000000000000000000000000000008141f0' as Hex,
+  /**
+   * Stateless CREATE2 factory deploying PQ accounts of any supported
+   * algorithm, with salt `keccak256(algorithm || keyHash)`.
+   */
+  factoryAddress: '0x57Be249256bEC2F121007744fF64D139975f5E0c' as Hex,
 
-  /** Account init code; the factory appends the 32-byte key hash. */
+  /**
+   * Account init code; the factory appends the 32-byte algorithm ID and key
+   * hash.
+   */
   initCode:
-    '0x6020607f8060155f398138601f19018239015ff3fe3615607d5760015fb4607957610e9460035fb4036079575f6105208180b56008b0610520525f610974610520610540b5602038601f1901610ec039610ec0516105205f20036079575f610ec0526020610ec0610eb45f60125afa1560795760203d036079576001610ec051036079576006600ab0b35f80aa005b5f80fd5b00' as Hex,
+    '0x604060a48060155f398138603f19018239015ff3fe361560a257604038603f190161200039612000516120205190806001146093576002146029575f80fd5b601390611e3c9060205b60015fb4608f57828101928360035fb403608f575f9081838180b56008b083528260208101b55f2003608f576020915f836120009382855201915afa15608f5760203d03608f5760016120005103608f576006600ab0b35f80aa005b5f80fd5b50601290610974906105206033565b00' as Hex,
 
   /** Gas limits of the VERIFY frame (mempool cap is 100k execution). */
-  verifyFrameGas: { execution: 35_000, state: 0 },
+  verifyFrameGas: { execution: 50_000, state: 0 },
 };

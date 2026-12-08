@@ -14,7 +14,10 @@ import {
   InfuraNetworkType,
 } from '@metamask/controller-utils';
 import type { GasFeeControllerFetchGasFeeEstimatesAction } from '@metamask/gas-fee-controller';
-import type { KeyringControllerSignTransactionAction } from '@metamask/keyring-controller';
+import type {
+  KeyringControllerGetStateAction,
+  KeyringControllerSignTransactionAction,
+} from '@metamask/keyring-controller';
 import { MOCK_ANY_NAMESPACE, Messenger } from '@metamask/messenger';
 import type {
   MockAnyNamespace,
@@ -144,6 +147,7 @@ type AllActions =
   | AccountsControllerActions
   | RemoteFeatureFlagControllerGetStateAction
   | GasFeeControllerFetchGasFeeEstimatesAction
+  | KeyringControllerGetStateAction
   | KeyringControllerSignTransactionAction;
 
 type AllEvents =
@@ -344,6 +348,7 @@ const setupController = async (
       'AccountsController:getState',
       'ApprovalController:addRequest',
       'GasFeeController:fetchGasFeeEstimates',
+      'KeyringController:getState',
       'KeyringController:signTransaction',
       'NetworkController:findNetworkClientIdByChainId',
       'NetworkController:getEIP1559Compatibility',
@@ -381,6 +386,11 @@ const setupController = async (
     'GasFeeController:fetchGasFeeEstimates',
     async () => ({}) as never,
   );
+
+  rootMessenger.registerActionHandler('KeyringController:getState', () => ({
+    isUnlocked: true,
+    keyrings: [],
+  }));
 
   rootMessenger.registerActionHandler(
     'KeyringController:signTransaction',

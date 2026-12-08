@@ -17,6 +17,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Support permanently disabling the EOA's ECDSA authority (EIP-7851) in the upgrade, with a `disableECDSA` option on `getPQ7702RegisterKeyData` and an `isPQ7702DisableECDSAData` utility.
   - Treat ECDSA-disabled `0xef0101` delegations as delegations.
   - Add `isECDSAForced` to `TransactionMeta` to sign as a standard transaction instead, and an `isPQ7702Delegator` utility.
+  - Support ML-DSA-44 and leanSPHINCS keys, from the `ML-DSA-44 Keyring` and `leanSPHINCS Keyring`: send transactions of their accounts as frame transactions, and of EOAs linked to them in the `KeyringController` state, after checking the registered key's algorithm matches the keyring.
+  - Disable ECDSA by delegating to the PQ ECDSA migrator, which registers the key and adopts the DeleGator's code with EIP-8298 SETCODEFROM; detect accounts with the adopted code as upgraded.
+  - Add `keyringType` option to `getPQ7702RegisterKeyData`, a required `keyringType` argument to `getPQAccountAddress`, and `getPQ7702MigratorAddress`, `getPQ7702Key`, `getPQ7702RegisterKeyKeyringType`, `isPQ7702AdoptedCode`, `getPQAccount`, `getPQAlgorithmId` and `getPQKeyringType` utilities.
 
 ### Changed
 

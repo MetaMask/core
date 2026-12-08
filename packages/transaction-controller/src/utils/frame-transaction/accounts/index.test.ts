@@ -6,22 +6,33 @@ import type { TransactionMeta } from '../../../types.js';
 import { rpcRequest } from '../../provider.js';
 import { FrameFlags, FrameMode } from '../constants.js';
 import {
+  PQ_7702_ACCOUNT,
   getFrameAccount,
+  getPQ7702Key,
   getPQ7702RegisterKeyData,
+  getPQ7702RegisterKeyKeyringType,
+  getPQAccountAddress,
   isPQ7702DisableECDSAData,
   isPQ7702RegisterKeyData,
 } from './index.js';
-import { PQ_7702_ACCOUNT } from './pq-7702-account/pq-7702-account.js';
-import { PQ_ACCOUNT } from './pq-account/pq-account.js';
 
 vi.mock('../../provider.js');
 
 const FROM_MOCK = '0x1234567890123456789012345678901234567890';
-const DELEGATOR_MOCK = '0xB1F6b2e6B6E28bFcE0B670F284b4D3D9056FD2c7';
-const LEGACY_DELEGATOR_MOCK = '0x03315D269B530Facbbfc43dB07dd673E2EB2892A';
+const DELEGATOR_MOCK = '0x45345e00eCE66551C48fe9E965f4783F3daDC50a';
+const DELEGATOR_CODE_MOCK: Hex = `0x${'5f'.repeat(100)}`;
 const DELEGATION_CODE_MOCK = `0xef0100${DELEGATOR_MOCK.slice(2)}` as Hex;
+const KEY_HASH_0X12_MOCK =
+  '0x5fa2358263196dbbf23d1ca7a509451f7a2f64c15837bfbb81298b1e3e24e4fa';
 const KEY_HASH_MOCK = `0x${'11'.repeat(32)}`;
-const ZERO_HASH_MOCK = `0x${'00'.repeat(32)}`;
+const ML_DSA_44_KEYRING_TYPE = 'ML-DSA-44 Keyring';
+const LEAN_SPHINCS_KEYRING_TYPE = 'leanSPHINCS Keyring';
+
+type KeyringMock = {
+  accounts: string[];
+  frameAccounts?: string[];
+  type: string;
+};
 
 /**
  * Create a transaction.
@@ -40,46 +51,80 @@ function createTransaction(
   } as TransactionMeta;
 }
 
+/**
+ * Encode a `pqKey()` result.
+ *
+ * @param algorithm - Algorithm ID.
+ * @param keyHash - Key hash.
+ * @returns ABI-encoded result.
+ */
+function encodeKey(algorithm: number, keyHash: string = KEY_HASH_MOCK): Hex {
+  return `0x${algorithm.toString(16).padStart(64, '0')}${keyHash.slice(2)}`;
+}
+
 describe('Frame accounts', () => {
   const rpcRequestMock = vi.mocked(rpcRequest);
-  let keyringType: string;
+  let keyrings: KeyringMock[];
 
   const messenger = {
-    call: vi.fn(() => ({
-      keyrings: [{ accounts: [FROM_MOCK], type: keyringType }],
-    })),
+    call: vi.fn(() => ({ keyrings })),
   } as unknown as TransactionControllerMessenger;
 
   /**
-   * Mock the sender's code and registered key hash.
+   * Mock the sender's code and registered key.
    *
    * @param code - Code.
-   * @param keyHash - Registered key hash.
+   * @param key - `pqKey()` result.
    */
-  function mockAccount(code: Hex, keyHash: Hex = KEY_HASH_MOCK): void {
-    rpcRequestMock.mockImplementation(async ({ method }) =>
-      method === 'eth_getCode' ? code : keyHash,
-    );
+  function mockAccount(code: Hex, key: Hex = encodeKey(1)): void {
+    rpcRequestMock.mockImplementation(async ({ method, params }) => {
+      if (method !== 'eth_getCode') {
+        return key;
+      }
+
+      return (params as Hex[])[0].toLowerCase() === DELEGATOR_MOCK.toLowerCase()
+        ? DELEGATOR_CODE_MOCK
+        : code;
+    });
   }
 
   beforeEach(() => {
-    keyringType = 'HD Key Tree';
+    keyrings = [
+      { accounts: [FROM_MOCK], type: 'HD Key Tree' },
+      {
+        accounts: [],
+        frameAccounts: [FROM_MOCK],
+        type: ML_DSA_44_KEYRING_TYPE,
+      },
+    ];
     rpcRequestMock.mockReset();
   });
 
   describe('getFrameAccount', () => {
-    it('returns the PQ account for PQ keyring accounts', async () => {
-      keyringType = 'PQ Keyring';
+    it.each([
+      { algorithm: 1, type: ML_DSA_44_KEYRING_TYPE },
+      { algorithm: 2, type: LEAN_SPHINCS_KEYRING_TYPE },
+    ])(
+      'returns the PQ account for $type accounts',
+      async ({ algorithm, type }) => {
+        keyrings = [{ accounts: [FROM_MOCK], type }];
 
-      expect(
-        await getFrameAccount({
+        const account = await getFrameAccount({
           messenger,
           transactionMeta: createTransaction(),
-        }),
-      ).toBe(PQ_ACCOUNT);
-    });
+        });
 
-    it('returns the PQ EIP-7702 account if delegated with a registered key', async () => {
+        expect(
+          account?.getValidationFrames({
+            isDeployed: false,
+            publicKey: '0x12',
+          })[0].data,
+        ).toBe(encodeKey(algorithm, KEY_HASH_0X12_MOCK));
+        expect(rpcRequestMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it('returns the PQ EIP-7702 account if delegated with a linked key', async () => {
       mockAccount(DELEGATION_CODE_MOCK);
 
       expect(
@@ -90,8 +135,9 @@ describe('Frame accounts', () => {
       ).toBe(PQ_7702_ACCOUNT);
     });
 
-    it('returns the PQ EIP-7702 account if delegated to an older delegator', async () => {
-      mockAccount(`0xef0100${LEGACY_DELEGATOR_MOCK.slice(2)}`);
+    it('returns the PQ EIP-7702 account if it adopted the DeleGator code', async () => {
+      keyrings[1].type = LEAN_SPHINCS_KEYRING_TYPE;
+      mockAccount(DELEGATOR_CODE_MOCK, encodeKey(2));
 
       expect(
         await getFrameAccount({
@@ -101,19 +147,29 @@ describe('Frame accounts', () => {
       ).toBe(PQ_7702_ACCOUNT);
     });
 
-    it('returns the PQ EIP-7702 account if ECDSA authority is disabled', async () => {
-      mockAccount(`0xef0101${DELEGATOR_MOCK.slice(2)}`);
+    it('throws if the registered key is not linked', async () => {
+      keyrings[1].frameAccounts = [];
+      mockAccount(DELEGATION_CODE_MOCK);
 
-      expect(
-        await getFrameAccount({
-          messenger,
-          transactionMeta: createTransaction(),
-        }),
-      ).toBe(PQ_7702_ACCOUNT);
+      await expect(
+        getFrameAccount({ messenger, transactionMeta: createTransaction() }),
+      ).rejects.toThrow(
+        `Account ${FROM_MOCK} has a post-quantum key but is not linked to a keyring`,
+      );
+    });
+
+    it('throws if the registered key uses another algorithm', async () => {
+      mockAccount(DELEGATION_CODE_MOCK, encodeKey(2));
+
+      await expect(
+        getFrameAccount({ messenger, transactionMeta: createTransaction() }),
+      ).rejects.toThrow(
+        `Account ${FROM_MOCK} is linked to a ML-DSA-44 Keyring but its registered key requires leanSPHINCS Keyring`,
+      );
     });
 
     it('returns undefined if delegated without a registered key', async () => {
-      mockAccount(DELEGATION_CODE_MOCK, ZERO_HASH_MOCK);
+      mockAccount(DELEGATION_CODE_MOCK, encodeKey(0, `0x${'00'.repeat(32)}`));
 
       expect(
         await getFrameAccount({
@@ -125,6 +181,17 @@ describe('Frame accounts', () => {
 
     it('returns undefined if delegated to another contract', async () => {
       mockAccount(`0xef0100${'22'.repeat(20)}`);
+
+      expect(
+        await getFrameAccount({
+          messenger,
+          transactionMeta: createTransaction(),
+        }),
+      ).toBeUndefined();
+    });
+
+    it('returns undefined if the account has other code', async () => {
+      mockAccount(`0x${'60'.repeat(100)}`);
 
       expect(
         await getFrameAccount({
@@ -173,6 +240,20 @@ describe('Frame accounts', () => {
     });
   });
 
+  describe('PQ account', () => {
+    it('derives a different address per keyring type', () => {
+      expect(getPQAccountAddress('0x12', ML_DSA_44_KEYRING_TYPE)).not.toBe(
+        getPQAccountAddress('0x12', LEAN_SPHINCS_KEYRING_TYPE),
+      );
+    });
+
+    it('throws for unsupported keyring types', () => {
+      expect(() => getPQAccountAddress('0x12', 'HD Key Tree')).toThrow(
+        'Unsupported post-quantum keyring type: HD Key Tree',
+      );
+    });
+  });
+
   describe('PQ EIP-7702 account', () => {
     it('validates with a VERIFY frame calling validateFrame on the sender', () => {
       expect(
@@ -193,11 +274,17 @@ describe('Frame accounts', () => {
     });
 
     it('encodes the key registration call data', () => {
-      const data = getPQ7702RegisterKeyData('0x1234');
+      const data = getPQ7702RegisterKeyData('0x1234', {
+        keyringType: LEAN_SPHINCS_KEYRING_TYPE,
+      });
 
       expect(data).toBe(
-        '0x6f2ac11c56570de287d73cd1cb6092bb8fdee6173974955fdef345ae579ee9f475ea7432',
+        `0xe6275841${'2'.padStart(64, '0')}56570de287d73cd1cb6092bb8fdee6173974955fdef345ae579ee9f475ea7432`,
       );
+      expect(getPQ7702RegisterKeyKeyringType(data)).toBe(
+        LEAN_SPHINCS_KEYRING_TYPE,
+      );
+      expect(getPQ7702RegisterKeyKeyringType('0x12345678')).toBeUndefined();
       expect(isPQ7702RegisterKeyData(data)).toBe(true);
       expect(isPQ7702RegisterKeyData('0x12345678')).toBe(false);
       expect(isPQ7702RegisterKeyData(undefined)).toBe(false);
@@ -205,13 +292,24 @@ describe('Frame accounts', () => {
     });
 
     it('encodes the key registration call data disabling ECDSA', () => {
-      const data = getPQ7702RegisterKeyData('0x1234', { disableECDSA: true });
+      const data = getPQ7702RegisterKeyData('0x1234', {
+        disableECDSA: true,
+        keyringType: ML_DSA_44_KEYRING_TYPE,
+      });
 
       expect(data).toBe(
-        '0xb73c86c956570de287d73cd1cb6092bb8fdee6173974955fdef345ae579ee9f475ea7432',
+        `0x1ad5b78a${'1'.padStart(64, '0')}56570de287d73cd1cb6092bb8fdee6173974955fdef345ae579ee9f475ea7432`,
       );
       expect(isPQ7702RegisterKeyData(data)).toBe(true);
       expect(isPQ7702DisableECDSAData(data)).toBe(true);
+    });
+
+    it('decodes the registered key', async () => {
+      expect(await getPQ7702Key(async () => encodeKey(2))).toStrictEqual({
+        keyHash: KEY_HASH_MOCK,
+        keyringType: LEAN_SPHINCS_KEYRING_TYPE,
+      });
+      expect(await getPQ7702Key(async () => '0x')).toBeUndefined();
     });
   });
 });
