@@ -32,6 +32,7 @@ import type {
   AggregatedProviderConfig,
   AggregationMode,
   AssetRoute,
+  BatchCancelChase,
   BatchCancelOrdersParams,
   CancelOrderParams,
   CancelOrderResult,
@@ -1213,6 +1214,48 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     );
 
     return this.#extractSuccessfulResults(results, 'getTwapOrders').flat();
+  }
+
+  /**
+   * @param venues - Venues named by a qualified selector, or all active venues.
+   * @returns Batch-routable Chase handles tagged with their owning venue.
+   */
+  async getChaseOrdersForBatchCancel(
+    venues?: ReadonlySet<PerpsProviderType>,
+  ): Promise<BatchCancelChase[]> {
+    const providers = this.#getActiveProviders().filter(
+      ([id]) => !venues || venues.has(id),
+    );
+    const results = await Promise.allSettled(
+      providers.map(async ([providerId, provider]) => {
+        const chases = await provider.getChaseOrdersForBatchCancel?.();
+        return (chases ?? []).map((chase) => ({ ...chase, providerId }));
+      }),
+    );
+    const chases: BatchCancelChase[] = [];
+    const failures: OrderDiscoveryError['failures'] = [];
+    results.forEach((result, index) => {
+      const [providerId] = providers[index];
+      if (result.status === 'fulfilled') {
+        chases.push(...result.value);
+      } else if (result.reason instanceof OrderDiscoveryError) {
+        chases.push(
+          ...result.reason.chases.map((chase) => ({ ...chase, providerId })),
+        );
+        failures.push(
+          ...result.reason.failures.map(({ error }) => ({ providerId, error })),
+        );
+      } else {
+        failures.push({
+          providerId,
+          error: ensureError(result.reason).message,
+        });
+      }
+    });
+    if (failures.length > 0) {
+      throw new OrderDiscoveryError({ chases, failures });
+    }
+    return chases;
   }
 
   /**

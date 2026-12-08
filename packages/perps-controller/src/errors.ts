@@ -1,6 +1,10 @@
 import { PERPS_ERROR_CODES } from './perpsErrorCodes.js';
 import type { PerpsErrorCode } from './perpsErrorCodes.js';
-import type { Order, PerpsProviderType } from './types/index.js';
+import type {
+  BatchCancelChase,
+  Order,
+  PerpsProviderType,
+} from './types/index.js';
 
 /**
  * Details for a local price movement rejection.
@@ -128,14 +132,17 @@ export function createTpslLegReplaceUnsupportedError(): PerpsControllerError {
   );
 }
 
-/** A strict open-order read was incomplete; discovered orders remain usable. */
+/** Strict discovery was incomplete; known venue orders and local handles remain usable. */
 export class OrderDiscoveryError extends Error {
   readonly orders: Order[];
+
+  readonly chases: BatchCancelChase[];
 
   readonly failures: { providerId: PerpsProviderType; error: string }[];
 
   constructor(options: {
-    orders: Order[];
+    orders?: Order[];
+    chases?: BatchCancelChase[];
     failures: { providerId: PerpsProviderType; error: string }[];
   }) {
     super(
@@ -144,7 +151,8 @@ export class OrderDiscoveryError extends Error {
         .join('; '),
     );
     this.name = 'OrderDiscoveryError';
-    this.orders = options.orders;
+    this.orders = options.orders ?? [];
+    this.chases = options.chases ?? [];
     this.failures = options.failures;
   }
 }
