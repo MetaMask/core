@@ -37,8 +37,9 @@ export type VendorOnboardingControllerRecordMfaCompletedAction = {
 /**
  * Records the user's acceptance of the vendor's terms, then reads the step.
  *
- * Kalshi keeps the acceptance on the phone and sends it with every step
- * read. The idOS and identity provider consents wait on the phone until
+ * Vendors whose terms come from the idOS catalog keep the
+ * acceptance on the phone and send it with every step read. The idOS,
+ * identity provider and consuming vendor consents wait on the phone until
  * the session exists, because kyc-api only takes consents on a session. If
  * a session already exists they are posted to it straight away.
  *
@@ -46,16 +47,24 @@ export type VendorOnboardingControllerRecordMfaCompletedAction = {
  *
  * @param params - The parameters.
  * @param params.vendor - The vendor.
- * @param params.disclaimerIds - Accepted terms ids from the vendor catalog.
- * @param params.country - Iron only. ISO 3166-1 alpha-3 country the terms
- * were fetched for.
- * @param params.idOS - Kalshi only. Accepted idOS documents (`key` and
- * `version` from {@link KycService.fetchSessionDisclaimersByCountry}).
- * @param params.kycProvider - Kalshi only. Accepted identity provider
+ * @param params.disclaimerIds - Vendors whose terms go straight to kyc-api.
+ * Accepted terms ids from the vendor catalog.
+ * @param params.country - ISO 3166-1 alpha-3 country the terms were fetched
+ * for. For vendors whose terms come from the idOS catalog, the country
+ * passed to `fetchSessionDisclaimersByCountry`, sent with every step read.
+ * Required there, because kyc-api does not finish the terms step without it.
+ * @param params.idOS - Vendors whose terms come from the idOS catalog only.
+ * Accepted idOS documents (`key` and `version` from
+ * {@link KycService.fetchSessionDisclaimersByCountry}).
+ * @param params.kycProvider - Same vendors only. Accepted identity provider
  * documents.
- * @param params.credentialReusabilityConsentGiven - Kalshi only. Whether the
- * user lets idOS reuse their existing credentials. The screen asks for it,
- * so it is an argument and never a default.
+ * @param params.kycConsumer - Same vendors only. Accepted documents of the
+ * consuming vendor (`key` and `version` from `kycConsumer` in the country
+ * catalog). An empty list is valid. Their keys are sent with every step read
+ * as the accepted ids.
+ * @param params.credentialReusabilityConsentGiven - Same vendors only.
+ * Whether the user lets idOS reuse their existing credentials. The screen
+ * asks for it, so it is an argument and never a default.
  * @returns The step the user is on once the terms are recorded.
  */
 export type VendorOnboardingControllerSubmitTermsAction = {
@@ -74,8 +83,8 @@ export type VendorOnboardingControllerSubmitTermsAction = {
  * then cleared from the phone. An existing session gets fresh
  * authorizations every time, because the step does not say whether its
  * capability authorization is still valid, and any consents still waiting
- * on the phone are posted to it. A Kalshi email given while resuming sends
- * a code to that address.
+ * on the phone are posted to it. A resumed session sends no email code: the
+ * caller asks for one with `sendEmailOtp`.
  *
  * The MFA flag is cleared once the session exists, because kyc-api reads
  * MFA from the session from then on.
@@ -88,12 +97,6 @@ export type VendorOnboardingControllerSubmitTermsAction = {
  * @param params.aal2Token - AAL2 token from MFA. Required only when a new
  * session has to be created. Omit it to pick up an existing session. Held
  * in memory by the caller and never saved here.
- * @param params.email - The Kalshi email the phone signs into `users/link`.
- * Required when creating a Kalshi session, and when resuming one to send a
- * code. kyc-api does not receive it: the relay is given the verified email
- * from the partner identity token, so this must be that address. Any other
- * is refused with `kalshi_signed_request_email_mismatch` before anything is
- * signed.
  * @param params.intentOpen - Whether the user already has an open Kalshi
  * enrollment intent. The phone then signs `users/link` alone, where a new
  * session signs `enrollment/intents` first.
@@ -222,7 +225,8 @@ export type VendorOnboardingControllerVerifyEmailOtpAction = {
  * @param params - The parameters.
  * @param params.vendor - The vendor.
  * @param params.email - The Kalshi email to sign into the new `users/link`.
- * Required for Kalshi, including when the user corrects the address.
+ * Required for Kalshi, including when the user corrects the address. Other
+ * vendors do not yet exist that can also take it.
  * @returns The next step.
  */
 export type VendorOnboardingControllerSendEmailOtpAction = {

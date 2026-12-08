@@ -1781,13 +1781,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@bcoe/v8-coverage@npm:^1.0.2":
-  version: 1.0.2
-  resolution: "@bcoe/v8-coverage@npm:1.0.2"
-  checksum: 10/46600b2dde460269b07a8e4f12b72e418eae1337b85c979f43af3336c9a1c65b04e42508ab6b245f1e0e3c64328e1c38d8cd733e4a7cebc4fbf9cf65c6e59937
-  languageName: node
-  linkType: hard
-
 "@colors/colors@npm:1.5.0":
   version: 1.5.0
   resolution: "@colors/colors@npm:1.5.0"
@@ -3460,6 +3453,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@ethereumjs/rlp@npm:^10.1.3":
+  version: 10.1.3
+  resolution: "@ethereumjs/rlp@npm:10.1.3"
+  bin:
+    rlp: bin/rlp.cjs
+  checksum: 10/133772dc63837ced485cd666feafc09402bd04195e6f854712f19ce6fb9d5a28a9515c57f12150d26a262aca8939f860dae69e42c3f934fec359d4800beef837
+  languageName: node
+  linkType: hard
+
 "@ethereumjs/rlp@npm:^4.0.1":
   version: 4.0.1
   resolution: "@ethereumjs/rlp@npm:4.0.1"
@@ -3499,6 +3501,17 @@ __metadata:
     "@ethereumjs/util": "npm:^9.1.0"
     ethereum-cryptography: "npm:^2.2.1"
   checksum: 10/8d2c0a69ab37015f945f9de065cfb9f05e8e79179efeed725ea0a14760c3eb8ff900bcf915bb71ec29fe2f753db35d1b78a15ac4ddec489e87c995dec1ba6e85
+  languageName: node
+  linkType: hard
+
+"@ethereumjs/util@npm:^10.1.3":
+  version: 10.1.3
+  resolution: "@ethereumjs/util@npm:10.1.3"
+  dependencies:
+    "@ethereumjs/rlp": "npm:^10.1.3"
+    "@noble/curves": "npm:^2.0.1"
+    "@noble/hashes": "npm:^2.0.1"
+  checksum: 10/d2c0cde3b1c2b76fa26146402207bcb9d7af0dd4c0eed1d65452e6e115e67e8aecaad491531c067c86112a6c3001277594b81470444fdd28ddf12f309ee0da95
   languageName: node
   linkType: hard
 
@@ -4629,6 +4642,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@istanbuljs/schema@npm:^0.1.6":
+  version: 0.1.6
+  resolution: "@istanbuljs/schema@npm:0.1.6"
+  checksum: 10/966e1a80b0e52170d4b3b9fa75e1aa5f2cf01138416c828c249dcfc75706a32b13022dc8d06b7aab6ea6a80b63927d3e546ad04f005188fef20b3d2cbbf2b229
+  languageName: node
+  linkType: hard
+
 "@jest/schemas@npm:^29.6.3":
   version: 29.6.3
   resolution: "@jest/schemas@npm:29.6.3"
@@ -5134,7 +5154,7 @@ __metadata:
   resolution: "@metamask/account-tree-controller@workspace:packages/account-tree-controller"
   dependencies:
     "@metamask/account-api": "npm:^2.2.0"
-    "@metamask/accounts-controller": "npm:^40.2.0"
+    "@metamask/accounts-controller": "npm:^40.2.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/eth-hd-keyring": "npm:^16.0.0"
@@ -5142,7 +5162,7 @@ __metadata:
     "@metamask/keyring-controller": "npm:^28.2.2"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/multichain-account-service": "npm:^14.1.0"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
     "@metamask/providers": "npm:^22.1.1"
     "@metamask/snaps-controllers": "npm:^19.0.1"
     "@metamask/snaps-sdk": "npm:^11.2.0"
@@ -5156,8 +5176,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
     webextension-polyfill: "npm:^0.12.0"
   peerDependencies:
     "@metamask/providers": ^22.0.0
@@ -5165,14 +5185,14 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@metamask/accounts-controller@npm:^40.2.0, @metamask/accounts-controller@workspace:packages/accounts-controller":
+"@metamask/accounts-controller@npm:^40.2.1, @metamask/accounts-controller@workspace:packages/accounts-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/accounts-controller@workspace:packages/accounts-controller"
   dependencies:
-    "@ethereumjs/util": "npm:^9.1.0"
+    "@ethereumjs/util": "npm:^10.1.3"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-snap-keyring": "npm:^24.1.2"
     "@metamask/keyring-api": "npm:^24.3.0"
     "@metamask/keyring-controller": "npm:^28.2.2"
@@ -5188,15 +5208,15 @@ __metadata:
     "@types/readable-stream": "npm:^4.0.25"
     "@typescript/native": "npm:typescript@^7.0.2"
     ethereum-cryptography: "npm:^3.2.0"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     lodash-es: "npm:^4.18.1"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
     webextension-polyfill: "npm:^0.12.0"
   peerDependencies:
     "@metamask/providers": ^22.0.0
@@ -5221,7 +5241,7 @@ __metadata:
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -5229,8 +5249,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5244,8 +5264,8 @@ __metadata:
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5262,8 +5282,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5284,8 +5304,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5296,7 +5316,7 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
@@ -5306,8 +5326,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5323,8 +5343,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5347,8 +5367,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5367,8 +5387,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5385,22 +5405,22 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/assets-controller@npm:^22.0.1, @metamask/assets-controller@workspace:packages/assets-controller":
+"@metamask/assets-controller@npm:^22.0.2, @metamask/assets-controller@workspace:packages/assets-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/assets-controller@workspace:packages/assets-controller"
   dependencies:
-    "@ethereumjs/util": "npm:^9.1.0"
+    "@ethereumjs/util": "npm:^10.1.3"
     "@ethersproject/abi": "npm:^5.8.0"
     "@ethersproject/providers": "npm:^5.8.0"
     "@metamask/account-tree-controller": "npm:^11.2.0"
-    "@metamask/accounts-controller": "npm:^40.2.0"
-    "@metamask/assets-controllers": "npm:^113.3.5"
+    "@metamask/accounts-controller": "npm:^40.2.1"
+    "@metamask/assets-controllers": "npm:^113.3.6"
     "@metamask/authenticated-user-storage": "npm:^4.3.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/client-controller": "npm:^2.0.0"
     "@metamask/config-registry-controller": "npm:^6.0.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/core-backend": "npm:^15.0.0"
     "@metamask/eth-json-rpc-provider": "npm:^7.0.0"
     "@metamask/keyring-api": "npm:^24.3.0"
@@ -5410,15 +5430,15 @@ __metadata:
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/multichain-transactions-controller": "npm:^9.0.0"
     "@metamask/network-controller": "npm:^38.0.1"
-    "@metamask/network-enablement-controller": "npm:^7.1.4"
-    "@metamask/permission-controller": "npm:^15.0.0"
+    "@metamask/network-enablement-controller": "npm:^7.1.5"
+    "@metamask/permission-controller": "npm:^16.0.0"
     "@metamask/phishing-controller": "npm:^18.3.2"
-    "@metamask/polling-controller": "npm:^17.0.0"
+    "@metamask/polling-controller": "npm:^17.1.0"
     "@metamask/preferences-controller": "npm:^24.0.0"
     "@metamask/remote-feature-flag-controller": "npm:^7.0.0"
     "@metamask/snaps-controllers": "npm:^19.0.1"
     "@metamask/snaps-utils": "npm:^12.1.2"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@types/lodash-es": "npm:^4.17.12"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -5430,17 +5450,17 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
-"@metamask/assets-controllers@npm:^113.3.5, @metamask/assets-controllers@workspace:packages/assets-controllers":
+"@metamask/assets-controllers@npm:^113.3.6, @metamask/assets-controllers@workspace:packages/assets-controllers":
   version: 0.0.0-use.local
   resolution: "@metamask/assets-controllers@workspace:packages/assets-controllers"
   dependencies:
     "@babel/runtime": "npm:^7.29.7"
-    "@ethereumjs/util": "npm:^9.1.0"
+    "@ethereumjs/util": "npm:^10.1.3"
     "@ethersproject/abi": "npm:^5.8.0"
     "@ethersproject/address": "npm:^5.8.0"
     "@ethersproject/bignumber": "npm:^5.8.0"
@@ -5449,12 +5469,12 @@ __metadata:
     "@metamask/abi-utils": "npm:^3.0.0"
     "@metamask/account-api": "npm:^2.2.0"
     "@metamask/account-tree-controller": "npm:^11.2.0"
-    "@metamask/accounts-controller": "npm:^40.2.0"
+    "@metamask/accounts-controller": "npm:^40.2.1"
     "@metamask/approval-controller": "npm:^10.0.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/contract-metadata": "npm:^2.5.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/core-backend": "npm:^15.0.0"
     "@metamask/eth-block-tracker": "npm:^16.0.0"
     "@metamask/eth-json-rpc-provider": "npm:^7.0.0"
@@ -5468,12 +5488,12 @@ __metadata:
     "@metamask/metamask-eth-abis": "npm:^3.1.1"
     "@metamask/multichain-account-service": "npm:^14.1.0"
     "@metamask/network-controller": "npm:^38.0.1"
-    "@metamask/network-enablement-controller": "npm:^7.1.4"
-    "@metamask/permission-controller": "npm:^15.0.0"
+    "@metamask/network-enablement-controller": "npm:^7.1.5"
+    "@metamask/permission-controller": "npm:^16.0.0"
     "@metamask/phishing-controller": "npm:^18.3.2"
-    "@metamask/polling-controller": "npm:^17.0.0"
+    "@metamask/polling-controller": "npm:^17.1.0"
     "@metamask/preferences-controller": "npm:^24.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
     "@metamask/providers": "npm:^22.1.1"
     "@metamask/remote-feature-flag-controller": "npm:^7.0.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
@@ -5481,7 +5501,7 @@ __metadata:
     "@metamask/snaps-sdk": "npm:^11.2.0"
     "@metamask/snaps-utils": "npm:^12.1.2"
     "@metamask/storage-service": "npm:^2.0.0"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@tanstack/query-core": "npm:^5.108.4"
     "@types/bn.js": "npm:^5.2.0"
@@ -5491,7 +5511,7 @@ __metadata:
     async-mutex: "npm:^0.5.0"
     bitcoin-address-validation: "npm:^4.0.0"
     bn.js: "npm:^5.2.5"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     jsdom: "npm:^27.0.0"
     lodash-es: "npm:^4.18.1"
     multiformats: "npm:^9.9.0"
@@ -5503,8 +5523,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
     webextension-polyfill: "npm:^0.12.0"
   peerDependencies:
     "@metamask/providers": ^22.0.0
@@ -5535,7 +5555,7 @@ __metadata:
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
@@ -5545,8 +5565,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5584,13 +5604,13 @@ __metadata:
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5626,8 +5646,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5642,8 +5662,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   bin:
     bitcoin-regtest-up: ./dist/bin/bitcoin-regtest-up.js
   languageName: unknown
@@ -5658,12 +5678,12 @@ __metadata:
     "@ethersproject/constants": "npm:^5.8.0"
     "@ethersproject/contracts": "npm:^5.8.0"
     "@ethersproject/providers": "npm:^5.8.0"
-    "@metamask/accounts-controller": "npm:^40.2.0"
-    "@metamask/assets-controller": "npm:^22.0.1"
-    "@metamask/assets-controllers": "npm:^113.3.5"
+    "@metamask/accounts-controller": "npm:^40.2.1"
+    "@metamask/assets-controller": "npm:^22.0.2"
+    "@metamask/assets-controllers": "npm:^113.3.6"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-json-rpc-provider": "npm:^7.0.0"
     "@metamask/gas-fee-controller": "npm:^27.1.1"
     "@metamask/keyring-api": "npm:^24.3.0"
@@ -5671,12 +5691,12 @@ __metadata:
     "@metamask/metamask-eth-abis": "npm:^3.1.1"
     "@metamask/multichain-network-controller": "npm:^4.1.1"
     "@metamask/network-controller": "npm:^38.0.1"
-    "@metamask/polling-controller": "npm:^17.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
+    "@metamask/polling-controller": "npm:^17.1.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
     "@metamask/remote-feature-flag-controller": "npm:^7.0.0"
     "@metamask/snaps-controllers": "npm:^19.0.1"
     "@metamask/superstruct": "npm:^3.4.1"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     bignumber.js: "npm:^9.1.2"
@@ -5688,8 +5708,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5698,13 +5718,13 @@ __metadata:
   resolution: "@metamask/bridge-status-controller@workspace:packages/bridge-status-controller"
   dependencies:
     "@ethersproject/providers": "npm:^5.8.0"
-    "@metamask/accounts-controller": "npm:^40.2.0"
+    "@metamask/accounts-controller": "npm:^40.2.1"
     "@metamask/approval-controller": "npm:^10.0.0"
-    "@metamask/assets-controller": "npm:^22.0.1"
+    "@metamask/assets-controller": "npm:^22.0.2"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/bridge-controller": "npm:^84.0.1"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-json-rpc-provider": "npm:^7.0.0"
     "@metamask/gas-fee-controller": "npm:^27.1.1"
     "@metamask/keyring-controller": "npm:^28.2.2"
@@ -5714,12 +5734,12 @@ __metadata:
     "@metamask/money-account-utils": "npm:^2.2.1"
     "@metamask/multichain-transactions-controller": "npm:^9.0.0"
     "@metamask/network-controller": "npm:^38.0.1"
-    "@metamask/polling-controller": "npm:^17.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
+    "@metamask/polling-controller": "npm:^17.1.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
     "@metamask/snaps-controllers": "npm:^19.0.1"
     "@metamask/superstruct": "npm:^3.4.1"
-    "@metamask/transaction-controller": "npm:^74.6.0"
-    "@metamask/transaction-pay-controller": "npm:^33.5.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
+    "@metamask/transaction-pay-controller": "npm:^34.1.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     bignumber.js: "npm:^9.1.2"
@@ -5730,8 +5750,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5756,8 +5776,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5773,20 +5793,20 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
-"@metamask/chain-agnostic-permission@npm:^3.0.0, @metamask/chain-agnostic-permission@workspace:packages/chain-agnostic-permission":
+"@metamask/chain-agnostic-permission@npm:^3.0.1, @metamask/chain-agnostic-permission@workspace:packages/chain-agnostic-permission":
   version: 0.0.0-use.local
   resolution: "@metamask/chain-agnostic-permission@workspace:packages/chain-agnostic-permission"
   dependencies:
     "@metamask/api-specs": "npm:^0.15.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/keyring-internal-api": "npm:^12.1.2"
-    "@metamask/permission-controller": "npm:^15.0.0"
+    "@metamask/permission-controller": "npm:^16.0.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -5795,8 +5815,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5806,7 +5826,7 @@ __metadata:
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
@@ -5817,8 +5837,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5829,10 +5849,10 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/keyring-controller": "npm:^28.2.2"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
     "@tanstack/query-core": "npm:^5.108.4"
@@ -5841,8 +5861,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5858,8 +5878,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5870,20 +5890,20 @@ __metadata:
     "@ethersproject/abi": "npm:^5.8.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/contract-metadata": "npm:^2.5.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/core-backend": "npm:^15.0.0"
     "@metamask/keyring-api": "npm:^24.3.0"
     "@metamask/slip44": "npm:^4.5.0"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    eth-chainlist: "npm:^0.0.888"
+    eth-chainlist: "npm:^0.0.892"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5894,7 +5914,7 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -5904,8 +5924,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5918,13 +5938,13 @@ __metadata:
     "@metamask/json-rpc-engine": "npm:^11.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5936,10 +5956,10 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/keyring-controller": "npm:^28.2.2"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/polling-controller": "npm:^17.0.0"
+    "@metamask/polling-controller": "npm:^17.1.0"
     "@metamask/remote-feature-flag-controller": "npm:^7.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
@@ -5951,8 +5971,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -5969,8 +5989,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6024,7 +6044,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/controller-utils@npm:^13.0.0, @metamask/controller-utils@workspace:packages/controller-utils":
+"@metamask/controller-utils@npm:^13.1.0, @metamask/controller-utils@workspace:packages/controller-utils":
   version: 0.0.0-use.local
   resolution: "@metamask/controller-utils@workspace:packages/controller-utils"
   dependencies:
@@ -6051,8 +6071,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   peerDependencies:
     "@babel/runtime": ^7.0.0
   languageName: unknown
@@ -6064,10 +6084,10 @@ __metadata:
   dependencies:
     "@metamask/account-tree-controller": "npm:^11.2.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/keyring-controller": "npm:^28.2.2"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
     "@metamask/remote-feature-flag-controller": "npm:^7.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
@@ -6081,8 +6101,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6110,7 +6130,7 @@ __metadata:
     "@types/node": "npm:^22.13.14"
     "@types/semver": "npm:^7.8.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    "@vitest/coverage-v8": "npm:5.1.2"
+    "@vitest/coverage-istanbul": "npm:^5.1.2"
     "@yarnpkg/cli": "npm:^4.19.0"
     "@yarnpkg/core": "npm:^4.9.3"
     "@yarnpkg/fslib": "npm:^3.1.5"
@@ -6122,20 +6142,20 @@ __metadata:
     eslint-plugin-n: "npm:^18.6.0"
     execa: "npm:^10.2.1"
     ignore: "npm:^7.0.17"
-    knip: "npm:^6.49.0"
+    knip: "npm:^6.51.1"
     lodash: "npm:^4.18.1"
     nock: "npm:^15.0.7"
     outdent: "npm:^0.8.0"
     oxfmt: "npm:^0.72.0"
     oxlint: "npm:^1.85.0"
     oxlint-tsgolint: "npm:^7.0.2002"
-    prettier: "npm:^3.10.1"
+    prettier: "npm:^3.10.2"
     rimraf: "npm:^6.1.4"
     semver: "npm:^7.8.6"
     simple-git-hooks: "npm:^2.14.0"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
     yargs: "npm:^18.2.0"
   languageName: unknown
   linkType: soft
@@ -6182,8 +6202,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6201,8 +6221,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6233,20 +6253,20 @@ __metadata:
     "@metamask/account-tree-controller": "npm:^11.2.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/keyring-api": "npm:^24.3.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.1"
     "@metamask/stake-sdk": "npm:^3.4.0"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     reselect: "npm:^5.3.0"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6260,7 +6280,7 @@ __metadata:
     "@metamask/preferences-controller": "npm:^24.0.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
     "@metamask/superstruct": "npm:^3.4.1"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     klona: "npm:^2.0.6"
@@ -6270,8 +6290,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6280,7 +6300,7 @@ __metadata:
   resolution: "@metamask/eip-7702-internal-rpc-middleware@workspace:packages/eip-7702-internal-rpc-middleware"
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
@@ -6289,8 +6309,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6299,10 +6319,10 @@ __metadata:
   resolution: "@metamask/eip1193-permission-middleware@workspace:packages/eip1193-permission-middleware"
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
-    "@metamask/chain-agnostic-permission": "npm:^3.0.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/chain-agnostic-permission": "npm:^3.0.1"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/json-rpc-engine": "npm:^11.0.0"
-    "@metamask/permission-controller": "npm:^15.0.0"
+    "@metamask/permission-controller": "npm:^16.0.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -6311,8 +6331,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6328,8 +6348,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6349,8 +6369,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6419,8 +6439,8 @@ __metadata:
     safe-stable-stringify: "npm:^3.0.1"
     typedoc: "npm:^0.28.20"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6456,8 +6476,8 @@ __metadata:
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6510,8 +6530,8 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/eth-sig-util@workspace:packages/eth-sig-util"
   dependencies:
-    "@ethereumjs/rlp": "npm:^5.0.2"
-    "@ethereumjs/util": "npm:^9.1.0"
+    "@ethereumjs/rlp": "npm:^10.1.3"
+    "@ethereumjs/util": "npm:^10.1.3"
     "@metamask/abi-utils": "npm:^3.0.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/cryptography": "npm:^1.1.2"
@@ -6524,8 +6544,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6679,16 +6699,15 @@ __metadata:
     "@types/yargs": "npm:^17.0.35"
     "@types/yargs-parser": "npm:^21.0.3"
     "@typescript/native": "npm:typescript@^7.0.2"
-    minipass: "npm:^7.1.3"
     nock: "npm:^15.0.7"
     rimraf: "npm:^6.1.4"
-    tar: "npm:^7.5.24"
+    tar: "npm:^8.1.2"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     unzipper: "npm:^0.12.5"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
     yaml: "npm:^2.9.1"
     yargs: "npm:^18.2.0"
     yargs-parser: "npm:^22.0.0"
@@ -6704,12 +6723,12 @@ __metadata:
     "@babel/runtime": "npm:^7.29.7"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-query": "npm:^4.0.0"
     "@metamask/ethjs-unit": "npm:^0.3.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.1"
-    "@metamask/polling-controller": "npm:^17.0.0"
+    "@metamask/polling-controller": "npm:^17.1.0"
     "@metamask/utils": "npm:^12.1.0"
     "@types/bn.js": "npm:^5.2.0"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -6720,8 +6739,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   peerDependencies:
     "@babel/runtime": ^7.0.0
   languageName: unknown
@@ -6744,15 +6763,15 @@ __metadata:
     "@metamask/snaps-controllers": "npm:^19.0.1"
     "@metamask/snaps-sdk": "npm:^11.2.0"
     "@metamask/snaps-utils": "npm:^12.1.2"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6763,7 +6782,7 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -6771,8 +6790,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6787,8 +6806,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   bin:
     java-tron-up: ./dist/bin/java-tron-up.js
   languageName: unknown
@@ -6827,8 +6846,8 @@ __metadata:
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6860,8 +6879,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
     webextension-polyfill-ts: "npm:^0.26.0"
   languageName: unknown
   linkType: soft
@@ -6903,8 +6922,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -6926,18 +6945,19 @@ __metadata:
   dependencies:
     "@ethereumjs/common": "npm:^4.4.0"
     "@ethereumjs/tx": "npm:^5.4.0"
-    "@ethereumjs/util": "npm:^9.1.0"
+    "@ethereumjs/util": "npm:^10.1.3"
     "@lavamoat/allow-scripts": "npm:^5.1.1"
     "@lavamoat/preinstall-always-fail": "npm:^3.0.2"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/browser-passworder": "npm:^6.0.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-hd-keyring": "npm:^16.0.0"
     "@metamask/eth-sig-util": "npm:^10.0.1"
     "@metamask/eth-simple-keyring": "npm:^13.0.3"
     "@metamask/keyring-api": "npm:^24.3.0"
     "@metamask/keyring-internal-api": "npm:^12.1.2"
+    "@metamask/keyring-sdk": "npm:^4.3.0"
     "@metamask/keyring-utils": "npm:^5.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/scure-bip39": "npm:^2.1.1"
@@ -6945,7 +6965,7 @@ __metadata:
     "@typescript/native": "npm:typescript@^7.0.2"
     async-mutex: "npm:^0.5.0"
     ethereumjs-wallet: "npm:^1.0.2"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     lodash-es: "npm:^4.18.1"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
@@ -6953,8 +6973,8 @@ __metadata:
     typescript: "npm:@typescript/typescript6@^6.0.2"
     ulid: "npm:^2.4.0"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7054,11 +7074,11 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/cryptography": "npm:^1.1.2"
     "@metamask/geolocation-controller": "npm:^2.0.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
     "@noble/ciphers": "npm:^1.3.0"
@@ -7073,8 +7093,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7089,8 +7109,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
     yaml: "npm:^2.9.1"
   languageName: unknown
   linkType: soft
@@ -7109,8 +7129,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7124,14 +7144,14 @@ __metadata:
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/keyring-controller": "npm:^28.2.2"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7141,7 +7161,7 @@ __metadata:
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-sig-util": "npm:^10.0.1"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/utils": "npm:^12.1.0"
@@ -7152,8 +7172,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7169,11 +7189,11 @@ __metadata:
     "@typescript/native": "npm:typescript@^7.0.2"
     execa: "npm:^10.2.1"
     oxfmt: "npm:^0.72.0"
-    prettier: "npm:^3.10.1"
+    prettier: "npm:^3.10.2"
     rimraf: "npm:^6.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
     yargs: "npm:^18.2.0"
   peerDependencies:
     oxfmt: ^0.44.0
@@ -7220,13 +7240,13 @@ __metadata:
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   peerDependencies:
     typescript: ">=5.0.0"
   languageName: unknown
@@ -7250,7 +7270,7 @@ __metadata:
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/cryptography": "npm:^1.1.2"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
     "@metamask/seedless-onboarding-controller": "npm:^13.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
@@ -7262,8 +7282,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7305,13 +7325,13 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/money-account-api-data-service@npm:^2.5.0, @metamask/money-account-api-data-service@workspace:packages/money-account-api-data-service":
+"@metamask/money-account-api-data-service@npm:^2.6.0, @metamask/money-account-api-data-service@workspace:packages/money-account-api-data-service":
   version: 0.0.0-use.local
   resolution: "@metamask/money-account-api-data-service@workspace:packages/money-account-api-data-service"
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
@@ -7322,12 +7342,12 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
-"@metamask/money-account-balance-service@npm:^3.2.2, @metamask/money-account-balance-service@workspace:packages/money-account-balance-service":
+"@metamask/money-account-balance-service@npm:^3.2.3, @metamask/money-account-balance-service@workspace:packages/money-account-balance-service":
   version: 0.0.0-use.local
   resolution: "@metamask/money-account-balance-service@workspace:packages/money-account-balance-service"
   dependencies:
@@ -7336,10 +7356,10 @@ __metadata:
     "@ethersproject/providers": "npm:^5.8.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/metamask-eth-abis": "npm:^3.1.1"
-    "@metamask/money-account-api-data-service": "npm:^2.5.0"
+    "@metamask/money-account-api-data-service": "npm:^2.6.0"
     "@metamask/network-controller": "npm:^38.0.1"
     "@metamask/remote-feature-flag-controller": "npm:^7.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
@@ -7350,8 +7370,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7359,7 +7379,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/money-account-controller@workspace:packages/money-account-controller"
   dependencies:
-    "@metamask/accounts-controller": "npm:^40.2.0"
+    "@metamask/accounts-controller": "npm:^40.2.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/eth-money-keyring": "npm:^5.0.0"
@@ -7374,8 +7394,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7390,17 +7410,19 @@ __metadata:
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/money-account-controller": "npm:^3.0.1"
     "@metamask/money-account-upgrade-controller": "npm:^7.0.0"
+    "@metamask/money-account-utils": "npm:^2.2.1"
     "@metamask/remote-feature-flag-controller": "npm:^7.0.0"
-    "@metamask/subscription-controller": "npm:^16.0.1"
     "@metamask/utils": "npm:^12.1.0"
+    "@noble/hashes": "npm:^1.8.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     fast-deep-equal: "npm:^3.1.3"
+    reselect: "npm:^5.3.0"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7427,7 +7449,7 @@ __metadata:
     "@metamask/delegation-deployments": "npm:^1.4.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/money-account-utils": "npm:^2.2.1"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@noble/hashes": "npm:^1.8.0"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -7436,8 +7458,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7465,8 +7487,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7478,15 +7500,16 @@ __metadata:
     "@ethersproject/abstract-provider": "npm:^5.8.0"
     "@ethersproject/contracts": "npm:^5.8.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/chomp-api-service": "npm:^7.1.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7501,12 +7524,12 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/multichain-account-service@workspace:packages/multichain-account-service"
   dependencies:
-    "@ethereumjs/util": "npm:^9.1.0"
+    "@ethereumjs/util": "npm:^10.1.3"
     "@metamask/account-api": "npm:^2.2.0"
-    "@metamask/accounts-controller": "npm:^40.2.0"
+    "@metamask/accounts-controller": "npm:^40.2.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-hd-keyring": "npm:^16.0.0"
     "@metamask/eth-snap-keyring": "npm:^24.1.2"
     "@metamask/key-tree": "npm:^11.0.0"
@@ -7532,8 +7555,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
     webextension-polyfill: "npm:^0.12.0"
   peerDependencies:
     "@metamask/providers": ^22.0.0
@@ -7545,16 +7568,16 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/multichain-api-middleware@workspace:packages/multichain-api-middleware"
   dependencies:
-    "@metamask/accounts-controller": "npm:^40.2.0"
+    "@metamask/accounts-controller": "npm:^40.2.1"
     "@metamask/api-specs": "npm:^0.15.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
-    "@metamask/chain-agnostic-permission": "npm:^3.0.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/chain-agnostic-permission": "npm:^3.0.1"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-json-rpc-filters": "npm:^9.0.0"
     "@metamask/json-rpc-engine": "npm:^11.0.0"
     "@metamask/multichain-transactions-controller": "npm:^9.0.0"
     "@metamask/network-controller": "npm:^38.0.1"
-    "@metamask/permission-controller": "npm:^15.0.0"
+    "@metamask/permission-controller": "npm:^16.0.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
     "@metamask/safe-event-emitter": "npm:^3.1.3"
     "@metamask/snaps-controllers": "npm:^19.0.1"
@@ -7567,8 +7590,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7576,10 +7599,10 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/multichain-network-controller@workspace:packages/multichain-network-controller"
   dependencies:
-    "@metamask/accounts-controller": "npm:^40.2.0"
+    "@metamask/accounts-controller": "npm:^40.2.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/keyring-api": "npm:^24.3.0"
     "@metamask/keyring-controller": "npm:^28.2.2"
     "@metamask/keyring-internal-api": "npm:^12.1.2"
@@ -7589,15 +7612,15 @@ __metadata:
     "@metamask/utils": "npm:^12.1.0"
     "@types/lodash-es": "npm:^4.17.12"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     lodash-es: "npm:^4.18.1"
     nock: "npm:^15.0.7"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7605,7 +7628,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/multichain-transactions-controller@workspace:packages/multichain-transactions-controller"
   dependencies:
-    "@metamask/accounts-controller": "npm:^40.2.0"
+    "@metamask/accounts-controller": "npm:^40.2.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/core-backend": "npm:^15.0.0"
@@ -7614,20 +7637,20 @@ __metadata:
     "@metamask/keyring-internal-api": "npm:^12.1.2"
     "@metamask/keyring-snap-client": "npm:^10.0.1"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/polling-controller": "npm:^17.0.0"
+    "@metamask/polling-controller": "npm:^17.1.0"
     "@metamask/snaps-controllers": "npm:^19.0.1"
     "@metamask/snaps-sdk": "npm:^11.2.0"
     "@metamask/snaps-utils": "npm:^12.1.2"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7637,7 +7660,7 @@ __metadata:
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -7646,8 +7669,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7662,7 +7685,7 @@ __metadata:
     "@metamask/keyring-controller": "npm:^28.2.2"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.1"
-    "@metamask/network-enablement-controller": "npm:^7.1.4"
+    "@metamask/network-enablement-controller": "npm:^7.1.5"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     reselect: "npm:^5.3.0"
@@ -7670,8 +7693,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7685,7 +7708,7 @@ __metadata:
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/config-registry-controller": "npm:^6.0.0"
     "@metamask/connectivity-controller": "npm:^1.0.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-block-tracker": "npm:^16.0.0"
     "@metamask/eth-json-rpc-infura": "npm:^10.3.0"
     "@metamask/eth-json-rpc-middleware": "npm:^26.0.1"
@@ -7707,7 +7730,7 @@ __metadata:
     deep-freeze-strict: "npm:^1.1.1"
     deepmerge: "npm:^4.3.1"
     fast-deep-equal: "npm:^3.1.3"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     lodash-es: "npm:^4.18.1"
     loglevel: "npm:^1.9.2"
     nock: "npm:^15.0.7"
@@ -7719,25 +7742,25 @@ __metadata:
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uri-js: "npm:^4.4.1"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
-"@metamask/network-enablement-controller@npm:^7.1.4, @metamask/network-enablement-controller@workspace:packages/network-enablement-controller":
+"@metamask/network-enablement-controller@npm:^7.1.5, @metamask/network-enablement-controller@workspace:packages/network-enablement-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/network-enablement-controller@workspace:packages/network-enablement-controller"
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/config-registry-controller": "npm:^6.0.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/keyring-api": "npm:^24.3.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/multichain-network-controller": "npm:^4.1.1"
     "@metamask/network-controller": "npm:^38.0.1"
     "@metamask/slip44": "npm:^4.5.0"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     reselect: "npm:^5.3.0"
@@ -7745,8 +7768,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7763,8 +7786,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7789,10 +7812,10 @@ __metadata:
     "@metamask/authenticated-user-storage": "npm:^4.3.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/keyring-controller": "npm:^28.2.2"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
     "@metamask/utils": "npm:^12.1.0"
     "@types/lodash-es": "npm:^4.17.12"
     "@types/readable-stream": "npm:^4.0.25"
@@ -7811,8 +7834,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7899,8 +7922,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7923,8 +7946,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -7966,14 +7989,14 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/permission-controller@npm:^15.0.0, @metamask/permission-controller@workspace:packages/permission-controller":
+"@metamask/permission-controller@npm:^16.0.0, @metamask/permission-controller@workspace:packages/permission-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/permission-controller@workspace:packages/permission-controller"
   dependencies:
     "@metamask/approval-controller": "npm:^10.0.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/json-rpc-engine": "npm:^11.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
@@ -7982,14 +8005,14 @@ __metadata:
     "@typescript/native": "npm:typescript@^7.0.2"
     deep-freeze-strict: "npm:^1.1.1"
     fast-deep-equal: "npm:^3.1.3"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     nanoid: "npm:^6.0.2"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8010,8 +8033,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8024,18 +8047,18 @@ __metadata:
     "@metamask/authenticated-user-storage": "npm:^4.3.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/geolocation-controller": "npm:^2.0.0"
     "@metamask/keyring-api": "npm:^24.3.0"
     "@metamask/keyring-controller": "npm:^28.2.2"
     "@metamask/keyring-internal-api": "npm:^12.1.2"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.1"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
     "@metamask/remote-feature-flag-controller": "npm:^7.0.0"
-    "@metamask/subscription-controller": "npm:^16.0.1"
+    "@metamask/subscription-controller": "npm:^17.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@nktkas/hyperliquid": "npm:^0.33.3"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -8047,9 +8070,9 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    viem: "npm:^2.58.8"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    viem: "npm:^2.58.10"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8060,10 +8083,10 @@ __metadata:
     "@metamask/address-book-controller": "npm:^8.0.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-sig-util": "npm:^10.0.1"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@noble/hashes": "npm:^1.8.0"
     "@types/punycode": "npm:^2.1.4"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -8075,8 +8098,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8106,15 +8129,15 @@ __metadata:
     rimraf: "npm:^6.1.4"
     ts-morph: "npm:^28.0.0"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
     yargs: "npm:^18.2.0"
   bin:
     platform-api-docs: ./dist/cli.js
   languageName: unknown
   linkType: soft
 
-"@metamask/polling-controller@npm:^17.0.0, @metamask/polling-controller@workspace:packages/polling-controller":
+"@metamask/polling-controller@npm:^17.1.0, @metamask/polling-controller@workspace:packages/polling-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/polling-controller@workspace:packages/polling-controller"
   dependencies:
@@ -8129,8 +8152,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8156,8 +8179,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8168,9 +8191,9 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -8178,8 +8201,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8187,20 +8210,20 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/profile-metrics-controller@workspace:packages/profile-metrics-controller"
   dependencies:
-    "@metamask/accounts-controller": "npm:^40.2.0"
+    "@metamask/accounts-controller": "npm:^40.2.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/keyring-controller": "npm:^28.2.2"
     "@metamask/keyring-internal-api": "npm:^12.1.2"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/polling-controller": "npm:^17.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
+    "@metamask/polling-controller": "npm:^17.1.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
     "@metamask/snaps-controllers": "npm:^19.0.1"
     "@metamask/snaps-sdk": "npm:^11.2.0"
     "@metamask/snaps-utils": "npm:^12.1.2"
     "@metamask/superstruct": "npm:^3.4.1"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     async-mutex: "npm:^0.5.0"
@@ -8210,12 +8233,12 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
-"@metamask/profile-sync-controller@npm:^36.2.0, @metamask/profile-sync-controller@workspace:packages/profile-sync-controller":
+"@metamask/profile-sync-controller@npm:^36.3.0, @metamask/profile-sync-controller@workspace:packages/profile-sync-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/profile-sync-controller@workspace:packages/profile-sync-controller"
   dependencies:
@@ -8224,7 +8247,7 @@ __metadata:
     "@metamask/address-book-controller": "npm:^8.0.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/cryptography": "npm:^1.1.2"
     "@metamask/eth-hd-keyring": "npm:^16.0.0"
     "@metamask/key-tree": "npm:^11.0.0"
@@ -8242,7 +8265,7 @@ __metadata:
     "@signinwithethereum/siwe": "npm:^4.2.1"
     "@typescript/native": "npm:typescript@^7.0.2"
     ethers: "npm:^6.17.0"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     jsdom: "npm:^27.0.0"
     loglevel: "npm:^1.9.2"
     nock: "npm:^15.0.7"
@@ -8250,8 +8273,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
     webextension-polyfill: "npm:^0.12.0"
   peerDependencies:
     "@metamask/providers": ^22.0.0
@@ -8280,16 +8303,16 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/ramps-controller@npm:^31.0.1, @metamask/ramps-controller@workspace:packages/ramps-controller":
+"@metamask/ramps-controller@npm:^31.1.0, @metamask/ramps-controller@workspace:packages/ramps-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/ramps-controller@workspace:packages/ramps-controller"
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
     "@metamask/remote-feature-flag-controller": "npm:^7.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
@@ -8301,8 +8324,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8320,8 +8343,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8342,8 +8365,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   peerDependencies:
     react: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
     react-dom: ^16.8.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
@@ -8363,7 +8386,7 @@ __metadata:
     "@lavamoat/allow-scripts": "npm:^5.1.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -8373,8 +8396,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8402,7 +8425,7 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.1"
     "@metamask/superstruct": "npm:^3.4.1"
@@ -8414,8 +8437,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8458,12 +8481,12 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
-"@metamask/selected-network-controller@npm:^27.1.1, @metamask/selected-network-controller@workspace:packages/selected-network-controller":
+"@metamask/selected-network-controller@npm:^27.1.2, @metamask/selected-network-controller@workspace:packages/selected-network-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/selected-network-controller@workspace:packages/selected-network-controller"
   dependencies:
@@ -8472,11 +8495,11 @@ __metadata:
     "@metamask/json-rpc-engine": "npm:^11.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.1"
-    "@metamask/permission-controller": "npm:^15.0.0"
+    "@metamask/permission-controller": "npm:^16.0.0"
     "@metamask/swappable-obj-proxy": "npm:^2.3.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     jsdom: "npm:^27.0.0"
     lodash-es: "npm:^4.18.1"
     nock: "npm:^15.0.7"
@@ -8484,8 +8507,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8495,7 +8518,7 @@ __metadata:
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
@@ -8506,8 +8529,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8521,11 +8544,11 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
-    "@metamask/signature-controller": "npm:^40.1.1"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
+    "@metamask/signature-controller": "npm:^40.1.2"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@tanstack/query-core": "npm:^5.108.4"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -8536,20 +8559,20 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
-"@metamask/signature-controller@npm:^40.1.1, @metamask/signature-controller@workspace:packages/signature-controller":
+"@metamask/signature-controller@npm:^40.1.2, @metamask/signature-controller@workspace:packages/signature-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/signature-controller@workspace:packages/signature-controller"
   dependencies:
-    "@metamask/accounts-controller": "npm:^40.2.0"
+    "@metamask/accounts-controller": "npm:^40.2.1"
     "@metamask/approval-controller": "npm:^10.0.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-sig-util": "npm:^10.0.1"
     "@metamask/gator-permissions-controller": "npm:^6.1.2"
     "@metamask/keyring-controller": "npm:^28.2.2"
@@ -8565,8 +8588,8 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8596,17 +8619,17 @@ __metadata:
     "@ethersproject/transactions": "npm:^5.8.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/eth-json-rpc-provider": "npm:^7.0.0"
     "@metamask/eth-query": "npm:^4.0.0"
     "@metamask/json-rpc-engine": "npm:^11.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.1"
-    "@metamask/polling-controller": "npm:^17.0.0"
+    "@metamask/polling-controller": "npm:^17.1.0"
     "@metamask/remote-feature-flag-controller": "npm:^7.0.0"
     "@metamask/sentinel-api-service": "npm:^2.4.0"
     "@metamask/superstruct": "npm:^3.4.1"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     bignumber.js: "npm:^9.1.2"
@@ -8616,8 +8639,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8626,7 +8649,7 @@ __metadata:
   resolution: "@metamask/snap-account-service@workspace:packages/snap-account-service"
   dependencies:
     "@metamask/account-api": "npm:^2.2.0"
-    "@metamask/accounts-controller": "npm:^40.2.0"
+    "@metamask/accounts-controller": "npm:^40.2.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/eth-snap-keyring": "npm:^24.1.2"
     "@metamask/keyring-api": "npm:^24.3.0"
@@ -8644,8 +8667,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8774,10 +8797,10 @@ __metadata:
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/core-backend": "npm:^15.0.0"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -8785,8 +8808,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8801,8 +8824,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   bin:
     solana-test-validator-up: ./dist/bin/solana-test-validator-up.js
   languageName: unknown
@@ -8825,8 +8848,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8852,12 +8875,12 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
-"@metamask/subscription-controller@npm:^16.0.1, @metamask/subscription-controller@workspace:packages/subscription-controller":
+"@metamask/subscription-controller@npm:^17.0.0, @metamask/subscription-controller@workspace:packages/subscription-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/subscription-controller@workspace:packages/subscription-controller"
   dependencies:
@@ -8867,22 +8890,22 @@ __metadata:
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
     "@metamask/chomp-api-service": "npm:^7.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/delegation-controller": "npm:^4.0.0"
     "@metamask/delegation-core": "npm:^2.2.1"
     "@metamask/delegation-deployments": "npm:^1.4.0"
     "@metamask/geolocation-controller": "npm:^2.0.0"
     "@metamask/keyring-controller": "npm:^28.2.2"
     "@metamask/messenger": "npm:^3.0.0"
-    "@metamask/money-account-balance-service": "npm:^3.2.2"
+    "@metamask/money-account-balance-service": "npm:^3.2.3"
     "@metamask/money-account-upgrade-controller": "npm:^7.0.0"
     "@metamask/money-account-utils": "npm:^2.2.1"
-    "@metamask/polling-controller": "npm:^17.0.0"
-    "@metamask/profile-sync-controller": "npm:^36.2.0"
+    "@metamask/polling-controller": "npm:^17.1.0"
+    "@metamask/profile-sync-controller": "npm:^36.3.0"
     "@metamask/remote-feature-flag-controller": "npm:^7.0.0"
     "@metamask/seedless-onboarding-controller": "npm:^13.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@tanstack/query-core": "npm:^5.108.4"
     "@typescript/native": "npm:typescript@^7.0.2"
@@ -8892,8 +8915,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -8929,24 +8952,24 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@metamask/transaction-controller@npm:^74.6.0, @metamask/transaction-controller@workspace:packages/transaction-controller":
+"@metamask/transaction-controller@npm:^74.7.0, @metamask/transaction-controller@workspace:packages/transaction-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/transaction-controller@workspace:packages/transaction-controller"
   dependencies:
     "@babel/runtime": "npm:^7.29.7"
     "@ethereumjs/common": "npm:^4.4.0"
-    "@ethereumjs/rlp": "npm:^5.0.2"
+    "@ethereumjs/rlp": "npm:^10.1.3"
     "@ethereumjs/tx": "npm:^5.4.0"
-    "@ethereumjs/util": "npm:^9.1.0"
+    "@ethereumjs/util": "npm:^10.1.3"
     "@ethersproject/abi": "npm:^5.8.0"
     "@ethersproject/contracts": "npm:^5.8.0"
     "@ethersproject/wallet": "npm:^5.8.0"
-    "@metamask/accounts-controller": "npm:^40.2.0"
+    "@metamask/accounts-controller": "npm:^40.2.1"
     "@metamask/approval-controller": "npm:^10.0.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/connectivity-controller": "npm:^1.0.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/core-backend": "npm:^15.0.0"
     "@metamask/eth-block-tracker": "npm:^16.0.0"
     "@metamask/eth-json-rpc-provider": "npm:^7.0.0"
@@ -8969,7 +8992,7 @@ __metadata:
     eth-method-registry: "npm:^4.0.0"
     ethereum-cryptography: "npm:^3.2.0"
     fast-json-patch: "npm:^3.1.2"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     jsdom: "npm:^27.0.0"
     lodash-es: "npm:^4.18.1"
     nock: "npm:^15.0.7"
@@ -8978,15 +9001,15 @@ __metadata:
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
     uuid: "npm:^14.0.3"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   peerDependencies:
     "@babel/runtime": ^7.0.0
     "@metamask/eth-block-tracker": ">=9"
   languageName: unknown
   linkType: soft
 
-"@metamask/transaction-pay-controller@npm:^33.5.0, @metamask/transaction-pay-controller@workspace:packages/transaction-pay-controller":
+"@metamask/transaction-pay-controller@npm:^34.1.0, @metamask/transaction-pay-controller@workspace:packages/transaction-pay-controller":
   version: 0.0.0-use.local
   resolution: "@metamask/transaction-pay-controller@workspace:packages/transaction-pay-controller"
   dependencies:
@@ -8994,32 +9017,32 @@ __metadata:
     "@ethersproject/contracts": "npm:^5.8.0"
     "@ethersproject/providers": "npm:^5.8.0"
     "@metamask/account-tree-controller": "npm:^11.2.0"
-    "@metamask/accounts-controller": "npm:^40.2.0"
-    "@metamask/assets-controller": "npm:^22.0.1"
+    "@metamask/accounts-controller": "npm:^40.2.1"
+    "@metamask/assets-controller": "npm:^22.0.2"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/gas-fee-controller": "npm:^27.1.1"
     "@metamask/keyring-controller": "npm:^28.2.2"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/metamask-eth-abis": "npm:^3.1.1"
     "@metamask/network-controller": "npm:^38.0.1"
-    "@metamask/ramps-controller": "npm:^31.0.1"
+    "@metamask/ramps-controller": "npm:^31.1.0"
     "@metamask/remote-feature-flag-controller": "npm:^7.0.0"
     "@metamask/sentinel-api-service": "npm:^2.4.0"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     bignumber.js: "npm:^9.1.2"
     bn.js: "npm:^5.2.5"
-    immer: "npm:^11.2.13"
+    immer: "npm:^11.2.14"
     lodash-es: "npm:^4.18.1"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -9028,16 +9051,16 @@ __metadata:
   resolution: "@metamask/transaction-pay-middleware@workspace:packages/transaction-pay-middleware"
   dependencies:
     "@metamask/account-tree-controller": "npm:^11.2.0"
-    "@metamask/accounts-controller": "npm:^40.2.0"
+    "@metamask/accounts-controller": "npm:^40.2.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.1"
     "@metamask/perps-controller": "npm:^27.0.0"
     "@metamask/remote-feature-flag-controller": "npm:^7.0.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
     "@metamask/superstruct": "npm:^3.4.1"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     bignumber.js: "npm:^9.1.2"
@@ -9045,8 +9068,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -9060,8 +9083,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -9109,8 +9132,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
     web3: "npm:^4.16.0"
   languageName: unknown
   linkType: soft
@@ -9145,7 +9168,7 @@ __metadata:
     "@mdx-js/react": "npm:^3.1.1"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-data-service": "npm:^2.1.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/superstruct": "npm:^3.4.1"
     "@metamask/utils": "npm:^12.1.0"
@@ -9158,8 +9181,8 @@ __metadata:
     react: "npm:^19.3.1"
     react-dom: "npm:^19.3.1"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -9167,18 +9190,19 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@metamask/wallet@workspace:packages/wallet"
   dependencies:
-    "@metamask/accounts-controller": "npm:^40.2.0"
+    "@metamask/accounts-controller": "npm:^40.2.1"
     "@metamask/address-book-controller": "npm:^8.0.0"
     "@metamask/analytics-controller": "npm:^4.4.0"
     "@metamask/approval-controller": "npm:^10.0.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/base-controller": "npm:^10.1.0"
     "@metamask/browser-passworder": "npm:^6.0.0"
+    "@metamask/chain-agnostic-permission": "npm:^3.0.1"
     "@metamask/claims-controller": "npm:^1.1.0"
     "@metamask/client-controller": "npm:^2.0.0"
     "@metamask/config-registry-controller": "npm:^6.0.0"
     "@metamask/connectivity-controller": "npm:^1.0.0"
-    "@metamask/controller-utils": "npm:^13.0.0"
+    "@metamask/controller-utils": "npm:^13.1.0"
     "@metamask/core-backend": "npm:^15.0.0"
     "@metamask/gas-fee-controller": "npm:^27.1.1"
     "@metamask/geolocation-controller": "npm:^2.0.0"
@@ -9187,19 +9211,19 @@ __metadata:
     "@metamask/logging-controller": "npm:^10.0.0"
     "@metamask/messenger": "npm:^3.0.0"
     "@metamask/network-controller": "npm:^38.0.1"
-    "@metamask/network-enablement-controller": "npm:^7.1.4"
+    "@metamask/network-enablement-controller": "npm:^7.1.5"
     "@metamask/passkey-controller": "npm:^4.1.0"
-    "@metamask/permission-controller": "npm:^15.0.0"
+    "@metamask/permission-controller": "npm:^16.0.0"
     "@metamask/remote-feature-flag-controller": "npm:^7.0.0"
     "@metamask/rpc-errors": "npm:^7.0.3"
     "@metamask/scure-bip39": "npm:^2.1.1"
     "@metamask/seedless-onboarding-controller": "npm:^13.0.0"
-    "@metamask/selected-network-controller": "npm:^27.1.1"
+    "@metamask/selected-network-controller": "npm:^27.1.2"
     "@metamask/shield-controller": "npm:^7.1.2"
-    "@metamask/signature-controller": "npm:^40.1.1"
+    "@metamask/signature-controller": "npm:^40.1.2"
     "@metamask/storage-service": "npm:^2.0.0"
-    "@metamask/subscription-controller": "npm:^16.0.1"
-    "@metamask/transaction-controller": "npm:^74.6.0"
+    "@metamask/subscription-controller": "npm:^17.0.0"
+    "@metamask/transaction-controller": "npm:^74.7.0"
     "@metamask/utils": "npm:^12.1.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     readable-stream: "npm:^4.8.0"
@@ -9207,8 +9231,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -9225,8 +9249,8 @@ __metadata:
     typedoc: "npm:^0.28.20"
     typedoc-plugin-missing-exports: "npm:^4.1.4"
     typescript: "npm:@typescript/typescript6@^6.0.2"
-    vite: "npm:^8.4.0"
-    vitest: "npm:5.1.2"
+    vite: "npm:^8.4.1"
+    vitest: "npm:^5.1.2"
   languageName: unknown
   linkType: soft
 
@@ -9352,6 +9376,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@noble/curves@npm:^2.0.1":
+  version: 2.4.0
+  resolution: "@noble/curves@npm:2.4.0"
+  dependencies:
+    "@noble/hashes": "npm:2.4.0"
+  checksum: 10/9d9c592c500a6248068200ce46e1bde5e4df03c4162a528397f7a5f02c885a0408dc20d365e6224b63efef3fc3ea26fc1c9c8338d602fc78991feadb2e425968
+  languageName: node
+  linkType: hard
+
 "@noble/hashes@npm:1.3.2":
   version: 1.3.2
   resolution: "@noble/hashes@npm:1.3.2"
@@ -9373,10 +9406,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@noble/hashes@npm:^2.2.0":
-  version: 2.2.0
-  resolution: "@noble/hashes@npm:2.2.0"
-  checksum: 10/b1b78bedc2a01394be047429f3d888905015fe8a09f1b7e43e0b5736b54133df62f73dcc73ede43af38e96e86156afb45b86973fdeaa95d9f0880333c3fc0907
+"@noble/hashes@npm:2.4.0, @noble/hashes@npm:^2.0.1, @noble/hashes@npm:^2.2.0":
+  version: 2.4.0
+  resolution: "@noble/hashes@npm:2.4.0"
+  checksum: 10/88d4cdd6cef00f412a39f65bda1d24cba2264c6cacdd1c6c48d7ed66fd9be865ffb7231024fb81177975c684b8a463879b89c5ae6960370b05a546c0fd8afa2c
   languageName: node
   linkType: hard
 
@@ -10197,143 +10230,150 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-android-arm-eabi@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-android-arm-eabi@npm:0.160.0"
+"@oxc-parser/binding-android-arm-eabi@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-android-arm-eabi@npm:0.161.0"
   conditions: os=android & cpu=arm
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-android-arm64@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-android-arm64@npm:0.160.0"
+"@oxc-parser/binding-android-arm64@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-android-arm64@npm:0.161.0"
   conditions: os=android & cpu=arm64
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-darwin-arm64@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-darwin-arm64@npm:0.160.0"
+"@oxc-parser/binding-darwin-arm64@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-darwin-arm64@npm:0.161.0"
   conditions: os=darwin & cpu=arm64
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-darwin-x64@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-darwin-x64@npm:0.160.0"
+"@oxc-parser/binding-darwin-x64@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-darwin-x64@npm:0.161.0"
   conditions: os=darwin & cpu=x64
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-freebsd-x64@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-freebsd-x64@npm:0.160.0"
+"@oxc-parser/binding-freebsd-x64@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-freebsd-x64@npm:0.161.0"
   conditions: os=freebsd & cpu=x64
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-linux-arm-gnueabihf@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-linux-arm-gnueabihf@npm:0.160.0"
+"@oxc-parser/binding-linux-arm-gnueabihf@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-linux-arm-gnueabihf@npm:0.161.0"
   conditions: os=linux & cpu=arm
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-linux-arm-musleabihf@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-linux-arm-musleabihf@npm:0.160.0"
+"@oxc-parser/binding-linux-arm-musleabihf@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-linux-arm-musleabihf@npm:0.161.0"
   conditions: os=linux & cpu=arm
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-linux-arm64-gnu@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-linux-arm64-gnu@npm:0.160.0"
+"@oxc-parser/binding-linux-arm64-gnu@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-linux-arm64-gnu@npm:0.161.0"
   conditions: os=linux & cpu=arm64 & libc=glibc
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-linux-arm64-musl@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-linux-arm64-musl@npm:0.160.0"
+"@oxc-parser/binding-linux-arm64-musl@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-linux-arm64-musl@npm:0.161.0"
   conditions: os=linux & cpu=arm64 & libc=musl
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-linux-ppc64-gnu@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-linux-ppc64-gnu@npm:0.160.0"
+"@oxc-parser/binding-linux-ppc64-gnu@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-linux-ppc64-gnu@npm:0.161.0"
   conditions: os=linux & cpu=ppc64 & libc=glibc
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-linux-riscv64-gnu@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-linux-riscv64-gnu@npm:0.160.0"
+"@oxc-parser/binding-linux-riscv64-gnu@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-linux-riscv64-gnu@npm:0.161.0"
   conditions: os=linux & cpu=riscv64 & libc=glibc
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-linux-riscv64-musl@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-linux-riscv64-musl@npm:0.160.0"
+"@oxc-parser/binding-linux-riscv64-musl@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-linux-riscv64-musl@npm:0.161.0"
   conditions: os=linux & cpu=riscv64 & libc=musl
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-linux-s390x-gnu@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-linux-s390x-gnu@npm:0.160.0"
+"@oxc-parser/binding-linux-s390x-gnu@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-linux-s390x-gnu@npm:0.161.0"
   conditions: os=linux & cpu=s390x & libc=glibc
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-linux-x64-gnu@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-linux-x64-gnu@npm:0.160.0"
+"@oxc-parser/binding-linux-x64-gnu@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-linux-x64-gnu@npm:0.161.0"
   conditions: os=linux & cpu=x64 & libc=glibc
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-linux-x64-musl@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-linux-x64-musl@npm:0.160.0"
+"@oxc-parser/binding-linux-x64-musl@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-linux-x64-musl@npm:0.161.0"
   conditions: os=linux & cpu=x64 & libc=musl
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-openharmony-arm64@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-openharmony-arm64@npm:0.160.0"
+"@oxc-parser/binding-openharmony-arm64@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-openharmony-arm64@npm:0.161.0"
   conditions: os=openharmony & cpu=arm64
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-win32-arm64-msvc@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-win32-arm64-msvc@npm:0.160.0"
+"@oxc-parser/binding-win32-arm64-msvc@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-win32-arm64-msvc@npm:0.161.0"
   conditions: os=win32 & cpu=arm64
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-win32-ia32-msvc@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-win32-ia32-msvc@npm:0.160.0"
+"@oxc-parser/binding-win32-ia32-msvc@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-win32-ia32-msvc@npm:0.161.0"
   conditions: os=win32 & cpu=ia32
   languageName: node
   linkType: hard
 
-"@oxc-parser/binding-win32-x64-msvc@npm:0.160.0":
-  version: 0.160.0
-  resolution: "@oxc-parser/binding-win32-x64-msvc@npm:0.160.0"
+"@oxc-parser/binding-win32-x64-msvc@npm:0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-parser/binding-win32-x64-msvc@npm:0.161.0"
   conditions: os=win32 & cpu=x64
   languageName: node
   linkType: hard
 
-"@oxc-project/types@npm:0.160.0, @oxc-project/types@npm:=0.160.0, @oxc-project/types@npm:^0.160.0":
+"@oxc-project/types@npm:0.160.0, @oxc-project/types@npm:=0.160.0":
   version: 0.160.0
   resolution: "@oxc-project/types@npm:0.160.0"
   checksum: 10/60139ff418ea5e4c10a5fa745d36bbf48b1a2b7540cd36f94bea8fb5388ded03fc0615cb639d50ca1eb58c5589f25a300b59ff5b2bb24385d947a118ffe24401
+  languageName: node
+  linkType: hard
+
+"@oxc-project/types@npm:0.161.0, @oxc-project/types@npm:=0.161.0, @oxc-project/types@npm:^0.161.0":
+  version: 0.161.0
+  resolution: "@oxc-project/types@npm:0.161.0"
+  checksum: 10/d43ae5912679f13ebdccc38c1737241a15b8c7d4d47744d6b918c5aabfb2f9da0a78760f83f5dbc658cd72a6b5eac0a7b491a44da1078a565529b69346d88991
   languageName: node
   linkType: hard
 
@@ -11049,9 +11089,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-android-arm-eabi@npm:1.4.0":
+  version: 1.4.0
+  resolution: "@rolldown/binding-android-arm-eabi@npm:1.4.0"
+  conditions: os=android & cpu=arm
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-android-arm64@npm:1.3.4":
   version: 1.3.4
   resolution: "@rolldown/binding-android-arm64@npm:1.3.4"
+  conditions: os=android & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@rolldown/binding-android-arm64@npm:1.4.0":
+  version: 1.4.0
+  resolution: "@rolldown/binding-android-arm64@npm:1.4.0"
   conditions: os=android & cpu=arm64
   languageName: node
   linkType: hard
@@ -11063,9 +11117,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-darwin-arm64@npm:1.4.0":
+  version: 1.4.0
+  resolution: "@rolldown/binding-darwin-arm64@npm:1.4.0"
+  conditions: os=darwin & cpu=arm64
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-darwin-x64@npm:1.3.4":
   version: 1.3.4
   resolution: "@rolldown/binding-darwin-x64@npm:1.3.4"
+  conditions: os=darwin & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@rolldown/binding-darwin-x64@npm:1.4.0":
+  version: 1.4.0
+  resolution: "@rolldown/binding-darwin-x64@npm:1.4.0"
   conditions: os=darwin & cpu=x64
   languageName: node
   linkType: hard
@@ -11077,9 +11145,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-freebsd-x64@npm:1.4.0":
+  version: 1.4.0
+  resolution: "@rolldown/binding-freebsd-x64@npm:1.4.0"
+  conditions: os=freebsd & cpu=x64
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-linux-arm-gnueabihf@npm:1.3.4":
   version: 1.3.4
   resolution: "@rolldown/binding-linux-arm-gnueabihf@npm:1.3.4"
+  conditions: os=linux & cpu=arm
+  languageName: node
+  linkType: hard
+
+"@rolldown/binding-linux-arm-gnueabihf@npm:1.4.0":
+  version: 1.4.0
+  resolution: "@rolldown/binding-linux-arm-gnueabihf@npm:1.4.0"
   conditions: os=linux & cpu=arm
   languageName: node
   linkType: hard
@@ -11091,9 +11173,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-linux-arm64-gnu@npm:1.4.0":
+  version: 1.4.0
+  resolution: "@rolldown/binding-linux-arm64-gnu@npm:1.4.0"
+  conditions: os=linux & cpu=arm64 & libc=glibc
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-linux-arm64-musl@npm:1.3.4":
   version: 1.3.4
   resolution: "@rolldown/binding-linux-arm64-musl@npm:1.3.4"
+  conditions: os=linux & cpu=arm64 & libc=musl
+  languageName: node
+  linkType: hard
+
+"@rolldown/binding-linux-arm64-musl@npm:1.4.0":
+  version: 1.4.0
+  resolution: "@rolldown/binding-linux-arm64-musl@npm:1.4.0"
   conditions: os=linux & cpu=arm64 & libc=musl
   languageName: node
   linkType: hard
@@ -11105,9 +11201,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-linux-ppc64-gnu@npm:1.4.0":
+  version: 1.4.0
+  resolution: "@rolldown/binding-linux-ppc64-gnu@npm:1.4.0"
+  conditions: os=linux & cpu=ppc64 & libc=glibc
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-linux-s390x-gnu@npm:1.3.4":
   version: 1.3.4
   resolution: "@rolldown/binding-linux-s390x-gnu@npm:1.3.4"
+  conditions: os=linux & cpu=s390x & libc=glibc
+  languageName: node
+  linkType: hard
+
+"@rolldown/binding-linux-s390x-gnu@npm:1.4.0":
+  version: 1.4.0
+  resolution: "@rolldown/binding-linux-s390x-gnu@npm:1.4.0"
   conditions: os=linux & cpu=s390x & libc=glibc
   languageName: node
   linkType: hard
@@ -11119,6 +11229,13 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-linux-x64-gnu@npm:1.4.0":
+  version: 1.4.0
+  resolution: "@rolldown/binding-linux-x64-gnu@npm:1.4.0"
+  conditions: os=linux & cpu=x64 & libc=glibc
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-linux-x64-musl@npm:1.3.4":
   version: 1.3.4
   resolution: "@rolldown/binding-linux-x64-musl@npm:1.3.4"
@@ -11126,9 +11243,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-linux-x64-musl@npm:1.4.0":
+  version: 1.4.0
+  resolution: "@rolldown/binding-linux-x64-musl@npm:1.4.0"
+  conditions: os=linux & cpu=x64 & libc=musl
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-openharmony-arm64@npm:1.3.4":
   version: 1.3.4
   resolution: "@rolldown/binding-openharmony-arm64@npm:1.3.4"
+  conditions: os=openharmony & cpu=arm64
+  languageName: node
+  linkType: hard
+
+"@rolldown/binding-openharmony-arm64@npm:1.4.0":
+  version: 1.4.0
+  resolution: "@rolldown/binding-openharmony-arm64@npm:1.4.0"
   conditions: os=openharmony & cpu=arm64
   languageName: node
   linkType: hard
@@ -11142,6 +11273,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-wasm32-wasi@npm:1.4.0":
+  version: 1.4.0
+  resolution: "@rolldown/binding-wasm32-wasi@npm:1.4.0"
+  dependencies:
+    "@oxc-project/types": "npm:0.161.0"
+  conditions: cpu=wasm32
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-win32-arm64-msvc@npm:1.3.4":
   version: 1.3.4
   resolution: "@rolldown/binding-win32-arm64-msvc@npm:1.3.4"
@@ -11149,9 +11289,23 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@rolldown/binding-win32-arm64-msvc@npm:1.4.0":
+  version: 1.4.0
+  resolution: "@rolldown/binding-win32-arm64-msvc@npm:1.4.0"
+  conditions: os=win32 & cpu=arm64
+  languageName: node
+  linkType: hard
+
 "@rolldown/binding-win32-x64-msvc@npm:1.3.4":
   version: 1.3.4
   resolution: "@rolldown/binding-win32-x64-msvc@npm:1.3.4"
+  conditions: os=win32 & cpu=x64
+  languageName: node
+  linkType: hard
+
+"@rolldown/binding-win32-x64-msvc@npm:1.4.0":
+  version: 1.4.0
+  resolution: "@rolldown/binding-win32-x64-msvc@npm:1.4.0"
   conditions: os=win32 & cpu=x64
   languageName: node
   linkType: hard
@@ -12601,25 +12755,20 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@vitest/coverage-v8@npm:5.1.2":
+"@vitest/coverage-istanbul@npm:^5.1.2":
   version: 5.1.2
-  resolution: "@vitest/coverage-v8@npm:5.1.2"
+  resolution: "@vitest/coverage-istanbul@npm:5.1.2"
   dependencies:
-    "@bcoe/v8-coverage": "npm:^1.0.2"
     "@vitest/istanbul-lib-coverage": "npm:^2.1.1"
+    "@vitest/istanbul-lib-instrument": "npm:^2.1.1"
     "@vitest/istanbul-lib-report": "npm:^2.1.1"
-    ast-v8-to-istanbul: "npm:^1.0.8"
+    "@vitest/istanbul-lib-source-maps": "npm:^2.1.1"
     magicast: "npm:^0.5.5"
     obug: "npm:^3.0.0"
-    std-env: "npm:^4.3.0"
     tinyrainbow: "npm:^3.2.0"
   peerDependencies:
-    "@vitest/browser": 5.1.2
     vitest: 5.1.2
-  peerDependenciesMeta:
-    "@vitest/browser":
-      optional: true
-  checksum: 10/2c20ac19204d0b2fbdaef715d3d8162bc0034f36038288fabfa35c41c3e0326674a5d16ca3ccd0542099b7d4c1ef144f513dec4994fa8ae10fcc36d22e5e8c39
+  checksum: 10/c1c0a965d23a8d0d76fdc69268f09db8567b1c5873668823660001ac2c46d04ad660d480f40bbefe6ce4d2fd7945e8edb4f75432e36a82acf11369595f75e27f
   languageName: node
   linkType: hard
 
@@ -12630,12 +12779,37 @@ __metadata:
   languageName: node
   linkType: hard
 
+"@vitest/istanbul-lib-instrument@npm:^2.1.1":
+  version: 2.1.1
+  resolution: "@vitest/istanbul-lib-instrument@npm:2.1.1"
+  dependencies:
+    "@istanbuljs/schema": "npm:^0.1.6"
+    "@jridgewell/remapping": "npm:^2.3.5"
+    "@jridgewell/trace-mapping": "npm:^0.3.31"
+    "@vitest/istanbul-lib-coverage": "npm:2.1.1"
+    magic-string: "npm:^1.4.5"
+    rolldown: "npm:^1.0.0"
+  checksum: 10/a322b8b2b01e84068521e67eec9a0d3cc13a5ee3355d39a7f0756226832aae4e72ba16839ad8a3e3bb186b312889ccc9638a861e52eda56370e577b1f9346dbb
+  languageName: node
+  linkType: hard
+
 "@vitest/istanbul-lib-report@npm:^2.1.1":
   version: 2.1.1
   resolution: "@vitest/istanbul-lib-report@npm:2.1.1"
   dependencies:
     "@vitest/istanbul-lib-coverage": "npm:2.1.1"
   checksum: 10/abb2b629805403be666420baf0b401258860ca01a6def5afe102d2c6e9032dbbaa483d23a7b26a1fa5c85dc217385aba74f416cdd70915bfbb5242124aeecb28
+  languageName: node
+  linkType: hard
+
+"@vitest/istanbul-lib-source-maps@npm:^2.1.1":
+  version: 2.1.1
+  resolution: "@vitest/istanbul-lib-source-maps@npm:2.1.1"
+  dependencies:
+    "@jridgewell/trace-mapping": "npm:^0.3.31"
+    "@vitest/istanbul-lib-coverage": "npm:2.1.1"
+    obug: "npm:^3.0.0"
+  checksum: 10/12299f59d2f5033f8ed34ab1aa93ccbbb349571502d3c2c5a4b56eabc337b932a5449e4fc38c4c1971c57797c6a286eda85c49899950b01c70842d4696944d14
   languageName: node
   linkType: hard
 
@@ -13879,17 +14053,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"ast-v8-to-istanbul@npm:^1.0.8":
-  version: 1.0.8
-  resolution: "ast-v8-to-istanbul@npm:1.0.8"
-  dependencies:
-    "@jridgewell/trace-mapping": "npm:^0.3.31"
-    estree-walker: "npm:^3.0.3"
-    js-tokens: "npm:^10.0.0"
-  checksum: 10/29cd7c8e5643b25beb4db8029dd21c69d18ea2c36306bd0f97cfa69963bc4d1f8255f58c6b9812b159c9807155f1cbf4eb2658f58a90de19a87f8c2f67b4b1e8
-  languageName: node
-  linkType: hard
-
 "astral-regex@npm:^2.0.0":
   version: 2.0.0
   resolution: "astral-regex@npm:2.0.0"
@@ -14273,9 +14436,9 @@ __metadata:
   linkType: hard
 
 "bn.js@npm:^4.11.9":
-  version: 4.12.0
-  resolution: "bn.js@npm:4.12.0"
-  checksum: 10/10f8db196d3da5adfc3207d35d0a42aa29033eb33685f20ba2c36cadfe2de63dad05df0a20ab5aae01b418d1c4b3d4d205273085262fa020d17e93ff32b67527
+  version: 4.12.5
+  resolution: "bn.js@npm:4.12.5"
+  checksum: 10/be6afe3e31e812e240983a6661e4c8f31f7f5a28e6fc4fbd8ea04d18c887ce4a5089c4bd28d8495a535411deda84d1125f72bcfa253f223067d15f743d8e65a8
   languageName: node
   linkType: hard
 
@@ -15503,13 +15666,13 @@ __metadata:
   linkType: hard
 
 "cross-spawn@npm:^7.0.0, cross-spawn@npm:^7.0.3":
-  version: 7.1.0
-  resolution: "cross-spawn@npm:7.1.0"
+  version: 7.1.2
+  resolution: "cross-spawn@npm:7.1.2"
   dependencies:
     path-key: "npm:^3.1.0"
     shebang-command: "npm:^2.0.0"
     which: "npm:^2.0.1"
-  checksum: 10/9a280f57b04820f42be1bc14092181e4e6395b2e5f980c97ca3ef45d149e35ddeaedc9ccca5febefc1730c51911ff231b03374852f9f022ed544448e240fc8c5
+  checksum: 10/04a29c96a6d2323485bc227bce1449be989bc574d53574f6edf49996b06d701c89aee8ddff58190aea30c127368e70cad11a0f1ee24f71a9debe243a354c0341
   languageName: node
   linkType: hard
 
@@ -16807,10 +16970,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"eth-chainlist@npm:^0.0.888":
-  version: 0.0.888
-  resolution: "eth-chainlist@npm:0.0.888"
-  checksum: 10/a6526cb6098cbd55d3c9b7786129f1ca1590352fb801eaf2df6a75cfd40636c29b86308b0e56236fff64b766ec68d32409bf2ca49658a0ced347323ac1505e7d
+"eth-chainlist@npm:^0.0.892":
+  version: 0.0.892
+  resolution: "eth-chainlist@npm:0.0.892"
+  checksum: 10/f81c5ff7e91110cd8386471bd216f620cffd5851fc1f975fb4043066142ff0611422a39d7169c91361e75f73ce613d32338b46e472a3643213a97027c0e4ec60
   languageName: node
   linkType: hard
 
@@ -17892,6 +18055,15 @@ __metadata:
   languageName: node
   linkType: hard
 
+"globster@npm:^1.0.1":
+  version: 1.0.1
+  resolution: "globster@npm:1.0.1"
+  dependencies:
+    picomatch: "npm:^4.0.7"
+  checksum: 10/7e834d08903439195bf9df79c8dad0567b83a64ab0b376fb89fa07ded638fe27daa78a5da47e60aad6f3c806e90dbd28d45baa8f066e0db2b517f9d38160c350
+  languageName: node
+  linkType: hard
+
 "gopd@npm:^1.0.1, gopd@npm:^1.2.0":
   version: 1.2.0
   resolution: "gopd@npm:1.2.0"
@@ -18609,10 +18781,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"immer@npm:^11.2.13":
-  version: 11.2.13
-  resolution: "immer@npm:11.2.13"
-  checksum: 10/fd860750291def3974d996554108708c098b71561edfe7c8f946cd2471191fbb4cc1ad7825f86b40fa9c20e9df235686401cc1524ab657ccc3735aac56177de6
+"immer@npm:^11.2.14":
+  version: 11.2.14
+  resolution: "immer@npm:11.2.14"
+  checksum: 10/9f6f47ddc16bff6b2e227525844a317642b792d41c561e841198e892d57d000efac96e9da143e4ae2eae2d9ac1acb86923e5faa91fb7b943c043857bd3e88098
   languageName: node
   linkType: hard
 
@@ -19388,13 +19560,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"js-tokens@npm:^10.0.0":
-  version: 10.0.0
-  resolution: "js-tokens@npm:10.0.0"
-  checksum: 10/88f536ec89f076fc230d29df255b3c55531237669d746d1868fca716b1e3f5f2e4abf8e5b8701903216e3f00d2dc3918d078b35da87772d433ab6a513c3bf76d
-  languageName: node
-  linkType: hard
-
 "js-tokens@npm:^3.0.0 || ^4.0.0, js-tokens@npm:^4.0.0":
   version: 4.0.0
   resolution: "js-tokens@npm:4.0.0"
@@ -19645,25 +19810,25 @@ __metadata:
   languageName: node
   linkType: hard
 
-"knip@npm:^6.49.0":
-  version: 6.49.0
-  resolution: "knip@npm:6.49.0"
+"knip@npm:^6.51.1":
+  version: 6.51.1
+  resolution: "knip@npm:6.51.1"
   dependencies:
     formatly: "npm:^0.12.3"
     get-tsconfig: "npm:4.14.3"
+    globster: "npm:^1.0.1"
     jiti: "npm:^2.7.0"
-    oxc-parser: "npm:^0.160.0"
+    oxc-parser: "npm:^0.161.0"
     oxc-resolver: "npm:11.24.2"
     picomatch: "npm:^4.0.7"
     smol-toml: "npm:^1.9.1"
     strip-json-comments: "npm:5.0.3"
-    tinyglobby: "npm:^0.2.17"
     unbash: "npm:^6.0.5"
     yaml: "npm:^2.9.1"
   bin:
     knip: bin/knip.js
     knip-bun: bin/knip-bun.js
-  checksum: 10/ad0e717c97ccef424a31f4cc6b78b99e54ca8768f946bda5dce07a3cc7cf8c7a1f1e80c446fb5f44e976750b7ae70060365100fae049937199eb12d5f1207863
+  checksum: 10/cf04715d423769cd60928908f2138d05f1f9d71ec71569fca97baa31207861e837d5fa64a4cdf7768708a087986ffec6dcfcd0513613c2b5aa90794cab010435
   languageName: node
   linkType: hard
 
@@ -21138,12 +21303,12 @@ __metadata:
   linkType: hard
 
 "minimatch@npm:^11.0.5":
-  version: 11.0.8
-  resolution: "minimatch@npm:11.0.8"
+  version: 11.0.10
+  resolution: "minimatch@npm:11.0.10"
   dependencies:
     "@isaacs/nonrecursive-glob-match": "npm:^1.1.0"
     brace-expansion: "npm:^5.0.12"
-  checksum: 10/c72623c8c38bf28a8c01634fbceab5bb3be1b68af5bc21cd32bc41968cd356bed570a88feb4c7da3a70322604d5d9afc9d8a96a799aeecafb7d2784ee3d7f2d4
+  checksum: 10/1729832b0d6d1b0b66949f994d69d129d12c90f695bab5470a6cd9127f9ee5bd88ed85b7dc00774c66c5926491eeaa4000f11b28ecf754ecffbb24cab0c0c81b
   languageName: node
   linkType: hard
 
@@ -21879,30 +22044,30 @@ __metadata:
   languageName: node
   linkType: hard
 
-"oxc-parser@npm:^0.160.0":
-  version: 0.160.0
-  resolution: "oxc-parser@npm:0.160.0"
+"oxc-parser@npm:^0.161.0":
+  version: 0.161.0
+  resolution: "oxc-parser@npm:0.161.0"
   dependencies:
-    "@oxc-parser/binding-android-arm-eabi": "npm:0.160.0"
-    "@oxc-parser/binding-android-arm64": "npm:0.160.0"
-    "@oxc-parser/binding-darwin-arm64": "npm:0.160.0"
-    "@oxc-parser/binding-darwin-x64": "npm:0.160.0"
-    "@oxc-parser/binding-freebsd-x64": "npm:0.160.0"
-    "@oxc-parser/binding-linux-arm-gnueabihf": "npm:0.160.0"
-    "@oxc-parser/binding-linux-arm-musleabihf": "npm:0.160.0"
-    "@oxc-parser/binding-linux-arm64-gnu": "npm:0.160.0"
-    "@oxc-parser/binding-linux-arm64-musl": "npm:0.160.0"
-    "@oxc-parser/binding-linux-ppc64-gnu": "npm:0.160.0"
-    "@oxc-parser/binding-linux-riscv64-gnu": "npm:0.160.0"
-    "@oxc-parser/binding-linux-riscv64-musl": "npm:0.160.0"
-    "@oxc-parser/binding-linux-s390x-gnu": "npm:0.160.0"
-    "@oxc-parser/binding-linux-x64-gnu": "npm:0.160.0"
-    "@oxc-parser/binding-linux-x64-musl": "npm:0.160.0"
-    "@oxc-parser/binding-openharmony-arm64": "npm:0.160.0"
-    "@oxc-parser/binding-win32-arm64-msvc": "npm:0.160.0"
-    "@oxc-parser/binding-win32-ia32-msvc": "npm:0.160.0"
-    "@oxc-parser/binding-win32-x64-msvc": "npm:0.160.0"
-    "@oxc-project/types": "npm:^0.160.0"
+    "@oxc-parser/binding-android-arm-eabi": "npm:0.161.0"
+    "@oxc-parser/binding-android-arm64": "npm:0.161.0"
+    "@oxc-parser/binding-darwin-arm64": "npm:0.161.0"
+    "@oxc-parser/binding-darwin-x64": "npm:0.161.0"
+    "@oxc-parser/binding-freebsd-x64": "npm:0.161.0"
+    "@oxc-parser/binding-linux-arm-gnueabihf": "npm:0.161.0"
+    "@oxc-parser/binding-linux-arm-musleabihf": "npm:0.161.0"
+    "@oxc-parser/binding-linux-arm64-gnu": "npm:0.161.0"
+    "@oxc-parser/binding-linux-arm64-musl": "npm:0.161.0"
+    "@oxc-parser/binding-linux-ppc64-gnu": "npm:0.161.0"
+    "@oxc-parser/binding-linux-riscv64-gnu": "npm:0.161.0"
+    "@oxc-parser/binding-linux-riscv64-musl": "npm:0.161.0"
+    "@oxc-parser/binding-linux-s390x-gnu": "npm:0.161.0"
+    "@oxc-parser/binding-linux-x64-gnu": "npm:0.161.0"
+    "@oxc-parser/binding-linux-x64-musl": "npm:0.161.0"
+    "@oxc-parser/binding-openharmony-arm64": "npm:0.161.0"
+    "@oxc-parser/binding-win32-arm64-msvc": "npm:0.161.0"
+    "@oxc-parser/binding-win32-ia32-msvc": "npm:0.161.0"
+    "@oxc-parser/binding-win32-x64-msvc": "npm:0.161.0"
+    "@oxc-project/types": "npm:^0.161.0"
   dependenciesMeta:
     "@oxc-parser/binding-android-arm-eabi":
       optional: true
@@ -21942,7 +22107,7 @@ __metadata:
       optional: true
     "@oxc-parser/binding-win32-x64-msvc":
       optional: true
-  checksum: 10/0152a6f6504017454d2086686aa17dc945acf5ff123e756d5ef79cafb67e6241313f86abc061a0e24b1f61a7fb4a778ba2e5c73e8026b5bc18df85fa6a003b6d
+  checksum: 10/47c5a09f7527fb8166d2ac740801744e14638c9f4287f14b474a7e9de50da2485e0985f3a9246d37d7182c2bba617f7d0cea249c59b703a10f8dbddeee8761ef
   languageName: node
   linkType: hard
 
@@ -23497,7 +23662,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"postcss@npm:^8.4.21, postcss@npm:^8.4.24, postcss@npm:^8.4.33, postcss@npm:^8.5.33, postcss@npm:^8.5.4":
+"postcss@npm:^8.4.21, postcss@npm:^8.4.24, postcss@npm:^8.4.33, postcss@npm:^8.5.34, postcss@npm:^8.5.4":
   version: 8.5.34
   resolution: "postcss@npm:8.5.34"
   dependencies:
@@ -23508,12 +23673,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"prettier@npm:^3.10.1":
-  version: 3.10.1
-  resolution: "prettier@npm:3.10.1"
+"prettier@npm:^3.10.2":
+  version: 3.10.2
+  resolution: "prettier@npm:3.10.2"
   bin:
     prettier: bin/prettier.cjs
-  checksum: 10/ab4fc7bbee5823eb99200f89172e1dc360a8225facc19db336f30aa4e089bd8576f141ca8e129ce6ce850f1d7beb4d6e8b7630c2522b3b2fdc62330114f828b2
+  checksum: 10/c8fcdb1d94dcbd1c1b5a3b78b4a40ddc7b449b67859210e1b4ee4892bb50d328842f6b917ae63592bb98fb1e53a067ab27eeb77ef740e807546c00508b312111
   languageName: node
   linkType: hard
 
@@ -24564,7 +24729,68 @@ __metadata:
   languageName: node
   linkType: hard
 
-"rolldown@npm:~1.3.2":
+"rolldown@npm:^1.0.0":
+  version: 1.4.0
+  resolution: "rolldown@npm:1.4.0"
+  dependencies:
+    "@oxc-project/types": "npm:=0.161.0"
+    "@rolldown/binding-android-arm-eabi": "npm:1.4.0"
+    "@rolldown/binding-android-arm64": "npm:1.4.0"
+    "@rolldown/binding-darwin-arm64": "npm:1.4.0"
+    "@rolldown/binding-darwin-x64": "npm:1.4.0"
+    "@rolldown/binding-freebsd-x64": "npm:1.4.0"
+    "@rolldown/binding-linux-arm-gnueabihf": "npm:1.4.0"
+    "@rolldown/binding-linux-arm64-gnu": "npm:1.4.0"
+    "@rolldown/binding-linux-arm64-musl": "npm:1.4.0"
+    "@rolldown/binding-linux-ppc64-gnu": "npm:1.4.0"
+    "@rolldown/binding-linux-s390x-gnu": "npm:1.4.0"
+    "@rolldown/binding-linux-x64-gnu": "npm:1.4.0"
+    "@rolldown/binding-linux-x64-musl": "npm:1.4.0"
+    "@rolldown/binding-openharmony-arm64": "npm:1.4.0"
+    "@rolldown/binding-wasm32-wasi": "npm:1.4.0"
+    "@rolldown/binding-win32-arm64-msvc": "npm:1.4.0"
+    "@rolldown/binding-win32-x64-msvc": "npm:1.4.0"
+    "@rolldown/pluginutils": "npm:^1.0.0"
+  dependenciesMeta:
+    "@rolldown/binding-android-arm-eabi":
+      optional: true
+    "@rolldown/binding-android-arm64":
+      optional: true
+    "@rolldown/binding-darwin-arm64":
+      optional: true
+    "@rolldown/binding-darwin-x64":
+      optional: true
+    "@rolldown/binding-freebsd-x64":
+      optional: true
+    "@rolldown/binding-linux-arm-gnueabihf":
+      optional: true
+    "@rolldown/binding-linux-arm64-gnu":
+      optional: true
+    "@rolldown/binding-linux-arm64-musl":
+      optional: true
+    "@rolldown/binding-linux-ppc64-gnu":
+      optional: true
+    "@rolldown/binding-linux-s390x-gnu":
+      optional: true
+    "@rolldown/binding-linux-x64-gnu":
+      optional: true
+    "@rolldown/binding-linux-x64-musl":
+      optional: true
+    "@rolldown/binding-openharmony-arm64":
+      optional: true
+    "@rolldown/binding-wasm32-wasi":
+      optional: true
+    "@rolldown/binding-win32-arm64-msvc":
+      optional: true
+    "@rolldown/binding-win32-x64-msvc":
+      optional: true
+  bin:
+    rolldown: ./bin/cli.mjs
+  checksum: 10/dd69d0ad01b1ec21ae61bb091ef3d017fb77b1aa4055cc93e091b197fa6147fcd9a93bb3346ff3dbf82f87cb8a6b3b13c144aa07d9578d9f019f969fcb2010d0
+  languageName: node
+  linkType: hard
+
+"rolldown@npm:~1.3.4":
   version: 1.3.4
   resolution: "rolldown@npm:1.3.4"
   dependencies:
@@ -25735,7 +25961,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tar@npm:^7.5.24, tar@npm:^7.5.3, tar@npm:^7.5.4":
+"tar@npm:^7.5.3, tar@npm:^7.5.4":
   version: 7.5.24
   resolution: "tar@npm:7.5.24"
   dependencies:
@@ -25745,6 +25971,13 @@ __metadata:
     minizlib: "npm:^3.1.0"
     yallist: "npm:^5.0.0"
   checksum: 10/9156541c8e99f5bc491aa7fbf5fa778095c774353cc610c9caa65845b3b911000aa3d781a10e649dd57869b6a93270504cac26ec81e58b05b5b2ea828dd8d1db
+  languageName: node
+  linkType: hard
+
+"tar@npm:^8.1.2":
+  version: 8.1.2
+  resolution: "tar@npm:8.1.2"
+  checksum: 10/f1a8ead50728da51c3518b1027a7cbdbc0ae330165d16ce4f85287979252d5e5046c92fb90f0790123adf48b0d6fa3e777dda2fbe7098e4d8fda088fda36aa0b
   languageName: node
   linkType: hard
 
@@ -26682,9 +26915,9 @@ __metadata:
   languageName: node
   linkType: hard
 
-"viem@npm:^2.58.8":
-  version: 2.58.8
-  resolution: "viem@npm:2.58.8"
+"viem@npm:^2.58.10":
+  version: 2.58.10
+  resolution: "viem@npm:2.58.10"
   dependencies:
     "@noble/curves": "npm:1.9.1"
     "@noble/hashes": "npm:1.8.0"
@@ -26693,7 +26926,7 @@ __metadata:
     abitype: "npm:1.2.3"
     isows: "npm:1.0.7"
     ox: "npm:0.14.67"
-    ws: "npm:8.21.0"
+    ws: "npm:8.23.1"
   peerDependencies:
     mppx: ">=0.17.0"
     typescript: ">=5.0.4"
@@ -26702,20 +26935,20 @@ __metadata:
       optional: true
     typescript:
       optional: true
-  checksum: 10/24cc4b213844f7c9b6d48a5446b9b29d91d542c2237283007cccc22d482b8d2aa9c0a9d56d1e82142c1f75df1eab7f58cc3dfc21052bec04ece64f29a324295b
+  checksum: 10/1f8f22bf3bdcdbae7a860b0a1ea2d70984e1f94ecdb7e9373e3662843fbde396b75bc1213da8cc0a2db5f5c05034d7806252b4eb243ebdbf191d803f565a433f
   languageName: node
   linkType: hard
 
-"vite@npm:^8.4.0":
-  version: 8.4.0
-  resolution: "vite@npm:8.4.0"
+"vite@npm:^8.4.1":
+  version: 8.4.1
+  resolution: "vite@npm:8.4.1"
   dependencies:
     fsevents: "npm:~2.3.3"
     lightningcss: "npm:^1.33.0"
     napi-windows-process-start-time: "npm:^0.1.0"
     picomatch: "npm:^4.0.7"
-    postcss: "npm:^8.5.33"
-    rolldown: "npm:~1.3.2"
+    postcss: "npm:^8.5.34"
+    rolldown: "npm:~1.3.4"
     tinyglobby: "npm:^0.2.17"
   peerDependencies:
     "@types/node": ^20.19.0 || >=22.12.0
@@ -26762,11 +26995,11 @@ __metadata:
       optional: true
   bin:
     vite: bin/vite.js
-  checksum: 10/514db40767dd36afb750a9f6c365f293de14a0e5942fc47303e69d67c8b9c04db708cdf07d401459aa0b8fac9bdbc6c051cd602033e354ecc8df1e680d8267d3
+  checksum: 10/27255dcf0ad1ce5e8b53c560160713db1a4a8bf76f6b6469fd0f8a7d3db7ad1cec91a8cb71c1d48c22eec11d568d91a20db8a79f087d1f590159dd3fee617b0c
   languageName: node
   linkType: hard
 
-"vitest@npm:5.1.2":
+"vitest@npm:^5.1.2":
   version: 5.1.2
   resolution: "vitest@npm:5.1.2"
   dependencies:
@@ -27359,13 +27592,13 @@ __metadata:
   linkType: hard
 
 "websocket-driver@npm:>=0.5.1":
-  version: 0.8.2
-  resolution: "websocket-driver@npm:0.8.2"
+  version: 0.8.3
+  resolution: "websocket-driver@npm:0.8.3"
   dependencies:
     http-parser-js: "npm:>=0.5.1"
     safe-buffer: "npm:>=5.1.0"
     websocket-extensions: "npm:>=0.2.0"
-  checksum: 10/84c02ec1eb143c5038268ffb476901eaf82675a2cc85f7e81f50ba54efcd4d688cd147c3f2f39d0b6f8807108b58dd1d971b4386f1141bf99543e06b7ff147a5
+  checksum: 10/af557768267425c4b89283cf4447bf6da44d4ca4a4210021c1e1373a50db53245e5e2599b82768d9a9a45f36ad0909693b3c39d7ad4b726d987bfc760f7ab597
   languageName: node
   linkType: hard
 
@@ -27671,6 +27904,21 @@ __metadata:
   languageName: node
   linkType: hard
 
+"ws@npm:8.23.1, ws@npm:^8.17.1, ws@npm:^8.18.0, ws@npm:^8.18.3":
+  version: 8.23.1
+  resolution: "ws@npm:8.23.1"
+  peerDependencies:
+    bufferutil: ^4.0.1
+    utf-8-validate: ">=5.0.2"
+  peerDependenciesMeta:
+    bufferutil:
+      optional: true
+    utf-8-validate:
+      optional: true
+  checksum: 10/298cbfe36403a85d5bba2fc1dbf389c32d30b206450bfebd27ae3d2b3f137d5d67c35615e8cc027391ce7238669f0883bce32c8489c7c2f7fe724c38023d66c2
+  languageName: node
+  linkType: hard
+
 "ws@npm:^7, ws@npm:^7.3.1, ws@npm:^7.5.5":
   version: 7.5.14
   resolution: "ws@npm:7.5.14"
@@ -27683,21 +27931,6 @@ __metadata:
     utf-8-validate:
       optional: true
   checksum: 10/d79f6836b0571bea996397339b056425cf4678d4bc39661030ed6f02d39c2581853016cd9c3225847a40a184a1ffde3be10cd6874f1a6dbfe1c4130a690985d1
-  languageName: node
-  linkType: hard
-
-"ws@npm:^8.17.1, ws@npm:^8.18.0, ws@npm:^8.18.3":
-  version: 8.22.0
-  resolution: "ws@npm:8.22.0"
-  peerDependencies:
-    bufferutil: ^4.0.1
-    utf-8-validate: ">=5.0.2"
-  peerDependenciesMeta:
-    bufferutil:
-      optional: true
-    utf-8-validate:
-      optional: true
-  checksum: 10/ed771c2766bdb5724a66872f60ffc1a39f06e1a5bc8849f453c273e97c91a40ed5a224f06dc0e22f44b4a9e03938bf746fc5938d6887433cc0f4c416237d3b10
   languageName: node
   linkType: hard
 

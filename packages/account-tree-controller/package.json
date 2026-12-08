@@ -52,13 +52,13 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/accounts-controller": "^40.2.0",
+    "@metamask/accounts-controller": "^40.2.1",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/keyring-api": "^24.3.0",
     "@metamask/keyring-controller": "^28.2.2",
     "@metamask/messenger": "^3.0.0",
     "@metamask/multichain-account-service": "^14.1.0",
-    "@metamask/profile-sync-controller": "^36.2.0",
+    "@metamask/profile-sync-controller": "^36.3.0",
     "@metamask/snaps-controllers": "^19.0.1",
     "@metamask/snaps-sdk": "^11.2.0",
     "@metamask/snaps-utils": "^12.1.2",
@@ -77,8 +77,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
     "webextension-polyfill": "^0.12.0"
   },
   "peerDependencies": {

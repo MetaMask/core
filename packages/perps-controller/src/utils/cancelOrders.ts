@@ -1,10 +1,6 @@
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
 import { isPerpsProviderType } from '../routing/isPerpsProviderType.js';
-import type {
-  CancelOrdersParams,
-  CancelOrdersResult,
-  PerpsProvider,
-} from '../types/index.js';
+import type { CancelOrdersParams } from '../types/index.js';
 
 /** Normalized cancel selector; empty filters never become cancel-all. */
 export type CancelSelection =
@@ -77,33 +73,4 @@ export function resolveCancelSelection(
       : { kind: 'symbols', symbols: params.symbols };
   }
   return { kind: 'all' };
-}
-
-/**
- * Refuse legacy selectors that cannot identify one execution venue.
- *
- * @param provider - The resolved execution provider.
- * @param selection - The normalized cancel selection.
- * @returns A stable refusal, or undefined for an unambiguous selection.
- */
-export function getUnroutedCancelOrdersRefusal(
-  provider: PerpsProvider,
-  selection: CancelSelection,
-): CancelOrdersResult | undefined {
-  if (selection.kind !== 'orderIds' && selection.kind !== 'symbols') {
-    return undefined;
-  }
-  const venueCount =
-    provider.getProviderIds?.().length ??
-    (provider.protocolId === 'aggregated' ? 2 : 1);
-  if (venueCount <= 1) {
-    return undefined;
-  }
-  return {
-    success: false,
-    successCount: 0,
-    failureCount: 0,
-    results: [],
-    error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
-  };
 }

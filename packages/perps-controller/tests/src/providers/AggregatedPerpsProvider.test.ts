@@ -1385,6 +1385,24 @@ describe('AggregatedPerpsProvider', () => {
     );
   });
 
+  it('closes only the explicitly named venue and never falls back on an unknown route', async () => {
+    await aggregatedProvider.closePositions({
+      closeAll: true,
+      providerId: 'lighter',
+    });
+    expect(mockLighterProvider.closePositions).toHaveBeenCalledWith({
+      closeAll: true,
+    });
+    aggregatedProvider.removeProvider('lighter');
+    await expect(
+      aggregatedProvider.closePositions({
+        closeAll: true,
+        providerId: 'lighter',
+      }),
+    ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    expect(mockHLProvider.closePositions).not.toHaveBeenCalled();
+  });
+
   describe('Write Operations - cancelOrder', () => {
     it('accepts an ordinary cancel held as the routed parameter type', async () => {
       const params: CancelOrderParams = {
@@ -1993,86 +2011,22 @@ describe('AggregatedPerpsProvider', () => {
       },
     );
 
-    it('fans closeAll out to every enabled venue', async () => {
-      mockHLProvider.closePositions.mockResolvedValue({
-        success: true,
-        successCount: 2,
-        failureCount: 0,
-        results: [
-          { symbol: 'BTC', success: true },
-          { symbol: 'ETH', success: true },
-        ],
-      });
-      mockLighterProvider.closePositions.mockResolvedValue({
-        success: false,
-        successCount: 0,
-        failureCount: 1,
-        results: [{ symbol: 'BTC', success: false, error: 'rejected' }],
-      });
-
-      const result = await aggregatedProvider.closePositions({
-        closeAll: true,
-      });
-
-      expect(mockHLProvider.closePositions).toHaveBeenCalledWith({
-        closeAll: true,
-      });
-      expect(mockLighterProvider.closePositions).toHaveBeenCalledWith({
-        closeAll: true,
-      });
-      // Hyperliquid's two successes are not hidden by Lighter's failure.
-      expect(result.success).toBe(true);
-      expect(result.successCount).toBe(2);
-      expect(result.failureCount).toBe(1);
-      expect(result.results).toEqual([
-        { symbol: 'BTC', success: true, providerId: 'hyperliquid' },
-        { symbol: 'ETH', success: true, providerId: 'hyperliquid' },
-        {
-          symbol: 'BTC',
-          success: false,
-          error: 'rejected',
-          providerId: 'lighter',
-        },
-      ]);
-    });
-
-    it('refuses a legacy symbols-only close while multiple venues are registered', async () => {
-      await expect(
-        aggregatedProvider.closePositions({ symbols: ['BTC'] }),
-      ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED);
-      expect(mockHLProvider.closePositions).not.toHaveBeenCalled();
-      expect(mockLighterProvider.closePositions).not.toHaveBeenCalled();
-    });
-
-    it('lets closeAll override a legacy symbols list while multiple venues are registered', async () => {
-      mockHLProvider.closePositions.mockResolvedValue({
-        success: true,
-        successCount: 1,
-        failureCount: 0,
-        results: [{ symbol: 'BTC', success: true }],
-      });
-      mockLighterProvider.closePositions.mockResolvedValue({
-        success: true,
-        successCount: 1,
-        failureCount: 0,
-        results: [{ symbol: 'ETH', success: true }],
-      });
-
-      const result = await aggregatedProvider.closePositions({
-        closeAll: true,
-        symbols: ['BTC'],
-      });
-
-      // Same request succeeds on the direct path, so the aggregator must not
-      // refuse it: closeAll wins over symbols in every layer.
-      expect(mockHLProvider.closePositions).toHaveBeenCalledWith({
-        closeAll: true,
-      });
-      expect(mockLighterProvider.closePositions).toHaveBeenCalledWith({
-        closeAll: true,
-      });
-      expect(result.successCount).toBe(2);
-    });
+    it.each([
+      {},
+      { closeAll: true },
+      { symbols: [] },
+      { symbols: ['BTC'] },
+      { closeAll: true, symbols: ['BTC'] },
+    ])(
+      'never resolves an unqualified close %j to both venues',
+      async (params) => {
+        await expect(aggregatedProvider.closePositions(params)).rejects.toThrow(
+          PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
+        );
+        expect(mockHLProvider.closePositions).not.toHaveBeenCalled();
+        expect(mockLighterProvider.closePositions).not.toHaveBeenCalled();
+      },
+    );
 
     it('keeps fulfilled venue batch error codes in structured failures', async () => {
       mockHLProvider.closePositions.mockResolvedValue({
@@ -2089,7 +2043,10 @@ describe('AggregatedPerpsProvider', () => {
         results: [{ symbol: 'ETH', success: true }],
       });
       const result = await aggregatedProvider.closePositions({
-        closeAll: true,
+        targets: [
+          { symbol: 'ETH', providerId: 'lighter' },
+          { symbol: 'BTC', providerId: 'hyperliquid' },
+        ],
       });
       expect(result).toMatchObject({
         error: 'BATCH_INCOMPLETE',

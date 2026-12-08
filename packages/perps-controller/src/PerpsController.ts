@@ -259,10 +259,8 @@ import {
 } from './utils/advancedOrderLists.js';
 import type { CanceledChaseOrder } from './utils/advancedOrderLists.js';
 import { withBatchOperationStatus } from './utils/batchOperationStatus.js';
-import {
-  getUnroutedCancelOrdersRefusal,
-  resolveCancelSelection,
-} from './utils/cancelOrders.js';
+import { batchRouteRefusal, resolveBatchRoute } from './utils/batchRoute.js';
+import { resolveCancelSelection } from './utils/cancelOrders.js';
 import { resolveCloseSelection } from './utils/closePositions.js';
 import {
   PERPS_ERROR_ACTION,
@@ -5255,33 +5253,6 @@ export class PerpsController extends BaseController<
   }
 
   /**
-   * Structured refusal for an aggregated-mode batch write.
-   *
-   * Legacy symbol-only closes cannot identify a venue, so while multiple
-   * venues are registered they are refused instead of using the default.
-   *
-   * @param provider - Resolved provider, when initialization has settled.
-   * @returns The batch refusal result, or undefined when the batch may proceed.
-   */
-  #getUnroutedAggregatedBatchRefusal(provider?: PerpsProvider):
-    | {
-        success: false;
-        successCount: 0;
-        failureCount: 0;
-        results: [];
-        error: string;
-      }
-    | undefined {
-    const refusal = this.#getUnroutedAggregatedWriteRefusal(
-      undefined,
-      provider,
-    );
-    return (
-      refusal && { ...refusal, successCount: 0, failureCount: 0, results: [] }
-    );
-  }
-
-  /**
    * Resolve one routed order operation after any in-flight initialization.
    *
    * @param params - Routed operation context.
@@ -5352,6 +5323,9 @@ export class PerpsController extends BaseController<
           leverage: number,
           providerId?: PerpsProviderType,
         ) => this.saveTradeConfiguration(symbol, leverage, providerId),
+        // Margin type for analytics reads the open position, so the order
+        // path needs the same position read the close paths already have.
+        getPositions: () => this.getPositions(),
       }),
       reportOrderToDataLake: (dataLakeParams) =>
         this.reportOrderToDataLake(dataLakeParams, provider),
@@ -5405,7 +5379,9 @@ export class PerpsController extends BaseController<
     return this.#tradingService.editOrder({
       provider,
       params,
-      context: this.#createServiceContext('editOrder'),
+      context: this.#createServiceContext('editOrder', {
+        getPositions: () => this.getPositions(),
+      }),
     });
   }
 
@@ -5440,7 +5416,9 @@ export class PerpsController extends BaseController<
     const result = await this.#tradingService.cancelOrder({
       provider,
       params,
-      context: this.#createServiceContext('cancelOrder'),
+      context: this.#createServiceContext('cancelOrder', {
+        getPositions: () => this.getPositions(),
+      }),
     });
     // A provider may resolve a plain child order ID to its chase, so the
     // ending is keyed by the chase handle, not by what the caller passed.
@@ -5697,10 +5675,12 @@ export class PerpsController extends BaseController<
     } finally {
       assertCurrent();
     }
-    const refusal = getUnroutedCancelOrdersRefusal(provider, selection);
-    if (refusal) {
-      return withBatchOperationStatus(refusal);
+    const batchRoute = resolveBatchRoute(provider, request, selection);
+    if (batchRoute.kind === 'refused') {
+      return withBatchOperationStatus(batchRouteRefusal());
     }
+    const providerId =
+      batchRoute.kind === 'routed' ? batchRoute.providerId : undefined;
 
     if (
       selection.kind === 'orders' &&
@@ -5713,13 +5693,15 @@ export class PerpsController extends BaseController<
 
     const result = await this.#tradingService.cancelOrders({
       provider,
-      params: request,
+      batchRoute,
+      params: providerId === undefined ? request : { ...request, providerId },
       assertCurrent: () => assertCurrent(provider),
       context: this.#createServiceContext('cancelOrders', {
         getOpenOrders: (readParams) => {
           assertCurrent(provider);
           return this.getOpenOrders(readParams);
         },
+        getPositions: () => this.getPositions(),
       }),
       withStreamPause: <TResult>(
         operation: () => Promise<TResult>,
@@ -5778,21 +5760,27 @@ export class PerpsController extends BaseController<
   async closePositions(
     params: ClosePositionsParams,
   ): Promise<WithBatchOperationStatus<ClosePositionsResult>> {
-    // closeAll fans out to every enabled venue, and explicit targets name
-    // their own venue. A legacy symbols-only close stays ambiguous in
-    // multi-venue aggregated mode and is refused below rather than guessed.
+    const request = {
+      ...params,
+      ...(params.symbols && { symbols: params.symbols.slice() }),
+      ...(params.targets && {
+        targets: params.targets.map((target) => ({ ...target })),
+      }),
+    };
+    const selection = resolveCloseSelection(request);
     const provider = await this.#getActiveProviderWhenReady();
-    if (resolveCloseSelection(params).kind === 'symbols') {
-      const unroutedRefusal = this.#getUnroutedAggregatedBatchRefusal(provider);
-      if (unroutedRefusal) {
-        return withBatchOperationStatus(unroutedRefusal);
-      }
+    const batchRoute = resolveBatchRoute(provider, request, selection);
+    if (batchRoute.kind === 'refused') {
+      return withBatchOperationStatus(batchRouteRefusal());
     }
+    const providerId =
+      batchRoute.kind === 'routed' ? batchRoute.providerId : undefined;
     this.#ensureTradingServiceDeps();
 
     const result = await this.#tradingService.closePositions({
       provider,
-      params,
+      batchRoute,
+      params: providerId === undefined ? request : { ...request, providerId },
       context: this.#createServiceContext('closePositions', {
         getPositions: (readParams) => this.getPositions(readParams),
       }),

@@ -31,6 +31,7 @@ import type {
   Subscription,
   SubscriptionBenefitsResponse,
   PricingResponse,
+  ReplacePaymentMethodRequest,
   UpdatePaymentMethodCardRequest,
   UpdatePaymentMethodCryptoRequest,
   SubscriptionEligibility,
@@ -584,6 +585,91 @@ describe('SubscriptionService', () => {
   });
 
   describe('getSubscriptions', () => {
+    it.each([
+      { type: 'card', card: {} },
+      { type: 'crypto' },
+      { type: 'crypto', crypto: { chainId: '0x1', tokenSymbol: 'USDC' } },
+    ])(
+      'keeps subscriptions with incomplete details: %j',
+      async (paymentMethod) => {
+        await withMockSubscriptionService(
+          async ({ service, fetchMock, captureExceptionMock }) => {
+            const subscription = {
+              ...MOCK_SUBSCRIPTION,
+              id: 'sub_partial',
+              paymentMethod,
+            };
+            fetchMock.mockResolvedValue(
+              createMockResponse({
+                jsonData: {
+                  subscriptions: [subscription, MOCK_SUBSCRIPTION],
+                  lastSubscription: { ...subscription, id: 'sub_last' },
+                  trialedProducts: [],
+                },
+              }),
+            );
+
+            const result = await service.getSubscriptions();
+
+            expect(result.subscriptions).toStrictEqual([
+              { ...subscription, paymentMethod: { type: paymentMethod.type } },
+              MOCK_SUBSCRIPTION,
+            ]);
+            expect(result.lastSubscription?.paymentMethod).toStrictEqual({
+              type: paymentMethod.type,
+            });
+            expect(captureExceptionMock).toHaveBeenCalledTimes(2);
+            for (const id of ['sub_partial', 'sub_last']) {
+              expect(captureExceptionMock).toHaveBeenCalledWith(
+                new Error(
+                  `Missing ${paymentMethod.type} payment details for subscription ${id}`,
+                ),
+              );
+            }
+          },
+        );
+      },
+    );
+
+    it('reports and rejects an unknown payment method type', async () => {
+      await withMockSubscriptionService(
+        async ({ service, fetchMock, captureExceptionMock }) => {
+          fetchMock.mockResolvedValue(
+            createMockResponse({
+              jsonData: {
+                subscriptions: [
+                  { ...MOCK_SUBSCRIPTION, paymentMethod: { type: 'unknown' } },
+                ],
+                trialedProducts: [],
+              },
+            }),
+          );
+          await expect(service.getSubscriptions()).rejects.toThrow(
+            /subscriptions\.0\.paymentMethod/u,
+          );
+          expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('preserves the reward account ID and product currency returned by the API', async () => {
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
+        const response = {
+          rewardAccountId: 'test-reward-account-id',
+          subscriptions: [
+            {
+              ...MOCK_SUBSCRIPTION,
+              products: [{ ...MOCK_SUBSCRIPTION.products[0], currency: 'eur' }],
+            },
+          ],
+          trialedProducts: [],
+        };
+        fetchMock.mockResolvedValue(createMockResponse({ jsonData: response }));
+
+        expect(await service.getSubscriptions()).toStrictEqual(response);
+      });
+    });
+
     it('accepts the complete payment-error response shape', async () => {
       await withMockSubscriptionService(async ({ service, fetchMock }) => {
         fetchMock.mockResolvedValue(
@@ -819,7 +905,7 @@ describe('SubscriptionService', () => {
       });
     });
 
-    it('rejects unsupported payment execution error codes', async () => {
+    it('accepts unknown payment execution and payment method error codes', async () => {
       await withMockSubscriptionService(async ({ service, fetchMock }) => {
         fetchMock.mockResolvedValue(
           createMockResponse({
@@ -864,8 +950,15 @@ describe('SubscriptionService', () => {
           }),
         );
 
-        await expect(service.getSubscriptions()).rejects.toThrow(
-          'paymentMethod',
+        const result = await service.getSubscriptions();
+        expect(result.subscriptions[0].paymentMethod).toMatchObject({
+          type: PAYMENT_TYPES.byCrypto,
+          crypto: {
+            error: 'unknown_payment_error',
+          },
+        });
+        expect(result.subscriptions[0].lastInvoice?.errorCode).toBe(
+          'unknown_payment_error',
         );
       });
     });
@@ -1890,6 +1983,152 @@ describe('SubscriptionService', () => {
       );
 
       await expect(service.getPricing()).rejects.toThrow(/union/u);
+    });
+  });
+
+  describe('replacePaymentMethod', () => {
+    const cryptoPayload = {
+      chainId: '0x1',
+      payerAddress: '0x0000000000000000000000000000000000000001',
+      tokenSymbol: 'USDC',
+    } as const;
+    const erc20Request = {
+      subscriptionId: 'sub_123456789',
+      type: 'crypto',
+      crypto: {
+        ...cryptoPayload,
+        authMethod: CRYPTO_AUTH_METHODS.ERC20_APPROVAL,
+        rawTransaction: '0xdeadbeef',
+        billingCycles: 3,
+        recurringInterval: RECURRING_INTERVALS.month,
+      },
+    } as const;
+
+    it('should POST the nested erc20 body and return the subscription', async () => {
+      await withMockSubscriptionService(async ({ service, fetchMock, env }) => {
+        fetchMock.mockResolvedValue(
+          createMockResponse({ jsonData: MOCK_SUBSCRIPTION }),
+        );
+
+        const result = await service.replacePaymentMethod(erc20Request);
+
+        expect(result).toStrictEqual(MOCK_SUBSCRIPTION);
+        expect(fetchMock).toHaveBeenCalledWith(
+          SUBSCRIPTION_URL(env, 'subscriptions/sub_123456789/payment-method'),
+          {
+            method: 'POST',
+            headers: MOCK_HEADERS,
+            body: JSON.stringify({
+              type: 'crypto',
+              crypto: erc20Request.crypto,
+            }),
+          },
+        );
+      });
+    });
+
+    it('should POST a delegation body without billingCycles', async () => {
+      await withMockSubscriptionService(async ({ service, fetchMock, env }) => {
+        fetchMock.mockResolvedValue(
+          createMockResponse({ jsonData: MOCK_SUBSCRIPTION }),
+        );
+        const delegation = {
+          ...cryptoPayload,
+          authMethod: CRYPTO_AUTH_METHODS.DELEGATION,
+          delegationHash: '0xabcdef',
+        } as const;
+
+        const result = await service.replacePaymentMethod({
+          subscriptionId: 'sub_123456789',
+          type: 'crypto',
+          crypto: delegation,
+        });
+
+        expect(result).toStrictEqual(MOCK_SUBSCRIPTION);
+        expect(fetchMock).toHaveBeenCalledWith(
+          SUBSCRIPTION_URL(env, 'subscriptions/sub_123456789/payment-method'),
+          {
+            method: 'POST',
+            headers: MOCK_HEADERS,
+            body: JSON.stringify({ type: 'crypto', crypto: delegation }),
+          },
+        );
+      });
+    });
+
+    it.each([
+      [
+        'neither auth field',
+        { ...cryptoPayload, authMethod: CRYPTO_AUTH_METHODS.ERC20_APPROVAL },
+      ],
+      [
+        'missing authMethod',
+        { ...cryptoPayload, rawTransaction: '0xdeadbeef', billingCycles: 3 },
+      ],
+      [
+        'both auth fields',
+        {
+          ...erc20Request.crypto,
+          delegationHash: '0xabcdef',
+        },
+      ],
+      [
+        'delegation with raw transaction',
+        {
+          ...erc20Request.crypto,
+          authMethod: CRYPTO_AUTH_METHODS.DELEGATION,
+        },
+      ],
+    ])('should reject an invalid auth combo: %s', async (_name, payload) => {
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
+        const request = {
+          subscriptionId: 'sub_123456789',
+          type: 'crypto',
+          crypto: payload,
+        } as unknown as ReplacePaymentMethodRequest;
+
+        await expect(service.replacePaymentMethod(request)).rejects.toThrow(
+          SubscriptionServiceErrorMessage.InvalidCryptoAuthCombo,
+        );
+        expect(fetchMock).not.toHaveBeenCalled();
+      });
+    });
+
+    it('should throw SubscriptionServiceError on a 409 conflict', async () => {
+      await withMockSubscriptionService(
+        async ({ service, fetchMock, captureExceptionMock }) => {
+          fetchMock.mockResolvedValue(
+            createMockResponse({
+              status: 409,
+              ok: false,
+              jsonData: { message: 'Conflict', errorCode: 'E109' },
+            }),
+          );
+
+          const error = await service
+            .replacePaymentMethod(erc20Request)
+            .catch((caught: unknown) => caught);
+
+          expect(error).toBeInstanceOf(SubscriptionServiceError);
+          expect((error as SubscriptionServiceError).cause?.message).toContain(
+            'statusCode: 409, errorCode: E109',
+          );
+          expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('should throw SubscriptionServiceError on network error', async () => {
+      await withMockSubscriptionService(
+        async ({ service, fetchMock, captureExceptionMock }) => {
+          fetchMock.mockRejectedValue(new Error('Network error'));
+
+          await expect(
+            service.replacePaymentMethod(erc20Request),
+          ).rejects.toThrow(SubscriptionServiceError);
+          expect(captureExceptionMock).toHaveBeenCalledTimes(1);
+        },
+      );
     });
   });
 

@@ -2242,6 +2242,7 @@ describe('MoneyAccountUpgradeController', () => {
         role: 'CURRENT',
         predecessor: null,
         successor: MOCK_ACCOUNT_ADDRESS,
+        retirement: null,
       },
     });
 
@@ -2484,6 +2485,7 @@ describe('MoneyAccountUpgradeController', () => {
         role: 'CURRENT',
         predecessor: null,
         successor: null,
+        retirement: null,
       },
     };
 

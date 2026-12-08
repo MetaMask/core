@@ -1506,12 +1506,16 @@ describe('SubscriptionDelegationService', () => {
     });
 
     it.each([
-      ['active', SUBSCRIPTION_STATUSES.active],
-      ['trialing', SUBSCRIPTION_STATUSES.trialing],
-      ['provisional', SUBSCRIPTION_STATUSES.provisional],
+      SUBSCRIPTION_STATUSES.active,
+      SUBSCRIPTION_STATUSES.trialing,
+      SUBSCRIPTION_STATUSES.provisional,
+      SUBSCRIPTION_STATUSES.awaitingFunds,
+      SUBSCRIPTION_STATUSES.paused,
+      SUBSCRIPTION_STATUSES.pastDue,
+      SUBSCRIPTION_STATUSES.unpaid,
     ])(
       'rejects an already %s subscription before upgrade or delegation side effects',
-      async (_name, status) => {
+      async (status) => {
         const { service, mocks } = setup({
           subscriptions: [buildSubscription(status)],
         });
@@ -1532,15 +1536,22 @@ describe('SubscriptionDelegationService', () => {
       },
     );
 
-    it('continues when the existing subscription for the product is not active', async () => {
-      const { service, mocks } = setup({
-        subscriptions: [buildSubscription(SUBSCRIPTION_STATUSES.canceled)],
-      });
+    it.each([
+      SUBSCRIPTION_STATUSES.canceled,
+      SUBSCRIPTION_STATUSES.incomplete,
+      SUBSCRIPTION_STATUSES.incompleteExpired,
+    ])(
+      'continues when the existing subscription for the product is %s',
+      async (status) => {
+        const { service, mocks } = setup({
+          subscriptions: [buildSubscription(status)],
+        });
 
-      await service.startSubscriptionWithDelegation(START_REQUEST);
+        await service.startSubscriptionWithDelegation(START_REQUEST);
 
-      expect(mocks.startSubscriptionWithCrypto).toHaveBeenCalledTimes(1);
-    });
+        expect(mocks.startSubscriptionWithCrypto).toHaveBeenCalledTimes(1);
+      },
+    );
 
     it('continues when another product has an active subscription', async () => {
       const { service, mocks } = setup({

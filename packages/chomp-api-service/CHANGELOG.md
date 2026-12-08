@@ -7,10 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `AddressMonitoringRetirement` and `AddressMonitoringRetirementState` types ([#11879](https://github.com/MetaMask/core/pull/11879))
+
 ### Changed
 
+- **BREAKING:** Add required `retirement` property to the `address` of `AddressIdentityResponse` ([#11879](https://github.com/MetaMask/core/pull/11879))
+  - `getDerivedIdentityByAddress` now returns CHOMP's monitoring retirement of the address: its `state` (`SCHEDULED`, `RETIRED` or `RESTORED`) with the `migratedAt`, `retiresAt`, `retiredAt` and `restoredAt` timestamps.
+  - It is `null` when CHOMP reports no retirement, omits the field, or reports a state this version does not know.
+  - Code that builds an `AddressIdentityResponse`, such as test fixtures, must now set `retirement`.
 - Bump `@metamask/utils` from `^12.0.1` to `^12.1.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@tanstack/query-core` from `^5.103.2` to `^5.108.4` ([#11645](https://github.com/MetaMask/core/pull/11645), [#11815](https://github.com/MetaMask/core/pull/11815))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 
 ## [7.1.0]
 
