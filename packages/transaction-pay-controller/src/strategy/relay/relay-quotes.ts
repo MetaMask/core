@@ -29,7 +29,10 @@ import type {
   TransactionPayQuote,
 } from '../../types.js';
 import { withNonAtomicRequests } from '../../utils/account.js';
-import { getFiatValueFromUsd } from '../../utils/amounts.js';
+import {
+  getFiatValueFromUsd,
+  getRelayerNetworkFee,
+} from '../../utils/amounts.js';
 import {
   getRelayOriginGasOverhead,
   getSlippage,
@@ -573,13 +576,12 @@ async function normalizeQuote(
   const providerFeeUsd = subsidizedFeeUsd.gt(0)
     ? activationFeeUsd
     : calculateProviderFee(quote).minus(appFeeUsd).plus(activationFeeUsd);
-  const provider = getFiatValueFromUsd(providerFeeUsd, usdToFiatRate);
 
   const {
     gasLimits,
     is7702,
     isGasFeeToken: isSourceGasFeeToken,
-    ...sourceNetwork
+    ...calculatedSourceNetwork
   } = await calculateSourceNetworkCost(
     quote,
     messenger,
@@ -587,6 +589,22 @@ async function normalizeQuote(
     fullRequest.transaction,
     fullRequest.accountSupports7702,
   );
+
+  // The execute flow has Relay pay the origin gas and recover it via the
+  // relayer gas fee, so it is reported as the network fee.
+  const { provider, sourceNetwork } =
+    quote.metamask?.isExecute && subsidizedFeeUsd.isZero()
+      ? getRelayerNetworkFee({
+          networkFeeUsd: new BigNumber(
+            quote.fees?.relayerGas?.amountUsd ?? '0',
+          ),
+          providerFeeUsd,
+          usdToFiatRate,
+        })
+      : {
+          provider: getFiatValueFromUsd(providerFeeUsd, usdToFiatRate),
+          sourceNetwork: calculatedSourceNetwork,
+        };
 
   const targetNetwork = {
     usd: '0',
