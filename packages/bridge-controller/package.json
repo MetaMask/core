@@ -61,7 +61,7 @@
     "@metamask/assets-controller": "^22.0.2",
     "@metamask/assets-controllers": "^113.3.6",
     "@metamask/base-controller": "^10.1.0",
-    "@metamask/controller-utils": "^13.0.0",
+    "@metamask/controller-utils": "^13.1.0",
     "@metamask/gas-fee-controller": "^27.1.1",
     "@metamask/keyring-api": "^24.3.0",
     "@metamask/messenger": "^3.0.0",
@@ -89,8 +89,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

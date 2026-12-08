@@ -58,7 +58,7 @@
     "@metamask/assets-controller": "^22.0.2",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/bridge-controller": "^84.0.1",
-    "@metamask/controller-utils": "^13.0.0",
+    "@metamask/controller-utils": "^13.1.0",
     "@metamask/gas-fee-controller": "^27.1.1",
     "@metamask/keyring-controller": "^28.2.2",
     "@metamask/messenger": "^3.0.0",
@@ -71,7 +71,7 @@
     "@metamask/snaps-controllers": "^19.0.1",
     "@metamask/superstruct": "^3.4.1",
     "@metamask/transaction-controller": "^74.7.0",
-    "@metamask/transaction-pay-controller": "^34.0.0",
+    "@metamask/transaction-pay-controller": "^34.1.0",
     "@metamask/utils": "^12.1.0",
     "bignumber.js": "^9.1.2",
     "uuid": "^14.0.3"
@@ -87,8 +87,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

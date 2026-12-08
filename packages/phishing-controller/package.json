@@ -54,7 +54,7 @@
   "dependencies": {
     "@metamask/address-book-controller": "^8.0.0",
     "@metamask/base-controller": "^10.1.0",
-    "@metamask/controller-utils": "^13.0.0",
+    "@metamask/controller-utils": "^13.1.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/transaction-controller": "^74.7.0",
     "@noble/hashes": "^1.8.0",
@@ -72,8 +72,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

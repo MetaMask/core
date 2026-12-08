@@ -186,7 +186,7 @@ export async function createRootConfig(
       projects,
       slowTestThreshold: 10_000,
       coverage: {
-        provider: 'v8',
+        provider: 'istanbul',
         include,
         exclude,
         reporter: checkThresholds ? ['text-summary'] : [],

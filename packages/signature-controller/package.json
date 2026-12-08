@@ -1,6 +1,6 @@
 {
   "name": "@metamask/signature-controller",
-  "version": "40.1.1",
+  "version": "40.1.2",
   "description": "Processes signing requests in order to sign arbitrary and typed data",
   "keywords": [
     "Ethereum",
@@ -55,7 +55,7 @@
     "@metamask/accounts-controller": "^40.2.1",
     "@metamask/approval-controller": "^10.0.0",
     "@metamask/base-controller": "^10.1.0",
-    "@metamask/controller-utils": "^13.0.0",
+    "@metamask/controller-utils": "^13.1.0",
     "@metamask/eth-sig-util": "^10.0.1",
     "@metamask/gator-permissions-controller": "^6.1.2",
     "@metamask/keyring-controller": "^28.2.2",
@@ -74,8 +74,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

@@ -51,7 +51,7 @@
   },
   "dependencies": {
     "@metamask/api-specs": "^0.15.0",
-    "@metamask/controller-utils": "^13.0.0",
+    "@metamask/controller-utils": "^13.1.0",
     "@metamask/permission-controller": "^16.0.0",
     "@metamask/rpc-errors": "^7.0.3",
     "@metamask/utils": "^12.1.0",
@@ -65,8 +65,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

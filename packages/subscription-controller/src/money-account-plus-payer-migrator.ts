@@ -64,7 +64,7 @@ export type MoneyAccountPlusPayerMigratorMessenger = Messenger<
 
 type MoneyAccountPlusCryptoPayment = {
   subscription: Subscription;
-  cryptoPayment: SubscriptionCryptoPaymentMethod['crypto'];
+  cryptoPayment: NonNullable<SubscriptionCryptoPaymentMethod['crypto']>;
 };
 
 /**
@@ -303,7 +303,7 @@ function findMoneyAccountPlusCryptoPayment(
     const { paymentMethod } = subscription;
     return isMovableMoneyAccountPlusSubscription(subscription) &&
       paymentMethod.type === PAYMENT_TYPES.byCrypto &&
-      paymentMethod.crypto.payerAddress.toLowerCase() === payerAddress
+      paymentMethod.crypto?.payerAddress.toLowerCase() === payerAddress
       ? [{ subscription, cryptoPayment: paymentMethod.crypto }]
       : [];
   });
