@@ -28,6 +28,7 @@ import {
   DataServiceCacheUpdatedEvent,
   DataServiceGranularCacheUpdatedEvent,
   PersistenceConfiguration,
+  PollingHandle,
 } from '../src/BaseDataService.js';
 import { ExampleDataServiceMethodActions } from './ExampleDataService-method-action-types.js';
 
@@ -135,9 +136,28 @@ export class ExampleDataService extends BaseDataService<
   }
 
   async getAssets(assets: string[]): Promise<GetAssetsResponse> {
-    return this.fetchQuery({
-      queryKey: [`${this.name}:getAssets`, assets],
-      queryFn: async () => {
+    return this.fetchQuery(this.#getAssetsQuery(assets));
+  }
+
+  /**
+   * Keep the assets query refreshed on an interval, until the returned handle
+   * is stopped.
+   *
+   * @param assets - The CAIP-19 asset IDs to poll.
+   * @param interval - The polling interval in milliseconds.
+   * @returns A handle for stopping the polling.
+   */
+  pollAssets(assets: string[], interval: number): PollingHandle {
+    return this.startPolling(this.#getAssetsQuery(assets), { interval });
+  }
+
+  // The inferred type is what lets `fetchQuery` and `startPolling` share one
+  // query definition.
+  // eslint-disable-next-line @typescript-eslint/explicit-function-return-type
+  #getAssetsQuery(assets: string[]) {
+    return {
+      queryKey: [`${this.name}:getAssets`, assets] as const,
+      queryFn: async (): Promise<GetAssetsResponse> => {
         const url = new URL(
           `${this.#tokensBaseUrl}/v3/assets?assetIds=${assets.join(',')}`,
         );
@@ -153,7 +173,7 @@ export class ExampleDataService extends BaseDataService<
       staleTime: inMilliseconds(1, Duration.Day),
       gcTime: inMilliseconds(1, Duration.Day),
       responseStruct: GetAssetsResponseStruct,
-    });
+    };
   }
 
   async refreshAssets(

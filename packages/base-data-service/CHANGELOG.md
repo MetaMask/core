@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add `startPolling` protected method to `BaseDataService` to keep a query refreshed on an interval ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+  - To use this, call `startPolling` with the same query definition you would pass to `fetchQuery`, plus an `interval` in milliseconds, and hold on to the returned handle; call `stop` on the handle when the data is no longer needed. See `ExampleDataService` in this package for an example.
+  - The query is refetched on every interval regardless of `staleTime`, through the same service policy and response validation as `fetchQuery`, and each result is published through `:cacheUpdated`.
+  - Callers polling the same query share one loop, which runs at the smallest interval currently requested and stops when the last handle is stopped. `destroy` stops all polling.
+  - `PollingHandle` and `PollingOptions` types are also available.
 - Add support for Node.js 26 ([#10981](https://github.com/MetaMask/core/pull/10981))
 
 ### Changed

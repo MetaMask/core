@@ -24,6 +24,8 @@ export type {
   QueryKey,
   MutationKey,
   PersistenceConfiguration,
+  PollingHandle,
+  PollingOptions,
 } from './BaseDataService.js';
 export { BaseDataService } from './BaseDataService.js';
 
