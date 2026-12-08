@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [40.2.2]
+
 ### Changed
 
 - Bump `immer` from `^11.2.13` to `^11.2.14` ([#11965](https://github.com/MetaMask/core/pull/11965))
@@ -968,7 +970,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#1637](https://github.com/MetaMask/core/pull/1637))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.2...HEAD
+[40.2.2]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.1...@metamask/accounts-controller@40.2.2
 [40.2.1]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.2.0...@metamask/accounts-controller@40.2.1
 [40.2.0]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.1.0...@metamask/accounts-controller@40.2.0
 [40.1.0]: https://github.com/MetaMask/core/compare/@metamask/accounts-controller@40.0.0...@metamask/accounts-controller@40.1.0

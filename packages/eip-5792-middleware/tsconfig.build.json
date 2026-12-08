@@ -18,6 +18,9 @@
       "path": "../preferences-controller/tsconfig.build.json"
     },
     {
+      "path": "../sentinel-api-service/tsconfig.build.json"
+    },
+    {
       "path": "../keyring-controller/tsconfig.build.json"
     },
     {

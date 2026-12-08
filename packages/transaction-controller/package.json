@@ -59,7 +59,7 @@
     "@ethersproject/abi": "^5.8.0",
     "@ethersproject/contracts": "^5.8.0",
     "@ethersproject/wallet": "^5.8.0",
-    "@metamask/accounts-controller": "^40.2.1",
+    "@metamask/accounts-controller": "^40.2.2",
     "@metamask/approval-controller": "^10.0.0",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/controller-utils": "^13.1.0",
