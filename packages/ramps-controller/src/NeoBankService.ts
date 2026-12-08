@@ -57,6 +57,17 @@ function isRetryableError(error: unknown): boolean {
     }
     return error.httpStatus < 400 || error.httpStatus >= 500;
   }
+  if (error instanceof WalletRegistrationError) {
+    if (error.httpStatus === undefined) {
+      // A body we could not parse will not parse on the next attempt either.
+      return error.kind !== 'malformedResponse';
+    }
+    return (
+      error.httpStatus === 429 ||
+      error.httpStatus < 400 ||
+      error.httpStatus >= 500
+    );
+  }
   return true;
 }
 
@@ -761,6 +772,24 @@ export class NeoBankService extends BaseDataService<
         this.messenger.call('AuthenticationController:getBearerToken'),
       getExternalId: async (): Promise<string> =>
         this.#getCanonicalExternalId(),
+      runQuery: async <Result>(
+        key: string[],
+        request: () => Promise<Result>,
+      ): Promise<Result> =>
+        (await this.fetchQuery({
+          queryKey: [`${this.name}:${key[0]}`, ...key.slice(1)],
+          staleTime: 0,
+          gcTime: 0,
+          queryFn: request as () => Promise<Json>,
+        })) as Result,
+      runMutation: async <Result>(
+        key: string[],
+        request: () => Promise<Result>,
+      ): Promise<Result> =>
+        (await this.executeMutation({
+          mutationKey: [`${this.name}:${key[0]}`, ...key.slice(1)],
+          mutationFn: request as () => Promise<Json>,
+        })) as Result,
     });
     return this.#walletRegistrationService;
   }

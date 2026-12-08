@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
+- Send the Money Account wallet registration requests of `NeoBankService` through the `BaseDataService` request policy ([#12013](https://github.com/MetaMask/core/pull/12013))
+  - `getMoonpayCustomerId` and `getWalletRegistrationStatus` now go through `fetchQuery`, so they get retries, the shared circuit breaker and deduplication of concurrent calls. Retries skip 4xx responses (except 429) and malformed bodies.
+  - `registerSelfHostedWallet` now goes through `executeMutation`, so it uses the shared circuit breaker and is never retried.
+  - `WalletRegistrationService` takes optional `runQuery` and `runMutation` options for this. The `WalletRegistrationError` kinds and registration results are unchanged.
 
 ## [31.1.0]
 

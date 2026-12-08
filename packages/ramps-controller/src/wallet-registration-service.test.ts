@@ -740,3 +740,91 @@ describe('WalletRegistrationService.registerSelfHostedWallet', () => {
     ).rejects.toMatchObject({ kind: 'malformedResponse' });
   });
 });
+
+describe('WalletRegistrationService request policy hooks', () => {
+  const buildHookedService = (
+    fetchImpl: FetchLike,
+  ): {
+    service: WalletRegistrationService;
+    runQuery: ReturnType<typeof vi.fn>;
+    runMutation: ReturnType<typeof vi.fn>;
+  } => {
+    const runQuery = vi.fn<(key: string[]) => void>();
+    const runMutation = vi.fn<(key: string[]) => void>();
+    const service = new WalletRegistrationService({
+      fetch: fetchImpl,
+      baseUrl: BASE_URL,
+      getAuthToken: async (): Promise<string> => AUTH_TOKEN,
+      getExternalId: async (): Promise<string> => EXTERNAL_ID,
+      runQuery: async <Result>(
+        key: string[],
+        request: () => Promise<Result>,
+      ): Promise<Result> => {
+        runQuery(key);
+        return await request();
+      },
+      runMutation: async <Result>(
+        key: string[],
+        request: () => Promise<Result>,
+      ): Promise<Result> => {
+        runMutation(key);
+        return await request();
+      },
+    });
+    return { service, runQuery, runMutation };
+  };
+
+  it('runs the customer lookup through runQuery keyed by external id', async () => {
+    const { service, runQuery, runMutation } = buildHookedService(
+      vi.fn(async () => jsonResponse(200, { id: CUSTOMER_ID })),
+    );
+
+    expect(await service.getMoonpayCustomerId()).toBe(CUSTOMER_ID);
+    expect(runQuery).toHaveBeenCalledWith([
+      'getMoonpayCustomerId',
+      EXTERNAL_ID,
+    ]);
+    expect(runMutation).not.toHaveBeenCalled();
+  });
+
+  it('runs the status lookup through runQuery keyed by customer and address', async () => {
+    const { service, runQuery } = buildHookedService(
+      vi.fn(async () => jsonResponse(200, [])),
+    );
+
+    await service.getRegistrationStatus({
+      customerId: CUSTOMER_ID,
+      address: '0xAbC0000000000000000000000000000000000001',
+      blockchain: 'Monad',
+    });
+
+    expect(runQuery).toHaveBeenCalledWith([
+      'getRegistrationStatus',
+      CUSTOMER_ID,
+      '0xabc0000000000000000000000000000000000001',
+      'Monad',
+    ]);
+  });
+
+  it('runs the registration through runMutation only', async () => {
+    const { service, runQuery, runMutation } = buildHookedService(
+      vi.fn(async () =>
+        jsonResponse(200, { id: 'addr-1', address: '0xabc', disabled: false }),
+      ),
+    );
+
+    await service.registerSelfHostedWallet({
+      customerId: CUSTOMER_ID,
+      address: '0xabc',
+      blockchain: 'Monad',
+      message: 'msg',
+      signature: '0xsig',
+    });
+
+    expect(runMutation).toHaveBeenCalledWith([
+      'registerSelfHostedWallet',
+      CUSTOMER_ID,
+    ]);
+    expect(runQuery).not.toHaveBeenCalled();
+  });
+});
