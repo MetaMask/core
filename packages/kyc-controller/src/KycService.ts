@@ -190,7 +190,7 @@ const VendorSigningStruct = type({
 });
 const VendorSigningsResponseStruct = array(VendorSigningStruct);
 
-/** `GET /v2/vendors/{vendor}/step`, the only route that reports the step. */
+/** `GET /vendors/{vendor}/step`, the only route that reports the step. */
 const StepResponseStruct = type({
   vendor: string(),
   step: type({ id: string(), metadata: optional(unknown()) }),
@@ -1170,7 +1170,7 @@ export class KycService extends BaseDataService<
 
   /**
    * Fetches the vendor's current onboarding step
-   * (`GET /v2/vendors/{vendor}/step`). kyc-api works it out from what it knows
+   * (`GET /vendors/{vendor}/step`). kyc-api works it out from what it knows
    * about the user, so the answer is the same on every device.
    *
    * @param vendor - The vendor to get the step for.
@@ -1184,7 +1184,7 @@ export class KycService extends BaseDataService<
     clientContext: KycClientContext = {},
   ): Promise<KycStepInfo> {
     const url = new URL(
-      `/v2/vendors/${encodeURIComponent(vendor)}/step`,
+      `/vendors/${encodeURIComponent(vendor)}/step`,
       this.#baseUrl,
     );
     // What only this device knows. kyc-api reads it for one answer and

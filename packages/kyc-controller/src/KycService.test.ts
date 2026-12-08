@@ -1121,7 +1121,7 @@ describe('KycService', () => {
   describe('getStep', () => {
     it('returns the step kyc-api decides for the vendor', async () => {
       nock(MOCK_API_URL)
-        .get('/v2/vendors/kalshi/step')
+        .get('/vendors/kalshi/step')
         .matchHeader('authorization', 'Bearer test-bearer')
         .reply(200, {
           vendor: 'kalshi',
@@ -1141,7 +1141,7 @@ describe('KycService', () => {
 
     it('sends the accepted terms as a query parameter', async () => {
       nock(MOCK_API_URL)
-        .get('/v2/vendors/kalshi/step')
+        .get('/vendors/kalshi/step')
         .query({
           acceptedDisclaimerIds: 'tos-v1,privacy-v1',
         })
@@ -1166,7 +1166,7 @@ describe('KycService', () => {
 
     it("returns the vendor's relay session id", async () => {
       nock(MOCK_API_URL)
-        .get('/v2/vendors/kalshi/step')
+        .get('/vendors/kalshi/step')
         .reply(200, {
           vendor: 'kalshi',
           step: { id: 'sumsub' },
@@ -1185,7 +1185,7 @@ describe('KycService', () => {
 
     it('returns the retry reasons kyc-api sends', async () => {
       nock(MOCK_API_URL)
-        .get('/v2/vendors/kalshi/step')
+        .get('/vendors/kalshi/step')
         .reply(200, {
           vendor: 'kalshi',
           step: { id: 'sumsub' },
@@ -1207,7 +1207,7 @@ describe('KycService', () => {
       'returns the reasons kyc-api sends for the %s status',
       async (status) => {
         nock(MOCK_API_URL)
-          .get('/v2/vendors/kalshi/step')
+          .get('/vendors/kalshi/step')
           .reply(200, {
             vendor: 'kalshi',
             step: { id: 'sumsub' },
@@ -1228,7 +1228,7 @@ describe('KycService', () => {
 
     it('returns no reasons for a retry answer that omits them', async () => {
       nock(MOCK_API_URL)
-        .get('/v2/vendors/kalshi/step')
+        .get('/vendors/kalshi/step')
         .reply(200, {
           vendor: 'kalshi',
           step: { id: 'sumsub' },
@@ -1251,7 +1251,7 @@ describe('KycService', () => {
 
     it('returns a null session id when kyc-api omits it', async () => {
       nock(MOCK_API_URL)
-        .get('/v2/vendors/kalshi/step')
+        .get('/vendors/kalshi/step')
         .reply(200, {
           vendor: 'kalshi',
           step: { id: 'terms' },
@@ -1265,7 +1265,7 @@ describe('KycService', () => {
     it('sends the country the accepted terms were loaded for', async () => {
       const queries: unknown[] = [];
       nock(MOCK_API_URL)
-        .get('/v2/vendors/kalshi/step')
+        .get('/vendors/kalshi/step')
         .query((query) => {
           queries.push(query);
           return true;
@@ -1293,7 +1293,7 @@ describe('KycService', () => {
     it('sends an empty acceptedDisclaimerIds value for an empty list and omits it when undefined', async () => {
       const queries: unknown[] = [];
       nock(MOCK_API_URL)
-        .get('/v2/vendors/kalshi/step')
+        .get('/vendors/kalshi/step')
         .query((query) => {
           queries.push(query);
           return true;
@@ -1323,7 +1323,7 @@ describe('KycService', () => {
 
     it('sends the MFA and Iron terms flags as query parameters', async () => {
       nock(MOCK_API_URL)
-        .get('/v2/vendors/kalshi/step')
+        .get('/vendors/kalshi/step')
         .query({ mfaCompleted: 'true' })
         .reply(200, {
           vendor: 'kalshi',
@@ -1331,7 +1331,7 @@ describe('KycService', () => {
           status: 'none',
         });
       nock(MOCK_API_URL)
-        .get('/v2/vendors/iron/step')
+        .get('/vendors/iron/step')
         .query({ vendorTermsAcceptedLocally: 'true' })
         .reply(200, {
           vendor: 'iron',
@@ -1360,7 +1360,7 @@ describe('KycService', () => {
 
     it('ignores a field kyc-api adds that this version does not know', async () => {
       nock(MOCK_API_URL)
-        .get('/v2/vendors/kalshi/step')
+        .get('/vendors/kalshi/step')
         .reply(200, {
           vendor: 'kalshi',
           step: { id: 'kalshi_email_link' },
@@ -1379,7 +1379,7 @@ describe('KycService', () => {
 
     it('turns a step this version does not know into error', async () => {
       nock(MOCK_API_URL)
-        .get('/v2/vendors/iron/step')
+        .get('/vendors/iron/step')
         .reply(200, {
           vendor: 'iron',
           step: { id: 'brand_new_step' },
@@ -1394,7 +1394,7 @@ describe('KycService', () => {
 
     it('ignores the metadata kyc-api sends for a step that takes none', async () => {
       nock(MOCK_API_URL)
-        .get('/v2/vendors/kalshi/step')
+        .get('/vendors/kalshi/step')
         .reply(200, {
           vendor: 'kalshi',
           step: { id: 'sumsub', metadata: { someDetail: 'value' } },
@@ -1411,7 +1411,7 @@ describe('KycService', () => {
 
     it('drops the metadata of a step this version does not know', async () => {
       nock(MOCK_API_URL)
-        .get('/v2/vendors/kalshi/step')
+        .get('/vendors/kalshi/step')
         .reply(200, {
           vendor: 'kalshi',
           step: { id: 'brand_new_step', metadata: { someDetail: 'value' } },
@@ -1426,9 +1426,9 @@ describe('KycService', () => {
       `);
     });
 
-    it('throws when the step is the bare string the old route sends', async () => {
+    it('throws when the step is a bare string instead of an object', async () => {
       nock(MOCK_API_URL)
-        .get('/v2/vendors/kalshi/step')
+        .get('/vendors/kalshi/step')
         .reply(200, { vendor: 'kalshi', step: 'mfa', status: 'none' });
       const { service } = getService();
 
@@ -1438,7 +1438,7 @@ describe('KycService', () => {
     });
 
     it('throws on a malformed response', async () => {
-      nock(MOCK_API_URL).get('/v2/vendors/iron/step').reply(200, {});
+      nock(MOCK_API_URL).get('/vendors/iron/step').reply(200, {});
       const { service } = getService();
 
       await expect(service.getStep('iron')).rejects.toThrow(
