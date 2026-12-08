@@ -40,6 +40,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/subscription-controller` from `^16.0.0` to `^16.0.1` ([#11800](https://github.com/MetaMask/core/pull/11800))
 - Remove `@metamask/subscription-controller` dependency ([#11814](https://github.com/MetaMask/core/pull/11814))
 
+### Fixed
+
+- Fetch derived identities on unlock only after `KeyringController:unlock` listeners have run, so the fetch no longer fails with `getBearerToken - unable to proceed, wallet is locked` and reports an error on every unlock ([#11973](https://github.com/MetaMask/core/pull/11973))
+
 ## [1.1.1]
 
 ### Changed

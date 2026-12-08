@@ -19,6 +19,9 @@
     },
     {
       "path": "../utils/tsconfig.lint.json"
+    },
+    {
+      "path": "../bridge-controller/tsconfig.lint.json"
     }
   ]
 }

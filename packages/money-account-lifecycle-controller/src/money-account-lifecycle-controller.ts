@@ -331,7 +331,17 @@ export class MoneyAccountLifecycleController extends BaseController<
 
     this.messenger.subscribe(
       'KeyringController:stateChange',
-      () => this.#sync(),
+      (isReady) => {
+        if (!isReady) {
+          this.#sync();
+          return;
+        }
+        // KeyringController publishes `stateChange` before `unlock`, and
+        // AuthenticationController only unlocks on `unlock`, so fetching now
+        // fails for want of a bearer token. Both are published in the same
+        // synchronous turn, so a microtask runs after every unlock listener.
+        queueMicrotask(() => this.#sync());
+      },
       isWalletReady,
     );
     this.messenger.subscribe('RemoteFeatureFlagController:stateChange', () =>
