@@ -7,8 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add the `kalshi_mfa_challenge` step to `KYC_STEPS` and `KycStep`, between `kalshi_email_link` and `kalshi_phone_link`, for a Kalshi email that already belongs to a Kalshi account ([#11990](https://github.com/MetaMask/core/pull/11990))
+- Add `users/link/challenge` to `KYC_VENDOR_SIGN_OPERATIONS`, signed for `/trade-api/v2/isv/users/link/challenge` with an empty body ([#11990](https://github.com/MetaMask/core/pull/11990))
+- Add `KycService.sendVendorMfaOtp` and `KycService.verifyVendorMfaOtp`, which post `{ signedRequest }` to `POST /sessions/{id}/onboarding/vendor-mfa/send-otp` and `.../vendor-mfa/verify-otp` ([#11990](https://github.com/MetaMask/core/pull/11990))
+- Add `VendorOnboardingController.sendVendorMfaOtp({ vendor })` and `verifyVendorMfaOtp({ vendor, code })`, also exposed as messenger actions ([#11990](https://github.com/MetaMask/core/pull/11990))
+  - `sendVendorMfaOtp` signs a new `users/link/challenge` on every call, so calling it again resends the code. It returns `{ step, vendorMfa }`, where `vendorMfa` is `null` when kyc-api did not say where the code went
+  - `verifyVendorMfaOtp` signs `users/link/verify` with the code and returns the next step
+  - Both are Kalshi only and throw for other vendors before signing anything
+- Add the `KycVendorMfaChallenge` type (`{ method: string; hint?: string }`). `KycSessionStatus` and the `KycService.getStep` answer carry it as an optional `vendorMfa` when kyc-api reports it ([#11990](https://github.com/MetaMask/core/pull/11990))
+- Add `vendorMfaCollection` to `KYC_CURRENT_STEPS` ([#11990](https://github.com/MetaMask/core/pull/11990))
+- Add the vendor MFA error codes to `KYC_KALSHI_ERROR_CODES`: `otp_incorrect`, `otp_expired`, `vendor_rate_limited`, `vendor_account_blocked`, `vendor_account_deactivated`, `vendor_account_unfinished`, `vendor_account_conflict`, `vendor_user_id_bound_to_other_user`, `session_not_in_vendor_mfa`, `vendor_mfa_not_supported` and `vendor_refused` ([#11990](https://github.com/MetaMask/core/pull/11990))
+- Add `KycApiError.retryAfterSeconds`, read from a `Retry-After` header given in whole seconds ([#11990](https://github.com/MetaMask/core/pull/11990))
+
 ### Changed
 
+- **BREAKING:** `VendorOnboardingControllerState` has a new required `vendorMfa` key: where the existing Kalshi account's MFA code went, per vendor. It is not persisted, logged or included in debug snapshots. A step read on `kalshi_mfa_challenge` that carries `vendorMfa` saves it, a step read on any other step clears it, and `reset` clears it ([#11990](https://github.com/MetaMask/core/pull/11990))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 
 ## [3.0.0]
