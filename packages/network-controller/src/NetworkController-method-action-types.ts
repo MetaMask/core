@@ -138,9 +138,10 @@ export type NetworkControllerSetActiveNetworkAction = {
 /**
  * Determines whether a network (either the globally selected one or the
  * provided one) supports EIP-1559. For common networks, we already know up
- * front whether they have support, so we can return a status right away; but
- * for others we check whether the latest block has a `baseFeePerGas`
- * property. Either way, we make sure state reflects the finding.
+ * front whether they have support, so we can return a status right away
+ * without consulting state or making any requests; but for others, we check
+ * whether the latest block has a `baseFeePerGas` property and update state
+ * with the finding.
  *
  * @param networkClientId - The client ID of the network for which to check
  * EIP-1559 compatibility.
@@ -153,11 +154,12 @@ export type NetworkControllerGetEIP1559CompatibilityAction = {
 };
 
 /**
- * Determines whether the given network supports EIP-1559. For common
- * networks, we already know up front whether they have support, so we can
- * return a status right away; but for others we check whether the latest
- * block has a `baseFeePerGas` property. Either way, we make sure state
- * reflects the finding.
+ * Determines whether a network (either the globally selected one or the
+ * provided one) supports EIP-1559. For common networks, we already know up
+ * front whether they have support, so we can return a status right away
+ * without consulting state or making any requests; but for others, we check
+ * whether the latest block has a `baseFeePerGas` property and update state
+ * with the finding.
  *
  * @param networkClientId - The client ID of the network for which to check
  * EIP-1559 compatibility.
