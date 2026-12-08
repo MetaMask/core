@@ -181,35 +181,6 @@ describe('VendorOnboardingController', () => {
     });
   });
 
-  describe('state saved with a string step', () => {
-    it.each([
-      ['decision', 'decision'],
-      ['brand_new_step', 'error'],
-    ])(
-      'turns the saved step %s into the step object %s',
-      async (savedStep, id) => {
-        await withController(
-          {
-            options: {
-              state: {
-                vendors: {
-                  kalshi: {
-                    ...VENDOR_DEFAULTS,
-                    step: savedStep as never,
-                    status: 'approved',
-                  },
-                },
-              },
-            },
-          },
-          ({ controller }) => {
-            expect(controller.state.vendors.kalshi?.step).toStrictEqual({ id });
-          },
-        );
-      },
-    );
-  });
-
   describe('refreshStep', () => {
     it.each(['kalshi_email_link', 'kalshi_phone_link'] as const)(
       'keeps the Kalshi step %s',

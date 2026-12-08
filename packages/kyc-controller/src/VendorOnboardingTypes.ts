@@ -284,12 +284,12 @@ export type KycStepMetadataStructs = Partial<
 export const KYC_STEP_METADATA_STRUCTS: KycStepMetadataStructs = {};
 
 /**
- * Narrows a step object from kyc-api. A step id this client version does not
+ * Narrows step data from kyc-api. A step id this client version does not
  * know, or metadata that does not match its step's schema, is
  * `{ id: 'error' }`, so an older app shows its error screen instead of
  * guessing a screen.
  *
- * @param value - The step object from kyc-api.
+ * @param value - The step data from kyc-api.
  * @param value.id - The step id.
  * @param value.metadata - The step's metadata, when it has any.
  * @param structs - The schema for each step's metadata.

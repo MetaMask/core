@@ -32,7 +32,6 @@ import type { VendorOnboardingControllerMethodActions } from './VendorOnboarding
 import {
   KYC_SIGNED_REQUEST_LIMITS,
   KYC_VENDOR_SIGN_PATHS,
-  toKycStepData,
 } from './VendorOnboardingTypes.js';
 import type {
   KalshiRequestSigner,
@@ -154,30 +153,6 @@ function withoutUncountedTerms(
       vendor,
       entry.country ? entry : { ...entry, acceptedDisclaimerIds: undefined },
     ]),
-  );
-  return { ...state, vendors };
-}
-
-/**
- * Turns a step saved as a string, before steps became objects, into
- * `{ id }`, so a persisted entry keeps its first paint until the next read.
- *
- * @param state - The initial state.
- * @returns The state with every saved step as an object.
- */
-function withObjectSteps(
-  state: VendorOnboardingControllerState,
-): VendorOnboardingControllerState {
-  const vendors = Object.fromEntries(
-    Object.entries(state.vendors).map(([vendor, entry]) => {
-      const { step } = entry as { step: KycStepData | string | null };
-      return [
-        vendor,
-        typeof step === 'string'
-          ? { ...entry, step: toKycStepData({ id: step }) }
-          : entry,
-      ];
-    }),
   );
   return { ...state, vendors };
 }
@@ -380,12 +355,10 @@ export class VendorOnboardingController extends BaseController<
       messenger,
       metadata: vendorOnboardingControllerMetadata,
       name: vendorOnboardingControllerName,
-      state: withObjectSteps(
-        withoutUncountedTerms({
-          ...getDefaultVendorOnboardingControllerState(),
-          ...state,
-        }),
-      ),
+      state: withoutUncountedTerms({
+        ...getDefaultVendorOnboardingControllerState(),
+        ...state,
+      }),
     });
 
     this.#kalshiRequestSigner = kalshiRequestSigner;
