@@ -19,6 +19,7 @@ import {
   string,
   StructError,
   type,
+  unknown,
 } from '@metamask/superstruct';
 import type { Json } from '@metamask/utils';
 import { Duration, inMilliseconds } from '@metamask/utils';
@@ -39,7 +40,7 @@ import type {
   KycVendorSigning,
 } from './types.js';
 import { UKYC_JWKS_PATH } from './ukyc/constants.js';
-import { toKycStep, toKycStepStatus } from './VendorOnboardingTypes.js';
+import { toKycStepData, toKycStepStatus } from './VendorOnboardingTypes.js';
 import type {
   KycClientContext,
   KycSignedRequest,
@@ -189,10 +190,10 @@ const VendorSigningStruct = type({
 });
 const VendorSigningsResponseStruct = array(VendorSigningStruct);
 
-/** `GET /vendors/{vendor}/step`, the only route that reports the step. */
+/** `GET /v2/vendors/{vendor}/step`, the only route that reports the step. */
 const StepResponseStruct = type({
   vendor: string(),
-  step: string(),
+  step: type({ id: string(), metadata: optional(unknown()) }),
   status: string(),
   sessionId: optional(nullable(string())),
   reasons: optional(array(string())),
@@ -1169,7 +1170,7 @@ export class KycService extends BaseDataService<
 
   /**
    * Fetches the vendor's current onboarding step
-   * (`GET /vendors/{vendor}/step`). kyc-api works it out from what it knows
+   * (`GET /v2/vendors/{vendor}/step`). kyc-api works it out from what it knows
    * about the user, so the answer is the same on every device.
    *
    * @param vendor - The vendor to get the step for.
@@ -1183,7 +1184,7 @@ export class KycService extends BaseDataService<
     clientContext: KycClientContext = {},
   ): Promise<KycStepInfo> {
     const url = new URL(
-      `/vendors/${encodeURIComponent(vendor)}/step`,
+      `/v2/vendors/${encodeURIComponent(vendor)}/step`,
       this.#baseUrl,
     );
     // What only this device knows. kyc-api reads it for one answer and
@@ -1210,7 +1211,7 @@ export class KycService extends BaseDataService<
       'vendor step',
     );
     return {
-      step: toKycStep(step),
+      step: toKycStepData(step),
       status: toKycStepStatus(status),
       sessionId: sessionId ?? null,
       reasons: reasons ?? [],

@@ -298,7 +298,7 @@ export type KycServiceGetSessionStatusForVendorAction = {
 
 /**
  * Fetches the vendor's current onboarding step
- * (`GET /vendors/{vendor}/step`). kyc-api works it out from what it knows
+ * (`GET /v2/vendors/{vendor}/step`). kyc-api works it out from what it knows
  * about the user, so the answer is the same on every device.
  *
  * @param vendor - The vendor to get the step for.

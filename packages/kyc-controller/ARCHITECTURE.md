@@ -173,7 +173,7 @@ later Iron). It sits next to `KycController`, shares `KycService`, and never
 touches `KycController` state.
 
 - **kyc-api decides the step.** Each action sends its change to kyc-api, then
-  reads `GET /vendors/{vendor}/step` and saves the answer. The client maps each
+  reads `GET /v2/vendors/{vendor}/step` and saves the answer. The client maps each
   `KycStep` to a screen; it never works out where the user is.
 - **State is a cache.** `vendors[vendor] = { step, status, sessionId, mfaCompleted, acceptedDisclaimerIds, pendingConsents }`. Every step read saves `step`, `status` and `sessionId`, and `sessionId` is the vendor's session id from the relay (`null` when there is none), so session calls never look the session up themselves. The phone holds what kyc-api cannot see: MFA done before a session exists, the Kalshi terms accepted, and the idOS and identity provider consents until a session exists. The MFA flag and the terms ids are sent with each step read. The consents are posted where a session and consents meet: when the session is created or picked up, and when they are accepted while a session already exists. They are forgotten only after kyc-api has them, so a failed post is tried again at the next of those. A post kyc-api rejects with `400` or `422` forgets them and the terms, so the terms are asked for again. The terms ids stay on the phone, because they are the only record of which Kalshi terms were accepted, so a reinstall or a second device accepts the Kalshi terms again. Consents and account link state stay on the server.
 - **Step reads are ordered.** A plain `refreshStep` joins a read already in
@@ -220,7 +220,7 @@ It uses these `KycService` endpoints on top of the ones above:
 
 | Method                     | HTTP   | Endpoint                                     | Purpose                                    |
 | -------------------------- | ------ | -------------------------------------------- | ------------------------------------------ |
-| `getStep`                  | `GET`  | `/vendors/{vendor}/step`                     | The vendor's step, status and session id   |
+| `getStep`                  | `GET`  | `/v2/vendors/{vendor}/step`                  | The vendor's step, status and session id   |
 | `acceptVendorTerms`        | `POST` | `/vendors/{vendor}/disclaimers`              | Iron terms acceptance (no session)         |
 | `submitSessionDisclaimers` | `POST` | `/sessions/{id}/disclaimers`                 | Record idOS and identity provider consents |
 | `sendEmailOtp`             | `POST` | `/sessions/{id}/onboarding/email/resend-otp` | Send the vendor's email code again         |

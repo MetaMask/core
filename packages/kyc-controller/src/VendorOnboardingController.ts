@@ -32,12 +32,13 @@ import type { VendorOnboardingControllerMethodActions } from './VendorOnboarding
 import {
   KYC_SIGNED_REQUEST_LIMITS,
   KYC_VENDOR_SIGN_PATHS,
+  toKycStepData,
 } from './VendorOnboardingTypes.js';
 import type {
   KalshiRequestSigner,
   KycClientContext,
   KycSignedRequest,
-  KycStep,
+  KycStepData,
   KycStepInfo,
   KycStepStatus,
   KycVendorSignRequest,
@@ -63,7 +64,7 @@ export const vendorOnboardingControllerName = 'VendorOnboardingController';
  */
 export type OnboardingVendorState = {
   /** The last step kyc-api answered with, or `null` before it has answered. */
-  step: KycStep | null;
+  step: KycStepData | null;
   /**
    * How verification is going, as of that answer. Separate from the step: a
    * user asked to redo the identity provider is on the same step as one
@@ -153,6 +154,30 @@ function withoutUncountedTerms(
       vendor,
       entry.country ? entry : { ...entry, acceptedDisclaimerIds: undefined },
     ]),
+  );
+  return { ...state, vendors };
+}
+
+/**
+ * Turns a step saved as a string, before steps became objects, into
+ * `{ id }`, so a persisted entry keeps its first paint until the next read.
+ *
+ * @param state - The initial state.
+ * @returns The state with every saved step as an object.
+ */
+function withObjectSteps(
+  state: VendorOnboardingControllerState,
+): VendorOnboardingControllerState {
+  const vendors = Object.fromEntries(
+    Object.entries(state.vendors).map(([vendor, entry]) => {
+      const { step } = entry as { step: KycStepData | string | null };
+      return [
+        vendor,
+        typeof step === 'string'
+          ? { ...entry, step: toKycStepData({ id: step }) }
+          : entry,
+      ];
+    }),
   );
   return { ...state, vendors };
 }
@@ -355,10 +380,12 @@ export class VendorOnboardingController extends BaseController<
       messenger,
       metadata: vendorOnboardingControllerMetadata,
       name: vendorOnboardingControllerName,
-      state: withoutUncountedTerms({
-        ...getDefaultVendorOnboardingControllerState(),
-        ...state,
-      }),
+      state: withObjectSteps(
+        withoutUncountedTerms({
+          ...getDefaultVendorOnboardingControllerState(),
+          ...state,
+        }),
+      ),
     });
 
     this.#kalshiRequestSigner = kalshiRequestSigner;
@@ -390,7 +417,7 @@ export class VendorOnboardingController extends BaseController<
     vendor,
   }: {
     vendor: OnboardingVendor;
-  }): Promise<KycStep> {
+  }): Promise<KycStepData> {
     const { step } = await this.#readStepInfo(vendor);
     return step;
   }
@@ -407,7 +434,7 @@ export class VendorOnboardingController extends BaseController<
    */
   async recordMfaCompleted(params: {
     vendor: OnboardingVendor;
-  }): Promise<KycStep> {
+  }): Promise<KycStepData> {
     this.#write(params.vendor, { mfaCompleted: true });
     const { step } = await this.#readStepInfo(params.vendor, {
       supersede: true,
@@ -450,7 +477,7 @@ export class VendorOnboardingController extends BaseController<
    */
   async submitTerms(
     params: SubmitKalshiTermsParams | SubmitVendorTermsParams,
-  ): Promise<KycStep> {
+  ): Promise<KycStepData> {
     if (params.vendor === 'kalshi') {
       this.#write('kalshi', {
         acceptedDisclaimerIds: params.kycConsumer.map(({ key }) => key),
@@ -520,7 +547,7 @@ export class VendorOnboardingController extends BaseController<
     vendor: OnboardingVendor;
     aal2Token?: string;
     intentOpen?: boolean;
-  }): Promise<KycStep> {
+  }): Promise<KycStepData> {
     const { vendor } = params;
     // The step reports the session id when kyc-api already has a session for
     // the vendor, in which case it is resumed.
@@ -737,7 +764,7 @@ export class VendorOnboardingController extends BaseController<
     idOS: KycConsentRecord[];
     kycProvider: KycConsentRecord[];
     credentialReusabilityConsentGiven: boolean;
-  }): Promise<KycStep> {
+  }): Promise<KycStepData> {
     const sessionId = await this.#getSessionId(params.vendor);
     await this.messenger.call('KycService:submitSessionDisclaimers', {
       sessionId,
@@ -842,7 +869,7 @@ export class VendorOnboardingController extends BaseController<
   async sendPhoneOtp(params: {
     vendor: OnboardingVendor;
     phoneNumber: string;
-  }): Promise<KycStep> {
+  }): Promise<KycStepData> {
     const sessionId = await this.#getSessionId(params.vendor);
     await this.messenger.call('KycService:sendPhoneOtp', {
       sessionId,
@@ -865,7 +892,7 @@ export class VendorOnboardingController extends BaseController<
   async verifyPhoneOtp(params: {
     vendor: OnboardingVendor;
     code: string;
-  }): Promise<KycStep> {
+  }): Promise<KycStepData> {
     const sessionId = await this.#getSessionId(params.vendor);
     await this.messenger.call('KycService:verifyPhoneOtp', {
       sessionId,
@@ -888,7 +915,7 @@ export class VendorOnboardingController extends BaseController<
   async verifyEmailOtp(params: {
     vendor: OnboardingVendor;
     code: string;
-  }): Promise<KycStep> {
+  }): Promise<KycStepData> {
     const sessionId = await this.#getSessionId(params.vendor);
     if (params.vendor !== 'kalshi') {
       await this.messenger.call('KycService:verifyEmailOtp', {
@@ -928,7 +955,7 @@ export class VendorOnboardingController extends BaseController<
   async sendEmailOtp(params: {
     vendor: OnboardingVendor;
     email?: string;
-  }): Promise<KycStep> {
+  }): Promise<KycStepData> {
     const sessionId = await this.#getSessionId(params.vendor);
     if (params.vendor !== 'kalshi') {
       await this.messenger.call('KycService:sendEmailOtp', { sessionId });
@@ -1208,7 +1235,7 @@ export class VendorOnboardingController extends BaseController<
   #isOpenDecision(vendor: OnboardingVendor): boolean {
     const entry = this.state.vendors[vendor];
     return (
-      entry?.step === 'decision' &&
+      entry?.step?.id === 'decision' &&
       entry.status !== 'approved' &&
       entry.status !== 'rejected'
     );
