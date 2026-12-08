@@ -20,8 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **BREAKING:** Add `KeyringController:isUnlocked` to the allowed actions for the `ProfileMetricsController` messenger so pending syncs can check lock state before execution ([#11978](https://github.com/MetaMask/core/pull/11978))
-- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.1` ([#11966](https://github.com/MetaMask/core/pull/11966), [#12005](https://github.com/MetaMask/core/pull/12005))
 - Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.8.0` ([#11997](https://github.com/MetaMask/core/pull/11997))
+- Bump `@metamask/accounts-controller` from `^40.2.1` to `^40.2.2` ([#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/polling-controller` from `^17.1.0` to `^17.1.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
 
 ## [6.0.0]
 

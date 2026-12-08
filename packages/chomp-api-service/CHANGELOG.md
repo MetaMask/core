@@ -20,7 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** Replace the `SUCCESSOR_DEPOSIT_INTENT` and `SUCCESSOR_WITHDRAWAL_INTENT` migration steps with `SUCCESSOR_STANDARD_DEPOSIT_INTENT`, `SUCCESSOR_STANDARD_WITHDRAWAL_INTENT`, `SUCCESSOR_PREMIUM_DEPOSIT_INTENT` and `SUCCESSOR_PREMIUM_WITHDRAWAL_INTENT`, matching CHOMP ([#11930](https://github.com/MetaMask/core/pull/11930))
 - Bump `@metamask/utils` from `^12.0.1` to `^12.1.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@tanstack/query-core` from `^5.103.2` to `^5.108.4` ([#11645](https://github.com/MetaMask/core/pull/11645), [#11815](https://github.com/MetaMask/core/pull/11815))
-- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.1` ([#11966](https://github.com/MetaMask/core/pull/11966), [#12005](https://github.com/MetaMask/core/pull/12005))
 
 ## [7.1.0]
 
