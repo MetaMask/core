@@ -96,7 +96,7 @@
     "@metamask/keyring-api": "^24.3.0",
     "@metamask/keyring-controller": "^28.2.2",
     "@metamask/keyring-internal-api": "^12.1.2",
-    "@metamask/network-controller": "^38.0.1",
+    "@metamask/network-controller": "^38.0.2",
     "@metamask/profile-sync-controller": "^36.3.1",
     "@metamask/remote-feature-flag-controller": "^7.0.0",
     "@metamask/subscription-controller": "^18.0.0",
