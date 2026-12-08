@@ -983,6 +983,10 @@ export class ProfileMetricsController extends StaticIntervalPollingController()<
     const { accounts } = this.messenger.call(
       'AccountsController:getState',
     ).internalAccounts;
+    // Persisted accounts may not have loaded yet. Leave preparation pending.
+    if (Object.keys(accounts).length === 0) {
+      return;
+    }
     this.update((state) => {
       // Replace the queue rather than append. `AccountsController` is
       // the source of truth, so this drops stale entries that survived
