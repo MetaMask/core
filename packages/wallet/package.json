@@ -52,7 +52,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/accounts-controller": "^40.2.1",
+    "@metamask/accounts-controller": "^40.2.2",
     "@metamask/address-book-controller": "^8.0.0",
     "@metamask/analytics-controller": "^4.4.0",
     "@metamask/approval-controller": "^10.0.0",
@@ -63,7 +63,7 @@
     "@metamask/client-controller": "^2.0.0",
     "@metamask/config-registry-controller": "^6.0.0",
     "@metamask/connectivity-controller": "^1.0.0",
-    "@metamask/controller-utils": "^13.1.0",
+    "@metamask/controller-utils": "^13.1.1",
     "@metamask/core-backend": "^15.0.0",
     "@metamask/gas-fee-controller": "^27.1.1",
     "@metamask/geolocation-controller": "^2.0.0",

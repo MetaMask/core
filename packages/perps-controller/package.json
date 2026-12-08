@@ -79,7 +79,7 @@
   "dependencies": {
     "@metamask/abi-utils": "^3.0.0",
     "@metamask/base-controller": "^10.1.0",
-    "@metamask/controller-utils": "^13.1.0",
+    "@metamask/controller-utils": "^13.1.1",
     "@metamask/messenger": "^3.0.0",
     "@metamask/superstruct": "^3.4.1",
     "@metamask/utils": "^12.1.0",
@@ -97,7 +97,7 @@
     "@metamask/keyring-controller": "^28.2.2",
     "@metamask/keyring-internal-api": "^12.1.2",
     "@metamask/network-controller": "^38.0.1",
-    "@metamask/profile-sync-controller": "^36.3.0",
+    "@metamask/profile-sync-controller": "^36.3.1",
     "@metamask/remote-feature-flag-controller": "^7.0.0",
     "@metamask/subscription-controller": "^18.0.0",
     "@metamask/transaction-controller": "^74.8.0",

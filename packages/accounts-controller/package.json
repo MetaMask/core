@@ -1,6 +1,6 @@
 {
   "name": "@metamask/accounts-controller",
-  "version": "40.2.1",
+  "version": "40.2.2",
   "description": "Manages internal accounts",
   "keywords": [
     "Ethereum",
@@ -72,7 +72,7 @@
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
-    "@metamask/controller-utils": "^13.1.0",
+    "@metamask/controller-utils": "^13.1.1",
     "@metamask/providers": "^22.1.1",
     "@types/readable-stream": "^4.0.25",
     "@typescript/native": "npm:typescript@^7.0.2",

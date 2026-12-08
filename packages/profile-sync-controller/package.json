@@ -1,6 +1,6 @@
 {
   "name": "@metamask/profile-sync-controller",
-  "version": "36.3.0",
+  "version": "36.3.1",
   "description": "The profile sync helps developers synchronize data across multiple clients and devices in a privacy-preserving way. All data saved in the user storage database is encrypted client-side to preserve privacy. The user storage provides a modular design, giving developers the flexibility to construct and manage their storage spaces in a way that best suits their needs",
   "keywords": [
     "Ethereum",
@@ -77,7 +77,7 @@
   "dependencies": {
     "@metamask/address-book-controller": "^8.0.0",
     "@metamask/base-controller": "^10.1.0",
-    "@metamask/controller-utils": "^13.1.0",
+    "@metamask/controller-utils": "^13.1.1",
     "@metamask/cryptography": "^1.1.2",
     "@metamask/key-tree": "^11.0.0",
     "@metamask/keyring-controller": "^28.2.2",

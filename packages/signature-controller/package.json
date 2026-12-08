@@ -52,10 +52,10 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/accounts-controller": "^40.2.1",
+    "@metamask/accounts-controller": "^40.2.2",
     "@metamask/approval-controller": "^10.0.0",
     "@metamask/base-controller": "^10.1.0",
-    "@metamask/controller-utils": "^13.1.0",
+    "@metamask/controller-utils": "^13.1.1",
     "@metamask/eth-sig-util": "^10.0.1",
     "@metamask/gator-permissions-controller": "^6.1.2",
     "@metamask/keyring-controller": "^28.2.2",
