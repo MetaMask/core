@@ -16,7 +16,7 @@ Turning on MFA moves the Money Account from the SFA (SRP-derived) address to a n
 
 Other integrations are bound to the Money Account address, and that binding is not changed by CHOMP: for example, the VBA deposit destination address, the card allowance, and the rewards destination address. Each integration registers a binding migrator with `MoneyAccountLifecycleController` at runtime, so the controller does not know about each binding. The controller provides the migration context and the phase ordering; each migrator owns its own logic, persists its own state, and guarantees idempotency.
 
-The Money Account Plus subscription is one of these bindings: `@metamask/subscription-controller` provides its migrator, `createMoneyAccountPlusPayerMigrator`, which clients register like any other. CHOMP only accepts the intents of a premium migration once the MPC Money Account pays for the subscription, so without it a premium migration stops at `registerMigrationIntents`.
+The Money Account Plus subscription is one of these bindings: `@metamask/subscription-controller` provides its migrator, `createMoneyAccountPlusPayerMigrator`, which clients register like any other. A premium migration needs the subscription intent of the MPC Money Account, which the migrator registers, so without it CHOMP refuses to start the funds transfer of a premium migration.
 
 ### Registering a migrator
 

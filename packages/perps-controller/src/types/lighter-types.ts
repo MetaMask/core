@@ -900,6 +900,7 @@ export type LighterPositionFundingsResponse = {
   code: number;
   message?: string;
   positionFundings: LighterPositionFunding[];
+  nextCursor?: string;
 };
 
 /**

@@ -1,6 +1,14 @@
 import { PERPS_ERROR_CODES } from './perpsErrorCodes.js';
 import type { PerpsErrorCode } from './perpsErrorCodes.js';
-import type { Order, PerpsProviderType } from './types/index.js';
+import type {
+  BatchCancelChase,
+  Funding,
+  Order,
+  OrderFill,
+  PerpsProviderType,
+  RawLedgerUpdate,
+  UserHistoryItem,
+} from './types/index.js';
 
 /**
  * Details for a local price movement rejection.
@@ -128,15 +136,40 @@ export function createTpslLegReplaceUnsupportedError(): PerpsControllerError {
   );
 }
 
-/** A strict open-order read was incomplete; discovered orders remain usable. */
+/**
+ * Classify a strict history read failure without exposing a venue message.
+ *
+ * @param cause - The original provider error for diagnostics.
+ * @param errorCode - The provider's classification, if more specific than HISTORY_FAILED.
+ * @returns A history read error with a stable client-facing code.
+ */
+export function createHistoryReadError(
+  cause: unknown,
+  errorCode: PerpsErrorCode = PERPS_ERROR_CODES.HISTORY_FAILED,
+): PerpsControllerError {
+  return new PerpsControllerError(errorCode, errorCode, undefined, { cause });
+}
+
+type VenueReadFailure<TFailure extends object> = {
+  providerId: PerpsProviderType;
+} & TFailure;
+
+type OrderReadFailure = VenueReadFailure<{ error: string }>;
+
+type HistoryReadFailure = VenueReadFailure<{ errorCode: PerpsErrorCode }>;
+
+/** Strict discovery was incomplete; known venue orders and local handles remain usable. */
 export class OrderDiscoveryError extends Error {
   readonly orders: Order[];
 
-  readonly failures: { providerId: PerpsProviderType; error: string }[];
+  readonly chases: BatchCancelChase[];
+
+  readonly failures: OrderReadFailure[];
 
   constructor(options: {
-    orders: Order[];
-    failures: { providerId: PerpsProviderType; error: string }[];
+    orders?: Order[];
+    chases?: BatchCancelChase[];
+    failures: OrderReadFailure[];
   }) {
     super(
       options.failures
@@ -144,7 +177,39 @@ export class OrderDiscoveryError extends Error {
         .join('; '),
     );
     this.name = 'OrderDiscoveryError';
-    this.orders = options.orders;
+    this.orders = options.orders ?? [];
+    this.chases = options.chases ?? [];
+    this.failures = options.failures;
+  }
+}
+
+type HistoryPartial =
+  | { method: 'getFunding'; rows: readonly Funding[] }
+  | { method: 'getOrderFills' | 'getOrFetchFills'; rows: readonly OrderFill[] }
+  | {
+      method: 'getUserNonFundingLedgerUpdates';
+      rows: readonly RawLedgerUpdate[];
+    }
+  | { method: 'getUserHistory'; rows: readonly UserHistoryItem[] };
+
+/** A strict history read was incomplete; successfully fetched rows remain usable. */
+export class HistoryDiscoveryError extends PerpsControllerError {
+  readonly partial: HistoryPartial;
+
+  readonly failures: readonly HistoryReadFailure[];
+
+  constructor(options: {
+    partial: HistoryPartial;
+    failures: readonly HistoryReadFailure[];
+  }) {
+    const first = options.failures[0]?.errorCode;
+    const code =
+      first && options.failures.every(({ errorCode }) => errorCode === first)
+        ? first
+        : PERPS_ERROR_CODES.HISTORY_FAILED;
+    super(code, code);
+    this.name = 'HistoryDiscoveryError';
+    this.partial = options.partial;
     this.failures = options.failures;
   }
 }

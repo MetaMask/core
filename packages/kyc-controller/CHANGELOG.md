@@ -7,9 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.0.0]
+
+### Added
+
+- Add `KycStepObject` type, a union keyed on the step `id` that carries step-specific data under `metadata` ([#12016](https://github.com/MetaMask/core/pull/12016))
+  - `KycStepMetadataById` maps each step id to its metadata type, and `KycStepMetadataStructs` maps each step id to the superstruct schema its metadata must satisfy.
+  - `KYC_STEP_METADATA_STRUCTS` holds the schemas for the steps this version knows. No step has metadata yet.
+- Add `toKycStepObject` function, which validates a step object from kyc-api against the schema for its `id` ([#12016](https://github.com/MetaMask/core/pull/12016))
+  - A step with an unknown `id` or invalid `metadata` becomes `{ id: 'error' }`.
+
 ### Changed
 
+- **BREAKING:** The vendor step is now a `KycStepObject` (`{ id, metadata? }`) instead of a `KycStep` string ([#12016](https://github.com/MetaMask/core/pull/12016))
+  - This applies to the value `KycService.getStep` returns, the `step` property of `VendorOnboardingController` state, and the step returned by each `VendorOnboardingController` action, including `refreshStep`.
+  - Code that compares a step to a string, such as `step === 'mfa'`, must compare `step.id` instead.
+
+## [4.0.0]
+
+### Added
+
+- Add `phone_invalid` to `KYC_KALSHI_ERROR_CODES`, so `getKycKalshiErrorCode` and the `KycKalshiErrorCode` type cover the error Kalshi returns for a phone number it rejects ([#11987](https://github.com/MetaMask/core/pull/11987))
+
+### Changed
+
+- **BREAKING:** `KYC_KALSHI_ERROR_CODES` replaces `invalid_or_expired_code` with `otp_incorrect` and `otp_expired`, so a wrong code and an expired code can be told apart. Code that compares against `invalid_or_expired_code`, or the `KycKalshiErrorCode` type it narrows, must check for both new codes instead ([#11987](https://github.com/MetaMask/core/pull/11987))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
 
 ## [3.0.0]
 
@@ -362,7 +386,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial Release ([#10145](https://github.com/MetaMask/core/pull/10145))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@3.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@5.0.0...HEAD
+[5.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@4.0.0...@metamask/kyc-controller@5.0.0
+[4.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@3.0.0...@metamask/kyc-controller@4.0.0
 [3.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@2.0.0...@metamask/kyc-controller@3.0.0
 [2.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.2.0...@metamask/kyc-controller@2.0.0
 [1.2.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.1.0...@metamask/kyc-controller@1.2.0

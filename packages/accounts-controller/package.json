@@ -1,6 +1,6 @@
 {
   "name": "@metamask/accounts-controller",
-  "version": "40.2.1",
+  "version": "40.2.2",
   "description": "Manages internal accounts",
   "keywords": [
     "Ethereum",
@@ -61,12 +61,12 @@
     "@metamask/keyring-sdk": "^4.3.0",
     "@metamask/keyring-utils": "^5.0.0",
     "@metamask/messenger": "^3.0.0",
-    "@metamask/network-controller": "^38.0.1",
+    "@metamask/network-controller": "^38.0.2",
     "@metamask/superstruct": "^3.4.1",
     "@metamask/utils": "^12.1.0",
     "@metamask/watch-only-keyring": "^0.1.1",
     "ethereum-cryptography": "^3.2.0",
-    "immer": "^11.2.13",
+    "immer": "^11.2.14",
     "lodash-es": "^4.18.1",
     "uuid": "^14.0.3"
   },
@@ -80,8 +80,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
     "webextension-polyfill": "^0.12.0"
   },
   "peerDependencies": {

@@ -14,11 +14,13 @@ import {
   LIGHTER_RECOVERY_ACCOUNT_INDEX_LIMIT,
   LIGHTER_ORDER_TYPE_STOP_LOSS_LIMIT,
   LIGHTER_ORDER_TYPE_TAKE_PROFIT_LIMIT,
+  ORDER_RECONCILIATION_TTL_MS,
 } from '../src/constants/index.js';
 // Checks the account-signer and agent surface through the package entrypoint,
 // the way a client imports it, so a dropped or renamed export fails here.
 import {
   createErrorResult,
+  HistoryDiscoveryError,
   HYPERLIQUID_L1_ACTION_DOMAIN_NAME,
   HYPERLIQUID_L1_ACTION_PRIMARY_TYPE,
   isPerpsErrorCode,
@@ -90,6 +92,7 @@ import type {
   PerpsTradingFeeGrant,
   PerpsTypedDataPayload,
 } from '../src/index.js';
+import type { Funding } from '../src/types/index.js';
 import { createGuardedHyperLiquidClient } from '../src/utils/guardedHyperLiquidClient.js';
 import {
   LIGHTER_ATTACHED_MAX_GROUPS,
@@ -101,6 +104,20 @@ import {
 import { assertExpectedPosition } from '../src/utils/positionProtection.js';
 
 describe('@metamask/perps-controller public API', () => {
+  it('exports the strict history discovery error from the package', () => {
+    const error = new HistoryDiscoveryError({
+      partial: { method: 'getFunding', rows: [] },
+      failures: [],
+    });
+    expect(error).toBeInstanceOf(Error);
+    expect(error.name).toBe('HistoryDiscoveryError');
+    expect(error).toHaveProperty('errorCode', 'HISTORY_FAILED');
+    expect(isPerpsErrorCode('HISTORY_FAILED')).toBe(true);
+    expectTypeOf<
+      Extract<typeof error.partial, { method: 'getFunding' }>['rows']
+    >().toEqualTypeOf<readonly Funding[]>();
+  });
+
   it('exports the durable recovery account capacity', () => {
     expect(LIGHTER_RECOVERY_ACCOUNT_INDEX_LIMIT).toBe(64);
   });
@@ -225,6 +242,10 @@ describe('@metamask/perps-controller public API', () => {
 
   it('exports the paused orders stream error code', () => {
     expect(PERPS_ERROR_CODES.ORDERS_STREAM_PAUSED).toBe('ORDERS_STREAM_PAUSED');
+  });
+
+  it('exports the open-order reconciliation window', () => {
+    expect(ORDER_RECONCILIATION_TTL_MS).toBe(30_000);
   });
 
   it('exports the trading configuration constants', () => {

@@ -423,6 +423,45 @@ describe('mapLocalTransaction', () => {
       },
     });
   });
+  it.each([
+    [
+      TransactionType.perpsLighterDeposit,
+      localTransactionFixtures.mapInputs.mapsAPerpsDepositLocalTransaction,
+      'perpsAddFunds',
+    ],
+    [
+      TransactionType.perpsLighterDepositAndOrder,
+      localTransactionFixtures.mapInputs.mapsAPerpsDepositLocalTransaction,
+      'perpsAddFunds',
+    ],
+    [
+      TransactionType.perpsLighterWithdraw,
+      localTransactionFixtures.mapInputs.mapsAPerpsWithdrawalLocalTransaction,
+      'perpsWithdraw',
+    ],
+  ] as const)(
+    'maps %s as venue-qualified Perps activity',
+    (type, fixture, activityType) => {
+      const transaction = { ...fixture.initialTransaction, type };
+      const activity = mapLocal({
+        ...fixture,
+        initialTransaction: transaction,
+        primaryTransaction: transaction,
+        transactions: [transaction],
+      });
+
+      expect(activity.type).toBe(activityType);
+      const hyperliquidActivity = mapLocal(fixture);
+      expect(hyperliquidActivity.data).toHaveProperty(
+        'providerId',
+        'hyperliquid',
+      );
+      expect(activity).toStrictEqual({
+        ...hyperliquidActivity,
+        data: { ...hyperliquidActivity.data, providerId: 'lighter' },
+      });
+    },
+  );
   it('maps a Perps deposit local transaction to a Perps add funds activity', () => {
     const item = mapLocal(
       localTransactionFixtures.mapInputs.mapsAPerpsDepositLocalTransaction,

@@ -57,7 +57,7 @@
     "@ethersproject/contracts": "^5.8.0",
     "@ethersproject/providers": "^5.8.0",
     "@metamask/account-tree-controller": "^11.2.0",
-    "@metamask/accounts-controller": "^40.2.1",
+    "@metamask/accounts-controller": "^40.2.2",
     "@metamask/assets-controller": "^22.0.2",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/controller-utils": "^13.1.0",
@@ -65,15 +65,16 @@
     "@metamask/keyring-controller": "^28.2.2",
     "@metamask/messenger": "^3.0.0",
     "@metamask/metamask-eth-abis": "^3.1.1",
-    "@metamask/network-controller": "^38.0.1",
+    "@metamask/network-controller": "^38.0.2",
+    "@metamask/perps-controller": "^28.0.0",
     "@metamask/ramps-controller": "^31.1.0",
     "@metamask/remote-feature-flag-controller": "^7.0.0",
     "@metamask/sentinel-api-service": "^2.4.0",
-    "@metamask/transaction-controller": "^74.7.0",
+    "@metamask/transaction-controller": "^74.8.0",
     "@metamask/utils": "^12.1.0",
     "bignumber.js": "^9.1.2",
     "bn.js": "^5.2.5",
-    "immer": "^11.2.13",
+    "immer": "^11.2.14",
     "lodash-es": "^4.18.1"
   },
   "devDependencies": {
@@ -83,8 +84,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

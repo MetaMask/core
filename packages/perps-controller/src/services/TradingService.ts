@@ -9,6 +9,7 @@ import {
 import { isTPSLOrder } from '../constants/orderTypes.js';
 import { PerpsMeasurementName } from '../constants/performanceMetrics.js';
 import {
+  CHASE_ORDER_CONFIG,
   ORDER_SLIPPAGE_CONFIG,
   PERPS_CONSTANTS,
 } from '../constants/perpsConfig.js';
@@ -26,6 +27,7 @@ import {
   PerpsTraceOperations,
 } from '../types/index.js';
 import type {
+  BatchCancelChase,
   Order,
   PerpsProvider,
   PerpsProviderType,
@@ -40,6 +42,8 @@ import type {
   ClosePositionsParams,
   ClosePositionsResult,
   Position,
+  CrossMarginTrackingData,
+  MarginMode,
   TrackingData,
   UpdatePositionTPSLParams,
   ReplacePositionTPSLLegParams,
@@ -47,6 +51,7 @@ import type {
   PerpsPlatformDependencies,
   PerpsFeeResolution,
   PerpsTraceStatus,
+  WaitingChaseSettled,
 } from '../types/index.js';
 import { batchRouteRefusal, resolveBatchRoute } from '../utils/batchRoute.js';
 import type { ResolvedBatchRoute } from '../utils/batchRoute.js';
@@ -78,6 +83,52 @@ import type { RewardsIntegrationService } from './RewardsIntegrationService.js';
 import type { ServiceContext } from './ServiceContext.js';
 
 /**
+ * Whether a `placeOrder` result is a waiting Chase: the strategy was accepted
+ * but no child has rested, so the venue has accepted nothing yet. Read from
+ * the result's explicit `placement` discriminant, never from an empty
+ * `childOrderIds` — absence of that field means the IDs are unknown, not
+ * zero, and other providers report a filled Chase with no remaining children.
+ *
+ * @param result - The transaction result to check.
+ * @param params - The order parameters the result came from.
+ * @returns True when the result is a waiting Chase handle.
+ */
+const isWaitingChaseResult = (
+  result: OrderResult | null | undefined,
+  params: Pick<OrderParams, 'orderType'>,
+): result is OrderResult & { orderId: string; placement: 'waiting' } =>
+  result?.success === true &&
+  params.orderType === 'chase' &&
+  result.placement === 'waiting' &&
+  typeof result.orderId === 'string';
+
+/**
+ * The data-lake report closure `placeOrder` and the close paths receive.
+ */
+type ReportOrderToDataLake = (params: {
+  action: 'open' | 'close';
+  symbol: string;
+  providerId?: PerpsProviderType;
+  slPrice?: number;
+  tpPrice?: number;
+}) => Promise<{ success: boolean; error?: string }>;
+
+/**
+ * A waiting Chase registered for its first venue acceptance, pushed by the
+ * provider through `handleWaitingChaseSettled`.
+ */
+type WaitingChaseWatch = {
+  params: OrderParams;
+  result: OrderResult;
+  /** Submit start, for the completion duration of the executed event. */
+  startedAt: number;
+  marginType?: MarginMode;
+  providerId?: PerpsProviderType;
+  context: ServiceContext;
+  reportOrderToDataLake: ReportOrderToDataLake;
+};
+
+/**
  * Controller-level dependencies for TradingService.
  * These are singletons that don't change per-call, injected once via setControllerDependencies().
  */
@@ -87,8 +138,9 @@ export type TradingServiceControllerDeps = {
 
 /**
  * Subset of tracking data carrying discovery attribution, hl_fee_rate, and the
- * optional UI surface shared across trade/close/cancel/risk events. Both
- * {@link TrackingData} and {@link TPSLTrackingData} satisfy this shape.
+ * optional UI surface shared across trade/close/cancel/risk events, plus the
+ * cross margin context. Both {@link TrackingData} and {@link TPSLTrackingData}
+ * satisfy this shape.
  */
 type AttributionTrackingData = Pick<
   TrackingData,
@@ -97,7 +149,8 @@ type AttributionTrackingData = Pick<
   | 'perpDiscoverySource'
   | 'hlFeeRate'
   | 'environmentType'
->;
+> &
+  CrossMarginTrackingData;
 
 /** A close selection that reaches at least one venue or position. */
 type NonEmptyCloseSelection = Exclude<CloseSelection, { kind: 'none' }>;
@@ -141,6 +194,18 @@ function getTraceStatus(success: boolean | undefined): PerpsTraceStatus {
 }
 
 /**
+ * Key a market by venue and symbol. The same symbol can trade on two venues
+ * with different margin types, so a batch must not collapse them.
+ *
+ * @param providerId - The venue the market trades on.
+ * @param symbol - The market symbol.
+ * @returns A key unique to that venue and market.
+ */
+function marginKey(providerId: string, symbol: string): string {
+  return JSON.stringify([providerId, symbol]);
+}
+
+/**
  * TradingService
  *
  * Handles trading operations with fee discount management.
@@ -164,6 +229,34 @@ export class TradingService {
 
   /** Serializes provider fee context so concurrent orders cannot share it. */
   #feeContextTail: Promise<void> = Promise.resolve();
+
+  /** Waiting Chases registered for their first venue acceptance, keyed by
+   * handle. The provider pushes the outcome once — first rest, or end
+   * without resting — which settles and drops the entry. */
+  readonly #waitingChases = new Map<string, WaitingChaseWatch>();
+
+  /** Settle pushes that arrived before their watch registered, keyed by
+   * handle; registration consumes them. */
+  readonly #earlySettlements = new Map<string, WaitingChaseSettled>();
+
+  /**
+   * Retain a settlement whose watch had not registered yet, bounded so a
+   * placement that never completes cannot grow the map.
+   *
+   * @param event - The settlement that arrived early.
+   */
+  #retainEarlySettlement(event: WaitingChaseSettled): void {
+    this.#earlySettlements.set(event.handle, event);
+    while (
+      this.#earlySettlements.size > CHASE_ORDER_CONFIG.EarlySettlementRetention
+    ) {
+      const oldest = this.#earlySettlements.keys().next().value;
+      if (oldest === undefined) {
+        break;
+      }
+      this.#earlySettlements.delete(oldest);
+    }
+  }
 
   /**
    * Create a new TradingService instance
@@ -212,17 +305,61 @@ export class TradingService {
   }
 
   /**
-   * Build discovery/attribution properties shared across trade/close/cancel/risk
-   * events. Each property is only included when present so
-   * that, in particular, hl_fee_rate is omitted entirely when unavailable.
+   * Build the cross margin properties: `margin_type` plus the optional account
+   * context the caller measured. Each property is only included when known, so
+   * an unknown margin type is omitted rather than guessed.
    *
    * @param trackingData - Optional tracking data carried on the operation params.
+   * @param marginType - Margin type the service itself knows (the order's
+   * `marginMode` or the live position's `leverage.type`). It wins over
+   * `trackingData.marginType`, which is only a caller-supplied fallback.
+   * @returns The cross margin properties to merge into an analytics event.
+   */
+  #buildMarginProperties(
+    trackingData?: CrossMarginTrackingData,
+    marginType?: MarginMode,
+  ): PerpsAnalyticsProperties {
+    const properties: PerpsAnalyticsProperties = {};
+    const resolvedMarginType = marginType ?? trackingData?.marginType;
+    if (resolvedMarginType !== undefined) {
+      properties[PERPS_EVENT_PROPERTY.MARGIN_TYPE] = resolvedMarginType;
+    }
+    if (trackingData?.marginRatio !== undefined) {
+      properties[PERPS_EVENT_PROPERTY.MARGIN_RATIO] = trackingData.marginRatio;
+    }
+    if (trackingData?.accountLeverage !== undefined) {
+      properties[PERPS_EVENT_PROPERTY.ACCOUNT_LEVERAGE] =
+        trackingData.accountLeverage;
+    }
+    if (trackingData?.crossNotionalUsd !== undefined) {
+      properties[PERPS_EVENT_PROPERTY.CROSS_NOTIONAL_USD] =
+        trackingData.crossNotionalUsd;
+    }
+    if (trackingData?.isolatedNotionalUsd !== undefined) {
+      properties[PERPS_EVENT_PROPERTY.ISOLATED_NOTIONAL_USD] =
+        trackingData.isolatedNotionalUsd;
+    }
+    return properties;
+  }
+
+  /**
+   * Build discovery/attribution properties shared across trade/close/cancel/risk
+   * events, plus the cross margin properties. Each property is only included
+   * when present so that, in particular, hl_fee_rate is omitted entirely when
+   * unavailable.
+   *
+   * @param trackingData - Optional tracking data carried on the operation params.
+   * @param marginType - Margin type the service itself knows; it wins over
+   * `trackingData.marginType`.
    * @returns The attribution properties to merge into an analytics event.
    */
   #buildAttributionProperties(
     trackingData?: AttributionTrackingData,
+    marginType?: MarginMode,
   ): PerpsAnalyticsProperties {
-    const properties: PerpsAnalyticsProperties = {};
+    const properties: PerpsAnalyticsProperties = {
+      ...this.#buildMarginProperties(trackingData, marginType),
+    };
     if (trackingData?.entryPoint !== undefined) {
       properties[PERPS_EVENT_PROPERTY.ENTRY_POINT] = trackingData.entryPoint;
     }
@@ -327,28 +464,30 @@ export class TradingService {
   }
 
   /**
-   * Track order result analytics event (success or failure)
+   * Build the property set of a trade-transaction result event.
    *
-   * @param options - The configuration options.
+   * @param options - The transaction inputs.
    * @param options.result - The transaction result to check.
    * @param options.error - The error that occurred.
    * @param options.params - The operation parameters.
-   * @param options.context - The service context for dependencies.
-   * @param options.duration - Optional time duration.
+   * @param options.duration - Time from submit start to the result.
+   * @param options.marginType - The order's margin mode.
+   * @returns The event properties, without emitting them.
    */
-  #trackOrderResult(options: {
+  #buildTradeResultProperties(options: {
     result: OrderResult | null;
     error?: Error;
     params: OrderParams;
-    context: ServiceContext;
     duration: number;
-  }): void {
-    const { result, error, params, duration } = options;
+    marginType?: MarginMode;
+  }): PerpsAnalyticsProperties {
+    const { result, error, params, duration, marginType } = options;
 
     const status =
       result?.success === true
         ? PERPS_EVENT_VALUE.STATUS.EXECUTED
         : PERPS_EVENT_VALUE.STATUS.FAILED;
+
     // A known zero fill can still represent accepted resting exposure.
     // Keep execution quantities intact on the receipt and partial-fill event.
     const trackedFillSize =
@@ -489,11 +628,50 @@ export class TradingService {
       properties[PERPS_EVENT_PROPERTY.AB_TESTS] = params.trackingData.abTests;
     }
 
-    // Propagate discovery attribution + hl_fee_rate
+    // Propagate discovery attribution + hl_fee_rate + margin type
     Object.assign(
       properties,
-      this.#buildAttributionProperties(params.trackingData),
+      this.#buildAttributionProperties(params.trackingData, marginType),
     );
+
+    return properties;
+  }
+
+  /**
+   * Track order result analytics event (success or failure). A waiting Chase
+   * emits nothing: its only submission event is the `submitted` one emitted
+   * before the provider call, and its executed boundary, if it ever rests,
+   * is reported by `handleWaitingChaseSettled`.
+   *
+   * @param options - The configuration options.
+   * @param options.result - The transaction result to check.
+   * @param options.error - The error that occurred.
+   * @param options.params - The operation parameters.
+   * @param options.context - The service context for dependencies.
+   * @param options.duration - Optional time duration.
+   * @param options.marginType - The order's margin mode.
+   */
+  #trackOrderResult(options: {
+    result: OrderResult | null;
+    error?: Error;
+    params: OrderParams;
+    context: ServiceContext;
+    duration: number;
+    marginType?: MarginMode;
+  }): void {
+    const { result, error, params, duration, marginType } = options;
+
+    if (isWaitingChaseResult(result, params)) {
+      return;
+    }
+
+    const properties = this.#buildTradeResultProperties({
+      result,
+      error,
+      params,
+      duration,
+      marginType,
+    });
 
     // Emit an additional partially filled trade event when the fill is partial,
     // mirroring the close path so the fill's partiality is visible in analytics
@@ -560,24 +738,62 @@ export class TradingService {
   }
 
   /**
+   * Settle a waiting Chase's outcome, pushed by the provider.
+   *
+   * Only a confirmed first rest earns an executed event and an open report.
+   * A session that ended or can no longer be observed releases its watch.
+   *
+   * @param event - The settle push from the provider.
+   */
+  handleWaitingChaseSettled(event: WaitingChaseSettled): void {
+    const watch = this.#waitingChases.get(event.handle);
+    if (!watch) {
+      // The watch may still be propagating through `placeOrder`'s wrappers:
+      // suspension can release the placement waiter before the result
+      // finishes, so a settlement can arrive before registration. Retain it;
+      // registration consumes it.
+      this.#retainEarlySettlement(event);
+      return;
+    }
+    this.#waitingChases.delete(event.handle);
+    if (event.outcome !== 'rested') {
+      return;
+    }
+
+    this.#deps.metrics.trackPerpsEvent(
+      PerpsAnalyticsEvent.TradeTransaction,
+      this.#buildTradeResultProperties({
+        result: { ...watch.result, childOrderIds: [event.restingOrderId] },
+        params: watch.params,
+        duration: this.#deps.performance.now() - watch.startedAt,
+        marginType: watch.marginType,
+      }),
+    );
+    this.#reportOpenOrderToDataLake({
+      params: watch.params,
+      providerId: watch.providerId,
+      context: watch.context,
+      reportOrderToDataLake: watch.reportOrderToDataLake,
+    });
+  }
+
+  /**
    * Handle successful order placement (state updates, analytics, data lake reporting)
    *
    * @param options - The configuration options.
    * @param options.params - The operation parameters.
+   * @param options.providerId - The venue the placement was routed to.
    * @param options.context - The service context for dependencies.
    * @param options.reportOrderToDataLake - The report order to data lake value.
+   * @param options.deferDataLakeReport - True for a waiting Chase, whose
+   * "open" report moves to its first rest.
    */
   async #handleOrderSuccess(options: {
     params: OrderParams;
     providerId?: PerpsProviderType;
     context: ServiceContext;
-    reportOrderToDataLake: (params: {
-      action: 'open' | 'close';
-      symbol: string;
-      providerId?: PerpsProviderType;
-      slPrice?: number;
-      tpPrice?: number;
-    }) => Promise<{ success: boolean; error?: string }>;
+    reportOrderToDataLake: ReportOrderToDataLake;
+    deferDataLakeReport?: boolean;
   }): Promise<void> {
     const { params, providerId, context, reportOrderToDataLake } = options;
 
@@ -598,7 +814,36 @@ export class TradingService {
       );
     }
 
-    // Report to data lake (fire-and-forget with retry)
+    // Report to data lake (fire-and-forget with retry), unless the report is
+    // deferred: a waiting Chase reports "open" at its first rest, the same
+    // point its executed event fires.
+    if (!options.deferDataLakeReport) {
+      this.#reportOpenOrderToDataLake({
+        params,
+        providerId,
+        context,
+        reportOrderToDataLake,
+      });
+    }
+  }
+
+  /**
+   * Report an opened order to the data lake (fire-and-forget with retry).
+   *
+   * @param options - The report inputs.
+   * @param options.params - The order parameters.
+   * @param options.providerId - The venue the order was routed to.
+   * @param options.context - The service context for dependencies.
+   * @param options.reportOrderToDataLake - The report order to data lake value.
+   */
+  #reportOpenOrderToDataLake(options: {
+    params: OrderParams;
+    providerId?: PerpsProviderType;
+    context: ServiceContext;
+    reportOrderToDataLake: ReportOrderToDataLake;
+  }): void {
+    const { params, providerId, context, reportOrderToDataLake } = options;
+
     reportOrderToDataLake({
       action: 'open',
       symbol: params.symbol,
@@ -742,13 +987,7 @@ export class TradingService {
     provider: PerpsProvider;
     params: OrderParams;
     context: ServiceContext;
-    reportOrderToDataLake: (params: {
-      action: 'open' | 'close';
-      symbol: string;
-      providerId?: PerpsProviderType;
-      slPrice?: number;
-      tpPrice?: number;
-    }) => Promise<{ success: boolean; error?: string }>;
+    reportOrderToDataLake: ReportOrderToDataLake;
   }): Promise<OrderResult> {
     const { provider, context, reportOrderToDataLake } = options;
     let params = { ...options.params };
@@ -785,6 +1024,12 @@ export class TradingService {
       params.trackingData?.tradeWithToken === true
         ? (params.trackingData.mmPayTokenSelected ?? 'unknown_token')
         : 'perps_balance';
+
+    // The mode the order will open in, for analytics. It starts as what the
+    // order names and is resolved inside the try block.
+    let marginType: MarginMode | undefined = params.marginMode;
+    // Resolved alongside the order and awaited for the terminal event.
+    let marginTypePromise: Promise<MarginMode | undefined> | undefined;
 
     try {
       this.#deps.tracer.addBreadcrumb({
@@ -831,6 +1076,22 @@ export class TradingService {
         },
       );
 
+      // An order that names no mode opens in the open position's mode, and in
+      // isolated when the market is flat. Both providers apply that same
+      // default, so mirror it. The lookup runs alongside the order rather than
+      // ahead of it, so a positions read never delays the submission. The
+      // submitted event carries only what the order names or the caller
+      // supplied; the resolved type goes on the terminal event.
+      marginTypePromise = this.#resolveMarginType({
+        provider,
+        context,
+        symbol: params.symbol,
+        providerId: params.providerId,
+        explicit: params.marginMode,
+        trackingData: params.trackingData,
+        flatDefault: PERPS_EVENT_VALUE.MARGIN_TYPE.ISOLATED,
+      });
+
       // Emit submitted event before the provider round-trip
       this.#trackSubmitted(PerpsAnalyticsEvent.TradeTransaction, {
         [PERPS_EVENT_PROPERTY.ASSET]: params.symbol,
@@ -842,7 +1103,7 @@ export class TradingService {
           String(params.leverage ?? 1),
         ),
         ...this.#buildSlippageProperties(params.trackingData),
-        ...this.#buildAttributionProperties(params.trackingData),
+        ...this.#buildAttributionProperties(params.trackingData, marginType),
       });
 
       // Observational threshold: when the provider round-trip exceeds
@@ -911,17 +1172,48 @@ export class TradingService {
       // Update state and handle success/failure
       const completionDuration = this.#deps.performance.now() - startTime;
 
+      marginType =
+        marginTypePromise === undefined ? marginType : await marginTypePromise;
       if (result.success) {
         // Handle success: state updates, data lake reporting
         const executedVenue =
           result.providerId ?? params.providerId ?? provider.protocolId;
+        const routedProviderId = isPerpsProviderType(executedVenue)
+          ? executedVenue
+          : undefined;
+        const waiting = isWaitingChaseResult(result, params);
+        if (waiting) {
+          // Registered before the await: the provider may settle the session
+          // while `#handleOrderSuccess` runs, and its push must find the
+          // entry. One submitted event went out before the call; the
+          // executed boundary and the data-lake report wait for the
+          // session's first rest, pushed once by the provider through the
+          // callback wired by the controller; an end without resting drops
+          // the entry. A settlement that arrived while the result was still
+          // propagating is consumed here.
+          this.#waitingChases.set(result.orderId, {
+            params,
+            result,
+            startedAt: startTime,
+            marginType,
+            providerId: routedProviderId,
+            context,
+            reportOrderToDataLake,
+          });
+          const early = this.#earlySettlements.get(result.orderId);
+          if (early) {
+            this.#earlySettlements.delete(result.orderId);
+            this.handleWaitingChaseSettled(early);
+          }
+        }
         await this.#handleOrderSuccess({
           params,
-          providerId: isPerpsProviderType(executedVenue)
-            ? executedVenue
-            : undefined,
+          providerId: routedProviderId,
           context,
           reportOrderToDataLake,
+          // A waiting Chase reports "open" at its first rest, with its
+          // executed event.
+          deferDataLakeReport: waiting,
         });
         traceData = {
           success: true,
@@ -942,25 +1234,33 @@ export class TradingService {
         };
       }
 
-      // Track analytics (success or failure)
-      this.#trackOrderResult({
-        result,
-        params,
-        context,
-        duration: completionDuration,
-      });
+      // Track analytics (success or failure). A waiting Chase emits no
+      // result event: its outcome arrives as the provider's settle push
+      // (see `handleWaitingChaseSettled`).
+      if (!isWaitingChaseResult(result, params)) {
+        this.#trackOrderResult({
+          result,
+          params,
+          context,
+          duration: completionDuration,
+          marginType,
+        });
+      }
 
       return result;
     } catch (error) {
       const completionDuration = this.#deps.performance.now() - startTime;
 
       // Track analytics for exception
+      marginType =
+        marginTypePromise === undefined ? marginType : await marginTypePromise;
       this.#trackOrderResult({
         result: null,
         error: error instanceof Error ? error : undefined,
         params,
         context,
         duration: completionDuration,
+        marginType,
       });
 
       // withFeeDiscount handles fee discount cleanup automatically
@@ -1047,6 +1347,210 @@ export class TradingService {
       );
       return undefined;
     }
+  }
+
+  /**
+   * Read the account's open positions for analytics. Never throws: analytics
+   * must not take down a trade, so an unreadable account reads as no positions.
+   *
+   * @param context - The service context for dependencies.
+   * @returns The open positions, or none when they cannot be read.
+   */
+  async #loadPositions(context: ServiceContext): Promise<Position[]> {
+    try {
+      const positions = context.getPositions
+        ? await context.getPositions()
+        : [];
+      return Array.isArray(positions) ? positions : [];
+    } catch (error) {
+      this.#deps.debugLogger.log(
+        'TradingService: Could not get positions for margin type tracking',
+        error instanceof Error ? error.message : String(error),
+      );
+      return [];
+    }
+  }
+
+  /**
+   * Read the margin mode the venue currently binds to a market, which covers a
+   * market that has resting orders but no position. Never throws.
+   *
+   * @param options - The configuration options.
+   * @param options.provider - The provider to ask.
+   * @param options.symbol - The market symbol.
+   * @param options.providerId - Explicit route, when the caller supplied one.
+   * @returns The locked margin mode, or undefined when nothing locks it or it
+   * cannot be read.
+   */
+  async #readMarginModeLock(options: {
+    provider: PerpsProvider;
+    symbol: string;
+    providerId?: PerpsProviderType;
+  }): Promise<MarginMode | undefined> {
+    const { provider, symbol, providerId } = options;
+    if (!provider.getMarginModeLock) {
+      return undefined;
+    }
+    try {
+      const lock = await provider.getMarginModeLock({
+        symbol,
+        ...(providerId === undefined ? {} : { providerId }),
+      });
+      return lock.status === 'locked' ? lock.marginMode : undefined;
+    } catch (error) {
+      this.#deps.debugLogger.log(
+        'TradingService: Could not read margin mode lock for tracking',
+        error instanceof Error ? error.message : String(error),
+      );
+      return undefined;
+    }
+  }
+
+  /**
+   * Resolve the margin type to stamp on an analytics event. A source the
+   * service can see wins over a caller-supplied value, in this order: the mode
+   * the order names, the open position's mode, the caller's
+   * `trackingData.marginType`, the venue's margin-mode lock (when asked to read
+   * it), then the mode a flat market opens in. Never throws.
+   *
+   * @param options - The configuration options.
+   * @param options.provider - The provider the operation goes through.
+   * @param options.context - The service context for dependencies.
+   * @param options.symbol - The market symbol.
+   * @param options.providerId - Explicit route, when the caller supplied one.
+   * @param options.explicit - The mode the order names outright.
+   * @param options.position - The market's position, when the caller already
+   * has it.
+   * @param options.loadPosition - Whether to look the position up when
+   * `position` is absent. Defaults to true.
+   * @param options.trackingData - Caller-supplied fallback.
+   * @param options.readLock - Whether to ask the venue which mode the market is
+   * locked to, for markets that only have resting orders.
+   * @param options.flatDefault - The mode a market with no position opens in.
+   * @returns The margin type, or undefined when it is not known.
+   */
+  async #resolveMarginType(options: {
+    provider: PerpsProvider;
+    context: ServiceContext;
+    symbol: string;
+    providerId?: PerpsProviderType;
+    explicit?: MarginMode;
+    position?: Position;
+    loadPosition?: boolean;
+    trackingData?: CrossMarginTrackingData;
+    readLock?: boolean;
+    flatDefault?: MarginMode;
+  }): Promise<MarginMode | undefined> {
+    const { provider, context, symbol, providerId } = options;
+    if (options.explicit !== undefined) {
+      return options.explicit;
+    }
+
+    const position =
+      options.position ??
+      (options.loadPosition === false
+        ? undefined
+        : await this.#loadPositionData({
+            symbol,
+            context,
+            provider,
+            providerId,
+          }));
+    if (position?.leverage?.type !== undefined) {
+      return position.leverage.type;
+    }
+
+    if (options.trackingData?.marginType !== undefined) {
+      return options.trackingData.marginType;
+    }
+
+    if (options.readLock === true) {
+      const locked = await this.#readMarginModeLock({
+        provider,
+        symbol,
+        providerId,
+      });
+      if (locked !== undefined) {
+        return locked;
+      }
+    }
+
+    return options.flatDefault;
+  }
+
+  /**
+   * Collapse the margin types of the items in a batch into one value.
+   *
+   * @param marginTypes - The margin type of each item, undefined when unknown.
+   * @returns The shared margin type, or undefined when the batch is empty,
+   * mixed, or any item's type is unknown. A mixed batch has no single
+   * `margin_type`, so it is omitted rather than guessed.
+   */
+  #uniformMarginType(
+    marginTypes: readonly (MarginMode | undefined)[],
+  ): MarginMode | undefined {
+    const [first] = marginTypes;
+    return first !== undefined && marginTypes.every((type) => type === first)
+      ? first
+      : undefined;
+  }
+
+  /**
+   * Resolve the margin type of each market a batch acts on. Markets are keyed
+   * by venue as well as symbol, so the same symbol on two venues gets its own
+   * type and lock read.
+   *
+   * @param options - The configuration options.
+   * @param options.provider - The provider the batch goes through.
+   * @param options.context - The service context for dependencies.
+   * @param options.targets - The markets, with their venue when known.
+   * @returns The margin type by `marginKey`. Markets whose type is unknown are
+   * absent.
+   */
+  async #resolveBatchMarginTypes(options: {
+    provider: PerpsProvider;
+    context: ServiceContext;
+    targets: readonly { symbol: string; providerId?: PerpsProviderType }[];
+  }): Promise<Map<string, MarginMode>> {
+    const { provider, context, targets } = options;
+    const positions = await this.#loadPositions(context);
+    const marginTypes = new Map<string, MarginMode>();
+    const unresolved = new Map<
+      string,
+      { symbol: string; providerId?: PerpsProviderType }
+    >();
+
+    for (const { symbol, providerId } of targets) {
+      const key = marginKey(providerId ?? provider.protocolId, symbol);
+      if (marginTypes.has(key) || unresolved.has(key)) {
+        continue;
+      }
+      const position = positions.find(
+        (candidate) =>
+          candidate.symbol === symbol &&
+          (candidate.providerId ?? provider.protocolId) ===
+            (providerId ?? provider.protocolId),
+      );
+      if (position?.leverage?.type === undefined) {
+        unresolved.set(key, { symbol, providerId });
+      } else {
+        marginTypes.set(key, position.leverage.type);
+      }
+    }
+
+    await Promise.all(
+      [...unresolved].map(async ([key, { symbol, providerId }]) => {
+        const locked = await this.#readMarginModeLock({
+          provider,
+          symbol,
+          providerId,
+        });
+        if (locked !== undefined) {
+          marginTypes.set(key, locked);
+        }
+      }),
+    );
+    return marginTypes;
   }
 
   /**
@@ -1211,8 +1715,11 @@ export class TradingService {
       ...(effectiveLeverage !== undefined && {
         [PERPS_EVENT_PROPERTY.LEVERAGE]: effectiveLeverage,
       }),
-      // Discovery attribution + hl_fee_rate
-      ...this.#buildAttributionProperties(params.trackingData),
+      // Discovery attribution + hl_fee_rate + margin type of the live position
+      ...this.#buildAttributionProperties(
+        params.trackingData,
+        position.leverage?.type,
+      ),
     };
 
     // Calculate and add order value in USD (size * price)
@@ -1374,11 +1881,7 @@ export class TradingService {
    * @param providerId - The venue that executed the order, when known.
    */
   #handleDataLakeReporting(
-    reportOrderToDataLake: (params: {
-      action: 'open' | 'close';
-      symbol: string;
-      providerId?: PerpsProviderType;
-    }) => Promise<{ success: boolean; error?: string }>,
+    reportOrderToDataLake: ReportOrderToDataLake,
     symbol: string,
     context: ServiceContext,
     providerId?: PerpsProviderType,
@@ -1799,6 +2302,11 @@ export class TradingService {
     const { provider, params, context } = options;
     const traceId = uuidv4();
     const startTime = this.#deps.performance.now();
+    // Starts from what the order names and is resolved inside the try block.
+    let editMarginProperties = this.#buildMarginProperties(
+      params.newOrder.trackingData,
+      params.newOrder.marginMode,
+    );
     let traceData:
       | { success: boolean; error?: string; orderId?: string }
       | undefined;
@@ -1821,6 +2329,19 @@ export class TradingService {
         },
       });
 
+      // An edited order rests on the book, so a market with no position can
+      // still be locked to a mode by that order. The lookup runs alongside the
+      // edit, so it never delays the edit; the resolved type goes on the event.
+      const marginTypePromise = this.#resolveMarginType({
+        provider,
+        context,
+        symbol: params.newOrder.symbol,
+        providerId: params.newOrder.providerId,
+        explicit: params.newOrder.marginMode,
+        trackingData: params.newOrder.trackingData,
+        readLock: true,
+      });
+
       // Execute order edit with fee discount management
       const result = await this.#withFeeDiscount({
         provider,
@@ -1833,6 +2354,10 @@ export class TradingService {
           ),
         operation: () => provider.editOrder(params),
       });
+      editMarginProperties = this.#buildMarginProperties(
+        params.newOrder.trackingData,
+        await marginTypePromise,
+      );
 
       const completionDuration = this.#deps.performance.now() - startTime;
 
@@ -1855,6 +2380,7 @@ export class TradingService {
           [PERPS_EVENT_PROPERTY.LEVERAGE]: params.newOrder.leverage ?? 1,
           [PERPS_EVENT_PROPERTY.ORDER_SIZE]: params.newOrder.size,
           [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: completionDuration,
+          ...editMarginProperties,
           ...environmentTypeProperty(
             params.newOrder.trackingData?.environmentType,
           ),
@@ -1886,6 +2412,7 @@ export class TradingService {
             [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: completionDuration,
             [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]:
               result.error ?? 'Unknown error',
+            ...editMarginProperties,
             ...environmentTypeProperty(
               params.newOrder.trackingData?.environmentType,
             ),
@@ -1912,6 +2439,7 @@ export class TradingService {
         [PERPS_EVENT_PROPERTY.COMPLETION_DURATION]: completionDuration,
         [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]:
           error instanceof Error ? error.message : 'Unknown error',
+        ...editMarginProperties,
         ...environmentTypeProperty(
           params.newOrder.trackingData?.environmentType,
         ),
@@ -1995,7 +2523,23 @@ export class TradingService {
         },
       });
 
-      // Emit submitted event before the provider round-trip
+      // Start the margin lookup without awaiting it. The cancel must reach the
+      // provider first: a reprice can swap the order ID while a lookup is
+      // waiting, and the provider resolves the ID before its first await. The
+      // lookup may see the lock already released, in which case the terminal
+      // event omits margin_type.
+      const marginTypePromise = this.#resolveMarginType({
+        provider,
+        context,
+        symbol: params.symbol,
+        providerId: params.providerId,
+        trackingData: params.trackingData,
+        readLock: true,
+      });
+
+      // Emit submitted event before the provider round-trip. It carries only
+      // the margin type the caller supplied; the resolved one goes on the
+      // terminal event.
       this.#trackSubmitted(PerpsAnalyticsEvent.OrderCancelTransaction, {
         [PERPS_EVENT_PROPERTY.ASSET]: params.symbol,
         ...cancelExtraProps,
@@ -2003,6 +2547,13 @@ export class TradingService {
 
       // Execute order cancellation
       const result = await provider.cancelOrder(params);
+      Object.assign(
+        cancelExtraProps,
+        this.#buildMarginProperties(
+          params.trackingData,
+          await marginTypePromise,
+        ),
+      );
       const completionDuration = this.#deps.performance.now() - startTime;
 
       if (result.success) {
@@ -2139,9 +2690,9 @@ export class TradingService {
     if (batchRoute.kind === 'refused') {
       return batchRouteRefusal();
     }
-    const providerId =
+    const routedProviderId =
       batchRoute.kind === 'routed' ? batchRoute.providerId : undefined;
-    const params = { ...options.params, providerId };
+    const params = { ...options.params, providerId: routedProviderId };
 
     const traceId = uuidv4();
     // Correlation id linking every per-item event to the batch summary
@@ -2149,6 +2700,9 @@ export class TradingService {
     const startTime = this.#deps.performance.now();
     let operationResult: CancelOrdersResult | null = null;
     let operationError: Error | null = null;
+    // Margin types by venue and market, started alongside the batch. Settled
+    // in the finally block, so the batch is never held behind the lookup.
+    let batchMarginTypesPromise: Promise<Map<string, MarginMode>> | undefined;
 
     try {
       // Start trace for batch operation
@@ -2185,93 +2739,144 @@ export class TradingService {
         if (!context.getOpenOrders) {
           throw new Error('getOpenOrders callback not provided in context');
         }
-        let orders: Order[];
+        type CancelCandidate = Pick<
+          Order,
+          'symbol' | 'orderId' | 'providerId' | 'detailedOrderType'
+        > & { orderType?: Order['orderType']; restingOrderId?: string | null };
+        const failures = new Map<PerpsProviderType, string>();
+        const recordDiscoveryError = (
+          error: unknown,
+        ): OrderDiscoveryError | undefined => {
+          let partial: OrderDiscoveryError;
+          if (error instanceof OrderDiscoveryError) {
+            partial = error;
+          } else if (isPerpsProviderType(provider.protocolId)) {
+            partial = new OrderDiscoveryError({
+              failures: [
+                {
+                  providerId: provider.protocolId,
+                  error: ensureError(error).message,
+                },
+              ],
+            });
+          } else {
+            // An unknown protocol cannot be relabeled as an execution venue.
+            return undefined;
+          }
+          for (const { providerId, error: message } of partial.failures) {
+            const previous = failures.get(providerId);
+            failures.set(
+              providerId,
+              previous && previous !== message
+                ? `${previous}; ${message}`
+                : message,
+            );
+          }
+          return partial;
+        };
+        const unavailable = {
+          success: false,
+          successCount: 0,
+          failureCount: 1,
+          error: PERPS_ERROR_CODES.BATCH_INCOMPLETE,
+          results: [],
+        };
+        let orders: CancelCandidate[];
         try {
           orders = await context.getOpenOrders({ throwOnUnavailable: true });
         } catch (error) {
-          let failures: OrderDiscoveryError['failures'];
-          if (error instanceof OrderDiscoveryError) {
-            orders = error.orders;
-            failures = error.failures;
-          } else if (isPerpsProviderType(provider.protocolId)) {
-            // Total direct-venue failures use the same unresolved-target
-            // accounting as partial discovery, without trusting tracing tags.
-            orders = [];
-            failures = [
-              {
-                providerId: provider.protocolId,
-                error: ensureError(error).message,
-              },
-            ];
-          } else {
-            // An unknown protocol cannot be relabeled as an execution venue.
-            return {
-              success: false,
-              successCount: 0,
-              failureCount: 1,
-              error: PERPS_ERROR_CODES.BATCH_INCOMPLETE,
-              results: [],
-            };
+          const partial = recordDiscoveryError(error);
+          if (!partial) {
+            return unavailable;
           }
-          for (const failure of failures) {
-            if (
-              params.providerId !== undefined &&
-              failure.providerId !== params.providerId
-            ) {
-              continue;
-            }
-            let requestedOrderIds: string[] | undefined;
-            if (selection.kind === 'orders') {
-              requestedOrderIds = selection.orders
-                .filter((target) => target.providerId === failure.providerId)
-                .map((target) => target.orderId);
-            } else if (selection.kind === 'orderIds') {
-              requestedOrderIds = selection.orderIds;
-            }
-            // Discovery can fail within a venue while still returning the
-            // requested order from another DEX on that same venue.
-            const orderIds = requestedOrderIds?.filter(
-              (orderId) =>
-                !orders.some(
-                  (order) =>
-                    order.orderId === orderId &&
-                    (order.providerId ?? provider.protocolId) ===
-                      failure.providerId,
-                ),
-            );
-            // A scoped request on another venue is unaffected by this failure.
-            if (orderIds?.length === 0) {
-              continue;
-            }
-            discoveryFailures.push({
-              ...failure,
-              ...(orderIds !== undefined && {
-                orderIds: [...new Set(orderIds)],
-              }),
-            });
-          }
+          orders = partial.orders;
         } finally {
           options.assertCurrent?.();
         }
 
-        const scopedOrders =
-          params.providerId === undefined
-            ? orders
-            : orders.filter(
+        let chaseVenues: ReadonlySet<PerpsProviderType> | undefined;
+        if (selection.kind === 'orders') {
+          chaseVenues = new Set(
+            selection.orders.map((target) => target.providerId),
+          );
+        } else if (routedProviderId !== undefined) {
+          chaseVenues = new Set([routedProviderId]);
+        }
+        // Read handles after the book so a first rest between reads is still reachable.
+        let chases: BatchCancelChase[];
+        try {
+          chases =
+            (await provider.getChaseOrdersForBatchCancel?.(chaseVenues)) ?? [];
+        } catch (error) {
+          const partial = recordDiscoveryError(error);
+          if (!partial) {
+            return unavailable;
+          }
+          chases = partial.chases;
+        } finally {
+          options.assertCurrent?.();
+        }
+        const handles = chases.map<CancelCandidate>(
+          ({ handle, symbol, restingOrderId, providerId }) => ({
+            orderId: handle,
+            symbol,
+            restingOrderId,
+            providerId,
+          }),
+        );
+        orders = [...orders, ...handles].filter(
+          (order) =>
+            routedProviderId === undefined ||
+            (order.providerId ?? provider.protocolId) === routedProviderId,
+        );
+        for (const [failedProviderId, error] of failures) {
+          if (
+            routedProviderId !== undefined &&
+            failedProviderId !== routedProviderId
+          ) {
+            continue;
+          }
+          let requestedOrderIds: string[] | undefined;
+          if (selection.kind === 'orders') {
+            requestedOrderIds = selection.orders
+              .filter((target) => target.providerId === failedProviderId)
+              .map((target) => target.orderId);
+          } else if (selection.kind === 'orderIds') {
+            requestedOrderIds = selection.orderIds;
+          }
+          // Discovery can fail within a venue while still returning the
+          // requested order from another DEX on that same venue.
+          const orderIds = requestedOrderIds?.filter(
+            (orderId) =>
+              !orders.some(
                 (order) =>
+                  order.orderId === orderId &&
                   (order.providerId ?? provider.protocolId) ===
-                  params.providerId,
-              );
+                    failedProviderId,
+              ),
+          );
+          // A scoped request on another venue is unaffected by this failure.
+          if (orderIds?.length === 0) {
+            continue;
+          }
+          discoveryFailures.push({
+            providerId: failedProviderId,
+            error,
+            ...(orderIds !== undefined && {
+              orderIds: [...new Set(orderIds)],
+            }),
+          });
+        }
         // Execute the same normalized selector used by both route guards.
-        let ordersToCancel: Order[];
+        let ordersToCancel: CancelCandidate[];
         switch (selection.kind) {
           case 'all':
-            ordersToCancel = scopedOrders.filter(
+            ordersToCancel = orders.filter(
               (order) => !isTPSLOrder(order.detailedOrderType),
             );
             break;
           case 'orders':
-            ordersToCancel = scopedOrders.filter((order) =>
+            ordersToCancel = orders.filter((order) =>
               selection.orders.some(
                 (target) =>
                   target.orderId === order.orderId &&
@@ -2281,18 +2886,34 @@ export class TradingService {
             );
             break;
           case 'orderIds':
-            ordersToCancel = scopedOrders.filter((order) =>
+            ordersToCancel = orders.filter((order) =>
               selection.orderIds.includes(order.orderId),
             );
             break;
           case 'symbols':
-            ordersToCancel = scopedOrders.filter((order) =>
+            ordersToCancel = orders.filter((order) =>
               selection.symbols.includes(order.symbol),
             );
             break;
           default:
             assertExhaustive(selection);
         }
+
+        // If a selector matched both a Chase handle and its venue child, the
+        // existing child route stops the loop. Report just that selected order.
+        const selectedIds = new Set(
+          ordersToCancel.map(
+            (order) =>
+              `${order.providerId ?? provider.protocolId}:${order.orderId}`,
+          ),
+        );
+        ordersToCancel = ordersToCancel.filter(
+          (order) =>
+            !order.restingOrderId ||
+            !selectedIds.has(
+              `${order.providerId ?? provider.protocolId}:${order.restingOrderId}`,
+            ),
+        );
 
         if (ordersToCancel.length === 0) {
           return {
@@ -2303,6 +2924,14 @@ export class TradingService {
           };
         }
 
+        // Start the margin lookups without awaiting them, so the batch reaches
+        // the provider first (see cancelOrder).
+        batchMarginTypesPromise = this.#resolveBatchMarginTypes({
+          provider,
+          context,
+          targets: ordersToCancel,
+        });
+
         // Use batch cancel if provider supports it. Each target keeps the
         // venue identity of the order it came from, so a mixed-venue batch is
         // executed on the venue that actually holds each order.
@@ -2311,9 +2940,10 @@ export class TradingService {
             ordersToCancel.map((order) => ({
               symbol: order.symbol,
               orderId: order.orderId,
-              ...(isStrategyOrderType(order.orderType) && {
-                orderType: order.orderType,
-              }),
+              ...(order.orderType !== undefined &&
+                isStrategyOrderType(order.orderType) && {
+                  orderType: order.orderType,
+                }),
               ...(order.providerId !== undefined && {
                 providerId: order.providerId,
               }),
@@ -2329,9 +2959,10 @@ export class TradingService {
               params: {
                 symbol: order.symbol,
                 orderId: order.orderId,
-                ...(isStrategyOrderType(order.orderType) && {
-                  orderType: order.orderType,
-                }),
+                ...(order.orderType !== undefined &&
+                  isStrategyOrderType(order.orderType) && {
+                    orderType: order.orderType,
+                  }),
                 // Keep each order's venue identity in the fallback path too.
                 ...(order.providerId !== undefined && {
                   providerId: order.providerId,
@@ -2440,6 +3071,10 @@ export class TradingService {
       throw error;
     } finally {
       const completionDuration = this.#deps.performance.now() - startTime;
+      const batchMarginTypes =
+        batchMarginTypesPromise === undefined
+          ? new Map<string, MarginMode>()
+          : await batchMarginTypesPromise;
 
       // Track batch cancel event (success or failure)
       const batchCancelProps: PerpsAnalyticsProperties = {
@@ -2451,6 +3086,19 @@ export class TradingService {
         [PERPS_EVENT_PROPERTY.BULK_ACTION_ID]: bulkActionId,
         [PERPS_EVENT_PROPERTY.NUMBER_ORDERS_CANCELED]:
           operationResult?.successCount ?? 0,
+        // A batch has one margin type only when every order it acted on shares
+        // it; a mixed batch is omitted rather than guessed. Per-order events on
+        // the fallback path still carry each order's own type.
+        ...this.#buildMarginProperties(
+          undefined,
+          this.#uniformMarginType(
+            (operationResult?.results ?? []).map((item) =>
+              batchMarginTypes.get(
+                marginKey(item.providerId ?? provider.protocolId, item.symbol),
+              ),
+            ),
+          ),
+        ),
       };
       if (operationError) {
         batchCancelProps[PERPS_EVENT_PROPERTY.ERROR_MESSAGE] =
@@ -2489,11 +3137,7 @@ export class TradingService {
     provider: PerpsProvider;
     params: ClosePositionParams;
     context: ServiceContext;
-    reportOrderToDataLake: (params: {
-      action: 'open' | 'close';
-      symbol: string;
-      providerId?: PerpsProviderType;
-    }) => Promise<{ success: boolean; error?: string }>;
+    reportOrderToDataLake: ReportOrderToDataLake;
     bulkActionId?: string;
   }): Promise<OrderResult> {
     const { provider, params, context, reportOrderToDataLake, bulkActionId } =
@@ -2533,7 +3177,10 @@ export class TradingService {
         [PERPS_EVENT_PROPERTY.ORDER_TYPE]:
           params.orderType ?? PERPS_EVENT_VALUE.ORDER_TYPE.MARKET,
         ...this.#buildSlippageProperties(params.trackingData),
-        ...this.#buildAttributionProperties(params.trackingData),
+        ...this.#buildAttributionProperties(
+          params.trackingData,
+          position?.leverage?.type,
+        ),
         ...(bulkActionId && {
           [PERPS_EVENT_PROPERTY.BULK_ACTION_ID]: bulkActionId,
         }),
@@ -2711,6 +3358,8 @@ export class TradingService {
     const startTime = this.#deps.performance.now();
     let operationResult: ClosePositionsResult | null = null;
     let operationError: Error | null = null;
+    // Margin type by market symbol, recorded before the batch runs.
+    const batchMarginTypes = new Map<string, MarginMode>();
 
     try {
       // Start trace for batch operation
@@ -2745,6 +3394,26 @@ export class TradingService {
           results: [],
         };
         return operationResult;
+      }
+
+      // Record each position's margin type before closing, since a closed
+      // position no longer reports one. A market whose position types
+      // disagree across venues is dropped as unknown rather than guessed.
+      const conflictingSymbols = new Set<string>();
+      for (const position of await this.#loadPositions(context)) {
+        const marginType = position.leverage?.type;
+        const known = batchMarginTypes.get(position.symbol);
+        if (marginType === undefined) {
+          continue;
+        }
+        if (known !== undefined && known !== marginType) {
+          conflictingSymbols.add(position.symbol);
+        } else {
+          batchMarginTypes.set(position.symbol, marginType);
+        }
+      }
+      for (const symbol of conflictingSymbols) {
+        batchMarginTypes.delete(symbol);
       }
 
       // Use batch close if provider supports it (provider handles filtering)
@@ -2989,6 +3658,17 @@ export class TradingService {
         [PERPS_EVENT_PROPERTY.BULK_ACTION_ID]: bulkActionId,
         [PERPS_EVENT_PROPERTY.NUMBER_POSITIONS_CLOSED]:
           operationResult?.successCount ?? 0,
+        // A batch has one margin type only when every position it acted on
+        // shares it; a mixed batch is omitted rather than guessed. Per-position
+        // events on the fallback path still carry each position's own type.
+        ...this.#buildMarginProperties(
+          undefined,
+          this.#uniformMarginType(
+            (operationResult?.results ?? []).map((item) =>
+              batchMarginTypes.get(item.symbol),
+            ),
+          ),
+        ),
       };
       if (operationError) {
         batchCloseProps[PERPS_EVENT_PROPERTY.ERROR_MESSAGE] =
@@ -3117,6 +3797,9 @@ export class TradingService {
     const stopLossPercentage = params.trackingData?.stopLossPercentage;
     const isEditingExistingPosition =
       params.trackingData?.isEditingExistingPosition ?? false;
+    // Margin type of the position, resolved inside the try block and reused by
+    // the terminal event below.
+    let marginType: MarginMode | undefined = params.position?.leverage?.type;
 
     try {
       this.#deps.tracer.trace({
@@ -3134,16 +3817,8 @@ export class TradingService {
         },
       });
 
-      // Emit submitted event before the provider round-trip
-      this.#trackSubmitted(PerpsAnalyticsEvent.RiskManagement, {
-        [PERPS_EVENT_PROPERTY.ASSET]: params.symbol,
-        [PERPS_EVENT_PROPERTY.SOURCE]: source,
-        ...this.#buildAttributionProperties(params.trackingData),
-      });
-
-      // The batch shares one builder fee. Price each included trigger at its
-      // own level and size, then use the largest notional. An omitted size
-      // covers the absolute position size, including for short positions.
+      // The position is read once and shared by the margin type below and the
+      // fee pricing further down.
       let positionPromise: Promise<Position | undefined> | undefined;
       const getPosition = (): Promise<Position | undefined> =>
         (positionPromise ??= params.position
@@ -3155,6 +3830,26 @@ export class TradingService {
               providerId: params.providerId,
             }));
 
+      marginType = await this.#resolveMarginType({
+        provider,
+        context,
+        symbol: params.symbol,
+        providerId: params.providerId,
+        position: await getPosition(),
+        loadPosition: false,
+        trackingData: params.trackingData,
+      });
+
+      // Emit submitted event before the provider round-trip
+      this.#trackSubmitted(PerpsAnalyticsEvent.RiskManagement, {
+        [PERPS_EVENT_PROPERTY.ASSET]: params.symbol,
+        [PERPS_EVENT_PROPERTY.SOURCE]: source,
+        ...this.#buildAttributionProperties(params.trackingData, marginType),
+      });
+
+      // The batch shares one builder fee. Price each included trigger at its
+      // own level and size, then use the largest notional. An omitted size
+      // covers the absolute position size, including for short positions.
       const triggerNotionalsUsd = await Promise.all(
         [
           { price: params.takeProfitPrice, size: params.takeProfitSize },
@@ -3301,8 +3996,8 @@ export class TradingService {
         ...(errorMessage && {
           [PERPS_EVENT_PROPERTY.ERROR_MESSAGE]: errorMessage,
         }),
-        // Discovery attribution
-        ...this.#buildAttributionProperties(params.trackingData),
+        // Discovery attribution + margin type
+        ...this.#buildAttributionProperties(params.trackingData, marginType),
       };
 
       // Track event once with all properties
@@ -3341,9 +4036,13 @@ export class TradingService {
     const { provider, symbol, amount, providerId, context } = options;
     const traceId = uuidv4();
     const startTime = this.#deps.performance.now();
-    // Shared by the executed and failed Risk Management events below.
+    // Shared by the executed and failed Risk Management events below. Margin
+    // can only be added to or removed from an isolated position, so the margin
+    // type is always isolated here.
     const marginProperties = {
       [PERPS_EVENT_PROPERTY.ASSET]: symbol,
+      [PERPS_EVENT_PROPERTY.MARGIN_TYPE]:
+        PERPS_EVENT_VALUE.MARGIN_TYPE.ISOLATED,
       [PERPS_EVENT_PROPERTY.ACTION]:
         parseFloat(amount) > 0
           ? PERPS_EVENT_VALUE.ACTION.ADD_MARGIN
@@ -3538,7 +4237,10 @@ export class TradingService {
         }),
         [PERPS_EVENT_PROPERTY.ORDER_SIZE]: positionSize,
         [PERPS_EVENT_PROPERTY.ACTION]: flipAction,
-        ...this.#buildAttributionProperties(trackingData),
+        ...this.#buildAttributionProperties(
+          trackingData,
+          position.leverage?.type,
+        ),
       });
 
       // The flip order is 2x the position: one leg closes it, one opens the
@@ -3601,7 +4303,10 @@ export class TradingService {
             ...(trackingData?.vipDiscount !== undefined && {
               [PERPS_EVENT_PROPERTY.VIP_DISCOUNT]: trackingData.vipDiscount,
             }),
-            ...this.#buildAttributionProperties(trackingData),
+            ...this.#buildAttributionProperties(
+              trackingData,
+              position.leverage?.type,
+            ),
           },
         );
 
@@ -3627,7 +4332,10 @@ export class TradingService {
             ...(trackingData?.vipDiscount !== undefined && {
               [PERPS_EVENT_PROPERTY.VIP_DISCOUNT]: trackingData.vipDiscount,
             }),
-            ...this.#buildAttributionProperties(trackingData),
+            ...this.#buildAttributionProperties(
+              trackingData,
+              position.leverage?.type,
+            ),
           },
         );
 
@@ -3699,7 +4407,10 @@ export class TradingService {
         ...(trackingData?.vipDiscount !== undefined && {
           [PERPS_EVENT_PROPERTY.VIP_DISCOUNT]: trackingData.vipDiscount,
         }),
-        ...this.#buildAttributionProperties(trackingData),
+        ...this.#buildAttributionProperties(
+          trackingData,
+          position.leverage?.type,
+        ),
       });
 
       this.#deps.tracer.endTrace({

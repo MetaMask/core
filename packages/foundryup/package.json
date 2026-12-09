@@ -50,7 +50,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "tar": "^8.1.0",
+    "tar": "^8.1.2",
     "unzipper": "^0.12.5",
     "yargs": "^18.2.0",
     "yargs-parser": "^22.0.0"
@@ -66,8 +66,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2",
     "yaml": "^2.9.1"
   },
   "engines": {

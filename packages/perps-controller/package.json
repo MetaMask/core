@@ -1,6 +1,6 @@
 {
   "name": "@metamask/perps-controller",
-  "version": "27.0.0",
+  "version": "28.0.0",
   "description": "Controller for perpetual trading functionality in MetaMask",
   "keywords": [
     "Ethereum",
@@ -96,20 +96,20 @@
     "@metamask/keyring-api": "^24.3.0",
     "@metamask/keyring-controller": "^28.2.2",
     "@metamask/keyring-internal-api": "^12.1.2",
-    "@metamask/network-controller": "^38.0.1",
-    "@metamask/profile-sync-controller": "^36.3.0",
+    "@metamask/network-controller": "^38.0.2",
+    "@metamask/profile-sync-controller": "^36.3.1",
     "@metamask/remote-feature-flag-controller": "^7.0.0",
-    "@metamask/subscription-controller": "^17.0.0",
-    "@metamask/transaction-controller": "^74.7.0",
+    "@metamask/subscription-controller": "^18.0.0",
+    "@metamask/transaction-controller": "^74.8.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "rimraf": "^6.1.4",
     "tsx": "^4.20.5",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "viem": "^2.58.8",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "viem": "^2.58.10",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

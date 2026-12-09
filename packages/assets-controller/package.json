@@ -58,7 +58,7 @@
     "@ethersproject/abi": "^5.8.0",
     "@ethersproject/providers": "^5.8.0",
     "@metamask/account-tree-controller": "^11.2.0",
-    "@metamask/accounts-controller": "^40.2.1",
+    "@metamask/accounts-controller": "^40.2.2",
     "@metamask/assets-controllers": "^113.3.6",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/client-controller": "^2.0.0",
@@ -71,8 +71,8 @@
     "@metamask/keyring-snap-client": "^10.0.1",
     "@metamask/messenger": "^3.0.0",
     "@metamask/multichain-transactions-controller": "^9.0.0",
-    "@metamask/network-controller": "^38.0.1",
-    "@metamask/network-enablement-controller": "^7.1.4",
+    "@metamask/network-controller": "^38.0.2",
+    "@metamask/network-enablement-controller": "^7.1.5",
     "@metamask/permission-controller": "^16.0.0",
     "@metamask/phishing-controller": "^18.3.2",
     "@metamask/polling-controller": "^17.1.0",
@@ -80,7 +80,7 @@
     "@metamask/remote-feature-flag-controller": "^7.0.0",
     "@metamask/snaps-controllers": "^19.0.1",
     "@metamask/snaps-utils": "^12.1.2",
-    "@metamask/transaction-controller": "^74.7.0",
+    "@metamask/transaction-controller": "^74.8.0",
     "@metamask/utils": "^12.1.0",
     "async-mutex": "^0.5.0",
     "bignumber.js": "^9.1.2",
@@ -97,8 +97,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"
