@@ -27,6 +27,7 @@ describe('PQ EIP-7702 account utils', () => {
   it('validates with a VERIFY frame calling validateFrame on the sender', () => {
     expect(
       getPQ7702Account(LEAN_SPHINCS_KEYRING_TYPE).getValidationFrames({
+        chainId: '0x539',
         isDeployed: true,
         publicKey: '0x1234',
       }),

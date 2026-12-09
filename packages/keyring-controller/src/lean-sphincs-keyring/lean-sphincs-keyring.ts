@@ -4,8 +4,8 @@ import { createLeanSPHINCSAlgorithm } from './lean-sphincs-algorithm.js';
 /** leanSPHINCS keyring type. */
 export const LEAN_SPHINCS_KEYRING_TYPE = 'leanSPHINCS Keyring';
 
-/** On-chain ID of leanSPHINCS, in the PQ account factory and DeleGator. */
-const LEAN_SPHINCS_ALGORITHM_ID = 2;
+/** EIP-8130 Keystore authenticator of leanSPHINCS keys. */
+const LEAN_SPHINCS_AUTHENTICATOR = '0x345aAf9D8b1c9b747865B12C33ae7f011039E5DB';
 
 /** Post-quantum keyring using leanSPHINCS. */
 export class LeanSPHINCSKeyring extends PQKeyring {
@@ -19,7 +19,7 @@ export class LeanSPHINCSKeyring extends PQKeyring {
   }) {
     super({
       algorithm: createLeanSPHINCSAlgorithm(loadWasm),
-      algorithmId: LEAN_SPHINCS_ALGORITHM_ID,
+      authenticator: LEAN_SPHINCS_AUTHENTICATOR,
       type: LEAN_SPHINCS_KEYRING_TYPE,
     });
   }

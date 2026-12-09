@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add experimental support for EIP-8141 frame transaction signing
   - Add `getFramePublicKey`, `signFrameTransactionHash` and `linkFrameAccount` methods and messenger actions, which call the optional keyring methods of the same name.
-  - Add experimental post-quantum keyrings `MLDSA44Keyring` and `LeanSPHINCSKeyring`, with keys derived from the SRP with ERC-8499 (HKDF-SHA512), using a key type naming the algorithm, its parameter set and a key version; `LeanSPHINCSKeyring` loads leanSPHINCS from an injected WebAssembly module. Account addresses are the PQ account factory's CREATE2 addresses, from `getPQAccountAddress`.
+  - Add experimental post-quantum keyrings `MLDSA44Keyring` and `LeanSPHINCSKeyring`, with keys derived from the SRP with ERC-8499 (HKDF-SHA512), using a key type naming the algorithm, its parameter set and a key version; `LeanSPHINCSKeyring` loads leanSPHINCS from an injected WebAssembly module. Account addresses are those of accounts created by the canonical EIP-8130 Keystore with the key as their only actor, from `getPQAccountAddress`.
   - Support linking HD accounts of any SRP to a post-quantum keyring, which then signs their frame transactions with the key of their BIP-44 address index, such as for EOAs upgraded with EIP-7702 to an account validating post-quantum signatures; list them in a keyring's `frameAccounts` in state.
   - Add the ERC-8499 root secret of every SRP to keyrings with an `addRoot` method, deriving it again on every unlock rather than storing it.
 

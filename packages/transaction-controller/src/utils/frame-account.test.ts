@@ -12,9 +12,6 @@ const FROM_MOCK = '0x1234567890123456789012345678901234567890';
 const DELEGATOR_MOCK = '0xF270A40e88cc774D18eCFce416621E37c4cBfB1D';
 const DELEGATOR_CODE_MOCK: Hex = `0x${'5f'.repeat(100)}`;
 const DELEGATION_CODE_MOCK = `0xef0100${DELEGATOR_MOCK.slice(2)}` as Hex;
-const KEY_HASH_0X12_MOCK =
-  '0x5fa2358263196dbbf23d1ca7a509451f7a2f64c15837bfbb81298b1e3e24e4fa';
-const KEY_HASH_MOCK = `0x${'11'.repeat(32)}`;
 const LEAN_SPHINCS_AUTHENTICATOR = '0x345aAf9D8b1c9b747865B12C33ae7f011039E5DB';
 const ML_DSA_44_AUTHENTICATOR = '0x644fAd4B11768342CDa03a9aE42CeF49e3a4bd5F';
 const VALIDATE_FRAME_SELECTOR = '0x634b01e8';
@@ -53,17 +50,6 @@ function createTransaction(
  */
 function encodeActorConfig(authenticator: string): Hex {
   return `0x${authenticator.slice(2).toLowerCase().padStart(64, '0')}${'0'.repeat(128)}`;
-}
-
-/**
- * Encode the factory account key, `algorithm || keyHash`.
- *
- * @param algorithm - Algorithm ID.
- * @param keyHash - Key hash.
- * @returns ABI-encoded result.
- */
-function encodeKey(algorithm: number, keyHash: string = KEY_HASH_MOCK): Hex {
-  return `0x${algorithm.toString(16).padStart(64, '0')}${keyHash.slice(2)}`;
 }
 
 describe('Frame account utils', () => {
@@ -112,12 +98,9 @@ describe('Frame account utils', () => {
   });
 
   describe('getFrameAccount', () => {
-    it.each([
-      { algorithm: 1, type: ML_DSA_44_KEYRING_TYPE },
-      { algorithm: 2, type: LEAN_SPHINCS_KEYRING_TYPE },
-    ])(
-      'returns the PQ account for $type accounts',
-      async ({ algorithm, type }) => {
+    it.each([ML_DSA_44_KEYRING_TYPE, LEAN_SPHINCS_KEYRING_TYPE])(
+      'returns the PQ account for %s accounts',
+      async (type) => {
         keyrings = [{ accounts: [FROM_MOCK], type }];
 
         const account = await getFrameAccount({
@@ -125,12 +108,14 @@ describe('Frame account utils', () => {
           transactionMeta: createTransaction(),
         });
 
-        expect(
-          account?.getValidationFrames({
-            isDeployed: false,
-            publicKey: '0x12',
-          })[0].data,
-        ).toBe(encodeKey(algorithm, KEY_HASH_0X12_MOCK));
+        const frames = account?.getValidationFrames({
+          chainId: '0x539',
+          isDeployed: true,
+          publicKey: '0x12',
+        });
+
+        expect(frames).toHaveLength(1);
+        expect(frames?.[0].data).toBe(VALIDATE_FRAME_SELECTOR);
         expect(rpcRequestMock).not.toHaveBeenCalled();
       },
     );
@@ -144,8 +129,11 @@ describe('Frame account utils', () => {
       });
 
       expect(
-        account?.getValidationFrames({ isDeployed: true, publicKey: '0x' })[0]
-          .data,
+        account?.getValidationFrames({
+          chainId: '0x539',
+          isDeployed: true,
+          publicKey: '0x',
+        })[0].data,
       ).toBe(VALIDATE_FRAME_SELECTOR);
     });
 
@@ -159,8 +147,11 @@ describe('Frame account utils', () => {
       });
 
       expect(
-        account?.getValidationFrames({ isDeployed: true, publicKey: '0x' })[0]
-          .data,
+        account?.getValidationFrames({
+          chainId: '0x539',
+          isDeployed: true,
+          publicKey: '0x',
+        })[0].data,
       ).toBe(VALIDATE_FRAME_SELECTOR);
     });
 

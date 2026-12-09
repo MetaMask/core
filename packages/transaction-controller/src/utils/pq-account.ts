@@ -1,10 +1,15 @@
-import { bytesToHex, concatBytes, hexToBytes } from '@metamask/utils';
+import { defaultAbiCoder } from '@ethersproject/abi';
+import { add0x, bytesToHex, hexToBytes, remove0x } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
 
 import { FrameFlags, FrameMode } from './frame.js';
 import type { FrameAccount } from './frame.js';
-import { getPQAlgorithmId, getPQSignatures } from './pq-algorithm.js';
+import {
+  getPQ7702Account,
+  getPQ7702AuthenticatorAddress,
+  getPQ7702KeystoreAddress,
+} from './pq-7702-account.js';
 
 /**
  * Deployment config of the PQ account on the local devnet.
@@ -13,93 +18,117 @@ import { getPQAlgorithmId, getPQSignatures } from './pq-algorithm.js';
  * remote feature flags, like the EIP-7702 upgrade contracts.
  */
 export const PQ_ACCOUNT_CONFIG = {
-  /** Gas limits of the frame deploying the account through the factory. */
-  deployFrameGas: { execution: 63_000, state: 500_000 },
+  /**
+   * Account code, an ERC-1167 proxy to the PQ EIP-7702 DeleGator. Must match
+   * the code the PQ keyrings derive account addresses from.
+   */
+  code: '0x363d3d373d3d3d363d73f270a40e88cc774d18ecfce416621e37c4cbfb1d5af43d82803e903d91602b57fd5bf3' as Hex,
 
   /**
-   * Stateless CREATE2 factory deploying PQ accounts of any supported
-   * algorithm, with salt `keccak256(algorithm || keyHash)`. Must match the
-   * factory the PQ keyrings derive account addresses from.
+   * Execution gas limits of the VERIFY frame, keyed by keyring type. The
+   * deploy frame gets the rest of the mempool validation cap.
    */
-  factoryAddress: '0x57Be249256bEC2F121007744fF64D139975f5E0c' as Hex,
+  verifyFrameGas: {
+    'ML-DSA-44 Keyring': 32_000,
+    'leanSPHINCS Keyring': 50_000,
+  } as Record<string, number>,
 
-  /**
-   * Account init code; the factory appends the 32-byte algorithm ID and key
-   * hash.
-   */
-  initCode:
-    '0x604060a48060155f398138603f19018239015ff3fe361560a257604038603f190161200039612000516120205190806001146093576002146029575f80fd5b601390611e3c9060205b60015fb4608f57828101928360035fb403608f575f9081838180b56008b083528260208101b55f2003608f576020915f836120009382855201915afa15608f5760203d03608f5760016120005103608f576006600ab0b35f80aa005b5f80fd5b50601290610974906105206033565b00' as Hex,
+  /** State gas limit of the deploy frame. */
+  deployFrameStateGas: 500_000,
 
-  /** Gas limits of the VERIFY frame; with the deploy frame, must fit the 100k mempool validation cap. */
-  verifyFrameGas: { execution: 36_000, state: 0 },
+  /** `createAccount` user salt. */
+  userSalt: `0x${'00'.repeat(32)}`,
 };
 
-/** VERIFY frame data must be non-empty so the account takes the verify path. */
-const VERIFY_FRAME_DATA: Hex = '0x01';
+/** Mempool cap of the validation prefix execution gas, with signatures. */
+const MAX_VERIFY_GAS = 150_000;
+
+/** Execution gas charged per ARBITRARY signature entry. */
+const SIGNATURE_GAS = 100;
+
+/**
+ * Keystore `createAccount(bytes32,bytes,(bytes32,address,uint16,bytes)[])`
+ * selector.
+ */
+const CREATE_ACCOUNT_SELECTOR = '0x28ecd68b';
 
 /**
  * Get the experimental post-quantum account for the keys of a keyring type.
  *
- * A minimal contract deployed by a CREATE2 factory, whose address commits to
- * its algorithm and the keccak256 hash of its public key. Its VERIFY frame
- * reads a single ARBITRARY signature entry holding `publicKey || signature`
- * and checks it with the algorithm's precompile.
+ * Created by the canonical EIP-8130 Keystore's `createAccount`, with the key
+ * as its only actor, an unrestricted admin with the algorithm's
+ * authenticator, so its address commits to the key. Its code is a proxy to
+ * the PQ EIP-7702 DeleGator, so it validates frame transactions like
+ * upgraded EOAs, authenticating its key with the Keystore. Until created, a
+ * deploy frame creates it.
  *
  * @param keyringType - Type of the keyring holding the key, which determines
- * the signature algorithm.
+ * the authenticator.
  * @returns Frame account.
  */
 export function getPQAccount(keyringType: string): FrameAccount {
-  return {
-    getSignatures: getPQSignatures,
+  const account = getPQ7702Account(keyringType);
+  const verifyGas = PQ_ACCOUNT_CONFIG.verifyFrameGas[keyringType];
 
-    getValidationFrames: ({ isDeployed, publicKey }) => [
-      ...(isDeployed
-        ? []
-        : [
-            {
-              data: bytesToHex(getPQAccountKey(publicKey, keyringType)),
-              gasLimit: PQ_ACCOUNT_CONFIG.deployFrameGas.execution,
-              flags: FrameFlags.None,
-              mode: FrameMode.Default,
-              stateGasLimit: PQ_ACCOUNT_CONFIG.deployFrameGas.state,
-              target: PQ_ACCOUNT_CONFIG.factoryAddress,
-              value: 0n,
-            },
-          ]),
-      {
-        data: VERIFY_FRAME_DATA,
-        gasLimit: PQ_ACCOUNT_CONFIG.verifyFrameGas.execution,
-        flags: FrameFlags.ApproveExecutionAndPayment,
-        mode: FrameMode.Verify,
-        stateGasLimit: PQ_ACCOUNT_CONFIG.verifyFrameGas.state,
-        value: 0n,
-      },
-    ],
+  return {
+    getSignatures: account.getSignatures,
+
+    getValidationFrames: ({ chainId, isDeployed, publicKey }) => {
+      const [verifyFrame] = account.getValidationFrames({
+        chainId,
+        isDeployed,
+        publicKey,
+      });
+
+      const keystore = getPQ7702KeystoreAddress(chainId);
+
+      if (!keystore) {
+        throw new Error(`EIP-8130 Keystore is not supported on ${chainId}`);
+      }
+
+      return [
+        ...(isDeployed
+          ? []
+          : [
+              {
+                data: getCreateAccountData(publicKey, keyringType),
+                gasLimit: MAX_VERIFY_GAS - SIGNATURE_GAS - verifyGas,
+                flags: FrameFlags.None,
+                mode: FrameMode.Default,
+                stateGasLimit: PQ_ACCOUNT_CONFIG.deployFrameStateGas,
+                target: keystore,
+                value: 0n,
+              },
+            ]),
+        { ...verifyFrame, gasLimit: verifyGas },
+      ];
+    },
   };
 }
 
 /**
- * Get the key hash committed to by a PQ account.
+ * Get the Keystore `createAccount` call data creating the account of a key.
  *
- * @param publicKey - Public key.
- * @returns keccak256 of the public key.
- */
-export function getPQKeyHash(publicKey: Hex): Hex {
-  return bytesToHex(keccak256(hexToBytes(publicKey)));
-}
-
-/**
- * Get the 64-byte account key, `algorithm || keyHash`, passed to the factory
- * and appended to the account code.
- *
- * @param publicKey - Public key.
+ * @param publicKey - Public key, whose keccak256 hash is the actor ID.
  * @param keyringType - Type of the keyring holding the key.
- * @returns Account key.
+ * @returns Call data.
  */
-function getPQAccountKey(publicKey: Hex, keyringType: string): Uint8Array {
-  const algorithmWord = new Uint8Array(32);
-  algorithmWord[31] = getPQAlgorithmId(keyringType);
+function getCreateAccountData(publicKey: Hex, keyringType: string): Hex {
+  const args = defaultAbiCoder.encode(
+    ['bytes32', 'bytes', 'tuple(bytes32,address,uint16,bytes)[]'],
+    [
+      PQ_ACCOUNT_CONFIG.userSalt,
+      PQ_ACCOUNT_CONFIG.code,
+      [
+        [
+          bytesToHex(keccak256(hexToBytes(publicKey))),
+          getPQ7702AuthenticatorAddress(keyringType),
+          0,
+          '0x',
+        ],
+      ],
+    ],
+  );
 
-  return concatBytes([algorithmWord, hexToBytes(getPQKeyHash(publicKey))]);
+  return add0x(remove0x(CREATE_ACCOUNT_SELECTOR) + remove0x(args));
 }

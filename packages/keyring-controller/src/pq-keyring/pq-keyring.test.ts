@@ -16,6 +16,9 @@ import { getPQAccountAddress } from './account-address.js';
 import type { PQSignatureAlgorithm } from './algorithm.js';
 import { PQKeyring } from './pq-keyring.js';
 
+const LEAN_SPHINCS_AUTHENTICATOR = '0x345aAf9D8b1c9b747865B12C33ae7f011039E5DB';
+const ML_DSA_44_AUTHENTICATOR = '0x644fAd4B11768342CDa03a9aE42CeF49e3a4bd5F';
+
 const ADDRESS_MOCK = '0x00000000000000000000000000000000000000aa';
 
 const HASH_MOCK =
@@ -97,13 +100,14 @@ async function createKeyring(): Promise<PQKeyring> {
 }
 
 describe('getPQAccountAddress', () => {
-  it('derives the PQ account factory CREATE2 address', () => {
-    expect(getPQAccountAddress('0x12', 1)).toBe(
-      '0x8fb59644f4e538b28766480e8b3823d4126018f5',
+  it('derives the EIP-8130 Keystore createAccount address', () => {
+    // Created on the devnet by the canonical Keystore.
+    expect(getPQAccountAddress('0x123456', ML_DSA_44_AUTHENTICATOR)).toBe(
+      '0xc747bf808186e81bb62b02dd64fcec2d18d1e3af',
     );
-    expect(getPQAccountAddress('0x12', 2)).toBe(
-      '0x92bf9b649f881b15f08a794b7b2a2125dbde11e5',
-    );
+    expect(
+      getPQAccountAddress('0x123456', LEAN_SPHINCS_AUTHENTICATOR),
+    ).not.toBe('0xc747bf808186e81bb62b02dd64fcec2d18d1e3af');
   });
 });
 
@@ -186,7 +190,9 @@ describe('PQKeyring', () => {
 
     expect(hexToBytes(publicKey)).toHaveLength(32);
     expect(hexToBytes(signature)).toHaveLength(7740);
-    expect(getPQAccountAddress(publicKey, 2)).toBe(address);
+    expect(getPQAccountAddress(publicKey, LEAN_SPHINCS_AUTHENTICATOR)).toBe(
+      address,
+    );
   });
 
   it('signs for linked accounts with independent keys', async () => {
@@ -317,7 +323,7 @@ describe('PQKeyring', () => {
   it('derives ERC-8499 stateless key seeds', async () => {
     const keyring = new PQKeyring({
       algorithm: SEED_ALGORITHM_MOCK,
-      algorithmId: 1,
+      authenticator: ML_DSA_44_AUTHENTICATOR,
       type: 'Test Keyring',
     });
     keyring.addRoot(ENTROPY_SOURCE_MOCK, SEED_MOCK);
@@ -338,7 +344,9 @@ describe('PQKeyring', () => {
     const publicKey = await keyring.getFramePublicKey(address);
 
     expect(hexToBytes(publicKey)).toHaveLength(1312);
-    expect(getPQAccountAddress(publicKey, 1)).toBe(address);
+    expect(getPQAccountAddress(publicKey, ML_DSA_44_AUTHENTICATOR)).toBe(
+      address,
+    );
   });
 
   it('signs a hash that verifies with the public key', async () => {
@@ -373,7 +381,7 @@ describe('PQKeyring', () => {
 
     const keyring = new PQKeyring({
       algorithm,
-      algorithmId: 1,
+      authenticator: ML_DSA_44_AUTHENTICATOR,
       type: 'Test Keyring',
     });
     await withRoot(keyring, { accounts: [accountKey(0)] });
@@ -381,7 +389,7 @@ describe('PQKeyring', () => {
     const [address] = await keyring.getAccounts();
 
     expect(keyring.type).toBe('Test Keyring');
-    expect(address).toBe(getPQAccountAddress('0x01', 1));
+    expect(address).toBe(getPQAccountAddress('0x01', ML_DSA_44_AUTHENTICATOR));
     expect(await keyring.getFramePublicKey(address)).toBe('0x01');
     expect(await keyring.signFrameTransactionHash(address, '0x03')).toBe(
       '0x0203',

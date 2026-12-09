@@ -62,11 +62,13 @@ export type FrameAccount = {
    * SENDER frames.
    *
    * @param request - Request.
+   * @param request.chainId - Chain ID of the transaction.
    * @param request.isDeployed - Whether the account already has code.
    * @param request.publicKey - Public key of the account.
    * @returns Validation frames.
    */
   getValidationFrames: (request: {
+    chainId: Hex;
     isDeployed: boolean;
     publicKey: Hex;
   }) => FrameData[];
@@ -110,7 +112,7 @@ export function buildFrameTransaction(
   return createFrame8141Tx(
     {
       frames: [
-        ...account.getValidationFrames({ isDeployed, publicKey }),
+        ...account.getValidationFrames({ chainId, isDeployed, publicKey }),
         ...senderFrames,
       ],
       maxFeePerBlobGas: 0n,

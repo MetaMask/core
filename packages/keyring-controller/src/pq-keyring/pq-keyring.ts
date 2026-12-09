@@ -19,8 +19,11 @@ export type PQKeyringOptions = {
   /** Signature algorithm. */
   algorithm: PQSignatureAlgorithm;
 
-  /** On-chain ID of the algorithm, committed to by account addresses. */
-  algorithmId: number;
+  /**
+   * EIP-8130 Keystore authenticator of the algorithm, committed to by account
+   * addresses.
+   */
+  authenticator: Hex;
 
   /** Keyring type. */
   type: string;
@@ -87,7 +90,7 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
 
   readonly #algorithm: PQSignatureAlgorithm;
 
-  readonly #algorithmId: number;
+  readonly #authenticator: Hex;
 
   #accounts: PQAccount[] = [];
 
@@ -95,9 +98,9 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
 
   readonly #roots: PQKeyringRoot[] = [];
 
-  constructor({ algorithm, algorithmId, type }: PQKeyringOptions) {
+  constructor({ algorithm, authenticator, type }: PQKeyringOptions) {
     this.#algorithm = algorithm;
-    this.#algorithmId = algorithmId;
+    this.#authenticator = authenticator;
     this.type = type;
   }
 
@@ -273,7 +276,7 @@ export class PQKeyring implements Keyring, Required<FrameTransactionKeyring> {
       ...key,
       address: getPQAccountAddress(
         bytesToHex(keyPair.publicKey),
-        this.#algorithmId,
+        this.#authenticator,
       ),
     };
   }

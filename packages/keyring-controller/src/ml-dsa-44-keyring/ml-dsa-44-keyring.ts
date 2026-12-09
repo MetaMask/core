@@ -9,8 +9,8 @@ export const ML_DSA_44_KEYRING_TYPE = 'ML-DSA-44 Keyring';
 /** ML-DSA-44 algorithm name. */
 export const ML_DSA_44_NAME = 'ML-DSA-44';
 
-/** On-chain ID of ML-DSA-44, in the PQ account factory and DeleGator. */
-const ML_DSA_44_ALGORITHM_ID = 1;
+/** EIP-8130 Keystore authenticator of ML-DSA-44 keys. */
+const ML_DSA_44_AUTHENTICATOR = '0x644fAd4B11768342CDa03a9aE42CeF49e3a4bd5F';
 
 /** ML-DSA-44 (NIST FIPS 204, security category 2). */
 export const ML_DSA_44: PQSignatureAlgorithm = {
@@ -27,7 +27,7 @@ export class MLDSA44Keyring extends PQKeyring {
   constructor() {
     super({
       algorithm: ML_DSA_44,
-      algorithmId: ML_DSA_44_ALGORITHM_ID,
+      authenticator: ML_DSA_44_AUTHENTICATOR,
       type: ML_DSA_44_KEYRING_TYPE,
     });
   }

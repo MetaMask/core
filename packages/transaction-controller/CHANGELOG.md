@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Disable ECDSA by delegating to the PQ ECDSA migrator, which registers the key and adopts the DeleGator's code with EIP-8298 SETCODEFROM; detect accounts with the adopted code as upgraded.
   - Add `keyringType` option to `getPQ7702RegisterKeyData`, and `getPQ7702MigratorAddress`, `getPQ7702Key`, `getPQ7702RegisterKeyKeyringType`, `isPQ7702AdoptedCode`, `getPQAccount`, `getPQAlgorithmId` and `getPQKeyringType` utilities.
   - Register keys as actors in the canonical EIP-8130 Keystore with the ML-DSA-44 and leanSPHINCS authenticators instead of on the DeleGator: `getPQ7702RegisterKeyData` now encodes an ECDSA-signed `applySignedAccountChanges` batch, optionally revoking the EOA's ECDSA actor, `getPQ7702KeyRegistrationHash` returns its digest, and frame signature entries are prefixed with the authenticator.
+  - Create PQ accounts with the canonical EIP-8130 Keystore's `createAccount`, with the key as their only actor and an ERC-1167 proxy to the PQ EIP-7702 DeleGator as their code, so they validate like upgraded EOAs; add a `chainId` to `FrameAccount.getValidationFrames` requests.
   - Replace `PQ_7702_ACCOUNT` and `getPQ7702Key` with `getPQ7702Account` and `getPQ7702KeyAuthenticator`, and add `getPQ7702AuthenticatorAddress`, `getPQ7702AuthenticatorKeyringType`, `getPQ7702ChangeSequence`, `getPQ7702KeystoreAddress` and `getPQ7702RegisterKeyRecipient` utilities.
 
 ### Changed
