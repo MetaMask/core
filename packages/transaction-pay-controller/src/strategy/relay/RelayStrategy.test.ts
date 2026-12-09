@@ -9,10 +9,7 @@ import type {
 } from '../../types.js';
 import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
-import {
-  getQuoteSourceAmount,
-  getQuoteSourceAssetId,
-} from '../../utils/quote-request.js';
+import { isDirectEvmQuote } from '../../utils/quote-request.js';
 import { isTrueExactOutputSupported } from '../../utils/trade-type.js';
 import { getRelayQuotes } from './relay-quotes.js';
 import { submitRelayQuotes } from './relay-submit.js';
@@ -30,8 +27,7 @@ describe('RelayStrategy', () => {
   const getRelayQuotesMock = vi.mocked(getRelayQuotes);
   const submitRelayQuotesMock = vi.mocked(submitRelayQuotes);
   const getPayStrategiesConfigMock = vi.mocked(getPayStrategiesConfig);
-  const getQuoteSourceAmountMock = vi.mocked(getQuoteSourceAmount);
-  const getQuoteSourceAssetIdMock = vi.mocked(getQuoteSourceAssetId);
+  const isDirectEvmQuoteMock = vi.mocked(isDirectEvmQuote);
   const isTrueExactOutputSupportedMock = vi.mocked(isTrueExactOutputSupported);
 
   const messenger = {} as never;
@@ -46,12 +42,7 @@ describe('RelayStrategy', () => {
   beforeEach(() => {
     vi.resetAllMocks();
 
-    getQuoteSourceAmountMock.mockReturnValue({
-      sourceAmountHuman: '1',
-      sourceAmountRaw: '100',
-      targetTokenAddress: '0xdef',
-    });
-    getQuoteSourceAssetIdMock.mockReturnValue('eip155:1/erc20:0xabc');
+    isDirectEvmQuoteMock.mockReturnValue(true);
     isTrueExactOutputSupportedMock.mockReturnValue(true);
 
     getPayStrategiesConfigMock.mockReturnValue({
@@ -123,23 +114,13 @@ describe('RelayStrategy', () => {
     expect(strategy.supports(request)).toBe(false);
   });
 
-  it('returns false when a request has a non-EVM source asset', () => {
-    getQuoteSourceAssetIdMock.mockReturnValue(
-      'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
-    );
+  it('returns false when the request is not a direct EVM quote', () => {
+    isDirectEvmQuoteMock.mockReturnValue(false);
 
     const strategy = new RelayStrategy();
 
     expect(strategy.supports(request)).toBe(false);
-  });
-
-  it('returns true when there is no source amount', () => {
-    getQuoteSourceAmountMock.mockReturnValue(undefined);
-
-    const strategy = new RelayStrategy();
-
-    expect(strategy.supports(request)).toBe(true);
-    expect(getQuoteSourceAssetIdMock).not.toHaveBeenCalled();
+    expect(isDirectEvmQuoteMock).toHaveBeenCalledWith(request);
   });
 
   it('delegates getRefreshInterval', async () => {

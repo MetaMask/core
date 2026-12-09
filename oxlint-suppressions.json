@@ -7100,11 +7100,6 @@
       "count": 1
     }
   },
-  "packages/transaction-pay-controller/src/strategy/across/AcrossStrategy.test.ts": {
-    "no-unused-vars": {
-      "count": 1
-    }
-  },
   "packages/transaction-pay-controller/src/strategy/across/AcrossStrategy.ts": {
     "typescript/return-await": {
       "count": 2

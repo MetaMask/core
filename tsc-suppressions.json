@@ -1017,9 +1017,6 @@
     },
     "TS2352": {
       "count": 2
-    },
-    "TS2741": {
-      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/relay/relay-submit-execute.test.ts": {

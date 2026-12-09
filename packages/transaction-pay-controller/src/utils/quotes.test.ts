@@ -11,6 +11,7 @@ import { mockModuleExcept } from '../../tests/mock-module-except.js';
 import { PaymentOverride, TransactionPayStrategy } from '../constants.js';
 import type {
   GetBalanceCallback,
+  PayStrategyGetQuotesRequest,
   TransactionPaySourceAmount,
   TransactionData,
   TransactionPayControllerGetStateAction,
@@ -22,6 +23,12 @@ import type {
 } from '../types.js';
 import { getAssetAccount, getEvmAccountAddress } from './account.js';
 import type { AssetAccount } from './account.js';
+import {
+  getQuoteIsHyperliquidSource,
+  getQuoteSourceAccountId,
+  getQuoteSourceAssetId,
+  getQuoteTarget,
+} from './quote-request.js';
 import type { UpdateQuotesRequest } from './quotes.js';
 import { refreshQuotes, updateQuotes } from './quotes.js';
 import { QuoteRoutingHelper } from './quotes.js';
@@ -2344,23 +2351,15 @@ describe('Quotes Utils', () => {
         },
       });
 
-      expect(getQuotesMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          requests: [
-            expect.objectContaining({
-              sourceAccountId: `lighter:mainnet:${TRANSACTION_META_MOCK.txParams.from}`,
-              sourceAssetId: LIGHTER_ASSET_ID_MOCK,
-            }),
-          ],
-        }),
+      const [request] = getQuotesMock.mock.calls[0] as [
+        PayStrategyGetQuotesRequest,
+      ];
+
+      expect(getQuoteSourceAccountId(request)).toBe(
+        `lighter:mainnet:${TRANSACTION_META_MOCK.txParams.from}`,
       );
-      expect(getQuotesMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          requests: [
-            expect.not.objectContaining({ isHyperliquidSource: true }),
-          ],
-        }),
-      );
+      expect(getQuoteSourceAssetId(request)).toBe(LIGHTER_ASSET_ID_MOCK);
+      expect(getQuoteIsHyperliquidSource(request)).toBeUndefined();
     });
 
     it('requests the USDC that stands in for a Hyperliquid payment token as a Hyperliquid source', async () => {
@@ -2374,17 +2373,16 @@ describe('Quotes Utils', () => {
         },
       });
 
-      expect(getQuotesMock).toHaveBeenCalledWith(
-        expect.objectContaining({
-          requests: [
-            expect.objectContaining({
-              isHyperliquidSource: true,
-              sourceAccountId: `eip155:42161:${TRANSACTION_META_MOCK.txParams.from}`,
-              sourceAssetId:
-                'eip155:42161/erc20:0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
-            }),
-          ],
-        }),
+      const [request] = getQuotesMock.mock.calls[0] as [
+        PayStrategyGetQuotesRequest,
+      ];
+
+      expect(getQuoteIsHyperliquidSource(request)).toBe(true);
+      expect(getQuoteSourceAccountId(request)).toBe(
+        `eip155:42161:${TRANSACTION_META_MOCK.txParams.from}`,
+      );
+      expect(getQuoteSourceAssetId(request)).toBe(
+        'eip155:42161/erc20:0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
       );
     });
 
@@ -2414,14 +2412,16 @@ describe('Quotes Utils', () => {
         },
       });
 
-      expect(getQuotesMock).toHaveBeenCalledWith(
+      const [request] = getQuotesMock.mock.calls[0] as [
+        PayStrategyGetQuotesRequest,
+      ];
+
+      expect(request.transactionData.paymentOverride).toBe(
+        PaymentOverride.MoneyAccount,
+      );
+      expect(getQuoteTarget(request)).toStrictEqual(
         expect.objectContaining({
-          requests: [
-            expect.objectContaining({
-              paymentOverride: PaymentOverride.MoneyAccount,
-              targetAssetIdOverride: LIGHTER_ASSET_ID_MOCK,
-            }),
-          ],
+          targetAssetIdOverride: LIGHTER_ASSET_ID_MOCK,
         }),
       );
     });
@@ -2813,7 +2813,6 @@ describe('Quotes Utils', () => {
     it('returns false for non-post-quote flows', () => {
       expect(
         QuoteRoutingHelper.shouldSkipNoOpQuote({
-          hasSourceAmount: false,
           isPostQuote: false,
           isMaxAmount: true,
           tokens: [mockToken],
@@ -2824,20 +2823,8 @@ describe('Quotes Utils', () => {
     it('returns false for non-max post-quote flows', () => {
       expect(
         QuoteRoutingHelper.shouldSkipNoOpQuote({
-          hasSourceAmount: false,
           isPostQuote: true,
           isMaxAmount: false,
-          tokens: [mockToken],
-        }),
-      ).toBe(false);
-    });
-
-    it('returns false when a source amount is present', () => {
-      expect(
-        QuoteRoutingHelper.shouldSkipNoOpQuote({
-          hasSourceAmount: true,
-          isPostQuote: true,
-          isMaxAmount: true,
           tokens: [mockToken],
         }),
       ).toBe(false);
@@ -2846,7 +2833,6 @@ describe('Quotes Utils', () => {
     it('returns true when no tokens present', () => {
       expect(
         QuoteRoutingHelper.shouldSkipNoOpQuote({
-          hasSourceAmount: false,
           isPostQuote: true,
           isMaxAmount: true,
           tokens: [],
@@ -2859,7 +2845,6 @@ describe('Quotes Utils', () => {
         QuoteRoutingHelper.shouldSkipNoOpQuote({
           isPostQuote: false,
           isMaxAmount: false,
-          requests: [],
           tokens: [],
         }),
       ).toBe(false);
@@ -2871,7 +2856,6 @@ describe('Quotes Utils', () => {
           isPostQuote: false,
           isMaxAmount: false,
           nestedTransactions: [],
-          requests: [],
           tokens: [
             {
               ...mockToken,
@@ -2888,7 +2872,6 @@ describe('Quotes Utils', () => {
           isPostQuote: true,
           isMaxAmount: false,
           nestedTransactions: [],
-          requests: [],
           tokens: [
             {
               ...mockToken,
@@ -2902,7 +2885,6 @@ describe('Quotes Utils', () => {
     it('returns true for pending max post-quote with zero-amount tokens', () => {
       expect(
         QuoteRoutingHelper.shouldSkipNoOpQuote({
-          hasSourceAmount: false,
           isPostQuote: true,
           isMaxAmount: true,
           tokens: [mockToken],
@@ -2921,7 +2903,6 @@ describe('Quotes Utils', () => {
 
       expect(
         QuoteRoutingHelper.shouldSkipNoOpQuote({
-          hasSourceAmount: false,
           isPostQuote: true,
           isMaxAmount: true,
           tokens: [directRouteToken],
@@ -2937,7 +2918,6 @@ describe('Quotes Utils', () => {
 
       expect(
         QuoteRoutingHelper.shouldSkipNoOpQuote({
-          hasSourceAmount: false,
           isPostQuote: true,
           isMaxAmount: true,
           tokens: [mockToken, nonZeroToken],

@@ -1,11 +1,8 @@
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { Hex } from '@metamask/utils';
-import { numberToHex, parseCaipAssetType } from '@metamask/utils';
 
-import { NATIVE_TOKEN_ADDRESS } from '../src/constants.js';
 import type {
   PayStrategyGetQuotesRequest,
-  QuoteRequest,
   TransactionData,
   TransactionPayControllerMessenger,
   TransactionPaymentToken,
@@ -88,145 +85,6 @@ export function buildStrategyRequest({
       paymentToken: STRATEGY_REQUEST_PAYMENT_TOKEN_MOCK,
       sourceAmounts: [STRATEGY_REQUEST_SOURCE_AMOUNT_MOCK],
       tokens: [STRATEGY_REQUEST_REQUIRED_TOKEN_MOCK],
-      ...transactionData,
-    },
-  };
-}
-
-/**
- * Build a strategy quote request whose derived quote request matches a quote
- * request fixture.
- *
- * Output-only fields (`hyperliquidActivationFeeUsd`, `recipient`,
- * `skipProcessTransactions`) and `sourceAccountId` are derived, so they are
- * ignored. An `accountOverride` must be provided as an account ID through
- * `options.transactionData`. The transaction is sent from `from`, except for
- * a non-post-quote request with an account override, where `from` is the
- * override account and the transaction keeps its own sender.
- *
- * @param quoteRequest - Quote request fixture.
- * @param options - Options bag.
- * @param options.messenger - Controller messenger.
- * @param options.signal - Abort signal.
- * @param options.transaction - Transaction metadata.
- * @param options.transactionData - Transaction pay data overrides.
- * @returns The strategy quote request.
- */
-export function buildStrategyRequestFromQuoteRequest(
-  quoteRequest: QuoteRequest,
-  {
-    messenger,
-    signal,
-    transaction,
-    transactionData,
-  }: {
-    messenger: TransactionPayControllerMessenger;
-    signal?: AbortSignal;
-    transaction: TransactionMeta;
-    transactionData?: Partial<TransactionData>;
-  },
-): PayStrategyGetQuotesRequest {
-  const {
-    atomic,
-    from,
-    isHyperliquidSource,
-    isMaxAmount,
-    isPolymarketDepositWallet,
-    isPostQuote,
-    isTrueExactOutput,
-    paymentOverride,
-    refundTo,
-    sourceAssetId,
-    sourceBalanceRaw,
-    sourceTokenAmount,
-    targetAmountMinimum,
-    targetChainId,
-    targetTokenAddress,
-  } = quoteRequest;
-
-  const flags = {
-    atomic,
-    isHyperliquidSource,
-    isMaxAmount,
-    isPolymarketDepositWallet,
-    isPostQuote,
-    isTrueExactOutput,
-    paymentOverride,
-    refundTo,
-  };
-
-  const hasAccountOverride =
-    !isPostQuote && Boolean(transactionData?.accountOverride);
-
-  const strategyTransaction = {
-    ...transaction,
-    txParams: {
-      ...transaction.txParams,
-      from: hasAccountOverride ? transaction.txParams.from : from,
-    },
-  };
-
-  if (isPostQuote) {
-    const { assetNamespace, assetReference, chain } =
-      parseCaipAssetType(sourceAssetId);
-
-    return {
-      messenger,
-      signal,
-      transaction: strategyTransaction,
-      transactionData: {
-        ...flags,
-        isLoading: false,
-        paymentToken: {
-          ...STRATEGY_REQUEST_PAYMENT_TOKEN_MOCK,
-          assetId: `eip155:${BigInt(targetChainId).toString()}/erc20:${targetTokenAddress}`,
-        },
-        sourceAmounts: [
-          {
-            sourceAmountHuman: '0',
-            sourceAmountRaw: sourceTokenAmount,
-            sourceBalanceRaw,
-            sourceChainId: numberToHex(Number(chain.reference)),
-            sourceTokenAddress:
-              assetNamespace === 'slip44'
-                ? NATIVE_TOKEN_ADDRESS
-                : (assetReference as Hex),
-            targetTokenAddress,
-          },
-        ],
-        tokens: [],
-        ...transactionData,
-      },
-    };
-  }
-
-  return {
-    messenger,
-    signal,
-    transaction: strategyTransaction,
-    transactionData: {
-      ...flags,
-      isLoading: false,
-      paymentToken: {
-        ...STRATEGY_REQUEST_PAYMENT_TOKEN_MOCK,
-        assetId: sourceAssetId,
-        balanceRaw: sourceBalanceRaw,
-      },
-      sourceAmounts: [
-        {
-          sourceAmountHuman: '0',
-          sourceAmountRaw: sourceTokenAmount,
-          targetTokenAddress,
-        },
-      ],
-      tokens: [
-        {
-          ...STRATEGY_REQUEST_REQUIRED_TOKEN_MOCK,
-          address: targetTokenAddress,
-          amountRaw: targetAmountMinimum,
-          chainId: targetChainId,
-        },
-      ],
       ...transactionData,
     },
   };

@@ -45,6 +45,18 @@ export type QuoteAmounts = {
 };
 
 /**
+ * Source amount of a post-quote request, with the source token and balance
+ * that post-quote flows require.
+ */
+type PostQuoteSourceAmount = TransactionPaySourceAmount &
+  Required<
+    Pick<
+      TransactionPaySourceAmount,
+      'sourceBalanceRaw' | 'sourceChainId' | 'sourceTokenAddress'
+    >
+  >;
+
+/**
  * Target of a quote request.
  */
 export type QuoteTarget = Pick<
@@ -69,8 +81,13 @@ export function buildQuoteRequest(
   overrides: Partial<QuoteRequest> = {},
 ): QuoteRequest {
   const { messenger, transactionData } = request;
-  const { accountOverride, isMaxAmount, isPostQuote, paymentOverride, refundTo } =
-    transactionData;
+  const {
+    accountOverride,
+    isMaxAmount,
+    isPostQuote,
+    paymentOverride,
+    refundTo,
+  } = transactionData;
 
   const sourceAmount = getRequiredQuoteSourceAmount(request);
   const isHyperliquidSource = getQuoteIsHyperliquidSource(request);
@@ -298,17 +315,20 @@ export function getQuoteSourceAssetId(
   request: PayStrategyGetQuotesRequest,
 ): CaipAssetType {
   const { isPostQuote, paymentToken } = request.transactionData;
-  const sourceAmount = getRequiredQuoteSourceAmount(request);
 
   if (isPostQuote) {
+    const sourceAmount = getRequiredPostQuoteSourceAmount(request);
+
     return (
       sourceAmount.sourceAssetId ??
       buildCaipAssetType(
-        sourceAmount.sourceChainId as Hex,
-        sourceAmount.sourceTokenAddress as Hex,
+        sourceAmount.sourceChainId,
+        sourceAmount.sourceTokenAddress,
       )
     );
   }
+
+  getRequiredQuoteSourceAmount(request);
 
   const { assetId } = getRequiredPaymentToken(request);
 
@@ -327,11 +347,11 @@ export function getQuoteSourceAssetId(
 export function getQuoteSourceBalanceRaw(
   request: PayStrategyGetQuotesRequest,
 ): string {
-  const sourceAmount = getRequiredQuoteSourceAmount(request);
-
   if (request.transactionData.isPostQuote) {
-    return sourceAmount.sourceBalanceRaw as string;
+    return getRequiredPostQuoteSourceAmount(request).sourceBalanceRaw;
   }
+
+  getRequiredQuoteSourceAmount(request);
 
   return getRequiredPaymentToken(request).balanceRaw;
 }
@@ -468,7 +488,9 @@ export function getRequiredQuoteSourceAmount(
  * @param request - Strategy quote request.
  * @returns Whether the quote is a direct EVM quote.
  */
-export function isDirectEvmQuote(request: PayStrategyGetQuotesRequest): boolean {
+export function isDirectEvmQuote(
+  request: PayStrategyGetQuotesRequest,
+): boolean {
   if (!getQuoteSourceAmount(request)) {
     return true;
   }
@@ -491,11 +513,38 @@ function getRequiredPaymentToken(
 ): NonNullable<PayStrategyGetQuotesRequest['transactionData']['paymentToken']> {
   const { paymentToken } = request.transactionData;
 
+  /* istanbul ignore if: callers require a source amount first, which requires a payment token; defensive guard. */
   if (!paymentToken) {
     throw new Error(NO_SOURCE_AMOUNT_ERROR);
   }
 
   return paymentToken;
+}
+
+/**
+ * Get the source amount of a post-quote request.
+ *
+ * @param request - Strategy quote request.
+ * @returns The source amount, with its source token and balance.
+ * @throws If there is no source amount, or it has no source token or balance.
+ */
+function getRequiredPostQuoteSourceAmount(
+  request: PayStrategyGetQuotesRequest,
+): PostQuoteSourceAmount {
+  const sourceAmount = getRequiredQuoteSourceAmount(request);
+  const { sourceBalanceRaw, sourceChainId, sourceTokenAddress } = sourceAmount;
+
+  /* istanbul ignore if: post-quote source amounts without these fields are already discarded; defensive guard. */
+  if (!sourceBalanceRaw || !sourceChainId || !sourceTokenAddress) {
+    throw new Error(NO_SOURCE_AMOUNT_ERROR);
+  }
+
+  return {
+    ...sourceAmount,
+    sourceBalanceRaw,
+    sourceChainId,
+    sourceTokenAddress,
+  };
 }
 
 /**

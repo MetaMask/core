@@ -41,10 +41,7 @@ import {
   getAssetFiatRate,
   getEvmPaymentToken,
   getLiveTokenBalance,
-  getPostQuoteDestinationToken,
   getTokenFiatRate,
-  HYPERLIQUID_USDC_STAND_IN_ASSET_ID,
-  isHyperliquidAsset,
   isNonEvmPaymentToken,
   isPerpsBalanceAsset,
 } from './token.js';

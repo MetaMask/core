@@ -96,6 +96,34 @@ describe('strategy/server/perps', () => {
         }),
       ).toStrictEqual(TARGET_MOCK);
     });
+
+    it('rewrites the target to HyperCore for a post-quote Hyperliquid destination', () => {
+      expect(
+        getServerPerpsTarget({
+          ...TARGET_MOCK,
+          isPostQuote: true,
+          targetAmountMinimum: '0',
+          targetAssetIdOverride: 'hyperliq:mainnet/perps:usdc',
+          transaction: innocuousTransaction,
+        }),
+      ).toStrictEqual({
+        targetAmountMinimum: '0',
+        targetChainId: CHAIN_ID_HYPERCORE,
+        targetTokenAddress: SERVER_HYPERCORE_USDC_PERPS_ADDRESS,
+      });
+    });
+
+    it('keeps the target of a post-quote request to another destination', () => {
+      expect(
+        getServerPerpsTarget({
+          ...TARGET_MOCK,
+          isPostQuote: true,
+          targetAmountMinimum: '0',
+          targetAssetIdOverride: 'lighter:mainnet/perps:usdc',
+          transaction: innocuousTransaction,
+        }),
+      ).toStrictEqual({ ...TARGET_MOCK, targetAmountMinimum: '0' });
+    });
   });
 
   describe('getServerPerpsSource', () => {
@@ -113,42 +141,6 @@ describe('strategy/server/perps', () => {
         sourceAmountRaw: '100000000',
         sourceAssetId: `eip155:1337/erc20:${SERVER_HYPERCORE_USDC_PERPS_ADDRESS}`,
       });
-    });
-
-    it('rewrites the target to HyperCore for a post-quote Hyperliquid destination', () => {
-      const postQuoteRequest: QuoteRequest = {
-        ...baseRequest,
-        isPostQuote: true,
-        targetAmountMinimum: '0',
-        targetAssetIdOverride: 'hyperliq:mainnet/perps:usdc',
-      };
-
-      const result = normalizeServerPerpsRequest(
-        postQuoteRequest,
-        innocuousTransaction,
-      );
-
-      expect(result).toStrictEqual({
-        ...postQuoteRequest,
-        targetChainId: CHAIN_ID_HYPERCORE,
-        targetTokenAddress: SERVER_HYPERCORE_USDC_PERPS_ADDRESS,
-      });
-    });
-
-    it('keeps the target of a post-quote request to another destination', () => {
-      const postQuoteRequest: QuoteRequest = {
-        ...baseRequest,
-        isPostQuote: true,
-        targetAmountMinimum: '0',
-        targetAssetIdOverride: 'lighter:mainnet/perps:usdc',
-      };
-
-      const result = normalizeServerPerpsRequest(
-        postQuoteRequest,
-        innocuousTransaction,
-      );
-
-      expect(result).toBe(postQuoteRequest);
     });
   });
 });

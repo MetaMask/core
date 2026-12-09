@@ -70,13 +70,16 @@ describe('post-quote', () => {
     });
 
     it('returns the quote when the source is not an EVM asset', async () => {
-      const quote = buildQuote({
-        isSourceGasFeeToken: false,
-        request: { sourceAssetId: 'lighter:mainnet/perps:usdc' },
-      });
+      const quote = buildQuote({ isSourceGasFeeToken: false });
       const requote = vi.fn();
 
-      expect(await reservePostQuoteGas({ quote, requote })).toBe(quote);
+      expect(
+        await reserve({
+          quote,
+          requote,
+          sourceAssetId: 'lighter:mainnet/perps:usdc',
+        }),
+      ).toBe(quote);
       expect(requote).not.toHaveBeenCalled();
     });
 

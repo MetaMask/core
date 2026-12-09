@@ -52,7 +52,11 @@ export async function submitSimpleRelay({
   };
 
   const relayQuotes = await getServerQuotesForQuoteRequest(
-    { messenger, transaction },
+    {
+      accountSupports7702: request.accountSupports7702,
+      messenger,
+      transaction,
+    },
     relayRequest,
   );
 

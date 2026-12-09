@@ -30,8 +30,10 @@ import {
   getQuoteSourceAssetId,
   getQuoteSourceBalanceRaw,
   getQuoteTarget,
+  isDirectEvmQuote,
   MULTIPLE_REQUIRED_TOKENS_ERROR,
 } from './quote-request.js';
+import { HYPERLIQUID_USDC_STAND_IN_ASSET_ID } from './token.js';
 
 vi.mock(import('./account.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
@@ -620,6 +622,32 @@ describe('Quote Request Utils', () => {
     });
   });
 
+  describe('buildQuoteRequest sources', () => {
+    it('throws if there is no source amount', () => {
+      expect(() =>
+        buildQuoteRequest(buildRequest({ sourceAmounts: [] })),
+      ).toThrow('No source amount to quote');
+    });
+
+    it('sets the Hyperliquid source for a Hyperliquid payment token', () => {
+      expect(
+        buildQuoteRequest(
+          buildRequest({
+            paymentToken: {
+              ...PAYMENT_TOKEN_MOCK,
+              assetId: 'hyperliq:mainnet/perps:usdc',
+            },
+          }),
+        ),
+      ).toStrictEqual(
+        expect.objectContaining({
+          isHyperliquidSource: true,
+          sourceAssetId: HYPERLIQUID_USDC_STAND_IN_ASSET_ID,
+        }),
+      );
+    });
+  });
+
   describe('getQuoteAtomic', () => {
     it('returns the atomic flag of the transaction data', () => {
       expect(getQuoteAtomic(buildRequest({ atomic: true }))).toBe(true);
@@ -817,9 +845,9 @@ describe('Quote Request Utils', () => {
   describe('getQuoteTarget', () => {
     it('returns the required token for standard flows', () => {
       expect(getQuoteTarget(buildRequest())).toStrictEqual({
-        chainId: TARGET_TOKEN_MOCK.chainId,
         targetAmountMinimum: TARGET_TOKEN_MOCK.amountRaw,
-        tokenAddress: TARGET_TOKEN_MOCK.address,
+        targetChainId: TARGET_TOKEN_MOCK.chainId,
+        targetTokenAddress: TARGET_TOKEN_MOCK.address,
       });
     });
 
@@ -837,10 +865,45 @@ describe('Quote Request Utils', () => {
       expect(
         getQuoteTarget(buildRequest(POST_QUOTE_TRANSACTION_DATA_MOCK)),
       ).toStrictEqual({
-        chainId: '0x38',
         targetAmountMinimum: '0',
-        tokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
+        targetChainId: '0x38',
+        targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
       });
+    });
+
+    it('throws if there is no required token for standard flows', () => {
+      expect(() => getQuoteTarget(buildRequest({ tokens: [] }))).toThrow(
+        'No required token to quote',
+      );
+    });
+
+    it('throws if there is no destination token for post-quote flows', () => {
+      expect(() =>
+        getQuoteTarget(
+          buildRequest({
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
+            paymentToken: NON_EVM_PAYMENT_TOKEN_MOCK,
+          }),
+        ),
+      ).toThrow('No destination token to quote');
+    });
+  });
+
+  describe('isDirectEvmQuote', () => {
+    it('returns true if there is nothing to quote', () => {
+      expect(isDirectEvmQuote(buildRequest({ sourceAmounts: [] }))).toBe(true);
+    });
+
+    it('returns true for an EVM source and target', () => {
+      expect(isDirectEvmQuote(buildRequest())).toBe(true);
+    });
+
+    it('returns false for a non-EVM source', () => {
+      expect(
+        isDirectEvmQuote(
+          buildRequest({ paymentToken: NON_EVM_PAYMENT_TOKEN_MOCK }),
+        ),
+      ).toBe(false);
     });
   });
 });

@@ -27,7 +27,6 @@ import type {
   QuoteRequest,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
-  TransactionPaySourceAmount,
 } from '../../types.js';
 import {
   accountSupports7702 as getAccountSupports7702,
@@ -72,11 +71,15 @@ import {
   buildQuoteRequest,
   getQuoteAtomic,
   getQuoteFrom,
+  getQuoteIsHyperliquidSource,
+  getQuoteIsPolymarketDepositWallet,
+  getQuoteIsTrueExactOutput,
   getQuoteSourceAccountId,
   getQuoteSourceAmount,
   getQuoteSourceAssetId,
   getQuoteSourceBalanceRaw,
   getQuoteTarget,
+  getRequiredQuoteSourceAmount,
 } from '../../utils/quote-request.js';
 import {
   buildCaipAssetType,
@@ -115,7 +118,7 @@ type RelayQuoteRequestDraft = Omit<RelayQuoteRequest, 'amount' | 'tradeType'> &
 export async function getRelayQuotes(
   request: PayStrategyGetQuotesRequest,
 ): Promise<TransactionPayQuote<RelayQuote>[]> {
-  const { messenger, signal, transaction, transactionData } = request;
+  const { messenger, signal, transaction } = request;
 
   log('Fetching quotes', { transactionId: transaction.id });
 
@@ -135,7 +138,7 @@ export async function getRelayQuotes(
     const { hyperliquidActivationFeeUsd, sourceAmountRaw } =
       await reserveHyperliquidActivationFee({
         from: getQuoteFrom(request),
-        isHyperliquidSource: transactionData.isHyperliquidSource,
+        isHyperliquidSource: getQuoteIsHyperliquidSource(request),
         messenger,
         signal,
         sourceAmountRaw: source.sourceAmountRaw,
@@ -314,14 +317,11 @@ async function getSingleQuote(
 ): Promise<TransactionPayQuote<RelayQuote>> {
   const { messenger, signal, transaction, transactionData } = request;
 
-  const {
-    accountOverride,
-    isPolymarketDepositWallet,
-    isPostQuote,
-    isTrueExactOutput,
-    paymentOverride,
-    refundTo,
-  } = transactionData;
+  const { accountOverride, isPostQuote, paymentOverride, refundTo } =
+    transactionData;
+
+  const isPolymarketDepositWallet = getQuoteIsPolymarketDepositWallet(request);
+  const isTrueExactOutput = getQuoteIsTrueExactOutput(request);
 
   const { sourceAmountRaw, targetAmountMinimum } = amounts;
   const atomic = getQuoteAtomic(request);
@@ -509,8 +509,8 @@ async function processTransactions(
   },
 ): Promise<boolean> {
   const { messenger, transaction, transactionData } = request;
-  const { isMaxAmount, isPolymarketDepositWallet, isPostQuote } =
-    transactionData;
+  const { isMaxAmount, isPostQuote } = transactionData;
+  const isPolymarketDepositWallet = getQuoteIsPolymarketDepositWallet(request);
 
   // Skip post-quote flows — the original transaction is submitted separately,
   // not embedded in the quote. Skip Polymarket deposit wallet flows — the
@@ -619,14 +619,12 @@ function getRelaySource(request: PayStrategyGetQuotesRequest): {
   const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
     getEvmQuoteSource({ sourceAssetId: getQuoteSourceAssetId(request) });
 
-  const sourceAmount = getQuoteSourceAmount(
-    request,
-  ) as TransactionPaySourceAmount;
+  const sourceAmount = getRequiredQuoteSourceAmount(request);
 
   return getPerpsWithdrawSource({
     from: getQuoteFrom(request),
     hypercoreUsdcAddress: HYPERCORE_USDC_ADDRESS,
-    isHyperliquidSource: request.transactionData.isHyperliquidSource,
+    isHyperliquidSource: getQuoteIsHyperliquidSource(request),
     sourceAccountId: getQuoteSourceAccountId(request),
     sourceAmountRaw: sourceAmount.sourceAmountRaw,
     sourceAssetId: buildCaipAssetType(

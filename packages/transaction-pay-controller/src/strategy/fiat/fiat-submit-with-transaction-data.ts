@@ -81,7 +81,11 @@ export async function submitWithTransactionData({
   };
 
   const discoveryQuotes = await getServerQuotesForQuoteRequest(
-    { messenger, transaction },
+    {
+      accountSupports7702: request.accountSupports7702,
+      messenger,
+      transaction,
+    },
     discoveryRequest,
   );
 
@@ -137,7 +141,11 @@ export async function submitWithTransactionData({
   };
 
   const relayQuotes = await getServerQuotesForQuoteRequest(
-    { messenger, transaction: updatedTransaction },
+    {
+      accountSupports7702: request.accountSupports7702,
+      messenger,
+      transaction: updatedTransaction,
+    },
     relayRequest,
   );
 

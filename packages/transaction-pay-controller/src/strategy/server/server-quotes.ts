@@ -123,6 +123,17 @@ type SourceNetworkCost = Pick<
   maxPriorityFeePerGas: string | undefined;
 };
 
+/**
+ * Context of a server quote, with optional EIP-7702 support of the account
+ * that overrides the support derived from the quote request.
+ */
+type ServerQuoteContext = Pick<
+  PayStrategyGetQuotesRequest,
+  'messenger' | 'signal' | 'transaction'
+> & {
+  accountSupports7702?: boolean;
+};
+
 function isTransactionStep(
   step: ServerQuote['steps'][number],
 ): step is ServerTransactionStep {
@@ -159,15 +170,13 @@ export async function getServerQuotes(
  * The quote request is used as is, so the returned quotes carry it as their
  * request. Max amount quoting is not supported.
  *
- * @param request - Quote context.
+ * @param request - Quote context, with any EIP-7702 support of the account
+ * that overrides the support derived from the quote request.
  * @param quoteRequest - Quote request to fetch quotes for.
  * @returns Normalized server strategy quotes.
  */
 export async function getServerQuotesForQuoteRequest(
-  request: Pick<
-    PayStrategyGetQuotesRequest,
-    'messenger' | 'signal' | 'transaction'
-  >,
+  request: ServerQuoteContext,
   quoteRequest: QuoteRequest,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
   return await getValidatedQuotes(quoteRequest, request, () =>
@@ -177,10 +186,7 @@ export async function getServerQuotesForQuoteRequest(
 
 async function getValidatedQuotes(
   quoteRequest: QuoteRequest,
-  request: Pick<
-    PayStrategyGetQuotesRequest,
-    'messenger' | 'signal' | 'transaction'
-  >,
+  request: ServerQuoteContext,
   getQuotes: () => Promise<TransactionPayQuote<ServerQuote>[]>,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
   if (!shouldRequestQuote(quoteRequest)) {
@@ -249,10 +255,7 @@ async function getMaxServerQuotes(
 
 async function getQuotesForRequest(
   quoteRequest: QuoteRequest,
-  fullRequest: Pick<
-    PayStrategyGetQuotesRequest,
-    'messenger' | 'signal' | 'transaction'
-  >,
+  fullRequest: ServerQuoteContext,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
   const quotes = await fetchQuotes(quoteRequest, fullRequest);
 
@@ -283,10 +286,7 @@ async function getQuotesForRequest(
 
 async function requoteProvider(
   quoteRequest: QuoteRequest,
-  fullRequest: Pick<
-    PayStrategyGetQuotesRequest,
-    'messenger' | 'signal' | 'transaction'
-  >,
+  fullRequest: ServerQuoteContext,
   { provider }: ServerQuote,
 ): Promise<TransactionPayQuote<ServerQuote>> {
   const [quote] = await fetchQuotes(quoteRequest, fullRequest, provider);
@@ -300,17 +300,13 @@ async function requoteProvider(
 
 async function fetchQuotes(
   quoteRequest: QuoteRequest,
-  fullRequest: Pick<
-    PayStrategyGetQuotesRequest,
-    'messenger' | 'signal' | 'transaction'
-  >,
+  fullRequest: ServerQuoteContext,
   provider?: string,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
   const { messenger, signal, transaction } = fullRequest;
-  const accountSupports7702 = getAccountSupports7702(
-    messenger,
-    quoteRequest.from,
-  );
+  const accountSupports7702 =
+    fullRequest.accountSupports7702 ??
+    getAccountSupports7702(messenger, quoteRequest.from);
 
   const normalizedRequest = await normalizeRequest(quoteRequest, fullRequest);
   const { hyperliquidActivationFeeUsd } = normalizedRequest;
@@ -379,10 +375,7 @@ async function fetchQuotes(
  */
 async function normalizeRequest(
   quoteRequest: QuoteRequest,
-  fullRequest: Pick<
-    PayStrategyGetQuotesRequest,
-    'messenger' | 'signal' | 'transaction'
-  >,
+  fullRequest: ServerQuoteContext,
 ): Promise<QuoteRequest> {
   const { messenger, signal, transaction } = fullRequest;
 

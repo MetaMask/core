@@ -15,6 +15,7 @@ import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
 import {
   getQuoteSourceAmount,
   getQuoteSourceAssetId,
+  getQuoteTarget,
 } from '../../utils/quote-request.js';
 import { isTrueExactOutputSupported } from '../../utils/trade-type.js';
 import { getServerQuotes } from './server-quotes.js';
@@ -44,11 +45,13 @@ const SOURCE_AMOUNT_MOCK = {
 const REQUEST_MOCK = {
   messenger: {} as TransactionPayControllerMessenger,
   transaction: { type: TransactionType.perpsDeposit } as TransactionMeta,
+  transactionData: { isLoading: false },
 } as PayStrategyGetQuotesRequest;
 
 describe('ServerStrategy', () => {
   const getQuoteSourceAmountMock = vi.mocked(getQuoteSourceAmount);
   const getQuoteSourceAssetIdMock = vi.mocked(getQuoteSourceAssetId);
+  const getQuoteTargetMock = vi.mocked(getQuoteTarget);
   const isTrueExactOutputSupportedMock = vi.mocked(isTrueExactOutputSupported);
   const getServerQuotesMock = vi.mocked(getServerQuotes);
   const resumeServerQuoteMock = vi.mocked(resumeServerQuote);
@@ -106,39 +109,32 @@ describe('ServerStrategy', () => {
     });
 
     it('returns true when a request has a Lighter source asset', () => {
-      expect(
-        new ServerStrategy().supports({
-          ...SUPPORTS_REQUEST_MOCK,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
-              sourceAccountId:
-                'lighter:mainnet:0x1234567890123456789012345678901234567890',
-              sourceAssetId: 'lighter:mainnet/perps:usdc',
-            },
-          ],
-        }),
-      ).toBe(true);
+      getQuoteSourceAssetIdMock.mockReturnValue('lighter:mainnet/perps:usdc');
+
+      expect(new ServerStrategy().supports(REQUEST_MOCK)).toBe(true);
     });
 
     it('returns true for a Perps withdraw to a Perps balance when the flow is not allowlisted', () => {
       isServerEnabledMock.mockReturnValue(true);
       getServerEnabledTransactionTypesMock.mockReturnValue([]);
+      getQuoteTargetMock.mockReturnValue({
+        targetAmountMinimum: '0',
+        targetAssetIdOverride: 'lighter:mainnet/perps:usdc',
+        targetChainId: '0x1',
+        targetTokenAddress: '0x0000000000000000000000000000000000000002',
+      });
 
       expect(
         new ServerStrategy().supports({
-          ...SUPPORTS_REQUEST_MOCK,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
-              isPostQuote: true,
-              targetAssetIdOverride: 'lighter:mainnet/perps:usdc',
-            },
-          ],
+          ...REQUEST_MOCK,
           transaction: {
             nestedTransactions: [{ type: TransactionType.perpsWithdraw }],
             type: TransactionType.batch,
           } as TransactionMeta,
+          transactionData: {
+            ...REQUEST_MOCK.transactionData,
+            isPostQuote: true,
+          },
         }),
       ).toBe(true);
     });

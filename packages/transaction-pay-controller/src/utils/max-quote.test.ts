@@ -447,23 +447,20 @@ describe('max-quote', () => {
           requiresSecondLeg: true,
         });
 
+        const request = buildRequest();
+
         getQuotesMock.mockResolvedValue([deferredQuote]);
 
-        await run();
+        await run({ request });
 
         const { requote } = getMaxGasStationQuoteMock.mock.calls[0][0];
 
-        await requote({
-          ...deferredQuote.request,
-          atomic: true,
-          sourceTokenAmount: '1',
-          targetAmountMinimum: '2',
-        });
+        await requote('1');
 
         expect(requoteMock).toHaveBeenCalledWith(
           deferredQuote,
-          { ...REQUEST_MOCK, atomic: false, sourceTokenAmount: '1' },
-          TRANSACTION_MOCK,
+          withAtomic(request, false),
+          { ...AMOUNTS_MOCK, sourceAmountRaw: '1' },
         );
       });
 
@@ -589,7 +586,7 @@ describe('max-quote', () => {
           }),
         );
 
-        const result = await run(NON_ATOMIC_REQUEST_MOCK);
+        const result = await run({ request: buildRequest({ atomic: false }) });
 
         expect(result.map((quote) => quote.original.id)).toStrictEqual([
           'a-gas-station',
