@@ -12,6 +12,7 @@ import {
 import type { SeedlessOnboardingControllerState } from '@metamask/seedless-onboarding-controller';
 import { bytesToHex, isObject, remove0x, stringToBytes } from '@metamask/utils';
 import { sha256 } from '@noble/hashes/sha2';
+import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
 
 import { fromBase64Url } from './crypto.js';
 import { MfaRecoveryError } from './errors.js';
@@ -28,10 +29,10 @@ const STORAGE_FEATURE = 'mfaRecoveryTrustedIdentifiers';
 const CREDENTIAL_ID_OFFSET = 55;
 const FLAG_ATTESTED_CREDENTIAL = 0x40;
 
-// Auth's Google and Apple `sub` (stored as `userId`) is already keccak256-hashed.
 const SUPPORTED_SOCIAL_CONNECTIONS = new Set<AuthConnection>([
   AuthConnection.Google,
   AuthConnection.Apple,
+  AuthConnection.Telegram,
 ]);
 
 /**
@@ -129,13 +130,22 @@ export function isTrustedIdentifier(
 function isSocialLogin(identifier: Identifier, login: SocialLogin): boolean {
   const connection =
     AUTH_CONNECTION_BY_NAMESPACE[trimSlash(identifier.namespace)];
-  return (
-    connection !== undefined &&
-    SUPPORTED_SOCIAL_CONNECTIONS.has(connection) &&
-    connection === login.authConnection &&
-    Boolean(login.userId) &&
-    identifier.value === login.userId
-  );
+  const { userId } = login;
+  if (
+    connection === undefined ||
+    !SUPPORTED_SOCIAL_CONNECTIONS.has(connection) ||
+    connection !== login.authConnection ||
+    !userId
+  ) {
+    return false;
+  }
+
+  // Seedless stores Google and Apple IDs already hashed, but keeps Telegram's raw ID.
+  const value =
+    connection === AuthConnection.Telegram
+      ? remove0x(bytesToHex(keccak256(stringToBytes(userId))))
+      : userId;
+  return identifier.value === value;
 }
 
 function trimSlash(namespace: string): string {

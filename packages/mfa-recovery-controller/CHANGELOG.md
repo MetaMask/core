@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Accept Telegram as a trusted MFA recovery identifier ([#11947](https://github.com/MetaMask/core/pull/11947))
+
 ### Changed
 
 - Bump `@metamask/profile-sync-controller` from `^36.1.3` to `^36.3.1` ([#11851](https://github.com/MetaMask/core/pull/11851), [#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))

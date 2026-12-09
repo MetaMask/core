@@ -64,11 +64,15 @@ build the new set from Auth's entries.
 
 `register` and `updateIdentifiers` reject, with `untrusted_identifier`, any
 passkey no user device recorded and any social identifier other than the
-device's seedless login (`userId` from `SeedlessOnboardingController:getState`,
-for Google and Apple), so a compromised Auth API cannot add
-its own or swap a passkey's public key. After creating a passkey, record it with
-`trustIdentifier({ type: 'passkey', attestationObject })`. Auth's verifier must
-carry the same `rpId`, `credentialId` and `publicKey.cose`.
+device's seedless login (`userId` from `SeedlessOnboardingController:getState`),
+so Auth API cannot add its own identifier or swap a passkey's public key.
+Record new passkeys with `trustIdentifier({ type: 'passkey', attestationObject })`.
+Auth's verifier must match `rpId`, `credentialId` and `publicKey.cose`.
+
+For Telegram (`https://oauth.telegram.org`), use Keccak-256 of the UTF-8 `id`
+claim, not `sub`, as the key-bound identifier value (lowercase hex, no `0x`).
+Pass the original ID token with the exact escrow nonce. Keep
+`seedlessAuthData.userId` raw; the controller hashes it only for the trust check.
 
 Before removing a passkey from Auth, call `untrustPasskey(credentialId)` so a
 later approval cannot add it back.

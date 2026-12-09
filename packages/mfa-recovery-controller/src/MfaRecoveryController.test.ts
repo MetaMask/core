@@ -431,6 +431,51 @@ describe('MfaRecoveryController', () => {
   });
 
   describe('register', () => {
+    it('registers and recovers with the hashed Telegram identifier while keeping the raw seedless user ID', async () => {
+      const seedlessLogin = {
+        authConnection: AuthConnection.Telegram,
+        userId: '987654321',
+      };
+      const telegram: Identifier = {
+        type: 'social',
+        namespace: 'https://oauth.telegram.org',
+        // Keccak-256 of the raw Telegram ID, as returned by Auth API.
+        value:
+          'aee141b5e23188f275f71c8f145d833dc98bfabf76cfb4a55ac42c505807f283',
+      };
+      const identifiers = [PASSKEY, telegram];
+      const identifierAuthProvider = new StubSeedlessIdentifierAuthProvider();
+      identifierAuthProvider.seedlessAuthData = {
+        ...STUB_SEEDLESS_AUTH_DATA,
+        ...seedlessLogin,
+      };
+
+      await withController(
+        {
+          identifierAuthProvider,
+          seedlessState:
+            getDefaultSeedlessOnboardingControllerState(seedlessLogin),
+        },
+        async ({ controller, authProvider, escrowA }) => {
+          authProvider.identifiers = identifiers;
+          const apply = vi.spyOn(escrowA, 'applyMutation');
+
+          expect(await controller.isTrusted(telegram)).toBe(true);
+          await controller.register(SECRET, identifiers);
+
+          const [, , , payload, approvedIdentifiers] = apply.mock.calls[0];
+          expect(payload).toMatchObject({ identifiers });
+          expect(approvedIdentifiers).toStrictEqual(identifiers);
+
+          const session = await controller.authenticateIdentifier(telegram);
+          expect(session.seedlessAuthData?.userId).toBe(seedlessLogin.userId);
+          expect(
+            (await controller.getRecoverySecret(session)).recoverySecret,
+          ).toStrictEqual(SECRET);
+        },
+      );
+    });
+
     it('replicates the recovery secret to every escrow', async () => {
       await withController(async ({ controller, escrowA, escrowB }) => {
         const verifyReceipt = vi.spyOn(escrowA, 'verifyReceipt');
@@ -4059,6 +4104,7 @@ type WithControllerCallback<ReturnValue> = (payload: {
 
 function getRootMessenger(
   authProvider = new StubAuthProvider(IDENTIFIERS),
+  seedlessState = SEEDLESS_STATE,
 ): RootMessenger {
   const rootMessenger: RootMessenger = new Messenger({
     namespace: MOCK_ANY_NAMESPACE,
@@ -4073,7 +4119,7 @@ function getRootMessenger(
   );
   rootMessenger.registerActionHandler(
     'SeedlessOnboardingController:getState',
-    () => SEEDLESS_STATE,
+    () => seedlessState,
   );
   return rootMessenger;
 }
@@ -4182,6 +4228,7 @@ async function getValidWritingPending(
 type WithControllerOptions = {
   identifierAuthProvider?: RecoveryIdentifierAuthProvider;
   now?: () => number;
+  seedlessState?: typeof SEEDLESS_STATE;
 };
 
 async function withController<ReturnValue>(
@@ -4189,7 +4236,7 @@ async function withController<ReturnValue>(
     | [WithControllerCallback<ReturnValue>]
     | [WithControllerOptions, WithControllerCallback<ReturnValue>]
 ): Promise<ReturnValue> {
-  const [{ identifierAuthProvider, now }, testFunction] =
+  const [{ identifierAuthProvider, now, seedlessState }, testFunction] =
     args.length === 2 ? args : [{}, args[0]];
   const escrowA = new StubEscrowProvider(
     'escrow-a',
@@ -4207,7 +4254,10 @@ async function withController<ReturnValue>(
     escrowA.now = now;
     escrowB.now = now;
   }
-  const rootMessenger = getRootMessenger(defaultOptions.authProvider);
+  const rootMessenger = getRootMessenger(
+    defaultOptions.authProvider,
+    seedlessState,
+  );
   const controllerMessenger = getMessenger(rootMessenger);
   const options = {
     ...defaultOptions,
