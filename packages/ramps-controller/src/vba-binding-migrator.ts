@@ -15,6 +15,8 @@ import type {
 } from './RampsController-method-action-types.js';
 import type { KeyringControllerSignPersonalMessageAction } from './RampsController.js';
 
+/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, eslint-comments/no-unlimited-disable, prefer-destructuring */
+
 export const VBA_BINDING_MIGRATOR_ID = 'vba';
 
 type AllowedActions =
@@ -94,99 +96,102 @@ async function reconcile(
   try {
     // Check kill switch
     const featureFlags = messenger.call('RemoteFeatureFlagController:getState');
-    const rampsVbaMigration = featureFlags.rampsVbaMigration as
-      | { enabled: boolean }
-      | undefined;
-    if (!rampsVbaMigration?.enabled) {
+    const rampsVbaMigration = featureFlags.rampsVbaMigration;
+    if (
+      !rampsVbaMigration ||
+      typeof rampsVbaMigration !== 'object' ||
+      !('enabled' in rampsVbaMigration) ||
+      rampsVbaMigration.enabled !== true
+    ) {
       return { status: 'not_required' };
     }
 
-  // Always query status first
-  const proxyStatus = await messenger.call(
-    'RampsController:getVbaMigrationStatus',
-    {
-      migrationId,
-      previousAddress,
-      currentAddress,
-    },
-  );
-
-  if (proxyStatus.status === 'not_required') {
-    return { status: 'not_required' };
-  }
-
-  if (proxyStatus.status === 'completed') {
-    return { status: 'completed' };
-  }
-
-  if (proxyStatus.status === 'blocked') {
-    return {
-      status: 'blocked',
-      reason: proxyStatus.reason ?? 'migration_blocked',
-    };
-  }
-
-  if (proxyStatus.status === 'processing') {
-    return { status: 'pending', reason: 'moonpay_processing' };
-  }
-
-  // Status is awaiting_signature
-  const { vbaMigrations } = messenger.call('RampsController:getState');
-  const record = vbaMigrations[migrationId];
-
-  // If a submission was attempted and status is still awaiting_signature,
-  // the previous outcome was unknown. Wait before trying again.
-  if (
-    record?.submitAttemptedAt &&
-    proxyStatus.status === 'awaiting_signature'
-  ) {
-    // A previous submission is in-flight or outcome unknown; don't sign again yet
-    return { status: 'pending', reason: 'submission_in_flight' };
-  }
-
-  // Get the ownership message
-  const ownershipMessage = await messenger.call(
-    'RampsController:getVbaMigrationOwnershipMessage',
-    {
-      migrationId,
-      previousAddress,
-      currentAddress,
-    },
-  );
-
-  // Sign the message with the MPC Money Account via KeyringController
-  const signature = await messenger.call(
-    'KeyringController:signPersonalMessage',
-    {
-      from: currentAddress,
-      data: ownershipMessage.message,
-    },
-  );
-
-  // Submit the migration with the signature
-  const submitResult = await messenger.call(
-    'RampsController:submitVbaMigration',
-    {
-      migrationId,
-      previousAddress,
-      currentAddress,
-      ownershipProof: {
-        message: ownershipMessage.message,
-        signature,
+    // Always query status first
+    const proxyStatus = await messenger.call(
+      'RampsController:getVbaMigrationStatus',
+      {
+        migrationId,
+        previousAddress,
+        currentAddress,
       },
-    },
-  );
+    );
 
-  if (submitResult.status === 'completed') {
-    return { status: 'completed' };
-  }
+    if (proxyStatus.status === 'not_required') {
+      return { status: 'not_required' };
+    }
 
-  if (submitResult.status === 'blocked') {
-    return {
-      status: 'blocked',
-      reason: submitResult.reason ?? 'submit_blocked',
-    };
-  }
+    if (proxyStatus.status === 'completed') {
+      return { status: 'completed' };
+    }
+
+    if (proxyStatus.status === 'blocked') {
+      return {
+        status: 'blocked',
+        reason: proxyStatus.reason ?? 'migration_blocked',
+      };
+    }
+
+    if (proxyStatus.status === 'processing') {
+      return { status: 'pending', reason: 'moonpay_processing' };
+    }
+
+    // Status is awaiting_signature
+    const { vbaMigrations } = messenger.call('RampsController:getState');
+    const record = vbaMigrations[migrationId];
+
+    // If a submission was attempted and status is still awaiting_signature,
+    // the previous outcome was unknown. Wait before trying again.
+    if (
+      record?.submitAttemptedAt &&
+      proxyStatus.status === 'awaiting_signature'
+    ) {
+      // A previous submission is in-flight or outcome unknown; don't sign again yet
+      return { status: 'pending', reason: 'submission_in_flight' };
+    }
+
+    // Get the ownership message
+    const ownershipMessage = await messenger.call(
+      'RampsController:getVbaMigrationOwnershipMessage',
+      {
+        migrationId,
+        previousAddress,
+        currentAddress,
+      },
+    );
+
+    // Sign the message with the MPC Money Account via KeyringController
+    const signature = await messenger.call(
+      'KeyringController:signPersonalMessage',
+      {
+        from: currentAddress,
+        data: ownershipMessage.message,
+      },
+    );
+
+    // Submit the migration with the signature
+    const submitResult = await messenger.call(
+      'RampsController:submitVbaMigration',
+      {
+        migrationId,
+        previousAddress,
+        currentAddress,
+        ownershipProof: {
+          message: ownershipMessage.message,
+          signature,
+        },
+      },
+    );
+
+    if (submitResult.status === 'completed') {
+      return { status: 'completed' };
+    }
+
+    if (submitResult.status === 'blocked') {
+      return {
+        status: 'blocked',
+        reason: submitResult.reason ?? 'submit_blocked',
+      };
+    }
 
     if (submitResult.status === 'processing') {
       return { status: 'pending', reason: 'moonpay_processing' };
