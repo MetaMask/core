@@ -10965,28 +10965,31 @@ export class LighterProvider implements PerpsProvider {
    * authenticated `accountLimits` read, cached for the session and
    * refreshed on a short TTL. The tier is display/quote enrichment: a failed
    * read (locked signer, read-only session, venue outage) never blocks the
-   * caller, and the last resolved snapshot stays current until a later read
-   * refreshes it.
+   * caller, and the last resolved snapshot stays current for display until a
+   * later read refreshes it.
    *
    * @param accountIndex - The bound account index.
    * @param generation - Session that initiated the read.
    * @param force - Skip the cache and read the venue again (the quote's
    * `skipCache` contract: the account's rates can change under it, e.g.
    * after a fill or a backend tier move).
-   * @returns The snapshot, or null when no tier was ever resolved.
+   * @returns The last known snapshot and whether it is fresh enough to
+   * price with: `fresh` is true only for a snapshot read within the TTL or
+   * just now, and false when the refresh failed and only an older snapshot
+   * (or none) remains.
    */
   readonly #resolveAccountTier = async (
     accountIndex: number,
     generation: number,
     force = false,
-  ): Promise<LighterTierSnapshot | null> => {
+  ): Promise<{ snapshot: LighterTierSnapshot | null; fresh: boolean }> => {
     const cached = this.#tierSnapshot;
     if (
       !force &&
       cached &&
       Date.now() - cached.fetchedAt < LIGHTER_ACCOUNT_LIMITS_TTL_MS
     ) {
-      return cached;
+      return { snapshot: cached, fresh: true };
     }
     try {
       const token = await this.#getAuthToken();
@@ -10997,7 +11000,7 @@ export class LighterProvider implements PerpsProvider {
       if (generation !== this.#sessionGeneration) {
         // The session rebound while this read ran; the rebinder owns the
         // cache now and this answer must not survive it.
-        return null;
+        return { snapshot: null, fresh: false };
       }
       // The venue writes the tier two ways; the human name is the one
       // `feeTiers` also lists, with the compact code as the fallback.
@@ -11012,13 +11015,13 @@ export class LighterProvider implements PerpsProvider {
         fetchedAt: Date.now(),
       };
       this.#tierSnapshot = snapshot;
-      return snapshot;
+      return { snapshot, fresh: true };
     } catch (error) {
       this.#assertSession(generation);
       this.#deps.debugLogger.log('[LighterProvider] account tier read failed', {
         error: ensureError(error, 'LighterProvider.resolveAccountTier').message,
       });
-      return cached;
+      return { snapshot: cached, fresh: false };
     }
   };
 
@@ -11120,12 +11123,14 @@ export class LighterProvider implements PerpsProvider {
       // so a session without a minted auth token simply omits the tier.
       const tier = this.#authToken
         ? await this.#resolveAccountTier(accountIndex, generation)
-        : null;
+        : { snapshot: null, fresh: false };
       this.#assertSession(generation);
       return {
         ...accountState,
         exchangeAccountStatus: { registered: true, accountIndex },
-        ...(tier && { accountTier: tier.tier }),
+        // A stale snapshot is still the account's last known tier: display
+        // only, and never a fee quote.
+        ...(tier.snapshot && { accountTier: tier.snapshot.tier }),
         ...(crossMarginSummary && { crossMarginSummary }),
       };
     } catch (caughtError) {
@@ -19668,15 +19673,12 @@ export class LighterProvider implements PerpsProvider {
     const generation = this.#sessionGeneration;
     // Resolving the account also records the tier read the quote needs.
     const accountIndex = await this.#readAccountIndex(generation);
-    const snapshot = await this.#resolveAccountTier(
+    const { snapshot, fresh } = await this.#resolveAccountTier(
       accountIndex,
       generation,
       params.skipCache === true,
     );
-    // Keep the market metadata warm for the quote's consumers; the tier's
-    // own fee rate comes from accountLimits, not the metadata.
-    await this.#ensureMarkets();
-    // The quote is per-account now: a wallet switch during the reads above
+    // The quote is per-account: a wallet switch during the reads above
     // must never price the new account with the previous account's tier.
     this.#assertSession(generation);
     const amount = parseFloat(params.amount ?? '0');
@@ -19684,11 +19686,20 @@ export class LighterProvider implements PerpsProvider {
     // `accountLimits` read reports the account's current effective fee
     // ticks (1e6 = 100%), which is what its fills will carry — the market
     // metadata instead reports the default (Standard) rate and would quote
-    // a false zero for every fee-bearing tier. A tier whose limits could
-    // not be read is quoted nothing rather than a fabricated rate.
+    // a false zero for every fee-bearing tier.
+    //
+    // Only a fresh rate is quotable: a failed forced refresh (`skipCache`)
+    // or a snapshot past the TTL could still carry the ticks of a tier the
+    // account has left — most visibly Standard's zero — so the quote fails
+    // rather than pricing a possibly false zero.
+    if (!snapshot || !fresh) {
+      throw new Error(
+        `Lighter fee quote unavailable: the account's tier limits (accountLimits) could not be read, so no fee rate can be quoted without risking a false zero`,
+      );
+    }
     const feeTicks = params.isMaker
-      ? snapshot?.makerFeeTicks
-      : snapshot?.takerFeeTicks;
+      ? snapshot.makerFeeTicks
+      : snapshot.takerFeeTicks;
     if (feeTicks === null || feeTicks === undefined) {
       throw new Error(
         `Lighter fee quote unavailable: the account's tier limits (accountLimits) could not be read, so no fee rate can be quoted without risking a false zero`,

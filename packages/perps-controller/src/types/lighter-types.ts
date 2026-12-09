@@ -803,6 +803,14 @@ export type LighterWsTrade = {
   makerFee?: number | string;
   /** The trade's quote value in USDC, as in REST trades. */
   usdAmount?: string;
+  /**
+   * Exact decimal-string forms of the venue order and trade identities,
+   * when the channel carries them: order ids exceed the safe-integer range
+   * on captured mainnet rows, where the numeric field is rounded.
+   */
+  tradeIdStr?: string;
+  askIdStr?: string;
+  bidIdStr?: string;
   takerPositionSizeBefore?: string;
   makerPositionSizeBefore?: string;
   /** Whether the side's position sign changed; omission is unknown. */

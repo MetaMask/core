@@ -265,11 +265,11 @@ export const LIGHTER_PRICE_POLLING_INTERVAL_MS = 5000;
  * Standard-account REST budget: Lighter allows 60 requests per minute per IP
  * and per L1 address, and answers 429 or 405 above it.
  *
- * TODO(TAT-4393): This is the Standard tier's client-side budget, not the
- * account tier's. Higher tiers carry much larger server-side buckets (the
- * MetaMask tiers own a dedicated sendTx bucket; Plus allows 4,000 sendTx and
- * 24,000 read-only weighted requests per minute). Size this budget from the
- * resolved account tier — TAT-4393 owns the budget.
+ * TODO: This is the Standard tier's client-side budget, not the account
+ * tier's. Higher tiers carry much larger server-side buckets (the MetaMask
+ * tiers own a dedicated sendTx bucket; Plus allows 4,000 sendTx and 24,000
+ * read-only weighted requests per minute). Size this budget from the
+ * resolved account tier; the budget is owned elsewhere.
  */
 export const LIGHTER_REST_REQUESTS_PER_MINUTE = 60;
 
@@ -534,8 +534,8 @@ export const LIGHTER_API_ERROR_TIER_TRADING_CAP = 52002;
 
 /**
  * TTL for the cached `accountLimits` read that carries the account's tier
- * and current fee ticks. Short, so a backend tier move (TAT-4796) is picked
- * up within a minute of the next account read or fee quote.
+ * and current fee ticks. Short, so a backend tier move is picked up within
+ * a minute of the next account read or fee quote.
  */
 export const LIGHTER_ACCOUNT_LIMITS_TTL_MS = 60_000;
 
@@ -572,6 +572,32 @@ export const LIGHTER_NATIVE_PROBE_CANCEL_LIMIT = 16;
 export const LIGHTER_NATIVE_PROBE_PAGE_LIMIT = 100;
 export const LIGHTER_NATIVE_PROBE_PAGE_SIZE = 100;
 export const LIGHTER_CLIENT_ORDER_LOOKUP_LIMIT = 20;
+
+/**
+ * Whether a venue order identity (the ask or bid id of a trade row) is
+ * usable exactly. Order ids are unsigned integers that captured mainnet
+ * rows carry beyond the safe-integer range, where a JSON number is rounded;
+ * the paired decimal-string form (`ask_id_str`) is then the only exact
+ * form. A safe numeric id must agree with its string form when the venue
+ * supplies one.
+ *
+ * @param value - The numeric id from the trade row.
+ * @param idStr - The paired decimal-string id, when the row carries one.
+ * @returns Whether the identity is exact.
+ */
+export function isLighterVenueOrderId(
+  value: number,
+  idStr: string | undefined,
+): boolean {
+  if (Number.isSafeInteger(value) && value >= 0) {
+    return idStr === undefined || idStr === String(value);
+  }
+  return (
+    typeof idStr === 'string' &&
+    /^\d+$/u.test(idStr) &&
+    BigInt(idStr) <= BigInt(LIGHTER_MAX_ORDER_ID)
+  );
+}
 
 /** Shared bounded testnet native-probe notional ceiling, in USD. */
 export const LIGHTER_NATIVE_PROBE_MAX_NOTIONAL = 20;

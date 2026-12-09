@@ -13,7 +13,7 @@ import type { PerpsErrorDetails } from '../errors.js';
 import type { PerpsErrorCode } from '../perpsErrorCodes.js';
 import type { LighterProvider } from '../providers/LighterProvider.js';
 import type { HyperLiquidMarginTier } from '../utils/hyperLiquidPositionPreview.js';
-import type { LighterAccountTier } from '../utils/lighterAccountTier.js';
+import type { PerpsAccountTier } from '../utils/lighterAccountTier.js';
 import type { LighterSignerBridge } from './lighter-types.js';
 import type {
   CandleData,
@@ -1146,7 +1146,7 @@ export type AccountState = {
    * undetermined; `'unknown'` is a determined answer — the venue reported a
    * tier this client does not map.
    */
-  accountTier?: LighterAccountTier;
+  accountTier?: PerpsAccountTier;
   /**
    * Total USD equity on this venue — collateral + unrealized PnL. Live MTM.
    * HL Unified / Portfolio Margin: spot USDC total
@@ -3396,7 +3396,7 @@ type ReadyPerpsOrderCapabilities = Readonly<{
    * `'unknown'` is a determined answer — the venue reported a tier this
    * client does not map.
    */
-  accountTier?: LighterAccountTier;
+  accountTier?: PerpsAccountTier;
   /** Venue rules for the supported strategies; omitted means unreported. */
   strategyRules?: PerpsStrategyRules;
   /**

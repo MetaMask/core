@@ -26,10 +26,10 @@ describe('getLighterAccountTier', () => {
   });
 
   it('classifies the private MetaMask tiers as unknown until their names are confirmed', () => {
-    // TODO(TAT-4400): pinned placeholder behavior — once the venue's
-    // user_tier/user_tier_name values for the private tiers are captured,
-    // the mapping gains the entries and these names classify as their
-    // tiers instead of 'unknown'.
+    // TODO: pinned placeholder behavior — once the venue's tier
+    // identifiers for the private tiers are captured, the mapping gains
+    // the entries and these names classify as their tiers instead of
+    // 'unknown'.
     expect(getLighterAccountTier('metamask_base')).toBe('unknown');
     expect(getLighterAccountTier('metamask_vip')).toBe('unknown');
   });

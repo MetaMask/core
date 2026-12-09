@@ -1,9 +1,24 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
-import { LighterApiError } from '../../../src/services/LighterClientService.js';
 import {
-  BTC_MARKET,
+  convertKeysToCamelCase,
+  LighterApiError,
+} from '../../../src/services/LighterClientService.js';
+import {
+  getLighterAccountTier,
+  isLighterTradingAccountKind,
+} from '../../../src/utils/lighterAccountTier.js';
+import {
+  CAPTURED_FEE_PAYING_ACCOUNT_WIRE,
+  CAPTURED_FEE_TIER_NAMES,
+  CAPTURED_LLP_POOL_WIRE,
+  CAPTURED_PREMIUM_CLASS_ACCOUNT_WIRE,
+  CAPTURED_STAKING_POOL_WIRE,
+  DOCUMENTED_ACCOUNT_LIMITS_WIRE,
+  DOCUMENTED_PUBLIC_POOL_WIRE,
+} from '../../fixtures/lighterMainnetSamples.js';
+import {
   buildProvider,
   fakeStreamCtor,
   StreamFakeWebSocket,
@@ -232,6 +247,35 @@ describe('Lighter account tiers (accountLimits)', () => {
       ).rejects.toThrow('fee quote unavailable');
     });
 
+    it('fails a forced quote whose fresh read failed instead of pricing the stale tier', async () => {
+      // The backend moved the account's tier; the next fee-stream refresh
+      // asks for fresh rates (skipCache) and the venue rate-limits the
+      // read. The cached snapshot is the OLD tier's ticks — most visibly a
+      // Standard account's zero — so the quote must fail, not serve it.
+      const built = buildProvider();
+      await built.provider.calculateFees({
+        orderType: 'market',
+        symbol: 'BTC',
+        amount: '100',
+      });
+      built.clientInstance.getAccountLimits.mockRejectedValue(
+        new LighterApiError('too many requests', 429),
+      );
+      await expect(
+        built.provider.calculateFees({
+          orderType: 'market',
+          symbol: 'BTC',
+          amount: '100',
+          skipCache: true,
+        }),
+      ).rejects.toThrow('fee quote unavailable');
+      // The stale snapshot stays the account's last KNOWN tier for display.
+      await mintAuthToken(built);
+      expect(
+        (await built.provider.getAccountState()).accountTier,
+      ).toBeDefined();
+    });
+
     it('does not refetch the tier snapshot for back-to-back quotes', async () => {
       const built = buildProvider();
       await built.provider.calculateFees({
@@ -269,9 +313,9 @@ describe('Lighter account tiers (accountLimits)', () => {
 
     it('refuses to quote a tier read under a wallet that has since switched', async () => {
       const built = buildProvider();
-      const heldMarkets = createDeferred<unknown>();
-      built.clientInstance.getOrderBooks.mockImplementationOnce(
-        () => heldMarkets.promise as never,
+      const heldLimits = createDeferred<unknown>();
+      built.clientInstance.getAccountLimits.mockImplementationOnce(
+        () => heldLimits.promise as never,
       );
       const quote = built.provider.calculateFees({
         orderType: 'market',
@@ -279,7 +323,7 @@ describe('Lighter account tiers (accountLimits)', () => {
         amount: '100',
       });
       await tick();
-      // The quote is parked on the market read with account A's tier
+      // The quote is parked on the tier read with account A's identity
       // resolved. Switching wallets must invalidate it, not return A's
       // rate for account B.
       built.getUserAddressMock.mockReturnValue(
@@ -289,7 +333,12 @@ describe('Lighter account tiers (accountLimits)', () => {
         .getExchangeAccountStatus({ providerId: 'lighter' })
         .catch((error: unknown) => error);
       await tick();
-      heldMarkets.resolve({ code: 200, orderBooks: [BTC_MARKET] });
+      heldLimits.resolve({
+        code: 200,
+        userTierName: 'plus',
+        currentMakerFeeTick: 50,
+        currentTakerFeeTick: 50,
+      });
       await expect(quote).rejects.toThrow('wallet switched accounts');
       await statusAfterSwitch;
     });
@@ -543,23 +592,131 @@ describe('Lighter account tiers (accountLimits)', () => {
     });
   });
 
-  it('keeps the market fixture consistent with the tier quote path', async () => {
-    // The quote no longer reads the market's fee metadata; the fixture's
-    // zero stays irrelevant to a tiered quote.
-    const built = buildProvider();
-    built.clientInstance.getAccountLimits.mockResolvedValue({
-      code: 200,
-      userTierName: 'plus',
-      currentMakerFeeTick: 50,
-      currentTakerFeeTick: 50,
+  describe('captured venue fixtures', () => {
+    it('serves the captured fee-paying tier account as a regular account', async () => {
+      // Recorded from GET /api/v1/account?by=index&value=739666, the
+      // account behind a live 50-tick (0.5 bps) taker fill: a fee-bearing
+      // tier account reports account kind 0, so the kind guard admits it.
+      const camelized = convertKeysToCamelCase(
+        CAPTURED_FEE_PAYING_ACCOUNT_WIRE,
+      ) as typeof CAPTURED_FEE_PAYING_ACCOUNT_WIRE & {
+        l1Address: string;
+        positions: { unrealizedPnl: string }[];
+      };
+      const built = buildProvider({ configuredAccountIndex: null });
+      // The captured row belongs to its own real wallet; bind the session
+      // to it so the ownership assert matches the recorded address.
+      built.getUserAddressMock.mockReturnValue(camelized.l1Address);
+      const discovery = {
+        code: 200,
+        l1Address: camelized.l1Address,
+        subAccounts: [camelized],
+      };
+      built.clientInstance.getAccountsByL1Address.mockResolvedValue(discovery);
+      built.clientInstance.getAccountByIndex.mockResolvedValue({
+        code: 200,
+        accounts: [camelized],
+      });
+      built.clientInstance.getAccountLimits.mockResolvedValue(
+        convertKeysToCamelCase(DOCUMENTED_ACCOUNT_LIMITS_WIRE),
+      );
+      await mintAuthToken(built);
+      const state = await built.provider.getAccountState();
+      expect(state.exchangeAccountStatus).toStrictEqual({
+        registered: true,
+        accountIndex: 739666,
+      });
+      expect(state.accountTier).toBe('standard');
+      expect(state.totalBalance).toBe('76.991813');
+      expect(state.spendableBalance).toBe('68.339447');
     });
-    expect(BTC_MARKET.takerFee).toBe('0.0000');
-    const fees = await built.provider.calculateFees({
-      orderType: 'market',
-      symbol: 'BTC',
-      amount: '1000',
+
+    it('refuses the captured pool rows: pooled kinds are not regular accounts', () => {
+      // Recorded live rows (staking pool 2, LLP 3) plus the venue's
+      // documented public-pool example (1): none is a regular account.
+      for (const pool of [
+        DOCUMENTED_PUBLIC_POOL_WIRE,
+        CAPTURED_STAKING_POOL_WIRE,
+        CAPTURED_LLP_POOL_WIRE,
+      ]) {
+        expect(isLighterTradingAccountKind(pool.account_type)).toBe(false);
+      }
+      // Both captured fee-paying tier accounts — a 50-tick (Plus-class)
+      // taker and a 28-tick (premium_7-class) maker — report the regular
+      // kind, so fee-bearing tiers are never refused by the kind guard.
+      expect(
+        isLighterTradingAccountKind(
+          CAPTURED_FEE_PAYING_ACCOUNT_WIRE.account_type,
+        ),
+      ).toBe(true);
+      expect(
+        isLighterTradingAccountKind(
+          CAPTURED_PREMIUM_CLASS_ACCOUNT_WIRE.account_type,
+        ),
+      ).toBe(true);
     });
-    expect(fees.feeRate).toBeCloseTo(0.00005, 12);
-    expect(fees.feeAmount).toBeCloseTo(0.05, 10);
+
+    it('refuses a captured staking pool across the account surface', async () => {
+      // Recorded from GET /api/v1/publicPoolsMetadata (2026-12-09): the
+      // venue's own rows type pools 2 and the LLP 3; discovery of one must
+      // refuse the account surface, not trade against pooled funds.
+      const camelized = convertKeysToCamelCase(
+        CAPTURED_STAKING_POOL_WIRE,
+      ) as typeof CAPTURED_STAKING_POOL_WIRE & { l1Address: string };
+      const built = buildProvider({ configuredAccountIndex: null });
+      built.getUserAddressMock.mockReturnValue(camelized.l1Address);
+      built.clientInstance.getAccountsByL1Address.mockResolvedValue({
+        code: 200,
+        l1Address: camelized.l1Address,
+        subAccounts: [camelized],
+      });
+      await expect(built.provider.getAccountState()).rejects.toThrow(
+        'not a regular trading account',
+      );
+      await expect(
+        built.provider.getExchangeAccountStatus({ providerId: 'lighter' }),
+      ).rejects.toThrow('not a regular trading account');
+    });
+
+    it('maps every tier name the venue publishes', () => {
+      // The captured feeTiers vocabulary with each name's expected MetaMask
+      // tier: public tiers plus the staked-LIT premium levels sharing the
+      // premium label. The private MetaMask tiers are absent from the
+      // venue's list by design and classify as unknown until their names
+      // are captured.
+      const expectedTiers = {
+        standard: 'standard',
+        plus: 'plus',
+        premium: 'premium',
+        premium_1: 'premium',
+        premium_2: 'premium',
+        premium_3: 'premium',
+        premium_4: 'premium',
+        premium_5: 'premium',
+        premium_6: 'premium',
+        premium_7: 'premium',
+      } as const;
+      for (const name of CAPTURED_FEE_TIER_NAMES) {
+        expect(getLighterAccountTier(name)).toBe(expectedTiers[name]);
+      }
+      expect(getLighterAccountTier('metamask_private_base')).toBe('unknown');
+    });
+
+    it('prices the documented accountLimits body: snake_case wire to a standard quote', async () => {
+      // The raw documented body runs the real camelize step, then quotes:
+      // the Standard tier's ticks are 0, and the quote is the venue's own
+      // zero.
+      const built = buildProvider();
+      built.clientInstance.getAccountLimits.mockResolvedValue(
+        convertKeysToCamelCase(DOCUMENTED_ACCOUNT_LIMITS_WIRE),
+      );
+      const fees = await built.provider.calculateFees({
+        orderType: 'market',
+        symbol: 'BTC',
+        amount: '100',
+      });
+      expect(fees.feeRate).toBe(0);
+      expect(fees.feeAmount).toBe(0);
+    });
   });
 });

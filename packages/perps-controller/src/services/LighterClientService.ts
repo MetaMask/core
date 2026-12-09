@@ -46,6 +46,7 @@ import {
   LIGHTER_HTTP_TIMEOUT_MS,
   LIGHTER_HISTORY_DEFAULT_LIMIT,
   LIGHTER_RECENT_TRADES_MAX_LIMIT,
+  isLighterVenueOrderId,
 } from '../constants/lighterConfig.js';
 import type { PerpsPlatformDependencies } from '../types/index.js';
 import type {
@@ -306,32 +307,49 @@ const OrderStruct = refine(
     );
   },
 );
-const TradeStruct = type({
-  tradeIdStr: optional(string()),
-  bidIdStr: optional(string()),
-  askIdStr: optional(string()),
-  tradeId: NonNegativeIntegerStruct,
-  txHash: string(),
-  type: string(),
-  marketId: NonNegativeIntegerStruct,
-  size: PositiveDecimalStringStruct,
-  price: PositiveDecimalStringStruct,
-  usdAmount: PositiveDecimalStringStruct,
-  askId: NonNegativeIntegerStruct,
-  bidId: NonNegativeIntegerStruct,
-  askAccountId: NonNegativeIntegerStruct,
-  bidAccountId: NonNegativeIntegerStruct,
-  isMakerAsk: boolean(),
-  timestamp: NonNegativeIntegerStruct,
-  askAccountPnl: optional(SignedDecimalStringStruct),
-  bidAccountPnl: optional(SignedDecimalStringStruct),
-  takerFee: optional(NonNegativeFinancialNumberStruct),
-  makerFee: optional(NonNegativeFinancialNumberStruct),
-  takerPositionSizeBefore: NonNegativeDecimalStringStruct,
-  makerPositionSizeBefore: NonNegativeDecimalStringStruct,
-  takerPositionSignChanged: optional(boolean()),
-  makerPositionSignChanged: optional(boolean()),
-});
+// Venue order ids (the ask/bid ids of a trade row) are unsigned integers
+// that captured mainnet rows carry beyond the safe-integer range, where
+// the JSON number is rounded; the paired decimal-string form is then the
+// only exact identity. The numeric fields stay non-negative finite; the
+// refine below enforces the exactness contract.
+const NonNegativeFiniteStruct = define<number>(
+  'non-negative finite number',
+  (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0,
+);
+const TradeStruct = refine(
+  type({
+    tradeIdStr: optional(string()),
+    bidIdStr: optional(string()),
+    askIdStr: optional(string()),
+    tradeId: NonNegativeIntegerStruct,
+    txHash: string(),
+    type: string(),
+    marketId: NonNegativeIntegerStruct,
+    size: PositiveDecimalStringStruct,
+    price: PositiveDecimalStringStruct,
+    usdAmount: PositiveDecimalStringStruct,
+    askId: NonNegativeFiniteStruct,
+    bidId: NonNegativeFiniteStruct,
+    askAccountId: NonNegativeIntegerStruct,
+    bidAccountId: NonNegativeIntegerStruct,
+    isMakerAsk: boolean(),
+    timestamp: NonNegativeIntegerStruct,
+    askAccountPnl: optional(SignedDecimalStringStruct),
+    bidAccountPnl: optional(SignedDecimalStringStruct),
+    takerFee: optional(NonNegativeFinancialNumberStruct),
+    makerFee: optional(NonNegativeFinancialNumberStruct),
+    // Signed: the venue reports the side's position size before the trade
+    // with its sign (negative for shorts), captured on live mainnet rows.
+    takerPositionSizeBefore: SignedDecimalStringStruct,
+    makerPositionSizeBefore: SignedDecimalStringStruct,
+    takerPositionSignChanged: optional(boolean()),
+    makerPositionSignChanged: optional(boolean()),
+  }),
+  'exact venue order identities in a trade row',
+  (row) =>
+    isLighterVenueOrderId(row.askId, row.askIdStr) &&
+    isLighterVenueOrderId(row.bidId, row.bidIdStr),
+);
 
 // Public trade tape: only the fields the feed reads, so a change to the
 // venue's account-specific fields cannot break it.

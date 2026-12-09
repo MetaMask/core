@@ -15,19 +15,25 @@
  */
 
 /**
- * The tier a Lighter account trades under, as MetaMask classifies it.
+ * The tier an account trades under, as MetaMask classifies it, on any venue
+ * that reports one. Venue-specific values live alongside the neutral name
+ * until more venues report tiers; Lighter's values are the Lighter alias
+ * below.
  *
  * `'unknown'` is a determined answer: the venue reported a tier name this
  * client does not map. A tier this client could not READ at all is reported
  * as absent instead (see `AccountState.accountTier`).
  */
-export type LighterAccountTier =
+export type PerpsAccountTier =
   | 'standard'
   | 'plus'
   | 'premium'
   | 'metamask_base'
   | 'metamask_vip'
   | 'unknown';
+
+/** `PerpsAccountTier` values as Lighter reports them. */
+export type LighterAccountTier = PerpsAccountTier;
 
 /**
  * Tier identifiers Lighter's `accountLimits` reports, keyed to the MetaMask
@@ -37,13 +43,13 @@ export type LighterAccountTier =
  * `premium_1`..`premium_7`, the staked-LIT premium levels, sharing the
  * premium label here).
  *
- * TODO(TAT-4400): The identifiers Lighter reports for the private MetaMask
- * tiers (Base and VIP) are not confirmed yet — they are absent from
- * `feeTiers` because the tiers are private. Add their values here as
- * one-line entries once captured; an unmapped name classifies as
- * `'unknown'` in the meantime and never blocks the account.
+ * TODO: The identifiers Lighter reports for the private MetaMask tiers
+ * (Base and VIP) are not confirmed yet — they are absent from `feeTiers`
+ * because the tiers are private. Add their values here as one-line entries
+ * once captured; an unmapped name classifies as `'unknown'` in the
+ * meantime and never blocks the account.
  */
-const LIGHTER_TIER_NAMES: Readonly<Record<string, LighterAccountTier>> = {
+const LIGHTER_TIER_NAMES: Readonly<Record<string, PerpsAccountTier>> = {
   std: 'standard',
   standard: 'standard',
   plus: 'plus',
@@ -68,11 +74,11 @@ const LIGHTER_TIER_NAMES: Readonly<Record<string, LighterAccountTier>> = {
  * `accountLimits`, when the venue reported one.
  * @returns The MetaMask tier classification; `'unknown'` for a name this
  * client does not map (including the private MetaMask tiers until their
- * names are confirmed, see TAT-4400).
+ * names are confirmed).
  */
 export function getLighterAccountTier(
   tierName: string | undefined,
-): LighterAccountTier {
+): PerpsAccountTier {
   if (typeof tierName !== 'string') {
     return 'unknown';
   }
