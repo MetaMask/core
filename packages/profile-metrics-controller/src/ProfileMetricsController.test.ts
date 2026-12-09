@@ -138,6 +138,97 @@ describe('ProfileMetricsController', () => {
       );
     });
 
+    it('defers enqueue completion on syncNow until accounts load', async () => {
+      await withController(
+        async ({ controller, registerAccounts, mockSubmitMetrics }) => {
+          await controller.syncNow();
+
+          expect(controller.state).toMatchObject({
+            initialEnqueueCompleted: false,
+            proofBackfillEnqueued: false,
+            accountSourceBackfillEnqueued: false,
+            syncQueue: {},
+          });
+          expect(mockSubmitMetrics).not.toHaveBeenCalled();
+
+          registerAccounts([createMockAccount(address, false)]);
+          await controller.syncNow();
+
+          expect(controller.state).toMatchObject({
+            initialEnqueueCompleted: true,
+            proofBackfillEnqueued: true,
+            accountSourceBackfillEnqueued: true,
+            reportedAccounts: [address],
+            syncQueue: {},
+          });
+          expect(mockSubmitMetrics).toHaveBeenCalledExactlyOnceWith({
+            metametricsId: 'test-metrics-id',
+            entropySourceId: null,
+            accounts: [expect.objectContaining({ address })],
+          });
+          controller.stopAllPolling();
+        },
+      );
+    });
+
+    it('defers enqueue completion on unlock until accounts load', async () => {
+      await withController(
+        async ({
+          controller,
+          rootMessenger,
+          registerAccounts,
+          mockSubmitMetrics,
+        }) => {
+          vi.spyOn(controller, 'startPolling').mockReturnValue('polling-token');
+          rootMessenger.publish('KeyringController:unlock');
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(controller.state).toMatchObject({
+            initialEnqueueCompleted: false,
+            proofBackfillEnqueued: false,
+            accountSourceBackfillEnqueued: false,
+            syncQueue: {},
+          });
+
+          registerAccounts([createMockAccount(address, false)]);
+          rootMessenger.publish('KeyringController:unlock');
+          await vi.advanceTimersByTimeAsync(0);
+          await controller._executePoll();
+
+          expect(controller.state).toMatchObject({
+            initialEnqueueCompleted: true,
+            proofBackfillEnqueued: true,
+            accountSourceBackfillEnqueued: true,
+            reportedAccounts: [address],
+            syncQueue: {},
+          });
+          expect(mockSubmitMetrics).toHaveBeenCalledOnce();
+        },
+      );
+    });
+
+    it('preserves a persisted queue on unlock before accounts load', async () => {
+      const syncQueue = {
+        null: [{ address, scopes: ['eip155:1'] }],
+      } satisfies ProfileMetricsControllerState['syncQueue'];
+      await withController(
+        { options: { state: { syncQueue } } },
+        async ({ controller, rootMessenger }) => {
+          vi.spyOn(controller, 'startPolling').mockReturnValue('polling-token');
+          rootMessenger.publish('KeyringController:unlock');
+          await vi.advanceTimersByTimeAsync(0);
+
+          expect(controller.state).toMatchObject({
+            initialEnqueueCompleted: false,
+            proofBackfillEnqueued: false,
+            accountSourceBackfillEnqueued: false,
+            syncQueue,
+          });
+          controller.stopAllPolling();
+        },
+      );
+    });
+
     it('retries reported accounts after a failed repair without requeueing them', async () => {
       await withController(
         {

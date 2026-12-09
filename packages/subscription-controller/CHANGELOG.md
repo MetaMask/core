@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.8.0` ([#11997](https://github.com/MetaMask/core/pull/11997))
+- Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
+
+### Fixed
+
+- The `money-account-plus-payer` migrator no longer refuses or waits on a premium migration the Money Account doesn't pay for in crypto; the MPC Money Account signs its subscription delegation anyway, with the interval of the latest Money Account Plus subscription or monthly, and `checkBeforeLink` refuses it when that interval has no price ([#11930](https://github.com/MetaMask/core/pull/11930))
+
 ## [18.0.0]
 
 ### Changed

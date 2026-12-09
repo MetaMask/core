@@ -336,6 +336,11 @@ const encodeDataErrorExamples = {
       errorMessage:
         'Unable to encode value: Invalid address value. Expected address to be 20 bytes long, but received 21 bytes.',
     },
+    {
+      input: '9'.repeat(50),
+      errorMessage:
+        'Unable to encode value: Invalid address value. Expected address to be 20 bytes long, but received 21 bytes.',
+    },
   ],
   bool: [
     {

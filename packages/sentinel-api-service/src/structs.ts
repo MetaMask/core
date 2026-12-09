@@ -16,6 +16,10 @@ export const SentinelVaultWhitelistSignResponseStruct = type({
   signature: StrictHexStruct,
 });
 
+const SentinelNetworkSponsorshipStruct = type({
+  enabled: boolean(),
+});
+
 /**
  * Validates a single network entry from the `/networks` registry, or the
  * single network configuration from the `/network` endpoint. Uses `type`
@@ -31,6 +35,7 @@ export const SentinelNetworkStruct = type({
   sendBundle: optional(boolean()),
   simulationIncludeFees: optional(boolean()),
   smartTransactions: optional(boolean()),
+  sponsorship: optional(SentinelNetworkSponsorshipStruct),
 });
 
 /**

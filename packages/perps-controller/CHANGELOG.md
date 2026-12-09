@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add optional `providerId` attribution to aggregated funding and ledger updates, and expose the attribution on `UserHistoryItem`. ([#11986](https://github.com/MetaMask/core/pull/11986))
+- Add `throwOnUnavailable` to fills, cached fills, funding, user history, and non-funding ledger reads. Aggregated strict reads throw the exported `HistoryDiscoveryError` with successful rows and per-venue error codes. Narrow `error.partial.method` for typed healthy rows; a shared venue failure code is also the top-level code. Lighter rejects invalid history scope or range with `HISTORY_INVALID_REQUEST`. Direct strict venue failures retain the original cause. `HISTORY_FAILED` is the fallback; Lighter uses `HISTORY_UNSUPPORTED` for account capability gates and `PROVIDER_LIFECYCLE_STALE` for session cancellation. Best-effort reads remain the default. ([#11986](https://github.com/MetaMask/core/pull/11986))
+- Accept `{ address, providerId }` in `getBlockExplorerUrl` to select the venue that owns the activity. Address-only calls still work. If the named venue is unregistered, omit the link on `PROVIDER_NOT_FOUND`. ([#11986](https://github.com/MetaMask/core/pull/11986))
+- Add `WaitingChaseSettled` and the HyperLiquid provider option `onWaitingChaseSettled`: a waiting Chase (a strategy accepted while its first child is still being refused) pushes its outcome once — `outcome: 'rested'` with the first resting child's ID and price, `outcome: 'ended'` when it stops without ever resting, or `outcome: 'unconfirmed'` when teardown prevents confirmation of a submitted child. `PerpsController` hands the push to `TradingService` for the Chase analytics boundary. ([#11887](https://github.com/MetaMask/core/pull/11887))
+- Add optional `PerpsProvider.getChaseOrdersForBatchCancel` to discover local `BatchCancelChase` handles. When a venue cannot list handles, `OrderDiscoveryError.chases` carries the handles discovered elsewhere; `cancelOrders` still cancels known targets and reports unresolved venues in `discoveryFailures`. ([#11887](https://github.com/MetaMask/core/pull/11887))
+
+### Changed
+
+- **BREAKING:** Aggregated fills, cached fills, funding, user history, and non-funding ledger reads sort results newest first. Non-funding ledger reads now include all active venues. ([#11986](https://github.com/MetaMask/core/pull/11986))
+- **BREAKING:** Hyperliquid funding no longer exposes the all-zero placeholder as `transactionHash`. ([#11986](https://github.com/MetaMask/core/pull/11986))
+- **BREAKING:** `ChaseOrder.restingPrice` and `ChaseOrder.distanceChasedBps` are now optional and absent while a HyperLiquid Chase has never rested. A Chase that is waiting to retry confirmed post-only would-cross refusals owns no price at all, so it no longer publishes one that nothing rests at; a Chase that rested and has since been cancelled or filled keeps its last chased price. `ChaseOrderMaxDistanceReached.restingPrice` is likewise absent when the boundary stopped a Chase with no resting child. An unmeasurable distance is also omitted even if a resting price is known. Consumers must check each field before formatting or arithmetic. ([#11887](https://github.com/MetaMask/core/pull/11887))
+- Lighter funding honors time bounds and result limits across up to five pages per refresh. If more pages remain after the default one-page read or the five-page budget, the oldest matching row is marked `historyTruncated`. Best-effort aggregation keeps all available rows. Strict aggregation bounds `error.partial.rows` at the newest marked cutoff and reports `HISTORY_TRUNCATED` for the affected venue. ([#11986](https://github.com/MetaMask/core/pull/11986))
+- Lighter fill history reports `isUnaggregated: true` on per-execution rows, even when `aggregateByTime` is requested. ([#11986](https://github.com/MetaMask/core/pull/11986))
+- Keep a HyperLiquid Chase running across confirmed post-only would-cross refusals instead of failing it after three in a row. A would-cross refusal means nothing rested on that attempt, so the session stays active, counts once toward the active-session cap, and is cancelable by its handle (also through `cancelOrders`) even before its first child rests; the next eligible cycle reprices the unfilled amount from the latest book and rests one ALO child. Oracle-distance refusals keep their existing three-in-a-row cap, and ambiguous outcomes still never retry. ([#11887](https://github.com/MetaMask/core/pull/11887))
+- `placeOrder` resolves a waiting Chase with `success: true`, the strategy handle, an empty `childOrderIds` and `placement: 'waiting'` — a handle is not a venue acceptance, so consumers should not show a fill or a resting price while `restingOrderId` is null. ([#11887](https://github.com/MetaMask/core/pull/11887))
+- A HyperLiquid Chase stopped while nothing rests ends `canceled` with `stopReason` carrying why (`duration_reached`, `backgrounded` or `max_distance_reached`), matching the existing Lighter contract: `duration_reached`/`backgrounded`/`max_distance_reached` statuses keep meaning a child still rests as an ordinary limit order. ([#11887](https://github.com/MetaMask/core/pull/11887))
+- A waiting Chase tracks as `submitted` only (no duplicate `submitted`, no `executed` at placement, no data-lake "open" report); `executed` and the "open" report land exactly once when the session's first child rests, pushed by the provider's `onWaitingChaseSettled` callback (wired by `PerpsController`), with the full result property set and the completion duration from submit start. A Chase that never rests gets no result event: the chase snapshot's status is its outcome. ([#11887](https://github.com/MetaMask/core/pull/11887))
+- Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.8.0` ([#11997](https://github.com/MetaMask/core/pull/11997))
+
+### Fixed
+
+- Use the live Lighter mainnet and testnet explorers for account links. ([#11986](https://github.com/MetaMask/core/pull/11986))
+- Reject invalid account scopes on direct Lighter history reads, even in best-effort mode. Lighter funding also rejects inverted time ranges and pages that are not ordered newest first. ([#11986](https://github.com/MetaMask/core/pull/11986))
+- Public batch cancellation includes active HyperLiquid Chase handles even when no child is visible in the venue's open orders. ([#11887](https://github.com/MetaMask/core/pull/11887))
+- A HyperLiquid Chase child submission with an unknown outcome is not recorded as canceled. Cancellation remains incomplete until the venue identifies the submitted child by its client order ID. ([#11887](https://github.com/MetaMask/core/pull/11887))
+- Canceling a HyperLiquid Chase during repricing waits for the child's final remainder before returning a snapshot. If the venue reports the child gone but still shows it open, the ending stays pending until a terminal status is available. ([#11887](https://github.com/MetaMask/core/pull/11887))
+
+## [28.0.0]
+
+### Added
+
 - Add `perpsAccess` controller state: venue access for the selected wallet, resolved from the backend access policy (`GET /v1/perps/access-policy`) while the `perpsAccessEnabled` remote flag is on, and `null` while it is off ([#11700](https://github.com/MetaMask/core/pull/11700))
   - The policy is fetched on start and network switch, cached on disk per network and refreshed at most hourly. Without a policy younger than its `ttlSeconds`, the controller falls back to `GeolocationController` and the blocked-region list: an allowed region keeps today's venues, a blocked or unknown region gets every venue as `view`
   - Program enrollment comes from the venue provider's `getEnrollment`: approved wallets get the program's venues, reduce-only wallets get them as `view`, and wallets holding positions on a program venue without an approved state get those venues as `view`
@@ -2042,7 +2073,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/controller-utils` from `^11.18.0` to `^11.19.0` ([#7995](https://github.com/MetaMask/core/pull/7995))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@27.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@28.0.0...HEAD
+[28.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@27.0.0...@metamask/perps-controller@28.0.0
 [27.0.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@26.2.0...@metamask/perps-controller@27.0.0
 [26.2.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@26.1.0...@metamask/perps-controller@26.2.0
 [26.1.0]: https://github.com/MetaMask/core/compare/@metamask/perps-controller@26.0.0...@metamask/perps-controller@26.1.0

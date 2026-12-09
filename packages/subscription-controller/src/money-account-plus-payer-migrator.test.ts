@@ -543,17 +543,27 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
     });
 
     describe('when neither account pays in crypto for a Money Account Plus subscription that has not ended', () => {
-      it.each<{ description: string; subscriptions: Subscription[] }>([
-        { description: 'there is no subscription', subscriptions: [] },
+      it.each<{
+        description: string;
+        subscriptions: Subscription[];
+        recurringInterval: string;
+      }>([
+        {
+          description: 'there is no subscription',
+          subscriptions: [],
+          recurringInterval: 'month',
+        },
         {
           description: 'the paid period of the canceled subscription is over',
           subscriptions: [
             {
               ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
               ...PERIOD_OVER,
+              interval: 'year',
               status: 'canceled',
             },
           ],
+          recurringInterval: 'year',
         },
         {
           description:
@@ -562,9 +572,11 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
             {
               ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
               ...PERIOD_RUNNING,
+              interval: 'year',
               status: 'canceled',
             },
           ],
+          recurringInterval: 'year',
         },
         {
           description: 'the subscription expired before its first payment',
@@ -574,12 +586,14 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
               status: 'incomplete_expired',
             },
           ],
+          recurringInterval: 'month',
         },
         {
           description: 'the subscription is for another product',
           subscriptions: [
             {
               ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+              interval: 'year',
               products: [
                 {
                   name: 'shield',
@@ -590,23 +604,27 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
               ],
             },
           ],
+          recurringInterval: 'month',
         },
         {
           description: 'the subscription is paid by card',
           subscriptions: [
             {
               ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+              interval: 'year',
               paymentMethod: CARD_PAYMENT,
             },
           ],
+          recurringInterval: 'year',
         },
         {
           description: 'another address pays for the subscription',
           subscriptions: [buildCryptoSubscription(OTHER_ADDRESS)],
+          recurringInterval: 'month',
         },
       ])(
-        'is pending for a premium migration when $description, as the user can subscribe again',
-        async ({ subscriptions }) => {
+        'prepares the subscription delegation of the MPC Money Account for a premium migration, without replacing the payment method, when $description',
+        async ({ subscriptions, recurringInterval }) => {
           const { migrator, mocks } = setup();
           mocks.getSubscriptions.mockResolvedValue(subscriptions);
           mocks.getDerivedIdentityByAddress.mockResolvedValue(
@@ -614,14 +632,120 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
           );
 
           expect(await migrator.reconcile(CONTEXT)).toStrictEqual({
-            status: 'pending',
-            reason:
-              'The premium migration needs a Money Account Plus subscription that has not ended, paid in crypto by the Money Account or the MPC Money Account',
+            status: 'completed',
           });
-          expect(mocks.prepareDelegation).not.toHaveBeenCalled();
+          expect(mocks.prepareDelegation).toHaveBeenCalledTimes(1);
+          expect(mocks.prepareDelegation).toHaveBeenCalledWith({
+            product: 'money_account_plus',
+            recurringInterval,
+            payerAddress: CONTEXT.currentAddress,
+            isTrialRequested: false,
+          });
           expect(mocks.replacePaymentMethod).not.toHaveBeenCalled();
         },
       );
+
+      it('uses the interval of the Money Account Plus subscription with the latest period, without requesting its trial', async () => {
+        const { migrator, mocks } = setup();
+        mocks.getSubscriptions.mockResolvedValue([
+          {
+            ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+            id: 'older-subscription-id',
+            status: 'canceled',
+            currentPeriodStart: '2026-01-01T00:00:00Z',
+          },
+          {
+            ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+            id: 'latest-subscription-id',
+            status: 'canceled',
+            interval: 'year',
+            trialPeriodDays: 14,
+            currentPeriodStart: '2026-06-01T00:00:00Z',
+          },
+        ]);
+        mocks.getDerivedIdentityByAddress.mockResolvedValue(
+          buildIdentityResponse(PREMIUM_MIGRATION),
+        );
+
+        await migrator.reconcile(CONTEXT);
+
+        expect(mocks.prepareDelegation).toHaveBeenCalledWith(
+          expect.objectContaining({
+            recurringInterval: 'year',
+            isTrialRequested: false,
+          }),
+        );
+      });
+
+      const INVALID_PERIOD_SUBSCRIPTION: Subscription = {
+        ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+        id: 'invalid-period-subscription-id',
+        status: 'incomplete_expired',
+        currentPeriodStart: '',
+      };
+      const VALID_PERIOD_SUBSCRIPTION: Subscription = {
+        ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+        id: 'valid-period-subscription-id',
+        status: 'canceled',
+        interval: 'year',
+      };
+
+      it.each([
+        {
+          order: 'before',
+          subscriptions: [
+            INVALID_PERIOD_SUBSCRIPTION,
+            VALID_PERIOD_SUBSCRIPTION,
+          ],
+        },
+        {
+          order: 'after',
+          subscriptions: [
+            VALID_PERIOD_SUBSCRIPTION,
+            INVALID_PERIOD_SUBSCRIPTION,
+          ],
+        },
+      ])(
+        'ignores a Money Account Plus subscription whose period start is not a valid date, listed $order one whose period start is',
+        async ({ subscriptions }) => {
+          const { migrator, mocks } = setup();
+          mocks.getSubscriptions.mockResolvedValue(subscriptions);
+          mocks.getDerivedIdentityByAddress.mockResolvedValue(
+            buildIdentityResponse(PREMIUM_MIGRATION),
+          );
+
+          await migrator.reconcile(CONTEXT);
+
+          expect(mocks.prepareDelegation).toHaveBeenCalledWith(
+            expect.objectContaining({ recurringInterval: 'year' }),
+          );
+        },
+      );
+
+      it('is blocked without preparing the subscription delegation when Money Account Plus has no price for the interval', async () => {
+        const { migrator, mocks } = setup();
+        mocks.getDerivedIdentityByAddress.mockResolvedValue(
+          buildIdentityResponse(PREMIUM_MIGRATION),
+        );
+        mocks.getPricing.mockResolvedValue(NO_PRICING);
+
+        expect(await migrator.reconcile(CONTEXT)).toStrictEqual({
+          status: 'blocked',
+          reason: "Money Account Plus has no 'month' price",
+        });
+        expect(mocks.prepareDelegation).not.toHaveBeenCalled();
+      });
+
+      it('throws when preparing the subscription delegation fails, so the run is pending', async () => {
+        const { migrator, mocks } = setup();
+        mocks.getDerivedIdentityByAddress.mockResolvedValue(
+          buildIdentityResponse(PREMIUM_MIGRATION),
+        );
+        const error = new Error('Failed to prepare the delegation');
+        mocks.prepareDelegation.mockRejectedValue(error);
+
+        await expect(migrator.reconcile(CONTEXT)).rejects.toThrow(error);
+      });
 
       it.each<[string, AddressIdentityResponse | null]>([
         [
@@ -684,14 +808,14 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       },
       {
         description:
-          'no eligible subscription is cached while CHOMP reports the subscription intent missing, as the cache may not be loaded yet',
+          'no subscription is cached while CHOMP reports the subscription intent missing, as reconcile registers it whoever pays',
         subscriptions: [],
         context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
-        status: 'unknown',
+        status: 'pending',
       },
       {
         description:
-          'the crypto payer is missing while the subscription intent is missing',
+          'the crypto payer is missing while CHOMP reports the subscription intent missing, as reconcile registers it whoever pays',
         subscriptions: [
           {
             ...buildCryptoSubscription(OTHER_ADDRESS),
@@ -699,14 +823,14 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
           },
         ],
         context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
-        status: 'unknown',
+        status: 'pending',
       },
       {
         description:
           'another address pays while CHOMP reports the subscription intent missing',
         subscriptions: [buildCryptoSubscription(OTHER_ADDRESS)],
         context: { ...CONTEXT, migration: PREMIUM_MIGRATION },
-        status: 'unknown',
+        status: 'pending',
       },
       {
         description:
@@ -831,17 +955,15 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
           },
         ],
       },
-    ])(
-      'allows a migration that is not premium, as $description',
-      async ({ subscriptions }) => {
-        const { migrator, mocks } = setup();
-        mocks.getSubscriptions.mockResolvedValue(subscriptions);
+    ])('allows a migration when $description', async ({ subscriptions }) => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue(subscriptions);
 
-        expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
-          status: 'allowed',
-        });
-      },
-    );
+      expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
+        status: 'allowed',
+      });
+      expect(mocks.getPricing).not.toHaveBeenCalled();
+    });
 
     it.each<{ description: string; subscription: Subscription }>([
       {
@@ -856,7 +978,7 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
         },
       },
     ])(
-      'allows a premium migration when the Money Account pays in crypto for $description',
+      'allows a migration when the Money Account pays in crypto for $description',
       async ({ subscription }) => {
         const { migrator, mocks } = setup();
         mocks.getSubscriptions.mockResolvedValue([subscription]);
@@ -871,19 +993,13 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       },
     );
 
-    it.each<{
-      description: string;
-      subscription: Subscription;
-      reason: string;
-    }>([
+    it.each<{ description: string; subscription: Subscription }>([
       {
         description: 'the subscription is paid by card',
         subscription: {
           ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
           paymentMethod: CARD_PAYMENT,
         },
-        reason:
-          'Money Account Plus is paid by card, and the migration can only move a payment in crypto from the Money Account',
       },
       {
         description:
@@ -893,27 +1009,54 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
           ...PERIOD_RUNNING,
           status: 'canceled',
         },
-        reason:
-          'Money Account Plus was canceled, and the payer of a canceled subscription cannot be changed until its paid period is over',
       },
       {
         description: 'another address pays for the subscription',
         subscription: buildCryptoSubscription(OTHER_ADDRESS),
-        reason:
-          'Money Account Plus is paid by another account, and the migration can only move a payment in crypto from the Money Account',
       },
     ])(
-      'refuses a premium migration when $description',
-      async ({ subscription, reason }) => {
+      'allows a premium migration when $description and Money Account Plus has a price for the interval of the subscription delegation reconcile signs anyway',
+      async ({ subscription }) => {
         const { migrator, mocks } = setup();
         mocks.getSubscriptions.mockResolvedValue([subscription]);
 
         expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
-          status: 'refused',
-          reason,
+          status: 'allowed',
         });
+        expect(mocks.getPricing).toHaveBeenCalledTimes(1);
       },
     );
+
+    it('refuses a premium migration the Money Account does not pay for in crypto when Money Account Plus has no price for the interval of the latest subscription, as reconcile would be blocked', async () => {
+      const { migrator, mocks } = setup();
+      mocks.getSubscriptions.mockResolvedValue([
+        {
+          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+          id: 'older-subscription-id',
+          paymentMethod: CARD_PAYMENT,
+          currentPeriodStart: '2026-01-01T00:00:00Z',
+        },
+        {
+          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
+          id: 'latest-subscription-id',
+          paymentMethod: CARD_PAYMENT,
+          interval: 'year',
+          currentPeriodStart: '2026-06-01T00:00:00Z',
+        },
+      ]);
+      mocks.getPricing.mockResolvedValue({
+        ...MONEY_ACCOUNT_PLUS_PRICING,
+        products: MONEY_ACCOUNT_PLUS_PRICING.products.map((product) => ({
+          ...product,
+          prices: product.prices.filter(({ interval }) => interval !== 'year'),
+        })),
+      });
+
+      expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
+        status: 'refused',
+        reason: "Money Account Plus has no 'year' price",
+      });
+    });
 
     it('allows a premium migration when the Money Account pays in crypto for a new subscription that replaced a canceled one', async () => {
       const { migrator, mocks } = setup();
@@ -930,25 +1073,6 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
 
       expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
         status: 'allowed',
-      });
-    });
-
-    it('refuses a premium migration when the Money Account only pays for a replacement awaiting funds, as only the canceled subscription gives premium eligibility', async () => {
-      const { migrator, mocks } = setup();
-      mocks.getSubscriptions.mockResolvedValue([
-        {
-          ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION,
-          ...PERIOD_RUNNING,
-          id: 'canceled-subscription-id',
-          status: 'canceled',
-        },
-        { ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION, status: 'awaiting_funds' },
-      ]);
-
-      expect(await migrator.checkBeforeLink?.(CHECK_CONTEXT)).toStrictEqual({
-        status: 'refused',
-        reason:
-          'Money Account Plus was canceled, and the payer of a canceled subscription cannot be changed until its paid period is over',
       });
     });
 
@@ -969,7 +1093,7 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       });
     });
 
-    it('allows a migration that is not premium when the Money Account pays in crypto for a subscription awaiting funds that has a price', async () => {
+    it('allows a migration when the Money Account pays in crypto for a subscription awaiting funds that has a price', async () => {
       const { migrator, mocks } = setup();
       mocks.getSubscriptions.mockResolvedValue([
         { ...MONEY_ACCOUNT_PLUS_SUBSCRIPTION, status: 'awaiting_funds' },
@@ -981,7 +1105,7 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       expect(mocks.getPricing).toHaveBeenCalledTimes(1);
     });
 
-    it('refuses a migration that is not premium when the Money Account pays in crypto for a subscription awaiting funds without a price, as reconcile would be blocked', async () => {
+    it('refuses a migration when the Money Account pays in crypto for a subscription awaiting funds without a price, as reconcile would be blocked', async () => {
       const { migrator, mocks } = setup();
       mocks.getSubscriptions.mockResolvedValue([
         {
@@ -998,7 +1122,7 @@ describe('createMoneyAccountPlusPayerMigrator', () => {
       });
     });
 
-    it('refuses a premium migration when Money Account Plus has no price for the subscription interval', async () => {
+    it('refuses a migration when Money Account Plus has no price for the interval of the subscription the Money Account pays in crypto', async () => {
       const { migrator, mocks } = setup();
       mocks.getSubscriptions.mockResolvedValue([
         MONEY_ACCOUNT_PLUS_SUBSCRIPTION,

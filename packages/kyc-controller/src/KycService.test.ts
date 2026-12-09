@@ -1003,7 +1003,7 @@ describe('KycService', () => {
 
     it('takes the error code from the error field beside a message', async () => {
       nock(MOCK_API_URL).get('/sessions/sid/status').reply(400, {
-        error: 'invalid_or_expired_code',
+        error: 'otp_incorrect',
         message: 'That code is wrong',
       });
       const { service } = getService();
@@ -1012,10 +1012,8 @@ describe('KycService', () => {
         service.getSessionStatus({ sessionId: 'sid' }),
       ).rejects.toMatchObject({
         httpStatus: 400,
-        code: 'invalid_or_expired_code',
-        message: expect.stringContaining(
-          'That code is wrong: invalid_or_expired_code',
-        ),
+        code: 'otp_incorrect',
+        message: expect.stringContaining('That code is wrong: otp_incorrect'),
       });
     });
 
