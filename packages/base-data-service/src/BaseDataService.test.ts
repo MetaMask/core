@@ -43,6 +43,7 @@ import { BaseDataService, STORAGE_SERVICE_KEY } from './BaseDataService.js';
 import type {
   DataServiceActions,
   DataServiceEvents,
+  PollingGate,
   PollingHandle,
 } from './BaseDataService.js';
 
@@ -1005,6 +1006,289 @@ describe('BaseDataService', () => {
       handle.stop();
       service.destroy();
     });
+
+    describe('when a polling gate is set', () => {
+      it('runs no timer and makes no fetch while the gate disallows polling, then fetches and polls once it allows it', async () => {
+        const initialTimerCount = vi.getTimerCount();
+        const service = new PollingDataService(createPollingMessenger());
+        const gate = createTestPollingGate({ isPollingAllowed: false });
+        service.setPollingGate(gate);
+        const queryFn = vi.fn().mockResolvedValue(1);
+
+        service.pollValue(queryFn, 10_000);
+
+        expect(vi.getTimerCount()).toBe(initialTimerCount);
+
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect(queryFn).not.toHaveBeenCalled();
+
+        gate.setPollingAllowed(true);
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(queryFn).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(9_999);
+
+        expect(queryFn).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(queryFn).toHaveBeenCalledTimes(2);
+
+        service.destroy();
+      });
+
+      it('pauses polling that is already running when the gate stops allowing it, and resumes it when the gate allows it again', async () => {
+        const service = new PollingDataService(createPollingMessenger());
+        const gate = createTestPollingGate({ isPollingAllowed: true });
+        service.setPollingGate(gate);
+        const queryFn = vi.fn().mockResolvedValue(1);
+        service.pollValue(queryFn, 10_000);
+        await vi.advanceTimersByTimeAsync(25_000);
+
+        expect(queryFn).toHaveBeenCalledTimes(3);
+
+        const timerCountWhilePolling = vi.getTimerCount();
+        gate.setPollingAllowed(false);
+
+        expect(vi.getTimerCount()).toBe(timerCountWhilePolling - 1);
+
+        // Long enough for the data to become stale.
+        await vi.advanceTimersByTimeAsync(120_000);
+
+        expect(queryFn).toHaveBeenCalledTimes(3);
+
+        gate.setPollingAllowed(true);
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(queryFn).toHaveBeenCalledTimes(4);
+
+        // The interval is counted from the moment polling resumed.
+        await vi.advanceTimersByTimeAsync(9_999);
+
+        expect(queryFn).toHaveBeenCalledTimes(4);
+
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(queryFn).toHaveBeenCalledTimes(5);
+
+        service.destroy();
+      });
+
+      it('does not fetch when polling resumes if the cached data is still fresh, but still polls at the interval', async () => {
+        const service = new PollingDataService(createPollingMessenger());
+        const gate = createTestPollingGate({ isPollingAllowed: true });
+        service.setPollingGate(gate);
+        const queryFn = vi.fn().mockResolvedValue(1);
+        service.pollValue(queryFn, 10_000);
+        await vi.advanceTimersByTimeAsync(0);
+
+        gate.setPollingAllowed(false);
+        // Shorter than the default `staleTime` of 1 minute.
+        await vi.advanceTimersByTimeAsync(30_000);
+        gate.setPollingAllowed(true);
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(queryFn).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(queryFn).toHaveBeenCalledTimes(2);
+
+        service.destroy();
+      });
+
+      it('pauses polling that is already running if the gate disallows polling when it is set', async () => {
+        const service = new PollingDataService(createPollingMessenger());
+        const queryFn = vi.fn().mockResolvedValue(1);
+        service.pollValue(queryFn, 10_000);
+        await vi.advanceTimersByTimeAsync(0);
+
+        const timerCountWhilePolling = vi.getTimerCount();
+        service.setPollingGate(
+          createTestPollingGate({ isPollingAllowed: false }),
+        );
+
+        expect(vi.getTimerCount()).toBe(timerCountWhilePolling - 1);
+
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect(queryFn).toHaveBeenCalledTimes(1);
+
+        service.destroy();
+      });
+
+      it('does not hold back `fetchQuery` while polling is paused', async () => {
+        const service = new PollingDataService(createPollingMessenger());
+        service.setPollingGate(
+          createTestPollingGate({ isPollingAllowed: false }),
+        );
+        const queryFn = vi.fn().mockResolvedValue(1);
+        service.pollValue(queryFn, 10_000);
+
+        expect(await service.getValue(queryFn)).toBe(1);
+        expect(queryFn).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(30_000);
+
+        expect(queryFn).toHaveBeenCalledTimes(1);
+
+        service.destroy();
+      });
+
+      it('does not resume polling for a query whose handles were all stopped while polling was paused', async () => {
+        const service = new PollingDataService(createPollingMessenger());
+        const gate = createTestPollingGate({ isPollingAllowed: true });
+        service.setPollingGate(gate);
+        const queryFnA = vi.fn().mockResolvedValue(1);
+        const queryFnB = vi.fn().mockResolvedValue(2);
+        const handleA = service.pollValue(queryFnA, 10_000, 'a');
+        const handleB = service.pollValue(queryFnB, 10_000, 'b');
+        await vi.advanceTimersByTimeAsync(0);
+
+        gate.setPollingAllowed(false);
+        handleA.stop();
+        await vi.advanceTimersByTimeAsync(120_000);
+        gate.setPollingAllowed(true);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(queryFnA).toHaveBeenCalledTimes(1);
+        expect(queryFnB).toHaveBeenCalledTimes(3);
+
+        // The timer for the query that is still polled is the only one left.
+        const timerCountWhilePolling = vi.getTimerCount();
+        handleB.stop();
+
+        expect(vi.getTimerCount()).toBe(timerCountWhilePolling - 1);
+
+        service.destroy();
+
+        expect(vi.getTimerCount()).toBe(timerCountWhilePolling - 1);
+      });
+
+      it('resumes at the smallest interval requested by the handles held when polling resumes', async () => {
+        const service = new PollingDataService(createPollingMessenger());
+        const gate = createTestPollingGate({ isPollingAllowed: true });
+        service.setPollingGate(gate);
+        const queryFn = vi.fn().mockResolvedValue(1);
+        const fastHandle = service.pollValue(queryFn, 10_000);
+        await vi.advanceTimersByTimeAsync(0);
+
+        gate.setPollingAllowed(false);
+        service.pollValue(queryFn, 30_000);
+        const fastestHandle = service.pollValue(queryFn, 5_000);
+        fastHandle.stop();
+        fastestHandle.stop();
+        gate.setPollingAllowed(true);
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        // The data is fresh when polling resumes, so the only fetches are
+        // those of the 30 second interval.
+        expect(queryFn).toHaveBeenCalledTimes(3);
+
+        service.destroy();
+      });
+
+      it('ignores a notification from the gate if whether polling is allowed did not change', async () => {
+        const service = new PollingDataService(createPollingMessenger());
+        const gate = createTestPollingGate({ isPollingAllowed: true });
+        service.setPollingGate(gate);
+        const queryFn = vi.fn().mockResolvedValue(1);
+        service.pollValue(queryFn, 10_000);
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        gate.notify();
+        await vi.advanceTimersByTimeAsync(5_000);
+
+        // The notification neither fetched nor restarted the interval.
+        expect(queryFn).toHaveBeenCalledTimes(2);
+
+        const timerCountWhilePolling = vi.getTimerCount();
+        gate.setPollingAllowed(false);
+        gate.notify();
+
+        expect(vi.getTimerCount()).toBe(timerCountWhilePolling - 1);
+
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect(queryFn).toHaveBeenCalledTimes(2);
+
+        service.destroy();
+      });
+
+      it('pauses and resumes every service that shares the gate', async () => {
+        const serviceA = new PollingDataService(createPollingMessenger());
+        const serviceB = new PollingDataService(createPollingMessenger());
+        const gate = createTestPollingGate({ isPollingAllowed: false });
+        serviceA.setPollingGate(gate);
+        serviceB.setPollingGate(gate);
+        const queryFnA = vi.fn().mockResolvedValue(1);
+        const queryFnB = vi.fn().mockResolvedValue(2);
+        serviceA.pollValue(queryFnA, 10_000);
+        serviceB.pollValue(queryFnB, 10_000);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(queryFnA).not.toHaveBeenCalled();
+        expect(queryFnB).not.toHaveBeenCalled();
+
+        gate.setPollingAllowed(true);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(queryFnA).toHaveBeenCalledTimes(2);
+        expect(queryFnB).toHaveBeenCalledTimes(2);
+
+        serviceA.destroy();
+        serviceB.destroy();
+      });
+
+      it('follows only the gate that was set last', async () => {
+        const service = new PollingDataService(createPollingMessenger());
+        const firstGate = createTestPollingGate({ isPollingAllowed: false });
+        const secondGate = createTestPollingGate({ isPollingAllowed: true });
+        const queryFn = vi.fn().mockResolvedValue(1);
+        service.setPollingGate(firstGate);
+        service.pollValue(queryFn, 10_000);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(queryFn).not.toHaveBeenCalled();
+
+        service.setPollingGate(secondGate);
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(firstGate.getListenerCount()).toBe(0);
+        expect(secondGate.getListenerCount()).toBe(1);
+        expect(queryFn).toHaveBeenCalledTimes(2);
+
+        firstGate.notify();
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(queryFn).toHaveBeenCalledTimes(3);
+
+        service.destroy();
+      });
+
+      it('stops listening to the gate when destroyed', async () => {
+        const initialTimerCount = vi.getTimerCount();
+        const service = new PollingDataService(createPollingMessenger());
+        const gate = createTestPollingGate({ isPollingAllowed: false });
+        service.setPollingGate(gate);
+        const queryFn = vi.fn().mockResolvedValue(1);
+        service.pollValue(queryFn, 10_000);
+
+        service.destroy();
+
+        expect(gate.getListenerCount()).toBe(0);
+
+        gate.setPollingAllowed(true);
+
+        expect(vi.getTimerCount()).toBe(initialTimerCount);
+
+        await vi.advanceTimersByTimeAsync(60_000);
+
+        expect(queryFn).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('validation', () => {
@@ -1457,6 +1741,42 @@ function createServiceMessenger(
  */
 function createPollingMessenger(): PollingMessenger {
   return new Messenger({ namespace: pollingServiceName });
+}
+
+/**
+ * Create a polling gate whose answer can be changed by the test.
+ *
+ * @param args - The arguments to this function.
+ * @param args.isPollingAllowed - Whether the gate allows polling at first.
+ * @returns The gate, along with `setPollingAllowed` to change its answer and
+ * notify listeners, `notify` to notify listeners without changing its answer,
+ * and `getListenerCount` to count the listeners currently registered.
+ */
+function createTestPollingGate({
+  isPollingAllowed,
+}: {
+  isPollingAllowed: boolean;
+}): PollingGate & {
+  setPollingAllowed: (isAllowed: boolean) => void;
+  notify: () => void;
+  getListenerCount: () => number;
+} {
+  let isAllowed = isPollingAllowed;
+  const listeners = new Set<() => void>();
+  const notify = (): void => listeners.forEach((listener) => listener());
+  return {
+    isPollingAllowed: () => isAllowed,
+    subscribe: (listener): (() => void) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    setPollingAllowed: (newIsAllowed): void => {
+      isAllowed = newIsAllowed;
+      notify();
+    },
+    notify,
+    getListenerCount: () => listeners.size,
+  };
 }
 
 /**
