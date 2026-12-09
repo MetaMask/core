@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add Ripple mainnet (`xrpl:0`) to multichain network configurations (`AVAILABLE_MULTICHAIN_NETWORK_CONFIGURATIONS`), native asset CAIP-19 constant, metadata, ticker, decimal places, and `SupportedCaipChainId`
+- Add Ripple mainnet (`xrpl:0`) to multichain network configurations (`AVAILABLE_MULTICHAIN_NETWORK_CONFIGURATIONS`), native asset CAIP-19 constant, metadata, ticker, decimal places, and `SupportedCaipChainId` ([#12022](https://github.com/MetaMask/core/pull/12022))
 
 ### Changed
 
