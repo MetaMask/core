@@ -1418,7 +1418,7 @@ export class NeoBankService extends BaseDataService<
     retryAfterMs?: number;
   }> {
     const { migrationId, previousAddress, currentAddress } = params;
-    return this.fetchQuery({
+    return await this.fetchQuery({
       queryKey: [`${this.name}:getVbaMigrationStatus`, migrationId],
       staleTime: 0,
       gcTime: 0,
@@ -1451,7 +1451,7 @@ export class NeoBankService extends BaseDataService<
     signedOn: string;
   }> {
     const { migrationId, previousAddress, currentAddress } = params;
-    return this.fetchQuery({
+    return await this.fetchQuery({
       queryKey: [`${this.name}:getVbaMigrationOwnershipMessage`, migrationId],
       staleTime: 0,
       gcTime: 0,
@@ -1503,7 +1503,7 @@ export class NeoBankService extends BaseDataService<
     const { migrationId, previousAddress, currentAddress, ownershipProof } =
       params;
     const idempotencyKey = `vba-migration:${migrationId}`;
-    return this.executeMutation({
+    return await this.executeMutation({
       mutationKey: [`${this.name}:submitVbaMigration`, migrationId],
       mutationFn: async () =>
         this.#postJson(

@@ -37,7 +37,18 @@ const OWNERSHIP_MESSAGE = {
 const SIGNATURE: Hex =
   '0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111';
 
-function buildMessenger() {
+function buildMessenger(): {
+  messenger: VbaBindingMigratorMessenger;
+  mockActions: {
+    getState: ReturnType<typeof vi.fn<() => RampsControllerState>>;
+    getVbaMigrationStatus: ReturnType<typeof vi.fn>;
+    getVbaMigrationOwnershipMessage: ReturnType<typeof vi.fn>;
+    submitVbaMigration: ReturnType<typeof vi.fn>;
+    signPersonalMessage: ReturnType<typeof vi.fn>;
+    getFeatureFlagState: ReturnType<typeof vi.fn>;
+  };
+  updateState: (updates: Partial<RampsControllerState>) => void;
+} {
   const state = getDefaultRampsControllerState();
 
   const mockActions = {
@@ -53,7 +64,7 @@ function buildMessenger() {
     })),
   };
 
-  const updateState = (updates: Partial<RampsControllerState>) => {
+  const updateState = (updates: Partial<RampsControllerState>): void => {
     Object.assign(state, updates);
   };
 
