@@ -9,13 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.0.0]
 
-### Uncategorized
-
-- feat: follow CHOMP's split successor steps and premium migration rules ([#11930](https://github.com/MetaMask/core/pull/11930))
-- test: switch coverage provider from V8 back to Istanbul ([#11979](https://github.com/MetaMask/core/pull/11979))
-- chore(deps): bump the external-non-major group across 1 directory with 7 updates ([#11965](https://github.com/MetaMask/core/pull/11965))
-- chore(deps): bump the external-non-major group across 1 directory with 17 updates ([#11815](https://github.com/MetaMask/core/pull/11815))
-
 ### Added
 
 - **BREAKING:** Add `bindingMigrations` to `MoneyAccountLifecycleControllerState`, recording the migration this wallet can drive and the status of each registered binding migrator, or `null` when there is none ([#11782](https://github.com/MetaMask/core/pull/11782))
@@ -46,8 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** Remove `MoneyAccountUpgradeController:getRegistrationStatus` from the actions `MoneyAccountLifecycleControllerMessenger` allows ([#11879](https://github.com/MetaMask/core/pull/11879))
   - The controller now looks up each address of the Money Account once with `ChompApiService:getDerivedIdentityByAddress`, and takes both its registration status and its retirement from that response. Clients must stop delegating `MoneyAccountUpgradeController:getRegistrationStatus` to this controller's messenger.
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
-- Bump `@metamask/subscription-controller` from `^16.0.0` to `^16.0.1` ([#11800](https://github.com/MetaMask/core/pull/11800))
 - Remove `@metamask/subscription-controller` dependency ([#11814](https://github.com/MetaMask/core/pull/11814))
+- Bump `@metamask/chomp-api-service` from `^7.1.0` to `^8.0.0` ([#12034](https://github.com/MetaMask/core/pull/12034))
+- Bump `@metamask/money-account-upgrade-controller` from `^7.0.0` to `^7.0.1` ([#12034](https://github.com/MetaMask/core/pull/12034))
 
 ### Fixed
 

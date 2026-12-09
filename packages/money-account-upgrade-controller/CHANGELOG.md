@@ -9,24 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [7.0.1]
 
-### Uncategorized
-
-- feat: follow CHOMP's split successor steps and premium migration rules ([#11930](https://github.com/MetaMask/core/pull/11930))
-- test: switch coverage provider from V8 back to Istanbul ([#11979](https://github.com/MetaMask/core/pull/11979))
-- chore(deps): bump the external-non-major group across 1 directory with 7 updates ([#11965](https://github.com/MetaMask/core/pull/11965))
-- feat: record Money Account previous address retirements ([#11879](https://github.com/MetaMask/core/pull/11879))
-- chore(deps): bump the external-non-major group across 1 directory with 17 updates ([#11815](https://github.com/MetaMask/core/pull/11815))
-- chore: add vite as a devDependency to packages using vitest ([#11661](https://github.com/MetaMask/core/pull/11661))
-- chore(deps): bump the external-non-major group across 1 directory with 23 updates ([#11645](https://github.com/MetaMask/core/pull/11645))
-- chore: bump vitest stack to 5.1.1 ([#11607](https://github.com/MetaMask/core/pull/11607))
-
 ### Changed
 
 - Bump `@metamask/network-controller` from `^38.0.0` to `^38.0.2` ([#11447](https://github.com/MetaMask/core/pull/11447), [#12009](https://github.com/MetaMask/core/pull/12009))
-- Bump `@metamask/money-account-utils` from `^2.2.0` to `^2.2.1` ([#11472](https://github.com/MetaMask/core/pull/11472))
+- Bump `@metamask/money-account-utils` from `^2.2.0` to `^2.3.0` ([#11472](https://github.com/MetaMask/core/pull/11472), [#12034](https://github.com/MetaMask/core/pull/12034))
 - Bump `@metamask/keyring-controller` from `^28.2.0` to `^28.2.2` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11537](https://github.com/MetaMask/core/pull/11537))
 - Bump `@metamask/utils` from `^12.0.1` to `^12.1.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/authenticated-user-storage` from `^4.1.0` to `^4.3.0` ([#11488](https://github.com/MetaMask/core/pull/11488), [#11851](https://github.com/MetaMask/core/pull/11851))
+- Bump `@metamask/chomp-api-service` from `^7.1.0` to `^8.0.0` ([#12034](https://github.com/MetaMask/core/pull/12034))
 
 ## [7.0.0]
 

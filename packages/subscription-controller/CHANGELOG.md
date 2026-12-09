@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.8.0` ([#11997](https://github.com/MetaMask/core/pull/11997))
 - Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/chomp-api-service` from `^7.1.0` to `^8.0.0` ([#12034](https://github.com/MetaMask/core/pull/12034))
+- Bump `@metamask/money-account-upgrade-controller` from `^7.0.0` to `^7.0.1` ([#12034](https://github.com/MetaMask/core/pull/12034))
+- Bump `@metamask/money-account-utils` from `^2.2.1` to `^2.3.0` ([#12034](https://github.com/MetaMask/core/pull/12034))
 
 ### Fixed
 
