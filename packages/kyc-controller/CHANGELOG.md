@@ -28,9 +28,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Code that handles every step, such as an exhaustive `switch` on `step.id`, must add a case for `kalshi_mfa_challenge`
   - Once a code has been sent, the step's `metadata` says where it went: `{ id: 'kalshi_mfa_challenge', metadata: { method, hint? } }`. Before the first send the step has no `metadata`
   - Add the `KycMfaChallengeStepMetadata` type (`{ method: string; hint?: string }`) for that metadata, and its schema to `KYC_STEP_METADATA_STRUCTS`. `method` is not narrowed, so a method this version does not know still validates, and metadata without a `method` turns the step into `{ id: 'error' }`
-- **BREAKING:** Add the `kalshi_mfa_challenge` step to `KYC_STEPS`, `KycStep` and `KycStepObject`, between `kalshi_email_link` and `kalshi_phone_link`, for a Kalshi email that already belongs to a Kalshi account ([#11990](https://github.com/MetaMask/core/pull/11990))
-  - Code that handles every step, such as an exhaustive `switch` on `step.id`, must add a case for `kalshi_mfa_challenge`
-  - Once a code has been sent, the step's `metadata` says where it went: `{ id: 'kalshi_mfa_challenge', metadata: { method, hint? } }`. Before the first send the step has no `metadata`
 - `VendorOnboardingController` keeps each step's `metadata` out of persisted state, state logs and debug snapshots, which keep only the step's `id`, because metadata such as the `kalshi_mfa_challenge` hint is masked personal data. After a restart the next step read brings it back ([#11990](https://github.com/MetaMask/core/pull/11990))
 
 ## [5.0.0]
