@@ -78,7 +78,7 @@
     "@metamask/remote-feature-flag-controller": "^7.0.0",
     "@metamask/rpc-errors": "^7.0.3",
     "@metamask/scure-bip39": "^2.1.1",
-    "@metamask/seedless-onboarding-controller": "^13.0.0",
+    "@metamask/seedless-onboarding-controller": "^13.0.1",
     "@metamask/selected-network-controller": "^27.1.2",
     "@metamask/shield-controller": "^7.1.2",
     "@metamask/signature-controller": "^40.1.3",
