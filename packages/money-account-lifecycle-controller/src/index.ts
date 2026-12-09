@@ -14,6 +14,29 @@ export type {
   MoneyAccountLifecycleControllerStateChangedEvent,
 } from './money-account-lifecycle-controller.js';
 export type { MoneyAccountLifecycle } from './get-money-account-lifecycle.js';
+export {
+  MAX_DIAGNOSTICS_HISTORY_LENGTH,
+  getDefaultMoneyAccountLifecycleDiagnostics,
+} from './diagnostics.js';
+export type {
+  MoneyAccountAddressRole,
+  MoneyAccountIdentitiesFetchDiagnostics,
+  MoneyAccountLifecycleDiagnostics,
+  MoneyAccountLifecycleErrorSummary,
+  MoneyAccountLifecycleLogEntry,
+  MoneyAccountLifecycleLogEvent,
+  MoneyAccountMigrationAttempt,
+  MoneyAccountMigrationStage,
+  MoneyAccountMigrationSummary,
+  MoneyAccountOperation,
+  MoneyAccountOperationDiagnostics,
+  MoneyAccountUpgradeAttempt,
+  MoneyAccountUpgradeSkipReason,
+} from './diagnostics.js';
+export {
+  MoneyAccountLifecycleError,
+  MoneyAccountLifecycleErrorCode,
+} from './errors.js';
 export { moneyAccountLifecycleControllerSelectors } from './selectors.js';
 export {
   BindingMigrationIncompleteError,

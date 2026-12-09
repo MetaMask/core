@@ -280,6 +280,7 @@ describe('MoneyAccountLifecycleController', () => {
             addressRegistrations: {},
             addressRetirements: {},
             bindingMigrations: null,
+            diagnostics: expect.any(Object),
           });
 
           gates.moneyAccountAddress = MONEY_ACCOUNT_ADDRESS;
@@ -295,6 +296,7 @@ describe('MoneyAccountLifecycleController', () => {
             },
             addressRetirements: {},
             bindingMigrations: null,
+            diagnostics: expect.any(Object),
           });
         },
       );

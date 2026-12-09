@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **BREAKING:** Add `diagnostics` to `MoneyAccountLifecycleControllerState`, included in state logs and persisted, recording what the controller did recently for debugging ([#11648](https://github.com/MetaMask/core/pull/11648))
+  - Code that builds the state, such as test fixtures, must now set it; its default is `getDefaultMoneyAccountLifecycleDiagnostics()`.
 - **BREAKING:** Add `bindingMigrations` to `MoneyAccountLifecycleControllerState`, recording the migration this wallet can drive and the status of each registered binding migrator, or `null` when there is none ([#11782](https://github.com/MetaMask/core/pull/11782))
 - Add `registerBindingMigrator` method, also exposed through the messenger, so integrations bound to the Money Account address can be moved to the MPC Money Account during `startMigration` ([#11782](https://github.com/MetaMask/core/pull/11782))
 - Add `moneyAccountLifecycleControllerSelectors`, with `selectHasUnfinishedBindingMigrations`, which tells clients to call `startMigration` again, `selectBlockedBindingMigrations` and `selectSkippedBindingMigrations` ([#11782](https://github.com/MetaMask/core/pull/11782))
@@ -19,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Record the monitoring retirement of each previous address of the Money Account identity ([#11879](https://github.com/MetaMask/core/pull/11879))
   - Each time the identity is fetched, the controller records the retirement of every previous address in the new `addressRetirements` state, keyed by lowercased address.
   - The retirement of an address that is no longer a previous address of the identity is removed, so the state never keeps an entry it no longer refreshes.
+- Add an optional `log` hook, which receives every `MoneyAccountLifecycleLogEntry`, for example to forward them to error monitoring; entries never contain addresses ([#11648](https://github.com/MetaMask/core/pull/11648))
+- Add `MoneyAccountLifecycleError` and `MoneyAccountLifecycleErrorCode`; every error the controller throws itself, including `BindingMigrationIncompleteError` and `BindingMigrationRefusedError`, is now a `MoneyAccountLifecycleError` with a `code` ([#11648](https://github.com/MetaMask/core/pull/11648))
+- Export `getDefaultMoneyAccountLifecycleDiagnostics`, `MAX_DIAGNOSTICS_HISTORY_LENGTH` and the diagnostics and log entry types ([#11648](https://github.com/MetaMask/core/pull/11648))
 
 ### Changed
 
@@ -36,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - It maps each previous address that has a recorded retirement to that retirement, including when the address migrated and when it retires.
 - **BREAKING:** Remove `MoneyAccountUpgradeController:getRegistrationStatus` from the actions `MoneyAccountLifecycleControllerMessenger` allows ([#11879](https://github.com/MetaMask/core/pull/11879))
   - The controller now looks up each address of the Money Account once with `ChompApiService:getDerivedIdentityByAddress`, and takes both its registration status and its retirement from that response. Clients must stop delegating `MoneyAccountUpgradeController:getRegistrationStatus` to this controller's messenger.
+- Remove addresses from the messages of the errors `startMigration` throws, so they are safe to report to error monitoring ([#11648](https://github.com/MetaMask/core/pull/11648))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/subscription-controller` from `^16.0.0` to `^16.0.1` ([#11800](https://github.com/MetaMask/core/pull/11800))
 - Remove `@metamask/subscription-controller` dependency ([#11814](https://github.com/MetaMask/core/pull/11814))

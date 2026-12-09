@@ -19,6 +19,7 @@ import {
   flushPromises,
   withController,
 } from '../tests/helpers.js';
+import { getDefaultMoneyAccountLifecycleDiagnostics } from './diagnostics.js';
 import { MoneyAccountLifecycleController } from './money-account-lifecycle-controller.js';
 
 describe('MoneyAccountLifecycleController', () => {
@@ -30,6 +31,7 @@ describe('MoneyAccountLifecycleController', () => {
           addressRegistrations: {},
           addressRetirements: {},
           bindingMigrations: null,
+          diagnostics: getDefaultMoneyAccountLifecycleDiagnostics(),
         });
       });
     });
@@ -49,6 +51,15 @@ describe('MoneyAccountLifecycleController', () => {
           [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
         },
         bindingMigrations: null,
+        diagnostics: {
+          ...getDefaultMoneyAccountLifecycleDiagnostics(),
+          history: [
+            {
+              type: 'mpcMoneyAccountSetAsDefault' as const,
+              timestamp: 1,
+            },
+          ],
+        },
       };
 
       await withController({ options: { state } }, ({ controller }) => {
@@ -582,6 +593,17 @@ describe('MoneyAccountLifecycleController', () => {
           addressRegistrations: {},
           addressRetirements: {},
           bindingMigrations: null,
+          diagnostics: {
+            ...getDefaultMoneyAccountLifecycleDiagnostics(),
+            history: [
+              {
+                type: 'stateCleared',
+                upgradeWasInFlight: false,
+                migrationWasInFlight: false,
+                timestamp: expect.any(Number),
+              },
+            ],
+          },
         });
       });
     });
@@ -791,6 +813,25 @@ describe('MoneyAccountLifecycleController', () => {
             "addressRegistrations": {},
             "addressRetirements": {},
             "bindingMigrations": null,
+            "diagnostics": {
+              "history": [],
+              "identitiesFetch": {
+                "failingSince": null,
+                "identityCount": null,
+                "lastFailure": null,
+                "succeedingSince": null,
+              },
+              "migration": {
+                "consecutiveFailures": 0,
+                "lastAttempt": null,
+                "lastFailure": null,
+              },
+              "upgrade": {
+                "consecutiveFailures": 0,
+                "lastAttempt": null,
+                "lastFailure": null,
+              },
+            },
             "moneyAccounts": {},
           }
         `);
@@ -809,6 +850,25 @@ describe('MoneyAccountLifecycleController', () => {
           {
             "addressRegistrations": {},
             "addressRetirements": {},
+            "diagnostics": {
+              "history": [],
+              "identitiesFetch": {
+                "failingSince": null,
+                "identityCount": null,
+                "lastFailure": null,
+                "succeedingSince": null,
+              },
+              "migration": {
+                "consecutiveFailures": 0,
+                "lastAttempt": null,
+                "lastFailure": null,
+              },
+              "upgrade": {
+                "consecutiveFailures": 0,
+                "lastAttempt": null,
+                "lastFailure": null,
+              },
+            },
             "moneyAccounts": {},
           }
         `);

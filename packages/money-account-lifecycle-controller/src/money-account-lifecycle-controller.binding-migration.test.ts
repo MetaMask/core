@@ -32,6 +32,10 @@ import {
   BindingMigrationRefusedError,
 } from './binding-migration.js';
 import type { BindingMigrationsState } from './binding-migration.js';
+import {
+  MoneyAccountLifecycleError,
+  MoneyAccountLifecycleErrorCode,
+} from './errors.js';
 import type { MoneyAccountLifecycleController } from './money-account-lifecycle-controller.js';
 
 const SUCCESSOR_CONTEXT = {
@@ -1193,8 +1197,9 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
           expect(await migration).toBeUndefined();
           expect(migrator.reconcile).not.toHaveBeenCalled();
           expect(mocks.captureException).toHaveBeenCalledWith(
-            new Error(
-              `Money Account ${MONEY_ACCOUNT_ADDRESS} has migrated to ${MIGRATED_IDENTITY.currentAddress}, which is not the MPC Money Account of this wallet`,
+            new MoneyAccountLifecycleError(
+              MoneyAccountLifecycleErrorCode.SuccessorMismatch,
+              'The Money Account has migrated to an address that is not the MPC Money Account of this wallet',
             ),
           );
         });
@@ -1449,7 +1454,7 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
               controller.registerBindingMigrator(migrator);
 
               await expect(controller.startMigration()).rejects.toThrow(
-                `Money Account ${MONEY_ACCOUNT_ADDRESS} has migrated to ${MIGRATED_IDENTITY.currentAddress}, which is not the MPC Money Account of this wallet`,
+                'The Money Account has migrated to an address that is not the MPC Money Account of this wallet',
               );
               expect(migrator.reconcile).not.toHaveBeenCalled();
             },
@@ -1514,7 +1519,12 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
               typeof controller.registerBindingMigrator
             >[0],
           ),
-        ).toThrow(message);
+        ).toThrow(
+          expect.objectContaining({
+            code: MoneyAccountLifecycleErrorCode.InvalidBindingMigrator,
+            message,
+          }),
+        );
       });
     });
 
@@ -1904,7 +1914,8 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
         deferred.resolve({ status: 'completed' });
 
         expect(await first).toStrictEqual(
-          new Error(
+          new MoneyAccountLifecycleError(
+            MoneyAccountLifecycleErrorCode.StateCleared,
             'Money Account migration was interrupted because the state was cleared',
           ),
         );

@@ -16,10 +16,13 @@ import {
   MFA_ACCOUNT_ADDRESS,
   MFA_MONEY_ACCOUNT,
   MIGRATING_IDENTITY,
-  SUCCESSOR_ADDRESS,
   getLifecycle,
   withController,
 } from '../tests/helpers.js';
+import {
+  MoneyAccountLifecycleError,
+  MoneyAccountLifecycleErrorCode,
+} from './errors.js';
 import type { MoneyAccountLifecycleController } from './money-account-lifecycle-controller.js';
 
 describe('MoneyAccountLifecycleController', () => {
@@ -64,7 +67,7 @@ describe('MoneyAccountLifecycleController', () => {
           });
 
           await expect(controller.startMigration()).rejects.toThrow(
-            `Money Account ${MONEY_ACCOUNT_ADDRESS} is migrating to ${SUCCESSOR_ADDRESS}, which is not the MPC Money Account of this wallet`,
+            'The Money Account is migrating to an address that is not the MPC Money Account of this wallet',
           );
 
           expect(getLifecycle(controller)).toStrictEqual({
@@ -118,7 +121,7 @@ describe('MoneyAccountLifecycleController', () => {
         mocks.getDerivedIdentities.mockResolvedValue({ identities: [] });
 
         await expect(controller.startMigration()).rejects.toThrow(
-          `Money Account ${MONEY_ACCOUNT_ADDRESS} cannot be migrated while it is 'notInIdentity'`,
+          "The Money Account cannot be migrated while it is 'notInIdentity'",
         );
         expect(mocks.createMoneyAccount).not.toHaveBeenCalled();
       });
@@ -157,7 +160,7 @@ describe('MoneyAccountLifecycleController', () => {
           });
 
           await expect(controller.startMigration()).rejects.toThrow(
-            `Money Account ${MONEY_ACCOUNT_ADDRESS} belongs to more than one identity`,
+            'The Money Account belongs to more than one identity',
           );
           expect(mocks.createMoneyAccount).not.toHaveBeenCalled();
         });
@@ -556,7 +559,10 @@ describe('MoneyAccountLifecycleController', () => {
           await vi.advanceTimersByTimeAsync(2000);
 
           expect(await migration).toStrictEqual(
-            new Error('Money Account migration is not available'),
+            new MoneyAccountLifecycleError(
+              MoneyAccountLifecycleErrorCode.MigrationNotAvailable,
+              'Money Account migration is not available',
+            ),
           );
           expect(mocks.startFundsTransfer).toHaveBeenCalledTimes(1);
           expect(mocks.getDerivedIdentities).toHaveBeenCalledTimes(2);
@@ -670,7 +676,7 @@ describe('MoneyAccountLifecycleController', () => {
             });
 
             await expect(controller.startMigration()).rejects.toThrow(
-              `Money Account ${MONEY_ACCOUNT_ADDRESS} is migrating to ${MFA_ACCOUNT_ADDRESS.toLowerCase()}, which is not the MPC Money Account of this wallet`,
+              'The Money Account is migrating to an address that is not the MPC Money Account of this wallet',
             );
             expect(mocks.upgradeSuccessorAccount).not.toHaveBeenCalled();
             expect(mocks.registerMigrationIntents).not.toHaveBeenCalled();
@@ -707,7 +713,7 @@ describe('MoneyAccountLifecycleController', () => {
             });
 
             await expect(controller.startMigration()).rejects.toThrow(
-              `The migration of Money Account ${MONEY_ACCOUNT_ADDRESS} cannot be resumed`,
+              'The migration of the Money Account cannot be resumed',
             );
             expect(mocks.upgradeSuccessorAccount).not.toHaveBeenCalled();
           },
@@ -757,7 +763,7 @@ describe('MoneyAccountLifecycleController', () => {
           .mockResolvedValueOnce({ identities: [MFA_IDENTITY] });
 
         await expect(controller.startMigration()).rejects.toThrow(
-          `Money Account ${MONEY_ACCOUNT_ADDRESS} cannot be migrated while it is 'mfa'`,
+          "The Money Account cannot be migrated while it is 'mfa'",
         );
         expect(mocks.upgradeSuccessorAccount).not.toHaveBeenCalled();
       });
@@ -779,7 +785,7 @@ describe('MoneyAccountLifecycleController', () => {
           });
 
         await expect(controller.startMigration()).rejects.toThrow(
-          `MFA account ${MFA_ACCOUNT_ADDRESS} is already part of a Money Account identity`,
+          'The MPC Money Account is already part of a Money Account identity',
         );
         expect(mocks.upgradeSuccessorAccount).not.toHaveBeenCalled();
       });
@@ -875,7 +881,7 @@ describe('MoneyAccountLifecycleController', () => {
           });
 
           await expect(controller.startMigration()).rejects.toThrow(
-            `MFA account ${MFA_ACCOUNT_ADDRESS} is already part of a Money Account identity`,
+            'The MPC Money Account is already part of a Money Account identity',
           );
         });
       },
