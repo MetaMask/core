@@ -44,10 +44,13 @@ import {
   getLighterHttpEndpoint,
   LIGHTER_DATA_INTEGRITY_PREFIX,
   LIGHTER_HTTP_TIMEOUT_MS,
+  LIGHTER_HISTORY_DEFAULT_LIMIT,
   LIGHTER_RECENT_TRADES_MAX_LIMIT,
+  isLighterVenueOrderId,
 } from '../constants/lighterConfig.js';
 import type { PerpsPlatformDependencies } from '../types/index.js';
 import type {
+  LighterAccountLimitsResponse,
   LighterAccountResponse,
   LighterAccountsByL1AddressResponse,
   LighterActiveOrdersResponse,
@@ -304,32 +307,49 @@ const OrderStruct = refine(
     );
   },
 );
-const TradeStruct = type({
-  tradeIdStr: optional(string()),
-  bidIdStr: optional(string()),
-  askIdStr: optional(string()),
-  tradeId: NonNegativeIntegerStruct,
-  txHash: string(),
-  type: string(),
-  marketId: NonNegativeIntegerStruct,
-  size: PositiveDecimalStringStruct,
-  price: PositiveDecimalStringStruct,
-  usdAmount: PositiveDecimalStringStruct,
-  askId: NonNegativeIntegerStruct,
-  bidId: NonNegativeIntegerStruct,
-  askAccountId: NonNegativeIntegerStruct,
-  bidAccountId: NonNegativeIntegerStruct,
-  isMakerAsk: boolean(),
-  timestamp: NonNegativeIntegerStruct,
-  askAccountPnl: optional(SignedDecimalStringStruct),
-  bidAccountPnl: optional(SignedDecimalStringStruct),
-  takerFee: optional(NonNegativeFinancialNumberStruct),
-  makerFee: optional(NonNegativeFinancialNumberStruct),
-  takerPositionSizeBefore: NonNegativeDecimalStringStruct,
-  makerPositionSizeBefore: NonNegativeDecimalStringStruct,
-  takerPositionSignChanged: optional(boolean()),
-  makerPositionSignChanged: optional(boolean()),
-});
+// Venue order ids (the ask/bid ids of a trade row) are unsigned integers
+// that captured mainnet rows carry beyond the safe-integer range, where
+// the JSON number is rounded; the paired decimal-string form is then the
+// only exact identity. The numeric fields stay non-negative finite; the
+// refine below enforces the exactness contract.
+const NonNegativeFiniteStruct = define<number>(
+  'non-negative finite number',
+  (value) => typeof value === 'number' && Number.isFinite(value) && value >= 0,
+);
+const TradeStruct = refine(
+  type({
+    tradeIdStr: optional(string()),
+    bidIdStr: optional(string()),
+    askIdStr: optional(string()),
+    tradeId: NonNegativeIntegerStruct,
+    txHash: string(),
+    type: string(),
+    marketId: NonNegativeIntegerStruct,
+    size: PositiveDecimalStringStruct,
+    price: PositiveDecimalStringStruct,
+    usdAmount: PositiveDecimalStringStruct,
+    askId: NonNegativeFiniteStruct,
+    bidId: NonNegativeFiniteStruct,
+    askAccountId: NonNegativeIntegerStruct,
+    bidAccountId: NonNegativeIntegerStruct,
+    isMakerAsk: boolean(),
+    timestamp: NonNegativeIntegerStruct,
+    askAccountPnl: optional(SignedDecimalStringStruct),
+    bidAccountPnl: optional(SignedDecimalStringStruct),
+    takerFee: optional(NonNegativeFinancialNumberStruct),
+    makerFee: optional(NonNegativeFinancialNumberStruct),
+    // Signed: the venue reports the side's position size before the trade
+    // with its sign (negative for shorts), captured on live mainnet rows.
+    takerPositionSizeBefore: SignedDecimalStringStruct,
+    makerPositionSizeBefore: SignedDecimalStringStruct,
+    takerPositionSignChanged: optional(boolean()),
+    makerPositionSignChanged: optional(boolean()),
+  }),
+  'exact venue order identities in a trade row',
+  (row) =>
+    isLighterVenueOrderId(row.askId, row.askIdStr) &&
+    isLighterVenueOrderId(row.bidId, row.bidIdStr),
+);
 
 // Public trade tape: only the fields the feed reads, so a change to the
 // venue's account-specific fields cannot break it.
@@ -404,6 +424,17 @@ const ResponseStructs = {
     l1Address: string(),
     subAccounts: array(AccountSummaryStruct),
   }),
+  // Identity-shaped read: only the fields the tier and fee consumers use.
+  // The venue documents `user_tier`/`user_tier_name` and the fee ticks as
+  // required but also says "handle optional properties when decoding
+  // responses", so absence is unavailable, never zero.
+  accountLimits: type({
+    ...BaseResponseStruct.schema,
+    userTier: optional(string()),
+    userTierName: optional(string()),
+    currentMakerFeeTick: optional(NonNegativeIntegerStruct),
+    currentTakerFeeTick: optional(NonNegativeIntegerStruct),
+  }),
   apiKeys: type({
     ...BaseResponseStruct.schema,
     apiKeys: array(
@@ -430,6 +461,10 @@ const ResponseStructs = {
   sendTransaction: type({
     ...BaseResponseStruct.schema,
     txHash: string(),
+  }),
+  sendTransactionBatch: type({
+    ...BaseResponseStruct.schema,
+    txHash: array(string()),
   }),
   activeOrders: type({
     ...BaseResponseStruct.schema,
@@ -499,6 +534,7 @@ const ResponseStructs = {
   }),
   fundings: type({
     ...BaseResponseStruct.schema,
+    nextCursor: optional(string()),
     positionFundings: array(
       type({
         timestamp: NonNegativeIntegerStruct,
@@ -835,6 +871,27 @@ export class LighterClientService {
   }
 
   /**
+   * Read an account's tier and current fee rates
+   * (`GET /api/v1/accountLimits`). The only endpoint reporting the account's
+   * fee tier; it refuses unauthenticated reads (venue code 20001), so the
+   * account's own auth token is required.
+   *
+   * @param accountIndex - The Lighter account index.
+   * @param authToken - Auth token minted by the signer (`_createAuthToken`).
+   * @returns Account limits payload.
+   */
+  async getAccountLimits(
+    accountIndex: number,
+    authToken: string,
+  ): Promise<LighterAccountLimitsResponse> {
+    return await this.#get<LighterAccountLimitsResponse>(
+      `/api/v1/accountLimits?account_index=${accountIndex}`,
+      ResponseStructs.accountLimits,
+      { authorization: authToken },
+    );
+  }
+
+  /**
    * Fetch registered API keys for an account.
    *
    * @param accountIndex - The Lighter account index.
@@ -1149,16 +1206,47 @@ export class LighterClientService {
    *
    * @param accountIndex - The Lighter account index.
    * @param authToken - Auth token minted by the signer.
-   * @param limit - Max entries.
+   * @param query - Funding range and pagination options.
+   * @param query.limit - Max entries.
+   * @param query.cursor - Opaque next-page cursor from the previous response.
+   * @param query.startTimestamp - Inclusive range start (Unix seconds).
+   * @param query.endTimestamp - Inclusive range end (Unix seconds).
    * @returns Position fundings payload.
    */
   async getPositionFundings(
     accountIndex: number,
     authToken: string,
-    limit = 50,
+    query: {
+      limit?: number;
+      cursor?: string;
+      startTimestamp?: number;
+      endTimestamp?: number;
+    } = {},
   ): Promise<LighterPositionFundingsResponse> {
+    const {
+      limit = LIGHTER_HISTORY_DEFAULT_LIMIT,
+      cursor,
+      startTimestamp,
+      endTimestamp,
+    } = query;
+    const params = new URLSearchParams({
+      account_index: String(accountIndex),
+      market_id: '255',
+      limit: String(limit),
+      sort_by: 'timestamp',
+      side: 'all',
+    });
+    if (cursor !== undefined) {
+      params.set('cursor', cursor);
+    }
+    if (startTimestamp !== undefined) {
+      params.set('start_timestamp', String(startTimestamp));
+    }
+    if (endTimestamp !== undefined) {
+      params.set('end_timestamp', String(endTimestamp));
+    }
     return await this.#get<LighterPositionFundingsResponse>(
-      `/api/v1/positionFunding?account_index=${accountIndex}&market_id=255&limit=${limit}&sort_by=timestamp&side=all`,
+      `/api/v1/positionFunding?${params.toString()}`,
       ResponseStructs.fundings,
       { authorization: authToken },
     );
@@ -1236,6 +1324,35 @@ export class LighterClientService {
       'trading',
     );
     return response;
+  }
+
+  /**
+   * Submit one batch of signed transactions in nonce order.
+   * @param txTypes - Transaction type for each signed payload.
+   * @param txInfos - Signed wire payloads, unchanged from the signer.
+   * @returns Venue acceptance hashes in submission order.
+   */
+  async sendTxBatch(txTypes: number[], txInfos: string[]): Promise<string[]> {
+    if (txTypes.length !== txInfos.length) {
+      throw new Error(
+        'Lighter batch types and payloads must have equal lengths',
+      );
+    }
+    const response = await this.#request(
+      '/api/v1/sendTxBatch',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          tx_types: JSON.stringify(txTypes),
+          tx_infos: JSON.stringify(txInfos),
+        }).toString(),
+      },
+      ResponseStructs.sendTransactionBatch,
+      false,
+      'trading',
+    );
+    return response.txHash;
   }
 
   readonly #get = async <Result extends { code: number; message?: string }>(

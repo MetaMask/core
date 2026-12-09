@@ -4,7 +4,7 @@ import type { AccessList } from '@ethereumjs/tx';
 import type { AccountsController } from '@metamask/accounts-controller';
 import type { GasFeeState } from '@metamask/gas-fee-controller';
 import type { NetworkClientId } from '@metamask/network-controller';
-import type { Hex, Json } from '@metamask/utils';
+import type { CaipAssetType, Hex, Json } from '@metamask/utils';
 import type { Operation } from 'fast-json-patch';
 
 import type { TransactionControllerMessenger } from './TransactionController.js';
@@ -1050,6 +1050,9 @@ export enum TransactionType {
 export enum TransactionContainerType {
   /** Transaction has been converted to a delegation including caveats to validate the simulated balance changes. */
   EnforcedSimulations = 'enforcedSimulations',
+
+  /** Transaction has calls appended that reset any token approvals granted and spent by the transaction. */
+  RevokeApproval = 'revokeApproval',
 }
 
 /**
@@ -2263,12 +2266,47 @@ export type MetamaskPayMetadata = {
   networkFeeFiat?: string;
 
   /**
+   * Payment override selected for the transaction (e.g. "moneyAccount"),
+   * persisted so the payment override data can be rebuilt after a restart.
+   * TC does not read this field.
+   */
+  paymentOverride?: string;
+
+  /**
+   * Provider the pay controller submitted the request to (e.g. "relay",
+   * "m0"), persisted so its status can be polled again after a restart.
+   * TC does not read this field.
+   */
+  provider?: string;
+
+  /**
+   * ID of the request submitted to `provider`, persisted so its status can be
+   * polled again after a restart.
+   * TC does not read this field.
+   */
+  requestId?: string;
+
+  /**
+   * Whether the pay controller must submit a second leg once the funds
+   * settle, persisted so it can still be submitted after a restart.
+   * TC does not read this field.
+   */
+  requiresSecondLeg?: boolean;
+
+  /**
    * Timestamp (ms since epoch) set by the pay controller when it first starts
    * resuming this transaction after a restart. Later restarts keep resuming
    * until the pay controller's resume timeout has passed since this time.
    * TC does not read this field.
    */
   resumeAttemptedAt?: number;
+
+  /**
+   * ID of the transaction submitted as the second leg, persisted so a resume
+   * after a restart does not submit it again.
+   * TC does not read this field.
+   */
+  secondLegTransactionId?: string;
 
   /** Source chain transaction hash if no local transaction. */
   sourceHash?: Hex;
@@ -2428,6 +2466,12 @@ export type RequiredAsset = {
 
   /** Amount of the asset required. */
   amount: Hex;
+
+  /**
+   * CAIP-19 asset type of the asset, when it is not identified by `address`
+   * alone, for example a balance held off-chain such as `lighter:mainnet/perps:usdc`.
+   */
+  assetId?: CaipAssetType;
 
   /** Token standard of the asset (e.g., 'erc20'). */
   standard: string;

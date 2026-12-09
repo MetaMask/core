@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [13.0.1]
+
+### Changed
+
+- Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+
+### Fixed
+
+- `fetchAllSecretData` now sets the `envelope` state when the controller has none and a control record matches the auth key of the unlocked vault, so a device that missed the envelope migration picks it up ([#11868](https://github.com/MetaMask/core/pull/11868))
+  - The `envelope` state is not set while a seedless operation is in progress, and an existing `envelope` state is never overwritten
+
 ## [13.0.0]
 
 ### Added
@@ -569,7 +580,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `checkIsPasswordOutdated`: Check if the password is current device is outdated, i.e. user changed password in another device.
     - `clearState`: Reset the state of the controller to the defaults.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/seedless-onboarding-controller@13.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/seedless-onboarding-controller@13.0.1...HEAD
+[13.0.1]: https://github.com/MetaMask/core/compare/@metamask/seedless-onboarding-controller@13.0.0...@metamask/seedless-onboarding-controller@13.0.1
 [13.0.0]: https://github.com/MetaMask/core/compare/@metamask/seedless-onboarding-controller@12.1.0...@metamask/seedless-onboarding-controller@13.0.0
 [12.1.0]: https://github.com/MetaMask/core/compare/@metamask/seedless-onboarding-controller@12.0.0...@metamask/seedless-onboarding-controller@12.1.0
 [12.0.0]: https://github.com/MetaMask/core/compare/@metamask/seedless-onboarding-controller@11.0.1...@metamask/seedless-onboarding-controller@12.0.0

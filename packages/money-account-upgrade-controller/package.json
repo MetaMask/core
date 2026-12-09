@@ -53,16 +53,16 @@
   },
   "dependencies": {
     "@metamask/abi-utils": "^3.0.0",
-    "@metamask/authenticated-user-storage": "^4.2.0",
+    "@metamask/authenticated-user-storage": "^4.3.0",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/chomp-api-service": "^7.1.0",
     "@metamask/delegation-controller": "^4.0.0",
     "@metamask/delegation-core": "^2.2.1",
     "@metamask/delegation-deployments": "^1.4.0",
-    "@metamask/keyring-controller": "^28.2.2",
+    "@metamask/keyring-controller": "^28.3.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/money-account-utils": "^2.2.1",
-    "@metamask/network-controller": "^38.0.1",
+    "@metamask/network-controller": "^38.0.2",
     "@metamask/remote-feature-flag-controller": "^7.0.0",
     "@metamask/utils": "^12.1.0",
     "@noble/hashes": "^1.8.0"
@@ -74,8 +74,8 @@
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

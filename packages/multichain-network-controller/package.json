@@ -52,30 +52,30 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/accounts-controller": "^40.2.0",
+    "@metamask/accounts-controller": "^40.2.2",
     "@metamask/base-controller": "^10.1.0",
-    "@metamask/controller-utils": "^13.0.0",
+    "@metamask/controller-utils": "^13.1.0",
     "@metamask/keyring-api": "^24.3.0",
     "@metamask/keyring-internal-api": "^12.1.2",
     "@metamask/messenger": "^3.0.0",
-    "@metamask/network-controller": "^38.0.1",
+    "@metamask/network-controller": "^38.0.2",
     "@metamask/superstruct": "^3.4.1",
     "@metamask/utils": "^12.1.0",
     "lodash-es": "^4.18.1"
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
-    "@metamask/keyring-controller": "^28.2.2",
+    "@metamask/keyring-controller": "^28.3.0",
     "@types/lodash-es": "^4.17.12",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "immer": "^11.2.13",
-    "nock": "15.0.5",
+    "immer": "^11.2.14",
+    "nock": "^15.0.7",
     "rimraf": "^6.1.4",
     "typedoc": "^0.28.20",
     "typedoc-plugin-missing-exports": "^4.1.4",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

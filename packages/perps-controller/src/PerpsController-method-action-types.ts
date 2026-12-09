@@ -89,6 +89,11 @@ export type PerpsControllerGetAccountSupportAction = {
 /**
  * Check the selected wallet’s venue registration once, without signing.
  *
+ * The named ID resolves against the provider registry, so a caller can ask
+ * about a venue that is registered but not active. Unknown IDs and known
+ * but unregistered venues reject with `PROVIDER_NOT_FOUND`; provider
+ * errors propagate rather than reporting the wallet as unregistered.
+ *
  * @param params - Explicit provider route.
  * @returns Registration status and the account index when the venue has one.
  */
@@ -819,11 +824,8 @@ export type PerpsControllerGetFundingAction = {
 };
 
 /**
- * Get account state (balances, etc.)
- * Thin delegation to MarketDataService
- *
- * For standalone mode, bypasses getActiveProvider() to allow account state queries
- * without full perps initialization (e.g., for checking if user has perps funds)
+ * Standalone reads without a route skip initialization so callers can discover funds by address.
+ * With `providerId`, read only that registered venue without updating the home account snapshot.
  *
  * @param params - The operation parameters.
  * @returns A promise that resolves to the result.
@@ -918,6 +920,7 @@ export type PerpsControllerGetAvailableDexsAction = {
  * @param options.interval - The candle interval period.
  * @param options.limit - Maximum number of items to fetch.
  * @param options.endTime - End timestamp in milliseconds.
+ * @param options.providerId - Venue to read from in multi-provider mode.
  * @returns The historical candle data for the requested symbol and interval.
  */
 export type PerpsControllerFetchHistoricalCandlesAction = {
@@ -1578,10 +1581,11 @@ export type PerpsControllerRefreshEligibilityAction = {
 };
 
 /**
- * Get block explorer URL for an address or just the base URL
+ * Get block explorer URL for an address or just the base URL.
  *
- * @param address - Optional address to append to the base URL
- * @returns Block explorer URL
+ * @param params - Account address or a venue-qualified explorer request.
+ * @returns Block explorer URL.
+ * @throws If an explicitly requested venue is not registered (`PROVIDER_NOT_FOUND`).
  */
 export type PerpsControllerGetBlockExplorerUrlAction = {
   type: `PerpsController:getBlockExplorerUrl`;

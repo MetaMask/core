@@ -13,8 +13,6 @@ export {
 
 export type {
   SocialControllerFollowTraderAction,
-  SocialControllerOptInToLeaderboardAction,
-  SocialControllerOptOutOfLeaderboardAction,
   SocialControllerTranslateCommentAction,
   SocialControllerUnfollowTraderAction,
   SocialControllerUpdateFollowingAction,
@@ -34,6 +32,7 @@ export type {
   SocialServiceFetchBlockedProfilesAction,
   SocialServiceFetchClosedPositionsAction,
   SocialServiceFetchFeedAction,
+  SocialServiceFetchFeedItemByCommentIdAction,
   SocialServiceFetchFollowersAction,
   SocialServiceFetchTraderFollowingAction,
   SocialServiceFetchTokenFeedAction,
@@ -50,8 +49,6 @@ export type {
   SocialServiceFetchTraderProfileAction,
   SocialServiceFetchTrendingGifsAction,
   SocialServiceFollowAction,
-  SocialServiceOptInToLeaderboardAction,
-  SocialServiceOptOutOfLeaderboardAction,
   SocialServiceReactToCommentAction,
   SocialServiceCreateCopyTradeIntentAction,
   SocialServiceCreateSwapCommentAction,
@@ -110,6 +107,7 @@ export type {
   FeedPagination,
   FeedResponse,
   FeedScope,
+  FetchFeedItemByCommentIdOptions,
   FetchFeedOptions,
   FetchFollowersOptions,
   FetchTraderFollowingOptions,

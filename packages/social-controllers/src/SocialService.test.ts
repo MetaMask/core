@@ -1,3 +1,4 @@
+import { HttpError } from '@metamask/controller-utils';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type {
   MockAnyNamespace,
@@ -1610,6 +1611,61 @@ describe('SocialService', () => {
     });
   });
 
+  describe('fetchFeedItemByCommentId', () => {
+    const commentId = '550e8400-e29b-41d4-a716-446655440001';
+
+    it('fetches a single feed item with bearer auth through the messenger', async () => {
+      const feedItem = {
+        ...mockPosition,
+        actor: mockProfileSummary,
+        timestamp: 1700000000,
+        authorComment: {
+          uid: commentId,
+          text: 'My thesis',
+          timestamp: 1700000000,
+          engagement: { reactions: [], userReaction: '🔥' },
+        },
+      };
+      mockFetch.mockResolvedValue(Response.json(feedItem));
+      const messenger = createMessenger();
+      createService({ messenger });
+
+      const result = await messenger.call(
+        'SocialService:fetchFeedItemByCommentId',
+        {
+          commentId,
+        },
+      );
+
+      expect(mockFetch).toHaveBeenCalledWith(
+        `${V1_URL}/feed/items/by-comment/${commentId}`,
+        { headers: { Authorization: `Bearer ${MOCK_TOKEN}` } },
+      );
+      expect(result).toStrictEqual(feedItem);
+    });
+
+    it('preserves the 404 status for an unavailable post', async () => {
+      mockFetch.mockResolvedValue(new Response(null, { status: 404 }));
+      const service = createService();
+
+      const result = service.fetchFeedItemByCommentId({ commentId });
+
+      await expect(result).rejects.toBeInstanceOf(HttpError);
+      await expect(result).rejects.toHaveProperty('httpStatus', 404);
+    });
+
+    it('rejects a response that is not a feed item', async () => {
+      mockFetch.mockImplementation(async () => Response.json({ items: [] }));
+      const service = createService();
+
+      await expect(
+        service.fetchFeedItemByCommentId({ commentId }),
+      ).rejects.toThrow(
+        SocialServiceErrorMessage.FETCH_FEED_ITEM_BY_COMMENT_ID_INVALID_RESPONSE,
+      );
+    });
+  });
+
   describe('fetchFeed', () => {
     const mockFeedItem = {
       ...mockPosition,
@@ -3083,56 +3139,6 @@ describe('SocialService', () => {
         }),
       ).rejects.toThrow(
         SocialServiceErrorMessage.CREATE_COPY_TRADE_INTENT_INVALID_RESPONSE,
-      );
-    });
-  });
-
-  describe('optOutOfLeaderboard', () => {
-    it('sends POST to /leaderboard/opt-out with the bearer token and resolves to void', async () => {
-      mockFetch.mockResolvedValue({ ok: true, status: 204 });
-
-      const service = createService();
-      const result = await service.optOutOfLeaderboard();
-
-      expect(result).toBeUndefined();
-      expect(mockFetch).toHaveBeenCalledWith(`${V1_URL}/leaderboard/opt-out`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${MOCK_TOKEN}` },
-      });
-    });
-
-    it('throws HttpError on non-ok response', async () => {
-      mockFetch.mockResolvedValue({ ok: false, status: 401 });
-
-      const service = createService();
-
-      await expect(service.optOutOfLeaderboard()).rejects.toThrow(
-        `${SocialServiceErrorMessage.LEADERBOARD_OPT_OUT_FAILED}: 401`,
-      );
-    });
-  });
-
-  describe('optInToLeaderboard', () => {
-    it('sends POST to /leaderboard/opt-in with the bearer token and resolves to void', async () => {
-      mockFetch.mockResolvedValue({ ok: true, status: 204 });
-
-      const service = createService();
-      const result = await service.optInToLeaderboard();
-
-      expect(result).toBeUndefined();
-      expect(mockFetch).toHaveBeenCalledWith(`${V1_URL}/leaderboard/opt-in`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${MOCK_TOKEN}` },
-      });
-    });
-
-    it('throws HttpError on non-ok response', async () => {
-      mockFetch.mockResolvedValue({ ok: false, status: 500 });
-
-      const service = createService();
-
-      await expect(service.optInToLeaderboard()).rejects.toThrow(
-        `${SocialServiceErrorMessage.LEADERBOARD_OPT_IN_FAILED}: 500`,
       );
     });
   });

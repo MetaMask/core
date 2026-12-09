@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [40.1.3]
+
+### Changed
+
+- Bump `@metamask/accounts-controller` from `^40.2.1` to `^40.2.2` ([#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
+- Bump `@metamask/eth-sig-util` from `^10.0.1` to `^11.0.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+- Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+
+## [40.1.2]
+
 ### Changed
 
 - Bump `@metamask/keyring-controller` from `^28.2.1` to `^28.2.2` ([#11537](https://github.com/MetaMask/core/pull/11537))
@@ -14,13 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `jsonschema` from `^1.4.1` to `^1.5.0` ([#11645](https://github.com/MetaMask/core/pull/11645))
 - Bump `uuid` from `^14.0.2` to `^14.0.3` ([#11645](https://github.com/MetaMask/core/pull/11645))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
-- `newUnsignedTypedMessage` now rejects V3 and V4 typed signature requests from external origins if a value declared as `address` in `domain` or `message` is not a `0x`-prefixed, 20-byte hex string ([#11802](https://github.com/MetaMask/core/pull/11802))
-  - This includes `address` values in nested structs and arrays.
-  - `domain.verifyingContract` can also be an empty string or `cosmos`, as the wallet middleware accepts these values.
+- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 
 ### Fixed
 
-- `newUnsignedTypedMessage` now rejects `Delegation` typed signature requests from external origins if `delegator` is not a `0x`-prefixed, 20-byte hex string, so the internal-account check always compares the signed address ([#11802](https://github.com/MetaMask/core/pull/11802))
+- `newUnsignedPersonalMessage` now detects Sign-In With Ethereum messages on the normalized message data, so plain text messages are detected the same as hex-encoded messages ([#11820](https://github.com/MetaMask/core/pull/11820))
+- `newUnsignedTypedMessage` now rejects `Delegation` typed signature requests from external origins if `delegator` is not a string, or is declared as an `address` and is not a `0x`-prefixed, 20-byte hex string, so the internal-account check always compares the signed address ([#11802](https://github.com/MetaMask/core/pull/11802), [#11811](https://github.com/MetaMask/core/pull/11811))
 
 ## [40.1.1]
 
@@ -895,7 +906,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#1214](https://github.com/MetaMask/core/pull/1214))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.3...HEAD
+[40.1.3]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.2...@metamask/signature-controller@40.1.3
+[40.1.2]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.1...@metamask/signature-controller@40.1.2
 [40.1.1]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.1.0...@metamask/signature-controller@40.1.1
 [40.1.0]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@40.0.0...@metamask/signature-controller@40.1.0
 [40.0.0]: https://github.com/MetaMask/core/compare/@metamask/signature-controller@39.2.10...@metamask/signature-controller@40.0.0

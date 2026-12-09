@@ -13,6 +13,7 @@ import type { PerpsErrorDetails } from '../errors.js';
 import type { PerpsErrorCode } from '../perpsErrorCodes.js';
 import type { LighterProvider } from '../providers/LighterProvider.js';
 import type { HyperLiquidMarginTier } from '../utils/hyperLiquidPositionPreview.js';
+import type { PerpsAccountTier } from '../utils/lighterAccountTier.js';
 import type { LighterSignerBridge } from './lighter-types.js';
 import type {
   CandleData,
@@ -76,6 +77,7 @@ export type SubscribeProviderHealthParams = {
 
 /** Provider-agnostic raw ledger update. Fields match the common shape across providers. */
 export type RawLedgerUpdate = {
+  providerId?: PerpsProviderType; // Venue that served this row (injected by aggregator)
   hash: string;
   time: number;
   delta: {
@@ -87,6 +89,7 @@ export type RawLedgerUpdate = {
 
 // User history item for deposits and withdrawals
 export type UserHistoryItem = {
+  providerId?: PerpsProviderType; // Venue that served this row (injected by aggregator)
   id: string;
   timestamp: number;
   type: 'deposit' | 'withdrawal';
@@ -211,6 +214,23 @@ export type TradeAction =
   | 'flip_long_to_short'
   | 'flip_short_to_long';
 
+/**
+ * Cross margin context carried on analytics tracking data. Emitted as
+ * `margin_type`, `margin_ratio`, `account_leverage`, `cross_notional_usd` and
+ * `isolated_notional_usd` on trade, close, cancel and risk events when
+ * present, and omitted when unset.
+ *
+ * `marginType` is only a fallback: the order's `marginMode` or the live
+ * position's `leverage.type` take precedence where the service has them.
+ */
+export type CrossMarginTrackingData = {
+  marginType?: MarginMode; // Collateral mode of the position or order
+  marginRatio?: number; // Cross account margin ratio, 0 to 1
+  accountLeverage?: number; // Cross account leverage (notional / account value)
+  crossNotionalUsd?: number; // Total cross position notional in USD
+  isolatedNotionalUsd?: number; // Total isolated position notional in USD
+};
+
 // Unified tracking data interface for analytics events (never persisted in state)
 // Note: Numeric values are already parsed by hooks (usePerpsOrderFees, etc.) from API responses
 export type TrackingData = {
@@ -265,7 +285,7 @@ export type TrackingData = {
 
   // A/B test context to attribute trade events to specific experiments
   abTests?: Record<string, string>;
-};
+} & CrossMarginTrackingData;
 
 // TP/SL-specific tracking data for analytics events
 export type TPSLTrackingData = {
@@ -289,7 +309,7 @@ export type TPSLTrackingData = {
 
   // UI surface that started the action. Omitted from the event when unset.
   environmentType?: string;
-};
+} & CrossMarginTrackingData;
 
 /** Collateral mode requested for a new order. */
 export type MarginMode = 'isolated' | 'cross';
@@ -576,6 +596,16 @@ export type OrderResult = {
   // These IDs establish ownership, not current resting status; re-read before
   // cancellation. They exclude the old protection cancelled by replacement.
   childOrderIds?: string[];
+  /**
+   * Set only when the placement's strategy was accepted while no child rests:
+   * its first attempts were refused (a confirmed post-only would-cross
+   * refusal, for example) and the session waits for its next eligible cycle.
+   * It describes the state at the moment `placeOrder` returned — the session
+   * may go on to rest or stop waiting after that. A waiting handle is neither
+   * a fill nor a resting order. Absence of this field makes no claim about
+   * whether a child rests.
+   */
+  placement?: 'waiting';
   providerId?: PerpsProviderType; // Multi-provider: which provider executed this order (injected by aggregator)
   /**
    * Structured record of venue state that was ALREADY committed before the
@@ -757,10 +787,20 @@ export type ChaseOrder = {
   originalSize: string;
   remainingSize: string;
   arrivalPrice: string;
-  restingPrice: string;
+  /**
+   * Price the chase's most recently rested child sat at. Absent while the
+   * chase has never rested: a Chase waiting to retry a refused attempt owns
+   * no child and has no resting price to show. A child that rested and has
+   * since been cancelled or filled keeps its last chased price here.
+   */
+  restingPrice?: string;
   restingOrderId: string | null;
-  /** Adverse distance of the resting child from arrival, rounded to whole bps. */
-  distanceChasedBps: number;
+  /**
+   * Adverse distance of the chase's most recently rested child from arrival,
+   * rounded to whole bps. Absent together with `restingPrice` while the
+   * chase has never rested, or independently when the distance cannot be measured.
+   */
+  distanceChasedBps?: number;
   /**
    * Optional adverse-touch stop, strictly between 0 and 10,000 bps.
    * The resting child may sit just inside this boundary after price-grid rounding.
@@ -949,11 +989,43 @@ export type ChaseOrderMaxDistanceReached = {
   symbol: string;
   side: 'buy' | 'sell';
   restingOrderId: string | null;
-  restingPrice: string;
+  /**
+   * Price the resting child sits at. Absent when nothing rests — a Chase
+   * stopped at the boundary before its first child, which never used a
+   * resting price.
+   */
+  restingPrice?: string;
   maxDistanceBps: number;
   timestamp: number;
   providerId: PerpsProviderType;
 };
+
+/**
+ * The outcome of a Chase that was accepted while no child rested, pushed
+ * once by its provider when the session settles: either its first child
+ * finally rested, it stopped without ever resting, or teardown ended observation
+ * before a submitted child could be confirmed.
+ */
+export type WaitingChaseSettled = {
+  handle: string;
+  timestamp: number;
+  providerId: PerpsProviderType;
+} & (
+  | {
+      /** The session's first child rests: first venue acceptance. */
+      outcome: 'rested';
+      restingOrderId: string;
+      restingPrice: string;
+    }
+  | {
+      /** The session stopped without ever resting: no venue acceptance. */
+      outcome: 'ended';
+    }
+  | {
+      /** Teardown ended observation before the venue confirmed the submission. */
+      outcome: 'unconfirmed';
+    }
+);
 
 export type Position = {
   symbol: string; // Asset identifier (e.g., 'ETH', 'BTC', 'xyz:TSLA')
@@ -1067,6 +1139,14 @@ export type AccountState = {
    * (Hyperliquid `userAbstraction`). Pass it to `calculateAccountSummary`.
    */
   accountMode?: string;
+  /**
+   * Account tier the venue reports for this account, when this client read
+   * and classified it (Lighter: the authenticated `accountLimits` read).
+   * Absent when the provider has no tier concept or the tier read is still
+   * undetermined; `'unknown'` is a determined answer — the venue reported a
+   * tier this client does not map.
+   */
+  accountTier?: PerpsAccountTier;
   /**
    * Total USD equity on this venue — collateral + unrealized PnL. Live MTM.
    * HL Unified / Portfolio Margin: spot USDC total
@@ -1252,6 +1332,8 @@ export type ClosePositionParams = {
 };
 
 export type ClosePositionsParams = {
+  /** Limit this batch to the selected venue, including an all request. */
+  providerId?: PerpsProviderType;
   symbols?: string[]; // Optional: specific symbols to close (omit or empty array to close all)
   closeAll?: boolean; // Explicitly close all positions
   /**
@@ -1485,9 +1567,8 @@ export type PerpsMarketData = {
    */
   fundingRate?: number;
   /**
-   * Market source DEX identifier (HIP-3 support)
-   * - null or undefined: Main validator DEX
-   * - "xyz", "abc", etc: HIP-3 builder-deployed DEX
+   * Venue within the provider that lists this market. Null or undefined is
+   * the provider's main venue. For HyperLiquid it is the HIP-3 DEX ("xyz").
    */
   marketSource?: string | null;
   /**
@@ -1697,6 +1778,8 @@ export type CancelOrderResult = {
    */
   orderId?: string;
   error?: string;
+  /** Stable error classification for client-side translation. */
+  errorCode?: PerpsErrorCode;
   providerId?: PerpsProviderType; // Multi-provider: source provider identifier
   /**
    * For a chase cancel whose ending the provider knows, the chase's final
@@ -1708,6 +1791,7 @@ export type CancelOrderResult = {
 };
 
 export type BatchCancelOrdersParams = {
+  orderType?: OrderType;
   orderId: string;
   symbol: string;
   /**
@@ -1719,8 +1803,10 @@ export type BatchCancelOrdersParams = {
 }[];
 
 export type CancelOrdersParams = {
+  /** Limit this batch to the selected venue, including an all request. */
+  providerId?: PerpsProviderType;
   symbols?: string[]; // Optional: specific symbols (omit to cancel all orders)
-  /** Legacy single-venue filter. Refused when multiple venues are registered;
+  /** Single-venue filter. In multi-venue mode, pass `providerId` or
    * use `orders` to identify the venue for each ID. */
   orderIds?: string[];
   /** Venue-scoped targets, matched on both fields. Takes precedence over
@@ -1728,6 +1814,11 @@ export type CancelOrdersParams = {
   orders?: { orderId: string; providerId: PerpsProviderType }[];
   cancelAll?: boolean; // Explicitly cancel all orders
 };
+
+export type BatchCancelChase = Pick<
+  ChaseOrder,
+  'handle' | 'symbol' | 'restingOrderId' | 'providerId'
+>;
 
 export type CancelOrdersResult = {
   /**
@@ -2077,6 +2168,8 @@ export type OrderFill = {
    * hash), Lighter `tradeId`.
    */
   fillId?: string;
+  /** True when the history provider explicitly returns raw executions without time grouping. */
+  isUnaggregated?: true;
   symbol: string; // Asset symbol
   side: string; // Normalized order side ('buy' or 'sell')
   size: string; // Fill size
@@ -2144,6 +2237,27 @@ export type GetAccountStateParams = {
   throwOnUnavailable?: boolean;
 };
 
+/**
+ * Parameters for the controller's `getAccountState` read: the venue-local
+ * read options plus an optional explicit route. The route is consumed by the
+ * controller and never reaches a provider.
+ */
+export type ControllerGetAccountStateParams = GetAccountStateParams & {
+  /**
+   * Read this registered venue instead of the active provider. The result is
+   * the venue's ordinary account state as a plain result: the active account
+   * snapshot and the home error state are left untouched. An explicit route
+   * selects the venue, preserving standalone and wallet-scope options. Unsupported
+   * scopes reject. Changes to the action context reject with `PROVIDER_LIFECYCLE_STALE`.
+   * A routed read needs an initialized controller — a
+   * cold controller rejects with `CLIENT_NOT_INITIALIZED` without reporting
+   * it to home state. Rejects with `PROVIDER_NOT_FOUND` when the ID is not a
+   * supported venue or is not registered on the ready registry. Omit it to
+   * read the active provider as before.
+   */
+  providerId?: PerpsProviderType;
+};
+
 export type GetUserDataSnapshotParams = {
   userAddress: string;
   identity: {
@@ -2162,12 +2276,16 @@ export type PerpsUserDataSnapshot = {
 };
 
 export type GetOrderFillsParams = {
+  /** Reject unavailable history with a venue error code. Aggregated reads throw
+   * HistoryDiscoveryError with the successfully fetched rows. */
+  throwOnUnavailable?: boolean;
   accountId?: CaipAccountId; // Optional: defaults to selected account
   user?: Hex; // Optional: user address (defaults to selected account)
   startTime?: number; // Optional: start timestamp (Unix milliseconds)
   endTime?: number; // Optional: end timestamp (Unix milliseconds)
   limit?: number; // Optional: max number of results for pagination
-  aggregateByTime?: boolean; // Optional: aggregate by time
+  /** Hyperliquid grouping hint. Lighter always marks its per-execution rows as unaggregated. */
+  aggregateByTime?: boolean;
 };
 
 /**
@@ -2175,6 +2293,9 @@ export type GetOrderFillsParams = {
  * Subset of GetOrderFillsParams for cache filtering.
  */
 export type GetOrFetchFillsParams = {
+  /** Reject unavailable history with a venue error code. Aggregated reads throw
+   * HistoryDiscoveryError with the successfully fetched rows. */
+  throwOnUnavailable?: boolean;
   startTime?: number; // Optional: start timestamp (Unix milliseconds)
   symbol?: string; // Optional: filter by symbol
 };
@@ -2204,11 +2325,16 @@ export type PerpsReadOptions = {
 };
 
 export type GetFundingParams = {
+  /** Reject unavailable history with a venue error code. Aggregated reads throw
+   * HistoryDiscoveryError with the successfully fetched rows. */
+  throwOnUnavailable?: boolean;
   accountId?: CaipAccountId; // Optional: defaults to selected account
   startTime?: number; // Optional: start timestamp (Unix milliseconds)
   endTime?: number; // Optional: end timestamp (Unix milliseconds)
-  limit?: number; // Optional: max number of results for pagination
-  offset?: number; // Optional: offset for pagination
+  /** On Lighter, maximum number of newest matching payments across pages;
+   * a non-positive limit requests no rows. */
+  limit?: number;
+  offset?: number; // Optional: offset for pagination (not supported on Lighter)
 };
 
 export type GetSupportedPathsParams = {
@@ -3262,6 +3388,15 @@ type ReadyPerpsOrderCapabilities = Readonly<{
   pricePrecision?: PerpsPricePrecision;
   /** Size, value, Scale and TWAP limits. Omitted means not reported. */
   orderLimits?: PerpsOrderLimits;
+  /**
+   * Account tier the venue reports for the selected account, when this
+   * client has read and classified it (Lighter: the authenticated
+   * `accountLimits` read, served from the session's tier cache). Omitted
+   * when the provider has no tier concept or the tier is still undetermined;
+   * `'unknown'` is a determined answer — the venue reported a tier this
+   * client does not map.
+   */
+  accountTier?: PerpsAccountTier;
   /** Venue rules for the supported strategies; omitted means unreported. */
   strategyRules?: PerpsStrategyRules;
   /**
@@ -3722,7 +3857,10 @@ export type Funding = {
   amountUsd: string; // Funding amount in USD (positive = received, negative = paid)
   rate?: string; // Funding rate applied (undefined when not available from provider)
   timestamp: number; // Funding payment timestamp
-  transactionHash?: string; // Optional transaction hash
+  /** Older payments from this venue may remain beyond the read budget. */
+  historyTruncated?: true;
+  transactionHash?: string; // Present only if it identifies a real transaction
+  providerId?: PerpsProviderType; // Venue that served this row (injected by aggregator)
 };
 
 /**
@@ -3886,6 +4024,26 @@ export type PerpsProvider = {
     params: GetScalePriceLadderParams,
   ): Promise<PerpsScalePriceLadder>;
 
+  /**
+   * Apply the venue access resolved for the selected wallet. `null` means the
+   * access feature is off.
+   *
+   * @param access - Resolved access, or null.
+   */
+  setAccess?(access: PerpsAccess | null): void;
+
+  /**
+   * Read a wallet's enrollment in a program venue served by this provider.
+   *
+   * @param address - Wallet address.
+   * @param venue - Program venue.
+   * @returns The wallet's state on that venue.
+   */
+  getEnrollment?(
+    address: Hex,
+    venue: PerpsVenueAccess,
+  ): Promise<PerpsEnrollment>;
+
   // Unified asset and route information
   getDepositRoutes(params?: GetSupportedPathsParams): AssetRoute[]; // Assets and their deposit routes
   getWithdrawalRoutes(params?: GetSupportedPathsParams): AssetRoute[]; // Assets and their withdrawal routes
@@ -3908,6 +4066,11 @@ export type PerpsProvider = {
    */
   subscribeToTwapOrders?(params: SubscribeTwapOrdersParams): () => void;
   getChaseOrders?(): Promise<ChaseOrder[]>;
+  /** Account-scoped local handles routable by batch cancel, including sessions between children.
+   * On partial discovery, OrderDiscoveryError.chases retains the known handles. */
+  getChaseOrdersForBatchCancel?(
+    venues?: ReadonlySet<PerpsProviderType>,
+  ): Promise<BatchCancelChase[]>;
   /**
    * Call back when a chase of the selected account was placed, re-priced,
    * filled or ended, so `getChaseOrders` is read on changes instead of on a
@@ -4061,6 +4224,9 @@ export type PerpsProvider = {
    * Get user non-funding ledger updates (deposits, transfers, withdrawals)
    */
   getUserNonFundingLedgerUpdates(params?: {
+    /** Reject unavailable history with a venue error code. Aggregated reads throw
+     * HistoryDiscoveryError with the successfully fetched rows. */
+    throwOnUnavailable?: boolean;
     accountId?: string;
     startTime?: number;
     endTime?: number;
@@ -4079,6 +4245,9 @@ export type PerpsProvider = {
    * Get user history (deposits, withdrawals, transfers)
    */
   getUserHistory(params?: {
+    /** Reject unavailable history with a venue error code. Aggregated reads throw
+     * HistoryDiscoveryError with the successfully fetched rows. */
+    throwOnUnavailable?: boolean;
     accountId?: CaipAccountId;
     startTime?: number;
     endTime?: number;
@@ -4190,7 +4359,7 @@ export type PerpsProvider = {
    * Registered execution venues for an aggregating provider. Unlike position
    * reads, this includes venues whose balances or positions are unavailable.
    *
-   * @returns Every venue a close-all operation will reach.
+   * @returns Registered venues available for selection.
    */
   getProviderIds?(): PerpsProviderType[];
 
@@ -4245,6 +4414,7 @@ export type PerpsProvider = {
     interval: CandlePeriod;
     limit?: number;
     endTime?: number;
+    providerId?: PerpsProviderType;
   }): Promise<CandleData>;
 };
 
@@ -4264,6 +4434,58 @@ export type PerpsProviderType = 'hyperliquid' | 'lighter';
  * - 'aggregated': Multi-provider aggregation mode
  */
 export type PerpsActiveProviderMode = PerpsProviderType | 'aggregated';
+
+/**
+ * What a wallet may do on a venue. More levels may be added later.
+ */
+export type PerpsVenueAccessLevel = 'trade' | 'view';
+
+/**
+ * Access to one venue: a provider and one of its market sources.
+ */
+export type PerpsVenueAccess = Readonly<{
+  providerId: PerpsProviderType;
+  /** As in `PerpsMarketData.marketSource`; null is the provider's main venue. */
+  marketSource: string | null;
+  /** Whether the venue's markets are shown. */
+  listed: boolean;
+  access: PerpsVenueAccessLevel;
+}>;
+
+/**
+ * A regulated program, such as a permissioned venue behind a KYC partner.
+ */
+export type PerpsProgram = Readonly<{
+  id: string;
+  /** Whether onboarding is offered in the caller's region. */
+  enrollable: boolean;
+  /** Venues for wallets enrolled in this program. */
+  venues: readonly PerpsVenueAccess[];
+}>;
+
+/**
+ * Access policy served by the backend for the caller's region.
+ */
+export type PerpsAccessPolicy = Readonly<{
+  venues: readonly PerpsVenueAccess[];
+  programs: readonly PerpsProgram[];
+  ttlSeconds: number;
+}>;
+
+/**
+ * Venue access resolved for the selected wallet. A venue missing from
+ * `venues` is hidden and blocked.
+ */
+export type PerpsAccess = Readonly<{
+  address: Hex;
+  // Mutable array type so the value fits controller state (`Json`).
+  venues: PerpsVenueAccess[];
+}>;
+
+/**
+ * A wallet's state in a program venue.
+ */
+export type PerpsEnrollment = 'approved' | 'reduceOnly' | 'none';
 
 /**
  * Aggregation mode for read operations.
@@ -4898,6 +5120,12 @@ export type PerpsPlatformDependencies = {
      * (`GET /v4/perpetuals`).
      */
     globalSnapshotUrl?: string;
+
+    /**
+     * Full endpoint URL for the Perps access policy
+     * (`GET /v1/perps/access-policy`). The controller appends `network`.
+     */
+    accessPolicyUrl?: string;
   };
 
   // === notify-perps API (Lighter account enrollment) ===

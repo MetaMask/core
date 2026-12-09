@@ -7,9 +7,79 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Withdraw from Lighter through `ServerStrategy` when a required asset of the transaction has a Lighter `assetId` ([#11730](https://github.com/MetaMask/core/pull/11730))
+  - The client declares the source with the new optional `assetId` on the transaction's `requiredAssets`, such as `lighter:mainnet/perps:usdc`. It is exposed as `TransactionPayRequiredToken.assetId` and becomes the `sourceAssetId` of the post-quote `QuoteRequest`, so no transaction config is needed.
+  - The server quote uses that asset as the source asset and the Lighter account index as the sender.
+  - A `lighterTransfer` step is signed and sent through the `PerpsController:submitLighterTransfer` messenger action, which is now an allowed action of `TransactionPayControllerMessenger`.
+  - A failed transfer stops the withdrawal before status polling.
+  - `RelayStrategy` and `AcrossStrategy` do not support the Lighter source asset, as it is not an EVM asset.
+- Deposit into and withdraw from Lighter in flows that also use a payment override, such as a Money Account ([#11779](https://github.com/MetaMask/core/pull/11779))
+  - A Lighter `assetId` on a required asset of a flow that is not post-quote is the deposit target, like the `perpsLighter` payment override, which leaves `paymentOverride` free for `moneyAccount`. A quote is always requested for it.
+  - A Lighter `assetId` on the payment token of a flow that is not post-quote is the source of funds. `updatePaymentToken` accepts it without `AssetsController` data and prices it as the mainnet USDC that stands in for it. Pay does not know its balance, so it is zero and clients supply it through `getBalance`.
+  - Expose the declared target as `QuoteRequest.targetAssetIdOverride`.
+- Transfer between the Lighter and Hyperliquid perps accounts by accepting a perps balance as the payment token of a post-quote flow ([#11799](https://github.com/MetaMask/core/pull/11799))
+  - `updatePaymentToken` accepts `lighter:mainnet/perps:usdc`, and `hyperliq:mainnet/perps:usdc` in a post-quote flow, without `AssetsController` data. The balance is zero and clients supply it through `getBalance`.
+  - The perps balance is priced as the USDC that stands in for it, and the quote request declares it as `QuoteRequest.targetAssetIdOverride`.
+  - `RelayStrategy` and `AcrossStrategy` do not support a request with a declared target asset.
+  - `updatePaymentToken` also accepts `hyperliq:mainnet/perps:usdc` as the source of funds of a flow that is not post-quote, so a `perpsDeposit` can be paid from the Lighter balance and a `perpsLighterDeposit` from the Hyperliquid balance. A Hyperliquid source sets `QuoteRequest.isHyperliquidSource`.
+  - A perps balance payment token is quoted only by the server strategy, which supports a `perpsWithdraw` to a perps balance and a `perpsDeposit` from a perps balance without the `enabledTransactionTypes` flag.
+- Return a quote error with the new `amount-too-low` reason when the server strategy gets no quote because a provider rejects the amount as below its minimum ([#11779](https://github.com/MetaMask/core/pull/11779))
+- Return a quote error with the new `amount-too-high` reason when the server or Relay strategy gets no quote because the amount is above a provider maximum ([#11932](https://github.com/MetaMask/core/pull/11932))
+  - Add optional `maxAmountUsd` and `alternativeSourceAssets` to `QuoteErrorInfo`, so clients can show the limit and suggest source assets that support higher amounts.
+  - Map `AMOUNT_TOO_HIGH` errors from the Relay quote proxy, including `maxAmountUsd` when present.
+
 ### Changed
 
+- Add `@metamask/perps-controller` as a dependency ([#11730](https://github.com/MetaMask/core/pull/11730))
+- Send the Lighter transfer for the account that owns the Lighter balance, which is the payer of the quote, instead of the sender of the transaction ([#11779](https://github.com/MetaMask/core/pull/11779))
+  - They are the same account for a withdrawal.
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/ramps-controller` from `^31.0.1` to `^31.1.0` ([#11969](https://github.com/MetaMask/core/pull/11969))
+- Bump `immer` from `^11.2.13` to `^11.2.14` ([#11965](https://github.com/MetaMask/core/pull/11965))
+- Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.9.0` ([#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
+- Bump `@metamask/accounts-controller` from `^40.2.1` to `^40.2.2` ([#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
+- Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+- Bump `@metamask/sentinel-api-service` from `^2.4.0` to `^2.5.0` ([#12040](https://github.com/MetaMask/core/pull/12040))
+
+## [34.1.0]
+
+### Added
+
+- Price `perpsLighterDepositAndOrder` transactions as `EXACT_OUTPUT` on the target amount in `getQuotePricing` ([#11927](https://github.com/MetaMask/core/pull/11927))
+
+### Changed
+
+- Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.1` ([#11936](https://github.com/MetaMask/core/pull/11936))
+
+## [34.0.0]
+
+### Added
+
+- Add resume support to `ServerStrategy` so Relay, Across and M0 intents continue polling after a restart, gated by `confirmations_pay_extended.resume.server` ([#11739](https://github.com/MetaMask/core/pull/11739))
+  - Persist `metamaskPay.provider` and `metamaskPay.requestId` before submitting a single quote, replacing the `requestId` with the ID returned by the server submit when present. Polymarket deposit wallet withdraws are not resumable.
+  - Wait for the source transactions published before the restart and persist their `sourceHash`, failing the transaction if any were never published.
+  - Measure the `elapsedMs` sent with status requests from the parent transaction's `submittedTime`, so the server timeout carries over a restart.
+- Submit the second leg when resuming `ServerStrategy` quotes that require one, including post-quote flows ([#11852](https://github.com/MetaMask/core/pull/11852))
+  - Persist `metamaskPay.paymentOverride` and `metamaskPay.requiresSecondLeg`, and record the submitted second leg in `metamaskPay.secondLegTransactionId`.
+  - Rebuild the second leg on resume from the transaction's required token or, for post-quote flows, the persisted destination token and payment override, and submit it once the intent settles.
+  - Wait for a second leg published before the restart rather than submitting it again.
+
+### Changed
+
+- **BREAKING:** Fail closed in `TransactionPayPublishHook` (throwing `MetaMask Pay: Missing quote` instead of returning `{ transactionHash: undefined }`) when a MetaMask Pay transaction has no executable quote or matching `TransactionPayStrategy.None` no-op quote, skip generating no-op quotes in `QuoteRoutingHelper.shouldSkipNoOpQuote` for post-quote empty token or batch payloads, and skip writing quote updates in `updateQuotes` after a transaction is no longer unapproved ([#11874](https://github.com/MetaMask/core/pull/11874))
+  - Clients must ensure an executable quote (or a matching `TransactionPayStrategy.None` direct-route quote) is present before publishing any MetaMask Pay transaction.
+- Clear `isMaxAmount` in `TransactionPayController.updatePaymentToken` when switching to a native payment token in non-post-quote flows ([#11882](https://github.com/MetaMask/core/pull/11882))
 - Bump `immer` from `^11.2.10` to `^11.2.13` ([#11815](https://github.com/MetaMask/core/pull/11815))
+- Bump `@metamask/ramps-controller` from `^31.0.0` to `^31.0.1` ([#11850](https://github.com/MetaMask/core/pull/11850))
+- Bump `@metamask/sentinel-api-service` from `^2.3.0` to `^2.4.0` ([#11869](https://github.com/MetaMask/core/pull/11869))
+- Let providers that defer calls, such as M0, quote max server requests ([#11836](https://github.com/MetaMask/core/pull/11836))
+  - Atomic max server requests now set `supportsDeferredCalls` when the calls can run as a second leg.
+  - A max quote with deferred calls is kept and runs the calls as a second leg, and is only re-quoted non-atomically if the gas station must reserve source-token gas.
+- Bump `@metamask/assets-controller` from `^22.0.1` to `^22.0.2` ([#11912](https://github.com/MetaMask/core/pull/11912))
+- Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.7.0` ([#11926](https://github.com/MetaMask/core/pull/11926))
 
 ## [33.5.0]
 
@@ -2048,7 +2118,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#6820](https://github.com/MetaMask/core/pull/6820))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.5.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@34.1.0...HEAD
+[34.1.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@34.0.0...@metamask/transaction-pay-controller@34.1.0
+[34.0.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.5.0...@metamask/transaction-pay-controller@34.0.0
 [33.5.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.4.0...@metamask/transaction-pay-controller@33.5.0
 [33.4.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.3.0...@metamask/transaction-pay-controller@33.4.0
 [33.3.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.2.0...@metamask/transaction-pay-controller@33.3.0

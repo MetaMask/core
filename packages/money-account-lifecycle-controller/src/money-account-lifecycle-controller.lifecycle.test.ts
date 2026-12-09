@@ -38,7 +38,7 @@ describe('MoneyAccountLifecycleController', () => {
         await init();
 
         expect(controller.state.moneyAccounts).toStrictEqual({});
-        expect(mocks.getRegistrationStatus).not.toHaveBeenCalled();
+        expect(mocks.getDerivedIdentityByAddress).not.toHaveBeenCalled();
         expect(mocks.captureException).toHaveBeenCalledWith(error);
       });
     });
@@ -278,6 +278,8 @@ describe('MoneyAccountLifecycleController', () => {
           expect(controller.state).toStrictEqual({
             moneyAccounts: {},
             addressRegistrations: {},
+            addressRetirements: {},
+            bindingMigrations: null,
           });
 
           gates.moneyAccountAddress = MONEY_ACCOUNT_ADDRESS;
@@ -291,6 +293,8 @@ describe('MoneyAccountLifecycleController', () => {
             addressRegistrations: {
               [MONEY_ACCOUNT_KEY]: { isRegistered: true },
             },
+            addressRetirements: {},
+            bindingMigrations: null,
           });
         },
       );

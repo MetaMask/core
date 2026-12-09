@@ -218,6 +218,7 @@ export class MarketDataService {
           context.tracingContext.isTestnet ? 'testnet' : 'mainnet',
           'getOrderFills',
           resolvedAccountId,
+          params?.throwOnUnavailable ? 'strict' : 'lenient',
           params?.aggregateByTime === true ? 'agg' : 'raw',
           params?.startTime === undefined
             ? 'unbounded'
@@ -504,6 +505,7 @@ export class MarketDataService {
           context.tracingContext.isTestnet ? 'testnet' : 'mainnet',
           'getFunding',
           resolvedAccountId,
+          params?.throwOnUnavailable ? 'strict' : 'lenient',
         ].join('|'),
         () => provider.getFunding(pinnedParams, { forceRefresh }),
         { forceRefresh },
@@ -1443,6 +1445,7 @@ export class MarketDataService {
     interval: CandlePeriod;
     limit?: number;
     endTime?: number;
+    providerId?: PerpsProviderType;
     context: ServiceContext;
   }): Promise<CandleData> {
     const {
@@ -1451,6 +1454,7 @@ export class MarketDataService {
       interval,
       limit = 100,
       endTime,
+      providerId,
       context,
     } = options;
     const traceId = uuidv4();
@@ -1478,6 +1482,7 @@ export class MarketDataService {
         interval,
         limit,
         endTime,
+        providerId,
       });
 
       traceData = { success: true };

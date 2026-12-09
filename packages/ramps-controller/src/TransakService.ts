@@ -16,6 +16,7 @@ import {
   number,
   optional,
   record,
+  refine,
   string,
   type as looseObject,
 } from '@metamask/superstruct';
@@ -23,7 +24,10 @@ import type { Struct } from '@metamask/superstruct';
 import type { Json } from '@metamask/utils';
 
 import packageJson from '../package.json';
-import type { RampsClientIdentity } from './client-identity.js';
+import type {
+  RampsClientBuild,
+  RampsClientIdentity,
+} from './client-identity.js';
 import { addRampsClientIdentityParams } from './client-identity.js';
 import { RAMPS_SDK_VERSION } from './RampsService.js';
 import { TRANSAK_ERROR_CODES } from './transakErrorCodes.js';
@@ -250,6 +254,13 @@ export type TransakOrder = {
   completedAt: string;
 };
 
+/**
+ * The translate endpoint returns only the fields that were requested and
+ * that it could map. A request with only `paymentMethod` gets back only
+ * `paymentMethod`, so `region`, `cryptoCurrency`, `network` and
+ * `fiatCurrency` can be missing at runtime even though they are typed as
+ * strings. Check them before use.
+ */
 export type TransakQuoteTranslation = {
   region: string;
   paymentMethod: string | undefined;
@@ -686,13 +697,19 @@ const UserLimitsStruct = looseObject({
 const OttStruct = looseObject({ ott: string() });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const TranslationStruct: Struct<any> = looseObject({
-  region: optional(string()),
-  paymentMethod: optional(string()),
-  cryptoCurrency: string(),
-  network: string(),
-  fiatCurrency: string(),
-});
+const TranslationStruct: Struct<any> = refine(
+  looseObject({
+    region: optional(string()),
+    paymentMethod: optional(string()),
+    cryptoCurrency: optional(string()),
+    network: optional(string()),
+    fiatCurrency: optional(string()),
+  }),
+  'translation',
+  // Every field is optional, so an array would otherwise pass as an object.
+  (value) =>
+    !Array.isArray(value) || 'Expected an object, but received an array',
+);
 
 const IdProofStatusStruct = looseObject({
   status: string(),
@@ -769,6 +786,7 @@ export class TransakService extends BaseDataService<
     referrerDomain = TRANSAK_REFERRER_DOMAIN,
     clientProduct,
     clientVersion,
+    clientBuild,
   }: {
     messenger: TransakServiceMessenger;
     environment?: TransakEnvironment;
@@ -781,6 +799,7 @@ export class TransakService extends BaseDataService<
     referrerDomain?: string;
     clientProduct?: string;
     clientVersion?: string;
+    clientBuild?: RampsClientBuild;
   }) {
     super({ name: serviceName, messenger, policyOptions });
     this.#fetch = fetchFunction;
@@ -793,6 +812,7 @@ export class TransakService extends BaseDataService<
     this.#clientIdentity = {
       clientProduct,
       clientVersion,
+      clientBuild,
     };
 
     this.messenger.registerMethodActionHandlers(
@@ -1237,11 +1257,33 @@ export class TransakService extends BaseDataService<
 
     const translation = await this.getTranslation(translationRequest);
 
+    const { fiatCurrency, cryptoCurrency, network } = translation;
+    if (
+      fiatCurrency === undefined ||
+      cryptoCurrency === undefined ||
+      network === undefined
+    ) {
+      const missingFields = Object.entries({
+        fiatCurrency,
+        cryptoCurrency,
+        network,
+      })
+        .filter(([, value]) => value === undefined)
+        .map(([key]) => key);
+      const missingList =
+        missingFields.length > 1
+          ? `${missingFields.slice(0, -1).join(', ')} and ${missingFields[missingFields.length - 1]}`
+          : missingFields.join('');
+      throw new Error(
+        `Transak does not support this currency, asset or network. Missing ${missingList} for fiat currency '${genericFiatCurrency}', asset '${genericCryptoCurrency}' and chain '${genericNetwork}'.`,
+      );
+    }
+
     const params: Record<string, string> = {
-      fiatCurrency: translation.fiatCurrency,
-      cryptoCurrency: translation.cryptoCurrency,
+      fiatCurrency,
+      cryptoCurrency,
       isBuyOrSell: 'BUY',
-      network: translation.network,
+      network,
       fiatAmount,
     };
 

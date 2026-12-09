@@ -1,5 +1,8 @@
 import { deriveStateFromMetadata } from '@metamask/base-controller';
-import type { DerivedIdentitiesResponse } from '@metamask/chomp-api-service';
+import type {
+  AddressIdentityResponse,
+  DerivedIdentitiesResponse,
+} from '@metamask/chomp-api-service';
 import { createDeferredPromise } from '@metamask/utils';
 import { describe, it, expect, vi } from 'vitest';
 
@@ -10,6 +13,8 @@ import {
   SFA_IDENTITY,
   MFA_IDENTITY,
   MIGRATING_IDENTITY,
+  SCHEDULED_RETIREMENT,
+  buildPreviousAddressResponse,
   getLifecycle,
   flushPromises,
   withController,
@@ -23,6 +28,8 @@ describe('MoneyAccountLifecycleController', () => {
         expect(controller.state).toStrictEqual({
           moneyAccounts: {},
           addressRegistrations: {},
+          addressRetirements: {},
+          bindingMigrations: null,
         });
       });
     });
@@ -38,6 +45,10 @@ describe('MoneyAccountLifecycleController', () => {
         addressRegistrations: {
           [MONEY_ACCOUNT_KEY]: { isRegistered: true },
         },
+        addressRetirements: {
+          [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
+        },
+        bindingMigrations: null,
       };
 
       await withController({ options: { state } }, ({ controller }) => {
@@ -141,6 +152,43 @@ describe('MoneyAccountLifecycleController', () => {
         });
       },
     );
+
+    it('waits for the unlock to finish before fetching, so listeners of KeyringController:unlock run first', async () => {
+      await withController(
+        { isUnlocked: false },
+        async ({
+          controller,
+          gates,
+          messenger,
+          mocks,
+          rootMessenger,
+          init,
+        }) => {
+          mocks.getDerivedIdentities.mockRejectedValue(
+            new Error('getBearerToken - unable to proceed, wallet is locked'),
+          );
+          await init();
+
+          gates.isUnlocked = true;
+          rootMessenger.publish(
+            'KeyringController:stateChange',
+            messenger.call('KeyringController:getState'),
+            [],
+          );
+          mocks.getDerivedIdentities.mockResolvedValue({
+            identities: [SFA_IDENTITY],
+          });
+          await flushPromises();
+
+          expect(mocks.getDerivedIdentities).toHaveBeenCalledTimes(1);
+          expect(mocks.captureException).not.toHaveBeenCalled();
+          expect(getLifecycle(controller)).toStrictEqual({
+            type: 'sfa',
+            identity: SFA_IDENTITY,
+          });
+        },
+      );
+    });
 
     it('refetches when the remote feature flags change', async () => {
       await withController(async ({ controller, mocks, init, refetch }) => {
@@ -308,6 +356,7 @@ describe('MoneyAccountLifecycleController', () => {
               currentAddress: lifecycle.identity.currentAddress,
               previousAddresses: lifecycle.identity.previousAddresses,
               status: lifecycle.identity.status,
+              retirements: {},
             });
           },
         );
@@ -326,6 +375,7 @@ describe('MoneyAccountLifecycleController', () => {
           currentAddress: SUCCESSOR_ADDRESS,
           previousAddresses: [MONEY_ACCOUNT_ADDRESS],
           status: 'DONE',
+          retirements: {},
         });
       });
     });
@@ -344,6 +394,7 @@ describe('MoneyAccountLifecycleController', () => {
             currentAddress: MONEY_ACCOUNT_KEY,
             previousAddresses: [],
             status: 'NONE',
+            retirements: {},
           });
         },
       );
@@ -372,6 +423,33 @@ describe('MoneyAccountLifecycleController', () => {
         },
       );
     });
+
+    it('includes the recorded retirement of each previous address', async () => {
+      await withController(
+        {
+          options: {
+            state: {
+              moneyAccounts: {
+                [MONEY_ACCOUNT_KEY]: { type: 'mfa', identity: MFA_IDENTITY },
+              },
+              addressRetirements: {
+                [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT,
+                '0x00000000000000000000000000000000000000ee':
+                  SCHEDULED_RETIREMENT,
+              },
+            },
+          },
+        },
+        ({ controller }) => {
+          expect(controller.getMoneyAccountIdentity()).toStrictEqual({
+            currentAddress: SUCCESSOR_ADDRESS,
+            previousAddresses: [MONEY_ACCOUNT_ADDRESS],
+            status: 'DONE',
+            retirements: { [MONEY_ACCOUNT_KEY]: SCHEDULED_RETIREMENT },
+          });
+        },
+      );
+    });
   });
 
   describe('refresh', () => {
@@ -395,7 +473,7 @@ describe('MoneyAccountLifecycleController', () => {
     it('refreshes the registration status', async () => {
       await withController(async ({ controller, mocks, init }) => {
         await init();
-        mocks.getRegistrationStatus.mockResolvedValue({ isRegistered: false });
+        mocks.getDerivedIdentityByAddress.mockResolvedValue(null);
 
         await controller.refresh();
         await flushPromises();
@@ -502,6 +580,8 @@ describe('MoneyAccountLifecycleController', () => {
         expect(controller.state).toStrictEqual({
           moneyAccounts: {},
           addressRegistrations: {},
+          addressRetirements: {},
+          bindingMigrations: null,
         });
       });
     });
@@ -535,19 +615,22 @@ describe('MoneyAccountLifecycleController', () => {
       });
     });
 
-    it('discards a registration status response that arrives after it is called', async () => {
+    it('discards an address lookup response that arrives after it is called', async () => {
       await withController(async ({ controller, mocks, init }) => {
-        const { promise, resolve } = createDeferredPromise<{
-          isRegistered: boolean;
-        }>();
-        mocks.getRegistrationStatus.mockReturnValue(promise);
+        const { promise, resolve } =
+          createDeferredPromise<AddressIdentityResponse>();
+        mocks.getDerivedIdentities.mockResolvedValue({
+          identities: [MFA_IDENTITY],
+        });
+        mocks.getDerivedIdentityByAddress.mockReturnValue(promise);
 
         await init();
         controller.clearState();
-        resolve({ isRegistered: true });
+        resolve(buildPreviousAddressResponse(SCHEDULED_RETIREMENT));
         await flushPromises();
 
         expect(controller.state.addressRegistrations).toStrictEqual({});
+        expect(controller.state.addressRetirements).toStrictEqual({});
       });
     });
 
@@ -706,6 +789,8 @@ describe('MoneyAccountLifecycleController', () => {
         ).toMatchInlineSnapshot(`
           {
             "addressRegistrations": {},
+            "addressRetirements": {},
+            "bindingMigrations": null,
             "moneyAccounts": {},
           }
         `);
@@ -723,6 +808,7 @@ describe('MoneyAccountLifecycleController', () => {
         ).toMatchInlineSnapshot(`
           {
             "addressRegistrations": {},
+            "addressRetirements": {},
             "moneyAccounts": {},
           }
         `);
@@ -739,6 +825,8 @@ describe('MoneyAccountLifecycleController', () => {
           ),
         ).toMatchInlineSnapshot(`
           {
+            "addressRetirements": {},
+            "bindingMigrations": null,
             "moneyAccounts": {},
           }
         `);

@@ -230,6 +230,13 @@ export function createMockBridge(): MockBridgeBundle {
             return {
               txInfo: JSON.stringify({
                 createOrder: true,
+                MarketIndex: call.params[1],
+                BaseAmount: call.params[3],
+                Price: call.params[4],
+                IsAsk: call.params[5],
+                Type: call.params[6],
+                TimeInForce: call.params[7],
+                ReduceOnly: call.params[8],
                 ClientOrderIndex: Number(call.params[2]),
                 OrderExpiry:
                   Number(call.params[10]) === -1
@@ -266,6 +273,7 @@ export function createMockBridge(): MockBridgeBundle {
             return {
               txInfo: JSON.stringify({
                 cancelOrder: true,
+                Index: call.params[2],
                 Nonce: Number((call.params as (string | number)[]).at(-1)),
                 ExpiredAt: Date.now() + 599_000,
               }),
@@ -377,6 +385,7 @@ export type MockClientInstance = {
   cancelHeldRequests: Mock;
   getAccountsByL1Address: Mock;
   getAccountByIndex: Mock;
+  getAccountLimits: Mock;
   getApiKeys: Mock;
   getNextNonce: Mock;
   getActiveOrders: Mock;
@@ -388,6 +397,7 @@ export type MockClientInstance = {
   getTransferHistory: Mock;
   getPositionFundings: Mock;
   getTrades: Mock;
+  sendTxBatch: Mock<LighterClientService['sendTxBatch']>;
   sendTx: Mock;
 };
 
@@ -521,6 +531,15 @@ export function buildProvider(
     getAccountByIndex: vi
       .fn()
       .mockResolvedValue({ code: 200, accounts: [ACCOUNT] }),
+    // Standard-account tier snapshot: zero maker/taker fee ticks, the
+    // venue's own accountLimits values for the default tier.
+    getAccountLimits: vi.fn().mockResolvedValue({
+      code: 200,
+      userTier: 'std',
+      userTierName: 'standard',
+      currentMakerFeeTick: 0,
+      currentTakerFeeTick: 0,
+    }),
     getApiKeys: vi.fn().mockResolvedValue({
       code: 200,
       apiKeys: registeredKey
@@ -631,6 +650,9 @@ export function buildProvider(
       positionFundings: [],
     }),
     getTrades: vi.fn().mockResolvedValue({ code: 200, trades: [] }),
+    sendTxBatch: vi.fn<LighterClientService['sendTxBatch']>(async (types) =>
+      types.map((_, index) => `hash${index}`),
+    ),
     sendTx: vi.fn().mockResolvedValue({ code: 200, txHash: '0xsent' }),
   };
   MockedClientService.mockImplementation(function () {

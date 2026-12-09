@@ -21,8 +21,10 @@ import type {
   CopyTradeIntentResponse,
   CreateCopyTradeIntentOptions,
   CreateSwapCommentOptions,
+  FeedItem,
   FeedResponse,
   FetchBlockedListOptions,
+  FetchFeedItemByCommentIdOptions,
   FetchFeedOptions,
   FetchFollowersOptions,
   FetchTraderFollowingOptions,
@@ -60,6 +62,7 @@ import {
   CommentEngagementStruct,
   CommentTranslationStruct,
   CopyTradeIntentResponseStruct,
+  FeedItemStruct,
   FollowResponseStruct,
   FollowersResponseStruct,
   FollowingResponseStruct,
@@ -93,6 +96,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'fetchMyFollowers',
   'fetchPositionById',
   'fetchFeed',
+  'fetchFeedItemByCommentId',
   'fetchTraderFeed',
   'fetchTokenFeed',
   'reactToComment',
@@ -102,8 +106,6 @@ const MESSENGER_EXPOSED_METHODS = [
   'createCopyTradeIntent',
   'follow',
   'unfollow',
-  'optOutOfLeaderboard',
-  'optInToLeaderboard',
   'refreshNotificationPreferencesCache',
   'block',
   'unblockProfile',
@@ -544,6 +546,41 @@ export class SocialService extends BaseDataService<
   }
 
   /**
+   * Fetches one feed item by its author comment UUID using the viewer's bearer
+   * token. Throws an HTTP 404 error when the post is unavailable to the viewer.
+   *
+   * @param options - Options bag.
+   * @param options.commentId - The post's `authorComment.uid`.
+   * @returns The feed item, including the viewer's reaction when present.
+   */
+  async fetchFeedItemByCommentId(
+    options: FetchFeedItemByCommentIdOptions,
+  ): Promise<FeedItem> {
+    const { commentId } = options;
+    return await this.fetchQuery({
+      queryKey: [`${this.name}:fetchFeedItemByCommentId`, { commentId }],
+      staleTime: 0,
+      queryFn: async () => {
+        const url = `${this.#v1Url}/feed/items/by-comment/${encodeURIComponent(commentId)}`;
+        const response = await fetch(url, {
+          headers: await this.#getAuthHeaders(),
+        });
+        SocialService.#throwIfNotOk(
+          response,
+          SocialServiceErrorMessage.FETCH_FEED_ITEM_BY_COMMENT_ID_FAILED,
+        );
+        const feedItem = (await response.json()) as unknown;
+        if (!is(feedItem, FeedItemStruct)) {
+          throw new Error(
+            SocialServiceErrorMessage.FETCH_FEED_ITEM_BY_COMMENT_ID_INVALID_RESPONSE,
+          );
+        }
+        return feedItem;
+      },
+    });
+  }
+
+  /**
    * Fetches a page of one trader's activity as feed items.
    *
    * Calls `GET ${baseUrl}/traders/${addressOrId}/feed`. Unlike {@link fetchFeed},
@@ -619,9 +656,7 @@ export class SocialService extends BaseDataService<
    * `scope` or `chains`. Omit `status` to include both open and recently
    * closed positions.
    *
-   * The route is public, but the Authorization header is still sent so the
-   * social-api can hydrate `authorComment.engagement.userReaction` for the
-   * signed-in viewer.
+   * The route is public and does not hydrate viewer-specific reactions.
    *
    * Cursor pagination supports infinite scroll: pass `pagination.olderCursor`
    * from a prior response back as `olderThan` to load older items, and
@@ -1077,52 +1112,6 @@ export class SocialService extends BaseDataService<
     });
 
     return unfollowResponse;
-  }
-
-  /**
-   * Opts the current user out of the PnL leaderboard.
-   */
-  async optOutOfLeaderboard(): Promise<void> {
-    await this.fetchQuery({
-      queryKey: [`${this.name}:optOutOfLeaderboard`],
-      staleTime: 0,
-      queryFn: async () => {
-        const url = `${this.#v1Url}/leaderboard/opt-out`;
-        const authHeaders = await this.#getAuthHeaders();
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: authHeaders,
-        });
-        SocialService.#throwIfNotOk(
-          response,
-          SocialServiceErrorMessage.LEADERBOARD_OPT_OUT_FAILED,
-        );
-        return null;
-      },
-    });
-  }
-
-  /**
-   * Opts the current user back into the PnL leaderboard.
-   */
-  async optInToLeaderboard(): Promise<void> {
-    await this.fetchQuery({
-      queryKey: [`${this.name}:optInToLeaderboard`],
-      staleTime: 0,
-      queryFn: async () => {
-        const url = `${this.#v1Url}/leaderboard/opt-in`;
-        const authHeaders = await this.#getAuthHeaders();
-        const response = await fetch(url, {
-          method: 'POST',
-          headers: authHeaders,
-        });
-        SocialService.#throwIfNotOk(
-          response,
-          SocialServiceErrorMessage.LEADERBOARD_OPT_IN_FAILED,
-        );
-        return null;
-      },
-    });
   }
 
   /**

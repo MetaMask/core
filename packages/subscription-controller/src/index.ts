@@ -21,6 +21,7 @@ export type {
   SubscriptionControllerSubmitSubscriptionCryptoApprovalAction,
   SubscriptionControllerGetCryptoApproveTransactionParamsAction,
   SubscriptionControllerUpdatePaymentMethodAction,
+  SubscriptionControllerReplacePaymentMethodAction,
   SubscriptionControllerRetryCryptoChargeAction,
   SubscriptionControllerGetBillingPortalUrlAction,
   SubscriptionControllerCacheLastSelectedPaymentMethodAction,
@@ -99,6 +100,10 @@ export type {
   UpdateDelegationPaymentMethodCryptoRequest,
   UpdatePaymentMethodCryptoRequest,
   UpdatePaymentMethodCardRequest,
+  ReplacePaymentMethodRequest,
+  ReplacePaymentMethodResponse,
+  ReplaceErc20PaymentMethod,
+  ReplaceDelegationPaymentMethod,
   UpdatePaymentMethodCardResponse,
   CachedLastSelectedPaymentMethod,
   CacheLastSelectedPaymentMethodRequest,
@@ -149,7 +154,6 @@ export {
 } from './selectors.js';
 export { SubscriptionServiceError } from './errors.js';
 export {
-  Env,
   SubscriptionControllerErrorMessage,
   SubscriptionServiceErrorMessage,
   SubscriptionDelegationServiceErrorMessage,
@@ -166,7 +170,6 @@ export type {
 export {
   SubscriptionService,
   serviceName as subscriptionServiceName,
-  SUBSCRIPTION_URL,
 } from './SubscriptionService.js';
 export type {
   SubscriptionServiceGetSubscriptionsAction,
@@ -175,6 +178,7 @@ export type {
   SubscriptionServiceUnCancelSubscriptionAction,
   SubscriptionServiceStartSubscriptionWithCardAction,
   SubscriptionServiceStartSubscriptionWithCryptoAction,
+  SubscriptionServiceReplacePaymentMethodAction,
   SubscriptionServiceUpdatePaymentMethodCardAction,
   SubscriptionServiceUpdatePaymentMethodCryptoAction,
   SubscriptionServicePayLastInvoiceAction,
@@ -225,3 +229,8 @@ export {
   CASH_SUBSCRIPTION_DELEGATION_TYPE,
   SUBSCRIPTION_DELEGATION_POLICY_VERSION,
 } from './subscription-delegation/types.js';
+export {
+  MONEY_ACCOUNT_PLUS_PAYER_MIGRATOR_ID,
+  createMoneyAccountPlusPayerMigrator,
+} from './money-account-plus-payer-migrator.js';
+export type { MoneyAccountPlusPayerMigratorMessenger } from './money-account-plus-payer-migrator.js';

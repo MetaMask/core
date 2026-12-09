@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add venue attribution in `data.providerId` (typed as `ActivityPerpsProviderId`) for locally recorded Perps deposits and withdrawals. ([#11986](https://github.com/MetaMask/core/pull/11986))
+
+### Changed
+
+- Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.9.0` ([#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `eth-chainlist` from `^0.0.888` to `^0.0.892` ([#11965](https://github.com/MetaMask/core/pull/11965))
+
+### Fixed
+
+- Classify local `perpsLighterDeposit` and `perpsLighterDepositAndOrder` transactions as Perps add-funds activity and `perpsLighterWithdraw` as Perps withdrawal activity. ([#11986](https://github.com/MetaMask/core/pull/11986))
+- Map spoofed outgoing ERC-20 Transfer events (address poisoning) to `contractInteraction` instead of `send` when the subject did not sign the transaction and it is an ERC-20 `transfer` call or classified as `SPAM_TOKEN_TRANSFER` ([#11847](https://github.com/MetaMask/core/pull/11847))
+
+## [3.5.0]
+
+### Added
+
+- Add `NumberFormatPresets`, ready-made `Intl.NumberFormat` options to pass to `formatCurrency`, `formatToken` and `formatNumber` ([#11863](https://github.com/MetaMask/core/pull/11863))
+  - `NumberFormatPresets.compact` shortens amounts like `$1.5M` or `2.5K USDC`, with up to 2 decimals and no trailing zeros
+  - Spread a preset to override a field, such as `{ ...NumberFormatPresets.compact, minimumFractionDigits: 2 }`
+- Add a `minThreshold` option to `formatCurrency` and `formatToken` ([#11863](https://github.com/MetaMask/core/pull/11863))
+  - Non-zero amounts below it show as `<$0.01` or `<0.01 USDC`, keeping the sign in front (`-<$0.01`)
+  - For currencies, `minThreshold: true` uses the currency's smallest unit
+  - It is removed before calling `Intl.NumberFormat`
+- Export the `FormatOptions` type ([#11863](https://github.com/MetaMask/core/pull/11863))
+- Add optional `trailingZeroDisplay` option to `createFormatters` ([#11895](https://github.com/MetaMask/core/pull/11895))
+  - With `'stripIfInteger'`, the currency helpers drop zero decimals from whole amounts (`$28.00` becomes `$28`, `$28.50` stays)
+  - Engines that support `trailingZeroDisplay`, such as V8, get native output. On Hermes, which ignores it, the Hermes fallbacks rebuild it
+  - Per-call `options.trailingZeroDisplay` passed to `formatCurrency` takes precedence
+- Export the `FormatCurrencyOptions`, `FormatterValue` and `TrailingZeroDisplay` types ([#11895](https://github.com/MetaMask/core/pull/11895))
+
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.5.0` to `^74.6.0` ([#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840))
@@ -15,7 +48,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Map spoofed outgoing ERC-20 Transfer events (address poisoning) to `contractInteraction` instead of `send` when the subject did not sign the transaction and it is an ERC-20 `transfer` call or classified as `SPAM_TOKEN_TRANSFER` ([#11847](https://github.com/MetaMask/core/pull/11847))
+- Format currencies and numbers the same way on runtimes whose `Intl.NumberFormat` ignores or breaks some options, such as Hermes in React Native ([#11854](https://github.com/MetaMask/core/pull/11854))
+  - Each option (`currencyDisplay: 'narrowSymbol'`, `notation: 'compact'`, `signDisplay`, and rounding of exact ties) is checked once against real output, and only the broken ones are rebuilt
+  - Runtimes that get them right, such as V8, keep the native output
+  - Where the runtime has no compact support at all, compact numbers use English suffixes (`K`, `M`, `B`, `T`)
+- Show the sign and the right threshold for values too small to display ([#11857](https://github.com/MetaMask/core/pull/11857))
+  - `formatCurrencyWithMinThreshold` keeps the minus sign (`-<$0.01`, was `<$0.01`) and uses the currency's smallest unit as the threshold (`<¥1`, was `¥0`)
+  - `formatPercentWithMinThreshold` shows `<0.01%` instead of rounding tiny values up to `0.01%`, and follows `signDisplay` (`+<0.01%`, `-<0.01%`)
 
 ## [3.4.1]
 
@@ -278,7 +317,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/transaction-controller` from `^68.2.2` to `^68.3.0` ([#9421](https://github.com/MetaMask/core/pull/9421))
 - Bump `@metamask/keyring-api` from `^23.3.0` to `^23.5.0` ([#9390](https://github.com/MetaMask/core/pull/9390))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.4.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.5.0...HEAD
+[3.5.0]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.4.1...@metamask/client-utils@3.5.0
 [3.4.1]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.4.0...@metamask/client-utils@3.4.1
 [3.4.0]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.3.1...@metamask/client-utils@3.4.0
 [3.3.1]: https://github.com/MetaMask/core/compare/@metamask/client-utils@3.3.0...@metamask/client-utils@3.3.1

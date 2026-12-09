@@ -407,7 +407,7 @@
   },
   "packages/money-account-api-data-service/src/money-account-api-data-service.test.ts": {
     "TS2322": {
-      "count": 8
+      "count": 10
     }
   },
   "packages/multichain-account-service/src/MultichainAccountService.test.ts": {
@@ -1080,9 +1080,6 @@
   "packages/transaction-pay-controller/src/strategy/server/server-submit.test.ts": {
     "TS2339": {
       "count": 3
-    },
-    "TS2353": {
-      "count": 2
     },
     "TS7006": {
       "count": 1

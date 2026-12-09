@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.0]
+
+### Added
+
+- Add optional `sponsorship` field (`enabled`) to `SentinelNetwork` and `SentinelNetworkStruct` ([#11903](https://github.com/MetaMask/core/pull/11903))
+- Add optional `withExactExecutionBatchEnforcer` to `SentinelSimulationRequest['suggestFees']` to estimate EIP-7702 delegations with an `ExactExecutionBatchEnforcer` caveat ([#12035](https://github.com/MetaMask/core/pull/12035))
+
+### Changed
+
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+
+## [2.4.0]
+
+### Added
+
+- Add `getVaultWhitelistSignature` method and `SentinelApiService:getVaultWhitelistSignature` action to request a vault deposit signature via `POST /api/vault-whitelist-sign` ([#11788](https://github.com/MetaMask/core/pull/11788))
+  - Accepts a `SentinelVaultWhitelistSignRequest` (`chainId`, `sender`, `recipient`, `amount`) and returns a `SentinelVaultWhitelistSignResponse`: `{ eligible: true, signature, deadline }`, or `{ eligible: false }` when neither sender nor recipient is a subscriber.
+  - Not cached. Each call requests a fresh, single-use signature.
+  - Rejects with a `TimeoutError` when the whole call takes longer than 10 seconds. Other non-2xx responses throw `HttpError` with the response body on `data` when it is JSON. Throws `SentinelChainNotSupportedError` when the chain is not in the registry.
+  - Add the `SentinelApiServiceGetVaultWhitelistSignatureAction` type.
+
 ### Changed
 
 - Bump `@tanstack/query-core` from `^5.103.2` to `^5.108.4` ([#11645](https://github.com/MetaMask/core/pull/11645), [#11815](https://github.com/MetaMask/core/pull/11815))
@@ -88,7 +109,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial commit ([#9466](https://github.com/MetaMask/core/pull/9466))
   - Supports `getNetworks`, `simulateTransactions`, `submitRelayTransaction`, and `getSmartTransaction`
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.3.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.5.0...HEAD
+[2.5.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.4.0...@metamask/sentinel-api-service@2.5.0
+[2.4.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.3.0...@metamask/sentinel-api-service@2.4.0
 [2.3.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.2.0...@metamask/sentinel-api-service@2.3.0
 [2.2.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.1.0...@metamask/sentinel-api-service@2.2.0
 [2.1.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.0.0...@metamask/sentinel-api-service@2.1.0

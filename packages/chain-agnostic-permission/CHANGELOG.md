@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.1.0]
+
+### Changed
+
+- `getSessionProperties` now passes the permitted EVM `chainIds` to the `getCapabilities` hook ([#11885](https://github.com/MetaMask/core/pull/11885))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+
+## [3.0.1]
+
+### Changed
+
+- Bump `@metamask/permission-controller` from `^15.0.0` to `^16.0.0` ([#11912](https://github.com/MetaMask/core/pull/11912))
+
 ## [3.0.0]
 
 ### Added
@@ -269,7 +282,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@3.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@3.1.0...HEAD
+[3.1.0]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@3.0.1...@metamask/chain-agnostic-permission@3.1.0
+[3.0.1]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@3.0.0...@metamask/chain-agnostic-permission@3.0.1
 [3.0.0]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@2.1.0...@metamask/chain-agnostic-permission@3.0.0
 [2.1.0]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@2.0.0...@metamask/chain-agnostic-permission@2.1.0
 [2.0.0]: https://github.com/MetaMask/core/compare/@metamask/chain-agnostic-permission@1.7.0...@metamask/chain-agnostic-permission@2.0.0

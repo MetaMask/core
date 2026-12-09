@@ -1,6 +1,6 @@
 {
   "name": "@metamask/eth-json-rpc-middleware",
-  "version": "26.0.1",
+  "version": "26.1.0",
   "description": "Ethereum-related json-rpc-engine middleware",
   "keywords": [
     "Ethereum",
@@ -52,9 +52,9 @@
   "dependencies": {
     "@metamask/eth-block-tracker": "^16.0.0",
     "@metamask/eth-json-rpc-provider": "^7.0.0",
-    "@metamask/eth-sig-util": "^10.0.1",
+    "@metamask/eth-sig-util": "^11.0.0",
     "@metamask/json-rpc-engine": "^11.0.0",
-    "@metamask/message-manager": "^15.0.1",
+    "@metamask/message-manager": "^15.0.2",
     "@metamask/rpc-errors": "^7.0.3",
     "@metamask/superstruct": "^3.4.1",
     "@metamask/utils": "^12.1.0",
@@ -69,8 +69,8 @@
     "rimraf": "^6.1.4",
     "typedoc": "^0.28.20",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "vite": "^8.4.0",
-    "vitest": "5.1.2"
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"

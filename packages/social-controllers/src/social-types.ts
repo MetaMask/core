@@ -865,6 +865,11 @@ export type FetchTokenFeedOptions = {
   newerThan?: string;
 };
 
+export type FetchFeedItemByCommentIdOptions = {
+  /** UUID of the post's author comment (`authorComment.uid`). */
+  commentId: string;
+};
+
 export type FetchFeedOptions = {
   /**
    * Which feed to fetch: `following` (personalized to the current user,

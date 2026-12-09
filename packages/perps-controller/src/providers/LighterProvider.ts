@@ -60,10 +60,16 @@ import {
   LIGHTER_KEY_REGISTRATION_VISIBILITY_POLL_MS,
   LIGHTER_KEY_REGISTRATION_VISIBILITY_MAX_ATTEMPTS,
   LIGHTER_FILL_REPLAY_LIMIT,
+  LIGHTER_HISTORY_DEFAULT_LIMIT,
+  LIGHTER_HISTORY_MAX_PAGE_SIZE,
+  LIGHTER_FUNDING_PAGE_BUDGET,
+  LIGHTER_HISTORY_PAGE_CAP,
   LIGHTER_NO_TRIGGER_PRICE,
   LIGHTER_ORDER_EXPIRY_NONE,
   LIGHTER_ORDER_TYPE_LIMIT,
   LIGHTER_ORDER_TYPE_MARKET,
+  LIGHTER_REST_BATCH_SIZE,
+  LIGHTER_NONCE_LEDGER_LIMIT,
   LIGHTER_TIME_IN_FORCE_GOOD_TILL_TIME,
   LIGHTER_TIME_IN_FORCE_POST_ONLY,
   getLighterWsEndpoint,
@@ -92,6 +98,9 @@ import {
   LIGHTER_USDC_ASSET_INDEX,
   LIGHTER_DATA_INTEGRITY_PREFIX,
   LIGHTER_MARGIN_METADATA_TTL_MS,
+  LIGHTER_ACCOUNT_LIMITS_TTL_MS,
+  LIGHTER_API_ERROR_TIER_TRADING_CAP,
+  LIGHTER_FEE_TICK_SCALE,
   LIGHTER_SCALE_SETTLEMENT_WINDOW_MS,
   LIGHTER_SCALE_SETTLEMENT_POLL_MS,
   LIGHTER_ACCOUNT_DISCOVERY_CONFIG,
@@ -101,12 +110,14 @@ import {
   toLighterInteger,
 } from '../constants/lighterConfig.js';
 import {
+  createHistoryReadError,
   createTpslLegReplaceUnsupportedError,
   PerpsControllerError,
 } from '../errors.js';
 import { createAvailableToTradeUnavailableError } from '../internal/availableToTrade.js';
 import type { PerpsControllerMessenger } from '../PerpsController.js';
-import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
+import { isPerpsErrorCode, PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
+import type { PerpsErrorCode } from '../perpsErrorCodes.js';
 import { hasErrorInCauseChain } from '../services/causeChain.js';
 import {
   LighterChaseService,
@@ -161,6 +172,10 @@ import type {
   CandleStick,
   CancelOrderParams,
   CancelOrderResult,
+  BatchCancelOrdersParams,
+  CancelOrdersResult,
+  ClosePositionsParams,
+  ClosePositionsResult,
   ClosePositionParams,
   DepositParams,
   DisconnectResult,
@@ -255,6 +270,7 @@ import type {
   LighterCreateOrderWireParams,
   LighterGroupedOrderWireParams,
   LighterOrderBookMeta,
+  LighterOrderBookDetail,
   LighterSendTxResponse,
   LighterSignerBridge,
   LighterSignerOperation,
@@ -276,6 +292,11 @@ import type {
 } from '../types/lighter-types.js';
 import { getCaipAccountAddress } from '../utils/accountUtils.js';
 import {
+  batchRouteRefusal,
+  hasConflictingBatchRoute,
+} from '../utils/batchRoute.js';
+import { resolveCloseSelection } from '../utils/closePositions.js';
+import {
   PERPS_ERROR_ACTION,
   PERPS_ERROR_COMPONENT,
   PERPS_ERROR_OPERATION,
@@ -287,6 +308,12 @@ import type {
   PerpsLoggerOptions,
 } from '../utils/errorContext.js';
 import { ensureError, isKeyringLockedError } from '../utils/errorUtils.js';
+import {
+  LIGHTER_ACCOUNT_KIND,
+  getLighterAccountTier,
+  isLighterTradingAccountKind,
+} from '../utils/lighterAccountTier.js';
+import type { LighterAccountTier } from '../utils/lighterAccountTier.js';
 import {
   adaptAccountStateFromLighter,
   adaptAccountStateFromLighterUserStats,
@@ -310,6 +337,7 @@ import {
 } from '../utils/lighterAttachedOrders.js';
 import type { LighterAttachedGroup } from '../utils/lighterAttachedOrders.js';
 import {
+  LIGHTER_CHASE_PREFIX,
   identifyLighterChaseChild,
   readLighterChaseQuote,
   reconcileLighterChaseChild,
@@ -351,11 +379,52 @@ import { identifyLighterTwapParent } from '../utils/lighterTwapReconciliation.js
 import { calculateOrderBookSpread } from '../utils/orderBookGrouping.js';
 import {
   isLimitExecutionOrderType,
+  isStrategyOrderType,
   isTriggerOrderType,
   SCALE_ORDER_COUNT,
   TRIGGER_ORDER_TYPES,
 } from '../utils/orderTypes.js';
 import { assertExpectedPosition } from '../utils/positionProtection.js';
+
+type BatchOutcome = { success: boolean; error?: string };
+type LighterBatchIntent = {
+  kind: number;
+  intent: string;
+  result: BatchOutcome;
+  sign: (accountIndex: number, nonce: number) => Promise<LighterTxResult>;
+};
+
+/**
+ * @param results - Target outcomes in caller order.
+ * @param error - Preparation error affecting the remaining targets.
+ * @returns Existing bulk result shape (success means at least one acceptance).
+ */
+function summarizeBatch<Target extends BatchOutcome>(
+  results: Target[],
+  error?: string,
+): {
+  success: boolean;
+  successCount: number;
+  failureCount: number;
+  results: Target[];
+  error?: string;
+} {
+  if (error !== undefined) {
+    for (const result of results) {
+      if (!result.success) {
+        result.error ??= error;
+      }
+    }
+  }
+  const successCount = results.filter((row) => row.success).length;
+  return {
+    success: successCount > 0,
+    successCount,
+    failureCount: results.length - successCount,
+    results,
+    ...(error === undefined ? {} : { error }),
+  };
+}
 
 type LighterFillQuery = GetOrderFillsParams & {
   symbol?: string;
@@ -367,6 +436,19 @@ type LighterMarginMetadata = {
   defaultInitial?: number;
   maintenance?: number;
   lastTradePrice?: number;
+};
+
+/**
+ * The bound account's tier and current fee rates, from the authenticated
+ * `accountLimits` read. The fee ticks are the venue's effective rates for
+ * the account's tier — the same unit the fill rows carry — and `null` means
+ * the response omitted the field, never a zero rate.
+ */
+type LighterTierSnapshot = {
+  tier: LighterAccountTier;
+  makerFeeTicks: number | null;
+  takerFeeTicks: number | null;
+  fetchedAt: number;
 };
 
 type LighterOrderBookState = {
@@ -1443,10 +1525,70 @@ const deriveLighterExecutionPrice = (
     ? referencePrice * (1 + slippageFraction)
     : referencePrice * (1 - slippageFraction);
 
+/**
+ * Convert an authoritative full position size and a fresh venue price to an
+ * opposite-side, reduce-only market IOC. Maker minimums do not apply.
+ * @param size - Signed position size captured by the current wallet session.
+ * @param symbol - Selected market symbol.
+ * @param market - Venue precision and reference price for its symbol.
+ * @param clientId - Unique client order index.
+ * @returns Unsigned create-order arguments.
+ */
+function buildBatchCloseOrder(
+  size: number,
+  symbol: string,
+  market: LighterOrderBookDetail | undefined,
+  clientId: number,
+): LighterCreateOrderWireParams {
+  if (!Number.isFinite(size) || size === 0) {
+    throw new Error('Invalid Lighter position size');
+  }
+  if (
+    !market ||
+    !Number.isFinite(market.lastTradePrice) ||
+    market.lastTradePrice <= 0
+  ) {
+    throw new Error(`No live venue price available for ${symbol}`);
+  }
+  const sizeInt = toSignerWireInteger(
+    Math.abs(size),
+    market.supportedSizeDecimals,
+  );
+  if (
+    fromLighterInteger(sizeInt, market.supportedSizeDecimals) !== Math.abs(size)
+  ) {
+    throw new Error('Position size does not align with the Lighter size grid');
+  }
+  const priceInt = toSignerWirePriceInteger(
+    deriveLighterExecutionPrice(
+      market.lastTradePrice,
+      size < 0,
+      LIGHTER_DEFAULT_SLIPPAGE_BPS / 10_000,
+    ),
+    market.supportedPriceDecimals,
+  );
+  return [
+    market.marketId,
+    clientId,
+    String(sizeInt),
+    String(priceInt),
+    size < 0 ? 0 : 1,
+    LIGHTER_ORDER_TYPE_MARKET,
+    LIGHTER_TIME_IN_FORCE_IMMEDIATE_OR_CANCEL,
+    1,
+    String(LIGHTER_NO_TRIGGER_PRICE),
+    0,
+  ];
+}
+
+const LIGHTER_TWAP_CANCEL_UNSUPPORTED =
+  'Lighter native TWAP lifecycle is unavailable: authoritative schedule termination is not established';
+
 const LIGHTER_NOT_SUPPORTED_ERROR = 'Lighter operation not yet supported';
 const LIGHTER_SIGNER_UNAVAILABLE_ERROR = 'Lighter signer bridge not configured';
-const LIGHTER_MAINNET_EXPLORER_URL = 'https://scan.lighter.xyz';
-const LIGHTER_TESTNET_EXPLORER_URL = 'https://testnet.zklighter.elliot.ai';
+const MILLISECONDS_PER_SECOND = 1000;
+const LIGHTER_MAINNET_EXPLORER_URL = 'https://app.lighter.xyz/explorer';
+const LIGHTER_TESTNET_EXPLORER_URL = 'https://testnet.app.lighter.xyz/explorer';
 const LIGHTER_TRIGGER_WIRE_TYPES: Readonly<Record<TriggerOrderType, number>> =
   Object.freeze({
     stop_market: LIGHTER_ORDER_TYPE_STOP_LOSS,
@@ -1918,6 +2060,14 @@ export class LighterProvider implements PerpsProvider {
 
   /** Resolved Lighter account index (after ensureAccount()). */
   #accountIndex: number | null = null;
+
+  /**
+   * The bound account's tier and current fee rates, from the authenticated
+   * `accountLimits` read, cached for the session and refreshed on a short
+   * TTL. `null` until the first resolution succeeds; a failed refresh keeps
+   * serving the last resolved snapshot rather than flapping to absent.
+   */
+  #tierSnapshot: LighterTierSnapshot | null = null;
 
   /** L1 address the current venue session (index/signer/auth) is bound to. */
   #boundAddress: string | null = null;
@@ -2618,6 +2768,7 @@ export class LighterProvider implements PerpsProvider {
     this.#interruptChase();
     this.#sessionGeneration += 1;
     this.#accountIndex = null;
+    this.#tierSnapshot = null;
     this.#apiKeyIndex = this.#preferredApiKeyIndex;
     this.#signerReadyPromise = null;
     this.#readyApiKeyIndex = null;
@@ -2732,7 +2883,7 @@ export class LighterProvider implements PerpsProvider {
       }
       throw new LighterAccountNotFoundError(address);
     }
-    this.#assertStandardAccount(master?.accountType);
+    this.#assertTradingAccount(master?.accountType);
     this.#assertAccountOwnership(master);
     return this.#recordAccountIndex(master.index);
   };
@@ -2918,9 +3069,10 @@ export class LighterProvider implements PerpsProvider {
   };
 
   /**
-   * Resolve inventory independently of fee/trading capability. Expected absence
-   * and known Premium accounts retain local obligations without venue mutation.
-   * Ownership, malformed metadata, transport and storage failures still reject.
+   * Resolve inventory independently of the account's kind when only local
+   * records can speak. Expected absence and pool-kind accounts retain local
+   * obligations without venue mutation. Ownership, malformed metadata,
+   * transport and storage failures still reject.
    *
    * @param generation - Issuing wallet session.
    * @returns Inventory accounts and whether current venue reconciliation is supported.
@@ -2989,53 +3141,82 @@ export class LighterProvider implements PerpsProvider {
       return absent();
     }
     this.#assertAccountOwnership(account);
-    if (account.accountType !== 0 && account.accountType !== 1) {
+    // Kind guard, not a tier check: `account_type` is the account kind.
+    // Regular accounts (kind 0) reconcile their dispatch journals; public
+    // pools (kind 1) are listed for visibility only. Any other kind is a
+    // pooled account class this client does not act for.
+    if (
+      account.accountType !== LIGHTER_ACCOUNT_KIND.regular &&
+      account.accountType !== LIGHTER_ACCOUNT_KIND.publicPool
+    ) {
       throw new Error(
-        `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} recovery account type could not be verified`,
+        `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} recovery account is not a verifiable account kind (${String(account.accountType)})`,
       );
     }
-    if (account.accountType === 0) {
+    if (account.accountType === LIGHTER_ACCOUNT_KIND.regular) {
       this.#recordAccountIndex(account.index);
     }
     return {
       accounts: [account.index],
-      canReconcile: account.accountType === 0,
+      // Pools are listed for visibility but never reconciled: MetaMask has
+      // no dispatch journal for an account it cannot trade with.
+      canReconcile: account.accountType === LIGHTER_ACCOUNT_KIND.regular,
     };
   };
 
   /**
-   * Capability gate: only Standard (0-fee) Lighter accounts are supported.
-   * Premium accounts pay nonzero maker/taker fees whose wire unit is
-   * unverified — serving their history would show financially false zero
-   * fees, so the whole account-bound surface refuses instead.
+   * Account-kind guard: only a regular trading account (kind 0) is an
+   * account MetaMask can act for. `account_type` is the account KIND, not
+   * the fee tier — public pools (1), staking pools (2) and the LLP pool (3)
+   * hold other users' funds under an operator's authority, and kinds beyond
+   * the known ones are unverified. The account's fee tier is a separate
+   * dimension, read from `accountLimits` (see `#resolveAccountTier`).
    *
-   * @param accountType - Venue account type code (0 = Standard).
+   * @param accountType - Venue `account_type` code (0 = regular account).
    */
-  readonly #assertStandardAccount = (accountType: number | undefined): void => {
-    // Fail closed: only a PROVEN Standard (type 0) account passes. A
-    // missing account/type is not evidence of Standard.
+  readonly #assertTradingAccount = (accountType: number | undefined): void => {
+    // Fail closed: only a PROVEN regular account passes. A missing
+    // account/type is not evidence of one.
     if (accountType === undefined) {
       throw new Error(
-        `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} account type could not be verified (account not found); refusing to assume a Standard account`,
+        `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} account kind could not be verified (account not found); refusing to assume a regular trading account`,
       );
     }
-    if (accountType !== 0) {
+    if (!isLighterTradingAccountKind(accountType)) {
       throw new Error(
-        `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} Premium accounts are not supported yet: their fee semantics are unverified and history would be financially incorrect`,
+        `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} account is not a regular trading account (kind ${String(accountType)}); refusing to act on a pooled account`,
       );
     }
   };
 
   /**
-   * Whether an error is an explicit capability gate (unsupported account
-   * tier / unverified fee semantics). These must SURFACE to callers —
-   * swallowing them into empty state would present false data.
+   * Whether an error is an explicit capability gate (an account class this
+   * client cannot act for). These must SURFACE to callers — swallowing them
+   * into empty state would present false data.
    *
    * @param error - Caught error.
    * @returns True for capability-gate errors.
    */
   readonly #isUnsupportedCapabilityError = (error: unknown): boolean =>
     String(error).includes(LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX);
+
+  /**
+   * Structured code for a venue refusal that names a tier condition, found
+   * anywhere in the cause chain (the transport wraps venue codes in
+   * `LighterApiError` deeper in the flow).
+   *
+   * @param error - Caught failure.
+   * @returns The client-facing code, or undefined for anything else.
+   */
+  readonly #tierErrorCode = (error: unknown): PerpsErrorCode | undefined =>
+    hasErrorInCauseChain(
+      error,
+      (current) =>
+        current instanceof LighterApiError &&
+        current.code === LIGHTER_API_ERROR_TIER_TRADING_CAP,
+    )
+      ? PERPS_ERROR_CODES.ACCOUNT_TIER_CAP_REACHED
+      : undefined;
 
   readonly #isDataIntegrityError = (error: unknown): boolean =>
     String(error).includes(LIGHTER_DATA_INTEGRITY_PREFIX);
@@ -3150,7 +3331,7 @@ export class LighterProvider implements PerpsProvider {
         Number.isSafeInteger(consumedFloor) &&
         consumedFloor >= 0 &&
         Array.isArray(parsed.entries) &&
-        parsed.entries.length <= 16 &&
+        parsed.entries.length <= LIGHTER_NONCE_LEDGER_LIMIT &&
         parsed.entries.every((entry) => {
           if (typeof entry !== 'object' || entry === null) {
             return false;
@@ -3339,13 +3520,13 @@ export class LighterProvider implements PerpsProvider {
    *
    * @param apiKeyIndex - Key slot captured for this operation.
    * @param accountIndex - Venue account index of the ORIGINAL session.
-   * @param entry - The dispatched (accepted) ledger entry.
+   * @param entries - The dispatched (accepted) ledger entries.
    * @param fenceFailed - Whether the post-send session fence rejected.
    * @returns Resolves when the transition is durably committed.
    */
-  readonly #resolveEntryPostDispatch = async (
+  readonly #resolveAcceptedDispatches = async (
     accountIndex: number,
-    entry: LighterNonceLedgerDoc['entries'][number],
+    entries: LighterNonceLedgerDoc['entries'],
     fenceFailed: boolean,
     apiKeyIndex = this.#apiKeyIndex,
   ): Promise<void> =>
@@ -3353,25 +3534,27 @@ export class LighterProvider implements PerpsProvider {
       accountIndex,
       async () => {
         const doc = await this.#readNonceLedger(accountIndex, apiKeyIndex);
-        const at = doc.entries.findIndex(
-          (candidate) =>
-            candidate.nonce === entry.nonce &&
-            candidate.txHash === entry.txHash,
-        );
-        if (at >= 0) {
-          doc.entries.splice(at, 1);
-        }
-        doc.consumedFloor = Math.max(doc.consumedFloor, entry.nonce + 1);
-        if (fenceFailed && entry.owner === null) {
-          const recoveryId = `${String(entry.nonce)}:${entry.txHash ?? 'nohash'}`;
-          this.#appendRecoveredDispatch(doc, {
-            recoveryId,
-            kind: entry.kind,
-            intent: entry.intent,
-            txHash: entry.txHash,
-            outcome: 'succeeded',
-            evidence: 'post-dispatch-session-cancelled',
-          });
+        for (const entry of entries) {
+          const at = doc.entries.findIndex(
+            (candidate) =>
+              candidate.nonce === entry.nonce &&
+              candidate.txHash === entry.txHash,
+          );
+          if (at >= 0) {
+            doc.entries.splice(at, 1);
+          }
+          doc.consumedFloor = Math.max(doc.consumedFloor, entry.nonce + 1);
+          if (fenceFailed && entry.owner === null) {
+            const recoveryId = `${String(entry.nonce)}:${entry.txHash ?? 'nohash'}`;
+            this.#appendRecoveredDispatch(doc, {
+              recoveryId,
+              kind: entry.kind,
+              intent: entry.intent,
+              txHash: entry.txHash,
+              outcome: 'succeeded',
+              evidence: 'post-dispatch-session-cancelled',
+            });
+          }
         }
         await this.#writeNonceLedger(accountIndex, doc, apiKeyIndex);
       },
@@ -3419,19 +3602,24 @@ export class LighterProvider implements PerpsProvider {
     const doc = await this.#readNonceLedger(accountIndex, apiKeyIndex);
     this.#assertSession(generation);
     const reservationKey = `${accountIndex}:${apiKeyIndex}`;
-    const releasedNonces: number[] = [];
+    // A batch can prove its nonces absent in different reconciliation passes.
+    // Recompute the floor from all surviving obligations rather than popping
+    // just the last reservation. Writes are serialized: accepted nonces are
+    // covered by consumedFloor and every unresolved send has a durable entry.
+    let releasedNonce = false;
+    const remaining: typeof doc.entries = [];
     const commitReservations = (): void => {
       this.#assertSession(generation);
       const floor = this.#nonceReservations.get(reservationKey) ?? 0;
       this.#nonceReservations.set(
         reservationKey,
-        Math.max(floor, doc.consumedFloor),
+        releasedNonce
+          ? Math.max(
+              doc.consumedFloor,
+              ...remaining.map((entry) => entry.nonce + 1),
+            )
+          : Math.max(floor, doc.consumedFloor),
       );
-      for (const nonce of releasedNonces) {
-        if (nonce >= doc.consumedFloor) {
-          this.#releaseNonceReservation(accountIndex, nonce, apiKeyIndex);
-        }
-      }
     };
     // QUARANTINE CHECK FIRST: unacknowledged recovered outcomes block
     // EVERY retry, including retries arriving when no unresolved
@@ -3596,7 +3784,6 @@ export class LighterProvider implements PerpsProvider {
         'Lighter nonce reconciliation received an invalid venue nonce',
       );
     }
-    const remaining: typeof doc.entries = [];
     for (const entry of doc.entries) {
       if (reconciliation && entry.owner !== null) {
         remaining.push(entry);
@@ -3716,7 +3903,7 @@ export class LighterProvider implements PerpsProvider {
             remaining.push(entry);
             continue;
           }
-          releasedNonces.push(entry.nonce);
+          releasedNonce = true;
           continue;
         }
       }
@@ -3981,7 +4168,7 @@ export class LighterProvider implements PerpsProvider {
    * nonce reconciliation, quarantine clearing or financial retry occurs.
    * Unresolved raw entries are reported separately as unknown with
    * acknowledgeable:false, including current-session in-flight submissions.
-   * Local-only absent or Premium inventories also refuse acknowledgment.
+   * Local-only absent or pool-kind inventories also refuse acknowledgment.
    * Listing is read-only and starts no background reconciliation. A later
    * fenced financial action re-checks authoritative state before any dispatch.
    *
@@ -7426,6 +7613,7 @@ export class LighterProvider implements PerpsProvider {
     this.#sessionGeneration += 1;
     this.#boundAddress = null;
     this.#accountIndex = null;
+    this.#tierSnapshot = null;
     this.#apiKeyIndex = this.#preferredApiKeyIndex;
     this.#signerReadyPromise = null;
     this.#readyApiKeyIndex = null;
@@ -8144,6 +8332,7 @@ export class LighterProvider implements PerpsProvider {
           afterAccepted?: () => Promise<void>;
         },
       ) => Promise<LighterSendTxResponse>,
+      submitBatch: (chunk: LighterBatchIntent[]) => Promise<number>,
     ) => Promise<Result>,
     generationAtIntent = this.#sessionGeneration,
     apiKeyIndex = this.#apiKeyIndex,
@@ -8283,7 +8472,7 @@ export class LighterProvider implements PerpsProvider {
                 accountIndex,
                 apiKeyIndex,
               );
-              if (doc.entries.length >= 16) {
+              if (doc.entries.length >= LIGHTER_NONCE_LEDGER_LIMIT) {
                 throw new Error(
                   'Too many unresolved Lighter dispatches; refusing further writes until they resolve',
                 );
@@ -8443,9 +8632,9 @@ export class LighterProvider implements PerpsProvider {
           fenceError = error;
         }
         if (ledgerEntry !== null) {
-          await this.#resolveEntryPostDispatch(
+          await this.#resolveAcceptedDispatches(
             accountIndex,
-            ledgerEntry,
+            [ledgerEntry],
             fenceError !== null,
             apiKeyIndex,
           ).catch(() => undefined);
@@ -8455,7 +8644,18 @@ export class LighterProvider implements PerpsProvider {
         }
         return response;
       };
-      return await section(nextNonce, submit);
+      return await section(
+        nextNonce,
+        submit,
+        async (chunk) =>
+          await this.#submitBatchChunk(
+            accountIndex,
+            apiKeyIndex,
+            generationAtIntent,
+            await nextNonce(),
+            chunk,
+          ),
+      );
     };
     // The ENTIRE nonce resolve→fetch→sign/append→dispatch sequence is
     // serialized PROCESS-WIDE per network+account across key slots: the
@@ -8481,6 +8681,152 @@ export class LighterProvider implements PerpsProvider {
     );
     return await run;
   };
+
+  /**
+   * Sign and persist the entire chunk before its single dispatch. Called only
+   * inside the account write lock and singleton signer lease.
+   * @param accountIndex - Bound venue account.
+   * @param apiKeyIndex - Locked signer slot.
+   * @param generation - Issuing wallet session.
+   * @param firstNonce - Venue nonce including the durable reservation floor.
+   * @param chunk - Ordered transactions in this request.
+   * @returns Number of confirmed transactions at the start of the chunk.
+   */
+  async #submitBatchChunk(
+    accountIndex: number,
+    apiKeyIndex: number,
+    generation: number,
+    firstNonce: number,
+    chunk: LighterBatchIntent[],
+  ): Promise<number> {
+    const entries: LighterNonceLedgerDoc['entries'] = [];
+    const infos: string[] = [];
+    const nextFloor = firstNonce + chunk.length;
+    if (!Number.isSafeInteger(nextFloor)) {
+      throw new Error('Invalid nonce range for Lighter batch');
+    }
+    for (const [index, target] of chunk.entries()) {
+      this.#assertSession(generation);
+      const nonce = firstNonce + index;
+      const signed = await target.sign(accountIndex, nonce);
+      if (signed.error) {
+        throw new Error(signed.error);
+      }
+      entries.push({
+        nonce,
+        kind: target.kind,
+        intent: target.intent,
+        owner: null,
+        ...requireSignedTxIdentity(signed),
+      });
+      infos.push(signed.txInfo);
+    }
+    await this.#withLedgerLock(
+      accountIndex,
+      async () => {
+        const doc = await this.#readNonceLedger(accountIndex, apiKeyIndex);
+        this.#assertSession(generation);
+        // The enclosing write lock reconciled prior entries before signing.
+        if (doc.entries.length !== 0) {
+          throw new Error(
+            'Unresolved Lighter dispatch blocks batch submission',
+          );
+        }
+        await this.#writeNonceLedger(
+          accountIndex,
+          { ...doc, entries },
+          apiKeyIndex,
+        );
+      },
+      apiKeyIndex,
+    );
+
+    this.#assertSession(generation);
+    const key = `${accountIndex}:${apiKeyIndex}`;
+    this.#nonceReservations.set(key, nextFloor);
+    let hashes: string[];
+    try {
+      hashes = await this.#clientService.sendTxBatch(
+        entries.map((entry) => entry.kind),
+        infos,
+      );
+    } catch {
+      // Even a coded HTTP 400 can mask a queued prefix. Only reconciliation
+      // may release these nonces; do not submit another chunk.
+      return 0;
+    }
+    // A short array confirms only its prefix. An overlong response has no
+    // unambiguous alignment; retain the whole chunk rather than guessing.
+    if (hashes.length > chunk.length) {
+      return 0;
+    }
+    const missing = hashes.indexOf('');
+    const accepted = missing < 0 ? hashes.length : missing;
+    if (accepted > 0) {
+      let fenceError: unknown;
+      try {
+        this.#assertSession(generation);
+      } catch (error) {
+        fenceError = error;
+      }
+      await this.#resolveAcceptedDispatches(
+        accountIndex,
+        entries.slice(0, accepted),
+        fenceError !== undefined,
+        apiKeyIndex,
+      ).catch(() => undefined);
+      if (fenceError !== undefined) {
+        throw ensureError(fenceError);
+      }
+    }
+    return accepted;
+  }
+
+  /**
+   * Submit consecutive chunks, each under its own venue lock. Do not issue a
+   * second chunk after response loss, even if the first later reconciles.
+   * @param targets - Signable intents with references to their result slots.
+   * @param generation - Session captured before target selection.
+   * @param failure - Default per-target failure code.
+   */
+  async #runBatch(
+    targets: LighterBatchIntent[],
+    generation: number,
+    failure: string,
+  ): Promise<void> {
+    if (!targets.length) {
+      return;
+    }
+    this.#assertSession(generation);
+    await this.#ensureSignerReady();
+    this.#assertSession(generation);
+    const accountIndex = await this.#ensureAccountIndex();
+    for (
+      let offset = 0;
+      offset < targets.length;
+      offset += LIGHTER_REST_BATCH_SIZE
+    ) {
+      const chunk = targets.slice(offset, offset + LIGHTER_REST_BATCH_SIZE);
+      const accepted = await this.#withVenueWriteLock(
+        accountIndex,
+        (_nextNonce, _submit, submitBatch) => submitBatch(chunk),
+        generation,
+      );
+      for (const [index, target] of chunk.entries()) {
+        if (index < accepted) {
+          target.result.success = true;
+        } else {
+          target.result.error = PERPS_ERROR_CODES.BATCH_SUBMISSION_UNCONFIRMED;
+        }
+      }
+      if (accepted !== chunk.length) {
+        for (const target of targets.slice(offset + chunk.length)) {
+          target.result.error = failure;
+        }
+        break;
+      }
+    }
+  }
 
   readonly #withVenueNonce = async <Result>(
     accountIndex: number,
@@ -8693,6 +9039,12 @@ export class LighterProvider implements PerpsProvider {
       ),
       supportedMarginModes: Object.freeze(['cross', 'isolated'] as const),
       supportedTriggerOrderTypes: Object.freeze([...TRIGGER_ORDER_TYPES]),
+      // The account's tier from the session's cached `accountLimits`
+      // snapshot, when one has resolved. Capabilities stay market-scoped:
+      // they never resolve the account (a missing account would turn every
+      // read into a lookup), so a wallet whose tier was not yet read simply
+      // omits the field.
+      ...(this.#tierSnapshot && { accountTier: this.#tierSnapshot.tier }),
       ...this.#getMarketPrecisionAndLimits(market),
       attachedTpslGroupLimit: LIGHTER_ATTACHED_TPSL_GROUP_LIMIT,
       attachedTpsl: Object.freeze({
@@ -10609,6 +10961,71 @@ export class LighterProvider implements PerpsProvider {
   }
 
   /**
+   * Resolve the bound account's tier and current fee rates from the
+   * authenticated `accountLimits` read, cached for the session and
+   * refreshed on a short TTL. The tier is display/quote enrichment: a failed
+   * read (locked signer, read-only session, venue outage) never blocks the
+   * caller, and the last resolved snapshot stays current for display until a
+   * later read refreshes it.
+   *
+   * @param accountIndex - The bound account index.
+   * @param generation - Session that initiated the read.
+   * @param force - Skip the cache and read the venue again (the quote's
+   * `skipCache` contract: the account's rates can change under it, e.g.
+   * after a fill or a backend tier move).
+   * @returns The last known snapshot and whether it is fresh enough to
+   * price with: `fresh` is true only for a snapshot read within the TTL or
+   * just now, and false when the refresh failed and only an older snapshot
+   * (or none) remains.
+   */
+  readonly #resolveAccountTier = async (
+    accountIndex: number,
+    generation: number,
+    force = false,
+  ): Promise<{ snapshot: LighterTierSnapshot | null; fresh: boolean }> => {
+    const cached = this.#tierSnapshot;
+    if (
+      !force &&
+      cached &&
+      Date.now() - cached.fetchedAt < LIGHTER_ACCOUNT_LIMITS_TTL_MS
+    ) {
+      return { snapshot: cached, fresh: true };
+    }
+    try {
+      const token = await this.#getAuthToken();
+      const limits = await this.#clientService.getAccountLimits(
+        accountIndex,
+        token,
+      );
+      if (generation !== this.#sessionGeneration) {
+        // The session rebound while this read ran; the rebinder owns the
+        // cache now and this answer must not survive it.
+        return { snapshot: null, fresh: false };
+      }
+      // The venue writes the tier two ways; the human name is the one
+      // `feeTiers` also lists, with the compact code as the fallback.
+      const reportedName =
+        limits.userTierName !== undefined && limits.userTierName.trim() !== ''
+          ? limits.userTierName
+          : limits.userTier;
+      const snapshot: LighterTierSnapshot = {
+        tier: getLighterAccountTier(reportedName),
+        makerFeeTicks: limits.currentMakerFeeTick ?? null,
+        takerFeeTicks: limits.currentTakerFeeTick ?? null,
+        fetchedAt: Date.now(),
+      };
+      this.#tierSnapshot = snapshot;
+      return { snapshot, fresh: true };
+    } catch (error) {
+      this.#assertSession(generation);
+      this.#deps.debugLogger.log('[LighterProvider] account tier read failed', {
+        error: ensureError(error, 'LighterProvider.resolveAccountTier').message,
+      });
+      return { snapshot: cached, fresh: false };
+    }
+  };
+
+  /**
    * Error for a failed read. A read the wallet's account switch cancelled is
    * stale (`PROVIDER_LIFECYCLE_STALE`): its data belonged to the previous
    * account. Any other failure gets `code`. The cause is attached.
@@ -10624,6 +11041,28 @@ export class LighterProvider implements PerpsProvider {
         : code,
       { cause },
     );
+  }
+
+  /**
+   * Keep retryable history outages distinct from lifecycle and account gates.
+   *
+   * @param cause - The caught history read failure.
+   * @returns The classified error for strict history callers.
+   */
+  #strictHistoryReadFailure(cause: unknown): PerpsControllerError {
+    if (cause instanceof LighterSessionCancelledError) {
+      return createHistoryReadError(
+        cause,
+        PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
+      );
+    }
+    if (this.#isUnsupportedCapabilityError(cause)) {
+      return createHistoryReadError(
+        cause,
+        PERPS_ERROR_CODES.HISTORY_UNSUPPORTED,
+      );
+    }
+    return createHistoryReadError(cause);
   }
 
   /**
@@ -10679,10 +11118,19 @@ export class LighterProvider implements PerpsProvider {
         account,
         accountState,
       );
+      // The tier rides on the same read when its `accountLimits` source is
+      // already reachable: this read never sets up a signer for enrichment,
+      // so a session without a minted auth token simply omits the tier.
+      const tier = this.#authToken
+        ? await this.#resolveAccountTier(accountIndex, generation)
+        : { snapshot: null, fresh: false };
       this.#assertSession(generation);
       return {
         ...accountState,
         exchangeAccountStatus: { registered: true, accountIndex },
+        // A stale snapshot is still the account's last known tier: display
+        // only, and never a fee quote.
+        ...(tier.snapshot && { accountTier: tier.snapshot.tier }),
         ...(crossMarginSummary && { crossMarginSummary }),
       };
     } catch (caughtError) {
@@ -12465,6 +12913,9 @@ export class LighterProvider implements PerpsProvider {
       const failureResult: OrderResult = {
         success: false,
         error: `${partialPrefix}${wrappedError.message}`,
+        ...(this.#tierErrorCode(caughtError) && {
+          errorCode: this.#tierErrorCode(caughtError),
+        }),
         ...(attachedGroup && attachedGroupPersisted
           ? { attachedOrderGroup: toAttachedOrderGroup(attachedGroup) }
           : {}),
@@ -12786,7 +13237,7 @@ export class LighterProvider implements PerpsProvider {
     }
     const account = response.accounts[0];
     this.#assertAccountOwnership(account);
-    this.#assertStandardAccount(account.accountType);
+    this.#assertTradingAccount(account.accountType);
     const rows = (account.positions ?? []).filter(
       (position) => position.marketId === intent.marketId,
     );
@@ -13348,7 +13799,7 @@ export class LighterProvider implements PerpsProvider {
     assertStartCurrent();
     Object.assign(intent, freshIntent);
     intent.owner = this.#chaseOwner(intent.owner.accountIndex);
-    intent.handle = `lighter-chase:${this.#allocateClientOrderIndexes(1)[0]}`;
+    intent.handle = `${LIGHTER_CHASE_PREFIX}${this.#allocateClientOrderIndexes(1)[0]}`;
     const io = this.#chaseIo(intent, generation);
     try {
       const record = await this.#withNativeProbeStart(
@@ -13678,16 +14129,20 @@ export class LighterProvider implements PerpsProvider {
     return result;
   }
 
-  async #cancelChase(params: CancelOrderParams): Promise<CancelOrderResult> {
-    if (params.providerId !== undefined && params.providerId !== 'lighter') {
-      throw new Error('Lighter Chase provider route mismatch');
-    }
+  #interruptChaseHandle(params: CancelOrderParams): void {
     this.#chaseService.interruptHandle(params.orderId, params.symbol);
     const timer = this.#chaseTimers.get(params.orderId);
     if (timer) {
       clearTimeout(timer);
       this.#chaseTimers.delete(params.orderId);
     }
+  }
+
+  async #cancelChase(params: CancelOrderParams): Promise<CancelOrderResult> {
+    if (params.providerId !== undefined && params.providerId !== 'lighter') {
+      throw new Error('Lighter Chase provider route mismatch');
+    }
+    this.#interruptChaseHandle(params);
     const { records, canReconcile } = await this.#chaseInventory();
     const record = records.find(
       (entry) =>
@@ -13904,7 +14359,7 @@ export class LighterProvider implements PerpsProvider {
     }
     const account = response.accounts[0];
     this.#assertAccountOwnership(account);
-    this.#assertStandardAccount(account.accountType);
+    this.#assertTradingAccount(account.accountType);
     const positions = (account.positions ?? []).filter(
       (position) => position.marketId === market.marketId,
     );
@@ -14177,6 +14632,146 @@ export class LighterProvider implements PerpsProvider {
     );
   }
 
+  #batchErrorCode(
+    error: unknown,
+    fallback:
+      | typeof PERPS_ERROR_CODES.BATCH_CANCEL_FAILED
+      | typeof PERPS_ERROR_CODES.BATCH_CLOSE_FAILED,
+  ): string {
+    const { message } = ensureError(error);
+    if (isPerpsErrorCode(message)) {
+      return message;
+    }
+    this.#deps.debugLogger.log('[LighterProvider] Batch target failed', {
+      code: fallback,
+      message,
+    });
+    return fallback;
+  }
+
+  async cancelOrders(
+    input: BatchCancelOrdersParams,
+  ): Promise<CancelOrdersResult> {
+    const params = input.map((order) => ({ ...order }));
+    if (
+      params.some(
+        (order) =>
+          order.providerId !== undefined &&
+          order.providerId !== this.protocolId,
+      )
+    ) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+    const results: CancelOrdersResult['results'] = params.map(
+      ({ orderId, symbol }) => ({
+        orderId,
+        symbol,
+        success: false,
+        providerId: this.protocolId,
+      }),
+    );
+    return await this.#runTradingFlow(async () => {
+      try {
+        if (!params.length) {
+          return summarizeBatch(results);
+        }
+        this.#ensureSessionBinding();
+        const generation = this.#sessionGeneration;
+        // A cancel-all snapshot names resting child IDs. Resolve them back to
+        // their stable Chase handle even if a tick has just replaced the child.
+        const records = params.some(
+          (order) => !order.orderType || !isStrategyOrderType(order.orderType),
+        )
+          ? await this.getNativeChaseRecords()
+          : [];
+        this.#assertSession(generation);
+        const routed = params.map((order) => {
+          if (order.orderType && isStrategyOrderType(order.orderType)) {
+            return order;
+          }
+          const chase = records.find(
+            (record) =>
+              record.intent.symbol === order.symbol &&
+              (record.status === 'active' ||
+                record.status === 'termination_pending') &&
+              record.children.some(
+                (child) => child.observation?.orderId === order.orderId,
+              ),
+          );
+          return chase || order.orderId.startsWith(LIGHTER_CHASE_PREFIX)
+            ? {
+                ...order,
+                orderId: chase?.intent.handle ?? order.orderId,
+                orderType: 'chase' as const,
+              }
+            : order;
+        });
+        const ordinary: number[] = [];
+        for (const [index, order] of routed.entries()) {
+          this.#assertSession(generation);
+          if (order.orderType === 'twap') {
+            // Batch operations never opt in to the native testnet probe.
+            results[index].error =
+              PERPS_ERROR_CODES.ORDER_STRATEGY_CANCEL_UNSUPPORTED;
+          } else if (
+            order.orderId.startsWith(LIGHTER_ATTACHED_HANDLE_PREFIX) ||
+            order.orderId.startsWith(LIGHTER_SCALE_PREFIX) ||
+            (order.orderType && isStrategyOrderType(order.orderType))
+          ) {
+            const result = await this.#cancelOrder(order, generation);
+            results[index].success = result.success;
+            if (!result.success) {
+              results[index].error = this.#batchErrorCode(
+                result.error,
+                PERPS_ERROR_CODES.BATCH_CANCEL_FAILED,
+              );
+            }
+          } else {
+            ordinary.push(index);
+          }
+        }
+        if (ordinary.length) {
+          const markets = await this.#ensureMarkets();
+          const targets: LighterBatchIntent[] = [];
+          for (const index of ordinary) {
+            const result = results[index];
+            const market = markets.get(result.symbol);
+            if (!market) {
+              result.error = PERPS_ERROR_CODES.BATCH_CANCEL_FAILED;
+              continue;
+            }
+            targets.push({
+              kind: LIGHTER_TX_TYPE_CANCEL_ORDER,
+              intent: `cancelOrder:${result.symbol}:${result.orderId}`,
+              result,
+              sign: (accountIndex, nonce) =>
+                this.#getSignerBridge().execute({
+                  function: '_signCancelOrder',
+                  params: [
+                    accountIndex,
+                    market.marketId,
+                    result.orderId,
+                    nonce,
+                  ],
+                }),
+            });
+          }
+          await this.#runBatch(
+            targets,
+            generation,
+            PERPS_ERROR_CODES.BATCH_CANCEL_FAILED,
+          );
+        }
+      } catch (error) {
+        return summarizeBatch(
+          results,
+          this.#batchErrorCode(error, PERPS_ERROR_CODES.BATCH_CANCEL_FAILED),
+        );
+      }
+      return summarizeBatch(results);
+    });
+  }
+
   async cancelOrder(
     params: CancelOrderParams,
     inheritedGeneration?: number,
@@ -14217,8 +14812,7 @@ export class LighterProvider implements PerpsProvider {
     if (params.orderType === 'twap') {
       return {
         success: false,
-        error:
-          'Lighter native TWAP lifecycle is unavailable: authoritative schedule termination is not established',
+        error: LIGHTER_TWAP_CANCEL_UNSUPPORTED,
       };
     }
     try {
@@ -14282,7 +14876,13 @@ export class LighterProvider implements PerpsProvider {
         error: String(wrappedError),
         ...this.#getErrorContext('cancelOrder', { symbol: params.symbol }),
       });
-      return { success: false, error: wrappedError.message };
+      return {
+        success: false,
+        error: wrappedError.message,
+        ...(this.#tierErrorCode(caughtError) && {
+          errorCode: this.#tierErrorCode(caughtError),
+        }),
+      };
     }
   }
 
@@ -14759,6 +15359,9 @@ export class LighterProvider implements PerpsProvider {
             return {
               ...lighterNativeEditResult(journal, params.newOrder),
               success: false,
+              ...(this.#tierErrorCode(error) && {
+                errorCode: this.#tierErrorCode(error),
+              }),
             };
           }
           throw new Error('Lighter native edit could not dispatch');
@@ -14980,6 +15583,126 @@ export class LighterProvider implements PerpsProvider {
     // bump would silently over-close.
     return held > 0 && requestedSize >= held * (1 - 1e-9);
   };
+
+  async closePositions(
+    params: ClosePositionsParams,
+  ): Promise<ClosePositionsResult> {
+    if (
+      params.providerId !== undefined &&
+      params.providerId !== this.protocolId
+    ) {
+      throw new Error(PERPS_ERROR_CODES.PROVIDER_NOT_FOUND);
+    }
+    const selection = resolveCloseSelection(params);
+    if (hasConflictingBatchRoute(params)) {
+      return batchRouteRefusal();
+    }
+    const symbols = new Set(
+      selection.kind === 'symbols' ? selection.symbols : [],
+    );
+    if (selection.kind === 'targets') {
+      for (const target of selection.targets) {
+        if (target.providerId === this.protocolId) {
+          symbols.add(target.symbol);
+        }
+      }
+    }
+    return await this.#runTradingFlow(async () => {
+      const results: ClosePositionsResult['results'] = [];
+      if (selection.kind !== 'all' && symbols.size === 0) {
+        return summarizeBatch(results);
+      }
+      this.#ensureSessionBinding();
+      const generation = this.#sessionGeneration;
+      // Use the same owner-checked raw snapshot as a single reduction. A
+      // missing display margin must not disable closing an open position.
+      let rows: LighterApiPosition[];
+      try {
+        rows = await this.#readPositionRows(generation);
+      } catch (error) {
+        if (error instanceof LighterAccountNotFoundError) {
+          return summarizeBatch(results);
+        }
+        throw error;
+      }
+      this.#assertSession(generation);
+      const seen = new Set<string>();
+      const positions = rows.filter((row) => {
+        if (selection.kind !== 'all' && !symbols.has(row.symbol)) {
+          return false;
+        }
+        if (!row.symbol || seen.has(row.symbol)) {
+          throw new Error(
+            `${LIGHTER_DATA_INTEGRITY_PREFIX} invalid or duplicate position symbol`,
+          );
+        }
+        seen.add(row.symbol);
+        return selection.kind !== 'all' || this.#readReductionSize(row) > 0;
+      });
+      try {
+        for (const { symbol } of positions) {
+          results.push({
+            symbol,
+            success: false,
+            providerId: this.protocolId,
+          });
+        }
+        if (!positions.length) {
+          return summarizeBatch(results);
+        }
+        // One fresh venue snapshot supplies both price and precision for all
+        // closes. Market IOC is exempt from maker minimums, including dust.
+        const { orderBookDetails } =
+          await this.#clientService.getOrderBookDetails();
+        this.#assertSession(generation);
+        const targets: LighterBatchIntent[] = [];
+        for (const [index, position] of positions.entries()) {
+          const result = results[index];
+          try {
+            const market = orderBookDetails.find(
+              (detail) =>
+                detail.marketId === position.marketId &&
+                detail.symbol === position.symbol &&
+                detail.marketType === 'perp',
+            );
+            const [clientId] = this.#allocateClientOrderIndexes(1);
+            const wire = buildBatchCloseOrder(
+              this.#readReductionSize(position) * position.sign,
+              position.symbol,
+              market,
+              clientId,
+            );
+            targets.push({
+              kind: LIGHTER_TX_TYPE_CREATE_ORDER,
+              intent: `closePosition:${position.symbol}:${clientId}`,
+              result,
+              sign: (accountIndex, nonce) =>
+                this.#getSignerBridge().execute({
+                  function: '_signCreateOrder',
+                  params: [accountIndex, ...wire, nonce],
+                }),
+            });
+          } catch (error) {
+            result.error = this.#batchErrorCode(
+              error,
+              PERPS_ERROR_CODES.BATCH_CLOSE_FAILED,
+            );
+          }
+        }
+        await this.#runBatch(
+          targets,
+          generation,
+          PERPS_ERROR_CODES.BATCH_CLOSE_FAILED,
+        );
+      } catch (error) {
+        return summarizeBatch(
+          results,
+          this.#batchErrorCode(error, PERPS_ERROR_CODES.BATCH_CLOSE_FAILED),
+        );
+      }
+      return summarizeBatch(results);
+    });
+  }
 
   async closePosition(rawParams: ClosePositionParams): Promise<OrderResult> {
     return await this.#runTradingFlow(
@@ -17653,24 +18376,26 @@ export class LighterProvider implements PerpsProvider {
   readonly #getOrderFillsForQuery = async (
     params?: LighterFillQuery,
   ): Promise<OrderFill[]> => {
-    const selectedAddress = this.#walletService.getUserAddress().toLowerCase();
-    const requestedAddress =
-      params?.user?.toLowerCase() ??
-      params?.accountId?.split(':').at(-1)?.toLowerCase();
-    if (requestedAddress && requestedAddress !== selectedAddress) {
-      throw new Error(
+    this.#assertHistoryAccount(params?.accountId);
+    if (
+      params?.user !== undefined &&
+      params.user.toLowerCase() !==
+        this.#walletService.getUserAddress().toLowerCase()
+    ) {
+      throw new PerpsControllerError(
+        PERPS_ERROR_CODES.HISTORY_INVALID_REQUEST,
         'Lighter fill history can only query the selected wallet account',
       );
-    }
-    if (params?.aggregateByTime) {
-      throw new Error('Lighter fill history does not support aggregateByTime');
     }
     if (
       params?.startTime !== undefined &&
       params.endTime !== undefined &&
       params.startTime > params.endTime
     ) {
-      throw new Error('Lighter fill history startTime must not exceed endTime');
+      throw new PerpsControllerError(
+        PERPS_ERROR_CODES.HISTORY_INVALID_REQUEST,
+        'Lighter fill history startTime must not exceed endTime',
+      );
     }
     try {
       this.#ensureSessionBinding();
@@ -17678,7 +18403,10 @@ export class LighterProvider implements PerpsProvider {
       const accountIndex = await this.#ensureAccountIndex();
       const token = await this.#getAuthToken();
       const markets = await this.#ensureMarkets();
-      const requestedLimit = Math.min(Math.max(params?.limit ?? 50, 1), 100);
+      const requestedLimit = Math.min(
+        Math.max(params?.limit ?? LIGHTER_HISTORY_DEFAULT_LIMIT, 1),
+        LIGHTER_HISTORY_MAX_PAGE_SIZE,
+      );
       const marketId = params?.symbol
         ? markets.get(params.symbol)?.marketId
         : undefined;
@@ -17689,11 +18417,13 @@ export class LighterProvider implements PerpsProvider {
         params?.startTime !== undefined ||
         params?.endTime !== undefined ||
         params?.symbol !== undefined;
-      const pageLimit = needsPaging ? 100 : requestedLimit;
+      const pageLimit = needsPaging
+        ? LIGHTER_HISTORY_MAX_PAGE_SIZE
+        : requestedLimit;
       const fills: OrderFill[] = [];
       let cursor: string | undefined;
       let reachedStartBoundary = false;
-      for (let page = 0; page < 100; page += 1) {
+      for (let page = 0; page < LIGHTER_HISTORY_PAGE_CAP; page += 1) {
         const { trades, nextCursor } = await this.#clientService.getTrades(
           accountIndex,
           token,
@@ -17712,7 +18442,7 @@ export class LighterProvider implements PerpsProvider {
               fill.timestamp >= params.startTime) &&
             (params?.endTime === undefined || fill.timestamp <= params.endTime)
           ) {
-            fills.push(fill);
+            fills.push({ ...fill, isUnaggregated: true });
           }
           if (
             params?.startTime !== undefined &&
@@ -17738,6 +18468,9 @@ export class LighterProvider implements PerpsProvider {
       this.#deps.debugLogger.log('[LighterProvider] getOrderFills failed', {
         error: String(error),
       });
+      if (params?.throwOnUnavailable) {
+        throw this.#strictHistoryReadFailure(error);
+      }
       throw error;
     }
   };
@@ -17759,33 +18492,148 @@ export class LighterProvider implements PerpsProvider {
     );
   }
 
+  /**
+   * Lighter history is read with the selected wallet's venue session.
+   *
+   * @param accountId - Explicit wallet scope, when requested.
+   */
+  #assertHistoryAccount(accountId?: string): void {
+    if (
+      accountId !== undefined &&
+      getCaipAccountAddress(accountId) !==
+        this.#walletService.getUserAddress().toLowerCase()
+    ) {
+      throw new PerpsControllerError(
+        PERPS_ERROR_CODES.HISTORY_INVALID_REQUEST,
+        'Lighter history can only query the selected wallet account',
+      );
+    }
+  }
+
   async getFunding(
-    _params?: GetFundingParams,
+    params?: GetFundingParams,
     _options?: PerpsReadOptions,
   ): Promise<Funding[]> {
+    this.#assertHistoryAccount(params?.accountId);
+    const { startTime, endTime, limit } = params ?? {};
+    if (
+      startTime !== undefined &&
+      endTime !== undefined &&
+      startTime > endTime
+    ) {
+      throw new PerpsControllerError(
+        PERPS_ERROR_CODES.HISTORY_INVALID_REQUEST,
+        'Lighter funding history startTime must not exceed endTime',
+      );
+    }
+    const useDefaultPage =
+      startTime === undefined && endTime === undefined && limit === undefined;
+    const requestedLimit =
+      limit ??
+      (startTime === undefined ? LIGHTER_HISTORY_DEFAULT_LIMIT : Infinity);
+    const pageSize = useDefaultPage
+      ? LIGHTER_HISTORY_DEFAULT_LIMIT
+      : LIGHTER_HISTORY_MAX_PAGE_SIZE;
+    const startTimestamp =
+      startTime !== undefined && startTime > 0
+        ? Math.ceil(startTime / MILLISECONDS_PER_SECOND)
+        : undefined;
+    const endTimestamp =
+      endTime === undefined
+        ? undefined
+        : Math.floor(endTime / MILLISECONDS_PER_SECOND);
+    if (
+      requestedLimit <= 0 ||
+      (endTimestamp !== undefined &&
+        (endTimestamp <= 0 ||
+          (startTimestamp !== undefined && startTimestamp > endTimestamp)))
+    ) {
+      return [];
+    }
+
+    // The venue rejects equal bounds. For one second, seek to the end and
+    // let the local start check stop the scan after that second.
+    const range = {
+      startTimestamp:
+        startTimestamp === endTimestamp ? undefined : startTimestamp,
+      endTimestamp,
+    };
+
     try {
       this.#ensureSessionBinding();
       const generation = this.#sessionGeneration;
       const accountIndex = await this.#ensureAccountIndex();
       const token = await this.#getAuthToken();
       await this.#ensureMarkets();
-      const response = await this.#clientService.getPositionFundings(
-        accountIndex,
-        token,
+      const rows: Funding[] = [];
+      let cursor: string | undefined;
+      let previousTimestamp = Infinity;
+      for (let page = 0; page < LIGHTER_FUNDING_PAGE_BUDGET; page += 1) {
+        const { positionFundings, nextCursor } =
+          await this.#clientService.getPositionFundings(accountIndex, token, {
+            ...range,
+            limit: pageSize,
+            cursor,
+          });
+        this.#assertSession(generation);
+        // positionFunding has no sort-direction parameter. Check the entire
+        // page before trusting a boundary or limit, even across cursors.
+        for (const { timestamp } of positionFundings) {
+          if (timestamp > previousTimestamp) {
+            throw new Error(
+              `${LIGHTER_DATA_INTEGRITY_PREFIX} funding history is not ordered newest first`,
+            );
+          }
+          previousTimestamp = timestamp;
+        }
+        for (const entry of positionFundings) {
+          const timestamp = entry.timestamp * MILLISECONDS_PER_SECOND;
+          if (startTime !== undefined && timestamp < startTime) {
+            return rows;
+          }
+          if (endTime !== undefined && timestamp > endTime) {
+            continue;
+          }
+          rows.push({
+            symbol:
+              this.#marketsById.get(entry.marketId)?.symbol ??
+              String(entry.marketId),
+            // `change` is the signed USDC funding flow for the account's side.
+            amountUsd: entry.change,
+            rate: entry.rate,
+            timestamp,
+          });
+          if (rows.length >= requestedLimit) {
+            break;
+          }
+        }
+        if (
+          !nextCursor ||
+          positionFundings.length === 0 ||
+          (!useDefaultPage && rows.length >= requestedLimit)
+        ) {
+          return rows;
+        }
+        // The implicit page is a read budget, not a caller-requested limit.
+        if (useDefaultPage) {
+          break;
+        }
+        cursor = nextCursor;
+      }
+      const oldest = rows.at(-1);
+      if (oldest) {
+        oldest.historyTruncated = true;
+        return rows;
+      }
+      // No matching row can carry a truncation marker (venue ignored the end bound).
+      throw new Error(
+        `${LIGHTER_DATA_INTEGRITY_PREFIX} funding page budget exhausted before reaching the end bound`,
       );
-      this.#assertSession(generation);
-      return response.positionFundings.map((entry) => ({
-        symbol:
-          this.#marketsById.get(entry.marketId)?.symbol ??
-          String(entry.marketId),
-        // `change` is the signed USDC funding flow for the account's side.
-        amountUsd: entry.change,
-        rate: entry.rate,
-        timestamp: entry.timestamp * 1000,
-      }));
     } catch (error) {
+      if (params?.throwOnUnavailable) {
+        throw this.#strictHistoryReadFailure(error);
+      }
       if (this.#mustSurfaceReadError(error)) {
-        // Capability gates must surface, never degrade into empty state.
         throw error;
       }
       this.#deps.debugLogger.log('[LighterProvider] getFunding failed', {
@@ -17799,7 +18647,9 @@ export class LighterProvider implements PerpsProvider {
     accountId?: string;
     startTime?: number;
     endTime?: number;
+    throwOnUnavailable?: boolean;
   }): Promise<RawLedgerUpdate[]> {
+    this.#assertHistoryAccount(params?.accountId);
     try {
       this.#ensureSessionBinding();
       const generation = this.#sessionGeneration;
@@ -17840,8 +18690,10 @@ export class LighterProvider implements PerpsProvider {
           (endTime === undefined || update.time <= endTime),
       );
     } catch (error) {
+      if (params?.throwOnUnavailable) {
+        throw this.#strictHistoryReadFailure(error);
+      }
       if (this.#mustSurfaceReadError(error)) {
-        // Capability gates must surface, never degrade into empty state.
         throw error;
       }
       this.#deps.debugLogger.log(
@@ -17856,7 +18708,9 @@ export class LighterProvider implements PerpsProvider {
     accountId?: CaipAccountId;
     startTime?: number;
     endTime?: number;
+    throwOnUnavailable?: boolean;
   }): Promise<UserHistoryItem[]> {
+    this.#assertHistoryAccount(params?.accountId);
     try {
       this.#ensureSessionBinding();
       const generation = this.#sessionGeneration;
@@ -17907,8 +18761,10 @@ export class LighterProvider implements PerpsProvider {
           (endTime === undefined || item.timestamp <= endTime),
       );
     } catch (error) {
+      if (params?.throwOnUnavailable) {
+        throw this.#strictHistoryReadFailure(error);
+      }
       if (this.#mustSurfaceReadError(error)) {
-        // Capability gates must surface, never degrade into empty state.
         throw error;
       }
       this.#deps.debugLogger.log('[LighterProvider] getUserHistory failed', {
@@ -18814,18 +19670,42 @@ export class LighterProvider implements PerpsProvider {
   async calculateFees(
     params: FeeCalculationParams,
   ): Promise<FeeCalculationResult> {
-    // The market metadata's zero fee is only true for Standard accounts —
-    // resolve and gate the account tier first so a Premium account can
-    // never be quoted a false zero (throws for Premium/unverified).
-    await this.#ensureAccountIndex();
-    // Sourced from the venue's own per-market metadata rather than assumed:
-    // Lighter standard accounts currently report 0 maker/taker fees.
-    const markets = await this.#ensureMarkets();
-    const market = markets.get(params.symbol);
-    const feeRate = parseFloat(
-      (params.isMaker ? market?.makerFee : market?.takerFee) ?? '0',
+    const generation = this.#sessionGeneration;
+    // Resolving the account also records the tier read the quote needs.
+    const accountIndex = await this.#readAccountIndex(generation);
+    const { snapshot, fresh } = await this.#resolveAccountTier(
+      accountIndex,
+      generation,
+      params.skipCache === true,
     );
+    // The quote is per-account: a wallet switch during the reads above
+    // must never price the new account with the previous account's tier.
+    this.#assertSession(generation);
     const amount = parseFloat(params.amount ?? '0');
+    // The venue fee for THIS account's tier: the authenticated
+    // `accountLimits` read reports the account's current effective fee
+    // ticks (1e6 = 100%), which is what its fills will carry — the market
+    // metadata instead reports the default (Standard) rate and would quote
+    // a false zero for every fee-bearing tier.
+    //
+    // Only a fresh rate is quotable: a failed forced refresh (`skipCache`)
+    // or a snapshot past the TTL could still carry the ticks of a tier the
+    // account has left — most visibly Standard's zero — so the quote fails
+    // rather than pricing a possibly false zero.
+    if (!snapshot || !fresh) {
+      throw new Error(
+        `Lighter fee quote unavailable: the account's tier limits (accountLimits) could not be read, so no fee rate can be quoted without risking a false zero`,
+      );
+    }
+    const feeTicks = params.isMaker
+      ? snapshot.makerFeeTicks
+      : snapshot.takerFeeTicks;
+    if (feeTicks === null || feeTicks === undefined) {
+      throw new Error(
+        `Lighter fee quote unavailable: the account's tier limits (accountLimits) could not be read, so no fee rate can be quoted without risking a false zero`,
+      );
+    }
+    const feeRate = feeTicks / LIGHTER_FEE_TICK_SCALE;
     return {
       feeRate,
       feeAmount: Number.isFinite(amount) ? amount * feeRate : 0,
@@ -19913,6 +20793,9 @@ export class LighterProvider implements PerpsProvider {
           registered: true,
           accountIndex: this.#accountIndex,
         },
+        // The `user_stats` frame carries no tier; the session's cached
+        // `accountLimits` snapshot does. Absent until one resolves.
+        ...(this.#tierSnapshot && { accountTier: this.#tierSnapshot.tier }),
       };
       this.#lastStreamAccount = accountState;
       for (const subscriber of this.#accountSubscribers) {
@@ -20327,8 +21210,9 @@ export class LighterProvider implements PerpsProvider {
           String(trade.marketId);
         // One adapter serves REST history and the live stream so pnl,
         // fees, and direction vocabulary can never diverge between them.
-        // A capability-refused fill (unverified nonzero fee) must never be
-        // rendered with a false zero fee, nor crash the event handler.
+        // A malformed venue row (bad identity, fee or position context)
+        // must never render as a fabricated fill, nor crash the event
+        // handler.
         try {
           fills.push(
             adaptFillFromLighterTrade(trade, symbol, this.#accountIndex ?? -1),
@@ -21093,6 +21977,6 @@ export class LighterProvider implements PerpsProvider {
     const baseUrl = this.#isTestnet
       ? LIGHTER_TESTNET_EXPLORER_URL
       : LIGHTER_MAINNET_EXPLORER_URL;
-    return address ? `${baseUrl}/address/${address}` : baseUrl;
+    return address ? `${baseUrl}/accounts/${address}` : baseUrl;
   }
 }
