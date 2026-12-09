@@ -1769,6 +1769,150 @@ describe('NeoBankService', () => {
         /Unable to resolve MetaMask canonical profile id/u,
       );
     });
+
+    describe('service policy', () => {
+      const retryPolicy = {
+        maxRetries: 2,
+        backoff: new ConstantBackoff(0),
+      };
+
+      it('retries a transient failure of the customer lookup', async () => {
+        const scope = nock(STAGING_BASE)
+          .get('/neobank/customers/canonical-profile-1/external')
+          .reply(503, 'unavailable')
+          .get('/neobank/customers/canonical-profile-1/external')
+          .reply(200, { id: 'iron-customer-1' });
+
+        const { service } = createService({ policyOptions: retryPolicy });
+
+        expect(await service.getMoonpayCustomerId()).toBe('iron-customer-1');
+        expect(scope.isDone()).toBe(true);
+      });
+
+      it('does not retry a 4xx of the customer lookup and keeps its error kind', async () => {
+        const scope = nock(STAGING_BASE)
+          .get('/neobank/customers/canonical-profile-1/external')
+          .once()
+          .reply(403, 'Customer is not active');
+
+        const { service } = createService({ policyOptions: retryPolicy });
+
+        await expect(service.getMoonpayCustomerId()).rejects.toMatchObject({
+          name: 'WalletRegistrationError',
+          kind: 'forbidden',
+          httpStatus: 403,
+        });
+        expect(scope.isDone()).toBe(true);
+      });
+
+      it('does not retry a malformed customer lookup body', async () => {
+        const scope = nock(STAGING_BASE)
+          .get('/neobank/customers/canonical-profile-1/external')
+          .once()
+          .reply(200, { not_id: true });
+
+        const { service } = createService({ policyOptions: retryPolicy });
+
+        await expect(service.getMoonpayCustomerId()).rejects.toMatchObject({
+          kind: 'malformedResponse',
+        });
+        expect(scope.isDone()).toBe(true);
+      });
+
+      it('retries a transient failure of the registration status lookup', async () => {
+        const scope = nock(STAGING_BASE)
+          .get('/neobank/addresses/crypto/iron-customer-1')
+          .query({ filter: 'SelfHosted' })
+          .reply(503, 'unavailable')
+          .get('/neobank/addresses/crypto/iron-customer-1')
+          .query({ filter: 'SelfHosted' })
+          .reply(200, []);
+
+        const { service } = createService({ policyOptions: retryPolicy });
+
+        expect(
+          await service.getWalletRegistrationStatus({
+            customerId: 'iron-customer-1',
+            address: '0xabc',
+          }),
+        ).toStrictEqual({ type: 'absent' });
+        expect(scope.isDone()).toBe(true);
+      });
+
+      it('does not retry a 4xx of the registration status lookup', async () => {
+        const scope = nock(STAGING_BASE)
+          .get('/neobank/addresses/crypto/iron-customer-1')
+          .query({ filter: 'SelfHosted' })
+          .once()
+          .reply(404, 'unknown customer');
+
+        const { service } = createService({ policyOptions: retryPolicy });
+
+        await expect(
+          service.getWalletRegistrationStatus({
+            customerId: 'iron-customer-1',
+            address: '0xabc',
+          }),
+        ).rejects.toMatchObject({ kind: 'lookupUnavailable', httpStatus: 404 });
+        expect(scope.isDone()).toBe(true);
+      });
+
+      it('does not retry a failed registration and keeps its error kind', async () => {
+        const scope = nock(STAGING_BASE)
+          .post('/neobank/addresses/crypto/selfhosted')
+          .once()
+          .reply(503, 'unavailable');
+
+        const { service } = createService({ policyOptions: retryPolicy });
+
+        await expect(
+          service.registerSelfHostedWallet({
+            customerId: 'iron-customer-1',
+            address: '0xabc',
+            message: 'ownership message',
+            signature: '0xsig',
+            idempotencyKey: 'idem-1',
+          }),
+        ).rejects.toMatchObject({ kind: 'transient', httpStatus: 503 });
+        expect(scope.isDone()).toBe(true);
+      });
+
+      it('surfaces a 409 registration as an ambiguous conflict', async () => {
+        nock(STAGING_BASE)
+          .post('/neobank/addresses/crypto/selfhosted')
+          .once()
+          .reply(409, 'already exists');
+
+        const { service } = createService({ policyOptions: retryPolicy });
+
+        await expect(
+          service.registerSelfHostedWallet({
+            customerId: 'iron-customer-1',
+            address: '0xabc',
+            message: 'ownership message',
+            signature: '0xsig',
+          }),
+        ).rejects.toMatchObject({ kind: 'conflict', httpStatus: 409 });
+      });
+
+      it('shares one in-flight customer lookup between concurrent callers', async () => {
+        const scope = nock(STAGING_BASE)
+          .get('/neobank/customers/canonical-profile-1/external')
+          .delay(20)
+          .once()
+          .reply(200, { id: 'iron-customer-1' });
+
+        const { service } = createService();
+
+        expect(
+          await Promise.all([
+            service.getMoonpayCustomerId(),
+            service.getMoonpayCustomerId(),
+          ]),
+        ).toStrictEqual(['iron-customer-1', 'iron-customer-1']);
+        expect(scope.isDone()).toBe(true);
+      });
+    });
   });
 
   describe('environments and policy hooks', () => {

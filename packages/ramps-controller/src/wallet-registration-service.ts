@@ -86,6 +86,23 @@ export type WalletRegistrationServiceOptions = {
    * (typically `AuthenticationController:getSessionProfile().canonicalProfileId`).
    */
   getExternalId: () => Promise<string>;
+  /**
+   * Runs a read through the owner's request policy (e.g. `fetchQuery`: retry,
+   * circuit breaker, dedup). `key` identifies the read. Defaults to calling
+   * `request` directly.
+   */
+  runQuery?: <Result>(
+    key: string[],
+    request: () => Promise<Result>,
+  ) => Promise<Result>;
+  /**
+   * Runs a write through the owner's request policy (e.g. `executeMutation`:
+   * circuit breaker, never retried). Defaults to calling `request` directly.
+   */
+  runMutation?: <Result>(
+    key: string[],
+    request: () => Promise<Result>,
+  ) => Promise<Result>;
 };
 
 export type GetRegistrationStatusRequest = {
@@ -208,11 +225,29 @@ export class WalletRegistrationService {
 
   readonly #getExternalId: () => Promise<string>;
 
+  readonly #runQuery: NonNullable<WalletRegistrationServiceOptions['runQuery']>;
+
+  readonly #runMutation: NonNullable<
+    WalletRegistrationServiceOptions['runMutation']
+  >;
+
   constructor(options: WalletRegistrationServiceOptions) {
     this.#fetch = options.fetch;
     this.#baseUrl = options.baseUrl.replace(/\/$/u, '');
     this.#getAuthToken = options.getAuthToken;
     this.#getExternalId = options.getExternalId;
+    this.#runQuery =
+      options.runQuery ??
+      (async <Result>(
+        _key: string[],
+        request: () => Promise<Result>,
+      ): Promise<Result> => await request());
+    this.#runMutation =
+      options.runMutation ??
+      (async <Result>(
+        _key: string[],
+        request: () => Promise<Result>,
+      ): Promise<Result> => await request());
   }
 
   /**
@@ -223,15 +258,20 @@ export class WalletRegistrationService {
    * @returns Iron's internal customer id.
    */
   async getMoonpayCustomerId(): Promise<string> {
-    const [token, externalId] = await Promise.all([
-      this.#getAuthToken(),
-      this.#getExternalId(),
-    ]);
+    const externalId = await this.#getExternalId();
     if (!externalId) {
       throw new WalletRegistrationError('malformedResponse', {
         message: 'MetaMask external id (canonical profile id) is empty',
       });
     }
+    return await this.#runQuery(
+      ['getMoonpayCustomerId', externalId],
+      async () => await this.#fetchMoonpayCustomerId(externalId),
+    );
+  }
+
+  async #fetchMoonpayCustomerId(externalId: string): Promise<string> {
+    const token = await this.#getAuthToken();
 
     const response = await this.#fetch(
       `${this.#baseUrl}/neobank/customers/${encodeURIComponent(externalId)}/external`,
@@ -278,6 +318,21 @@ export class WalletRegistrationService {
    * @returns The active / disabled / absent status for the address.
    */
   async getRegistrationStatus(
+    request: GetRegistrationStatusRequest,
+  ): Promise<RegistrationStatus> {
+    const { customerId, address, blockchain } = request;
+    return await this.#runQuery(
+      [
+        'getRegistrationStatus',
+        customerId,
+        normalizeAddress(address),
+        blockchain,
+      ],
+      async () => await this.#fetchRegistrationStatus(request),
+    );
+  }
+
+  async #fetchRegistrationStatus(
     request: GetRegistrationStatusRequest,
   ): Promise<RegistrationStatus> {
     const { customerId, address, blockchain } = request;
@@ -368,6 +423,16 @@ export class WalletRegistrationService {
     request: RegisterSelfHostedWalletRequest,
   ): Promise<RegistrationOutcome> {
     const idempotencyKey = request.idempotencyKey ?? createIdempotencyKey();
+    return await this.#runMutation(
+      ['registerSelfHostedWallet', request.customerId],
+      async () => await this.#postRegistration(request, idempotencyKey),
+    );
+  }
+
+  async #postRegistration(
+    request: RegisterSelfHostedWalletRequest,
+    idempotencyKey: string,
+  ): Promise<RegistrationOutcome> {
     let response: HttpResponse;
     try {
       const token = await this.#getAuthToken();
