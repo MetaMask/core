@@ -49,21 +49,23 @@ export async function getCoverageThresholds(
   const packages = await getTestedPackages(directories);
   const coverages = await Promise.all(packages.map(loadPackageCoverage));
 
-  let thresholds: Record<string, Thresholds> = {};
-  for (const [index, directory] of packages.entries()) {
-    const { thresholds: packageThresholds } = coverages[index];
-    if (packageThresholds) {
-      thresholds = {
+  return packages.reduce<Record<string, Thresholds>>(
+    (thresholds, directory, index) => {
+      const { thresholds: packageThresholds } = coverages[index];
+      if (!packageThresholds) {
+        return thresholds;
+      }
+
+      return {
         ...thresholds,
         ...(translateThresholds(directory, packageThresholds) as Record<
           string,
           Thresholds
         >),
       };
-    }
-  }
-
-  return thresholds;
+    },
+    {},
+  );
 }
 
 /**
