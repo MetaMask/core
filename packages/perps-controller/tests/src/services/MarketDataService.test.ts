@@ -1420,6 +1420,29 @@ describe('MarketDataService', () => {
       );
     });
 
+    it('forwards providerId to the provider', async () => {
+      mockProvider.fetchHistoricalCandles = vi
+        .fn()
+        .mockResolvedValue(mockCandleData);
+
+      await marketDataService.fetchHistoricalCandles({
+        provider: mockProvider,
+        symbol: 'BTC',
+        interval: '1h' as CandlePeriod,
+        limit: 100,
+        providerId: 'lighter',
+        context: mockContext,
+      });
+
+      expect(mockProvider.fetchHistoricalCandles).toHaveBeenCalledWith({
+        symbol: 'BTC',
+        interval: '1h',
+        limit: 100,
+        endTime: undefined,
+        providerId: 'lighter',
+      });
+    });
+
     it('throws error when provider lacks clientService support', async () => {
       const providerWithoutClient = { ...mockProvider };
 

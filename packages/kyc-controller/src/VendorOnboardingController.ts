@@ -413,7 +413,7 @@ export class VendorOnboardingController extends BaseController<
   }: {
     vendor: OnboardingVendor;
   }): Promise<KycStepObject> {
-    const { step } = await this.#readStep(vendor);
+    const { step } = await this.#readStepInfo(vendor);
     return step;
   }
 
@@ -431,7 +431,7 @@ export class VendorOnboardingController extends BaseController<
     vendor: OnboardingVendor;
   }): Promise<KycStepObject> {
     this.#write(params.vendor, { mfaCompleted: true });
-    const { step } = await this.#readStep(params.vendor, {
+    const { step } = await this.#readStepInfo(params.vendor, {
       supersede: true,
     });
     return step;
@@ -485,12 +485,12 @@ export class VendorOnboardingController extends BaseController<
             params.credentialReusabilityConsentGiven,
         },
       });
-      const { sessionId, step } = await this.#readStep('kalshi', {
+      const { sessionId, step } = await this.#readStepInfo('kalshi', {
         supersede: true,
       });
       if (sessionId) {
         await this.#postPendingConsents('kalshi', sessionId);
-        const { step: refreshedStep } = await this.#readStep('kalshi', {
+        const { step: refreshedStep } = await this.#readStepInfo('kalshi', {
           supersede: true,
         });
         return refreshedStep;
@@ -502,7 +502,7 @@ export class VendorOnboardingController extends BaseController<
       disclaimerIds: params.disclaimerIds,
       ...(params.country ? { country: params.country } : {}),
     });
-    const { step } = await this.#readStep(params.vendor, {
+    const { step } = await this.#readStepInfo(params.vendor, {
       supersede: true,
     });
     return step;
@@ -546,7 +546,7 @@ export class VendorOnboardingController extends BaseController<
     const { vendor } = params;
     // The step reports the session id when kyc-api already has a session for
     // the vendor, in which case it is resumed.
-    const existingSessionId = (await this.#readStep(vendor)).sessionId;
+    const existingSessionId = (await this.#readStepInfo(vendor)).sessionId;
 
     let sessionId: string;
     if (existingSessionId) {
@@ -607,7 +607,7 @@ export class VendorOnboardingController extends BaseController<
     // Consents are posted here and nowhere else in the start path, so a new
     // session and a resumed one get the same handling.
     await this.#postPendingConsents(vendor, sessionId);
-    const { step } = await this.#readStep(vendor, { supersede: true });
+    const { step } = await this.#readStepInfo(vendor, { supersede: true });
     return step;
   }
 
@@ -708,7 +708,7 @@ export class VendorOnboardingController extends BaseController<
           pendingConsents: null,
         });
         // The rejection is what the caller needs to see, not a failed read.
-        await this.#readStep(vendor, { supersede: true }).catch(
+        await this.#readStepInfo(vendor, { supersede: true }).catch(
           () => undefined,
         );
       }
@@ -768,7 +768,7 @@ export class VendorOnboardingController extends BaseController<
       credentialReusabilityConsentGiven:
         params.credentialReusabilityConsentGiven,
     });
-    const { step } = await this.#readStep(params.vendor, {
+    const { step } = await this.#readStepInfo(params.vendor, {
       supersede: true,
     });
     return step;
@@ -846,7 +846,7 @@ export class VendorOnboardingController extends BaseController<
       }
       // The SDK result is not the decision. kyc-api and the relay decide, so
       // ask where the user is now rather than assuming.
-      await this.#readStep(params.vendor, { supersede: true });
+      await this.#readStepInfo(params.vendor, { supersede: true });
       return 'submitted';
     } catch {
       return 'failed';
@@ -870,7 +870,7 @@ export class VendorOnboardingController extends BaseController<
       sessionId,
       phoneNumber: params.phoneNumber,
     });
-    const { step } = await this.#readStep(params.vendor, {
+    const { step } = await this.#readStepInfo(params.vendor, {
       supersede: true,
     });
     return step;
@@ -893,7 +893,7 @@ export class VendorOnboardingController extends BaseController<
       sessionId,
       otp: params.code,
     });
-    const { step } = await this.#readStep(params.vendor, {
+    const { step } = await this.#readStepInfo(params.vendor, {
       supersede: true,
     });
     return step;
@@ -917,7 +917,7 @@ export class VendorOnboardingController extends BaseController<
         sessionId,
         otp: params.code,
       });
-      const { step } = await this.#readStep(params.vendor, {
+      const { step } = await this.#readStepInfo(params.vendor, {
         supersede: true,
       });
       return step;
@@ -931,7 +931,7 @@ export class VendorOnboardingController extends BaseController<
       sessionId,
       signedRequest,
     });
-    const { step } = await this.#readStep(params.vendor, {
+    const { step } = await this.#readStepInfo(params.vendor, {
       supersede: true,
     });
     return step;
@@ -954,7 +954,7 @@ export class VendorOnboardingController extends BaseController<
     const sessionId = await this.#getSessionId(params.vendor);
     if (params.vendor !== 'kalshi') {
       await this.messenger.call('KycService:sendEmailOtp', { sessionId });
-      const { step } = await this.#readStep(params.vendor, {
+      const { step } = await this.#readStepInfo(params.vendor, {
         supersede: true,
       });
       return step;
@@ -963,7 +963,7 @@ export class VendorOnboardingController extends BaseController<
       sessionId,
       signedRequest: await this.#signKalshiLink(params.email),
     });
-    const { step } = await this.#readStep(params.vendor, {
+    const { step } = await this.#readStepInfo(params.vendor, {
       supersede: true,
     });
     return step;
@@ -996,7 +996,7 @@ export class VendorOnboardingController extends BaseController<
       sessionId,
       signedRequest,
     });
-    const { step } = await this.#readStep(vendor, { supersede: true });
+    const { step } = await this.#readStepInfo(vendor, { supersede: true });
     return step;
   }
 
@@ -1026,7 +1026,7 @@ export class VendorOnboardingController extends BaseController<
       sessionId,
       signedRequest,
     });
-    const { step } = await this.#readStep(vendor, { supersede: true });
+    const { step } = await this.#readStepInfo(vendor, { supersede: true });
     return step;
   }
 
@@ -1072,7 +1072,7 @@ export class VendorOnboardingController extends BaseController<
    * @returns The session id.
    */
   async #getSessionId(vendor: OnboardingVendor): Promise<string> {
-    const { sessionId } = await this.#readStep(vendor);
+    const { sessionId } = await this.#readStepInfo(vendor);
     if (!sessionId) {
       throw new Error(
         `VendorOnboardingController: no ${vendor} session to continue.`,
@@ -1212,7 +1212,7 @@ export class VendorOnboardingController extends BaseController<
    * one already in flight. Defaults to `false`.
    * @returns What kyc-api answered with.
    */
-  async #readStep(
+  async #readStepInfo(
     vendor: OnboardingVendor,
     { supersede = false }: { supersede?: boolean } = {},
   ): Promise<KycStepInfo> {
@@ -1346,7 +1346,7 @@ export class VendorOnboardingController extends BaseController<
     poll: DecisionPoll,
     schedule: () => void,
   ): void {
-    this.#readStep(vendor)
+    this.#readStepInfo(vendor)
       .then(() => {
         this.#continueDecisionPoll(poll, schedule);
       })

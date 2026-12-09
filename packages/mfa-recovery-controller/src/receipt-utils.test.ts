@@ -5,7 +5,7 @@ import { isMutationReceipt } from './receipt-utils.js';
 const RECEIPT = {
   mutationId: '0x1',
   requestHash: '0x2',
-  escrowId: 'cubist',
+  escrowId: 'escrow-1',
   version: 1,
   receiptKeyId: '0xabc',
   signature: '0xdef',

@@ -4394,6 +4394,7 @@ export type PerpsProvider = {
     interval: CandlePeriod;
     limit?: number;
     endTime?: number;
+    providerId?: PerpsProviderType;
   }): Promise<CandleData>;
 };
 

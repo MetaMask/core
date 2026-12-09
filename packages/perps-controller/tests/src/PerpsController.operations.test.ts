@@ -20,6 +20,7 @@ import {
 
 vi.mock('@nktkas/hyperliquid', () => ({}));
 
+import { CandlePeriod } from '../../src/constants/chartConfig.js';
 import {
   PERPS_EVENT_PROPERTY,
   PERPS_EVENT_VALUE,
@@ -127,6 +128,7 @@ const mockMarketDataServiceInstance = {
   calculateFees: vi.fn().mockResolvedValue({ totalFee: 0 }),
   previewPositionModify: vi.fn(),
   getAvailableDexs: vi.fn().mockResolvedValue([]),
+  fetchHistoricalCandles: vi.fn(),
   getBlockExplorerUrl: vi.fn(),
   getOrderFills: vi.fn(),
   getOrders: vi.fn(),
@@ -3942,6 +3944,40 @@ describe('PerpsController', () => {
           }
         ).acknowledgeRecoveredDispatch,
       ).toHaveBeenCalledWith('42:abcd');
+    });
+  });
+
+  describe('fetchHistoricalCandles', () => {
+    beforeEach(() => {
+      markControllerAsInitialized();
+      controller.testSetProviders(new Map([['hyperliquid', mockProvider]]));
+    });
+
+    it('forwards providerId to the market data service', async () => {
+      const candleData = { symbol: 'BTC', interval: '1h', candles: [] };
+      mockMarketDataServiceInstance.fetchHistoricalCandles.mockResolvedValue(
+        candleData,
+      );
+
+      const result = await controller.fetchHistoricalCandles({
+        symbol: 'BTC',
+        interval: CandlePeriod.OneHour,
+        limit: 50,
+        providerId: 'lighter',
+      });
+
+      expect(result).toBe(candleData);
+      expect(
+        mockMarketDataServiceInstance.fetchHistoricalCandles,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: mockProvider,
+          symbol: 'BTC',
+          interval: '1h',
+          limit: 50,
+          providerId: 'lighter',
+        }),
+      );
     });
   });
 

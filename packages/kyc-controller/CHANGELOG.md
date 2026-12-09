@@ -9,7 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add the `KycStepObject`, `KycStepMetadataById` and `KycStepMetadataStructs` types, `KYC_STEP_METADATA_STRUCTS`, and `toKycStepObject`. `KycStepObject` is a union keyed on `id` with step-specific data under `metadata`, and `toKycStepObject` checks a step's `metadata` against the schema for its `id` and turns a step with an unknown id or invalid metadata into `{ id: 'error' }` ([#12016](https://github.com/MetaMask/core/pull/12016))
 - Add the `kalshi_mfa_challenge` step to `KYC_STEPS` and `KycStep`, between `kalshi_email_link` and `kalshi_phone_link`, for a Kalshi email that already belongs to a Kalshi account ([#11990](https://github.com/MetaMask/core/pull/11990))
   - Once a code has been sent, the step's `metadata` says where it went: `{ id: 'kalshi_mfa_challenge', metadata: { method, hint? } }`. Before the first send the step has no `metadata`
   - Add the `KycVendorMfaChallenge` type (`{ method: string; hint?: string }`) for that metadata, and its schema to `KYC_STEP_METADATA_STRUCTS`. `method` is not narrowed, so a method this version does not know still validates, and metadata without a `method` turns the step into `{ id: 'error' }`
@@ -25,8 +24,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **BREAKING:** The vendor step is a step object, `{ id, metadata? }`, instead of a string, in what `getStep` returns, in the `VendorOnboardingController` state's `step`, and in what each action returns, including `refreshStep`. Code that compares a step to a string, such as `step === 'mfa'`, must read `step.id` instead ([#12016](https://github.com/MetaMask/core/pull/12016))
 - `VendorOnboardingController` keeps each step's `metadata` out of persisted state, state logs and debug snapshots, which keep only the step's `id`, because metadata such as the `kalshi_mfa_challenge` hint is masked personal data. After a restart the next step read brings it back ([#11990](https://github.com/MetaMask/core/pull/11990))
+
+## [5.0.0]
+
+### Added
+
+- Add `KycStepObject` type, a union keyed on the step `id` that carries step-specific data under `metadata` ([#12016](https://github.com/MetaMask/core/pull/12016))
+  - `KycStepMetadataById` maps each step id to its metadata type, and `KycStepMetadataStructs` maps each step id to the superstruct schema its metadata must satisfy.
+  - `KYC_STEP_METADATA_STRUCTS` holds the schemas for the steps this version knows. No step has metadata yet.
+- Add `toKycStepObject` function, which validates a step object from kyc-api against the schema for its `id` ([#12016](https://github.com/MetaMask/core/pull/12016))
+  - A step with an unknown `id` or invalid `metadata` becomes `{ id: 'error' }`.
+
+### Changed
+
+- **BREAKING:** The vendor step is now a `KycStepObject` (`{ id, metadata? }`) instead of a `KycStep` string ([#12016](https://github.com/MetaMask/core/pull/12016))
+  - This applies to the value `KycService.getStep` returns, the `step` property of `VendorOnboardingController` state, and the step returned by each `VendorOnboardingController` action, including `refreshStep`.
+  - Code that compares a step to a string, such as `step === 'mfa'`, must compare `step.id` instead.
 
 ## [4.0.0]
 
@@ -391,7 +405,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial Release ([#10145](https://github.com/MetaMask/core/pull/10145))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@4.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@5.0.0...HEAD
+[5.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@4.0.0...@metamask/kyc-controller@5.0.0
 [4.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@3.0.0...@metamask/kyc-controller@4.0.0
 [3.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@2.0.0...@metamask/kyc-controller@3.0.0
 [2.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.2.0...@metamask/kyc-controller@2.0.0
