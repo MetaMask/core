@@ -17,6 +17,7 @@
 import type { CaipAccountId } from '@metamask/utils';
 
 import { SubscriptionMultiplexer } from '../aggregation/SubscriptionMultiplexer.js';
+import type { CandlePeriod } from '../constants/chartConfig.js';
 import { PERPS_CONSTANTS } from '../constants/perpsConfig.js';
 import {
   createTpslLegReplaceUnsupportedError,
@@ -39,6 +40,7 @@ import type {
   CancelOrderParams,
   CancelOrderResult,
   CancelOrdersResult,
+  CandleData,
   ChaseOrder,
   GetChaseOrderOwnershipParams,
   ReconcileChaseOrderCancellationParams,
@@ -2553,6 +2555,20 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     return this.#trackDefaultRoutedSubscription({
       open: (provider) => provider.subscribeToOICaps(params),
     });
+  }
+
+  async fetchHistoricalCandles(options: {
+    symbol: string;
+    interval: CandlePeriod;
+    limit?: number;
+    endTime?: number;
+    providerId?: PerpsProviderType;
+  }): Promise<CandleData> {
+    const [, provider] = this.#getProviderOrDefault(options.providerId);
+    if (!provider.fetchHistoricalCandles) {
+      throw new Error('Historical candles not supported by provider');
+    }
+    return await provider.fetchHistoricalCandles(options);
   }
 
   subscribeToCandles(params: SubscribeCandlesParams): () => void {
