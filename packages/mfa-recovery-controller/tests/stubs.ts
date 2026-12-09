@@ -281,8 +281,8 @@ export class StubEscrowProvider implements RecoveryEscrowProvider {
   readonly wrapPublicKey: Uint8Array;
 
   /**
-   * Raw 32-byte Ed25519 receipt public key. Distinct from {@link wrapPublicKey},
-   * matching cubist WRAP_KEY vs RECEIPT_KEY.
+   * Raw 32-byte Ed25519 receipt public key. Distinct from {@link wrapPublicKey}:
+   * the wrap key is X25519 and the receipt key is Ed25519.
    */
   readonly receiptPublicKey: Uint8Array;
 
