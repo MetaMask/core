@@ -5,9 +5,11 @@ import type { TransactionMeta } from '../types.js';
 import { parseDelegationAddress } from './eip7702.js';
 import type { FrameAccount } from './frame.js';
 import {
-  PQ_7702_ACCOUNT,
+  getPQ7702Account,
+  getPQ7702AuthenticatorAddress,
+  getPQ7702AuthenticatorKeyringType,
   getPQ7702DelegatorAddress,
-  getPQ7702Key,
+  getPQ7702KeyAuthenticator,
   isPQ7702AdoptedCode,
   isPQ7702Delegator,
 } from './pq-7702-account.js';
@@ -20,16 +22,17 @@ import { rpcRequest } from './provider.js';
  * transaction must be sent as a frame transaction.
  *
  * Accounts of post-quantum keyrings always are. EOAs are when delegated to
- * the PQ EIP-7702 DeleGator with a registered key, or when they adopted its
- * code to disable ECDSA, except for transactions with an authorization list,
+ * the PQ EIP-7702 DeleGator, or when they adopted its code to disable ECDSA,
+ * and the key of the keyring they are linked to is their actor in the
+ * EIP-8130 Keystore, except for transactions with an authorization list,
  * which frame transactions cannot carry, or that force ECDSA signing.
  *
  * @param request - Request.
  * @param request.messenger - Controller messenger.
  * @param request.transactionMeta - Transaction.
  * @returns Frame account, or undefined for standard transactions.
- * @throws If the EOA's registered key is not linked to a keyring of its
- * algorithm.
+ * @throws If the linked key is a Keystore actor with the authenticator of
+ * another algorithm.
  */
 export async function getFrameAccount({
   messenger,
@@ -77,35 +80,44 @@ export async function getFrameAccount({
     return undefined;
   }
 
-  const key = await getPQ7702Key(
-    async (data) =>
-      (await rpcRequest({
-        messenger,
-        networkClientId,
-        method: 'eth_call',
-        params: [{ data, to: from }, 'latest'],
-      })) as Hex,
-  );
-
-  if (!key) {
-    return undefined;
-  }
-
   const linkedKeyring = keyrings.find((keyring) =>
     keyring.frameAccounts?.some((account) => account.toLowerCase() === from),
   );
 
   if (!linkedKeyring) {
+    return undefined;
+  }
+
+  const publicKey = await messenger.call(
+    'KeyringController:getFramePublicKey',
+    { from, keyringType: linkedKeyring.type },
+  );
+
+  const authenticator = await getPQ7702KeyAuthenticator({
+    account: from,
+    call: async (params) =>
+      (await rpcRequest({
+        messenger,
+        networkClientId,
+        method: 'eth_call',
+        params: [params, 'latest'],
+      })) as Hex,
+    chainId,
+    publicKey,
+  });
+
+  if (!authenticator) {
+    return undefined;
+  }
+
+  if (
+    authenticator.toLowerCase() !==
+    getPQ7702AuthenticatorAddress(linkedKeyring.type).toLowerCase()
+  ) {
     throw new Error(
-      `Account ${from} has a post-quantum key but is not linked to a keyring`,
+      `Account ${from} is linked to a ${linkedKeyring.type} but its Keystore key requires ${getPQ7702AuthenticatorKeyringType(authenticator) ?? 'an unsupported authenticator'}`,
     );
   }
 
-  if (linkedKeyring.type !== key.keyringType) {
-    throw new Error(
-      `Account ${from} is linked to a ${linkedKeyring.type} but its registered key requires ${key.keyringType ?? 'an unsupported algorithm'}`,
-    );
-  }
-
-  return PQ_7702_ACCOUNT;
+  return getPQ7702Account(linkedKeyring.type);
 }

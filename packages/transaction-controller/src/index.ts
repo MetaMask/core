@@ -158,16 +158,22 @@ export type {
 export { generateBatchId } from './utils/batch.js';
 export { getPQAccount } from './utils/pq-account.js';
 export {
-  PQ_7702_ACCOUNT,
+  getPQ7702Account,
+  getPQ7702AuthenticatorAddress,
+  getPQ7702AuthenticatorKeyringType,
+  getPQ7702ChangeSequence,
   getPQ7702DelegatorAddress,
-  getPQ7702Key,
+  getPQ7702KeyAuthenticator,
   getPQ7702KeyRegistrationHash,
+  getPQ7702KeystoreAddress,
   getPQ7702MigratorAddress,
   getPQ7702RegisterKeyData,
   getPQ7702RegisterKeyKeyringType,
+  getPQ7702RegisterKeyRecipient,
   isPQ7702AdoptedCode,
   isPQ7702Delegator,
   isPQ7702DisableECDSAData,
   isPQ7702RegisterKeyData,
 } from './utils/pq-7702-account.js';
+export type { PQ7702Call } from './utils/pq-7702-account.js';
 export { getPQAlgorithmId, getPQKeyringType } from './utils/pq-algorithm.js';

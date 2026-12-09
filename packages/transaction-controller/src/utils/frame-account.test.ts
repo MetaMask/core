@@ -4,18 +4,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TransactionControllerMessenger } from '../TransactionController.js';
 import type { TransactionMeta } from '../types.js';
 import { getFrameAccount } from './frame-account.js';
-import { PQ_7702_ACCOUNT } from './pq-7702-account.js';
 import { rpcRequest } from './provider.js';
 
 vi.mock('./provider.js');
 
 const FROM_MOCK = '0x1234567890123456789012345678901234567890';
-const DELEGATOR_MOCK = '0xCC3FB3758e089da2cE58080A427981bd4fF8d2c7';
+const DELEGATOR_MOCK = '0xF270A40e88cc774D18eCFce416621E37c4cBfB1D';
 const DELEGATOR_CODE_MOCK: Hex = `0x${'5f'.repeat(100)}`;
 const DELEGATION_CODE_MOCK = `0xef0100${DELEGATOR_MOCK.slice(2)}` as Hex;
 const KEY_HASH_0X12_MOCK =
   '0x5fa2358263196dbbf23d1ca7a509451f7a2f64c15837bfbb81298b1e3e24e4fa';
 const KEY_HASH_MOCK = `0x${'11'.repeat(32)}`;
+const LEAN_SPHINCS_AUTHENTICATOR = '0x345aAf9D8b1c9b747865B12C33ae7f011039E5DB';
+const ML_DSA_44_AUTHENTICATOR = '0x644fAd4B11768342CDa03a9aE42CeF49e3a4bd5F';
+const VALIDATE_FRAME_SELECTOR = '0x634b01e8';
+const VERIFY_FRAME_SIGNATURE_MOCK = '0xabcd';
 const ML_DSA_44_KEYRING_TYPE = 'ML-DSA-44 Keyring';
 const LEAN_SPHINCS_KEYRING_TYPE = 'leanSPHINCS Keyring';
 
@@ -43,7 +46,17 @@ function createTransaction(
 }
 
 /**
- * Encode a `pqKey()` result.
+ * Encode a Keystore `getActorConfig` result.
+ *
+ * @param authenticator - Authenticator, zero if the key is not an actor.
+ * @returns ABI-encoded result.
+ */
+function encodeActorConfig(authenticator: string): Hex {
+  return `0x${authenticator.slice(2).toLowerCase().padStart(64, '0')}${'0'.repeat(128)}`;
+}
+
+/**
+ * Encode the factory account key, `algorithm || keyHash`.
  *
  * @param algorithm - Algorithm ID.
  * @param keyHash - Key hash.
@@ -58,16 +71,23 @@ describe('Frame account utils', () => {
   let keyrings: KeyringMock[];
 
   const messenger = {
-    call: vi.fn(() => ({ keyrings })),
+    call: vi.fn((action: string) =>
+      action === 'KeyringController:getState' ? { keyrings } : '0x1234',
+    ),
   } as unknown as TransactionControllerMessenger;
 
   /**
-   * Mock the sender's code and registered key.
+   * Mock the sender's code and the authenticator of its linked key.
    *
    * @param code - Code.
-   * @param key - `pqKey()` result.
+   * @param authenticator - Authenticator of the linked key in the Keystore.
    */
-  function mockAccount(code: Hex, key: Hex = encodeKey(1)): void {
+  function mockAccount(
+    code: Hex,
+    authenticator: string = ML_DSA_44_AUTHENTICATOR,
+  ): void {
+    const key = encodeActorConfig(authenticator);
+
     rpcRequestMock.mockImplementation(async ({ method, params }) => {
       if (method !== 'eth_getCode') {
         return key;
@@ -118,49 +138,77 @@ describe('Frame account utils', () => {
     it('returns the PQ EIP-7702 account if delegated with a linked key', async () => {
       mockAccount(DELEGATION_CODE_MOCK);
 
+      const account = await getFrameAccount({
+        messenger,
+        transactionMeta: createTransaction(),
+      });
+
       expect(
-        await getFrameAccount({
-          messenger,
-          transactionMeta: createTransaction(),
-        }),
-      ).toBe(PQ_7702_ACCOUNT);
+        account?.getValidationFrames({ isDeployed: true, publicKey: '0x' })[0]
+          .data,
+      ).toBe(VALIDATE_FRAME_SELECTOR);
     });
 
     it('returns the PQ EIP-7702 account if it adopted the DeleGator code', async () => {
       keyrings[1].type = LEAN_SPHINCS_KEYRING_TYPE;
-      mockAccount(DELEGATOR_CODE_MOCK, encodeKey(2));
+      mockAccount(DELEGATOR_CODE_MOCK, LEAN_SPHINCS_AUTHENTICATOR);
+
+      const account = await getFrameAccount({
+        messenger,
+        transactionMeta: createTransaction(),
+      });
+
+      expect(
+        account?.getValidationFrames({ isDeployed: true, publicKey: '0x' })[0]
+          .data,
+      ).toBe(VALIDATE_FRAME_SELECTOR);
+    });
+
+    it('signs with the authenticator of the linked keyring', async () => {
+      keyrings[1].type = LEAN_SPHINCS_KEYRING_TYPE;
+      mockAccount(DELEGATION_CODE_MOCK, LEAN_SPHINCS_AUTHENTICATOR);
+
+      const account = await getFrameAccount({
+        messenger,
+        transactionMeta: createTransaction(),
+      });
+
+      expect(
+        account?.getSignatures({
+          publicKey: '0x1234',
+          signature: VERIFY_FRAME_SIGNATURE_MOCK,
+        })[0].signature,
+      ).toBe(`${LEAN_SPHINCS_AUTHENTICATOR}1234abcd`);
+      expect(messenger.call).toHaveBeenCalledWith(
+        'KeyringController:getFramePublicKey',
+        { from: FROM_MOCK, keyringType: LEAN_SPHINCS_KEYRING_TYPE },
+      );
+    });
+
+    it('returns undefined if the account is not linked', async () => {
+      keyrings[1].frameAccounts = [];
+      mockAccount(DELEGATION_CODE_MOCK);
 
       expect(
         await getFrameAccount({
           messenger,
           transactionMeta: createTransaction(),
         }),
-      ).toBe(PQ_7702_ACCOUNT);
+      ).toBeUndefined();
     });
 
-    it('throws if the registered key is not linked', async () => {
-      keyrings[1].frameAccounts = [];
-      mockAccount(DELEGATION_CODE_MOCK);
+    it('throws if the linked key uses another authenticator', async () => {
+      mockAccount(DELEGATION_CODE_MOCK, LEAN_SPHINCS_AUTHENTICATOR);
 
       await expect(
         getFrameAccount({ messenger, transactionMeta: createTransaction() }),
       ).rejects.toThrow(
-        `Account ${FROM_MOCK} has a post-quantum key but is not linked to a keyring`,
+        `Account ${FROM_MOCK} is linked to a ML-DSA-44 Keyring but its Keystore key requires leanSPHINCS Keyring`,
       );
     });
 
-    it('throws if the registered key uses another algorithm', async () => {
-      mockAccount(DELEGATION_CODE_MOCK, encodeKey(2));
-
-      await expect(
-        getFrameAccount({ messenger, transactionMeta: createTransaction() }),
-      ).rejects.toThrow(
-        `Account ${FROM_MOCK} is linked to a ML-DSA-44 Keyring but its registered key requires leanSPHINCS Keyring`,
-      );
-    });
-
-    it('returns undefined if delegated without a registered key', async () => {
-      mockAccount(DELEGATION_CODE_MOCK, encodeKey(0, `0x${'00'.repeat(32)}`));
+    it('returns undefined if the linked key is not a Keystore actor', async () => {
+      mockAccount(DELEGATION_CODE_MOCK, `0x${'00'.repeat(20)}`);
 
       expect(
         await getFrameAccount({
