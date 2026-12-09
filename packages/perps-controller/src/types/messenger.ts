@@ -30,6 +30,9 @@ import type {
 import type { SubscriptionControllerGetBenefitsAction } from '@metamask/subscription-controller';
 import type { TransactionControllerAddTransactionAction } from '@metamask/transaction-controller';
 
+import type { DataLakeApiServiceReportOrderAction } from '../services/DataLakeApiService-method-action-types.js';
+import type { LighterNotificationApiServiceEnrollAccountAction } from '../services/LighterNotificationApiService-method-action-types.js';
+
 /**
  * Optional action exposed by clients that own subscription address
  * registration. It is structural because older SubscriptionController
@@ -65,7 +68,9 @@ export type PerpsControllerAllowedActions =
   | AccountTreeControllerGetAccountsFromSelectedAccountGroupAction
   | AuthenticationController.AuthenticationControllerGetBearerTokenAction
   | AuthenticatedUserStorageServiceGetNotificationPreferencesAction
-  | AuthenticatedUserStorageServicePutNotificationPreferencesAction;
+  | AuthenticatedUserStorageServicePutNotificationPreferencesAction
+  | DataLakeApiServiceReportOrderAction
+  | LighterNotificationApiServiceEnrollAccountAction;
 
 /**
  * Events from other controllers that PerpsController is allowed to subscribe to.

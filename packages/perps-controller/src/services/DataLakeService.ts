@@ -2,7 +2,6 @@ import { v4 as uuidv4 } from 'uuid';
 
 import { PerpsMeasurementName } from '../constants/performanceMetrics.js';
 import {
-  DATA_LAKE_API_CONFIG,
   NOTIFY_PERPS_API_CONFIG,
   PERPS_CONSTANTS,
 } from '../constants/perpsConfig.js';
@@ -139,26 +138,18 @@ export class DataLakeService {
         return { success: false, error: 'No account or token available' };
       }
 
-      const response = await fetch(DATA_LAKE_API_CONFIG.OrdersEndpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
+      // A non-2xx response throws an HttpError, which the retry logic below
+      // handles like any other failure.
+      const response = await this.#messenger.call(
+        'DataLakeApiService:reportOrder',
+        token,
+        {
           user_id: evmAccount.address,
           symbol,
           sl_price: slPrice,
           tp_price: tpPrice,
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error(`DataLake API error: ${response.status}`);
-      }
-
-      // Consume response body (might be empty for 201, but good to check)
-      const responseBody = await response.text();
+        },
+      );
 
       const apiCallDuration = this.#deps.performance.now() - apiCallStartTime;
 
@@ -175,7 +166,7 @@ export class DataLakeService {
         symbol,
         status: response.status,
         attempt: retryCount + 1,
-        responseBody: responseBody || 'empty',
+        responseBody: response.body || 'empty',
         duration: `${apiCallDuration.toFixed(0)}ms`,
       });
 

@@ -1,6 +1,8 @@
+import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked } from 'vitest';
 
+import { DataLakeApiService } from '../../../src/services/DataLakeApiService.js';
 import { DataLakeService } from '../../../src/services/DataLakeService.js';
 import type { ServiceContext } from '../../../src/services/ServiceContext.js';
 import type { PerpsPlatformDependencies } from '../../../src/types/index.js';
@@ -24,23 +26,45 @@ describe('DataLakeService', () => {
   const mockEvmAccount = createMockEvmAccount();
   const mockToken = 'mock-bearer-token';
   const mockFetch = vi.fn();
+  let apiMessenger: Messenger<any, any, any>;
+
+  /**
+   * Registers a real `DataLakeApiService` backed by `mockFetch`, so the
+   * orchestration is tested against the real request path.
+   */
+  function createApiService() {
+    apiMessenger = new Messenger({ namespace: MOCK_ANY_NAMESPACE });
+    new DataLakeApiService({
+      messenger: new Messenger({
+        namespace: 'DataLakeApiService',
+        parent: apiMessenger,
+      }) as any,
+      fetch: mockFetch,
+    });
+  }
 
   /**
    * Sets up the default messenger mock that returns a valid account and token.
    * Called in beforeEach.
    */
   function setupDefaultMessenger() {
-    (mockMessenger.call as Mock).mockImplementation((action: string) => {
-      if (
-        action === 'AccountTreeController:getAccountsFromSelectedAccountGroup'
-      ) {
-        return [mockEvmAccount];
-      }
-      if (action === 'AuthenticationController:getBearerToken') {
-        return Promise.resolve(mockToken);
-      }
-      return undefined;
-    });
+    createApiService();
+    (mockMessenger.call as Mock).mockImplementation(
+      (action: string, ...args: unknown[]) => {
+        if (
+          action === 'AccountTreeController:getAccountsFromSelectedAccountGroup'
+        ) {
+          return [mockEvmAccount];
+        }
+        if (action === 'AuthenticationController:getBearerToken') {
+          return Promise.resolve(mockToken);
+        }
+        if (action === 'DataLakeApiService:reportOrder') {
+          return apiMessenger.call(action, ...args);
+        }
+        return undefined;
+      },
+    );
   }
 
   beforeEach(() => {
