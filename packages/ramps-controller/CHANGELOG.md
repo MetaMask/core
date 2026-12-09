@@ -7,9 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add destination-aware autoramp helpers: `AutorampDestination`, `getDefaultAutorampDestination`, `buildAutorampRequest`, `buildBrazilAutorampRequest`, `getAutorampDepositRailReadiness` and `isAutorampDestinationAvailable` ([#0000](https://github.com/MetaMask/core/pull/0000))
+  - The default destination is USDC on Monad for EUR, and mUSD on Monad for BRL, USD and any other fiat.
+  - `buildAutorampRequest` and `getAutorampDepositRailReadiness` take the destination as an optional third argument, which overrides the fiat default.
+
 ### Changed
 
 - Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
+
+### Deprecated
+
+- Deprecate `buildMusdAutorampRequest`, `buildBrazilMusdAutorampRequest`, `getMusdAutorampDepositRailReadiness` and the `MusdAutorampDepositRailReadiness` type in favor of the destination-aware names ([#0000](https://github.com/MetaMask/core/pull/0000))
+  - The deprecated helpers keep their mUSD behavior: `getMusdAutorampDepositRailReadiness` still checks mUSD on Monad for EUR, while `getAutorampDepositRailReadiness` checks USDC on Monad.
 
 ## [31.1.0]
 
