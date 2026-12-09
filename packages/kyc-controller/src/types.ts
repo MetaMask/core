@@ -6,8 +6,6 @@
  * intentionally vendor-neutral so a future vendor swap does not ripple out.
  */
 
-import type { KycVendorMfaChallenge } from './VendorOnboardingTypes.js';
-
 /**
  * A MetaMask feature that consumes KYC. Used to key the per-product
  * "is KYC required" cache so ramps, card, and money can share one controller.
@@ -191,11 +189,6 @@ export type KycSessionStatus = {
    * existed, and when the kyc-api response does not include it.
    */
   currentStep?: string;
-  /**
-   * Where the existing vendor account's MFA code went. Present on
-   * `currentStep: vendorMfaCollection` once a code has been sent.
-   */
-  vendorMfa?: KycVendorMfaChallenge;
 };
 
 /**

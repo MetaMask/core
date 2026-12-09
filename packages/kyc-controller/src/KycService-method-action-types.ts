@@ -400,7 +400,8 @@ export type KycServiceVerifyPhoneOtpAction = {
  * @param params.sessionId - UKYC session id.
  * @param params.signedRequest - Phone-signed `users/link/challenge`, with an
  * empty body.
- * @returns The session status, whose `vendorMfa` says where the code went.
+ * @returns The session status. The step read afterwards says where the code
+ * went, in the `kalshi_mfa_challenge` step's `metadata`.
  */
 export type KycServiceSendVendorMfaOtpAction = {
   type: `KycService:sendVendorMfaOtp`;

@@ -243,8 +243,8 @@ export type VendorOnboardingControllerSendEmailOtpAction = {
  *
  * @param params - The parameters.
  * @param params.vendor - The vendor. Only `kalshi` has this step.
- * @returns The step once the code is sent, and where the code went (`null`
- * when kyc-api did not say).
+ * @returns The step once the code is sent. On `kalshi_mfa_challenge` its
+ * `metadata` says where the code went, when kyc-api reports it.
  */
 export type VendorOnboardingControllerSendVendorMfaOtpAction = {
   type: `VendorOnboardingController:sendVendorMfaOtp`;

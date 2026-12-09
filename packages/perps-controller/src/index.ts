@@ -250,6 +250,7 @@ export type {
   OrderEditObservation,
   AttachedOrderGroup,
   ScaleOrderChild,
+  BatchCancelChase,
   ChaseOrder,
   GetChaseOrderOwnershipParams,
   ReconcileChaseOrderCancellationParams,
@@ -259,6 +260,7 @@ export type {
   PerpsChaseOrderChild,
   PerpsChaseOrderOwnership,
   ChaseOrderMaxDistanceReached,
+  WaitingChaseSettled,
   ChaseOrderStatus,
   TwapOrder,
   TwapOrderFill,
@@ -437,6 +439,12 @@ export type {
   PerpsProvider,
   PerpsProviderType,
   PerpsActiveProviderMode,
+  PerpsAccess,
+  PerpsAccessPolicy,
+  PerpsEnrollment,
+  PerpsProgram,
+  PerpsVenueAccess,
+  PerpsVenueAccessLevel,
   AggregationMode,
   RoutingStrategy,
   AggregatedProviderConfig,
@@ -1004,7 +1012,7 @@ export type {
 // Error codes (explicit named exports)
 export { isPerpsErrorCode, PERPS_ERROR_CODES } from './perpsErrorCodes.js';
 export type { PerpsErrorCode } from './perpsErrorCodes.js';
-export { OrderDiscoveryError } from './errors.js';
+export { HistoryDiscoveryError, OrderDiscoveryError } from './errors.js';
 export type {
   HyperLiquidErrorDetails,
   PerpsErrorDetails,

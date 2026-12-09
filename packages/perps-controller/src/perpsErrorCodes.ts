@@ -23,6 +23,10 @@ export const PERPS_ERROR_CODES = {
   POSITIONS_FAILED: 'POSITIONS_FAILED',
   ACCOUNT_STATE_FAILED: 'ACCOUNT_STATE_FAILED',
   ORDERS_FAILED: 'ORDERS_FAILED', // An orders read failed; the order list is unknown, not empty
+  HISTORY_INVALID_REQUEST: 'HISTORY_INVALID_REQUEST', // Another account or an inverted range; retrying will not help
+  HISTORY_TRUNCATED: 'HISTORY_TRUNCATED', // A venue stopped before the beginning of the requested range
+  HISTORY_FAILED: 'HISTORY_FAILED', // A history read failed; the list is unknown, not empty
+  HISTORY_UNSUPPORTED: 'HISTORY_UNSUPPORTED', // The venue cannot serve history for this account
   ORDERS_STREAM_PAUSED: 'ORDERS_STREAM_PAUSED', // Orders stream onError: waiting for a usable trading key, not a failure. It resumes once trading is set up; the order list is unknown, not empty
   MARKETS_FAILED: 'MARKETS_FAILED',
   MARKET_NOT_FOUND: 'MARKET_NOT_FOUND', // getMarketMeta: the provider lists no market with that symbol

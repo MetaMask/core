@@ -9,9 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.8.0` ([#11997](https://github.com/MetaMask/core/pull/11997))
+- Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
+
+### Fixed
+
+- The `money-account-plus-payer` migrator no longer refuses or waits on a premium migration the Money Account doesn't pay for in crypto; the MPC Money Account signs its subscription delegation anyway, with the interval of the latest Money Account Plus subscription or monthly, and `checkBeforeLink` refuses it when that interval has no price ([#11930](https://github.com/MetaMask/core/pull/11930))
+
+## [18.0.0]
+
+### Changed
+
 - **BREAKING:** Subscription responses and controller state now expose `rewardAccountId` as an optional string and `Product.currency` as a string. Do not assume that a returned reward ID is a CAIP account ID or that a subscription amount is in USD. ([#11967](https://github.com/MetaMask/core/pull/11967))
 - **BREAKING:** `SubscriptionCardPaymentMethod.card` and `SubscriptionCryptoPaymentMethod.crypto` are now optional. Check that details exist before displaying them or using them for payment operations. ([#11967](https://github.com/MetaMask/core/pull/11967))
-
 - Bump `@metamask/money-account-balance-service` from `^3.2.2` to `^3.2.3` ([#11943](https://github.com/MetaMask/core/pull/11943))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 
@@ -830,7 +840,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/controller-utils` from `^11.12.0` to `^11.14.0` ([#6620](https://github.com/MetaMask/core/pull/6620), [#6629](https://github.com/MetaMask/core/pull/6629))
 - Bump `@metamask/utils` from `^11.4.2` to `^11.8.0` ([#6588](https://github.com/MetaMask/core/pull/6588))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@17.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@18.0.0...HEAD
+[18.0.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@17.0.0...@metamask/subscription-controller@18.0.0
 [17.0.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@16.0.1...@metamask/subscription-controller@17.0.0
 [16.0.1]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@16.0.0...@metamask/subscription-controller@16.0.1
 [16.0.0]: https://github.com/MetaMask/core/compare/@metamask/subscription-controller@15.4.0...@metamask/subscription-controller@16.0.0

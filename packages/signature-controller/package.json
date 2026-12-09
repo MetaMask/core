@@ -52,7 +52,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/accounts-controller": "^40.2.1",
+    "@metamask/accounts-controller": "^40.2.2",
     "@metamask/approval-controller": "^10.0.0",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/controller-utils": "^13.1.0",
@@ -61,7 +61,7 @@
     "@metamask/keyring-controller": "^28.2.2",
     "@metamask/logging-controller": "^10.0.0",
     "@metamask/messenger": "^3.0.0",
-    "@metamask/network-controller": "^38.0.1",
+    "@metamask/network-controller": "^38.0.2",
     "@metamask/utils": "^12.1.0",
     "jsonschema": "^1.5.0",
     "lodash-es": "^4.18.1",

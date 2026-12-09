@@ -19,6 +19,7 @@ import {
   string,
   StructError,
   type,
+  unknown,
 } from '@metamask/superstruct';
 import type { Json } from '@metamask/utils';
 import { Duration, inMilliseconds } from '@metamask/utils';
@@ -39,12 +40,11 @@ import type {
   KycVendorSigning,
 } from './types.js';
 import { UKYC_JWKS_PATH } from './ukyc/constants.js';
-import { toKycStep, toKycStepStatus } from './VendorOnboardingTypes.js';
+import { toKycStepObject, toKycStepStatus } from './VendorOnboardingTypes.js';
 import type {
   KycClientContext,
   KycSignedRequest,
   KycStepInfo,
-  KycVendorMfaChallenge,
   OnboardingVendor,
 } from './VendorOnboardingTypes.js';
 
@@ -192,23 +192,13 @@ const VendorSigningStruct = type({
 });
 const VendorSigningsResponseStruct = array(VendorSigningStruct);
 
-/**
- * Where the vendor sent an existing account's MFA code. `method` is not
- * narrowed, so a method this version does not know still validates.
- */
-const VendorMfaChallengeStruct = type({
-  method: string(),
-  hint: optional(string()),
-});
-
 /** `GET /vendors/{vendor}/step`, the only route that reports the step. */
 const StepResponseStruct = type({
   vendor: string(),
-  step: string(),
+  step: type({ id: string(), metadata: optional(unknown()) }),
   status: string(),
   sessionId: optional(nullable(string())),
   reasons: optional(array(string())),
-  vendorMfa: optional(VendorMfaChallengeStruct),
 });
 
 const CreateSessionResponseStruct = type({ sessionToken: string() });
@@ -277,7 +267,6 @@ const SessionStatusResponseStruct = type({
   idOSStatus: optional(string()),
   capabilityAuthorizationStatus: optional(string()),
   currentStep: optional(string()),
-  vendorMfa: optional(VendorMfaChallengeStruct),
 });
 
 // A single data-sharing record from the idOS relay. `vendor` is validated as a
@@ -530,21 +519,6 @@ function parseRetryAfterSeconds(value: string | null): number | undefined {
     return undefined;
   }
   return Number(trimmed);
-}
-
-/**
- * Keeps only the fields of a vendor MFA challenge this version models.
- *
- * @param challenge - The validated challenge from kyc-api.
- * @returns The method, and the hint when there is one.
- */
-function toVendorMfaChallenge(
-  challenge: Infer<typeof VendorMfaChallengeStruct>,
-): KycVendorMfaChallenge {
-  return {
-    method: challenge.method,
-    ...(challenge.hint !== undefined && { hint: challenge.hint }),
-  };
 }
 
 // === SERVICE DEFINITION ===
@@ -1249,14 +1223,16 @@ export class KycService extends BaseDataService<
       url.searchParams.set('mfaCompleted', 'true');
     }
     const data = await this.#requestJson(url, { method: 'GET' });
-    const { step, status, sessionId, reasons, vendorMfa } =
-      this.#validateResponse(data, StepResponseStruct, 'vendor step');
+    const { step, status, sessionId, reasons } = this.#validateResponse(
+      data,
+      StepResponseStruct,
+      'vendor step',
+    );
     return {
-      step: toKycStep(step),
+      step: toKycStepObject(step),
       status: toKycStepStatus(status),
       sessionId: sessionId ?? null,
       reasons: reasons ?? [],
-      ...(vendorMfa && { vendorMfa: toVendorMfaChallenge(vendorMfa) }),
     };
   }
 
@@ -1383,7 +1359,8 @@ export class KycService extends BaseDataService<
    * @param params.sessionId - UKYC session id.
    * @param params.signedRequest - Phone-signed `users/link/challenge`, with an
    * empty body.
-   * @returns The session status, whose `vendorMfa` says where the code went.
+   * @returns The session status. The step read afterwards says where the code
+   * went, in the `kalshi_mfa_challenge` step's `metadata`.
    */
   async sendVendorMfaOtp(params: {
     sessionId: string;

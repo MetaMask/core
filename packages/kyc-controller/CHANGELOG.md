@@ -9,22 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add the `KycStepObject`, `KycStepMetadataById` and `KycStepMetadataStructs` types, `KYC_STEP_METADATA_STRUCTS`, and `toKycStepObject`. `KycStepObject` is a union keyed on `id` with step-specific data under `metadata`, and `toKycStepObject` checks a step's `metadata` against the schema for its `id` and turns a step with an unknown id or invalid metadata into `{ id: 'error' }` ([#12016](https://github.com/MetaMask/core/pull/12016))
 - Add the `kalshi_mfa_challenge` step to `KYC_STEPS` and `KycStep`, between `kalshi_email_link` and `kalshi_phone_link`, for a Kalshi email that already belongs to a Kalshi account ([#11990](https://github.com/MetaMask/core/pull/11990))
+  - Once a code has been sent, the step's `metadata` says where it went: `{ id: 'kalshi_mfa_challenge', metadata: { method, hint? } }`. Before the first send the step has no `metadata`
+  - Add the `KycVendorMfaChallenge` type (`{ method: string; hint?: string }`) for that metadata, and its schema to `KYC_STEP_METADATA_STRUCTS`. `method` is not narrowed, so a method this version does not know still validates, and metadata without a `method` turns the step into `{ id: 'error' }`
 - Add `users/link/challenge` to `KYC_VENDOR_SIGN_OPERATIONS`, signed for `/trade-api/v2/isv/users/link/challenge` with an empty body ([#11990](https://github.com/MetaMask/core/pull/11990))
 - Add `KycService.sendVendorMfaOtp` and `KycService.verifyVendorMfaOtp`, which post `{ signedRequest }` to `POST /sessions/{id}/onboarding/vendor-mfa/send-otp` and `.../vendor-mfa/verify-otp` ([#11990](https://github.com/MetaMask/core/pull/11990))
 - Add `VendorOnboardingController.sendVendorMfaOtp({ vendor })` and `verifyVendorMfaOtp({ vendor, code })`, also exposed as messenger actions ([#11990](https://github.com/MetaMask/core/pull/11990))
-  - `sendVendorMfaOtp` signs a new `users/link/challenge` on every call, so calling it again resends the code. It returns `{ step, vendorMfa }`, where `vendorMfa` is `null` when kyc-api did not say where the code went
+  - `sendVendorMfaOtp` signs a new `users/link/challenge` on every call, so calling it again resends the code. It returns the step read after the send, whose `metadata` says where the code went
   - `verifyVendorMfaOtp` signs `users/link/verify` with the code and returns the next step
   - Both are Kalshi only and throw for other vendors before signing anything
-- Add the `KycVendorMfaChallenge` type (`{ method: string; hint?: string }`). `KycSessionStatus` and the `KycService.getStep` answer carry it as an optional `vendorMfa` when kyc-api reports it ([#11990](https://github.com/MetaMask/core/pull/11990))
 - Add `vendorMfaCollection` to `KYC_CURRENT_STEPS` ([#11990](https://github.com/MetaMask/core/pull/11990))
-- Add the vendor MFA error codes to `KYC_KALSHI_ERROR_CODES`: `otp_incorrect`, `otp_expired`, `vendor_rate_limited`, `vendor_account_blocked`, `vendor_account_deactivated`, `vendor_account_unfinished`, `vendor_account_conflict`, `vendor_user_id_bound_to_other_user`, `session_not_in_vendor_mfa`, `vendor_mfa_not_supported` and `vendor_refused`. `vendor_account_unfinished` (409) can answer the email code or either vendor MFA call, and is thrown as a `KycApiError` with that `code` ([#11990](https://github.com/MetaMask/core/pull/11990))
+- Add the vendor MFA error codes to `KYC_KALSHI_ERROR_CODES`: `vendor_rate_limited`, `vendor_account_blocked`, `vendor_account_deactivated`, `vendor_account_unfinished`, `vendor_account_conflict`, `vendor_user_id_bound_to_other_user`, `session_not_in_vendor_mfa`, `vendor_mfa_not_supported` and `vendor_refused`. `vendor_account_unfinished` (409) can answer the email code or either vendor MFA call, and is thrown as a `KycApiError` with that `code` ([#11990](https://github.com/MetaMask/core/pull/11990))
 - Add `KycApiError.retryAfterSeconds`, read from a `Retry-After` header given in whole seconds ([#11990](https://github.com/MetaMask/core/pull/11990))
 
 ### Changed
 
-- **BREAKING:** `VendorOnboardingControllerState` has a new required `vendorMfa` key: where the existing Kalshi account's MFA code went, per vendor. It is not persisted, logged or included in debug snapshots. A step read on `kalshi_mfa_challenge` that carries `vendorMfa` saves it, a step read on any other step clears it, and `reset` clears it ([#11990](https://github.com/MetaMask/core/pull/11990))
+- **BREAKING:** The vendor step is a step object, `{ id, metadata? }`, instead of a string, in what `getStep` returns, in the `VendorOnboardingController` state's `step`, and in what each action returns, including `refreshStep`. Code that compares a step to a string, such as `step === 'mfa'`, must read `step.id` instead ([#12016](https://github.com/MetaMask/core/pull/12016))
+- `VendorOnboardingController` keeps each step's `metadata` out of persisted state, state logs and debug snapshots, which keep only the step's `id`, because metadata such as the `kalshi_mfa_challenge` hint is masked personal data. After a restart the next step read brings it back ([#11990](https://github.com/MetaMask/core/pull/11990))
+
+## [4.0.0]
+
+### Added
+
+- Add `phone_invalid` to `KYC_KALSHI_ERROR_CODES`, so `getKycKalshiErrorCode` and the `KycKalshiErrorCode` type cover the error Kalshi returns for a phone number it rejects ([#11987](https://github.com/MetaMask/core/pull/11987))
+
+### Changed
+
+- **BREAKING:** `KYC_KALSHI_ERROR_CODES` replaces `invalid_or_expired_code` with `otp_incorrect` and `otp_expired`, so a wrong code and an expired code can be told apart. Code that compares against `invalid_or_expired_code`, or the `KycKalshiErrorCode` type it narrows, must check for both new codes instead ([#11987](https://github.com/MetaMask/core/pull/11987))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
 
 ## [3.0.0]
 
@@ -377,7 +391,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial Release ([#10145](https://github.com/MetaMask/core/pull/10145))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@3.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@4.0.0...HEAD
+[4.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@3.0.0...@metamask/kyc-controller@4.0.0
 [3.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@2.0.0...@metamask/kyc-controller@3.0.0
 [2.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.2.0...@metamask/kyc-controller@2.0.0
 [1.2.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.1.0...@metamask/kyc-controller@1.2.0

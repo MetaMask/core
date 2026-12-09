@@ -1580,10 +1580,11 @@ export type PerpsControllerRefreshEligibilityAction = {
 };
 
 /**
- * Get block explorer URL for an address or just the base URL
+ * Get block explorer URL for an address or just the base URL.
  *
- * @param address - Optional address to append to the base URL
- * @returns Block explorer URL
+ * @param params - Account address or a venue-qualified explorer request.
+ * @returns Block explorer URL.
+ * @throws If an explicitly requested venue is not registered (`PROVIDER_NOT_FOUND`).
  */
 export type PerpsControllerGetBlockExplorerUrlAction = {
   type: `PerpsController:getBlockExplorerUrl`;

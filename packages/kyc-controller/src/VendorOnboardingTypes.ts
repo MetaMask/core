@@ -4,6 +4,9 @@
  * Separate from the older `KycController` types in `./types.ts`.
  */
 
+import { optional, string, type, validate } from '@metamask/superstruct';
+import type { Struct } from '@metamask/superstruct';
+
 /**
  * Vendors that onboard through {@link VendorOnboardingController}. Separate from
  * {@link KycVendor}, which the older `KycController` flow uses.
@@ -60,8 +63,8 @@ export type KycVendorSignRequest = {
  * `Content-Type`, `Content-Digest`, `Idempotency-Key`, `Signature-Input` and
  * `Signature`. `body` is the exact string that was signed: `""` for
  * `enrollment/intents` and `users/link/challenge`, `{"email":...}` for
- * `users/link` and `{"code":...}` for `users/link/verify`. kyc-api and the relay pass it on as it is and
- * never serialize it again. A signature lasts 60 seconds.
+ * `users/link` and `{"code":...}` for `users/link/verify`. kyc-api and the
+ * relay pass it on as it is and never serialize it again. A signature lasts 60 seconds.
  */
 export type KycSignedRequest = {
   path: string;
@@ -95,15 +98,16 @@ export type KalshiRequestSigner = (params: {
  * both set to the code. The relay's codes pass through unchanged. The client
  * picks its message and screen from them.
  *
- * `kalshi_*` codes and `invalid_or_expired_code` come back as 400,
+ * `kalshi_*` codes, `otp_incorrect`, `otp_expired` and `phone_invalid` come
+ * back as 400,
  * `session_not_in_email_verification` as 412, `not_found` as 404 (for
  * example, an A2T from the dev issuer on a UAT account) and
  * `idos_relay_unavailable` as 502. `kalshi_account_exists` comes from the
  * phone step, for a user who already has a Kalshi account.
  *
- * The vendor MFA step of an existing Kalshi account adds: `otp_incorrect`
- * (400, a wrong or expired code, which Kalshi does not tell apart) and
- * `otp_expired`, `vendor_mfa_not_supported` and `vendor_refused` (400),
+ * The vendor MFA step of an existing Kalshi account answers a wrong or
+ * expired code with `otp_incorrect`, which Kalshi does not tell apart, and
+ * adds `vendor_mfa_not_supported` and `vendor_refused` (400),
  * `vendor_account_blocked`, `vendor_account_deactivated`,
  * `vendor_account_unfinished`, `vendor_account_conflict` and
  * `vendor_user_id_bound_to_other_user` (409), `session_not_in_vendor_mfa`
@@ -127,12 +131,12 @@ export const KYC_KALSHI_ERROR_CODES = [
   'kalshi_signed_request_rejected',
   'kalshi_signed_request_required',
   'kalshi_account_exists',
-  'invalid_or_expired_code',
+  'otp_incorrect',
+  'otp_expired',
+  'phone_invalid',
   'session_not_in_email_verification',
   'not_found',
   'idos_relay_unavailable',
-  'otp_incorrect',
-  'otp_expired',
   'vendor_rate_limited',
   'vendor_account_blocked',
   'vendor_account_deactivated',
@@ -160,8 +164,9 @@ export type KycKalshiErrorCode = (typeof KYC_KALSHI_ERROR_CODES)[number];
  *
  * `kalshi_mfa_challenge` comes after the email code when the email already
  * belongs to a Kalshi account. Kalshi sends a code to the account's own MFA
- * (see {@link KycVendorMfaChallenge}) and the user enters it. There is no
- * number to type, and a new account never gets this step.
+ * and the user enters it. Once a code has been sent, the step's `metadata`
+ * says where it went (see {@link KycVendorMfaChallenge}). There is no number
+ * to type, and a new account never gets this step.
  */
 export const KYC_STEPS = [
   'terms',
@@ -213,7 +218,7 @@ export function toKycStepStatus(value: string): KycStepStatus {
 
 /** Where the user is, and how their verification is going. */
 export type KycStepInfo = {
-  step: KycStep;
+  step: KycStepObject;
   status: KycStepStatus;
   /** The vendor's session id from the relay, or `null` when there is none. */
   sessionId: string | null;
@@ -222,15 +227,11 @@ export type KycStepInfo = {
    * field reads as `[]`.
    */
   reasons: string[];
-  /**
-   * Where the existing account's code went, on `kalshi_mfa_challenge` once a
-   * code has been sent. Absent before the first send and on every other step.
-   */
-  vendorMfa?: KycVendorMfaChallenge;
 };
 
 /**
- * Where the vendor sent an existing account's MFA code.
+ * Where the vendor sent an existing account's MFA code: the `metadata` of
+ * `kalshi_mfa_challenge` once a code has been sent.
  *
  * `method` is the vendor's own string. Kalshi sends `sms`, `email` or
  * `authenticator-app`, but it is not narrowed, so a new method does not fail
@@ -291,4 +292,88 @@ export function toKycStep(value: string): KycStep {
   return (KYC_STEPS as readonly string[]).includes(value)
     ? (value as KycStep)
     : 'error';
+}
+
+/**
+ * The `metadata` kyc-api sends with each step, keyed by step id. `undefined`
+ * means the step has none. Give a step its metadata type here and its
+ * superstruct schema in {@link KYC_STEP_METADATA_STRUCTS}, and
+ * {@link KycStepObject} narrows on `id` to the right type. A step object always
+ * keeps its data under `metadata`, never under a key named after the step.
+ */
+export type KycStepMetadataById = Record<
+  Exclude<KycStep, 'kalshi_mfa_challenge'>,
+  undefined
+> & {
+  /** Where the code went. Absent until a code has been sent. */
+  kalshi_mfa_challenge: KycVendorMfaChallenge | undefined;
+};
+
+/**
+ * A step as kyc-api sends it: the step `id` and, for a step that has data,
+ * its `metadata`. Narrow on `id` to reach that step's metadata type.
+ */
+export type KycStepObject = {
+  [Id in KycStep]: KycStepMetadataById[Id] extends undefined
+    ? { id: Id; metadata?: Record<string, never> }
+    : undefined extends KycStepMetadataById[Id]
+      ? { id: Id; metadata?: NonNullable<KycStepMetadataById[Id]> }
+      : { id: Id; metadata: KycStepMetadataById[Id] };
+}[KycStep];
+
+/**
+ * The schema each step's `metadata` must satisfy. A step with no entry takes
+ * no metadata, and any kyc-api sends for it is ignored.
+ */
+export type KycStepMetadataStructs = Partial<
+  // `Struct<unknown>` would not accept a schema for a specific shape, because
+  // `Struct` is invariant in its type.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  Record<KycStep, Struct<any, any>>
+>;
+
+/**
+ * The {@link KycStepMetadataStructs} for the steps this client knows.
+ *
+ * `kalshi_mfa_challenge` has no metadata before the first send. Its schema
+ * allows fields it does not list, so a field a newer kyc-api adds does not
+ * turn the step into `error`.
+ */
+export const KYC_STEP_METADATA_STRUCTS: KycStepMetadataStructs = {
+  kalshi_mfa_challenge: optional(
+    type({ method: string(), hint: optional(string()) }),
+  ),
+};
+
+/**
+ * Narrows a step object from kyc-api. A step id this client version does not
+ * know, or metadata that does not match its step's schema, is
+ * `{ id: 'error' }`, so an older app shows its error screen instead of
+ * guessing a screen.
+ *
+ * @param value - The step object from kyc-api.
+ * @param value.id - The step id.
+ * @param value.metadata - The step's metadata, when it has any.
+ * @param structs - The schema for each step's metadata.
+ * @returns The step with a known id and its validated metadata.
+ */
+export function toKycStepObject(
+  value: { id: string; metadata?: unknown },
+  structs: KycStepMetadataStructs = KYC_STEP_METADATA_STRUCTS,
+): KycStepObject {
+  const id = toKycStep(value.id);
+  if (id !== value.id) {
+    return { id: 'error' };
+  }
+  const struct = structs[id];
+  if (!struct) {
+    return { id };
+  }
+  const [error] = validate(value.metadata, struct);
+  if (error) {
+    return { id: 'error' };
+  }
+  return (
+    value.metadata === undefined ? { id } : { id, metadata: value.metadata }
+  ) as KycStepObject;
 }

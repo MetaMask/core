@@ -153,6 +153,43 @@ describe('MoneyAccountLifecycleController', () => {
       },
     );
 
+    it('waits for the unlock to finish before fetching, so listeners of KeyringController:unlock run first', async () => {
+      await withController(
+        { isUnlocked: false },
+        async ({
+          controller,
+          gates,
+          messenger,
+          mocks,
+          rootMessenger,
+          init,
+        }) => {
+          mocks.getDerivedIdentities.mockRejectedValue(
+            new Error('getBearerToken - unable to proceed, wallet is locked'),
+          );
+          await init();
+
+          gates.isUnlocked = true;
+          rootMessenger.publish(
+            'KeyringController:stateChange',
+            messenger.call('KeyringController:getState'),
+            [],
+          );
+          mocks.getDerivedIdentities.mockResolvedValue({
+            identities: [SFA_IDENTITY],
+          });
+          await flushPromises();
+
+          expect(mocks.getDerivedIdentities).toHaveBeenCalledTimes(1);
+          expect(mocks.captureException).not.toHaveBeenCalled();
+          expect(getLifecycle(controller)).toStrictEqual({
+            type: 'sfa',
+            identity: SFA_IDENTITY,
+          });
+        },
+      );
+    });
+
     it('refetches when the remote feature flags change', async () => {
       await withController(async ({ controller, mocks, init, refetch }) => {
         await init();
