@@ -1125,14 +1125,14 @@ describe('KycService', () => {
         .matchHeader('authorization', 'Bearer test-bearer')
         .reply(200, {
           vendor: 'kalshi',
-          step: 'mfa',
+          step: { id: 'mfa' },
           status: 'none',
           sessionId: null,
         });
       const { service } = getService();
 
       expect(await service.getStep('kalshi')).toStrictEqual({
-        step: 'mfa',
+        step: { id: 'mfa' },
         status: 'none',
         sessionId: null,
         reasons: [],
@@ -1147,7 +1147,7 @@ describe('KycService', () => {
         })
         .reply(200, {
           vendor: 'kalshi',
-          step: 'mfa',
+          step: { id: 'mfa' },
           status: 'none',
         });
       const { service } = getService();
@@ -1157,7 +1157,7 @@ describe('KycService', () => {
           acceptedDisclaimerIds: ['tos-v1', 'privacy-v1'],
         }),
       ).toStrictEqual({
-        step: 'mfa',
+        step: { id: 'mfa' },
         status: 'none',
         sessionId: null,
         reasons: [],
@@ -1165,16 +1165,18 @@ describe('KycService', () => {
     });
 
     it("returns the vendor's relay session id", async () => {
-      nock(MOCK_API_URL).get('/vendors/kalshi/step').reply(200, {
-        vendor: 'kalshi',
-        step: 'sumsub',
-        status: 'none',
-        sessionId: 'relay-session-1',
-      });
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'sumsub' },
+          status: 'none',
+          sessionId: 'relay-session-1',
+        });
       const { service } = getService();
 
       expect(await service.getStep('kalshi')).toStrictEqual({
-        step: 'sumsub',
+        step: { id: 'sumsub' },
         status: 'none',
         sessionId: 'relay-session-1',
         reasons: [],
@@ -1186,7 +1188,7 @@ describe('KycService', () => {
         .get('/vendors/kalshi/step')
         .reply(200, {
           vendor: 'kalshi',
-          step: 'sumsub',
+          step: { id: 'sumsub' },
           status: 'retry',
           sessionId: 'relay-session-1',
           reasons: ['invalid_address', 'poa_required'],
@@ -1194,7 +1196,7 @@ describe('KycService', () => {
       const { service } = getService();
 
       expect(await service.getStep('kalshi')).toStrictEqual({
-        step: 'sumsub',
+        step: { id: 'sumsub' },
         status: 'retry',
         sessionId: 'relay-session-1',
         reasons: ['invalid_address', 'poa_required'],
@@ -1208,7 +1210,7 @@ describe('KycService', () => {
           .get('/vendors/kalshi/step')
           .reply(200, {
             vendor: 'kalshi',
-            step: 'sumsub',
+            step: { id: 'sumsub' },
             status,
             sessionId: 'relay-session-1',
             reasons: ['invalid_address'],
@@ -1225,12 +1227,14 @@ describe('KycService', () => {
     );
 
     it('returns no reasons for a retry answer that omits them', async () => {
-      nock(MOCK_API_URL).get('/vendors/kalshi/step').reply(200, {
-        vendor: 'kalshi',
-        step: 'sumsub',
-        status: 'retry',
-        sessionId: 'relay-session-1',
-      });
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'sumsub' },
+          status: 'retry',
+          sessionId: 'relay-session-1',
+        });
       const { service } = getService();
 
       expect(await service.getStep('kalshi')).toMatchInlineSnapshot(`
@@ -1238,7 +1242,9 @@ describe('KycService', () => {
           "reasons": [],
           "sessionId": "relay-session-1",
           "status": "retry",
-          "step": "sumsub",
+          "step": {
+            "id": "sumsub",
+          },
         }
       `);
     });
@@ -1246,7 +1252,11 @@ describe('KycService', () => {
     it('returns a null session id when kyc-api omits it', async () => {
       nock(MOCK_API_URL)
         .get('/vendors/kalshi/step')
-        .reply(200, { vendor: 'kalshi', step: 'terms', status: 'none' });
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'terms' },
+          status: 'none',
+        });
       const { service } = getService();
 
       expect((await service.getStep('kalshi')).sessionId).toBeNull();
@@ -1260,7 +1270,7 @@ describe('KycService', () => {
           queries.push(query);
           return true;
         })
-        .reply(200, { vendor: 'kalshi', step: 'mfa', status: 'none' });
+        .reply(200, { vendor: 'kalshi', step: { id: 'mfa' }, status: 'none' });
       const { service } = getService();
 
       await service.getStep('kalshi', {
@@ -1289,7 +1299,7 @@ describe('KycService', () => {
           return true;
         })
         .times(2)
-        .reply(200, { vendor: 'kalshi', step: 'mfa', status: 'none' });
+        .reply(200, { vendor: 'kalshi', step: { id: 'mfa' }, status: 'none' });
       const { service } = getService();
 
       await service.getStep('kalshi', {
@@ -1317,7 +1327,7 @@ describe('KycService', () => {
         .query({ mfaCompleted: 'true' })
         .reply(200, {
           vendor: 'kalshi',
-          step: 'terms',
+          step: { id: 'terms' },
           status: 'none',
         });
       nock(MOCK_API_URL)
@@ -1325,7 +1335,7 @@ describe('KycService', () => {
         .query({ vendorTermsAcceptedLocally: 'true' })
         .reply(200, {
           vendor: 'iron',
-          step: 'mfa',
+          step: { id: 'mfa' },
           status: 'none',
         });
       const { service } = getService();
@@ -1333,7 +1343,7 @@ describe('KycService', () => {
       expect(
         await service.getStep('kalshi', { mfaCompleted: true }),
       ).toStrictEqual({
-        step: 'terms',
+        step: { id: 'terms' },
         status: 'none',
         sessionId: null,
         reasons: [],
@@ -1341,7 +1351,7 @@ describe('KycService', () => {
       expect(
         await service.getStep('iron', { vendorTermsAcceptedLocally: true }),
       ).toStrictEqual({
-        step: 'mfa',
+        step: { id: 'mfa' },
         status: 'none',
         sessionId: null,
         reasons: [],
@@ -1349,16 +1359,18 @@ describe('KycService', () => {
     });
 
     it('ignores a field kyc-api adds that this version does not know', async () => {
-      nock(MOCK_API_URL).get('/vendors/kalshi/step').reply(200, {
-        vendor: 'kalshi',
-        step: 'kalshi_email_link',
-        status: 'pending',
-        somethingNew: true,
-      });
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'kalshi_email_link' },
+          status: 'pending',
+          somethingNew: true,
+        });
       const { service } = getService();
 
       expect(await service.getStep('kalshi')).toStrictEqual({
-        step: 'kalshi_email_link',
+        step: { id: 'kalshi_email_link' },
         status: 'pending',
         sessionId: null,
         reasons: [],
@@ -1368,10 +1380,61 @@ describe('KycService', () => {
     it('turns a step this version does not know into error', async () => {
       nock(MOCK_API_URL)
         .get('/vendors/iron/step')
-        .reply(200, { vendor: 'iron', step: 'brand_new_step', status: 'none' });
+        .reply(200, {
+          vendor: 'iron',
+          step: { id: 'brand_new_step' },
+          status: 'none',
+        });
       const { service } = getService();
 
-      expect((await service.getStep('iron')).step).toBe('error');
+      expect((await service.getStep('iron')).step).toStrictEqual({
+        id: 'error',
+      });
+    });
+
+    it('ignores the metadata kyc-api sends for a step that takes none', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'sumsub', metadata: { someDetail: 'value' } },
+          status: 'none',
+        });
+      const { service } = getService();
+
+      expect((await service.getStep('kalshi')).step).toMatchInlineSnapshot(`
+        {
+          "id": "sumsub",
+        }
+      `);
+    });
+
+    it('drops the metadata of a step this version does not know', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, {
+          vendor: 'kalshi',
+          step: { id: 'brand_new_step', metadata: { someDetail: 'value' } },
+          status: 'none',
+        });
+      const { service } = getService();
+
+      expect((await service.getStep('kalshi')).step).toMatchInlineSnapshot(`
+        {
+          "id": "error",
+        }
+      `);
+    });
+
+    it('throws when the step is a bare string instead of an object', async () => {
+      nock(MOCK_API_URL)
+        .get('/vendors/kalshi/step')
+        .reply(200, { vendor: 'kalshi', step: 'mfa', status: 'none' });
+      const { service } = getService();
+
+      await expect(service.getStep('kalshi')).rejects.toThrow(
+        /Malformed response received from vendor step API/u,
+      );
     });
 
     it('throws on a malformed response', async () => {

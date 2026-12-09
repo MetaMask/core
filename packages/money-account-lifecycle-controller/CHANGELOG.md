@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/subscription-controller` from `^16.0.0` to `^16.0.1` ([#11800](https://github.com/MetaMask/core/pull/11800))
 - Remove `@metamask/subscription-controller` dependency ([#11814](https://github.com/MetaMask/core/pull/11814))
+- Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
 
 ### Fixed
 

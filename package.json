@@ -1,6 +1,6 @@
 {
   "name": "@metamask/core-monorepo",
-  "version": "1494.0.0",
+  "version": "1497.0.0",
   "private": true,
   "description": "Monorepo for packages shared between MetaMask clients",
   "repository": {
@@ -109,6 +109,7 @@
     "oxlint": "^1.85.0",
     "oxlint-tsgolint": "^7.0.2002",
     "prettier": "^3.10.2",
+    "resolve-pkg-maps": "^1.0.0",
     "rimraf": "^6.1.4",
     "semver": "^7.8.6",
     "simple-git-hooks": "^2.14.0",

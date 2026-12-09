@@ -4,6 +4,9 @@
  * Separate from the older `KycController` types in `./types.ts`.
  */
 
+import { validate } from '@metamask/superstruct';
+import type { Struct } from '@metamask/superstruct';
+
 /**
  * Vendors that onboard through {@link VendorOnboardingController}. Separate from
  * {@link KycVendor}, which the older `KycController` flow uses.
@@ -181,7 +184,7 @@ export function toKycStepStatus(value: string): KycStepStatus {
 
 /** Where the user is, and how their verification is going. */
 export type KycStepInfo = {
-  step: KycStep;
+  step: KycStepObject;
   status: KycStepStatus;
   /** The vendor's session id from the relay, or `null` when there is none. */
   sessionId: string | null;
@@ -240,4 +243,75 @@ export function toKycStep(value: string): KycStep {
   return (KYC_STEPS as readonly string[]).includes(value)
     ? (value as KycStep)
     : 'error';
+}
+
+/**
+ * The `metadata` kyc-api sends with each step, keyed by step id. `undefined`
+ * means the step has none. Give a step its metadata type here and its
+ * superstruct schema in {@link KYC_STEP_METADATA_STRUCTS}, and
+ * {@link KycStepObject} narrows on `id` to the right type. A step object always
+ * keeps its data under `metadata`, never under a key named after the step.
+ */
+export type KycStepMetadataById = {
+  [Id in KycStep]: undefined;
+};
+
+/**
+ * A step as kyc-api sends it: the step `id` and, for a step that has data,
+ * its `metadata`. Narrow on `id` to reach that step's metadata type.
+ */
+export type KycStepObject = {
+  [Id in KycStep]: KycStepMetadataById[Id] extends undefined
+    ? { id: Id; metadata?: Record<string, never> }
+    : { id: Id; metadata: KycStepMetadataById[Id] };
+}[KycStep];
+
+/**
+ * The schema each step's `metadata` must satisfy. A step with no entry takes
+ * no metadata, and any kyc-api sends for it is ignored.
+ */
+export type KycStepMetadataStructs = Partial<
+  // `Struct<unknown>` would not accept a schema for a specific shape, because
+  // `Struct` is invariant in its type.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  Record<KycStep, Struct<any, any>>
+>;
+
+/**
+ * The {@link KycStepMetadataStructs} for the steps this client knows.
+ * No step has metadata yet.
+ */
+export const KYC_STEP_METADATA_STRUCTS: KycStepMetadataStructs = {};
+
+/**
+ * Narrows a step object from kyc-api. A step id this client version does not
+ * know, or metadata that does not match its step's schema, is
+ * `{ id: 'error' }`, so an older app shows its error screen instead of
+ * guessing a screen.
+ *
+ * @param value - The step object from kyc-api.
+ * @param value.id - The step id.
+ * @param value.metadata - The step's metadata, when it has any.
+ * @param structs - The schema for each step's metadata.
+ * @returns The step with a known id and its validated metadata.
+ */
+export function toKycStepObject(
+  value: { id: string; metadata?: unknown },
+  structs: KycStepMetadataStructs = KYC_STEP_METADATA_STRUCTS,
+): KycStepObject {
+  const id = toKycStep(value.id);
+  if (id !== value.id) {
+    return { id: 'error' };
+  }
+  const struct = structs[id];
+  if (!struct) {
+    return { id };
+  }
+  const [error] = validate(value.metadata, struct);
+  if (error) {
+    return { id: 'error' };
+  }
+  return (
+    value.metadata === undefined ? { id } : { id, metadata: value.metadata }
+  ) as KycStepObject;
 }

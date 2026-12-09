@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [74.9.0]
+
 ### Added
 
 - Add optional `assetId` (CAIP-19 asset type) to `RequiredAsset` to identify an asset that `address` alone does not, such as a balance held off-chain ([#11730](https://github.com/MetaMask/core/pull/11730))
@@ -15,6 +17,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/accounts-controller` from `^40.2.1` to `^40.2.2` ([#12005](https://github.com/MetaMask/core/pull/12005))
 - Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
+- Bump `@metamask/sentinel-api-service` from `^2.4.0` to `^2.5.0` ([#12040](https://github.com/MetaMask/core/pull/12040))
+
+### Fixed
+
+- Estimate EIP-7702 gas fee token quotes with the `ExactExecutionBatchEnforcer` caveat used when publishing, instead of the higher-cost transfer batch enforcer ([#12035](https://github.com/MetaMask/core/pull/12035))
 
 ## [74.8.0]
 
@@ -3022,7 +3029,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
     All changes listed after this point were applied to this package following the monorepo conversion.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.8.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.9.0...HEAD
+[74.9.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.8.0...@metamask/transaction-controller@74.9.0
 [74.8.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.7.0...@metamask/transaction-controller@74.8.0
 [74.7.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.6.0...@metamask/transaction-controller@74.7.0
 [74.6.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-controller@74.5.1...@metamask/transaction-controller@74.6.0

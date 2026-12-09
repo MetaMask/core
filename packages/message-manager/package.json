@@ -1,6 +1,6 @@
 {
   "name": "@metamask/message-manager",
-  "version": "15.0.1",
+  "version": "15.0.2",
   "description": "Stores and manages interactions with signing requests",
   "keywords": [
     "Ethereum",
@@ -52,7 +52,7 @@
   "dependencies": {
     "@metamask/base-controller": "^10.1.0",
     "@metamask/controller-utils": "^13.1.0",
-    "@metamask/eth-sig-util": "^10.0.1",
+    "@metamask/eth-sig-util": "^11.0.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/utils": "^12.1.0",
     "jsonschema": "^1.5.0",

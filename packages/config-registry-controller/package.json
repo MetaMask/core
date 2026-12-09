@@ -56,7 +56,7 @@
     "@metamask/base-controller": "^10.1.0",
     "@metamask/base-data-service": "^2.1.0",
     "@metamask/controller-utils": "^13.1.0",
-    "@metamask/keyring-controller": "^28.2.2",
+    "@metamask/keyring-controller": "^28.3.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/polling-controller": "^17.1.0",
     "@metamask/remote-feature-flag-controller": "^7.0.0",

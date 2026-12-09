@@ -309,6 +309,13 @@ export type SentinelSimulationRequest = {
     /** Whether the transaction is submitted via a delegation (EIP-7702). */
     with7702?: boolean;
 
+    /**
+     * Whether to estimate the EIP-7702 delegation with an
+     * ExactExecutionBatchEnforcer caveat instead of a transfer batch enforcer
+     * caveat.
+     */
+    withExactExecutionBatchEnforcer?: boolean;
+
     /** Whether to include the gas fee of the token transfer. */
     withFeeTransfer?: boolean;
 

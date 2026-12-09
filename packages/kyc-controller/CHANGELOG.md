@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.0.0]
+
+### Added
+
+- Add `KycStepObject` type, a union keyed on the step `id` that carries step-specific data under `metadata` ([#12016](https://github.com/MetaMask/core/pull/12016))
+  - `KycStepMetadataById` maps each step id to its metadata type, and `KycStepMetadataStructs` maps each step id to the superstruct schema its metadata must satisfy.
+  - `KYC_STEP_METADATA_STRUCTS` holds the schemas for the steps this version knows. No step has metadata yet.
+- Add `toKycStepObject` function, which validates a step object from kyc-api against the schema for its `id` ([#12016](https://github.com/MetaMask/core/pull/12016))
+  - A step with an unknown `id` or invalid `metadata` becomes `{ id: 'error' }`.
+
+### Changed
+
+- **BREAKING:** The vendor step is now a `KycStepObject` (`{ id, metadata? }`) instead of a `KycStep` string ([#12016](https://github.com/MetaMask/core/pull/12016))
+  - This applies to the value `KycService.getStep` returns, the `step` property of `VendorOnboardingController` state, and the step returned by each `VendorOnboardingController` action, including `refreshStep`.
+  - Code that compares a step to a string, such as `step === 'mfa'`, must compare `step.id` instead.
+
 ## [4.0.0]
 
 ### Added
@@ -370,7 +386,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial Release ([#10145](https://github.com/MetaMask/core/pull/10145))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@4.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@5.0.0...HEAD
+[5.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@4.0.0...@metamask/kyc-controller@5.0.0
 [4.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@3.0.0...@metamask/kyc-controller@4.0.0
 [3.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@2.0.0...@metamask/kyc-controller@3.0.0
 [2.0.0]: https://github.com/MetaMask/core/compare/@metamask/kyc-controller@1.2.0...@metamask/kyc-controller@2.0.0

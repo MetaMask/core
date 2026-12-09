@@ -4380,6 +4380,65 @@ describe('AggregatedPerpsProvider', () => {
       expect(mockLighterProvider.subscribeToCandles).toHaveBeenCalledTimes(1);
     });
 
+    describe('fetchHistoricalCandles', () => {
+      const candleData = {
+        symbol: 'BTC',
+        interval: CandlePeriod.OneHour,
+        candles: [],
+      };
+      const options = {
+        symbol: 'BTC',
+        interval: CandlePeriod.OneHour,
+        limit: 50,
+      };
+
+      it('routes to the venue named by providerId', async () => {
+        mockLighterProvider.fetchHistoricalCandles = vi
+          .fn()
+          .mockResolvedValue(candleData);
+        mockHLProvider.fetchHistoricalCandles = vi.fn();
+
+        const result = await aggregatedProvider.fetchHistoricalCandles({
+          ...options,
+          providerId: 'lighter',
+        });
+
+        expect(result).toBe(candleData);
+        expect(mockLighterProvider.fetchHistoricalCandles).toHaveBeenCalledWith(
+          { ...options, providerId: 'lighter' },
+        );
+        expect(mockHLProvider.fetchHistoricalCandles).not.toHaveBeenCalled();
+      });
+
+      it('uses the routing default when no providerId is given', async () => {
+        mockHLProvider.fetchHistoricalCandles = vi
+          .fn()
+          .mockResolvedValue(candleData);
+        mockLighterProvider.fetchHistoricalCandles = vi.fn();
+
+        const result = await aggregatedProvider.fetchHistoricalCandles(options);
+
+        expect(result).toBe(candleData);
+        expect(mockHLProvider.fetchHistoricalCandles).toHaveBeenCalledWith(
+          options,
+        );
+        expect(
+          mockLighterProvider.fetchHistoricalCandles,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('rejects when the venue does not support historical candles', async () => {
+        mockLighterProvider.fetchHistoricalCandles = undefined;
+
+        await expect(
+          aggregatedProvider.fetchHistoricalCandles({
+            ...options,
+            providerId: 'lighter',
+          }),
+        ).rejects.toThrow('Historical candles not supported by provider');
+      });
+    });
+
     it('routes order-book and OI-cap subscriptions to the explicit venue', () => {
       aggregatedProvider.subscribeToOrderBook({
         symbol: 'BTC',

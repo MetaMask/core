@@ -19,6 +19,7 @@ import {
   string,
   StructError,
   type,
+  unknown,
 } from '@metamask/superstruct';
 import type { Json } from '@metamask/utils';
 import { Duration, inMilliseconds } from '@metamask/utils';
@@ -39,7 +40,7 @@ import type {
   KycVendorSigning,
 } from './types.js';
 import { UKYC_JWKS_PATH } from './ukyc/constants.js';
-import { toKycStep, toKycStepStatus } from './VendorOnboardingTypes.js';
+import { toKycStepObject, toKycStepStatus } from './VendorOnboardingTypes.js';
 import type {
   KycClientContext,
   KycSignedRequest,
@@ -192,7 +193,7 @@ const VendorSigningsResponseStruct = array(VendorSigningStruct);
 /** `GET /vendors/{vendor}/step`, the only route that reports the step. */
 const StepResponseStruct = type({
   vendor: string(),
-  step: string(),
+  step: type({ id: string(), metadata: optional(unknown()) }),
   status: string(),
   sessionId: optional(nullable(string())),
   reasons: optional(array(string())),
@@ -1210,7 +1211,7 @@ export class KycService extends BaseDataService<
       'vendor step',
     );
     return {
-      step: toKycStep(step),
+      step: toKycStepObject(step),
       status: toKycStepStatus(status),
       sessionId: sessionId ?? null,
       reasons: reasons ?? [],
