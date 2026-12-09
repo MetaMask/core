@@ -206,6 +206,7 @@ describe('RampsController', () => {
             "userSelectedProviderId": null,
             "vbaAutorampListFetchedAt": null,
             "vbaCustomerAbilities": null,
+            "vbaMigrations": {},
           }
         `);
       });
@@ -288,6 +289,7 @@ describe('RampsController', () => {
             "userSelectedProviderId": null,
             "vbaAutorampListFetchedAt": null,
             "vbaCustomerAbilities": null,
+            "vbaMigrations": {},
           }
         `);
       });
@@ -2734,6 +2736,7 @@ describe('RampsController', () => {
             "providerAutoSelected": false,
             "userRegion": null,
             "vbaAutorampListFetchedAt": null,
+            "vbaMigrations": {},
           }
         `);
       });
