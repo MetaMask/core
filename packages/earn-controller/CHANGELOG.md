@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Uncategorized
+
+- Release 1497.0.0 ([#12040](https://github.com/MetaMask/core/pull/12040))
+- Release/1491.0.0 ([#11997](https://github.com/MetaMask/core/pull/11997))
+- test: switch coverage provider from V8 back to Istanbul ([#11979](https://github.com/MetaMask/core/pull/11979))
+- chore(deps): bump the external-non-major group across 1 directory with 7 updates ([#11965](https://github.com/MetaMask/core/pull/11965))
+- Release 1479.0.0 ([#11926](https://github.com/MetaMask/core/pull/11926))
+- chore(deps): bump the external-non-major group across 1 directory with 17 updates ([#11815](https://github.com/MetaMask/core/pull/11815))
+- Release 1468.0.0 ([#11840](https://github.com/MetaMask/core/pull/11840))
+- Release 1460.0.0 ([#11789](https://github.com/MetaMask/core/pull/11789))
+- Release 1459.0.0 ([#11784](https://github.com/MetaMask/core/pull/11784))
+- Release 1455.0.0 ([#11761](https://github.com/MetaMask/core/pull/11761))
+- Release 1449.0.0 ([#11732](https://github.com/MetaMask/core/pull/11732))
+- Release 1441.0.0 ([#11669](https://github.com/MetaMask/core/pull/11669))
+- chore: add vite as a devDependency to packages using vitest ([#11661](https://github.com/MetaMask/core/pull/11661))
+- Revert "Release 1441.0.0 (#11653)" ([#11665](https://github.com/MetaMask/core/pull/11665))
+- Release 1441.0.0 ([#11653](https://github.com/MetaMask/core/pull/11653))
+- chore(deps): bump the external-non-major group across 1 directory with 23 updates ([#11645](https://github.com/MetaMask/core/pull/11645))
+- chore: bump vitest stack to 5.1.1 ([#11607](https://github.com/MetaMask/core/pull/11607))
+- Release/1435.0.0 ([#11605](https://github.com/MetaMask/core/pull/11605))
+- Release 1431.0.0 ([#11579](https://github.com/MetaMask/core/pull/11579))
+- Release 1422.0.0 ([#11472](https://github.com/MetaMask/core/pull/11472))
+
 ### Changed
 
 - Bump `@metamask/network-controller` from `^38.0.0` to `^38.0.2` ([#11447](https://github.com/MetaMask/core/pull/11447), [#12009](https://github.com/MetaMask/core/pull/12009))
