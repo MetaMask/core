@@ -9,18 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [5.0.0]
 
-### Uncategorized
-
-- Release 1496.0.0 ([#12033](https://github.com/MetaMask/core/pull/12033))
-- test: switch coverage provider from V8 back to Istanbul ([#11979](https://github.com/MetaMask/core/pull/11979))
-- chore(deps): bump the external-non-major group across 1 directory with 7 updates ([#11965](https://github.com/MetaMask/core/pull/11965))
-- chore(deps): bump the external-non-major group across 1 directory with 17 updates ([#11815](https://github.com/MetaMask/core/pull/11815))
-- chore: add vite as a devDependency to packages using vitest ([#11661](https://github.com/MetaMask/core/pull/11661))
-- Revert "Release 1441.0.0 (#11653)" ([#11665](https://github.com/MetaMask/core/pull/11665))
-- Release 1441.0.0 ([#11653](https://github.com/MetaMask/core/pull/11653))
-- chore: bump vitest stack to 5.1.1 ([#11607](https://github.com/MetaMask/core/pull/11607))
-- Release 1425.0.0 ([#11537](https://github.com/MetaMask/core/pull/11537))
-
 ### Added
 
 - Return `gasSponsorship: { supported: true }` capability in `getCapabilities` when gas sponsorship is enabled in Sentinel and supported for the account and chain ([#11903](https://github.com/MetaMask/core/pull/11903))
@@ -32,10 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING:** Require `SentinelApiService:getNetworks` (`SentinelApiServiceGetNetworksAction`) on `EIP5792Messenger` ([#11903](https://github.com/MetaMask/core/pull/11903))
   - Clients must register and delegate `SentinelApiService:getNetworks` on the messenger passed to `getCapabilities`.
 - Add `@metamask/bridge-controller` as a dependency ([#11910](https://github.com/MetaMask/core/pull/11910))
+- Add `@metamask/sentinel-api-service` (`^2.5.0`) as a dependency ([#11903](https://github.com/MetaMask/core/pull/11903), [#12040](https://github.com/MetaMask/core/pull/12040))
 - Bump `@metamask/transaction-controller` from `^74.0.0` to `^74.9.0` ([#11579](https://github.com/MetaMask/core/pull/11579), [#11605](https://github.com/MetaMask/core/pull/11605), [#11669](https://github.com/MetaMask/core/pull/11669), [#11732](https://github.com/MetaMask/core/pull/11732), [#11761](https://github.com/MetaMask/core/pull/11761), [#11784](https://github.com/MetaMask/core/pull/11784), [#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840), [#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
 - Bump `@metamask/utils` from `^12.0.1` to `^12.1.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `uuid` from `^14.0.2` to `^14.0.3` ([#11645](https://github.com/MetaMask/core/pull/11645))
-- Bump `@metamask/sentinel-api-service` from `^2.4.0` to `^2.5.0` ([#12040](https://github.com/MetaMask/core/pull/12040))
 
 ## [4.1.1]
 
