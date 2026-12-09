@@ -979,7 +979,12 @@ export class VendorOnboardingController extends BaseController<
    * @param params - The parameters.
    * @param params.vendor - The vendor. Only `kalshi` has this step.
    * @returns The step once the code is sent. On `kalshi_mfa_challenge` its
-   * `metadata` says where the code went, when kyc-api reports it.
+   * `metadata` says where the code went, when kyc-api reports it. This
+   * resolves whenever the send itself succeeded. If the step read after the
+   * send fails, the error goes to the messenger's `captureException` and this
+   * returns the last known `kalshi_mfa_challenge` step, which has no
+   * `metadata` when no earlier read brought it. Call {@link refreshStep} to
+   * retry the read.
    */
   async sendVendorMfaOtp(params: {
     vendor: OnboardingVendor;
@@ -996,8 +1001,16 @@ export class VendorOnboardingController extends BaseController<
       sessionId,
       signedRequest,
     });
-    const { step } = await this.#readStepInfo(vendor, { supersede: true });
-    return step;
+    try {
+      const { step } = await this.#readStepInfo(vendor, { supersede: true });
+      return step;
+    } catch (error) {
+      this.#reportVendorMfaReadFailure(error);
+      const known = this.state.vendors[vendor]?.step;
+      return known?.id === 'kalshi_mfa_challenge'
+        ? known
+        : { id: 'kalshi_mfa_challenge' };
+    }
   }
 
   /**
@@ -1248,6 +1261,25 @@ export class VendorOnboardingController extends BaseController<
     })();
     this.#readStepPromises[vendor] = read;
     return await read;
+  }
+
+  /**
+   * Reports that the step read after a vendor MFA code was sent failed, so
+   * the send can still resolve. Reporting is best effort: it never throws.
+   *
+   * @param error - The error the step read failed with.
+   */
+  #reportVendorMfaReadFailure(error: unknown): void {
+    try {
+      this.messenger.captureException?.(
+        new Error(
+          'VendorOnboardingController: the vendor MFA code was sent, but reading the step afterwards failed.',
+          { cause: error },
+        ),
+      );
+    } catch {
+      // A failing reporter must not turn a successful send into a rejection.
+    }
   }
 
   /**

@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `KycService.sendVendorMfaOtp` and `KycService.verifyVendorMfaOtp`, which post `{ signedRequest }` to `POST /sessions/{id}/onboarding/vendor-mfa/send-otp` and `.../vendor-mfa/verify-otp` ([#11990](https://github.com/MetaMask/core/pull/11990))
 - Add `VendorOnboardingController.sendVendorMfaOtp({ vendor })` and `verifyVendorMfaOtp({ vendor, code })`, also exposed as messenger actions ([#11990](https://github.com/MetaMask/core/pull/11990))
   - `sendVendorMfaOtp` signs a new `users/link/challenge` on every call, so calling it again resends the code. It returns the step read after the send, whose `metadata` says where the code went
+  - It resolves whenever the send succeeded. If the step read after the send fails, it reports the error through the messenger's `captureException` and returns the last known `kalshi_mfa_challenge` step, which has no `metadata` when no earlier read brought it. Call `refreshStep` to read it again
   - `verifyVendorMfaOtp` signs `users/link/verify` with the code and returns the next step
   - Both are Kalshi only and throw for other vendors before signing anything
 - Add `vendorMfaCollection` to `KYC_CURRENT_STEPS` ([#11990](https://github.com/MetaMask/core/pull/11990))

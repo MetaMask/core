@@ -2644,6 +2644,115 @@ describe('VendorOnboardingController', () => {
       });
     });
 
+    it('resolves with the last known challenge and reports the failure when the step read after the send fails', async () => {
+      const captureException = vi.fn();
+      const readError = new KycApiError(502, 'idos_relay_unavailable', 'down');
+      await withController(
+        { options: {}, captureException },
+        async ({ controller, handlers }) => {
+          handlers.getStep
+            .mockResolvedValueOnce(KALSHI_MFA_SENT_STEP)
+            .mockRejectedValueOnce(readError);
+
+          const step = await controller.sendVendorMfaOtp({ vendor: 'kalshi' });
+
+          expect(handlers.sendVendorMfaOtp).toHaveBeenCalledTimes(1);
+          expect(step).toMatchInlineSnapshot(`
+            {
+              "id": "kalshi_mfa_challenge",
+              "metadata": {
+                "hint": "0126",
+                "method": "sms",
+              },
+            }
+          `);
+          expect(controller.state.vendors.kalshi?.step).toStrictEqual(step);
+          expect(captureException).toHaveBeenCalledTimes(1);
+          expect(captureException.mock.calls[0][0]).toMatchObject({
+            message: expect.stringContaining('the vendor MFA code was sent'),
+            cause: readError,
+          });
+        },
+      );
+    });
+
+    it('resolves with the bare challenge step when the read after the send fails and no challenge is known', async () => {
+      const captureException = vi.fn();
+      await withController(
+        { options: {}, captureException },
+        async ({ controller, handlers }) => {
+          handlers.getStep
+            .mockResolvedValueOnce(KALSHI_SESSION_STEP)
+            .mockRejectedValueOnce(new Error('down'));
+
+          const step = await controller.sendVendorMfaOtp({ vendor: 'kalshi' });
+
+          expect(step).toStrictEqual({ id: 'kalshi_mfa_challenge' });
+          expect(controller.state.vendors.kalshi?.step).toStrictEqual({
+            id: 'kalshi_email_link',
+          });
+          expect(captureException).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('lets a later refresh bring the challenge after a failed read', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep
+          .mockResolvedValueOnce(KALSHI_MFA_STEP)
+          .mockRejectedValueOnce(new Error('down'))
+          .mockResolvedValueOnce(KALSHI_MFA_SENT_STEP);
+
+        await controller.sendVendorMfaOtp({ vendor: 'kalshi' });
+        const refreshed = await controller.refreshStep({ vendor: 'kalshi' });
+
+        expect(refreshed).toStrictEqual(KALSHI_MFA_SENT_STEP.step);
+        expect(controller.state.vendors.kalshi?.step).toStrictEqual(
+          KALSHI_MFA_SENT_STEP.step,
+        );
+      });
+    });
+
+    it('still resolves when the failed read has no error reporter, or the reporter throws', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep
+          .mockResolvedValueOnce(KALSHI_MFA_STEP)
+          .mockRejectedValueOnce(new Error('down'));
+
+        expect(
+          await controller.sendVendorMfaOtp({ vendor: 'kalshi' }),
+        ).toStrictEqual({ id: 'kalshi_mfa_challenge' });
+      });
+
+      const captureException = vi.fn().mockImplementation(() => {
+        throw new Error('reporter down');
+      });
+      await withController(
+        { options: {}, captureException },
+        async ({ controller, handlers }) => {
+          handlers.getStep
+            .mockResolvedValueOnce(KALSHI_MFA_STEP)
+            .mockRejectedValueOnce(new Error('down'));
+
+          expect(
+            await controller.sendVendorMfaOtp({ vendor: 'kalshi' }),
+          ).toStrictEqual({ id: 'kalshi_mfa_challenge' });
+          expect(captureException).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('does not resolve when the session id cannot be read before the send', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep.mockRejectedValue(new Error('down'));
+
+        await expect(
+          controller.sendVendorMfaOtp({ vendor: 'kalshi' }),
+        ).rejects.toThrow('down');
+        expect(handlers.sendVendorMfaOtp).not.toHaveBeenCalled();
+      });
+    });
+
     it('refuses a signer answer for the wrong route and sends nothing', async () => {
       const signer: KalshiRequestSigner = vi
         .fn()
@@ -3332,6 +3441,7 @@ type ServiceHandlers = {
 
 type WithControllerOptions = {
   options?: Partial<VendorOnboardingControllerOptions>;
+  captureException?: (error: Error) => void;
 };
 
 type WithControllerCallback<ReturnValue> = (payload: {
@@ -3351,7 +3461,7 @@ function withController<ReturnValue>(
     | [WithControllerCallback<ReturnValue>]
     | [WithControllerOptions, WithControllerCallback<ReturnValue>]
 ): ReturnValue | Promise<ReturnValue> {
-  const [{ options = {} }, testFunction] =
+  const [{ options = {}, captureException }, testFunction] =
     args.length === 2 ? args : [{}, args[0]];
 
   const rootMessenger: RootMessenger = new Messenger({
@@ -3360,6 +3470,7 @@ function withController<ReturnValue>(
   const messenger: VendorOnboardingControllerMessenger = new Messenger({
     namespace: 'VendorOnboardingController',
     parent: rootMessenger,
+    captureException,
   });
   rootMessenger.delegate({
     actions: [

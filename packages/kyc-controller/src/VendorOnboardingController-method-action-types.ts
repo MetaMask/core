@@ -244,7 +244,12 @@ export type VendorOnboardingControllerSendEmailOtpAction = {
  * @param params - The parameters.
  * @param params.vendor - The vendor. Only `kalshi` has this step.
  * @returns The step once the code is sent. On `kalshi_mfa_challenge` its
- * `metadata` says where the code went, when kyc-api reports it.
+ * `metadata` says where the code went, when kyc-api reports it. This
+ * resolves whenever the send itself succeeded. If the step read after the
+ * send fails, the error goes to the messenger's `captureException` and this
+ * returns the last known `kalshi_mfa_challenge` step, which has no
+ * `metadata` when no earlier read brought it. Call {@link refreshStep} to
+ * retry the read.
  */
 export type VendorOnboardingControllerSendVendorMfaOtpAction = {
   type: `VendorOnboardingController:sendVendorMfaOtp`;
