@@ -194,6 +194,34 @@ export type PollingHandle = {
 };
 
 /**
+ * Tells a data service whether it may poll right now.
+ *
+ * A client builds one gate from the conditions under which background network
+ * requests should stop (for instance the wallet being locked, the UI being
+ * closed, the app being backgrounded, the device being offline or Basic
+ * Functionality being turned off) and hands it to each of its data services
+ * through `setPollingGate`.
+ */
+export type PollingGate = {
+  /**
+   * Whether polling is allowed at this moment.
+   *
+   * @returns True if polling is allowed, false if it must be paused.
+   */
+  isPollingAllowed: () => boolean;
+  /**
+   * Register a listener to be called whenever the result of
+   * `isPollingAllowed` may have changed. The listener takes no arguments; the
+   * data service calls `isPollingAllowed` again to learn the new value, so
+   * calling the listener when nothing changed is harmless.
+   *
+   * @param listener - The function to call on a change.
+   * @returns A function that removes the listener.
+   */
+  subscribe: (listener: () => void) => () => void;
+};
+
+/**
  * The polling loop for a single query, shared by every caller polling it.
  */
 type PollingLoop = {
@@ -202,11 +230,15 @@ type PollingLoop = {
    */
   readonly requestedIntervals: Map<PollingHandle, number>;
   /**
+   * Fetch the query, unless the cache holds fresh data for it.
+   */
+  readonly fetch: () => void;
+  /**
    * Refetch the query, ignoring `staleTime`.
    */
   readonly refetch: () => void;
   /**
-   * The interval the timer is currently running at.
+   * The interval the timer is currently running at, if it is running.
    */
   interval?: number;
   timer?: ReturnType<typeof setInterval>;
@@ -247,6 +279,14 @@ export class BaseDataService<
    * The running polling loops, keyed by query hash.
    */
   readonly #pollingLoops = new Map<string, PollingLoop>();
+
+  /**
+   * Whether the polling gate currently disallows polling. Always false when no
+   * gate has been set.
+   */
+  #isPollingPaused = false;
+
+  #pollingGateUnsubscribe?: () => void;
 
   constructor({
     name,
@@ -417,6 +457,12 @@ export class BaseDataService<
    * at the smallest interval currently requested and stops when the last
    * handle is stopped. `destroy` stops all polling.
    *
+   * Polling is paused for as long as the gate given to `setPollingGate`
+   * disallows it. Handles obtained before or during a pause stay valid, so
+   * callers have nothing to restart: once polling is allowed again, each query
+   * that is still being polled is fetched, unless the cache holds fresh data
+   * for it, and then refetched on its interval as before.
+   *
    * @param options - The options defining the query, as taken by `fetchQuery`.
    * @param pollingOptions - The options for polling.
    * @param pollingOptions.interval - How often to refetch the query, in
@@ -466,6 +512,7 @@ export class BaseDataService<
 
     const loop: PollingLoop = existingLoop ?? {
       requestedIntervals: new Map(),
+      fetch: () => poll(options),
       refetch: () => poll({ ...options, staleTime: 0 }),
     };
     this.#pollingLoops.set(queryHash, loop);
@@ -480,11 +527,55 @@ export class BaseDataService<
     loop.requestedIntervals.set(handle, interval);
     this.#schedulePolling(queryHash, loop);
 
-    if (!existingLoop) {
-      poll(options);
+    // While polling is paused, the first fetch waits for polling to resume.
+    if (!existingLoop && !this.#isPollingPaused) {
+      loop.fetch();
     }
 
     return handle;
+  }
+
+  /**
+   * Set the gate that decides whether this service may poll, replacing any
+   * gate set before.
+   *
+   * While the gate disallows polling, no polling timer runs and polling makes
+   * no requests; a request that is already in flight is left to finish. When
+   * the gate allows polling again, each query that is still being polled is
+   * fetched, unless the cache holds fresh data for it, and then refetched on
+   * its interval.
+   *
+   * The gate only governs polling started through `startPolling`. Requests
+   * made on demand, through `fetchQuery`, `fetchInfiniteQuery` and
+   * `executeMutation`, are never held back by it. A service that is given no
+   * gate is always allowed to poll.
+   *
+   * This is meant to be called by the client that constructs the service, with
+   * one gate shared by all of its data services, and not by the service
+   * itself.
+   *
+   * @param gate - The polling gate.
+   */
+  setPollingGate(gate: PollingGate): void {
+    this.#pollingGateUnsubscribe?.();
+
+    const syncWithGate = (): void => {
+      const isPaused = !gate.isPollingAllowed();
+      if (isPaused === this.#isPollingPaused) {
+        return;
+      }
+
+      this.#isPollingPaused = isPaused;
+      for (const [queryHash, loop] of this.#pollingLoops) {
+        this.#schedulePolling(queryHash, loop);
+        if (!isPaused) {
+          loop.fetch();
+        }
+      }
+    };
+
+    this.#pollingGateUnsubscribe = gate.subscribe(syncWithGate);
+    syncWithGate();
   }
 
   /**
@@ -703,6 +794,7 @@ export class BaseDataService<
    * by any subclasses to clean up any additional connections or events.
    */
   destroy(): void {
+    this.#pollingGateUnsubscribe?.();
     for (const loop of this.#pollingLoops.values()) {
       // Emptying the loop turns any handle still held by a caller into a no-op.
       loop.requestedIntervals.clear();
@@ -726,8 +818,10 @@ export class BaseDataService<
 
   /**
    * Bring the timer of a polling loop in line with the intervals currently
-   * requested for it: stop the loop if no handle is left, or restart the timer
-   * if the smallest requested interval changed.
+   * requested for it and with the polling gate: stop the loop if no handle is
+   * left, stop the timer but keep the loop while polling is paused, or
+   * (re)start the timer if the smallest requested interval is not the one it
+   * is running at.
    *
    * This is the only place that starts or stops a polling timer.
    *
@@ -738,6 +832,13 @@ export class BaseDataService<
     if (loop.requestedIntervals.size === 0) {
       clearInterval(loop.timer);
       this.#pollingLoops.delete(queryHash);
+      return;
+    }
+
+    if (this.#isPollingPaused) {
+      clearInterval(loop.timer);
+      loop.interval = undefined;
+      loop.timer = undefined;
       return;
     }
 

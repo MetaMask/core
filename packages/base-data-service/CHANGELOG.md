@@ -14,6 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - The query is refetched on every interval regardless of `staleTime`, through the same service policy and response validation as `fetchQuery`, and each result is published through `:cacheUpdated`.
   - Callers polling the same query share one loop, which runs at the smallest interval currently requested and stops when the last handle is stopped. `destroy` stops all polling.
   - `PollingHandle` and `PollingOptions` types are also available.
+- Add `setPollingGate` method to `BaseDataService` to pause polling while the client does not allow it ([#12045](https://github.com/MetaMask/core/pull/12045))
+  - This is meant for clients, not data service authors: build one `PollingGate` (an `isPollingAllowed` function plus a `subscribe` function for changes) from the conditions under which polling should stop, such as the wallet being locked, the UI being closed, the app being backgrounded, the device being offline or Basic Functionality being off, and pass it to each data service after constructing it.
+  - While the gate disallows polling, no polling timer runs and polling makes no requests. Handles stay valid, and when the gate allows polling again each query that is still being polled is fetched, unless the cache holds fresh data for it, and then refetched on its interval.
+  - The gate only governs polling. `fetchQuery`, `fetchInfiniteQuery` and `executeMutation` are not affected, and a data service with no gate set polls as before.
+  - The `PollingGate` type is also available.
 - Add support for Node.js 26 ([#10981](https://github.com/MetaMask/core/pull/10981))
 
 ### Changed
