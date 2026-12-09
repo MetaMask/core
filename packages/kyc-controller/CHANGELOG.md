@@ -9,9 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add the `kalshi_mfa_challenge` step to `KYC_STEPS` and `KycStep`, between `kalshi_email_link` and `kalshi_phone_link`, for a Kalshi email that already belongs to a Kalshi account ([#11990](https://github.com/MetaMask/core/pull/11990))
-  - Once a code has been sent, the step's `metadata` says where it went: `{ id: 'kalshi_mfa_challenge', metadata: { method, hint? } }`. Before the first send the step has no `metadata`
-  - Add the `KycVendorMfaChallenge` type (`{ method: string; hint?: string }`) for that metadata, and its schema to `KYC_STEP_METADATA_STRUCTS`. `method` is not narrowed, so a method this version does not know still validates, and metadata without a `method` turns the step into `{ id: 'error' }`
 - Add `users/link/challenge` to `KYC_VENDOR_SIGN_OPERATIONS`, signed for `/trade-api/v2/isv/users/link/challenge` with an empty body ([#11990](https://github.com/MetaMask/core/pull/11990))
 - Add `KycService.sendVendorMfaOtp` and `KycService.verifyVendorMfaOtp`, which post `{ signedRequest }` to `POST /sessions/{id}/onboarding/vendor-mfa/send-otp` and `.../vendor-mfa/verify-otp` ([#11990](https://github.com/MetaMask/core/pull/11990))
 - Add `VendorOnboardingController.sendVendorMfaOtp({ vendor })` and `verifyVendorMfaOtp({ vendor, code })`, also exposed as messenger actions ([#11990](https://github.com/MetaMask/core/pull/11990))
@@ -25,6 +22,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** Add the `kalshi_mfa_challenge` step to `KYC_STEPS`, `KycStep` and `KycStepObject`, between `kalshi_email_link` and `kalshi_phone_link`, for a Kalshi email that already belongs to a Kalshi account ([#11990](https://github.com/MetaMask/core/pull/11990))
+  - Code that handles every step, such as an exhaustive `switch` on `step.id`, must add a case for `kalshi_mfa_challenge`
+  - Once a code has been sent, the step's `metadata` says where it went: `{ id: 'kalshi_mfa_challenge', metadata: { method, hint? } }`. Before the first send the step has no `metadata`
+  - Add the `KycMfaChallengeStepMetadata` type (`{ method: string; hint?: string }`) for that metadata, and its schema to `KYC_STEP_METADATA_STRUCTS`. `method` is not narrowed, so a method this version does not know still validates, and metadata without a `method` turns the step into `{ id: 'error' }`
 - `VendorOnboardingController` keeps each step's `metadata` out of persisted state, state logs and debug snapshots, which keep only the step's `id`, because metadata such as the `kalshi_mfa_challenge` hint is masked personal data. After a restart the next step read brings it back ([#11990](https://github.com/MetaMask/core/pull/11990))
 
 ## [5.0.0]

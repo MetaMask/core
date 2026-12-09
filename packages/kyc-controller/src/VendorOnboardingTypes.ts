@@ -165,7 +165,7 @@ export type KycKalshiErrorCode = (typeof KYC_KALSHI_ERROR_CODES)[number];
  * `kalshi_mfa_challenge` comes after the email code when the email already
  * belongs to a Kalshi account. Kalshi sends a code to the account's own MFA
  * and the user enters it. Once a code has been sent, the step's `metadata`
- * says where it went (see {@link KycVendorMfaChallenge}). There is no number
+ * says where it went (see {@link KycMfaChallengeStepMetadata}). There is no number
  * to type, and a new account never gets this step.
  */
 export const KYC_STEPS = [
@@ -239,7 +239,7 @@ export type KycStepInfo = {
  * four digits or an obfuscated email. It is absent for an authenticator app,
  * which is sent nothing.
  */
-export type KycVendorMfaChallenge = {
+export type KycMfaChallengeStepMetadata = {
   method: string;
   hint?: string;
 };
@@ -306,7 +306,7 @@ export type KycStepMetadataById = Record<
   undefined
 > & {
   /** Where the code went. Absent until a code has been sent. */
-  kalshi_mfa_challenge: KycVendorMfaChallenge | undefined;
+  kalshi_mfa_challenge: KycMfaChallengeStepMetadata | undefined;
 };
 
 /**
