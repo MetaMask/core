@@ -2568,7 +2568,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
     if (!provider.fetchHistoricalCandles) {
       throw new Error('Historical candles not supported by provider');
     }
-    return provider.fetchHistoricalCandles(options);
+    return await provider.fetchHistoricalCandles(options);
   }
 
   subscribeToCandles(params: SubscribeCandlesParams): () => void {
