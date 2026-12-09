@@ -9,13 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `TypedDataUtils.normalizeTypedData` to convert the values of a V3 or V4 typed message to the values that are signed for them ([#00000](https://github.com/MetaMask/core/pull/00000))
+- Add `TypedDataUtils.normalizeTypedData` to convert the values of a V3 or V4 typed message to the values that are signed for them ([#12039](https://github.com/MetaMask/core/pull/12039))
   - Values that are not in a canonical format are converted. For example, an `address` that is a number, a short hex string or a decimal string is converted to the `0x`-prefixed, 20-byte hex address that is signed.
   - The hash of the normalized message is the same as the hash of the original message.
 
 ### Changed
 
-- Parse long non-hex `address` strings in V3 and V4 typed data in less time ([#00000](https://github.com/MetaMask/core/pull/00000))
+- Parse long non-hex `address` strings in V3 and V4 typed data in less time ([#12039](https://github.com/MetaMask/core/pull/12039))
 
 ## [11.0.0]
 
