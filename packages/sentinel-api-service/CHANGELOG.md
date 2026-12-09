@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add optional `sponsorship` field (`enabled`) to `SentinelNetwork` and `SentinelNetworkStruct` ([#11903](https://github.com/MetaMask/core/pull/11903))
+- Add optional `withExactExecutionBatchEnforcer` to `SentinelSimulationRequest['suggestFees']` to estimate EIP-7702 delegations with an `ExactExecutionBatchEnforcer` caveat ([#12035](https://github.com/MetaMask/core/pull/12035))
 
 ### Changed
 
