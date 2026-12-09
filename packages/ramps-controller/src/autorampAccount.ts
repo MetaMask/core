@@ -70,7 +70,7 @@ export type CreateAutorampRequest = Record<string, unknown>;
 /**
  * Crypto token and chain an autoramp delivers to.
  *
- * The controller owns the per-fiat default
+ * The {@link RampsController} owns the per-fiat default
  * ({@link getDefaultAutorampDestination}); neobank-proxy enforces the same
  * policy and rejects a mismatch, so the two change together.
  */
@@ -93,7 +93,7 @@ const USDC_ON_MONAD: AutorampDestination = {
   blockchain: 'Monad',
 };
 
-/** Default autoramp destination per source fiat. Unlisted fiats keep mUSD. */
+/** Default autoramp destination per source fiat. */
 const DEFAULT_AUTORAMP_DESTINATIONS: Readonly<
   Record<string, AutorampDestination>
 > = {
@@ -129,8 +129,8 @@ export function getDefaultAutorampDestination(
  *
  * @param walletAddress - Money Account address that receives the token.
  * @param sourceCurrencyCode - Fiat code placed in `source_currencies[0].code`.
- * @param destination - Destination token and chain. Defaults to
- * {@link getDefaultAutorampDestination} for the fiat.
+ * @param destination - Destination token and chain. Defaults to the
+ * destination {@link getDefaultAutorampDestination} returns for the fiat.
  * @returns MoonPay `POST /autoramps` market body.
  */
 export function buildAutorampRequest(
@@ -303,8 +303,8 @@ export type MusdAutorampDepositRailReadiness = AutorampDepositRailReadiness;
  * @param abilities - Customer abilities, e.g. `vbaCustomerAbilities`.
  * @param sourceCurrencyCode - Fiat code passed to
  * {@link buildAutorampRequest}.
- * @param destination - Destination token and chain. Defaults to
- * {@link getDefaultAutorampDestination} for the fiat.
+ * @param destination - Destination token and chain. Defaults to the
+ * destination {@link getDefaultAutorampDestination} returns for the fiat.
  * @returns The autoramp readiness.
  */
 export function getAutorampDepositRailReadiness(
