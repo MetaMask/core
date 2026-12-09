@@ -9,9 +9,11 @@ import type {
 
 import type { ActivityItem, TokenAmount } from '../types.js';
 import {
+  erc20TransferMethodId,
   nativeTokenAddress,
   supplyMethodIds,
   swapsWrappedTokensAddresses,
+  spamTokenTransferTransactionType,
   withdrawMethodIds,
   wrapMethodIds,
 } from './constants.js';
@@ -262,6 +264,31 @@ function mapIndexedTransaction({
     transactionCategory === 'STANDARD' ||
     hasNativeTransferWithoutMethod
   ) {
+    if (
+      isSpoofedOutgoingTransfer({
+        transaction,
+        subjectAddress,
+        sentTransfer,
+        normalizedMethodId,
+      })
+    ) {
+      // Do not present a third party's spoofed Transfer event as a send by
+      // the subject (address poisoning). Keep it visible as a contract
+      // interaction, without a token amount that would read as an outflow.
+      return {
+        type: 'contractInteraction',
+        ...common,
+        data: {
+          methodId,
+          from,
+          to: transaction.to,
+          transactionCategory,
+          transactionProtocol: transaction.transactionProtocol,
+          fees,
+        },
+      };
+    }
+
     const isReceive =
       Boolean(receivedTransfer && !sentTransfer) ||
       (equalsIgnoreCase(transaction.to, subjectAddress) &&
@@ -461,4 +488,43 @@ function mapIndexedTransaction({
       fees,
     },
   };
+}
+
+/**
+ * Detects an outgoing transfer the subject did not make: a Transfer event that
+ * lists the subject as the sender in a transaction someone else signed, which
+ * is how address-poisoning tokens fake "sent" activity.
+ *
+ * Only two signals are treated as conclusive, so that genuine third-party
+ * moves of the subject's tokens (for example an approved spender calling
+ * `transferFrom`, or an intent settled by a solver) are still shown as sends:
+ * - the Accounts API classifies the transaction as a spam token transfer, or
+ * - the call is ERC-20 `transfer`, which can only move the caller's balance.
+ *
+ * @param options - Options bag.
+ * @param options.transaction - The indexed transaction.
+ * @param options.subjectAddress - The account the activity is mapped for.
+ * @param options.sentTransfer - The transfer that lists the subject as sender.
+ * @param options.normalizedMethodId - Lowercased method id of the call.
+ * @returns Whether the outgoing transfer should not be shown as a send.
+ */
+function isSpoofedOutgoingTransfer({
+  transaction,
+  subjectAddress,
+  sentTransfer,
+  normalizedMethodId,
+}: {
+  transaction: IndexedTransaction;
+  subjectAddress: string;
+  sentTransfer: IndexedValueTransfer | undefined;
+  normalizedMethodId: string;
+}): boolean {
+  if (!sentTransfer || equalsIgnoreCase(transaction.from, subjectAddress)) {
+    return false;
+  }
+
+  return (
+    transaction.transactionType === spamTokenTransferTransactionType ||
+    normalizedMethodId === erc20TransferMethodId
+  );
 }

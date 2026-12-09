@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Classify local `perpsLighterDeposit` and `perpsLighterDepositAndOrder` transactions as Perps add-funds activity and `perpsLighterWithdraw` as Perps withdrawal activity. ([#11986](https://github.com/MetaMask/core/pull/11986))
+- Map spoofed outgoing ERC-20 Transfer events (address poisoning) to `contractInteraction` instead of `send` when the subject did not sign the transaction and it is an ERC-20 `transfer` call or classified as `SPAM_TOKEN_TRANSFER` ([#11847](https://github.com/MetaMask/core/pull/11847))
 
 ## [3.5.0]
 
