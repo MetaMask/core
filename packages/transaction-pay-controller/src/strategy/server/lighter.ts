@@ -4,10 +4,7 @@ import { createModuleLogger } from '@metamask/utils';
 
 import { PaymentOverride } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
-import type {
-  QuoteRequest,
-  TransactionPayControllerMessenger,
-} from '../../types.js';
+import type { TransactionPayControllerMessenger } from '../../types.js';
 import type {
   ServerLighterTransferStep,
   ServerQuote,
@@ -60,43 +57,82 @@ type LighterAccountsByL1AddressResponse = {
   sub_accounts?: { account_type: number; index: number }[];
 };
 
+/** Values of a quote that identify a Lighter deposit or withdrawal. */
+type LighterQuoteValues = {
+  /** Payment override of the quote, if any. */
+  paymentOverride?: PaymentOverride;
+
+  /** CAIP-19 asset type of the source asset. */
+  sourceAssetId?: string;
+
+  /** CAIP-19 asset type declared for the target, if any. */
+  targetAssetIdOverride?: string;
+};
+
 /**
  * Utilities for normalizing Lighter perps deposit requests.
  */
 export class LighterNormalizer {
   /**
-   * Checks if a quote request targets Lighter perps, either through the
+   * Checks if a quote targets Lighter perps, either through the
    * `perpsLighter` payment override or the Lighter asset the client declared
    * on the required asset. The latter leaves the payment override free, for
    * example for a Money Account.
    *
-   * @param request - Quote request from the transaction-pay controller.
-   * @returns Whether the request is for Lighter perps.
+   * @param values - Values of the quote.
+   * @param values.paymentOverride - Payment override of the quote, if any.
+   * @param values.targetAssetIdOverride - CAIP-19 asset type declared for the
+   * target, if any.
+   * @returns Whether the quote is for Lighter perps.
    */
-  static isLighterRequest(request: QuoteRequest): boolean {
+  static isLighterRequest({
+    paymentOverride,
+    targetAssetIdOverride,
+  }: Pick<
+    LighterQuoteValues,
+    'paymentOverride' | 'targetAssetIdOverride'
+  >): boolean {
     return (
-      request.paymentOverride === PaymentOverride.PerpsLighter ||
-      isLighterAsset(request.targetAssetIdOverride)
+      paymentOverride === PaymentOverride.PerpsLighter ||
+      isLighterAsset(targetAssetIdOverride)
     );
   }
 
   /**
-   * Normalizes a Lighter perps deposit request.
+   * Gets the target of a Lighter perps deposit.
    *
    * Rewrites the target to use a placeholder asset that maps to the Lighter
    * perps USDC asset in the server strategy. The recipient is handled
    * separately in buildServerQuoteRequest.
    *
-   * @param request - Quote request from the transaction-pay controller.
-   * @returns Normalized request with Lighter-specific target overrides.
+   * @param options - Options bag.
+   * @param options.paymentOverride - Payment override of the quote, if any.
+   * @param options.targetAssetIdOverride - CAIP-19 asset type declared for the
+   * target, if any.
+   * @param options.targetChainId - Chain ID of the target token.
+   * @param options.targetTokenAddress - Address of the target token.
+   * @returns The Lighter target, or the original target if not a Lighter
+   * deposit.
    */
-  static normalizeLighterRequest(request: QuoteRequest): QuoteRequest {
-    if (!LighterNormalizer.isLighterRequest(request)) {
-      return request;
+  static getLighterTarget({
+    paymentOverride,
+    targetAssetIdOverride,
+    targetChainId,
+    targetTokenAddress,
+  }: Pick<LighterQuoteValues, 'paymentOverride' | 'targetAssetIdOverride'> & {
+    targetChainId: Hex;
+    targetTokenAddress: Hex;
+  }): { targetChainId: Hex; targetTokenAddress: Hex } {
+    if (
+      !LighterNormalizer.isLighterRequest({
+        paymentOverride,
+        targetAssetIdOverride,
+      })
+    ) {
+      return { targetChainId, targetTokenAddress };
     }
 
     return {
-      ...request,
       targetChainId: SERVER_LIGHTER_CHAIN_ID,
       targetTokenAddress: SERVER_LIGHTER_PERPS_USDC_ADDRESS,
     };
@@ -149,16 +185,17 @@ export function isLighterAsset(assetId: string | undefined): boolean {
 }
 
 /**
- * Check if the source of a quote request is a Lighter balance, as declared by
- * the client on the required asset.
+ * Check if the source of a quote is a Lighter balance, as declared by the
+ * client on the required asset.
  *
- * @param request - Quote request from the transaction-pay controller.
- * @returns Whether the request withdraws from Lighter.
+ * @param values - Values of the quote.
+ * @param values.sourceAssetId - CAIP-19 asset type of the source asset.
+ * @returns Whether the quote withdraws from Lighter.
  */
-export function isLighterSourceRequest(
-  request: Pick<QuoteRequest, 'sourceAssetId'>,
-): boolean {
-  return isLighterAsset(request.sourceAssetId);
+export function isLighterSourceRequest({
+  sourceAssetId,
+}: Pick<LighterQuoteValues, 'sourceAssetId'>): boolean {
+  return isLighterAsset(sourceAssetId);
 }
 
 /** Changes a Lighter request makes to the server quote request. */
@@ -174,12 +211,12 @@ type LighterRequestOverrides = {
  * Get the changes a Lighter deposit or withdrawal makes to the server quote
  * request, since Lighter identifies accounts by index rather than address.
  *
- * @param request - Normalized quote request.
+ * @param request - Values of the quote.
  * @param executionAccount - EVM address that owns the Lighter account.
  * @returns The overrides, or undefined if the request does not involve Lighter.
  */
 export async function processLighterRequest(
-  request: QuoteRequest,
+  request: LighterQuoteValues,
   executionAccount: Hex,
 ): Promise<LighterRequestOverrides | undefined> {
   const isDeposit = LighterNormalizer.isLighterRequest(request);

@@ -11,8 +11,8 @@ import type { QuoteRequest } from '../types.js';
 import {
   isPerpsDepositRequest,
   isPerpsDepositTransaction,
-  normalizePerpsDepositRequest,
-  normalizePerpsWithdrawRequest,
+  getPerpsDepositTarget,
+  getPerpsWithdrawSource,
 } from './perps.js';
 
 const BRIDGE_ADDRESS_LOWER = '0x2df1c51e09aecf9cacb7bc98cb1742757f163df7';
@@ -187,16 +187,21 @@ describe('utils/perps', () => {
     });
   });
 
-  describe('normalizePerpsDepositRequest', () => {
+  describe('getPerpsDepositTarget', () => {
+    const TARGET_MOCK = {
+      targetAmountMinimum: baseRequest.targetAmountMinimum,
+      targetChainId: baseRequest.targetChainId,
+      targetTokenAddress: baseRequest.targetTokenAddress,
+    };
+
     it('rewrites target chain, token, and amount for a perps deposit', () => {
-      const result = normalizePerpsDepositRequest(
-        baseRequest,
-        bridgeTransferTransaction,
-        HYPERCORE_ADDRESS_MOCK,
-      );
+      const result = getPerpsDepositTarget({
+        ...TARGET_MOCK,
+        hypercoreUsdcAddress: HYPERCORE_ADDRESS_MOCK,
+        transaction: bridgeTransferTransaction,
+      });
 
       expect(result).toStrictEqual({
-        ...baseRequest,
         targetAmountMinimum: '100000000',
         targetChainId: CHAIN_ID_HYPERCORE,
         targetTokenAddress: HYPERCORE_ADDRESS_MOCK,
@@ -204,65 +209,71 @@ describe('utils/perps', () => {
     });
 
     it('shifts the target amount to the given decimals', () => {
-      const result = normalizePerpsDepositRequest(
-        baseRequest,
-        bridgeTransferTransaction,
-        HYPERCORE_ADDRESS_MOCK,
-        6,
-      );
+      const result = getPerpsDepositTarget({
+        ...TARGET_MOCK,
+        hypercoreUsdcAddress: HYPERCORE_ADDRESS_MOCK,
+        targetDecimals: 6,
+        transaction: bridgeTransferTransaction,
+      });
 
       expect(result.targetAmountMinimum).toBe('1000000');
     });
 
-    it('returns the original request when not a perps deposit', () => {
-      const result = normalizePerpsDepositRequest(
-        baseRequest,
-        innocuousTransaction,
-        HYPERCORE_ADDRESS_MOCK,
-      );
+    it('returns the original target when not a perps deposit', () => {
+      const result = getPerpsDepositTarget({
+        ...TARGET_MOCK,
+        hypercoreUsdcAddress: HYPERCORE_ADDRESS_MOCK,
+        transaction: innocuousTransaction,
+      });
 
-      expect(result).toBe(baseRequest);
+      expect(result).toStrictEqual(TARGET_MOCK);
     });
   });
 
-  describe('normalizePerpsWithdrawRequest', () => {
-    it('rewrites source chain, token, and amount when isHyperliquidSource is true', () => {
-      const withdrawRequest: QuoteRequest = {
-        ...baseRequest,
-        isHyperliquidSource: true,
-        sourceAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
-        sourceTokenAmount: '1000000',
-      };
+  describe('getPerpsWithdrawSource', () => {
+    const SOURCE_MOCK = {
+      from: baseRequest.from,
+      sourceAccountId: baseRequest.sourceAccountId,
+      sourceAmountRaw: '1000000',
+      sourceAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
+    } as const;
 
-      const result = normalizePerpsWithdrawRequest(
-        withdrawRequest,
-        HYPERCORE_ADDRESS_MOCK,
-      );
+    it('rewrites source chain, token, and amount when isHyperliquidSource is true', () => {
+      const result = getPerpsWithdrawSource({
+        ...SOURCE_MOCK,
+        hypercoreUsdcAddress: HYPERCORE_ADDRESS_MOCK,
+        isHyperliquidSource: true,
+      });
 
       expect(result).toStrictEqual({
-        ...withdrawRequest,
-        sourceAccountId: `eip155:1337:${withdrawRequest.from}`,
+        sourceAccountId: `eip155:1337:${baseRequest.from}`,
+        sourceAmountRaw: '100000000',
         sourceAssetId: `eip155:1337/erc20:${HYPERCORE_ADDRESS_MOCK}`,
-        sourceTokenAmount: '100000000',
       });
     });
 
     it('preserves an empty source amount', () => {
-      const result = normalizePerpsWithdrawRequest(
-        { ...baseRequest, isHyperliquidSource: true, sourceTokenAmount: '' },
-        HYPERCORE_ADDRESS_MOCK,
-      );
+      const result = getPerpsWithdrawSource({
+        ...SOURCE_MOCK,
+        hypercoreUsdcAddress: HYPERCORE_ADDRESS_MOCK,
+        isHyperliquidSource: true,
+        sourceAmountRaw: '',
+      });
 
-      expect(result.sourceTokenAmount).toBe('');
+      expect(result.sourceAmountRaw).toBe('');
     });
 
-    it('returns the original request when isHyperliquidSource is not set', () => {
-      const result = normalizePerpsWithdrawRequest(
-        baseRequest,
-        HYPERCORE_ADDRESS_MOCK,
-      );
+    it('returns the original source when isHyperliquidSource is not set', () => {
+      const result = getPerpsWithdrawSource({
+        ...SOURCE_MOCK,
+        hypercoreUsdcAddress: HYPERCORE_ADDRESS_MOCK,
+      });
 
-      expect(result).toBe(baseRequest);
+      expect(result).toStrictEqual({
+        sourceAccountId: SOURCE_MOCK.sourceAccountId,
+        sourceAmountRaw: SOURCE_MOCK.sourceAmountRaw,
+        sourceAssetId: SOURCE_MOCK.sourceAssetId,
+      });
     });
   });
 });

@@ -1,9 +1,9 @@
+import type { CaipAssetType, Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import { projectLogger } from '../logger.js';
 import type {
-  QuoteRequest,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../types.js';
@@ -39,6 +39,9 @@ export type MaxGasStationQuoteDetails = {
  * Callbacks bridging the max gas station flow to a specific strategy.
  */
 export type MaxGasStationRequest<OriginalQuote> = {
+  /** Account paying origin gas. */
+  from: Hex;
+
   /** Map a strategy quote to the details the flow needs. */
   getQuoteDetails: (
     quote: TransactionPayQuote<OriginalQuote>,
@@ -49,19 +52,22 @@ export type MaxGasStationRequest<OriginalQuote> = {
   /** Quote for the full max source amount. */
   quote: TransactionPayQuote<OriginalQuote>;
 
-  /** Fetch a quote for an adjusted request from the same provider. */
+  /** Fetch a quote for an adjusted source amount from the same provider. */
   requote: (
-    request: QuoteRequest,
+    sourceAmountRaw: string,
   ) => Promise<TransactionPayQuote<OriginalQuote>>;
+
+  /** Raw source amount of the original max quote. */
+  sourceAmountRaw: string;
+
+  /** CAIP-19 asset type of the source asset. */
+  sourceAssetId: CaipAssetType;
 };
 
-type MaxGasStationContext<OriginalQuote> = Pick<
+type MaxGasStationContext<OriginalQuote> = Omit<
   MaxGasStationRequest<OriginalQuote>,
-  'getQuoteDetails' | 'messenger' | 'requote'
-> & {
-  /** Request of the original max quote, captured before any re-quote. */
-  request: QuoteRequest;
-};
+  'quote'
+>;
 
 /**
  * Re-quote a max-amount flow so origin gas can be paid from the source token.
@@ -83,13 +89,8 @@ type MaxGasStationContext<OriginalQuote> = Pick<
 export async function getMaxGasStationQuote<OriginalQuote>(
   request: MaxGasStationRequest<OriginalQuote>,
 ): Promise<TransactionPayQuote<OriginalQuote>> {
-  const { getQuoteDetails, messenger, quote, requote } = request;
-  const context: MaxGasStationContext<OriginalQuote> = {
-    getQuoteDetails,
-    messenger,
-    request: quote.request,
-    requote,
-  };
+  const { quote, ...context } = request;
+  const { from, getQuoteDetails, messenger, sourceAssetId } = context;
   const details = getQuoteDetails(quote);
 
   if (details.isGasless) {
@@ -105,8 +106,8 @@ export async function getMaxGasStationQuote<OriginalQuote>(
       ? undefined
       : quote.fees.sourceNetwork.max.raw,
     request: {
-      from: context.request.from,
-      sourceChainId: getEvmQuoteSource(context.request).chainId,
+      from,
+      sourceChainId: getEvmQuoteSource({ sourceAssetId }).chainId,
     },
   });
 
@@ -117,7 +118,7 @@ export async function getMaxGasStationQuote<OriginalQuote>(
     );
   }
 
-  const sourceAmount = new BigNumber(context.request.sourceTokenAmount);
+  const sourceAmount = new BigNumber(context.sourceAmountRaw);
   const probeGasCost = await getProbeGasCost(context);
 
   if (!probeGasCost) {
@@ -165,19 +166,16 @@ export async function getMaxGasStationQuote<OriginalQuote>(
 async function getAdjustedQuote<OriginalQuote>(
   adjustedSourceAmount: BigNumber,
   reservedGasCost: BigNumber,
-  { request, requote }: MaxGasStationContext<OriginalQuote>,
+  { requote, sourceAmountRaw }: MaxGasStationContext<OriginalQuote>,
 ): Promise<TransactionPayQuote<OriginalQuote> | undefined> {
   log('Requesting adjusted max quote', {
     adjustedAmount: adjustedSourceAmount.toString(10),
     gasCostInSourceToken: reservedGasCost.toString(10),
-    originalAmount: request.sourceTokenAmount,
+    originalAmount: sourceAmountRaw,
   });
 
   try {
-    return await requote({
-      ...request,
-      sourceTokenAmount: adjustedSourceAmount.toFixed(0, BigNumber.ROUND_DOWN),
-    });
+    return await requote(adjustedSourceAmount.toFixed(0, BigNumber.ROUND_DOWN));
   } catch (error) {
     log('Adjusted quote request failed', { error });
     return undefined;
@@ -231,9 +229,16 @@ function getAdjustedQuoteValidationError<OriginalQuote>({
 async function getProbeGasCost<OriginalQuote>(
   context: MaxGasStationContext<OriginalQuote>,
 ): Promise<BigNumber | undefined> {
-  const { getQuoteDetails, messenger, request, requote } = context;
+  const {
+    from,
+    getQuoteDetails,
+    messenger,
+    requote,
+    sourceAmountRaw,
+    sourceAssetId,
+  } = context;
   const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
-    getEvmQuoteSource(request);
+    getEvmQuoteSource({ sourceAssetId });
   const sourceToken = getTokenInfo(
     messenger,
     sourceTokenAddress,
@@ -244,24 +249,21 @@ async function getProbeGasCost<OriginalQuote>(
     return undefined;
   }
 
-  const probeAmount = getProbeAmount(
-    request.sourceTokenAmount,
-    sourceToken.decimals,
-  );
+  const probeAmount = getProbeAmount(sourceAmountRaw, sourceToken.decimals);
 
-  if (!probeAmount || probeAmount === request.sourceTokenAmount) {
+  if (!probeAmount || probeAmount === sourceAmountRaw) {
     return undefined;
   }
 
   log('Requesting probe quote for gas station estimation', {
-    originalSourceAmount: request.sourceTokenAmount,
+    originalSourceAmount: sourceAmountRaw,
     probeAmount,
   });
 
   let probeQuote: TransactionPayQuote<OriginalQuote> | undefined;
 
   try {
-    probeQuote = await requote({ ...request, sourceTokenAmount: probeAmount });
+    probeQuote = await requote(probeAmount);
   } catch (error) {
     log('Probe quote request failed', { error });
     return undefined;
@@ -288,7 +290,7 @@ async function getProbeGasCost<OriginalQuote>(
   const gasStationCost = await resolveGasStationCost({
     messenger,
     request: {
-      from: request.from,
+      from,
       sourceChainId,
       sourceTokenAddress,
     },

@@ -12,10 +12,7 @@ import {
   POLYGON_USDCE_ADDRESS,
 } from '../../constants.js';
 import { projectLogger } from '../../logger.js';
-import type {
-  QuoteRequest,
-  TransactionPayControllerMessenger,
-} from '../../types.js';
+import type { TransactionPayControllerMessenger } from '../../types.js';
 import type { QuoteSimulation } from '../simulation.js';
 import { getLiveTokenBalance } from '../token.js';
 import {
@@ -48,16 +45,29 @@ export type DepositWalletWithdrawRequest = {
 
 type DepositWalletCall = { target: Hex; data: Hex };
 
+/** Quote values identifying a Predict withdraw and its Safe proxy. */
+type PredictWithdrawRequest = {
+  /** Whether the withdraw is funded from a Polymarket deposit wallet. */
+  isPolymarketDepositWallet?: boolean;
+
+  /** Whether this is a post-quote flow. */
+  isPostQuote?: boolean;
+
+  /** Safe proxy holding the source token, if any. */
+  refundTo?: Hex;
+};
+
 /**
  * Whether a quote request + transaction represent a Predict withdraw post-quote
  * flow.
  *
- * @param request - Quote request.
+ * @param request - Quote values.
+ * @param request.isPostQuote - Whether this is a post-quote flow.
  * @param transaction - Original transaction metadata.
  * @returns True when this is a Predict withdraw post-quote flow.
  */
 export function isPredictWithdraw(
-  request: QuoteRequest,
+  request: { isPostQuote?: boolean },
   transaction: TransactionMeta,
 ): boolean {
   return Boolean(
@@ -74,14 +84,14 @@ export function isPredictWithdraw(
  * lives in the Safe (carried as `request.refundTo`), and swap-only routes keep
  * the EOA `from` because DEX aggregators reject contract callers.
  *
- * @param request - Quote request.
+ * @param request - Quote values.
  * @param transaction - Original transaction metadata.
  * @param hasDepositStep - Whether the quote routes through a deposit step.
  * @returns The Safe proxy address, or `undefined` when the default EOA `from`
  * should be used.
  */
 export function getPredictWithdrawSafeAddress(
-  request: QuoteRequest,
+  request: PredictWithdrawRequest,
   transaction: TransactionMeta,
   hasDepositStep: boolean,
 ): Hex | undefined {
@@ -103,12 +113,12 @@ export function getPredictWithdrawSafeAddress(
  * withdraw route: the source token lives in the Safe and the EOA is empty until
  * the Safe call runs mid-batch.
  *
- * @param request - Quote request.
+ * @param request - Quote values.
  * @param transaction - Original transaction metadata.
  * @returns The Safe proxy address, or `undefined` for other flows.
  */
 export function getPredictWithdrawFeeTokenAccount(
-  request: QuoteRequest,
+  request: PredictWithdrawRequest,
   transaction: TransactionMeta,
 ): Hex | undefined {
   return isPredictWithdraw(request, transaction) ? request.refundTo : undefined;

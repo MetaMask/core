@@ -4,16 +4,12 @@ import type {
   GasFeeToken,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
+import type { CaipAssetType, Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import { projectLogger } from '../logger.js';
-import type {
-  Amount,
-  QuoteRequest,
-  TransactionPayControllerMessenger,
-} from '../types.js';
+import type { Amount, TransactionPayControllerMessenger } from '../types.js';
 import { getFeatureFlags, isEIP7702Chain } from './feature-flags.js';
 import { calculateGasFeeTokenCost } from './gas.js';
 import { getEvmQuoteSource, getNativeToken, getTokenBalance } from './token.js';
@@ -180,7 +176,7 @@ type SponsorshipRequest = {
   /** Whether the paying account can sign EIP-7702 authorizations. */
   accountSupports7702: boolean | undefined;
 
-  request: Pick<QuoteRequest, 'sourceAssetId' | 'targetChainId'>;
+  request: { sourceAssetId: CaipAssetType; targetChainId: Hex };
 
   transaction: Pick<TransactionMeta, 'chainId' | 'isGasFeeSponsored'>;
 };

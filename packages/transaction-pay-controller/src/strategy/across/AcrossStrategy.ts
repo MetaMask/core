@@ -16,9 +16,14 @@ import {
   isPerpsDepositTransaction,
 } from '../../utils/perps.js';
 import {
-  getEvmQuoteSource,
-  isDirectEvmQuoteRequest,
-} from '../../utils/token.js';
+  getQuoteFrom,
+  getQuoteIsTrueExactOutput,
+  getQuoteSourceAmount,
+  getQuoteSourceAssetId,
+  getQuoteTarget,
+  isDirectEvmQuote,
+} from '../../utils/quote-request.js';
+import { getEvmQuoteSource } from '../../utils/token.js';
 import { getAcrossDestination } from './across-actions.js';
 import { getAcrossQuotes } from './across-quotes.js';
 import { submitAcrossQuotes } from './across-submit.js';
@@ -28,72 +33,62 @@ import type { AcrossQuote } from './types.js';
 
 export class AcrossStrategy implements PayStrategy<AcrossQuote> {
   supports(request: PayStrategyGetQuotesRequest): boolean {
-    const config = getPayStrategiesConfig(request.messenger);
+    const { messenger, transaction, transactionData } = request;
+    const config = getPayStrategiesConfig(messenger);
 
     if (!config.across.enabled) {
       return false;
     }
 
-    if (!request.requests.every(isDirectEvmQuoteRequest)) {
+    if (!getQuoteSourceAmount(request) || !isDirectEvmQuote(request)) {
       return false;
     }
 
-    if (
-      request.requests.some((singleRequest) => singleRequest.isTrueExactOutput)
-    ) {
+    if (getQuoteIsTrueExactOutput(request)) {
       return false;
     }
 
-    const actionableRequests = request.requests.filter(isAcrossQuoteRequest);
-
-    if (actionableRequests.length === 0) {
+    if (!isAcrossQuoteRequest(request)) {
       return false;
     }
 
-    if (isPerpsDepositTransaction(request.transaction)) {
-      const supportsPerpsDeposit = actionableRequests.every((singleRequest) =>
-        isPerpsDepositRequest(singleRequest, request.transaction),
+    const { isPostQuote } = transactionData;
+    const sourceAssetId = getQuoteSourceAssetId(request);
+    const { targetChainId, targetTokenAddress } = getQuoteTarget(request);
+
+    if (isPerpsDepositTransaction(transaction)) {
+      const supportsPerpsDeposit = isPerpsDepositRequest(
+        { isPostQuote, targetChainId, targetTokenAddress },
+        transaction,
       );
 
       if (!supportsPerpsDeposit) {
         return false;
       }
-    } else {
+    } else if (getEvmQuoteSource({ sourceAssetId }).chainId === targetChainId) {
       // Across doesn't support same-chain swaps (e.g. mUSD conversions).
-      const hasSameChainRequest = actionableRequests.some(
-        (singleRequest) =>
-          getEvmQuoteSource(singleRequest).chainId ===
-          singleRequest.targetChainId,
-      );
-
-      if (hasSameChainRequest) {
-        return false;
-      }
-    }
-
-    if (
-      hasUnsupportedTransactionAuthorizationList(
-        request.transaction,
-        actionableRequests,
-      )
-    ) {
       return false;
     }
 
-    return actionableRequests.every((singleRequest) => {
-      if (singleRequest.isPostQuote) {
-        return hasTransactionType(request.transaction, [
-          TransactionType.predictWithdraw,
-        ]);
-      }
+    if (hasUnsupportedTransactionAuthorizationList(transaction, isPostQuote)) {
+      return false;
+    }
 
-      try {
-        getAcrossDestination(request.transaction, singleRequest);
-        return true;
-      } catch {
-        return false;
-      }
-    });
+    if (isPostQuote) {
+      return hasTransactionType(transaction, [TransactionType.predictWithdraw]);
+    }
+
+    try {
+      getAcrossDestination(transaction, {
+        from: getQuoteFrom(request),
+        isPostQuote,
+        targetChainId,
+        targetTokenAddress,
+      });
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   checkQuoteSupport(

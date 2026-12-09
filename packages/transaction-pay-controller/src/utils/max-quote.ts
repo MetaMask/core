@@ -1,11 +1,11 @@
 import { toHex } from '@metamask/controller-utils';
 import type { TransactionMeta } from '@metamask/transaction-controller';
+import type { CaipAssetType, Hex } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import type {
   PayStrategyGetQuotesRequest,
   PayStrategyGetRefreshIntervalRequest,
-  QuoteRequest,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../types.js';
@@ -17,6 +17,8 @@ import {
 } from './feature-flags.js';
 import { getMaxGasStationQuote } from './max-gas-station.js';
 import type { MaxGasStationQuoteDetails } from './max-gas-station.js';
+import { getQuoteAtomic } from './quote-request.js';
+import type { QuoteAmounts } from './quote-request.js';
 import { getEvmQuoteSource, getTokenInfo } from './token.js';
 import { getTransaction } from './transaction.js';
 import { QuoteError } from './validation.js';
@@ -39,9 +41,6 @@ export type MaxQuoteDetails = MaxGasStationQuoteDetails & {
  * Callbacks bridging the max flow to a specific strategy.
  */
 export type MaxQuotesRequest<OriginalQuote> = {
-  /** Full quote context, including the original transaction. */
-  fullRequest: PayStrategyGetQuotesRequest;
-
   /** Map a strategy quote to the details the flow needs. */
   getQuoteDetails: (
     quote: TransactionPayQuote<OriginalQuote>,
@@ -50,23 +49,39 @@ export type MaxQuotesRequest<OriginalQuote> = {
   /**
    * Fetch quotes from every available provider.
    *
-   * The transaction is the original, or a copy whose calls are re-encoded for
-   * an atomic max amount. Embedded calls must be built from it.
+   * The request carries the atomic flag to quote with, and the original
+   * transaction or a copy whose calls are re-encoded for an atomic max amount.
+   * Embedded calls must be built from it.
    */
   getQuotes: (
-    request: QuoteRequest,
-    transaction: TransactionMeta,
+    request: PayStrategyGetQuotesRequest,
+    amounts: QuoteAmounts,
   ) => Promise<TransactionPayQuote<OriginalQuote>[]>;
 
   /** Fetch a quote from the same provider as an existing quote. */
   requote: (
     quote: TransactionPayQuote<OriginalQuote>,
-    request: QuoteRequest,
-    transaction: TransactionMeta,
+    request: PayStrategyGetQuotesRequest,
+    amounts: QuoteAmounts,
   ) => Promise<TransactionPayQuote<OriginalQuote>>;
 
-  /** Max-amount quote request. */
-  request: QuoteRequest;
+  /** Max-amount strategy quote request. */
+  request: PayStrategyGetQuotesRequest;
+
+  /** Raw source amount to quote, in provider units. */
+  sourceAmountRaw: string;
+
+  /** CAIP-19 asset type of the source asset. */
+  sourceAssetId: CaipAssetType;
+
+  /** Minimum amount of the target token, in provider units. */
+  targetAmountMinimum: string;
+
+  /** Chain ID of the target token. */
+  targetChainId: Hex;
+
+  /** Address of the target token. */
+  targetTokenAddress: Hex;
 
   /**
    * Validate an atomic quote before it is returned.
@@ -78,6 +93,17 @@ export type MaxQuotesRequest<OriginalQuote> = {
     quote: TransactionPayQuote<OriginalQuote>,
   ) => Promise<void>;
 };
+
+/** Values of a max request, excluding its strategy callbacks. */
+type MaxRequestValues = Pick<
+  MaxQuotesRequest<unknown>,
+  | 'request'
+  | 'sourceAmountRaw'
+  | 'sourceAssetId'
+  | 'targetAmountMinimum'
+  | 'targetChainId'
+  | 'targetTokenAddress'
+>;
 
 /**
  * Fetch quotes that spend the whole source balance.
@@ -101,19 +127,32 @@ export type MaxQuotesRequest<OriginalQuote> = {
 export async function getMaxQuotes<OriginalQuote>(
   options: MaxQuotesRequest<OriginalQuote>,
 ): Promise<TransactionPayQuote<OriginalQuote>[]> {
-  const { fullRequest, getQuotes, request } = options;
-  const { messenger, transaction } = fullRequest;
+  const { getQuotes, request } = options;
+  const { messenger, transaction, transactionData } = request;
+  const amounts = getMaxAmounts(options);
+  const atomic = getQuoteAtomic(request);
 
-  if (!isAtomicMaxSupported({ messenger, request, transaction })) {
+  if (
+    !isAtomicMaxSupported({
+      isPostQuote: transactionData.isPostQuote,
+      messenger,
+      transaction,
+    })
+  ) {
     // Only the atomic flows below may produce an atomic max quote.
     const nonAtomicRequest =
-      request.atomic === true ? { ...request, atomic: undefined } : request;
+      atomic === true ? withAtomic(request, undefined) : request;
 
-    const quotes = await getQuotes(nonAtomicRequest, transaction);
-    return Promise.all(quotes.map((quote) => withGasStation(quote, options)));
+    const quotes = await getQuotes(nonAtomicRequest, amounts);
+
+    return Promise.all(
+      quotes.map((quote) =>
+        withGasStation(quote, nonAtomicRequest, amounts, options),
+      ),
+    );
   }
 
-  if (request.atomic === false) {
+  if (atomic === false) {
     return getPromotedQuotes(options);
   }
 
@@ -128,36 +167,21 @@ export async function getMaxQuotes<OriginalQuote>(
  * it must agree with the routing in {@link getMaxQuotes}.
  *
  * @param options - Options bag.
+ * @param options.isPostQuote - Whether this is a post-quote flow.
  * @param options.messenger - Controller messenger.
- * @param options.request - Quote request.
  * @param options.transaction - Transaction being quoted.
  * @returns Whether atomic max quoting is supported.
  */
 export function isAtomicMaxSupported({
+  isPostQuote,
   messenger,
-  request,
   transaction,
 }: {
+  isPostQuote?: boolean;
   messenger: TransactionPayControllerMessenger;
-  request: Pick<QuoteRequest, 'isPostQuote'>;
   transaction?: TransactionMeta;
 }): boolean {
-  return (
-    request.isPostQuote !== true && isAtomicMaxEnabled(messenger, transaction)
-  );
-}
-
-/**
- * Whether a quote is an atomic max quote from {@link getMaxQuotes}, so it was
- * already validated by `validateAtomicQuote`.
- *
- * @param quote - Quote to check.
- * @returns Whether the quote is an atomic max quote.
- */
-export function isAtomicMaxQuote(
-  quote: Pick<TransactionPayQuote<unknown>, 'request'>,
-): boolean {
-  return quote.request.isMaxAmount === true && quote.request.atomic === true;
+  return isPostQuote !== true && isAtomicMaxEnabled(messenger, transaction);
 }
 
 /**
@@ -187,22 +211,17 @@ export function getMaxAmountRefreshInterval(
 async function getAtomicFirstQuotes<OriginalQuote>(
   options: MaxQuotesRequest<OriginalQuote>,
 ): Promise<TransactionPayQuote<OriginalQuote>[]> {
-  const {
-    fullRequest,
-    getQuoteDetails,
-    getQuotes,
-    request,
-    requote,
-    validateAtomicQuote,
-  } = options;
+  const { getQuoteDetails, getQuotes, request, requote, validateAtomicQuote } =
+    options;
+
+  const amounts = getMaxAmounts(options);
 
   const atomic = await buildAtomicMaxRequest({
-    amount: getFixedRateTargetAmount(fullRequest.messenger, request),
-    fullRequest,
-    request,
+    amount: getFixedRateTargetAmount(options),
+    options,
   });
 
-  const quotes = await getQuotes(atomic.request, atomic.transaction);
+  const quotes = await getQuotes(atomic.request, atomic.amounts);
 
   return Promise.all(
     quotes.map(async (quote) => {
@@ -210,11 +229,12 @@ async function getAtomicFirstQuotes<OriginalQuote>(
       // balance and the calls run as a second leg. Any gas station adjustment
       // must be quoted non-atomically, as only the source amount is reduced.
       if (quote.requiresSecondLeg) {
-        return await withGasStation(quote, options, (adjustedRequest) => ({
-          ...request,
-          atomic: false,
-          sourceTokenAmount: adjustedRequest.sourceTokenAmount,
-        }));
+        return await withGasStation(
+          quote,
+          withAtomic(request, false),
+          amounts,
+          options,
+        );
       }
 
       if (getQuoteDetails(quote).isSubsidized) {
@@ -224,13 +244,11 @@ async function getAtomicFirstQuotes<OriginalQuote>(
         });
       }
 
-      const nonAtomicQuote = await requote(
-        quote,
-        { ...request, atomic: false },
-        fullRequest.transaction,
-      );
+      const nonAtomicRequest = withAtomic(request, false);
 
-      return withGasStation(nonAtomicQuote, options);
+      const nonAtomicQuote = await requote(quote, nonAtomicRequest, amounts);
+
+      return withGasStation(nonAtomicQuote, nonAtomicRequest, amounts, options);
     }),
   );
 }
@@ -238,35 +256,32 @@ async function getAtomicFirstQuotes<OriginalQuote>(
 async function getPromotedQuotes<OriginalQuote>(
   options: MaxQuotesRequest<OriginalQuote>,
 ): Promise<TransactionPayQuote<OriginalQuote>[]> {
-  const {
-    fullRequest,
-    getQuoteDetails,
-    getQuotes,
-    request,
-    requote,
-    validateAtomicQuote,
-  } = options;
+  const { getQuoteDetails, getQuotes, request, requote, validateAtomicQuote } =
+    options;
 
-  const quotes = await getQuotes(request, fullRequest.transaction);
+  const amounts = getMaxAmounts(options);
+  const quotes = await getQuotes(request, amounts);
 
   return Promise.all(
     quotes.map(async (discoveryQuote) => {
-      const quote = await withGasStation(discoveryQuote, options);
+      const quote = await withGasStation(
+        discoveryQuote,
+        request,
+        amounts,
+        options,
+      );
       const details = getQuoteDetails(quote);
 
       if (!details.isSubsidized) {
         return quote;
       }
 
-      // A request whose signing keyring requires MFA arrives here already
-      // cleared to `atomic: false` by `updateQuotes`. Promotion ignores that
-      // hint and sets `atomic: true` regardless, which would embed the target
-      // calls again and reintroduce the per-quote delegation signature.
+      // A request whose signing keyring requires MFA is quoted non-atomically,
+      // as strategies read its atomic flag via `getQuoteAtomic`. Promotion
+      // sets `atomic: true` regardless, which would embed the target calls
+      // again and reintroduce the per-quote delegation signature.
       if (
-        accountRequiresMfa(
-          fullRequest.messenger,
-          fullRequest.transaction.txParams.from,
-        )
+        accountRequiresMfa(request.messenger, request.transaction.txParams.from)
       ) {
         return quote;
       }
@@ -274,14 +289,13 @@ async function getPromotedQuotes<OriginalQuote>(
       return withAtomicPromotionFailure(async () => {
         const atomic = await buildAtomicMaxRequest({
           amount: details.targetAmountRaw,
-          fullRequest,
-          request,
+          options,
         });
 
         const promotedQuote = await requote(
           quote,
           atomic.request,
-          atomic.transaction,
+          atomic.amounts,
         );
 
         // The provider deferred the calls, so keep the non-atomic quote that
@@ -325,20 +339,67 @@ async function withAtomicPromotionFailure<Result>(
   }
 }
 
+/**
+ * Re-quote a max quote, when needed, so origin gas can be paid from the source
+ * token.
+ *
+ * @param quote - Max quote.
+ * @param request - Strategy quote request that produced the quote.
+ * @param amounts - Amounts that produced the quote.
+ * @param options - Max quotes request.
+ * @param options.getQuoteDetails - Map a strategy quote to its details.
+ * @param options.requote - Fetch a quote from the same provider.
+ * @param options.sourceAssetId - CAIP-19 asset type of the source asset.
+ * @returns The adjusted quote, or the original quote on fallback.
+ */
 function withGasStation<OriginalQuote>(
   quote: TransactionPayQuote<OriginalQuote>,
-  { fullRequest, getQuoteDetails, requote }: MaxQuotesRequest<OriginalQuote>,
-  buildRequest: (adjustedRequest: QuoteRequest) => QuoteRequest = (
-    adjustedRequest,
-  ) => adjustedRequest,
+  request: PayStrategyGetQuotesRequest,
+  amounts: QuoteAmounts,
+  { getQuoteDetails, requote, sourceAssetId }: MaxQuotesRequest<OriginalQuote>,
 ): Promise<TransactionPayQuote<OriginalQuote>> {
   return getMaxGasStationQuote({
+    from: quote.request.from,
     getQuoteDetails,
-    messenger: fullRequest.messenger,
+    messenger: request.messenger,
     quote,
-    requote: (adjustedRequest) =>
-      requote(quote, buildRequest(adjustedRequest), fullRequest.transaction),
+    requote: (sourceAmountRaw) =>
+      requote(quote, request, { ...amounts, sourceAmountRaw }),
+    sourceAmountRaw: amounts.sourceAmountRaw,
+    sourceAssetId,
   });
+}
+
+/**
+ * Amounts of a max request, before any atomic or gas station adjustment.
+ *
+ * @param options - Max quotes request.
+ * @param options.sourceAmountRaw - Raw source amount to quote.
+ * @param options.targetAmountMinimum - Minimum amount of the target token.
+ * @returns The max amounts.
+ */
+function getMaxAmounts({
+  sourceAmountRaw,
+  targetAmountMinimum,
+}: MaxRequestValues): QuoteAmounts {
+  return { sourceAmountRaw, targetAmountMinimum };
+}
+
+/**
+ * Copy a strategy quote request with a different atomic flag.
+ *
+ * @param request - Strategy quote request.
+ * @param atomic - Atomic flag to set.
+ * @returns The copied request.
+ */
+function withAtomic(
+  request: PayStrategyGetQuotesRequest,
+  atomic: boolean | undefined,
+): PayStrategyGetQuotesRequest {
+  return {
+    ...request,
+    transactionData: { ...request.transactionData, atomic },
+  };
 }
 
 /**
@@ -348,16 +409,24 @@ function withGasStation<OriginalQuote>(
  * source budget converts directly, rather than the required amount from
  * before Max was selected.
  *
- * @param messenger - Controller messenger.
- * @param request - Max quote request.
+ * @param options - Max quotes request.
+ * @param options.request - Max-amount strategy quote request.
+ * @param options.sourceAmountRaw - Raw source amount to quote.
+ * @param options.sourceAssetId - CAIP-19 asset type of the source asset.
+ * @param options.targetChainId - Chain ID of the target token.
+ * @param options.targetTokenAddress - Address of the target token.
  * @returns Raw target amount.
  */
-function getFixedRateTargetAmount(
-  messenger: TransactionPayControllerMessenger,
-  request: QuoteRequest,
-): string {
+function getFixedRateTargetAmount({
+  request,
+  sourceAmountRaw,
+  sourceAssetId,
+  targetChainId,
+  targetTokenAddress,
+}: MaxRequestValues): string {
+  const { messenger } = request;
   const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
-    getEvmQuoteSource(request);
+    getEvmQuoteSource({ sourceAssetId });
   const sourceToken = getTokenInfo(
     messenger,
     sourceTokenAddress,
@@ -366,15 +435,15 @@ function getFixedRateTargetAmount(
 
   const targetToken = getTokenInfo(
     messenger,
-    request.targetTokenAddress,
-    request.targetChainId,
+    targetTokenAddress,
+    targetChainId,
   );
 
   if (!sourceToken || !targetToken) {
     throw new Error('Token decimals not found for atomic max quote');
   }
 
-  return new BigNumber(request.sourceTokenAmount)
+  return new BigNumber(sourceAmountRaw)
     .shiftedBy(targetToken.decimals - sourceToken.decimals)
     .toFixed(0, BigNumber.ROUND_DOWN);
 }
@@ -385,30 +454,29 @@ function getFixedRateTargetAmount(
  *
  * @param options - Options bag.
  * @param options.amount - Raw target amount.
- * @param options.fullRequest - Full quote context.
- * @param options.request - Max quote request.
- * @returns The atomic request and the transaction to embed.
+ * @param options.options - Max quotes request.
+ * @returns The atomic request, embedding the re-encoded transaction, and its
+ * amounts.
  */
 async function buildAtomicMaxRequest({
   amount,
-  fullRequest,
-  request,
+  options,
 }: {
   amount: string;
-  fullRequest: PayStrategyGetQuotesRequest;
-  request: QuoteRequest;
-}): Promise<{ request: QuoteRequest; transaction: TransactionMeta }> {
+  options: MaxRequestValues;
+}): Promise<{ amounts: QuoteAmounts; request: PayStrategyGetQuotesRequest }> {
+  const { request, sourceAmountRaw } = options;
   const targetAmount = validatePositiveIntegerString(amount);
 
   const transaction = await applyAmountDataUpdates({
     amount: targetAmount,
-    messenger: fullRequest.messenger,
-    transaction: fullRequest.transaction,
+    messenger: request.messenger,
+    transaction: request.transaction,
   });
 
   return {
-    request: { ...request, atomic: true, targetAmountMinimum: targetAmount },
-    transaction,
+    amounts: { sourceAmountRaw, targetAmountMinimum: targetAmount },
+    request: { ...withAtomic(request, true), transaction },
   };
 }
 

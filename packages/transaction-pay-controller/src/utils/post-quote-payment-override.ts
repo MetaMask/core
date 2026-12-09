@@ -1,9 +1,9 @@
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { Hex } from '@metamask/utils';
 
+import type { PaymentOverride } from '../constants.js';
 import type {
   GetPaymentOverrideDataResponse,
-  QuoteRequest,
   TransactionPayControllerMessenger,
 } from '../types.js';
 
@@ -25,20 +25,22 @@ type PaymentOverrideOptions = {
  * Prepare an atomic post-quote override for a provider-specific request body.
  *
  * @param options - Quote and callback context.
- * @param options.request - Quote request determining override eligibility.
+ * @param options.atomic - Whether the quote is executed atomically.
+ * @param options.isPostQuote - Whether this is a post-quote flow.
+ * @param options.paymentOverride - Payment override of the quote, if any.
  * @returns Validated calls, funding amount and authorization data, if applicable.
  */
 export async function processPostQuotePaymentOverride({
-  request,
+  atomic,
+  isPostQuote,
+  paymentOverride,
   ...options
 }: PaymentOverrideOptions & {
-  request: QuoteRequest;
+  atomic?: boolean;
+  isPostQuote?: boolean;
+  paymentOverride?: PaymentOverride;
 }): Promise<PostQuotePaymentOverride | undefined> {
-  if (
-    !request.isPostQuote ||
-    request.atomic === false ||
-    request.paymentOverride === undefined
-  ) {
+  if (!isPostQuote || atomic === false || paymentOverride === undefined) {
     return undefined;
   }
 

@@ -5,11 +5,15 @@ import { TransactionPayStrategy } from '../../constants.js';
 import type {
   PayStrategyExecuteRequest,
   PayStrategyGetQuotesRequest,
-  QuoteRequest,
   TransactionPayQuote,
 } from '../../types.js';
 import { getPayStrategiesConfig } from '../../utils/feature-flags.js';
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
+import {
+  getQuoteSourceAmount,
+  getQuoteSourceAssetId,
+} from '../../utils/quote-request.js';
+import { isTrueExactOutputSupported } from '../../utils/trade-type.js';
 import { getRelayQuotes } from './relay-quotes.js';
 import { submitRelayQuotes } from './relay-submit.js';
 import { RelayStrategy } from './RelayStrategy.js';
@@ -19,40 +23,21 @@ vi.mock(import('./relay-quotes.js'));
 vi.mock(import('./relay-submit.js'));
 vi.mock(import('../../utils/feature-flags.js'));
 vi.mock(import('../../utils/max-quote.js'));
+vi.mock(import('../../utils/quote-request.js'));
+vi.mock(import('../../utils/trade-type.js'));
 
 describe('RelayStrategy', () => {
   const getRelayQuotesMock = vi.mocked(getRelayQuotes);
   const submitRelayQuotesMock = vi.mocked(submitRelayQuotes);
   const getPayStrategiesConfigMock = vi.mocked(getPayStrategiesConfig);
+  const getQuoteSourceAmountMock = vi.mocked(getQuoteSourceAmount);
+  const getQuoteSourceAssetIdMock = vi.mocked(getQuoteSourceAssetId);
+  const isTrueExactOutputSupportedMock = vi.mocked(isTrueExactOutputSupported);
 
   const messenger = {} as never;
 
-  const nonEvmQuoteRequest = {
-    from: '0xabc' as Hex,
-    sourceAccountId:
-      'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z',
-    sourceAssetId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
-    sourceBalanceRaw: '100',
-    sourceTokenAmount: '100',
-    targetAmountMinimum: '100',
-    targetChainId: '0x2' as Hex,
-    targetTokenAddress: '0xdef' as Hex,
-  } satisfies QuoteRequest;
-
   const request = {
     messenger,
-    requests: [
-      {
-        from: '0xabc' as Hex,
-        sourceAccountId: 'eip155:1:0xabc',
-        sourceAssetId: 'eip155:1/erc20:0xabc',
-        sourceBalanceRaw: '100',
-        sourceTokenAmount: '100',
-        targetAmountMinimum: '100',
-        targetChainId: '0x2' as Hex,
-        targetTokenAddress: '0xdef' as Hex,
-      },
-    ],
     transaction: {
       txParams: { from: '0xabc' as Hex },
     },
@@ -60,6 +45,14 @@ describe('RelayStrategy', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+
+    getQuoteSourceAmountMock.mockReturnValue({
+      sourceAmountHuman: '1',
+      sourceAmountRaw: '100',
+      targetTokenAddress: '0xdef',
+    });
+    getQuoteSourceAssetIdMock.mockReturnValue('eip155:1/erc20:0xabc');
+    isTrueExactOutputSupportedMock.mockReturnValue(true);
 
     getPayStrategiesConfigMock.mockReturnValue({
       across: {
@@ -114,42 +107,39 @@ describe('RelayStrategy', () => {
     expect(getRelayQuotesMock).toHaveBeenCalledWith(request);
   });
 
-  it('returns true when a request requires a true exact output', () => {
+  it('checks true exact output support for the request', () => {
     const strategy = new RelayStrategy();
 
-    expect(
-      strategy.supports({
-        ...request,
-        requests: [{ ...request.requests[0], isTrueExactOutput: true }],
-      }),
-    ).toBe(true);
+    strategy.supports(request);
+
+    expect(isTrueExactOutputSupportedMock).toHaveBeenCalledWith(request);
   });
 
-  it.each([
-    ['the maximum amount', { isMaxAmount: true }],
-    ['a non-atomic execution', { atomic: false }],
-  ])(
-    'returns false when a true exact output request uses %s',
-    (_title, overrides) => {
-      const strategy = new RelayStrategy();
+  it('returns false when a true exact output is not supported', () => {
+    isTrueExactOutputSupportedMock.mockReturnValue(false);
 
-      expect(
-        strategy.supports({
-          ...request,
-          requests: [
-            { ...request.requests[0], isTrueExactOutput: true, ...overrides },
-          ],
-        }),
-      ).toBe(false);
-    },
-  );
-
-  it('returns false when a request has a non-EVM source asset', () => {
     const strategy = new RelayStrategy();
 
-    expect(
-      strategy.supports({ ...request, requests: [nonEvmQuoteRequest] }),
-    ).toBe(false);
+    expect(strategy.supports(request)).toBe(false);
+  });
+
+  it('returns false when a request has a non-EVM source asset', () => {
+    getQuoteSourceAssetIdMock.mockReturnValue(
+      'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
+    );
+
+    const strategy = new RelayStrategy();
+
+    expect(strategy.supports(request)).toBe(false);
+  });
+
+  it('returns true when there is no source amount', () => {
+    getQuoteSourceAmountMock.mockReturnValue(undefined);
+
+    const strategy = new RelayStrategy();
+
+    expect(strategy.supports(request)).toBe(true);
+    expect(getQuoteSourceAssetIdMock).not.toHaveBeenCalled();
   });
 
   it('delegates getRefreshInterval', async () => {

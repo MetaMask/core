@@ -957,18 +957,12 @@
   },
   "packages/transaction-pay-controller/src/strategy/across/AcrossStrategy.test.ts": {
     "TS2352": {
-      "count": 5
+      "count": 4
     }
   },
   "packages/transaction-pay-controller/src/strategy/across/across-quotes.test.ts": {
     "TS2339": {
       "count": 3
-    },
-    "TS2739": {
-      "count": 11
-    },
-    "TS2741": {
-      "count": 73
     }
   },
   "packages/transaction-pay-controller/src/strategy/across/across-submit.test.ts": {
@@ -980,9 +974,6 @@
     }
   },
   "packages/transaction-pay-controller/src/strategy/fiat/FiatStrategy.test.ts": {
-    "TS2739": {
-      "count": 1
-    },
     "TS2741": {
       "count": 4
     }
@@ -1001,9 +992,6 @@
     }
   },
   "packages/transaction-pay-controller/src/strategy/relay/RelayBridge.test.ts": {
-    "TS2739": {
-      "count": 1
-    },
     "TS2741": {
       "count": 1
     }
@@ -1030,11 +1018,8 @@
     "TS2352": {
       "count": 2
     },
-    "TS2739": {
-      "count": 2
-    },
     "TS2741": {
-      "count": 167
+      "count": 1
     }
   },
   "packages/transaction-pay-controller/src/strategy/relay/relay-submit-execute.test.ts": {
@@ -1061,20 +1046,12 @@
       "count": 4
     }
   },
-  "packages/transaction-pay-controller/src/strategy/server/ServerStrategy.test.ts": {
-    "TS2741": {
-      "count": 1
-    }
-  },
   "packages/transaction-pay-controller/src/strategy/server/server-quotes.test.ts": {
     "TS2345": {
       "count": 1
     },
     "TS2352": {
       "count": 7
-    },
-    "TS2741": {
-      "count": 52
     }
   },
   "packages/transaction-pay-controller/src/strategy/server/server-submit.test.ts": {

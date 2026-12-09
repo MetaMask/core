@@ -2,7 +2,7 @@ import type { TransactionMeta } from '@metamask/transaction-controller';
 import { TransactionType } from '@metamask/transaction-controller';
 import { describe, expect, it } from 'vitest';
 
-import type { QuoteRequest } from '../types.js';
+import { buildStrategyRequest } from '../../tests/strategy-request.js';
 import {
   getQuotePricing,
   isTrueExactOutputSupported,
@@ -98,19 +98,40 @@ describe('trade-type', () => {
   });
 
   describe('isTrueExactOutputSupported', () => {
-    const REQUEST_MOCK = {
-      isTrueExactOutput: true,
-    } as QuoteRequest;
-
     it('returns true for an atomic true exact output request', () => {
-      expect(isTrueExactOutputSupported([REQUEST_MOCK])).toBe(true);
+      expect(
+        isTrueExactOutputSupported(
+          buildStrategyRequest({
+            transactionData: { isTrueExactOutput: true },
+          }),
+        ),
+      ).toBe(true);
     });
 
-    it('returns true when no request requires a true exact output', () => {
+    it('returns true when no true exact output is required', () => {
       expect(
-        isTrueExactOutputSupported([
-          { atomic: false, isMaxAmount: true } as QuoteRequest,
-        ]),
+        isTrueExactOutputSupported(
+          buildStrategyRequest({
+            transactionData: { atomic: false, isMaxAmount: true },
+          }),
+        ),
+      ).toBe(true);
+    });
+
+    it.each([
+      ['a post-quote request', { isPostQuote: true }],
+      ['no source amount', { sourceAmounts: [] }],
+    ])('returns true with %s', (_title, overrides) => {
+      expect(
+        isTrueExactOutputSupported(
+          buildStrategyRequest({
+            transactionData: {
+              atomic: false,
+              isTrueExactOutput: true,
+              ...overrides,
+            },
+          }),
+        ),
       ).toBe(true);
     });
 
@@ -119,7 +140,11 @@ describe('trade-type', () => {
       ['a non-atomic execution', { atomic: false }],
     ])('returns false with %s', (_title, overrides) => {
       expect(
-        isTrueExactOutputSupported([{ ...REQUEST_MOCK, ...overrides }]),
+        isTrueExactOutputSupported(
+          buildStrategyRequest({
+            transactionData: { isTrueExactOutput: true, ...overrides },
+          }),
+        ),
       ).toBe(false);
     });
   });

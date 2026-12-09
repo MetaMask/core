@@ -7,10 +7,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockedFunction } from 'vitest';
 
 import { getMessengerMock } from '../../tests/messenger-mock.js';
-import type {
-  QuoteRequest,
-  TransactionPayControllerMessenger,
-} from '../types.js';
+import { PaymentOverride } from '../constants.js';
+import type { TransactionPayControllerMessenger } from '../types.js';
 import { getFeatureFlags, getGasBuffer } from './feature-flags.js';
 import { estimateGasLimit } from './gas.js';
 import {
@@ -453,14 +451,6 @@ describe('quote gas estimation', () => {
       },
     } as unknown as TransactionMeta;
 
-    const REQUEST_MOCK = {
-      from: FROM_MOCK,
-      sourceBalanceRaw: '1000',
-      sourceChainId: '0x89',
-      sourceTokenAddress: '0x3333333333333333333333333333333333333333',
-      sourceTokenAmount: '1000',
-    } as unknown as QuoteRequest;
-
     const { estimateGasBatchMock: batchMock, messenger: sourceMessenger } =
       getMessengerMock() as unknown as {
         estimateGasBatchMock: MockedFunction<
@@ -491,8 +481,8 @@ describe('quote gas estimation', () => {
       });
 
       const result = await estimateSourceGas({
+        from: FROM_MOCK,
         messenger: sourceMessenger,
-        request: REQUEST_MOCK,
         transaction: TRANSACTION_MOCK,
         transactions: [{ ...QUOTE_TRANSACTION_MOCK, gas: undefined }],
       });
@@ -518,8 +508,9 @@ describe('quote gas estimation', () => {
       mockBatchGas([71000]);
 
       const result = await estimateSourceGas({
+        from: FROM_MOCK,
+        isPostQuote: true,
         messenger: sourceMessenger,
-        request: { ...REQUEST_MOCK, isPostQuote: true },
         transaction: TRANSACTION_MOCK,
         transactions: [QUOTE_TRANSACTION_MOCK],
       });
@@ -551,8 +542,9 @@ describe('quote gas estimation', () => {
       mockBatchGas([30000, 50000]);
 
       await estimateSourceGas({
+        from: FROM_MOCK,
+        isPostQuote: true,
         messenger: sourceMessenger,
-        request: { ...REQUEST_MOCK, isPostQuote: true },
         transaction: {
           ...TRANSACTION_MOCK,
           nestedTransactions: [{ gas: '0x7530' }],
@@ -567,9 +559,10 @@ describe('quote gas estimation', () => {
       mockBatchGas([21000, 50000]);
 
       await estimateSourceGas({
+        from: FROM_MOCK,
         fromOverride: SAFE_MOCK,
+        isPostQuote: true,
         messenger: sourceMessenger,
-        request: { ...REQUEST_MOCK, isPostQuote: true },
         transaction: TRANSACTION_MOCK,
         transactions: [QUOTE_TRANSACTION_MOCK],
       });
@@ -585,8 +578,9 @@ describe('quote gas estimation', () => {
 
     it('prepends a separate limit for the original transaction gas when it cannot be estimated with the quote', async () => {
       const result = await estimateSourceGas({
+        from: FROM_MOCK,
+        isPostQuote: true,
         messenger: sourceMessenger,
-        request: { ...REQUEST_MOCK, isPostQuote: true },
         transaction: {
           ...TRANSACTION_MOCK,
           txParams: { ...TRANSACTION_MOCK.txParams, to: undefined },
@@ -607,12 +601,9 @@ describe('quote gas estimation', () => {
       mockBatchGas([50000]);
 
       const result = await estimateSourceGas({
+        from: SAFE_MOCK,
+        isPostQuote: true,
         messenger: sourceMessenger,
-        request: {
-          ...REQUEST_MOCK,
-          from: SAFE_MOCK,
-          isPostQuote: true,
-        },
         transaction: TRANSACTION_MOCK,
         transactions: [QUOTE_TRANSACTION_MOCK, QUOTE_TRANSACTION_MOCK],
       });
@@ -628,13 +619,10 @@ describe('quote gas estimation', () => {
 
     it('adds the payment override allowance ahead of the original transaction gas', async () => {
       const result = await estimateSourceGas({
+        from: SAFE_MOCK,
+        isPostQuote: true,
         messenger: sourceMessenger,
-        request: {
-          ...REQUEST_MOCK,
-          from: SAFE_MOCK,
-          isPostQuote: true,
-          paymentOverride: 'moneyAccount',
-        } as QuoteRequest,
+        paymentOverride: PaymentOverride.MoneyAccount,
         transaction: TRANSACTION_MOCK,
         transactions: [QUOTE_TRANSACTION_MOCK],
       });
@@ -649,8 +637,9 @@ describe('quote gas estimation', () => {
 
     it('adds nothing when the original transaction has no gas', async () => {
       const result = await estimateSourceGas({
+        from: SAFE_MOCK,
+        isPostQuote: true,
         messenger: sourceMessenger,
-        request: { ...REQUEST_MOCK, from: SAFE_MOCK, isPostQuote: true },
         transaction: {
           ...TRANSACTION_MOCK,
           txParams: { ...TRANSACTION_MOCK.txParams, gas: undefined },
@@ -665,8 +654,9 @@ describe('quote gas estimation', () => {
       mockBatchGas([21000, 50000]);
 
       await estimateSourceGas({
+        from: FROM_MOCK,
+        isPostQuote: true,
         messenger: sourceMessenger,
-        request: { ...REQUEST_MOCK, isPostQuote: true },
         transaction: {
           ...TRANSACTION_MOCK,
           txParams: {
@@ -705,14 +695,11 @@ describe('quote gas estimation', () => {
       },
     } as unknown as TransactionMeta;
 
-    const REQUEST_MOCK = {
-      from: FROM_MOCK,
-    } as unknown as QuoteRequest;
-
     it('prepends the original transaction for post-quote flows', () => {
       expect(
         getSourceTransactions({
-          request: { ...REQUEST_MOCK, isPostQuote: true },
+          from: FROM_MOCK,
+          isPostQuote: true,
           transaction: TRANSACTION_MOCK,
           transactions: [QUOTE_TRANSACTION_MOCK],
         }),
@@ -734,7 +721,7 @@ describe('quote gas estimation', () => {
 
       expect(
         getSourceTransactions({
-          request: REQUEST_MOCK,
+          from: FROM_MOCK,
           transaction: TRANSACTION_MOCK,
           transactions,
         }),

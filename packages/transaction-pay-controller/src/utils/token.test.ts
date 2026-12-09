@@ -31,8 +31,7 @@ import {
   getTokenFiatRate,
   getNativeToken,
   getPostQuoteDestinationToken,
-  isDirectEvmQuoteRequest,
-  isEvmQuoteRequest,
+  isEvmSourceAsset,
   isHyperliquidAsset,
   isNonEvmPaymentToken,
   isPerpsBalanceAsset,
@@ -1678,40 +1677,13 @@ describe('Token Utils', () => {
     });
   });
 
-  describe('isEvmQuoteRequest', () => {
+  describe('isEvmSourceAsset', () => {
     it('returns true for an EVM source asset', () => {
-      expect(isEvmQuoteRequest({ sourceAssetId: 'eip155:1/slip44:60' })).toBe(
-        true,
-      );
+      expect(isEvmSourceAsset('eip155:1/slip44:60')).toBe(true);
     });
 
     it('returns false for a non-EVM source asset', () => {
-      expect(isEvmQuoteRequest({ sourceAssetId: SOLANA_ASSET_ID_MOCK })).toBe(
-        false,
-      );
-    });
-  });
-
-  describe('isDirectEvmQuoteRequest', () => {
-    it('returns true for an EVM source asset with no target override', () => {
-      expect(
-        isDirectEvmQuoteRequest({ sourceAssetId: 'eip155:1/slip44:60' }),
-      ).toBe(true);
-    });
-
-    it('returns false for an EVM target asset that stands in for an override', () => {
-      expect(
-        isDirectEvmQuoteRequest({
-          sourceAssetId: 'eip155:1/slip44:60',
-          targetAssetIdOverride: 'lighter:mainnet/perps:usdc',
-        }),
-      ).toBe(false);
-    });
-
-    it('returns false for a non-EVM source asset', () => {
-      expect(
-        isDirectEvmQuoteRequest({ sourceAssetId: SOLANA_ASSET_ID_MOCK }),
-      ).toBe(false);
+      expect(isEvmSourceAsset(SOLANA_ASSET_ID_MOCK)).toBe(false);
     });
   });
 

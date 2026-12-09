@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TransactionPayControllerMessenger } from '../../index.js';
 import type {
   PayStrategyGetQuotesRequest,
-  QuoteRequest,
   TransactionPayQuote,
 } from '../../types.js';
 import {
@@ -13,6 +12,11 @@ import {
   isServerEnabled,
 } from '../../utils/feature-flags.js';
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
+import {
+  getQuoteSourceAmount,
+  getQuoteSourceAssetId,
+} from '../../utils/quote-request.js';
+import { isTrueExactOutputSupported } from '../../utils/trade-type.js';
 import { getServerQuotes } from './server-quotes.js';
 import { resumeServerQuote } from './server-resume.js';
 import { submitServerQuotes } from './server-submit.js';
@@ -24,29 +28,28 @@ vi.mock(import('./server-resume.js'));
 vi.mock(import('./server-submit.js'));
 vi.mock(import('../../utils/feature-flags.js'));
 vi.mock(import('../../utils/max-quote.js'));
+vi.mock(import('../../utils/quote-request.js'));
+vi.mock(import('../../utils/trade-type.js'));
 
 const QUOTE_MOCK = {
   estimatedDuration: 5,
 } as TransactionPayQuote<ServerQuote>;
 
-const QUOTE_REQUEST_MOCK = {
-  from: '0x1234567890123456789012345678901234567890',
-  sourceAccountId: 'eip155:1:0x1234567890123456789012345678901234567890',
-  sourceAssetId: 'eip155:1/erc20:0x0000000000000000000000000000000000000001',
-  sourceBalanceRaw: '1000000',
-  sourceTokenAmount: '1000',
-  targetAmountMinimum: '900',
-  targetChainId: '0xa4b1',
+const SOURCE_AMOUNT_MOCK = {
+  sourceAmountHuman: '0.001',
+  sourceAmountRaw: '1000',
   targetTokenAddress: '0x0000000000000000000000000000000000000002',
-} as QuoteRequest;
+} as const;
 
-const SUPPORTS_REQUEST_MOCK = {
+const REQUEST_MOCK = {
   messenger: {} as TransactionPayControllerMessenger,
-  requests: [QUOTE_REQUEST_MOCK],
   transaction: { type: TransactionType.perpsDeposit } as TransactionMeta,
 } as PayStrategyGetQuotesRequest;
 
 describe('ServerStrategy', () => {
+  const getQuoteSourceAmountMock = vi.mocked(getQuoteSourceAmount);
+  const getQuoteSourceAssetIdMock = vi.mocked(getQuoteSourceAssetId);
+  const isTrueExactOutputSupportedMock = vi.mocked(isTrueExactOutputSupported);
   const getServerQuotesMock = vi.mocked(getServerQuotes);
   const resumeServerQuoteMock = vi.mocked(resumeServerQuote);
   const submitServerQuotesMock = vi.mocked(submitServerQuotes);
@@ -57,6 +60,11 @@ describe('ServerStrategy', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+    getQuoteSourceAmountMock.mockReturnValue(SOURCE_AMOUNT_MOCK);
+    getQuoteSourceAssetIdMock.mockReturnValue(
+      'eip155:1/erc20:0x0000000000000000000000000000000000000001',
+    );
+    isTrueExactOutputSupportedMock.mockReturnValue(true);
     getServerQuotesMock.mockResolvedValue([QUOTE_MOCK]);
     isServerEnabledMock.mockReturnValue(true);
     getServerEnabledTransactionTypesMock.mockReturnValue([
@@ -66,7 +74,7 @@ describe('ServerStrategy', () => {
 
   describe('supports', () => {
     it('returns true when enabled and the flow is allowlisted', () => {
-      expect(new ServerStrategy().supports(SUPPORTS_REQUEST_MOCK)).toBe(true);
+      expect(new ServerStrategy().supports(REQUEST_MOCK)).toBe(true);
     });
 
     it('returns false when server strategy is disabled', () => {
@@ -75,62 +83,26 @@ describe('ServerStrategy', () => {
         TransactionType.perpsDeposit,
       ]);
 
-      expect(new ServerStrategy().supports(SUPPORTS_REQUEST_MOCK)).toBe(false);
+      expect(new ServerStrategy().supports(REQUEST_MOCK)).toBe(false);
     });
 
     it('returns false when the flow is not allowlisted', () => {
       isServerEnabledMock.mockReturnValue(true);
       getServerEnabledTransactionTypesMock.mockReturnValue([]);
 
-      expect(new ServerStrategy().supports(SUPPORTS_REQUEST_MOCK)).toBe(false);
+      expect(new ServerStrategy().supports(REQUEST_MOCK)).toBe(false);
     });
 
-    it('returns false for a true exact output request when the flow is not allowlisted', () => {
-      isServerEnabledMock.mockReturnValue(true);
-      getServerEnabledTransactionTypesMock.mockReturnValue([]);
+    it('checks true exact output support for the request', () => {
+      new ServerStrategy().supports(REQUEST_MOCK);
 
-      expect(
-        new ServerStrategy().supports({
-          ...SUPPORTS_REQUEST_MOCK,
-          requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
-        }),
-      ).toBe(false);
+      expect(isTrueExactOutputSupportedMock).toHaveBeenCalledWith(REQUEST_MOCK);
     });
 
-    it('returns true for a true exact output request when the flow is allowlisted', () => {
-      expect(
-        new ServerStrategy().supports({
-          ...SUPPORTS_REQUEST_MOCK,
-          requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
-        }),
-      ).toBe(true);
-    });
+    it('returns false when a true exact output is not supported', () => {
+      isTrueExactOutputSupportedMock.mockReturnValue(false);
 
-    it('returns false for a true exact output request when server strategy is disabled', () => {
-      isServerEnabledMock.mockReturnValue(false);
-      getServerEnabledTransactionTypesMock.mockReturnValue([]);
-
-      expect(
-        new ServerStrategy().supports({
-          ...SUPPORTS_REQUEST_MOCK,
-          requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
-        }),
-      ).toBe(false);
-    });
-
-    it('returns false for a true exact output request with the maximum amount', () => {
-      expect(
-        new ServerStrategy().supports({
-          ...SUPPORTS_REQUEST_MOCK,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
-              isTrueExactOutput: true,
-              isMaxAmount: true,
-            },
-          ],
-        }),
-      ).toBe(false);
+      expect(new ServerStrategy().supports(REQUEST_MOCK)).toBe(false);
     });
 
     it('returns true when a request has a Lighter source asset', () => {
@@ -172,33 +144,27 @@ describe('ServerStrategy', () => {
     });
 
     it('returns false when a request has a non-EVM source asset', () => {
-      expect(
-        new ServerStrategy().supports({
-          ...SUPPORTS_REQUEST_MOCK,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
-              sourceAccountId:
-                'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp:7Ec4QeG8wF3RnTjHDrTuYP8hVV7WYuPFyM4hZUodkG6Z',
-              sourceAssetId:
-                'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
-            },
-          ],
-        }),
-      ).toBe(false);
+      getQuoteSourceAssetIdMock.mockReturnValue(
+        'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
+      );
+
+      expect(new ServerStrategy().supports(REQUEST_MOCK)).toBe(false);
+    });
+
+    it('returns true when there is nothing to quote', () => {
+      getQuoteSourceAmountMock.mockReturnValue(undefined);
+
+      expect(new ServerStrategy().supports(REQUEST_MOCK)).toBe(true);
+      expect(getQuoteSourceAssetIdMock).not.toHaveBeenCalled();
     });
   });
 
   describe('getQuotes', () => {
     it('returns result from util', async () => {
-      const result = new ServerStrategy().getQuotes({
-        accountSupports7702: false,
-        messenger: {} as TransactionPayControllerMessenger,
-        requests: [],
-        transaction: {} as TransactionMeta,
-      });
+      const result = new ServerStrategy().getQuotes(REQUEST_MOCK);
 
       expect(await result).toStrictEqual([QUOTE_MOCK]);
+      expect(getServerQuotesMock).toHaveBeenCalledWith(REQUEST_MOCK);
     });
   });
 

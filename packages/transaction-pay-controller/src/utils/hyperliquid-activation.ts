@@ -6,10 +6,7 @@ import { BigNumber } from 'bignumber.js';
 
 import { HYPERCORE_USDC_DECIMALS, HYPERLIQUID_INFO_URL } from '../constants.js';
 import { projectLogger } from '../logger.js';
-import type {
-  QuoteRequest,
-  TransactionPayControllerMessenger,
-} from '../types.js';
+import type { TransactionPayControllerMessenger } from '../types.js';
 import { getHyperliquidActivationFeeConfig } from './feature-flags.js';
 
 const log = createModuleLogger(projectLogger, 'hyperliquid-activation');
@@ -209,21 +206,35 @@ function getEffectiveTransactionType(
  * No-op for non-HyperLiquid sources, when the feature flag is disabled, when
  * the account is already activated, or when the amount is too small to reserve.
  *
- * @param request - Normalized quote request.
- * @param messenger - Controller messenger.
- * @param transaction - Parent transaction used to resolve the feature flag
- * override by its effective type.
- * @param signal - Optional abort signal forwarded to the activation request.
- * @returns The (possibly adjusted) quote request.
+ * @param options - Options bag.
+ * @param options.from - HyperCore account sending the quote.
+ * @param options.isHyperliquidSource - Whether the source is HyperCore.
+ * @param options.messenger - Controller messenger.
+ * @param options.signal - Optional abort signal forwarded to the activation
+ * request.
+ * @param options.sourceAmountRaw - Raw source amount to reserve the fee from.
+ * @param options.transaction - Parent transaction used to resolve the feature
+ * flag override by its effective type.
+ * @returns The (possibly reduced) source amount, and the reserved fee in USD
+ * if any.
  */
-export async function applyHyperliquidActivationFee(
-  request: QuoteRequest,
-  messenger: TransactionPayControllerMessenger,
-  transaction?: TransactionMeta,
-  signal?: AbortSignal,
-): Promise<QuoteRequest> {
-  if (!request.isHyperliquidSource) {
-    return request;
+export async function reserveHyperliquidActivationFee({
+  from,
+  isHyperliquidSource,
+  messenger,
+  signal,
+  sourceAmountRaw,
+  transaction,
+}: {
+  from: Hex;
+  isHyperliquidSource?: boolean;
+  messenger: TransactionPayControllerMessenger;
+  signal?: AbortSignal;
+  sourceAmountRaw: string;
+  transaction?: TransactionMeta;
+}): Promise<{ hyperliquidActivationFeeUsd?: string; sourceAmountRaw: string }> {
+  if (!isHyperliquidSource) {
+    return { sourceAmountRaw };
   }
 
   const { enabled, amountUsd } = getHyperliquidActivationFeeConfig(
@@ -232,37 +243,36 @@ export async function applyHyperliquidActivationFee(
   );
 
   if (!enabled) {
-    return request;
+    return { sourceAmountRaw };
   }
 
-  const activated = await fetchIsAccountActivated(request.from, signal);
+  const activated = await fetchIsAccountActivated(from, signal);
 
   if (activated) {
-    return request;
+    return { sourceAmountRaw };
   }
 
   const feeRaw = new BigNumber(amountUsd).shiftedBy(HYPERCORE_USDC_DECIMALS);
-  const reducedAmount = new BigNumber(request.sourceTokenAmount).minus(feeRaw);
+  const reducedAmount = new BigNumber(sourceAmountRaw).minus(feeRaw);
 
   // Can't reserve more than the balance — let the original amount through so
   // the existing HyperLiquid error surfaces (withdrawable <= activation fee).
   if (reducedAmount.lte(0)) {
     log('Skipping activation reserve as amount is not greater than fee', {
-      sourceTokenAmount: request.sourceTokenAmount,
+      sourceTokenAmount: sourceAmountRaw,
       feeRaw: feeRaw.toFixed(0),
     });
-    return request;
+    return { sourceAmountRaw };
   }
 
   log('Reserving HyperLiquid activation fee', {
     amountUsd,
-    originalSourceTokenAmount: request.sourceTokenAmount,
+    originalSourceTokenAmount: sourceAmountRaw,
     reducedSourceTokenAmount: reducedAmount.toFixed(0),
   });
 
   return {
-    ...request,
-    sourceTokenAmount: reducedAmount.toFixed(0),
     hyperliquidActivationFeeUsd: String(amountUsd),
+    sourceAmountRaw: reducedAmount.toFixed(0),
   };
 }

@@ -18,6 +18,7 @@ import type {
   TransactionPayFees,
   TransactionPayQuote,
 } from '../../types.js';
+import { accountSupports7702 as getAccountSupports7702 } from '../../utils/account.js';
 import { getFiatValueFromUsd } from '../../utils/amounts.js';
 import {
   getSlippage,
@@ -30,7 +31,7 @@ import {
   resolveGasStationCost,
 } from '../../utils/gas-payment.js';
 import { calculateGasCost, getGasFee } from '../../utils/gas.js';
-import { applyHyperliquidActivationFee } from '../../utils/hyperliquid-activation.js';
+import { reserveHyperliquidActivationFee } from '../../utils/hyperliquid-activation.js';
 import { getMaxQuotes, isAtomicMaxSupported } from '../../utils/max-quote.js';
 import type { MaxQuoteDetails } from '../../utils/max-quote.js';
 import {
@@ -46,6 +47,11 @@ import {
 } from '../../utils/quote-gas.js';
 import type { QuoteGasTransaction } from '../../utils/quote-gas.js';
 import { resolveQuoteRecipient } from '../../utils/quote-recipient.js';
+import type { QuoteAmounts } from '../../utils/quote-request.js';
+import {
+  buildQuoteRequest,
+  getQuoteSourceAmount,
+} from '../../utils/quote-request.js';
 import {
   buildCaipAssetType,
   getEvmQuoteSource,
@@ -66,7 +72,7 @@ import {
   SERVER_LIGHTER_CHAIN_ID,
   SERVER_LIGHTER_PERPS_USDC_ADDRESS,
 } from './lighter.js';
-import { normalizeServerPerpsRequest } from './perps.js';
+import { getServerPerpsSource, getServerPerpsTarget } from './perps.js';
 import { fetchServerQuote } from './server-api.js';
 import { validateServerQuotes } from './server-validation.js';
 import type {
@@ -124,25 +130,78 @@ function isTransactionStep(
 }
 
 /**
- * Fetch server intents-api quotes and normalize them into Transaction Pay quotes.
+ * Fetch server intents-api quotes for a strategy quote request and normalize
+ * them into Transaction Pay quotes.
  *
- * @param request - Quote request context.
+ * @param request - Strategy quote request.
  * @returns Normalized server strategy quotes.
  */
 export async function getServerQuotes(
   request: PayStrategyGetQuotesRequest,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
-  const quoteRequests = request.requests.filter(shouldRequestQuote);
+  if (!getQuoteSourceAmount(request)) {
+    return [];
+  }
 
-  log('Fetching quotes', { quoteRequests });
+  const quoteRequest = buildQuoteRequest(request);
 
-  const quotes = (
-    await Promise.all(
-      quoteRequests.map((quoteRequest) =>
-        getQuotesForRequest(quoteRequest, request),
-      ),
-    )
-  ).flat();
+  return await getValidatedQuotes(quoteRequest, request, () =>
+    quoteRequest.isMaxAmount
+      ? getMaxServerQuotes(quoteRequest, request)
+      : getQuotesForRequest(quoteRequest, request),
+  );
+}
+
+/**
+ * Fetch server intents-api quotes for a prebuilt quote request, such as a
+ * fiat settlement, and normalize them into Transaction Pay quotes.
+ *
+ * The quote request is used as is, so the returned quotes carry it as their
+ * request. Max amount quoting is not supported.
+ *
+ * @param request - Quote context.
+ * @param quoteRequest - Quote request to fetch quotes for.
+ * @returns Normalized server strategy quotes.
+ */
+export async function getServerQuotesForQuoteRequest(
+  request: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
+  quoteRequest: QuoteRequest,
+): Promise<TransactionPayQuote<ServerQuote>[]> {
+  return await getValidatedQuotes(quoteRequest, request, () =>
+    getQuotesForRequest(quoteRequest, request),
+  );
+}
+
+async function getValidatedQuotes(
+  quoteRequest: QuoteRequest,
+  request: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
+  getQuotes: () => Promise<TransactionPayQuote<ServerQuote>[]>,
+): Promise<TransactionPayQuote<ServerQuote>[]> {
+  if (!shouldRequestQuote(quoteRequest)) {
+    return [];
+  }
+
+  log('Fetching quotes', { quoteRequest });
+
+  let quotes: TransactionPayQuote<ServerQuote>[];
+
+  try {
+    quotes = await getQuotes();
+  } catch (error) {
+    log('Error fetching quotes', { error });
+
+    if (isQuoteError(error)) {
+      throw error;
+    }
+
+    return [];
+  }
 
   if (quotes.length) {
     await validateServerQuotes({
@@ -156,58 +215,78 @@ export async function getServerQuotes(
   return quotes;
 }
 
+async function getMaxServerQuotes(
+  quoteRequest: QuoteRequest,
+  request: PayStrategyGetQuotesRequest,
+): Promise<TransactionPayQuote<ServerQuote>[]> {
+  const getMaxQuoteRequest = (
+    maxRequest: PayStrategyGetQuotesRequest,
+    amounts: QuoteAmounts,
+  ): QuoteRequest =>
+    buildQuoteRequest(maxRequest, {
+      sourceTokenAmount: amounts.sourceAmountRaw,
+      targetAmountMinimum: amounts.targetAmountMinimum,
+    });
+
+  return await getMaxQuotes({
+    getQuoteDetails: getServerMaxQuoteDetails,
+    getQuotes: (maxRequest, amounts) =>
+      fetchQuotes(getMaxQuoteRequest(maxRequest, amounts), maxRequest),
+    request,
+    requote: (quote, maxRequest, amounts) =>
+      requoteProvider(
+        getMaxQuoteRequest(maxRequest, amounts),
+        maxRequest,
+        quote.original,
+      ),
+    sourceAmountRaw: quoteRequest.sourceTokenAmount,
+    sourceAssetId: quoteRequest.sourceAssetId,
+    targetAmountMinimum: quoteRequest.targetAmountMinimum,
+    targetChainId: quoteRequest.targetChainId,
+    targetTokenAddress: quoteRequest.targetTokenAddress,
+  });
+}
+
 async function getQuotesForRequest(
   quoteRequest: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
-  try {
-    if (quoteRequest.isMaxAmount) {
-      return await getMaxQuotes({
-        fullRequest,
-        getQuoteDetails: getServerMaxQuoteDetails,
-        getQuotes: (request, transaction) =>
-          fetchQuotes(request, { ...fullRequest, transaction }),
-        request: quoteRequest,
-        requote: (quote, request, transaction) =>
+  const quotes = await fetchQuotes(quoteRequest, fullRequest);
+
+  if (!quoteRequest.isPostQuote) {
+    return quotes;
+  }
+
+  // Post-quote flows commit the whole source balance, so any gas paid in the
+  // source token has to be reserved by re-quoting the same provider for less.
+  return await Promise.all(
+    quotes.map((quote) =>
+      reservePostQuoteGas({
+        isPostQuote: quote.request.isPostQuote,
+        quote,
+        requote: (sourceAmountRaw) =>
           requoteProvider(
-            request,
-            { ...fullRequest, transaction },
+            { ...quote.request, sourceTokenAmount: sourceAmountRaw },
+            fullRequest,
             quote.original,
           ),
-      });
-    }
-
-    const quotes = await fetchQuotes(quoteRequest, fullRequest);
-
-    if (!quoteRequest.isPostQuote) {
-      return quotes;
-    }
-
-    // Post-quote flows commit the whole source balance, so any gas paid in the
-    // source token has to be reserved by re-quoting the same provider for less.
-    return await Promise.all(
-      quotes.map((quote) =>
-        reservePostQuoteGas({
-          quote,
-          requote: (adjustedRequest) =>
-            requoteProvider(adjustedRequest, fullRequest, quote.original),
-        }),
-      ),
-    );
-  } catch (error) {
-    log('Error fetching quotes', { error });
-
-    if (isQuoteError(error)) {
-      throw error;
-    }
-
-    return [];
-  }
+        sourceAmountRaw: quote.request.sourceTokenAmount,
+        sourceAssetId: quote.request.sourceAssetId,
+        sourceBalanceRaw: quote.request.sourceBalanceRaw,
+      }),
+    ),
+  );
 }
 
 async function requoteProvider(
   quoteRequest: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
   { provider }: ServerQuote,
 ): Promise<TransactionPayQuote<ServerQuote>> {
   const [quote] = await fetchQuotes(quoteRequest, fullRequest, provider);
@@ -221,22 +300,19 @@ async function requoteProvider(
 
 async function fetchQuotes(
   quoteRequest: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
   provider?: string,
 ): Promise<TransactionPayQuote<ServerQuote>[]> {
-  const { accountSupports7702, messenger, signal, transaction } = fullRequest;
-
-  // Normalize Lighter requests up front before other normalization
-  const lighterNormalized =
-    LighterNormalizer.normalizeLighterRequest(quoteRequest);
-
-  const normalizedRequest = await applyHyperliquidActivationFee(
-    normalizeServerPerpsRequest(lighterNormalized, transaction),
+  const { messenger, signal, transaction } = fullRequest;
+  const accountSupports7702 = getAccountSupports7702(
     messenger,
-    transaction,
-    signal,
+    quoteRequest.from,
   );
 
+  const normalizedRequest = await normalizeRequest(quoteRequest, fullRequest);
   const { hyperliquidActivationFeeUsd } = normalizedRequest;
 
   const body = await buildServerQuoteRequest(
@@ -293,6 +369,61 @@ async function fetchQuotes(
   return normalized;
 }
 
+/**
+ * Normalize a quote request for the server strategy, rewriting Lighter and
+ * Hyperliquid perps assets and reserving any Hyperliquid activation fee.
+ *
+ * @param quoteRequest - Quote request to normalize.
+ * @param fullRequest - Full quotes request.
+ * @returns Normalized request.
+ */
+async function normalizeRequest(
+  quoteRequest: QuoteRequest,
+  fullRequest: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
+): Promise<QuoteRequest> {
+  const { messenger, signal, transaction } = fullRequest;
+
+  // Normalize Lighter requests up front before other normalization
+  const lighterRequest = {
+    ...quoteRequest,
+    ...LighterNormalizer.getLighterTarget(quoteRequest),
+  };
+
+  const source = getServerPerpsSource({
+    from: lighterRequest.from,
+    isHyperliquidSource: lighterRequest.isHyperliquidSource,
+    sourceAccountId: lighterRequest.sourceAccountId,
+    sourceAmountRaw: lighterRequest.sourceTokenAmount,
+    sourceAssetId: lighterRequest.sourceAssetId,
+  });
+
+  const target = getServerPerpsTarget({ ...lighterRequest, transaction });
+
+  const { hyperliquidActivationFeeUsd, sourceAmountRaw } =
+    await reserveHyperliquidActivationFee({
+      from: lighterRequest.from,
+      isHyperliquidSource: lighterRequest.isHyperliquidSource,
+      messenger,
+      signal,
+      sourceAmountRaw: source.sourceAmountRaw,
+      transaction,
+    });
+
+  return {
+    ...lighterRequest,
+    ...target,
+    ...(hyperliquidActivationFeeUsd === undefined
+      ? {}
+      : { hyperliquidActivationFeeUsd }),
+    sourceAccountId: source.sourceAccountId,
+    sourceAssetId: source.sourceAssetId,
+    sourceTokenAmount: sourceAmountRaw,
+  };
+}
+
 async function buildServerQuoteRequest(
   normalizedRequest: QuoteRequest,
   transaction: TransactionMeta,
@@ -338,8 +469,10 @@ async function buildServerQuoteRequest(
       : undefined;
 
   const override = await processPostQuotePaymentOverride({
+    atomic,
+    isPostQuote,
     messenger,
-    request: normalizedRequest,
+    paymentOverride: normalizedRequest.paymentOverride,
     transaction,
   });
 
@@ -352,11 +485,12 @@ async function buildServerQuoteRequest(
   const recipient =
     lighter?.recipient ??
     (await resolveQuoteRecipient({
+      accountOverride: normalizedRequest.accountOverride,
+      atomic,
+      from,
+      isPostQuote,
       messenger,
-      request: {
-        ...normalizedRequest,
-        recipient: override?.recipient ?? tokenTransferRecipient,
-      },
+      recipient: override?.recipient ?? tokenTransferRecipient,
       transaction,
     }));
 
@@ -426,8 +560,8 @@ async function buildServerQuoteRequest(
     // be re-encoded for the amount the max quote delivers.
     (isMaxAmount === true &&
       !isAtomicMaxSupported({
+        isPostQuote,
         messenger,
-        request: normalizedRequest,
         transaction,
       })) ||
     // The deposit wallet funds the quote with a plain token transfer, so there
@@ -967,9 +1101,11 @@ async function calculateSourceNetworkCost({
 
   const { gasLimits, is7702, totalGasEstimate, totalGasLimit } =
     await estimateSourceGas({
+      from: quoteRequest.from,
       fromOverride,
+      isPostQuote: quoteRequest.isPostQuote,
       messenger,
-      request: quoteRequest,
+      paymentOverride: quoteRequest.paymentOverride,
       transaction,
       transactions: quoteTransactions,
     });
@@ -1014,7 +1150,8 @@ async function calculateSourceNetworkCost({
     transactions: feeTokenAccount
       ? quoteTransactions
       : getSourceTransactions({
-          request: quoteRequest,
+          from: quoteRequest.from,
+          isPostQuote: quoteRequest.isPostQuote,
           transaction,
           transactions: quoteTransactions,
         }),

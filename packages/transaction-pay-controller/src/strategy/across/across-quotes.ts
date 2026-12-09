@@ -18,6 +18,10 @@ import type {
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../../types.js';
+import {
+  getEvmAccountOverride,
+  accountSupports7702 as getAccountSupports7702,
+} from '../../utils/account.js';
 import { getFiatValueFromUsd, sumAmounts } from '../../utils/amounts.js';
 import {
   getPayStrategiesConfig,
@@ -27,11 +31,18 @@ import { resolveGasStationCost } from '../../utils/gas-payment.js';
 import { calculateGasCost } from '../../utils/gas.js';
 import { estimateQuoteGasLimits } from '../../utils/quote-gas.js';
 import type { QuoteGasTransaction } from '../../utils/quote-gas.js';
+import {
+  buildQuoteRequest,
+  getQuoteFrom,
+  getQuoteSourceAmount,
+  getQuoteSourceAssetId,
+  getQuoteTarget,
+} from '../../utils/quote-request.js';
 import { getEvmQuoteSource, getTokenFiatRate } from '../../utils/token.js';
 import type { AcrossDestination } from './across-actions.js';
 import { getAcrossDestination } from './across-actions.js';
 import { hasUnsupportedTransactionAuthorizationList } from './authorization-list.js';
-import { normalizeAcrossRequest, validateAcrossPerpsQuote } from './perps.js';
+import { getAcrossPerpsTarget, validateAcrossPerpsQuote } from './perps.js';
 import { isAcrossQuoteRequest } from './requests.js';
 import {
   getAcrossOrderedTransactions,
@@ -55,37 +66,38 @@ type AcrossQuoteWithoutMetaMask = Omit<AcrossQuote, 'metamask'>;
 /**
  * Fetch Across quotes.
  *
- * @param request - Request object.
+ * @param request - Strategy quote request.
  * @returns Array of quotes.
  */
 export async function getAcrossQuotes(
   request: PayStrategyGetQuotesRequest,
 ): Promise<TransactionPayQuote<AcrossQuote>[]> {
-  const { requests } = request;
+  const { transaction, transactionData } = request;
 
-  log('Fetching quotes', requests);
+  log('Fetching quotes', { transactionId: transaction.id });
 
   try {
-    const normalizedRequests = requests.filter(isAcrossQuoteRequest);
+    const sourceAmount = getQuoteSourceAmount(request);
 
-    if (normalizedRequests.length === 0) {
+    if (!sourceAmount || !isAcrossQuoteRequest(request)) {
       return [];
     }
 
     if (
       hasUnsupportedTransactionAuthorizationList(
-        request.transaction,
-        normalizedRequests,
+        transaction,
+        transactionData.isPostQuote,
       )
     ) {
       throw new Error(UNSUPPORTED_AUTHORIZATION_LIST_ERROR);
     }
 
-    return await Promise.all(
-      normalizedRequests.map((singleRequest) =>
-        getQuoteWithGasStationHandling(singleRequest, request),
+    return [
+      await getQuoteWithGasStationHandling(
+        request,
+        sourceAmount.sourceAmountRaw,
       ),
-    );
+    ];
   } catch (error) {
     log('Error fetching quotes', { error });
     throw new Error(`Failed to fetch Across quotes: ${String(error)}`);
@@ -93,21 +105,16 @@ export async function getAcrossQuotes(
 }
 
 async function getSingleQuote(
-  request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  request: PayStrategyGetQuotesRequest,
+  sourceAmountRaw: string,
 ): Promise<TransactionPayQuote<AcrossQuote>> {
-  const { messenger, signal, transaction } = fullRequest;
-  const normalizedRequest = normalizeAcrossRequest(request, transaction);
-  const {
-    from,
-    isMaxAmount,
-    sourceTokenAmount,
-    targetAmountMinimum,
-    targetChainId,
-    targetTokenAddress,
-  } = normalizedRequest;
+  const { messenger, signal, transactionData } = request;
+  const { isMaxAmount, isPostQuote, refundTo } = transactionData;
+  const from = getQuoteFrom(request);
+  const { targetAmountMinimum, targetChainId, targetTokenAddress } =
+    getAcrossTarget(request);
   const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
-    getEvmQuoteSource(normalizedRequest);
+    getEvmQuoteSource({ sourceAssetId: getQuoteSourceAssetId(request) });
 
   const config = getPayStrategiesConfig(messenger);
   const slippageDecimal = getSlippage(
@@ -116,16 +123,10 @@ async function getSingleQuote(
     sourceTokenAddress,
   );
 
-  const useExactInput = isMaxAmount
-    ? true
-    : normalizedRequest.isPostQuote === true;
-  const amount = useExactInput ? sourceTokenAmount : targetAmountMinimum;
+  const useExactInput = isMaxAmount ? true : isPostQuote === true;
+  const amount = useExactInput ? sourceAmountRaw : targetAmountMinimum;
   const tradeType = useExactInput ? 'exactInput' : 'exactOutput';
-  const destination = getAcrossDestinationForRequest(
-    transaction,
-    request,
-    request.accountOverride ?? from,
-  );
+  const destination = getAcrossDestinationForRequest(request, from);
 
   const quote = await requestAcrossApproval({
     actions: destination.actions,
@@ -138,12 +139,12 @@ async function getSingleQuote(
     outputToken: targetTokenAddress,
     recipient: destination.recipient,
     signal,
-    refundAddress: normalizedRequest.refundTo,
+    refundAddress: refundTo,
     slippage: slippageDecimal,
     tradeType,
   });
 
-  validateAcrossPerpsQuote(normalizedRequest, quote);
+  validateAcrossPerpsQuote({ targetChainId, targetTokenAddress }, quote);
 
   const originalQuote: AcrossQuoteWithoutMetaMask = {
     quote,
@@ -154,48 +155,79 @@ async function getSingleQuote(
     },
   };
 
-  return await normalizeQuote(originalQuote, normalizedRequest, fullRequest);
+  const quoteRequest = buildQuoteRequest(request, {
+    sourceTokenAmount: sourceAmountRaw,
+    targetAmountMinimum,
+    targetChainId,
+    targetTokenAddress,
+  });
+
+  return await normalizeQuote(originalQuote, quoteRequest, request);
+}
+
+function getAcrossTarget(request: PayStrategyGetQuotesRequest): {
+  targetAmountMinimum: string;
+  targetChainId: Hex;
+  targetTokenAddress: Hex;
+} {
+  const { targetAmountMinimum, targetChainId, targetTokenAddress } =
+    getQuoteTarget(request);
+
+  return getAcrossPerpsTarget({
+    isPostQuote: request.transactionData.isPostQuote,
+    targetAmountMinimum,
+    targetChainId,
+    targetTokenAddress,
+    transaction: request.transaction,
+  });
 }
 
 function getAcrossDestinationForRequest(
-  transaction: TransactionMeta,
-  request: QuoteRequest,
-  recipient: Hex,
+  request: PayStrategyGetQuotesRequest,
+  from: Hex,
 ): AcrossDestination {
-  if (request.isPostQuote) {
+  const { messenger, transaction, transactionData } = request;
+  const { accountOverride, isPostQuote } = transactionData;
+
+  if (isPostQuote) {
     return {
       actions: [],
-      recipient,
+      recipient: getEvmAccountOverride(messenger, accountOverride) ?? from,
     };
   }
 
-  return getAcrossDestination(transaction, request);
+  // Destination actions use the target before any perps normalisation.
+  const { targetChainId, targetTokenAddress } = getQuoteTarget(request);
+
+  return getAcrossDestination(transaction, {
+    from,
+    isPostQuote,
+    targetChainId,
+    targetTokenAddress,
+  });
 }
 
 async function getQuoteWithGasStationHandling(
-  request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  request: PayStrategyGetQuotesRequest,
+  sourceAmountRaw: string,
 ): Promise<TransactionPayQuote<AcrossQuote>> {
+  const { isMaxAmount, isPostQuote } = request.transactionData;
+
   // Phase 1 uses the requested source amount to discover whether Across will
   // pay source-chain gas with the source token, and what the max gas cost is.
   // Phase 2 repeats the quote with that max gas cost reserved from the source
   // amount, so execution can fund both the Across deposit and token-paid gas.
-  const phase1Quote = await getSingleQuote(request, fullRequest);
+  const phase1Quote = await getSingleQuote(request, sourceAmountRaw);
 
-  if (
-    (!request.isMaxAmount && !request.isPostQuote) ||
-    !phase1Quote.fees.isSourceGasFeeToken
-  ) {
+  if ((!isMaxAmount && !isPostQuote) || !phase1Quote.fees.isSourceGasFeeToken) {
     return phase1Quote;
   }
 
   const requiresSourceGasReservation =
-    request.isPostQuote === true &&
-    hasTransactionType(fullRequest.transaction, [
-      TransactionType.predictWithdraw,
-    ]);
+    isPostQuote === true &&
+    hasTransactionType(request.transaction, [TransactionType.predictWithdraw]);
 
-  const adjustedSourceAmount = new BigNumber(request.sourceTokenAmount)
+  const adjustedSourceAmount = new BigNumber(sourceAmountRaw)
     .minus(phase1Quote.fees.sourceNetwork.max.raw)
     .integerValue(BigNumber.ROUND_DOWN);
 
@@ -212,19 +244,13 @@ async function getQuoteWithGasStationHandling(
   log('Subtracting gas from source for Across quote', {
     adjustedSourceAmount: adjustedSourceAmount.toString(10),
     gasCostRaw: phase1Quote.fees.sourceNetwork.max.raw,
-    originalSourceAmount: request.sourceTokenAmount,
+    originalSourceAmount: sourceAmountRaw,
   });
 
   try {
     const phase2Quote = await getSingleQuote(
-      {
-        ...request,
-        sourceTokenAmount: adjustedSourceAmount.toFixed(
-          0,
-          BigNumber.ROUND_DOWN,
-        ),
-      },
-      fullRequest,
+      request,
+      adjustedSourceAmount.toFixed(0, BigNumber.ROUND_DOWN),
     );
 
     if (!phase2Quote.fees.isSourceGasFeeToken) {
@@ -240,14 +266,12 @@ async function getQuoteWithGasStationHandling(
     const phase2GasCost = new BigNumber(phase2Quote.fees.sourceNetwork.max.raw);
 
     if (
-      adjustedSourceAmount
-        .plus(phase2GasCost)
-        .isGreaterThan(request.sourceTokenAmount)
+      adjustedSourceAmount.plus(phase2GasCost).isGreaterThan(sourceAmountRaw)
     ) {
       log('Across phase 2 quote exceeds original source amount', {
         adjustedSourceAmount: adjustedSourceAmount.toString(10),
         gasCostRaw: phase2GasCost.toString(10),
-        originalSourceAmount: request.sourceTokenAmount,
+        originalSourceAmount: sourceAmountRaw,
       });
       if (requiresSourceGasReservation) {
         throw new Error(
@@ -345,7 +369,10 @@ async function requestAcrossApproval(
 async function normalizeQuote(
   original: AcrossQuoteWithoutMetaMask,
   request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
 ): Promise<TransactionPayQuote<AcrossQuote>> {
   const { messenger } = fullRequest;
   const { quote } = original;
@@ -369,7 +396,7 @@ async function normalizeQuote(
     messenger,
     request,
     fullRequest.transaction,
-    fullRequest.accountSupports7702,
+    getAccountSupports7702(messenger, request.from),
   );
 
   const targetNetwork = getFiatValueFromUsd(new BigNumber(0), usdToFiatRate);
@@ -378,8 +405,7 @@ async function normalizeQuote(
   const outputAmountRaw = new BigNumber(
     quote.expectedOutputAmount ??
       quote.minOutputAmount ??
-      request.targetAmountMinimum ??
-      '0',
+      request.targetAmountMinimum,
   ).toString(10);
 
   const sourceAmount = getAmountFromTokenAmount({
@@ -480,7 +506,7 @@ function calculateDustUsd(
 
   const expectedOutput = new BigNumber(expectedOutputRaw);
   const minimumOutput = new BigNumber(
-    quote.minOutputAmount ?? request.targetAmountMinimum ?? '0',
+    quote.minOutputAmount ?? request.targetAmountMinimum,
   );
 
   const dustRaw = expectedOutput.minus(minimumOutput).isNegative()

@@ -2,8 +2,6 @@ import type { TransactionMeta } from '@metamask/transaction-controller';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getMessengerMock } from '../../tests/messenger-mock.js';
-import { PaymentOverride } from '../constants.js';
-import type { QuoteRequest } from '../types.js';
 import { resolveQuoteRecipient } from './quote-recipient.js';
 
 const EXECUTION_ACCOUNT_MOCK = '0x1111111111111111111111111111111111111111';
@@ -14,17 +12,6 @@ const TRANSACTION_MOCK = {
   id: 'transaction-id',
   txParams: { from: EXECUTION_ACCOUNT_MOCK },
 } as TransactionMeta;
-const REQUEST_MOCK: QuoteRequest = {
-  from: PAYER_MOCK,
-  sourceAccountId: `eip155:1:${PAYER_MOCK}`,
-  sourceAssetId: 'eip155:1/erc20:0x5555555555555555555555555555555555555555',
-  sourceBalanceRaw: '2000000',
-  sourceTokenAmount: '1500000',
-  targetAmountMinimum: '1500000',
-  targetChainId: '0xa',
-  targetTokenAddress: '0x6666666666666666666666666666666666666666',
-};
-
 describe('resolveQuoteRecipient', () => {
   const { getControllerStateMock, getPaymentOverrideDataMock, messenger } =
     getMessengerMock();
@@ -49,8 +36,9 @@ describe('resolveQuoteRecipient', () => {
     async (atomic) => {
       expect(
         await resolveQuoteRecipient({
+          atomic,
+          from: PAYER_MOCK,
           messenger,
-          request: { ...REQUEST_MOCK, atomic },
           transaction: TRANSACTION_MOCK,
         }),
       ).toBe(EXECUTION_ACCOUNT_MOCK);
@@ -63,8 +51,10 @@ describe('resolveQuoteRecipient', () => {
     async (atomic) => {
       expect(
         await resolveQuoteRecipient({
+          atomic,
+          from: PAYER_MOCK,
+          isPostQuote: true,
           messenger,
-          request: { ...REQUEST_MOCK, atomic, isPostQuote: true },
           transaction: TRANSACTION_MOCK,
         }),
       ).toBe(PAYER_MOCK);
@@ -75,12 +65,10 @@ describe('resolveQuoteRecipient', () => {
   it('pays the account override for ordinary withdrawals', async () => {
     expect(
       await resolveQuoteRecipient({
+        accountOverride: PAYOUT_RECIPIENT_MOCK,
+        from: PAYER_MOCK,
+        isPostQuote: true,
         messenger,
-        request: {
-          ...REQUEST_MOCK,
-          accountOverride: PAYOUT_RECIPIENT_MOCK,
-          isPostQuote: true,
-        },
         transaction: TRANSACTION_MOCK,
       }),
     ).toBe(PAYOUT_RECIPIENT_MOCK);
@@ -91,13 +79,11 @@ describe('resolveQuoteRecipient', () => {
     async (isPostQuote) => {
       expect(
         await resolveQuoteRecipient({
+          atomic: true,
+          from: PAYER_MOCK,
+          isPostQuote,
           messenger,
-          request: {
-            ...REQUEST_MOCK,
-            atomic: true,
-            isPostQuote,
-            recipient: PAYOUT_RECIPIENT_MOCK,
-          },
+          recipient: PAYOUT_RECIPIENT_MOCK,
           transaction: TRANSACTION_MOCK,
         }),
       ).toBe(PAYOUT_RECIPIENT_MOCK);
@@ -108,13 +94,10 @@ describe('resolveQuoteRecipient', () => {
   it('funds the execution account for non-atomic deposits even with an explicit recipient', async () => {
     expect(
       await resolveQuoteRecipient({
+        atomic: false,
+        from: PAYER_MOCK,
         messenger,
-        request: {
-          ...REQUEST_MOCK,
-          atomic: false,
-          paymentOverride: PaymentOverride.MoneyAccount,
-          recipient: PAYOUT_RECIPIENT_MOCK,
-        },
+        recipient: PAYOUT_RECIPIENT_MOCK,
         transaction: TRANSACTION_MOCK,
       }),
     ).toBe(EXECUTION_ACCOUNT_MOCK);
@@ -124,14 +107,11 @@ describe('resolveQuoteRecipient', () => {
   it('resolves the non-atomic post-quote funding account through the callback', async () => {
     expect(
       await resolveQuoteRecipient({
+        atomic: false,
+        from: PAYER_MOCK,
+        isPostQuote: true,
         messenger,
-        request: {
-          ...REQUEST_MOCK,
-          atomic: false,
-          isPostQuote: true,
-          paymentOverride: PaymentOverride.MoneyAccount,
-          recipient: PAYOUT_RECIPIENT_MOCK,
-        },
+        recipient: PAYOUT_RECIPIENT_MOCK,
         transaction: TRANSACTION_MOCK,
       }),
     ).toBe(OVERRIDE_RECIPIENT_MOCK);
@@ -152,13 +132,11 @@ describe('resolveQuoteRecipient', () => {
 
       await expect(
         resolveQuoteRecipient({
+          atomic: false,
+          from: PAYER_MOCK,
+          isPostQuote: true,
           messenger,
-          request: {
-            ...REQUEST_MOCK,
-            atomic: false,
-            isPostQuote: true,
-            recipient,
-          },
+          recipient,
           transaction: TRANSACTION_MOCK,
         }),
       ).rejects.toThrow('Missing post-quote payment override recipient');
@@ -168,14 +146,11 @@ describe('resolveQuoteRecipient', () => {
   it('uses a resolved atomic payment override recipient without requesting it again', async () => {
     expect(
       await resolveQuoteRecipient({
+        atomic: true,
+        from: PAYER_MOCK,
+        isPostQuote: true,
         messenger,
-        request: {
-          ...REQUEST_MOCK,
-          atomic: true,
-          isPostQuote: true,
-          paymentOverride: PaymentOverride.MoneyAccount,
-          recipient: OVERRIDE_RECIPIENT_MOCK,
-        },
+        recipient: OVERRIDE_RECIPIENT_MOCK,
         transaction: TRANSACTION_MOCK,
       }),
     ).toBe(OVERRIDE_RECIPIENT_MOCK);

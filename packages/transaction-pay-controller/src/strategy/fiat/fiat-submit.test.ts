@@ -26,7 +26,7 @@ import {
   updateTransaction,
   waitForTransactionConfirmed,
 } from '../../utils/transaction.js';
-import { getServerQuotes } from '../server/server-quotes.js';
+import { getServerQuotesForQuoteRequest } from '../server/server-quotes.js';
 import { submitServerQuotes } from '../server/server-submit.js';
 import type { ServerQuote } from '../server/types.js';
 import type { TransactionPayFiatAsset } from './constants.js';
@@ -317,7 +317,7 @@ describe('submitFiatQuotes', () => {
   const waitForTransactionConfirmedMock = vi.mocked(
     waitForTransactionConfirmed,
   );
-  const getRelayQuotesMock = vi.mocked(getServerQuotes);
+  const getRelayQuotesMock = vi.mocked(getServerQuotesForQuoteRequest);
   const submitRelayQuotesMock = vi.mocked(submitServerQuotes);
   const fundFiatOrderFromTestSourceMock = vi.mocked(
     fundFiatOrderFromTestSource,
@@ -388,7 +388,7 @@ describe('submitFiatQuotes', () => {
       walletAddress: WALLET_ADDRESS_MOCK,
     });
     expect(getRelayQuotesMock).toHaveBeenCalledTimes(1);
-    expect(getRelayQuotesMock.mock.calls[0][0].requests).toStrictEqual([
+    expect(getRelayQuotesMock.mock.calls[0][1]).toStrictEqual(
       expect.objectContaining({
         isMaxAmount: false,
         isPostQuote: true,
@@ -396,7 +396,7 @@ describe('submitFiatQuotes', () => {
         sourceBalanceRaw: '1234500000000000000',
         sourceTokenAmount: '1234500000000000000',
       }),
-    ]);
+    );
     expect(submitRelayQuotesMock).toHaveBeenCalledWith(
       expect.objectContaining({
         quotes: [RELAY_QUOTE_RESULT_MOCK],
@@ -609,15 +609,15 @@ describe('submitFiatQuotes', () => {
     const result = await submitFiatQuotes(request);
 
     expect(getRelayQuotesMock).toHaveBeenCalledTimes(2);
-    expect(getRelayQuotesMock.mock.calls[0][0].requests).toStrictEqual([
+    expect(getRelayQuotesMock.mock.calls[0][1]).toStrictEqual(
       expect.objectContaining({
         isMaxAmount: false,
         isPostQuote: true,
         sourceBalanceRaw: '1234500000000000000',
         sourceTokenAmount: '1198500000000000000',
       }),
-    ]);
-    expect(getRelayQuotesMock.mock.calls[1][0].requests).toStrictEqual([
+    );
+    expect(getRelayQuotesMock.mock.calls[1][1]).toStrictEqual(
       expect.objectContaining({
         isMaxAmount: false,
         isPostQuote: false,
@@ -625,7 +625,7 @@ describe('submitFiatQuotes', () => {
         sourceTokenAmount: '1234500000000000000',
         targetAmountMinimum: '12268041',
       }),
-    ]);
+    );
     expect(callMock).toHaveBeenCalledWith(
       'TransactionPayController:getAmountData',
       expect.objectContaining({ amount: '12268041' }),

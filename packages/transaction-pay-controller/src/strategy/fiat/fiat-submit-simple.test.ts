@@ -10,7 +10,7 @@ import type {
   TransactionPayQuote,
 } from '../../types.js';
 import { getFiatMaxRateDriftPercent } from '../../utils/feature-flags.js';
-import { getServerQuotes } from '../server/server-quotes.js';
+import { getServerQuotesForQuoteRequest } from '../server/server-quotes.js';
 import { submitServerQuotes } from '../server/server-submit.js';
 import type { ServerQuote } from '../server/types.js';
 import { submitSimpleRelay } from './fiat-submit-simple.js';
@@ -92,7 +92,7 @@ function buildRequest(
 }
 
 describe('submitSimpleRelay', () => {
-  const getRelayQuotesMock = vi.mocked(getServerQuotes);
+  const getRelayQuotesMock = vi.mocked(getServerQuotesForQuoteRequest);
   const submitRelayQuotesMock = vi.mocked(submitServerQuotes);
   const getFiatMaxRateDriftPercentMock = vi.mocked(getFiatMaxRateDriftPercent);
 
@@ -114,7 +114,7 @@ describe('submitSimpleRelay', () => {
     });
 
     expect(getRelayQuotesMock).toHaveBeenCalledTimes(1);
-    expect(getRelayQuotesMock.mock.calls[0][0].requests).toStrictEqual([
+    expect(getRelayQuotesMock.mock.calls[0][1]).toStrictEqual(
       expect.objectContaining({
         isMaxAmount: false,
         isPostQuote: true,
@@ -122,7 +122,7 @@ describe('submitSimpleRelay', () => {
         sourceBalanceRaw: '5000000000000000000',
         sourceTokenAmount: '5000000000000000000',
       }),
-    ]);
+    );
   });
 
   it('submits relay quotes after rate drift validation', async () => {

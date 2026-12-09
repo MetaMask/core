@@ -6,7 +6,7 @@ import type {
   AuthorizationList,
   TransactionMeta,
 } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
+import type { CaipAccountId, CaipAssetType, Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
@@ -27,8 +27,12 @@ import type {
   QuoteRequest,
   TransactionPayControllerMessenger,
   TransactionPayQuote,
+  TransactionPaySourceAmount,
 } from '../../types.js';
-import { withNonAtomicRequests } from '../../utils/account.js';
+import {
+  accountSupports7702 as getAccountSupports7702,
+  getEvmAccountOverride,
+} from '../../utils/account.js';
 import { getFiatValueFromUsd } from '../../utils/amounts.js';
 import {
   getRelayOriginGasOverhead,
@@ -43,16 +47,12 @@ import {
   resolveGasStationCost,
 } from '../../utils/gas-payment.js';
 import { calculateGasCost } from '../../utils/gas.js';
-import { applyHyperliquidActivationFee } from '../../utils/hyperliquid-activation.js';
-import {
-  getMaxQuotes,
-  isAtomicMaxQuote,
-  isAtomicMaxSupported,
-} from '../../utils/max-quote.js';
+import { reserveHyperliquidActivationFee } from '../../utils/hyperliquid-activation.js';
+import { getMaxQuotes, isAtomicMaxSupported } from '../../utils/max-quote.js';
 import type { MaxQuoteDetails } from '../../utils/max-quote.js';
 import {
-  normalizePerpsDepositRequest,
-  normalizePerpsWithdrawRequest,
+  getPerpsDepositTarget,
+  getPerpsWithdrawSource,
 } from '../../utils/perps.js';
 import {
   getPolymarketDepositWalletOverrides,
@@ -67,6 +67,17 @@ import {
 } from '../../utils/quote-gas.js';
 import type { QuoteGasTransaction } from '../../utils/quote-gas.js';
 import { resolveQuoteRecipient } from '../../utils/quote-recipient.js';
+import type { QuoteAmounts } from '../../utils/quote-request.js';
+import {
+  buildQuoteRequest,
+  getQuoteAtomic,
+  getQuoteFrom,
+  getQuoteSourceAccountId,
+  getQuoteSourceAmount,
+  getQuoteSourceAssetId,
+  getQuoteSourceBalanceRaw,
+  getQuoteTarget,
+} from '../../utils/quote-request.js';
 import {
   buildCaipAssetType,
   getEvmQuoteSource,
@@ -98,97 +109,143 @@ type RelayQuoteRequestDraft = Omit<RelayQuoteRequest, 'amount' | 'tradeType'> &
 /**
  * Fetches Relay quotes.
  *
- * @param fullRequest - Request object.
+ * @param request - Strategy quote request.
  * @returns Array of quotes.
  */
 export async function getRelayQuotes(
-  fullRequest: PayStrategyGetQuotesRequest,
+  request: PayStrategyGetQuotesRequest,
 ): Promise<TransactionPayQuote<RelayQuote>[]> {
-  // Fiat estimation and submit build a fresh request and call here directly,
-  // so they never pass through the dispatch in `getQuotes`.
-  const request = withNonAtomicRequests(fullRequest);
-  const { requests } = request;
+  const { messenger, signal, transaction, transactionData } = request;
 
-  log('Fetching quotes', requests);
+  log('Fetching quotes', { transactionId: transaction.id });
 
   try {
-    const normalizedRequests = await Promise.all(
-      requests
-        .filter((singleRequest) => {
-          const hasTargetMinimum = singleRequest.targetAmountMinimum !== '0';
-          const isPostQuote = Boolean(singleRequest.isPostQuote);
-          const isExactInputRequest =
-            Boolean(singleRequest.isMaxAmount) &&
-            new BigNumber(singleRequest.sourceTokenAmount).gt(0);
+    const sourceAmount = getQuoteSourceAmount(request);
 
-          return hasTargetMinimum || isPostQuote || isExactInputRequest;
-        })
-        .map((singleRequest) =>
-          normalizeRequest(singleRequest, request.transaction),
-        )
-        .map((normalizedRequest) =>
-          applyHyperliquidActivationFee(
-            normalizedRequest,
-            request.messenger,
-            request.transaction,
-            request.signal,
-          ),
-        ),
-    );
+    if (
+      !sourceAmount ||
+      !isRelayQuoteRequest(request, sourceAmount.sourceAmountRaw)
+    ) {
+      return [];
+    }
 
-    log('Normalized requests', normalizedRequests);
+    const source = getRelaySource(request);
+    const target = getRelayTarget(request);
 
-    const quotes = await Promise.all(
-      normalizedRequests.map((singleRequest) =>
-        getQuoteWithMaxAmountHandling(singleRequest, request),
-      ),
-    );
+    const { hyperliquidActivationFeeUsd, sourceAmountRaw } =
+      await reserveHyperliquidActivationFee({
+        from: getQuoteFrom(request),
+        isHyperliquidSource: transactionData.isHyperliquidSource,
+        messenger,
+        signal,
+        sourceAmountRaw: source.sourceAmountRaw,
+        transaction,
+      });
+
+    log('Normalized request', {
+      hyperliquidActivationFeeUsd,
+      source,
+      sourceAmountRaw,
+      target,
+    });
 
     // Atomic max quotes are validated as part of the max flow.
-    const quotesToValidate = quotes.filter((quote) => !isAtomicMaxQuote(quote));
+    const validatedQuotes = new WeakSet<TransactionPayQuote<RelayQuote>>();
 
-    if (quotesToValidate.length > 0) {
+    const quote = await getQuoteWithMaxAmountHandling(
+      request,
+      {
+        sourceAmountRaw,
+        targetAmountMinimum: target.targetAmountMinimum,
+      },
+      { hyperliquidActivationFeeUsd, validatedQuotes },
+    );
+
+    if (!validatedQuotes.has(quote)) {
       await validateRelayQuotes({
-        messenger: request.messenger,
-        quotes: quotesToValidate,
-        signal: request.signal,
-        transaction: request.transaction,
+        messenger,
+        quotes: [quote],
+        signal,
+        transaction,
       });
     }
 
-    return quotes;
+    return [quote];
   } catch (error) {
     log('Error fetching quotes', { error });
     throw error;
   }
 }
 
-async function getQuoteWithMaxAmountHandling(
-  request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
-): Promise<TransactionPayQuote<RelayQuote>> {
-  const { isMaxAmount } = request;
+/**
+ * Whether Relay should quote a strategy quote request.
+ *
+ * The un-normalised amounts are checked, before any Relay normalisation.
+ *
+ * @param request - Strategy quote request.
+ * @param sourceAmountRaw - Un-normalised raw source amount.
+ * @returns Whether the request has a target minimum, is a post-quote, or is a
+ * max amount with a source amount.
+ */
+function isRelayQuoteRequest(
+  request: PayStrategyGetQuotesRequest,
+  sourceAmountRaw: string,
+): boolean {
+  const { isMaxAmount, isPostQuote } = request.transactionData;
+  const hasTargetMinimum = getQuoteTarget(request).targetAmountMinimum !== '0';
 
-  if (!isMaxAmount) {
-    return getQuoteWithPostQuoteGasHandling(request, fullRequest);
+  const isExactInputRequest =
+    Boolean(isMaxAmount) && new BigNumber(sourceAmountRaw).gt(0);
+
+  return hasTargetMinimum || Boolean(isPostQuote) || isExactInputRequest;
+}
+
+async function getQuoteWithMaxAmountHandling(
+  request: PayStrategyGetQuotesRequest,
+  amounts: QuoteAmounts,
+  {
+    hyperliquidActivationFeeUsd,
+    validatedQuotes,
+  }: {
+    hyperliquidActivationFeeUsd?: string;
+    validatedQuotes: WeakSet<TransactionPayQuote<RelayQuote>>;
+  },
+): Promise<TransactionPayQuote<RelayQuote>> {
+  const { messenger, signal, transaction, transactionData } = request;
+
+  if (!transactionData.isMaxAmount) {
+    return getQuoteWithPostQuoteGasHandling(
+      request,
+      amounts,
+      hyperliquidActivationFeeUsd,
+    );
   }
 
+  const target = getRelayTarget(request);
+
   const [maxQuote] = await getMaxQuotes({
-    fullRequest,
     getQuoteDetails: getRelayMaxQuoteDetails,
-    getQuotes: async (maxRequest, transaction) => [
-      await getSingleQuote(maxRequest, { ...fullRequest, transaction }),
+    getQuotes: async (maxRequest, maxAmounts) => [
+      await getSingleQuote(maxRequest, maxAmounts, hyperliquidActivationFeeUsd),
     ],
     request,
-    requote: (_quote, maxRequest, transaction) =>
-      getSingleQuote(maxRequest, { ...fullRequest, transaction }),
-    validateAtomicQuote: (quote) =>
-      validateRelayQuotes({
-        messenger: fullRequest.messenger,
+    requote: (_quote, maxRequest, maxAmounts) =>
+      getSingleQuote(maxRequest, maxAmounts, hyperliquidActivationFeeUsd),
+    sourceAmountRaw: amounts.sourceAmountRaw,
+    sourceAssetId: getRelaySource(request).sourceAssetId,
+    targetAmountMinimum: amounts.targetAmountMinimum,
+    targetChainId: target.targetChainId,
+    targetTokenAddress: target.targetTokenAddress,
+    validateAtomicQuote: async (quote) => {
+      await validateRelayQuotes({
+        messenger,
         quotes: [quote],
-        signal: fullRequest.signal,
-        transaction: fullRequest.transaction,
-      }),
+        signal,
+        transaction,
+      });
+
+      validatedQuotes.add(quote);
+    },
   });
 
   return maxQuote;
@@ -201,17 +258,25 @@ async function getQuoteWithMaxAmountHandling(
  *
  * For non-post-quote flows, just returns a single quote.
  *
- * @param request - Quote request.
- * @param fullRequest - Full request context.
+ * @param request - Strategy quote request.
+ * @param amounts - Normalised amounts to quote.
+ * @param hyperliquidActivationFeeUsd - Reserved HyperLiquid activation fee.
  * @returns The final quote (phase 2 for post-quote, or phase 1 for normal).
  */
 async function getQuoteWithPostQuoteGasHandling(
-  request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  request: PayStrategyGetQuotesRequest,
+  amounts: QuoteAmounts,
+  hyperliquidActivationFeeUsd: string | undefined,
 ): Promise<TransactionPayQuote<RelayQuote>> {
-  const phase1Quote = await getSingleQuote(request, fullRequest);
+  const { isPostQuote } = request.transactionData;
 
-  if (!request.isPostQuote) {
+  const phase1Quote = await getSingleQuote(
+    request,
+    amounts,
+    hyperliquidActivationFeeUsd,
+  );
+
+  if (!isPostQuote) {
     return phase1Quote;
   }
 
@@ -220,38 +285,52 @@ async function getQuoteWithPostQuoteGasHandling(
   }
 
   return await reservePostQuoteGas({
+    isPostQuote,
     quote: phase1Quote,
-    requote: (adjustedRequest) => getSingleQuote(adjustedRequest, fullRequest),
+    requote: (sourceAmountRaw) =>
+      getSingleQuote(
+        request,
+        { ...amounts, sourceAmountRaw },
+        hyperliquidActivationFeeUsd,
+      ),
+    sourceAmountRaw: amounts.sourceAmountRaw,
+    sourceAssetId: getRelaySource(request).sourceAssetId,
+    sourceBalanceRaw: getQuoteSourceBalanceRaw(request),
   });
 }
 
 /**
  * Fetches a single Relay quote.
  *
- * @param request  - Quote request.
- * @param fullRequest - Full quotes request.
- * @returns  Single quote.
+ * @param request - Strategy quote request.
+ * @param amounts - Normalised amounts to quote.
+ * @param hyperliquidActivationFeeUsd - Reserved HyperLiquid activation fee.
+ * @returns Single quote.
  */
 async function getSingleQuote(
-  request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  request: PayStrategyGetQuotesRequest,
+  amounts: QuoteAmounts,
+  hyperliquidActivationFeeUsd: string | undefined,
 ): Promise<TransactionPayQuote<RelayQuote>> {
-  const {
-    accountSupports7702: supports7702,
-    messenger,
-    signal,
-    transaction,
-  } = fullRequest;
+  const { messenger, signal, transaction, transactionData } = request;
 
   const {
-    from,
-    sourceTokenAmount,
-    targetAmountMinimum,
-    targetChainId,
-    targetTokenAddress,
-  } = request;
+    accountOverride,
+    isPolymarketDepositWallet,
+    isPostQuote,
+    isTrueExactOutput,
+    paymentOverride,
+    refundTo,
+  } = transactionData;
+
+  const { sourceAmountRaw, targetAmountMinimum } = amounts;
+  const atomic = getQuoteAtomic(request);
+  const from = getQuoteFrom(request);
+  const source = getRelaySource(request);
+  const { targetChainId, targetTokenAddress } = getRelayTarget(request);
+  const supports7702 = getAccountSupports7702(messenger, from);
   const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
-    getEvmQuoteSource(request);
+    getEvmQuoteSource(source);
 
   const slippageDecimal = getSlippage(
     messenger,
@@ -270,8 +349,13 @@ async function getSingleQuote(
       isEIP7702Chain(messenger, sourceChainId);
 
     const recipient = await resolveQuoteRecipient({
+      accountOverride: isPostQuote
+        ? getEvmAccountOverride(messenger, accountOverride)
+        : undefined,
+      atomic,
+      from,
+      isPostQuote,
       messenger,
-      request,
       transaction,
     });
     const body: RelayQuoteRequestDraft = {
@@ -288,7 +372,7 @@ async function getSingleQuote(
       user: from,
     };
 
-    if (request.isPolymarketDepositWallet) {
+    if (isPolymarketDepositWallet) {
       const overrides = await getPolymarketDepositWalletOverrides(
         from,
         messenger,
@@ -302,17 +386,20 @@ async function getSingleQuote(
       body.strict = true;
     }
 
-    const processedTransactions = await processTransactions(
-      transaction,
-      request,
-      body,
-      messenger,
-    );
+    const processedTransactions = await processTransactions(request, body, {
+      atomic,
+      from,
+      targetAmountMinimum,
+      targetChainId,
+      targetTokenAddress,
+    });
 
     if (!processedTransactions) {
       const override = await processPostQuotePaymentOverride({
+        atomic,
+        isPostQuote,
         messenger,
-        request,
+        paymentOverride,
         transaction,
       });
 
@@ -329,15 +416,15 @@ async function getSingleQuote(
           },
           ...override.calls,
         ];
-      } else if (request.refundTo) {
-        body.refundTo = request.refundTo;
+      } else if (refundTo) {
+        body.refundTo = refundTo;
       }
     }
 
     const pricing = getQuotePricing({
       hasCalls: Boolean(body.txs?.length),
-      isTrueExactOutput: request.isTrueExactOutput,
-      sourceTokenAmount,
+      isTrueExactOutput,
+      sourceTokenAmount: sourceAmountRaw,
       targetAmountMinimum,
       transaction,
     });
@@ -348,7 +435,7 @@ async function getSingleQuote(
       // calls consume, so it wins over the derived amount.
       amount: body.amount ?? pricing.amount,
       tradeType: pricing.tradeType,
-      ...(request.isTrueExactOutput ? { enableTrueExactOutput: true } : {}),
+      ...(isTrueExactOutput ? { enableTrueExactOutput: true } : {}),
     };
 
     log('Request body', finalBody);
@@ -357,11 +444,20 @@ async function getSingleQuote(
 
     log('Fetched relay quote', quote);
 
-    return await normalizeQuote(
-      quote,
-      { ...request, recipient: body.recipient },
-      fullRequest,
-    );
+    const quoteRequest = buildQuoteRequest(request, {
+      ...(hyperliquidActivationFeeUsd === undefined
+        ? {}
+        : { hyperliquidActivationFeeUsd }),
+      recipient: body.recipient,
+      sourceAccountId: source.sourceAccountId,
+      sourceAssetId: source.sourceAssetId,
+      sourceTokenAmount: sourceAmountRaw,
+      targetAmountMinimum,
+      targetChainId,
+      targetTokenAddress,
+    });
+
+    return await normalizeQuote(quote, quoteRequest, request);
   } catch (error) {
     log('Error fetching relay quote', error);
     throw error;
@@ -384,34 +480,52 @@ function normalizeAuthorizationList(
 /**
  * Add tranasction data to request body if needed.
  *
- * @param transaction - Transaction metadata.
- * @param request - Quote request.
- * @param requestBody  - Request body to populate.
- * @param messenger  - Controller messenger.
+ * @param request - Strategy quote request.
+ * @param requestBody - Request body to populate.
+ * @param options - Options bag.
+ * @param options.atomic - Whether the quote is executed atomically.
+ * @param options.from - Account sending the quote.
+ * @param options.targetAmountMinimum - Normalised minimum target amount.
+ * @param options.targetChainId - Normalised target chain ID.
+ * @param options.targetTokenAddress - Normalised target token address.
  * @returns `true` when the transaction was embedded in the quote; `false` when
  * skipped so the caller can route to an alternate handler.
  */
 async function processTransactions(
-  transaction: TransactionMeta,
-  request: QuoteRequest,
+  request: PayStrategyGetQuotesRequest,
   requestBody: RelayQuoteRequestDraft,
-  messenger: TransactionPayControllerMessenger,
+  {
+    atomic,
+    from,
+    targetAmountMinimum,
+    targetChainId,
+    targetTokenAddress,
+  }: {
+    atomic: boolean | undefined;
+    from: Hex;
+    targetAmountMinimum: string;
+    targetChainId: Hex;
+    targetTokenAddress: Hex;
+  },
 ): Promise<boolean> {
-  // Skip when skipProcessTransactions (defaulting to isPostQuote) is set — the
-  // original transaction is submitted separately, not embedded in the quote.
-  // Skip Polymarket deposit wallet flows — the source is already a bridged
-  // token transfer, not a contract call to embed. Skip non-atomic flows — the
-  // second leg is submitted after Relay settlement.
+  const { messenger, transaction, transactionData } = request;
+  const { isMaxAmount, isPolymarketDepositWallet, isPostQuote } =
+    transactionData;
+
+  // Skip post-quote flows — the original transaction is submitted separately,
+  // not embedded in the quote. Skip Polymarket deposit wallet flows — the
+  // source is already a bridged token transfer, not a contract call to embed.
+  // Skip non-atomic flows — the second leg is submitted after Relay
+  // settlement.
   if (
-    (request.skipProcessTransactions ?? request.isPostQuote) === true ||
-    request.isPolymarketDepositWallet === true ||
-    request.atomic === false
+    isPostQuote === true ||
+    isPolymarketDepositWallet === true ||
+    atomic === false
   ) {
     return false;
   }
 
   const { nestedTransactions, txParams } = transaction;
-  const { isMaxAmount, targetChainId } = request;
   const data = txParams?.data as Hex | undefined;
 
   const singleData =
@@ -440,7 +554,11 @@ async function processTransactions(
   // below use EXACT_OUTPUT rather than the usual max EXACT_INPUT quote.
   if (
     isMaxAmount &&
-    !isAtomicMaxSupported({ messenger, request, transaction })
+    !isAtomicMaxSupported({
+      isPostQuote,
+      messenger,
+      transaction,
+    })
   ) {
     throw new Error('Max amount quotes do not support included transactions');
   }
@@ -462,15 +580,15 @@ async function processTransactions(
   // so any extra dust is also sent to the same address, rather than back to the user.
   if (tokenTransferData) {
     requestBody.recipient = getTransferRecipient(tokenTransferData);
-    requestBody.refundTo = request.from;
+    requestBody.refundTo = from;
   }
 
   requestBody.txs = [
     {
-      to: request.targetTokenAddress,
+      to: targetTokenAddress,
       data: buildTokenTransferData(
         transaction.txParams.from as Hex,
-        request.targetAmountMinimum,
+        targetAmountMinimum,
       ),
       value: '0x0',
     },
@@ -485,22 +603,32 @@ async function processTransactions(
 }
 
 /**
- * Normalizes requests for Relay.
+ * Get the Relay source of a strategy quote request.
  *
- * @param request - Quote request to normalize.
- * @param transaction - Parent transaction metadata, inspected to detect
- * Hyperliquid perps deposits.
- * @returns Normalized request.
+ * The source token address is normalised for Relay, then rewritten as
+ * HyperCore USDC for a Hyperliquid perps withdraw.
+ *
+ * @param request - Strategy quote request.
+ * @returns The Relay source account, asset and un-reserved raw amount.
  */
-function normalizeRequest(
-  request: QuoteRequest,
-  transaction: TransactionMeta,
-): QuoteRequest {
+function getRelaySource(request: PayStrategyGetQuotesRequest): {
+  sourceAccountId: CaipAccountId;
+  sourceAmountRaw: string;
+  sourceAssetId: CaipAssetType;
+} {
   const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
-    getEvmQuoteSource(request);
+    getEvmQuoteSource({ sourceAssetId: getQuoteSourceAssetId(request) });
 
-  const newRequest = {
-    ...request,
+  const sourceAmount = getQuoteSourceAmount(
+    request,
+  ) as TransactionPaySourceAmount;
+
+  return getPerpsWithdrawSource({
+    from: getQuoteFrom(request),
+    hypercoreUsdcAddress: HYPERCORE_USDC_ADDRESS,
+    isHyperliquidSource: request.transactionData.isHyperliquidSource,
+    sourceAccountId: getQuoteSourceAccountId(request),
+    sourceAmountRaw: sourceAmount.sourceAmountRaw,
     sourceAssetId: buildCaipAssetType(
       sourceChainId,
       normalizeTokenAddress(
@@ -509,27 +637,38 @@ function normalizeRequest(
         TokenAddressTarget.Relay,
       ),
     ),
+  });
+}
+
+/**
+ * Get the Relay target of a strategy quote request.
+ *
+ * The target token address is normalised for Relay, then rewritten as a
+ * HyperCore direct deposit for a Hyperliquid perps deposit.
+ *
+ * @param request - Strategy quote request.
+ * @returns The Relay target chain, token and minimum amount.
+ */
+function getRelayTarget(request: PayStrategyGetQuotesRequest): {
+  targetAmountMinimum: string;
+  targetChainId: Hex;
+  targetTokenAddress: Hex;
+} {
+  const { targetAmountMinimum, targetChainId, targetTokenAddress } =
+    getQuoteTarget(request);
+
+  return getPerpsDepositTarget({
+    hypercoreUsdcAddress: HYPERCORE_USDC_ADDRESS,
+    isPostQuote: request.transactionData.isPostQuote,
+    targetAmountMinimum,
+    targetChainId,
     targetTokenAddress: normalizeTokenAddress(
-      request.targetTokenAddress,
-      request.targetChainId,
+      targetTokenAddress,
+      targetChainId,
       TokenAddressTarget.Relay,
     ),
-  };
-
-  const depositRequest = normalizePerpsDepositRequest(
-    newRequest,
-    transaction,
-    HYPERCORE_USDC_ADDRESS,
-  );
-
-  if (depositRequest !== newRequest) {
-    log('Converting Arbitrum Hyperliquid deposit to direct deposit', {
-      originalRequest: request,
-      normalizedRequest: depositRequest,
-    });
-  }
-
-  return normalizePerpsWithdrawRequest(depositRequest, HYPERCORE_USDC_ADDRESS);
+    transaction: request.transaction,
+  });
 }
 
 /**
@@ -543,7 +682,10 @@ function normalizeRequest(
 async function normalizeQuote(
   quote: RelayQuote,
   request: QuoteRequest,
-  fullRequest: PayStrategyGetQuotesRequest,
+  fullRequest: Pick<
+    PayStrategyGetQuotesRequest,
+    'messenger' | 'signal' | 'transaction'
+  >,
 ): Promise<TransactionPayQuote<RelayQuote>> {
   const { messenger } = fullRequest;
   const { details } = quote;
@@ -585,7 +727,7 @@ async function normalizeQuote(
     messenger,
     request,
     fullRequest.transaction,
-    fullRequest.accountSupports7702,
+    getAccountSupports7702(messenger, request.from),
   );
 
   const targetNetwork = {
@@ -819,9 +961,11 @@ async function calculateSourceNetworkCost(
 
   const { gasLimits, is7702, totalGasEstimate, totalGasLimit } =
     await estimateSourceGas({
+      from: request.from,
       fromOverride,
+      isPostQuote: request.isPostQuote,
       messenger,
-      request,
+      paymentOverride: request.paymentOverride,
       transaction,
       transactions: quoteTransactions,
     });
@@ -878,7 +1022,8 @@ async function calculateSourceNetworkCost(
     transactions: proxyFeeTokenAccount
       ? quoteTransactions
       : getSourceTransactions({
-          request,
+          from: request.from,
+          isPostQuote: request.isPostQuote,
           transaction,
           transactions: quoteTransactions,
         }),

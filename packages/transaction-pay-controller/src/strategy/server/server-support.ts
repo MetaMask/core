@@ -4,7 +4,13 @@ import {
   TransactionType,
 } from '@metamask/transaction-controller';
 
-import type { QuoteRequest } from '../../types.js';
+import type { PayStrategyGetQuotesRequest } from '../../types.js';
+import {
+  getQuoteIsHyperliquidSource,
+  getQuoteSourceAmount,
+  getQuoteSourceAssetId,
+  getQuoteTarget,
+} from '../../utils/quote-request.js';
 import { isPerpsBalanceAsset } from '../../utils/token.js';
 import { isTrueExactOutputSupported } from '../../utils/trade-type.js';
 
@@ -45,21 +51,21 @@ export enum ServerUnsupportedReason {
  * @param options - Options bag.
  * @param options.enabledTransactionTypes - Transaction types opted in via
  * remote feature flag.
- * @param options.requests - Quote requests of the transaction.
+ * @param options.request - Strategy quote request, if any.
  * @param options.transaction - Metadata of the original target transaction.
  * @returns The reason the transaction is unsupported, or `undefined` if it is
  * supported.
  */
 export function getServerUnsupportedReason({
   enabledTransactionTypes,
-  requests = [],
+  request,
   transaction,
 }: {
   enabledTransactionTypes: TransactionType[];
-  requests?: QuoteRequest[];
+  request?: PayStrategyGetQuotesRequest;
   transaction?: TransactionMeta;
 }): ServerUnsupportedReason | undefined {
-  if (!isTrueExactOutputSupported(requests)) {
+  if (request && !isTrueExactOutputSupported(request)) {
     return ServerUnsupportedReason.UnsupportedTrueExactOutput;
   }
 
@@ -67,7 +73,7 @@ export function getServerUnsupportedReason({
     return undefined;
   }
 
-  if (isPerpsAccountTransfer({ requests, transaction })) {
+  if (isPerpsAccountTransfer({ request, transaction })) {
     return undefined;
   }
 
@@ -82,37 +88,35 @@ export function getServerUnsupportedReason({
  * withdraws still need it.
  *
  * @param options - Options bag.
- * @param options.requests - Quote requests of the transaction.
+ * @param options.request - Strategy quote request, if any.
  * @param options.transaction - Metadata of the original target transaction.
- * @returns Whether every request moves funds between Perps balances.
+ * @returns Whether the quote moves funds between Perps balances.
  */
 function isPerpsAccountTransfer({
-  requests,
+  request,
   transaction,
 }: {
-  requests: QuoteRequest[];
+  request?: PayStrategyGetQuotesRequest;
   transaction?: TransactionMeta;
 }): boolean {
+  if (!request || !getQuoteSourceAmount(request)) {
+    return false;
+  }
+
+  const { isPostQuote } = request.transactionData;
+
   if (hasTransactionType(transaction, [TransactionType.perpsWithdraw])) {
     return (
-      requests.length > 0 &&
-      requests.every(
-        (request) =>
-          request.isPostQuote === true &&
-          isPerpsBalanceAsset(request.targetAssetIdOverride),
-      )
+      isPostQuote === true &&
+      isPerpsBalanceAsset(getQuoteTarget(request).targetAssetIdOverride)
     );
   }
 
   if (hasTransactionType(transaction, [TransactionType.perpsDeposit])) {
     return (
-      requests.length > 0 &&
-      requests.every(
-        (request) =>
-          !request.isPostQuote &&
-          (isPerpsBalanceAsset(request.sourceAssetId) ||
-            request.isHyperliquidSource === true),
-      )
+      !isPostQuote &&
+      (isPerpsBalanceAsset(getQuoteSourceAssetId(request)) ||
+        getQuoteIsHyperliquidSource(request) === true)
     );
   }
 

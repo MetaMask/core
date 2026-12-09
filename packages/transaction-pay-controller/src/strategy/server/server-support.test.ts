@@ -3,7 +3,8 @@ import { TransactionType } from '@metamask/transaction-controller';
 import type { CaipAssetType } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 
-import type { QuoteRequest } from '../../types.js';
+import { buildStrategyRequest } from '../../../tests/strategy-request.js';
+import type { PayStrategyGetQuotesRequest } from '../../types.js';
 import {
   DEFAULT_SERVER_ENABLED_TRANSACTION_TYPES,
   getServerUnsupportedReason,
@@ -17,39 +18,36 @@ const TRANSACTION_MOCK = {
   type: TransactionType.perpsDeposit,
 } as TransactionMeta;
 
-const TRUE_EXACT_OUTPUT_REQUEST_MOCK = {
-  from: '0x1234567890123456789012345678901234567890',
-  isTrueExactOutput: true,
-  sourceAccountId: 'eip155:1:0x1234567890123456789012345678901234567890',
-  sourceAssetId: 'eip155:1/erc20:0x0000000000000000000000000000000000000001',
-  sourceBalanceRaw: '1000000',
-  sourceTokenAmount: '1000',
-  targetAmountMinimum: '900',
-  targetChainId: '0x2105',
-  targetTokenAddress: '0x0000000000000000000000000000000000000002',
-} as QuoteRequest;
+/**
+ * Build a true exact output strategy quote request.
+ *
+ * @returns The strategy quote request.
+ */
+function buildTrueExactOutputRequest(): PayStrategyGetQuotesRequest {
+  return buildStrategyRequest({ transactionData: { isTrueExactOutput: true } });
+}
 
 /**
  * Invoke the util with sensible defaults for a supported perps deposit.
  *
  * @param overrides - Values to override on the default arguments.
  * @param overrides.enabledTransactionTypes - Allowlisted transaction types.
- * @param overrides.requests - Quote requests for the transaction.
+ * @param overrides.request - Strategy quote request.
  * @param overrides.transaction - Parent transaction.
  * @returns The unsupported reason, if any.
  */
 function getReason({
   enabledTransactionTypes = [TransactionType.perpsDeposit],
-  requests,
+  request,
   transaction = TRANSACTION_MOCK,
 }: {
   enabledTransactionTypes?: TransactionType[];
-  requests?: QuoteRequest[];
+  request?: PayStrategyGetQuotesRequest;
   transaction?: TransactionMeta;
 } = {}): ServerUnsupportedReason | undefined {
   return getServerUnsupportedReason({
     enabledTransactionTypes,
-    requests,
+    request,
     transaction,
   });
 }
@@ -105,14 +103,14 @@ describe('server-support', () => {
       expect(
         getReason({
           enabledTransactionTypes: [],
-          requests: [TRUE_EXACT_OUTPUT_REQUEST_MOCK],
+          request: buildTrueExactOutputRequest(),
         }),
       ).toBe(ServerUnsupportedReason.DisabledTransactionType);
     });
 
     it('returns undefined for a true exact output request whose flow is allowlisted', () => {
       expect(
-        getReason({ requests: [TRUE_EXACT_OUTPUT_REQUEST_MOCK] }),
+        getReason({ request: buildTrueExactOutputRequest() }),
       ).toBeUndefined();
     });
 
@@ -124,7 +122,9 @@ describe('server-support', () => {
       (_title, overrides) => {
         expect(
           getReason({
-            requests: [{ ...TRUE_EXACT_OUTPUT_REQUEST_MOCK, ...overrides }],
+            request: buildStrategyRequest({
+              transactionData: { isTrueExactOutput: true, ...overrides },
+            }),
           }),
         ).toBe(ServerUnsupportedReason.UnsupportedTrueExactOutput);
       },

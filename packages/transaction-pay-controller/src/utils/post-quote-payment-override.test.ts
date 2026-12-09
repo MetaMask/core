@@ -3,15 +3,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getMessengerMock } from '../../tests/messenger-mock.js';
 import { PaymentOverride } from '../constants.js';
-import type { QuoteRequest } from '../types.js';
 import { processPostQuotePaymentOverride } from './post-quote-payment-override.js';
 
 const TRANSACTION_MOCK = { id: 'transaction-id' } as TransactionMeta;
 const RECIPIENT_MOCK = '0x1111111111111111111111111111111111111111';
-const REQUEST_MOCK = {
+const OPTIONS_MOCK = {
   isPostQuote: true,
   paymentOverride: PaymentOverride.MoneyAccount,
-} as QuoteRequest;
+};
 
 describe('processPostQuotePaymentOverride', () => {
   const { getControllerStateMock, getPaymentOverrideDataMock, messenger } =
@@ -32,10 +31,11 @@ describe('processPostQuotePaymentOverride', () => {
     { isPostQuote: false },
     { atomic: false },
     { paymentOverride: undefined },
-  ])('does not request an atomic override for %j', async (request) => {
+  ])('does not request an atomic override for %j', async (options) => {
     const result = await processPostQuotePaymentOverride({
+      ...OPTIONS_MOCK,
+      ...options,
       messenger,
-      request: { ...REQUEST_MOCK, ...request },
       transaction: TRANSACTION_MOCK,
     });
 
@@ -51,12 +51,9 @@ describe('processPostQuotePaymentOverride', () => {
     });
 
     const result = await processPostQuotePaymentOverride({
+      ...OPTIONS_MOCK,
       messenger,
-      request: {
-        ...REQUEST_MOCK,
-        paymentOverride: 'another-override' as PaymentOverride,
-        sourceTokenAmount: '1500000000000000000',
-      },
+      paymentOverride: 'another-override' as PaymentOverride,
       transaction: TRANSACTION_MOCK,
     });
 
@@ -80,8 +77,8 @@ describe('processPostQuotePaymentOverride', () => {
 
     await expect(
       processPostQuotePaymentOverride({
+        ...OPTIONS_MOCK,
         messenger,
-        request: REQUEST_MOCK,
         transaction: TRANSACTION_MOCK,
       }),
     ).rejects.toThrow('Missing post-quote payment override recipient');
