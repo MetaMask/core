@@ -201,6 +201,38 @@ export type {
 } from './ws/market-stats/index.js';
 
 // ============================================================================
+// WEBSOCKET HEALTH SERVICE
+// ============================================================================
+
+export {
+  WebSocketHealthService,
+  DEFAULT_HEALTH_DEBOUNCE_MS,
+  SYSTEM_NOTIFICATIONS_CHANNEL_PREFIX,
+  WEB_SOCKET_HEALTH_SERVICE_ALLOWED_ACTIONS,
+  WEB_SOCKET_HEALTH_SERVICE_ALLOWED_EVENTS,
+} from './ws/health/index.js';
+
+export type {
+  ChainHealth,
+  DeliveryMode,
+  DeliveryPolicy,
+  DeliveryRecommendation,
+  ChainDeliveryRecommendation,
+  DomainDelivery,
+  DomainDeliveryChange,
+  WebSocketHealthServiceOptions,
+  WebSocketHealthServiceActions,
+  WebSocketHealthServiceAllowedActions,
+  WebSocketHealthServiceDeliveryChangedEvent,
+  WebSocketHealthServiceEvents,
+  WebSocketHealthServiceAllowedEvents,
+  WebSocketHealthServiceMessenger,
+  WebSocketHealthServiceRegisterDomainAction,
+  WebSocketHealthServiceGetDeliveryAction,
+  WebSocketHealthServiceGetDomainDeliveryAction,
+} from './ws/health/index.js';
+
+// ============================================================================
 // API PLATFORM CLIENT
 // ============================================================================
 

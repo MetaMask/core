@@ -38,6 +38,10 @@ Core backend services for MetaMask, serving as the data layer between Backend se
       - [Constructor Options](#constructor-options-1)
       - [Methods](#methods-1)
       - [Events Published](#events-published)
+    - [WebSocketHealthService](#websockethealthservice)
+      - [Constructor Options](#constructor-options-2)
+      - [Methods](#methods-2)
+      - [Events Published](#events-published-1)
 
 ## Installation
 
@@ -707,3 +711,79 @@ interface AccountActivityServiceOptions {
 - `AccountActivityService:balanceUpdated` - Real-time balance changes
 - `AccountActivityService:transactionUpdated` - Transaction status updates
 - `AccountActivityService:statusChanged` - Chain/service status changes
+
+### WebSocketHealthService
+
+Shared health observer for the domains of the backend WebSocket. It turns the socket's connection state and the gateway's `system-notifications.v1.<domain>` messages into a delivery recommendation for each chain of a domain, so that a consumer does not parse system notifications or implement debounce and jitter itself.
+
+```typescript
+const healthService = new WebSocketHealthService({
+  messenger: healthMessenger,
+  domains: {
+    'account-activity.v1': {
+      // Reconciling poll to keep while push is healthy.
+      floorIntervalMs: 300_000,
+      // Poll interval while push cannot be trusted.
+      fallbackIntervalMs: 30_000,
+      // Random delay before a change is published.
+      jitterMs: { min: 0, max: 30_000 },
+    },
+  },
+});
+
+messenger.subscribe(
+  'WebSocketHealthService:deliveryChanged',
+  ({ domain, chains }) => {
+    for (const { chainId, mode, pollIntervalMs } of chains) {
+      // mode is 'push' (keep only the floor poll) or 'poll' (fall back).
+      setPollInterval(domain, chainId, pollIntervalMs);
+    }
+  },
+);
+
+// Current recommendation for one chain, for example when a consumer starts.
+const { mode, pollIntervalMs, health, connected } = messenger.call(
+  'WebSocketHealthService:getDelivery',
+  { domain: 'account-activity.v1', chainId: 'eip155:1' },
+);
+```
+
+- A chain is in `push` mode when the socket is connected and the gateway last reported the chain `up`. Otherwise it is in `poll` mode: the chain is `down`, its health is `unknown`, or the socket is not connected.
+- Health is `unknown` until the gateway reports a chain, and again after every disconnect, because the gateway does not replay what was missed. Only `market-stats.v1` is documented to send its state right after a subscribe. A policy can set `unknownHealth: 'push'` to trust push for unreported chains while the socket is connected.
+- The observer listens with `addChannelListener` and opens no subscription. The gateway sends a domain's system notifications once a consumer subscribes to a channel of that domain, so a domain nobody subscribes to stays `unknown`.
+- The first change for a domain starts one timer of the debounce (1 second by default) plus a random delay in the policy's `jitterMs` range. Changes that arrive before it fires are published together, and a chain that flaps back inside the window publishes nothing. The getters return what was last published.
+- It reports recommendations only. It does not start a poll or fetch data, and it does not decide whether network work is allowed at all (wallet lock, closed UI, backgrounding). A consumer applies that gate before acting on a recommendation.
+- `AccountActivityService`, `OHLCVService`, `LaunchpadTokenDetailsService` and `MarketStatsService` still track chain health themselves. They are not built on this service yet.
+
+#### Constructor Options
+
+```typescript
+interface WebSocketHealthServiceOptions {
+  messenger: WebSocketHealthServiceMessenger;
+  domains?: Record<string, DeliveryPolicy>;
+  debounceMs?: number; // default 1000
+}
+
+type DeliveryPolicy = {
+  floorIntervalMs: number | null; // null: no poll while push is healthy
+  fallbackIntervalMs: number;
+  jitterMs: { min: number; max: number };
+  debounceMs?: number; // overrides the service's debounce
+  unknownHealth?: 'push' | 'poll'; // default 'poll'
+};
+```
+
+The messenger needs the `BackendWebSocketService:addChannelListener` and `BackendWebSocketService:getConnectionInfo` actions and the `BackendWebSocketService:connectionStateChanged` event. `BackendWebSocketService` has to be constructed first.
+
+#### Methods
+
+- `registerDomain({ domain, policy }): void` - Start observing a domain, or replace the policy of an observed one
+- `getDelivery({ domain, chainId? }): DeliveryRecommendation` - Recommendation for one chain. Without `chainId`, the recommendation for chains the gateway has not reported
+- `getDomainDelivery(domain): DomainDelivery` - Every recommendation of a domain
+- `destroy(): void` - Cancel pending publications and remove the listeners
+
+The first three are also messenger actions (`WebSocketHealthService:registerDomain`, `:getDelivery`, `:getDomainDelivery`).
+
+#### Events Published
+
+- `WebSocketHealthService:deliveryChanged` - The recommendations of a domain changed. The payload is the domain's `DomainDelivery` (`{ domain, connected, chains, unreported }`) plus `changedChainIds` and `unreportedChanged`

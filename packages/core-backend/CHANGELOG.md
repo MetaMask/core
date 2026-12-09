@@ -27,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `onChannelOpen` is called for each tracked channel that is open after a reconnect.
   - `keepUnopenedChannels` defaults to `false`, the existing behaviour. Set it to `true` so that a channel whose subscribe did not complete stays tracked and is opened on the next connect. A gateway refusal still rejects.
   - `flushOtherChannelsOnSubscribe` defaults to `true`, the existing behaviour. Set it to `false` so that opening a channel does not close the other channels that are in their grace period.
+- Add `WebSocketHealthService`, a shared observer that turns the socket's connection state and the gateway's `system-notifications.v1.<domain>` messages into a delivery recommendation per domain and chain ([#12048](https://github.com/MetaMask/core/pull/12048))
+  - `registerDomain({ domain, policy })`, or the `domains` constructor option, starts observing a domain. The `DeliveryPolicy` gives the poll interval to keep while push is healthy (`floorIntervalMs`), the interval to poll at otherwise (`fallbackIntervalMs`), a jitter range (`jitterMs`), and optionally `debounceMs` and `unknownHealth`.
+  - `getDelivery({ domain, chainId })` and `getDomainDelivery(domain)` return a `DeliveryRecommendation` (`{ mode: 'push' | 'poll', pollIntervalMs, health: 'up' | 'down' | 'unknown', connected }`). `WebSocketHealthService:deliveryChanged` is published when a domain's recommendations change, after one debounce and jitter for all consumers.
+  - While the socket is not connected every chain is in `poll` mode, and a disconnect resets every chain to `unknown`.
+  - The service reports only. It opens no subscription, starts no poll, and does not decide whether network work is allowed.
+  - The methods are also available as the `WebSocketHealthService:registerDomain`, `WebSocketHealthService:getDelivery` and `WebSocketHealthService:getDomainDelivery` actions.
+  - `AccountActivityService`, `OHLCVService`, `LaunchpadTokenDetailsService` and `MarketStatsService` still track chain health themselves and are not migrated.
 
 ### Changed
 
