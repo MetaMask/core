@@ -1229,82 +1229,138 @@ async function phaseEditOrder(result: PhaseResult): Promise<void> {
   // Size for the lower edited price so both prices meet the venue minimum.
   const size = computeLighterMinOrderSize(meta, editedPrice);
 
-  const placed = await provider.placeOrder({
-    symbol: MARKET,
-    isBuy: true,
-    size: String(size),
-    orderType: 'limit',
-    price: String(restingPrice),
-  });
-  check(result, 'resting order placed', Boolean(placed.success), placed.error);
+  // Track this phase's own order by identity: the shared testnet account may
+  // hold other orders near the same prices.
+  let clientOrderId: string | undefined;
+  let venueOrderId: string | null = null;
+  let authToken: string | undefined;
+  const resolveVenueOrderId = async (): Promise<string | null> => {
+    if (!clientOrderId || !authToken) {
+      return null;
+    }
+    const { orders } = await client.getEditableOrders(
+      ACCOUNT_INDEX,
+      authToken,
+      [clientOrderId],
+    );
+    const row = orders.find(
+      (order) => String(order.clientOrderIndex) === clientOrderId,
+    );
+    return row ? String(row.orderIndex) : null;
+  };
+  const isOpen = async (orderId: string): Promise<boolean> =>
+    (await provider.getOpenOrders()).some((order) => order.orderId === orderId);
 
-  let orderId: string | null = null;
-  await poll(
-    'resting order visible',
-    async () => await provider.getOpenOrders(),
-    (orders) =>
-      orders.some((order) => {
-        if (
-          order.symbol === MARKET &&
-          Math.abs(parseFloat(order.price) - restingPrice) < 0.01 * restingPrice
-        ) {
-          orderId = order.orderId;
-          return true;
-        }
-        return false;
-      }),
-    45_000,
-  );
-  if (!orderId) {
-    check(result, 'resting order id resolved', false);
-    await provider.disconnect();
-    return;
-  }
-
-  let editedOrderId: string | null = null;
   try {
-    const edited = await provider.editOrder({
-      orderId,
-      newOrder: {
+    try {
+      const placed = await provider.placeOrder({
         symbol: MARKET,
         isBuy: true,
         size: String(size),
         orderType: 'limit',
-        price: String(editedPrice),
-      },
-    });
-    check(result, 'editOrder succeeds', Boolean(edited.success), edited.error);
+        price: String(restingPrice),
+      });
+      check(
+        result,
+        'resting order placed',
+        Boolean(placed.success),
+        placed.error,
+      );
+      if (!placed.success || !placed.orderId) {
+        return;
+      }
+      clientOrderId = placed.orderId;
+      const token = await bridge.execute({
+        function: '_createAuthToken',
+        params: [ACCOUNT_INDEX, API_KEY_INDEX],
+      });
+      authToken = token.token;
 
-    await poll(
-      'order shows the edited price',
-      async () => await provider.getOpenOrders(),
-      (orders) =>
-        orders.some((order) => {
-          if (
-            order.symbol === MARKET &&
-            Math.abs(parseFloat(order.price) - editedPrice) < 0.01 * editedPrice
-          ) {
-            editedOrderId = order.orderId;
-            return true;
-          }
-          return false;
-        }),
-      45_000,
-    );
-    check(
-      result,
-      'edited price visible in open orders',
-      editedOrderId !== null,
-    );
+      const restingOrderId = String(
+        await poll(
+          'placed order resolves to a venue order id',
+          resolveVenueOrderId,
+          (orderId) => orderId !== null,
+          45_000,
+        ),
+      );
+      venueOrderId = restingOrderId;
+      result.editOrder = { clientOrderId, venueOrderId: restingOrderId };
+      await poll(
+        'resting order visible',
+        async () => await provider.getOpenOrders(),
+        (orders) =>
+          orders.some(
+            (order) =>
+              order.orderId === restingOrderId &&
+              Math.abs(parseFloat(order.price) - restingPrice) <
+                0.01 * restingPrice,
+          ),
+        45_000,
+      );
+
+      const edited = await provider.editOrder({
+        orderId: restingOrderId,
+        newOrder: {
+          symbol: MARKET,
+          isBuy: true,
+          size: String(size),
+          orderType: 'limit',
+          price: String(editedPrice),
+        },
+      });
+      check(
+        result,
+        'editOrder succeeds',
+        Boolean(edited.success),
+        edited.error,
+      );
+
+      // Native modify keeps the venue order id.
+      await poll(
+        'order shows the edited price',
+        async () => await provider.getOpenOrders(),
+        (orders) =>
+          orders.some(
+            (order) =>
+              order.orderId === restingOrderId &&
+              Math.abs(parseFloat(order.price) - editedPrice) <
+                0.01 * editedPrice,
+          ),
+        45_000,
+      );
+      check(result, 'edited price visible on the same venue order', true);
+    } finally {
+      // Clean up whatever this phase placed, including after a failed read.
+      venueOrderId ??= await resolveVenueOrderId().catch(() => null);
+      if (venueOrderId) {
+        const orderId = venueOrderId;
+        if (await isOpen(orderId)) {
+          const canceled = await provider.cancelOrder({
+            orderId,
+            symbol: MARKET,
+          });
+          check(
+            result,
+            'cleanup cancel succeeds',
+            canceled.success,
+            canceled.error,
+          );
+        }
+        await poll(
+          'edited order absent from open orders',
+          async () => await isOpen(orderId),
+          (open) => !open,
+          45_000,
+        );
+        check(result, 'edited order absent from open orders', true);
+      } else if (clientOrderId) {
+        check(result, 'placed order resolved for cleanup', false);
+      }
+    }
   } finally {
-    // A failed edit leaves the original order resting; cancel whichever exists.
-    const canceled = await provider.cancelOrder({
-      orderId: editedOrderId ?? orderId,
-      symbol: MARKET,
-    });
-    check(result, 'cleanup cancel succeeds', canceled.success, canceled.error);
+    await provider.disconnect();
   }
-  await provider.disconnect();
 }
 
 /**
