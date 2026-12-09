@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Quote non-EVM target assets, such as Solana tokens, through `ServerStrategy` when a required asset of the transaction has a non-EVM `assetId` ([#11889](https://github.com/MetaMask/core/pull/11889))
   - The server quote uses the `assetId` as the target asset, and the required asset `address` only stands in for it.
+  - The recipient is the account on the chain of the `assetId` in the same account group as the account executing the transaction.
+  - The transaction calls are not embedded in the quote or run as a second leg, as they cannot run on a non-EVM chain.
   - The required token takes its decimals, symbol and fiat rates from the `assetId`, with no balance.
   - The stand-in is never treated as the payment token, so a quote is always requested.
 - Withdraw from Lighter through `ServerStrategy` when a required asset of the transaction has a Lighter `assetId` ([#11730](https://github.com/MetaMask/core/pull/11730))

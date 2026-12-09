@@ -22,6 +22,7 @@ import type {
   TransactionPayFees,
   TransactionPayQuote,
 } from '../../types.js';
+import { getAssetAccount } from '../../utils/account.js';
 import { getFiatValueFromUsd } from '../../utils/amounts.js';
 import {
   getSlippage,
@@ -53,6 +54,7 @@ import { resolveQuoteRecipient } from '../../utils/quote-recipient.js';
 import {
   buildCaipAssetType,
   getEvmQuoteSource,
+  getEvmAsset,
   getTokenFiatRate,
   isPerpsBalanceAsset,
 } from '../../utils/token.js';
@@ -281,9 +283,11 @@ async function fetchQuotes(
           hyperliquidActivationFeeUsd,
           // Preserve original recipient for Lighter (account index is not Hex).
           // Fall back to execution account when no explicit recipient is set.
-          recipient: LighterNormalizer.isLighterRequest(quoteRequest)
-            ? (quoteRequest.recipient ?? executionAccount)
-            : (body.recipient as Hex),
+          recipient:
+            LighterNormalizer.isLighterRequest(quoteRequest) ||
+            getNonEvmTargetAssetId(quoteRequest)
+              ? (quoteRequest.recipient ?? executionAccount)
+              : (body.recipient as Hex),
         },
         messenger,
         body,
@@ -354,9 +358,19 @@ async function buildServerQuoteRequest(
     executionAccount,
   );
 
+  // A non-EVM target is received by the account on its chain in the same
+  // account group as the execution account.
+  const nonEvmTargetAssetId = getNonEvmTargetAssetId(normalizedRequest);
+
   // Lighter takes the account index as the recipient, not an address.
   const recipient =
     lighter?.recipient ??
+    (nonEvmTargetAssetId &&
+      getAssetAccount(messenger, {
+        accountOverride: undefined,
+        assetId: nonEvmTargetAssetId,
+        from: executionAccount,
+      }).address) ??
     (await resolveQuoteRecipient({
       messenger,
       request: {
@@ -386,10 +400,11 @@ async function buildServerQuoteRequest(
           normalizedRequest,
         )
       : normalizedRequest.sourceAssetId,
-    targetAsset: getServerTargetAsset(
+    targetAsset: buildServerAsset(
       targetChainId,
       targetTokenAddress,
       normalizedRequest,
+      normalizedRequest.targetAssetIdOverride,
     ),
     sender: from,
     recipient,
@@ -424,6 +439,8 @@ async function buildServerQuoteRequest(
     isHypercore ||
     isHypercoreSource ||
     Boolean(lighter) ||
+    // EVM calls cannot run on a non-EVM target chain.
+    Boolean(nonEvmTargetAssetId) ||
     // Explicitly non-atomic requests want the calls run after settlement, so
     // they must not be embedded in the quote.
     atomic === false ||
@@ -592,29 +609,23 @@ async function applyDepositWalletOverrides(
 }
 
 /**
- * Get the CAIP-19 asset ID of the target the server intents API should quote.
+ * Get the declared non-EVM target asset of a quote request, such as a Solana
+ * token. Perps balances are excluded, as they have their own handling.
  *
- * A declared target asset, such as a Solana token, is quoted directly, while
- * the target chain and token address only stand in for it. Perps balances
- * keep their own mapping in {@link buildServerAsset}.
- *
- * @param chainId - Chain ID of the target token.
- * @param tokenAddress - Address of the target token.
- * @param request - The normalized quote request.
- * @returns CAIP-19 asset ID.
+ * @param request - Quote request.
+ * @returns The CAIP-19 asset type, or undefined if the target is not a declared
+ * non-EVM asset.
  */
-function getServerTargetAsset(
-  chainId: Hex,
-  tokenAddress: Hex,
+function getNonEvmTargetAssetId(
   request: QuoteRequest,
-): CaipAssetType {
+): CaipAssetType | undefined {
   const { targetAssetIdOverride } = request;
 
-  if (targetAssetIdOverride && !isPerpsBalanceAsset(targetAssetIdOverride)) {
-    return targetAssetIdOverride;
-  }
-
-  return buildServerAsset(chainId, tokenAddress, request);
+  return targetAssetIdOverride &&
+    !getEvmAsset(targetAssetIdOverride) &&
+    !isPerpsBalanceAsset(targetAssetIdOverride)
+    ? targetAssetIdOverride
+    : undefined;
 }
 
 /**
@@ -623,18 +634,26 @@ function getServerTargetAsset(
  * HyperCore is only used for the Hyperliquid perps margin account, which has
  * no standard CAIP-19 asset ID. Lighter perps requests are normalized with
  * placeholder chain/address values that are mapped to the Lighter asset only
- * when the request is confirmed to be a Lighter request.
+ * when the request is confirmed to be a Lighter request. A declared asset,
+ * such as a Solana token, is used as is, as the chain and address only stand
+ * in for it.
  *
  * @param chainId - Chain ID of the token.
  * @param tokenAddress - Token address, or the native token address.
  * @param request - The normalized quote request (used to verify Lighter).
+ * @param assetIdOverride - CAIP-19 asset type declared for the token, if any.
  * @returns CAIP-19 asset ID.
  */
 function buildServerAsset(
   chainId: Hex,
   tokenAddress: Hex,
   request: QuoteRequest,
+  assetIdOverride?: CaipAssetType,
 ): CaipAssetType {
+  if (assetIdOverride && !isPerpsBalanceAsset(assetIdOverride)) {
+    return assetIdOverride;
+  }
+
   if (chainId === CHAIN_ID_HYPERCORE) {
     return SERVER_HYPERLIQUID_PERPS_USDC_ASSET;
   }
@@ -707,12 +726,14 @@ function isSecondLegRequired(
     return false;
   }
 
-  // HyperCore and Lighter settle off-chain, so there is no target-chain
-  // transfer to read a settled amount from. Checks the built body rather than
-  // the original request, since perps deposits are only rewritten there.
+  // HyperCore and Lighter settle off-chain, and non-EVM targets off EVM, so
+  // there is no EVM transfer to read a settled amount from or calls to run.
+  // Checks the built body rather than the original request, since perps
+  // deposits are only rewritten there.
   if (
     body.targetAsset === SERVER_HYPERLIQUID_PERPS_USDC_ASSET ||
-    body.targetAsset === SERVER_LIGHTER_PERPS_USDC_ASSET
+    body.targetAsset === SERVER_LIGHTER_PERPS_USDC_ASSET ||
+    getNonEvmTargetAssetId(quoteRequest)
   ) {
     return false;
   }
