@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `users/link/challenge` to `KYC_VENDOR_SIGN_OPERATIONS`, signed for `/trade-api/v2/isv/users/link/challenge` with an empty body ([#11990](https://github.com/MetaMask/core/pull/11990))
+- Add `KycService.sendVendorMfaOtp` and `KycService.verifyVendorMfaOtp`, which post `{ signedRequest }` to `POST /sessions/{id}/onboarding/vendor-mfa/send-otp` and `.../vendor-mfa/verify-otp` ([#11990](https://github.com/MetaMask/core/pull/11990))
+- Add `VendorOnboardingController.sendVendorMfaOtp({ vendor })` and `verifyVendorMfaOtp({ vendor, code })`, also exposed as messenger actions ([#11990](https://github.com/MetaMask/core/pull/11990))
+  - `sendVendorMfaOtp` signs a new `users/link/challenge` on every call, so calling it again resends the code. It returns the step read after the send, whose `metadata` says where the code went
+  - It resolves whenever the send succeeded. If the step read after the send fails, it reports the error through the messenger's `captureException` and returns the last known `kalshi_mfa_challenge` step, which has no `metadata` when no earlier read brought it. Call `refreshStep` to read it again
+  - `verifyVendorMfaOtp` signs `users/link/verify` with the code and returns the next step
+  - Both are Kalshi only and throw for other vendors before signing anything
+- Add `vendorMfaCollection` to `KYC_CURRENT_STEPS` ([#11990](https://github.com/MetaMask/core/pull/11990))
+- Add the vendor MFA error codes to `KYC_KALSHI_ERROR_CODES`: `vendor_rate_limited`, `vendor_account_blocked`, `vendor_account_deactivated`, `vendor_account_unfinished`, `vendor_account_conflict`, `vendor_user_id_bound_to_other_user`, `session_not_in_vendor_mfa`, `vendor_mfa_not_supported` and `vendor_refused`. `vendor_account_unfinished` (409) can answer the email code or either vendor MFA call, and is thrown as a `KycApiError` with that `code` ([#11990](https://github.com/MetaMask/core/pull/11990))
+- Add `KycApiError.retryAfterSeconds`, read from a `Retry-After` header given in whole seconds ([#11990](https://github.com/MetaMask/core/pull/11990))
+
+### Changed
+
+- **BREAKING:** Add the `kalshi_mfa_challenge` step to `KYC_STEPS`, `KycStep` and `KycStepObject`, between `kalshi_email_link` and `kalshi_phone_link`, for a Kalshi email that already belongs to a Kalshi account ([#11990](https://github.com/MetaMask/core/pull/11990))
+  - Code that handles every step, such as an exhaustive `switch` on `step.id`, must add a case for `kalshi_mfa_challenge`
+  - Once a code has been sent, the step's `metadata` says where it went: `{ id: 'kalshi_mfa_challenge', metadata: { method, hint? } }`. Before the first send the step has no `metadata`
+  - Add the `KycMfaChallengeStepMetadata` type (`{ method: string; hint?: string }`) for that metadata, and its schema to `KYC_STEP_METADATA_STRUCTS`. `method` is not narrowed, so a method this version does not know still validates, and metadata without a `method` turns the step into `{ id: 'error' }`
+- **BREAKING:** Add the `kalshi_mfa_challenge` step to `KYC_STEPS`, `KycStep` and `KycStepObject`, between `kalshi_email_link` and `kalshi_phone_link`, for a Kalshi email that already belongs to a Kalshi account ([#11990](https://github.com/MetaMask/core/pull/11990))
+  - Code that handles every step, such as an exhaustive `switch` on `step.id`, must add a case for `kalshi_mfa_challenge`
+  - Once a code has been sent, the step's `metadata` says where it went: `{ id: 'kalshi_mfa_challenge', metadata: { method, hint? } }`. Before the first send the step has no `metadata`
+- `VendorOnboardingController` keeps each step's `metadata` out of persisted state, state logs and debug snapshots, which keep only the step's `id`, because metadata such as the `kalshi_mfa_challenge` hint is masked personal data. After a restart the next step read brings it back ([#11990](https://github.com/MetaMask/core/pull/11990))
+
 ## [5.0.0]
 
 ### Added
