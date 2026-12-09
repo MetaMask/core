@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/return-await */
 import { BaseDataService, handleWhen } from '@metamask/base-data-service';
 import type {
   CreateServicePolicyOptions,
