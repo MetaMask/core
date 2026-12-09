@@ -57,7 +57,7 @@
     "@metamask/base-controller": "^10.1.0",
     "@metamask/chomp-api-service": "^7.1.0",
     "@metamask/delegation-controller": "^4.0.0",
-    "@metamask/delegation-core": "^2.2.1",
+    "@metamask/delegation-core": "^3.0.0",
     "@metamask/delegation-deployments": "^1.4.0",
     "@metamask/keyring-controller": "^28.3.0",
     "@metamask/messenger": "^3.0.0",
