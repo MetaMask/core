@@ -1,5 +1,6 @@
 import { Contract } from '@ethersproject/contracts';
 import type { Web3Provider } from '@ethersproject/providers';
+import type { Hex } from '@metamask/utils';
 import {
   ERC1155,
   ERC1155_INTERFACE_ID,
@@ -8,13 +9,8 @@ import {
   safelyExecute,
 } from '@metamask/controller-utils';
 import { abiERC1155 } from '@metamask/metamask-eth-abis';
-import type * as BN from 'bn.js';
 
-import {
-  getFormattedIpfsUrl,
-  ethersBigNumberToBN,
-  getTokenUriImage,
-} from '../../../assetsUtil.js';
+import { getFormattedIpfsUrl, getTokenUriImage } from '../../../assetsUtil.js';
 
 export class ERC1155Standard {
   private readonly provider: Web3Provider;
@@ -81,16 +77,16 @@ export class ERC1155Standard {
    * @param contractAddress - ERC1155 asset contract address.
    * @param address - Wallet public address.
    * @param tokenId - ERC1155 asset identifier.
-   * @returns Promise resolving to the 'balanceOf'.
+   * @returns The balance.
    */
   async getBalanceOf(
     contractAddress: string,
     address: string,
     tokenId: string,
-  ): Promise<BN> {
+  ): Promise<Hex> {
     const contract = new Contract(contractAddress, abiERC1155, this.provider);
     const balance = await contract.balanceOf(address, tokenId);
-    return ethersBigNumberToBN(balance);
+    return balance.toHexString();
   }
 
   /**

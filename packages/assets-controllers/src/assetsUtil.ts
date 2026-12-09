@@ -1,4 +1,3 @@
-import type { BigNumber } from '@ethersproject/bignumber';
 import {
   convertHexToDecimal,
   timeoutFetch,
@@ -11,10 +10,8 @@ import {
   hexToNumber,
   isObject,
   KnownCaipNamespace,
-  remove0x,
   toCaipChainId,
 } from '@metamask/utils';
-import BN from 'bn.js';
 import { CID } from 'multiformats/cid';
 
 import type { Nft, NftMetadata } from './NftController.js';
@@ -363,16 +360,6 @@ export async function getTokenUriImage(
   } catch {
     return undefined;
   }
-}
-
-/**
- * Converts an Ethers BigNumber to a BN.
- *
- * @param bigNumber - An Ethers BigNumber instance.
- * @returns A BN object.
- */
-export function ethersBigNumberToBN(bigNumber: BigNumber): BN {
-  return new BN(remove0x(bigNumber.toHexString()), 'hex');
 }
 
 /**

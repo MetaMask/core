@@ -5,9 +5,7 @@ import { decodeSingle } from '@metamask/abi-utils';
 import { ERC20 } from '@metamask/controller-utils';
 import { abiERC20 } from '@metamask/metamask-eth-abis';
 import { assertIsStrictHexString, hexToBytes } from '@metamask/utils';
-import type BN from 'bn.js';
-
-import { ethersBigNumberToBN } from '../assetsUtil.js';
+import type { Hex } from '@metamask/utils';
 
 export class ERC20Standard {
   private readonly provider: Web3Provider;
@@ -21,12 +19,12 @@ export class ERC20Standard {
    *
    * @param address - Asset ERC20 contract address.
    * @param selectedAddress - Current account public address.
-   * @returns Promise resolving to BN object containing balance for current account on specific asset contract.
+   * @returns The balance.
    */
-  async getBalanceOf(address: string, selectedAddress: string): Promise<BN> {
+  async getBalanceOf(address: string, selectedAddress: string): Promise<Hex> {
     const contract = new Contract(address, abiERC20, this.provider);
     const balance = await contract.balanceOf(selectedAddress);
-    return ethersBigNumberToBN(balance);
+    return balance.toHexString();
   }
 
   /**
@@ -131,7 +129,7 @@ export class ERC20Standard {
     standard: string;
     symbol: string | undefined;
     decimals: string | undefined;
-    balance: BN | undefined;
+    balance: Hex | undefined;
   }> {
     const [decimals, symbol, balance] = await Promise.all([
       this.getTokenDecimals(address),

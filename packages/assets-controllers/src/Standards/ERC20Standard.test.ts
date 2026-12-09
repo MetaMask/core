@@ -248,15 +248,14 @@ describe('ERC20Standard', () => {
 
     vi.spyOn(testInstance, 'getTokenDecimals').mockResolvedValue('18');
     vi.spyOn(testInstance, 'getTokenSymbol').mockResolvedValue('TEST');
-    vi.spyOn(testInstance, 'getBalanceOf').mockResolvedValue(new BN('1000'));
+    vi.spyOn(testInstance, 'getBalanceOf').mockResolvedValue('0x1000');
 
     const details = await testInstance.getDetails(mockAddress, mockUserAddress);
 
     expect(details.standard).toBe('ERC20');
     expect(details.decimals).toBe('18');
     expect(details.symbol).toBe('TEST');
-    expect(details.balance).toBeInstanceOf(BN);
-    expect(details.balance?.toString()).toBe('1000');
+    expect(details.balance).toBe('0x1000');
 
     // Restore mocks
     vi.restoreAllMocks();
