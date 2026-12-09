@@ -70,7 +70,7 @@
     "@metamask/profile-sync-controller": "^36.3.1",
     "@metamask/snaps-controllers": "^19.0.1",
     "@metamask/superstruct": "^3.4.1",
-    "@metamask/transaction-controller": "^74.8.0",
+    "@metamask/transaction-controller": "^74.9.0",
     "@metamask/transaction-pay-controller": "^34.1.0",
     "@metamask/utils": "^12.1.0",
     "bignumber.js": "^9.1.2",
