@@ -7,13 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- Release 1497.0.0 ([#12040](https://github.com/MetaMask/core/pull/12040))
-- test: switch coverage provider from V8 back to Istanbul ([#11979](https://github.com/MetaMask/core/pull/11979))
-- chore(deps): bump the external-non-major group across 1 directory with 7 updates ([#11965](https://github.com/MetaMask/core/pull/11965))
-- Release 1479.0.0 ([#11926](https://github.com/MetaMask/core/pull/11926))
-
 ### Added
 
 - Add the `subscription-delegation` rule, which whitelists the Money Account Plus subscription delegation to the CHOMP delegate, and the optional `subscription` config it is checked against ([#11782](https://github.com/MetaMask/core/pull/11782))
