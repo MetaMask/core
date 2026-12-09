@@ -281,13 +281,7 @@ async function fetchQuotes(
         {
           ...quoteRequest,
           hyperliquidActivationFeeUsd,
-          // Preserve original recipient for Lighter (account index is not Hex).
-          // Fall back to execution account when no explicit recipient is set.
-          recipient:
-            LighterNormalizer.isLighterRequest(quoteRequest) ||
-            getNonEvmTargetAssetId(quoteRequest)
-              ? (quoteRequest.recipient ?? executionAccount)
-              : (body.recipient as Hex),
+          recipient: getQuoteRecipient(quoteRequest, body, executionAccount),
         },
         messenger,
         body,
@@ -358,19 +352,10 @@ async function buildServerQuoteRequest(
     executionAccount,
   );
 
-  // A non-EVM target is received by the account on its chain in the same
-  // account group as the execution account.
-  const nonEvmTargetAssetId = getNonEvmTargetAssetId(normalizedRequest);
-
   // Lighter takes the account index as the recipient, not an address.
   const recipient =
     lighter?.recipient ??
-    (nonEvmTargetAssetId &&
-      getAssetAccount(messenger, {
-        accountOverride: undefined,
-        assetId: nonEvmTargetAssetId,
-        from: executionAccount,
-      }).address) ??
+    getNonEvmTargetRecipient(messenger, normalizedRequest, executionAccount) ??
     (await resolveQuoteRecipient({
       messenger,
       request: {
@@ -440,7 +425,7 @@ async function buildServerQuoteRequest(
     isHypercoreSource ||
     Boolean(lighter) ||
     // EVM calls cannot run on a non-EVM target chain.
-    Boolean(nonEvmTargetAssetId) ||
+    isNonEvmTarget(normalizedRequest) ||
     // Explicitly non-atomic requests want the calls run after settlement, so
     // they must not be embedded in the quote.
     atomic === false ||
@@ -621,11 +606,80 @@ function getNonEvmTargetAssetId(
 ): CaipAssetType | undefined {
   const { targetAssetIdOverride } = request;
 
-  return targetAssetIdOverride &&
-    !getEvmAsset(targetAssetIdOverride) &&
-    !isPerpsBalanceAsset(targetAssetIdOverride)
-    ? targetAssetIdOverride
-    : undefined;
+  if (
+    !targetAssetIdOverride ||
+    getEvmAsset(targetAssetIdOverride) ||
+    isPerpsBalanceAsset(targetAssetIdOverride)
+  ) {
+    return undefined;
+  }
+
+  return targetAssetIdOverride;
+}
+
+/**
+ * Check if a quote request targets a declared non-EVM asset, such as a Solana
+ * token.
+ *
+ * @param request - Quote request.
+ * @returns Whether the target is a declared non-EVM asset.
+ */
+function isNonEvmTarget(request: QuoteRequest): boolean {
+  return getNonEvmTargetAssetId(request) !== undefined;
+}
+
+/**
+ * Get the recipient of a declared non-EVM target asset: the account on its
+ * chain in the same account group as the execution account.
+ *
+ * @param messenger - Controller messenger.
+ * @param request - Quote request.
+ * @param executionAccount - Address of the account executing the transaction.
+ * @returns The recipient address, or undefined if the target is not a declared
+ * non-EVM asset.
+ */
+function getNonEvmTargetRecipient(
+  messenger: TransactionPayControllerMessenger,
+  request: QuoteRequest,
+  executionAccount: Hex,
+): string | undefined {
+  const assetId = getNonEvmTargetAssetId(request);
+
+  if (!assetId) {
+    return undefined;
+  }
+
+  return getAssetAccount(messenger, {
+    accountOverride: undefined,
+    assetId,
+    from: executionAccount,
+  }).address;
+}
+
+/**
+ * Get the recipient to store on a normalized quote request.
+ *
+ * Lighter account indexes and non-EVM addresses are not Hex, so those keep the
+ * original recipient, falling back to the execution account.
+ *
+ * @param quoteRequest - Original quote request.
+ * @param body - Server quote request body.
+ * @param executionAccount - Address of the account executing the transaction.
+ * @returns The recipient.
+ */
+function getQuoteRecipient(
+  quoteRequest: QuoteRequest,
+  body: ServerQuoteRequest,
+  executionAccount: Hex,
+): Hex {
+  if (
+    LighterNormalizer.isLighterRequest(quoteRequest) ||
+    isNonEvmTarget(quoteRequest)
+  ) {
+    return quoteRequest.recipient ?? executionAccount;
+  }
+
+  return body.recipient as Hex;
 }
 
 /**
@@ -733,7 +787,7 @@ function isSecondLegRequired(
   if (
     body.targetAsset === SERVER_HYPERLIQUID_PERPS_USDC_ASSET ||
     body.targetAsset === SERVER_LIGHTER_PERPS_USDC_ASSET ||
-    getNonEvmTargetAssetId(quoteRequest)
+    isNonEvmTarget(quoteRequest)
   ) {
     return false;
   }
