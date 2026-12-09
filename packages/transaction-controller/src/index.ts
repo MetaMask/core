@@ -156,6 +156,7 @@ export type {
   AccountAddressRelationshipResult,
 } from './api/accounts-api.js';
 export { generateBatchId } from './utils/batch.js';
+export { getPQAccount } from './utils/pq-account.js';
 export {
   PQ_7702_ACCOUNT,
   getPQ7702DelegatorAddress,
@@ -164,11 +165,9 @@ export {
   getPQ7702MigratorAddress,
   getPQ7702RegisterKeyData,
   getPQ7702RegisterKeyKeyringType,
-  getPQAccount,
-  getPQAlgorithmId,
-  getPQKeyringType,
   isPQ7702AdoptedCode,
   isPQ7702Delegator,
   isPQ7702DisableECDSAData,
   isPQ7702RegisterKeyData,
-} from './utils/frame-transaction/index.js';
+} from './utils/pq-7702-account.js';
+export { getPQAlgorithmId, getPQKeyringType } from './utils/pq-algorithm.js';

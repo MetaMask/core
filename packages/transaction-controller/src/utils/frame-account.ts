@@ -1,19 +1,19 @@
 import type { Hex } from '@metamask/utils';
 
-import type { TransactionControllerMessenger } from '../../../TransactionController.js';
-import type { TransactionMeta } from '../../../types.js';
-import { parseDelegationAddress } from '../../eip7702.js';
-import { rpcRequest } from '../../provider.js';
-import type { FrameAccount } from '../types.js';
+import type { TransactionControllerMessenger } from '../TransactionController.js';
+import type { TransactionMeta } from '../types.js';
+import { parseDelegationAddress } from './eip7702.js';
+import type { FrameAccount } from './frame.js';
 import {
   PQ_7702_ACCOUNT,
   getPQ7702DelegatorAddress,
   getPQ7702Key,
   isPQ7702AdoptedCode,
   isPQ7702Delegator,
-} from './pq-7702-account/pq-7702-account.js';
-import { getPQAccount } from './pq-account/pq-account.js';
+} from './pq-7702-account.js';
+import { getPQAccount } from './pq-account.js';
 import { isPQKeyringType } from './pq-algorithm.js';
+import { rpcRequest } from './provider.js';
 
 /**
  * Get the frame account implementation of a transaction's sender, if the
@@ -109,19 +109,3 @@ export async function getFrameAccount({
 
   return PQ_7702_ACCOUNT;
 }
-
-export { getPQAccount } from './pq-account/pq-account.js';
-export {
-  PQ_7702_ACCOUNT,
-  getPQ7702DelegatorAddress,
-  getPQ7702Key,
-  getPQ7702KeyRegistrationHash,
-  getPQ7702MigratorAddress,
-  getPQ7702RegisterKeyData,
-  getPQ7702RegisterKeyKeyringType,
-  isPQ7702AdoptedCode,
-  isPQ7702Delegator,
-  isPQ7702DisableECDSAData,
-  isPQ7702RegisterKeyData,
-} from './pq-7702-account/pq-7702-account.js';
-export { getPQAlgorithmId, getPQKeyringType } from './pq-algorithm.js';

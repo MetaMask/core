@@ -3,11 +3,11 @@ import type { Hex } from '@metamask/utils';
 
 import { projectLogger } from '../logger.js';
 import type { TransactionControllerMessenger } from '../TransactionController.js';
-import { PQ_7702_ACCOUNT_CONFIG } from './frame-transaction/accounts/pq-7702-account/config.js';
 import {
+  PQ_7702_ACCOUNT_CONFIG,
   getPQ7702DelegatorAddress,
   getPQ7702MigratorAddress,
-} from './frame-transaction/accounts/pq-7702-account/pq-7702-account.js';
+} from './pq-7702-account.js';
 import { isValidSignature } from './signature.js';
 import { padHexToEvenLength } from './utils.js';
 

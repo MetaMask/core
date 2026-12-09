@@ -31,7 +31,7 @@ import {
 import {
   getPQ7702DelegatorAddress,
   isPQ7702AdoptedCode,
-} from './frame-transaction/accounts/pq-7702-account/pq-7702-account.js';
+} from './pq-7702-account.js';
 import { rpcRequest } from './provider.js';
 
 export const DELEGATION_PREFIX = '0xef0100';

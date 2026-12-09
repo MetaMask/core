@@ -3,11 +3,43 @@ import { add0x, bytesToHex, hexToBytes, remove0x } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import { keccak256 } from 'ethereum-cryptography/keccak';
 
-import { FrameFlags, FrameMode } from '../../constants.js';
-import type { FrameAccount } from '../../types.js';
-import { getPQAlgorithmId, getPQKeyringType } from '../pq-algorithm.js';
-import { getPQSignatures } from '../signatures.js';
-import { PQ_7702_ACCOUNT_CONFIG } from './config.js';
+import { FrameFlags, FrameMode } from './frame.js';
+import type { FrameAccount } from './frame.js';
+import {
+  getPQAlgorithmId,
+  getPQKeyringType,
+  getPQSignatures,
+} from './pq-algorithm.js';
+
+/**
+ * Deployment config of the PQ EIP-7702 account on the local devnet.
+ *
+ * Hardcoded for the PoC. In production these would be signed, per-chain
+ * remote feature flags, like the EIP-7702 upgrade contracts.
+ */
+export const PQ_7702_ACCOUNT_CONFIG = {
+  /**
+   * PQEIP7702StatelessDeleGator deployments, the delegation framework's
+   * EIP7702StatelessDeleGator extended with post-quantum frame validation,
+   * keyed by chain ID. Used for upgrades, and adopted with SETCODEFROM by
+   * accounts that disable ECDSA.
+   */
+  delegatorAddresses: {
+    '0x539': '0xCC3FB3758e089da2cE58080A427981bd4fF8d2c7',
+  } as Record<Hex, Hex>,
+
+  /**
+   * PQECDSAMigrator deployments, keyed by chain ID. Delegated to by upgrades
+   * that also disable ECDSA: it registers the key and adopts the DeleGator's
+   * code with EIP-8298 SETCODEFROM.
+   */
+  migratorAddresses: {
+    '0x539': '0x0960545324B1b5C1d89581adfD405a5C7b573E8f',
+  } as Record<Hex, Hex>,
+
+  /** Gas limits of the VERIFY frame (mempool cap is 100k execution). */
+  verifyFrameGas: { execution: 60_000, state: 0 },
+};
 
 /** `registerPQKey(uint8,bytes,bytes)` selector. */
 const REGISTER_PQ_KEY_SELECTOR = '0x4baf1965';
@@ -57,10 +89,10 @@ export const PQ_7702_ACCOUNT: FrameAccount = {
   getValidationFrames: () => [
     {
       data: VALIDATE_FRAME_SELECTOR,
-      executionGas: PQ_7702_ACCOUNT_CONFIG.verifyFrameGas.execution,
+      gasLimit: PQ_7702_ACCOUNT_CONFIG.verifyFrameGas.execution,
       flags: FrameFlags.ApproveExecutionAndPayment,
       mode: FrameMode.Verify,
-      stateGas: PQ_7702_ACCOUNT_CONFIG.verifyFrameGas.state,
+      stateGasLimit: PQ_7702_ACCOUNT_CONFIG.verifyFrameGas.state,
       value: 0n,
     },
   ],

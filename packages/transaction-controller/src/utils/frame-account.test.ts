@@ -1,22 +1,13 @@
 import type { Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { TransactionControllerMessenger } from '../../../TransactionController.js';
-import type { TransactionMeta } from '../../../types.js';
-import { rpcRequest } from '../../provider.js';
-import { FrameFlags, FrameMode } from '../constants.js';
-import {
-  PQ_7702_ACCOUNT,
-  getFrameAccount,
-  getPQ7702Key,
-  getPQ7702KeyRegistrationHash,
-  getPQ7702RegisterKeyData,
-  getPQ7702RegisterKeyKeyringType,
-  isPQ7702DisableECDSAData,
-  isPQ7702RegisterKeyData,
-} from './index.js';
+import type { TransactionControllerMessenger } from '../TransactionController.js';
+import type { TransactionMeta } from '../types.js';
+import { getFrameAccount } from './frame-account.js';
+import { PQ_7702_ACCOUNT } from './pq-7702-account.js';
+import { rpcRequest } from './provider.js';
 
-vi.mock('../../provider.js');
+vi.mock('./provider.js');
 
 const FROM_MOCK = '0x1234567890123456789012345678901234567890';
 const DELEGATOR_MOCK = '0xCC3FB3758e089da2cE58080A427981bd4fF8d2c7';
@@ -62,7 +53,7 @@ function encodeKey(algorithm: number, keyHash: string = KEY_HASH_MOCK): Hex {
   return `0x${algorithm.toString(16).padStart(64, '0')}${keyHash.slice(2)}`;
 }
 
-describe('Frame accounts', () => {
+describe('Frame account utils', () => {
   const rpcRequestMock = vi.mocked(rpcRequest);
   let keyrings: KeyringMock[];
 
@@ -237,83 +228,6 @@ describe('Frame accounts', () => {
       ).toBeUndefined();
 
       expect(rpcRequestMock).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('PQ EIP-7702 account', () => {
-    it('validates with a VERIFY frame calling validateFrame on the sender', () => {
-      expect(
-        PQ_7702_ACCOUNT.getValidationFrames({
-          isDeployed: true,
-          publicKey: '0x1234',
-        }),
-      ).toStrictEqual([
-        {
-          data: '0x634b01e8',
-          executionGas: 60_000,
-          flags: FrameFlags.ApproveExecutionAndPayment,
-          mode: FrameMode.Verify,
-          stateGas: 0,
-          value: 0n,
-        },
-      ]);
-    });
-
-    it('encodes the key registration call data', () => {
-      const data = getPQ7702RegisterKeyData('0x1234', {
-        keyringType: LEAN_SPHINCS_KEYRING_TYPE,
-        signature: '0xabcd',
-      });
-
-      expect(data).toBe(
-        `0x4baf1965${'2'.padStart(64, '0')}${'60'.padStart(64, '0')}${'a0'.padStart(64, '0')}${'2'.padStart(64, '0')}${'1234'.padEnd(64, '0')}${'2'.padStart(64, '0')}${'abcd'.padEnd(64, '0')}`,
-      );
-      expect(getPQ7702RegisterKeyKeyringType(data)).toBe(
-        LEAN_SPHINCS_KEYRING_TYPE,
-      );
-      expect(getPQ7702RegisterKeyKeyringType('0x12345678')).toBeUndefined();
-      expect(isPQ7702RegisterKeyData(data)).toBe(true);
-      expect(isPQ7702RegisterKeyData('0x12345678')).toBe(false);
-      expect(isPQ7702RegisterKeyData(undefined)).toBe(false);
-      expect(isPQ7702DisableECDSAData(data)).toBe(false);
-    });
-
-    it('encodes the key registration call data disabling ECDSA', () => {
-      const data = getPQ7702RegisterKeyData('0x1234', {
-        disableECDSA: true,
-        keyringType: ML_DSA_44_KEYRING_TYPE,
-        signature: '0xabcd',
-      });
-
-      expect(data).toBe(
-        `0x5cce31a6${'1'.padStart(64, '0')}${'60'.padStart(64, '0')}${'a0'.padStart(64, '0')}${'2'.padStart(64, '0')}${'1234'.padEnd(64, '0')}${'2'.padStart(64, '0')}${'abcd'.padEnd(64, '0')}`,
-      );
-      expect(getPQ7702RegisterKeyKeyringType(data)).toBe(
-        ML_DSA_44_KEYRING_TYPE,
-      );
-      expect(isPQ7702RegisterKeyData(data)).toBe(true);
-      expect(isPQ7702DisableECDSAData(data)).toBe(true);
-    });
-
-    it('gets the key registration hash', () => {
-      expect(
-        getPQ7702KeyRegistrationHash({
-          account: FROM_MOCK,
-          chainId: '0x539',
-          keyringType: LEAN_SPHINCS_KEYRING_TYPE,
-          publicKey: '0x1234',
-        }),
-      ).toBe(
-        '0x67121c5459f143e6623b6483654fd9c3757114954feedc7e298bc7b28bb81d5d',
-      );
-    });
-
-    it('decodes the registered key', async () => {
-      expect(await getPQ7702Key(async () => encodeKey(2))).toStrictEqual({
-        keyHash: KEY_HASH_MOCK,
-        keyringType: LEAN_SPHINCS_KEYRING_TYPE,
-      });
-      expect(await getPQ7702Key(async () => '0x')).toBeUndefined();
     });
   });
 });
