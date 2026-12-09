@@ -12,11 +12,13 @@
  * - USDC collateral, single margin mode per account in the POC (cross).
  */
 
+import { BigNumber } from 'bignumber.js';
+
 import {
   LIGHTER_DATA_INTEGRITY_PREFIX,
+  LIGHTER_FEE_TICK_SCALE,
   LIGHTER_MARGIN_MODE_ISOLATED,
   LIGHTER_MAX_LEVERAGE,
-  LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX,
   parseLighterStrictDecimal,
 } from '../constants/lighterConfig.js';
 import { PERPS_CONSTANTS } from '../constants/perpsConfig.js';
@@ -380,15 +382,20 @@ export function deriveLighterFillDirection(context: {
 }
 
 /**
- * Parse one optional venue fee without treating malformed supplied values as
- * an omitted zero.
+ * Parse one venue fee rate (in fee ticks) without treating malformed
+ * supplied values as an omitted zero.
+ *
+ * The venue omits the field when the rate is zero, so `undefined` maps to
+ * zero; any present value must be a finite nonnegative fee-tick rate — the
+ * unit is verified against the venue's own formula and live payloads
+ * (`fee = trade_quote_value × fee_value / 1e6`, so 100 ticks are 1 bp).
  *
  * @param value - Raw maker or taker fee.
  * @param tradeId - Trade identity for error context.
  * @param role - Fee role for error context.
- * @returns The finite nonnegative fee, with undefined mapped to venue-zero.
+ * @returns The fee-tick rate, with undefined mapped to venue-zero.
  */
-function parseLighterTradeFee(
+function parseLighterTradeFeeTicks(
   value: unknown,
   tradeId: number,
   role: 'maker' | 'taker',
@@ -409,6 +416,54 @@ function parseLighterTradeFee(
     );
   }
   return parsed;
+}
+
+/**
+ * The trade's quote value in USDC, the base the venue's fee formula applies
+ * to. REST trade rows carry `usd_amount` (the venue's own quote value); a
+ * row without one falls back to `size × price`, which is exactly what the
+ * venue writes there for perpetual trades.
+ *
+ * @param trade - Trade row under adaptation.
+ * @param size - Parsed trade size.
+ * @param price - Parsed trade price.
+ * @param tradeId - Trade identity for error context.
+ * @returns The quote value in USDC.
+ */
+function parseLighterTradeQuoteValue(
+  trade: LighterRestTrade | LighterWsTrade,
+  size: number,
+  price: number,
+  tradeId: number,
+): number {
+  if (trade.usdAmount === undefined) {
+    return size * price;
+  }
+  const parsed = parseLighterStrictDecimal(trade.usdAmount);
+  if (parsed === null || !Number.isFinite(parsed) || parsed < 0) {
+    throw new Error(
+      `${LIGHTER_DATA_INTEGRITY_PREFIX} trade ${tradeId} has invalid usd amount`,
+    );
+  }
+  return parsed;
+}
+
+/**
+ * The USDC fee one side paid on a trade, from the venue's own rate: the
+ * documented formula `trade_quote_value × fee_value / 1e6`, floored to the
+ * USDC ledger's six decimals the way a balance deduction is. Flooring never
+ * overstates what the side paid.
+ *
+ * @param quoteValue - The trade's quote value in USDC.
+ * @param feeTicks - The side's effective fee rate in fee ticks.
+ * @returns The fee as a USDC decimal string; `'0'` when nothing was charged.
+ */
+function formatLighterFillFee(quoteValue: number, feeTicks: number): string {
+  const fee = new BigNumber(quoteValue)
+    .times(feeTicks)
+    .dividedBy(LIGHTER_FEE_TICK_SCALE)
+    .decimalPlaces(6, BigNumber.ROUND_DOWN);
+  return fee.isZero() ? '0' : fee.toFixed();
 }
 
 /**
@@ -512,24 +567,31 @@ export function adaptFillFromLighterTrade(
       `${LIGHTER_DATA_INTEGRITY_PREFIX} trade ${trade.tradeId} is missing maker-role context`,
     );
   }
-  // Our side's role decides which fee applies; the venue includes the fee
-  // fields only when nonzero (zero is the current standard-account truth).
+  // Our side's role decides which fee applies. The venue includes the fee
+  // fields only when nonzero, and their wire unit is verified: an effective
+  // rate in fee ticks (1e6 = 100%), with the USDC fee paid computed as
+  // `trade_quote_value × fee_value / 1e6`. A valid nonzero counterparty
+  // fee is allowed, but malformed supplied counterparty data still
+  // invalidates the venue row.
   const accountIsMaker = accountIsAsk === trade.isMakerAsk;
-  // Standard accounts (the only supported type — the provider gates
-  // Premium at account resolution) pay zero fees, so zero is venue truth.
-  // A PRESENT nonzero fee ON OUR SIDE contradicts that gate and its wire
-  // unit is unverified: refusing loudly beats silently coercing a real fee
-  // to $0. A valid nonzero counterparty fee is allowed, but malformed
-  // supplied counterparty data still invalidates the venue row.
-  const makerFee = parseLighterTradeFee(trade.makerFee, trade.tradeId, 'maker');
-  const takerFee = parseLighterTradeFee(trade.takerFee, trade.tradeId, 'taker');
-  const ourFeeNumeric = accountIsMaker ? makerFee : takerFee;
-  if (ourFeeNumeric !== 0) {
-    throw new Error(
-      `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} nonzero fee in trade ${trade.tradeId}: fee unit is unverified`,
-    );
-  }
-  const fee = '0';
+  const makerFeeTicks = parseLighterTradeFeeTicks(
+    trade.makerFee,
+    trade.tradeId,
+    'maker',
+  );
+  const takerFeeTicks = parseLighterTradeFeeTicks(
+    trade.takerFee,
+    trade.tradeId,
+    'taker',
+  );
+  const ourFeeTicks = accountIsMaker ? makerFeeTicks : takerFeeTicks;
+  const fee =
+    ourFeeTicks === 0
+      ? '0'
+      : formatLighterFillFee(
+          parseLighterTradeQuoteValue(trade, size, price, trade.tradeId),
+          ourFeeTicks,
+        );
   const isBuy = !accountIsAsk;
   // The account's maker/taker role selects the matching pre-trade position
   // context. Omitted sign-change flags retain an unknown direction for

@@ -385,6 +385,7 @@ export type MockClientInstance = {
   cancelHeldRequests: Mock;
   getAccountsByL1Address: Mock;
   getAccountByIndex: Mock;
+  getAccountLimits: Mock;
   getApiKeys: Mock;
   getNextNonce: Mock;
   getActiveOrders: Mock;
@@ -530,6 +531,15 @@ export function buildProvider(
     getAccountByIndex: vi
       .fn()
       .mockResolvedValue({ code: 200, accounts: [ACCOUNT] }),
+    // Standard-account tier snapshot: zero maker/taker fee ticks, the
+    // venue's own accountLimits values for the default tier.
+    getAccountLimits: vi.fn().mockResolvedValue({
+      code: 200,
+      userTier: 'std',
+      userTierName: 'standard',
+      currentMakerFeeTick: 0,
+      currentTakerFeeTick: 0,
+    }),
     getApiKeys: vi.fn().mockResolvedValue({
       code: 200,
       apiKeys: registeredKey

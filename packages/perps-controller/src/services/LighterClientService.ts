@@ -49,6 +49,7 @@ import {
 } from '../constants/lighterConfig.js';
 import type { PerpsPlatformDependencies } from '../types/index.js';
 import type {
+  LighterAccountLimitsResponse,
   LighterAccountResponse,
   LighterAccountsByL1AddressResponse,
   LighterActiveOrdersResponse,
@@ -404,6 +405,17 @@ const ResponseStructs = {
     ...BaseResponseStruct.schema,
     l1Address: string(),
     subAccounts: array(AccountSummaryStruct),
+  }),
+  // Identity-shaped read: only the fields the tier and fee consumers use.
+  // The venue documents `user_tier`/`user_tier_name` and the fee ticks as
+  // required but also says "handle optional properties when decoding
+  // responses", so absence is unavailable, never zero.
+  accountLimits: type({
+    ...BaseResponseStruct.schema,
+    userTier: optional(string()),
+    userTierName: optional(string()),
+    currentMakerFeeTick: optional(NonNegativeIntegerStruct),
+    currentTakerFeeTick: optional(NonNegativeIntegerStruct),
   }),
   apiKeys: type({
     ...BaseResponseStruct.schema,
@@ -837,6 +849,27 @@ export class LighterClientService {
     return await this.#get<LighterAccountsByL1AddressResponse>(
       `/api/v1/accountsByL1Address?l1_address=${l1Address}`,
       ResponseStructs.accountsByAddress,
+    );
+  }
+
+  /**
+   * Read an account's tier and current fee rates
+   * (`GET /api/v1/accountLimits`). The only endpoint reporting the account's
+   * fee tier; it refuses unauthenticated reads (venue code 20001), so the
+   * account's own auth token is required.
+   *
+   * @param accountIndex - The Lighter account index.
+   * @param authToken - Auth token minted by the signer (`_createAuthToken`).
+   * @returns Account limits payload.
+   */
+  async getAccountLimits(
+    accountIndex: number,
+    authToken: string,
+  ): Promise<LighterAccountLimitsResponse> {
+    return await this.#get<LighterAccountLimitsResponse>(
+      `/api/v1/accountLimits?account_index=${accountIndex}`,
+      ResponseStructs.accountLimits,
+      { authorization: authToken },
     );
   }
 

@@ -946,19 +946,74 @@ describe('lighterAdapter', () => {
       expect(shortToLong.startPosition).toBe('-0.133');
     });
 
-    it('refuses nonzero fees loudly instead of coercing them to zero', () => {
-      // Standard accounts pay zero fees (the provider gates Premium); a
-      // present nonzero fee has an unverified wire unit and silently
-      // showing $0 would be financially false.
-      for (const takerFee of [45000, '45000', '0.0450'] as const) {
-        expect(() =>
-          adaptFillFromLighterTrade({ ...REAL_TRADE, takerFee }, 'SOL', 28),
-        ).toThrow('fee unit is unverified');
-      }
+    it('prices the fee from the venue row: usd amount × fee ticks / 1e6', () => {
+      // The venue's documented formula (fee = trade_quote_value ×
+      // fee_value / 1e6, paid in USDC), verified on live mainnet rows:
+      // 50 ticks are 0.5 bps, the fee the MetaMask Base and Plus tiers pay.
+      // 9.998940 × 50/1e6 = 0.000499947 → floored to the USDC ledger's
+      // six decimals.
+      expect(
+        adaptFillFromLighterTrade({ ...REAL_TRADE, takerFee: 50 }, 'SOL', 28)
+          .fee,
+      ).toBe('0.000499');
+      // Ticks also arrive as decimal strings.
+      expect(
+        adaptFillFromLighterTrade(
+          { ...REAL_TRADE, takerFee: '45000' },
+          'SOL',
+          28,
+        ).fee,
+      ).toBe('0.449952');
       // Explicit zeros (any representation) are venue truth.
       expect(
         adaptFillFromLighterTrade(
           { ...REAL_TRADE, takerFee: 0, makerFee: '0.0000' },
+          'SOL',
+          28,
+        ).fee,
+      ).toBe('0');
+    });
+
+    it('prices a maker fill from the maker fee', () => {
+      // Account 28 as the bid-side maker (isMakerAsk false puts the maker
+      // on the bid): 9.998940 × 28/1e6 = 0.0002799703.
+      const fill = adaptFillFromLighterTrade(
+        {
+          ...REAL_TRADE,
+          isMakerAsk: false,
+          bidAccountId: 28,
+          askAccountId: 7,
+          makerFee: 28,
+        },
+        'SOL',
+        28,
+      );
+      expect(fill.fee).toBe('0.000279');
+    });
+
+    it('prices a WebSocket row without usd_amount from size × price', () => {
+      // The account_all_trades channel may omit the quote value; size ×
+      // price is exactly what the venue writes there for perps
+      // (0.133 × 75.180 = 9.998940).
+      const { usdAmount: _omitted, ...wsRow } = REAL_TRADE;
+      expect(
+        adaptFillFromLighterTrade({ ...wsRow, takerFee: 50 }, 'SOL', 28).fee,
+      ).toBe('0.000499');
+    });
+
+    it('rejects a malformed usd amount only when a fee needs it', () => {
+      expect(() =>
+        adaptFillFromLighterTrade(
+          { ...REAL_TRADE, takerFee: 50, usdAmount: 'oops' },
+          'SOL',
+          28,
+        ),
+      ).toThrow('Invalid Lighter venue data');
+      // A zero-fee row never reads the quote value, so the venue's omitted
+      // amount cannot break an otherwise valid fill.
+      expect(
+        adaptFillFromLighterTrade(
+          { ...REAL_TRADE, usdAmount: 'oops' },
           'SOL',
           28,
         ).fee,
@@ -1086,9 +1141,9 @@ describe('lighterAdapter', () => {
       ).toBe('0');
     });
 
-    it('keeps a Standard fill whose Premium counterparty paid the fee', () => {
+    it('keeps a fill whose counterparty paid the fee', () => {
       // Account 28 is the taker; the MAKER (counterparty) fee being nonzero
-      // must not drop our valid zero-fee fill.
+      // must not drop or alter our zero-fee fill.
       const counterpartyFee = {
         ...REAL_TRADE,
         takerFee: 0,

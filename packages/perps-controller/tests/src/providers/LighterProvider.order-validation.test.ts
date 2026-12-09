@@ -3566,14 +3566,16 @@ describe('LighterProvider', () => {
       await expect(provider.getMaxLeverage('UNKNOWN')).rejects.toThrow(
         'margin metadata unavailable',
       );
-      // Fee rates come from the venue's per-market metadata (currently 0).
+      // Fee rates come from the account's own tier limits (accountLimits):
+      // the standard tier's effective ticks are 0, so the quote is the
+      // venue's own zero — a tiered account's ticks would price its fee.
       const fees = await provider.calculateFees({
         orderType: 'market',
         symbol: 'BTC',
         amount: '100',
       });
-      expect(fees.protocolFeeRate).toBe(parseFloat(BTC_MARKET.takerFee));
-      expect(fees.feeAmount).toBe(100 * parseFloat(BTC_MARKET.takerFee));
+      expect(fees.protocolFeeRate).toBe(0);
+      expect(fees.feeAmount).toBe(0);
       expect(await provider.previewPositionModify({} as never)).toStrictEqual({
         status: 'unsupported',
         reason: 'provider',

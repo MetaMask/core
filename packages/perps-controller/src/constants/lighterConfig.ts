@@ -264,6 +264,12 @@ export const LIGHTER_PRICE_POLLING_INTERVAL_MS = 5000;
 /**
  * Standard-account REST budget: Lighter allows 60 requests per minute per IP
  * and per L1 address, and answers 429 or 405 above it.
+ *
+ * TODO(TAT-4393): This is the Standard tier's client-side budget, not the
+ * account tier's. Higher tiers carry much larger server-side buckets (the
+ * MetaMask tiers own a dedicated sendTx bucket; Plus allows 4,000 sendTx and
+ * 24,000 read-only weighted requests per minute). Size this budget from the
+ * resolved account tier — TAT-4393 owns the budget.
  */
 export const LIGHTER_REST_REQUESTS_PER_MINUTE = 60;
 
@@ -510,9 +516,33 @@ export const LIGHTER_MARGIN_MODE_CROSS = 0;
 export const LIGHTER_MARGIN_MODE_ISOLATED = 1;
 
 /**
- * Marker prefix for capability-gate errors (unsupported account tier /
- * unverified fee semantics). Callers use it to surface these explicitly
- * instead of degrading them into empty state.
+ * Scale of Lighter fee ticks: the unit every venue fee rate is expressed in
+ * (`taker_fee`/`maker_fee` on trade rows, `current_*_fee_tick` on
+ * `accountLimits`, `*_fee_ticks` on `feeTiers`). `1e6` ticks are 100%, so
+ * `100` ticks are one basis point, and the fee charged on a perpetual fill
+ * is `trade_quote_value × fee_value / 1e6` USDC
+ * (https://docs.lighter.xyz/developers/integration-guides/partner-attribution).
+ */
+export const LIGHTER_FEE_TICK_SCALE = 1_000_000;
+
+/**
+ * Venue API error code refusing an order because the account's tier has hit
+ * its trading cap (`AppErrEncouragePremium`): Standard accounts can only
+ * close or reduce positions past it.
+ */
+export const LIGHTER_API_ERROR_TIER_TRADING_CAP = 52002;
+
+/**
+ * TTL for the cached `accountLimits` read that carries the account's tier
+ * and current fee ticks. Short, so a backend tier move (TAT-4796) is picked
+ * up within a minute of the next account read or fee quote.
+ */
+export const LIGHTER_ACCOUNT_LIMITS_TTL_MS = 60_000;
+
+/**
+ * Marker prefix for capability-gate errors (accounts this client cannot act
+ * for — pool kinds and unverifiable account rows). Callers use it to
+ * surface these explicitly instead of degrading them into empty state.
  */
 export const LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX =
   'Unsupported Lighter capability:';

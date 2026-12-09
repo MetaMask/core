@@ -13,6 +13,7 @@ import type { PerpsErrorDetails } from '../errors.js';
 import type { PerpsErrorCode } from '../perpsErrorCodes.js';
 import type { LighterProvider } from '../providers/LighterProvider.js';
 import type { HyperLiquidMarginTier } from '../utils/hyperLiquidPositionPreview.js';
+import type { LighterAccountTier } from '../utils/lighterAccountTier.js';
 import type { LighterSignerBridge } from './lighter-types.js';
 import type {
   CandleData,
@@ -1139,6 +1140,14 @@ export type AccountState = {
    */
   accountMode?: string;
   /**
+   * Account tier the venue reports for this account, when this client read
+   * and classified it (Lighter: the authenticated `accountLimits` read).
+   * Absent when the provider has no tier concept or the tier read is still
+   * undetermined; `'unknown'` is a determined answer — the venue reported a
+   * tier this client does not map.
+   */
+  accountTier?: LighterAccountTier;
+  /**
    * Total USD equity on this venue — collateral + unrealized PnL. Live MTM.
    * HL Unified / Portfolio Margin: spot USDC total
    * HL Standard: marginSummary.accountValue + spot(USDC) − spot.hold
@@ -1769,6 +1778,8 @@ export type CancelOrderResult = {
    */
   orderId?: string;
   error?: string;
+  /** Stable error classification for client-side translation. */
+  errorCode?: PerpsErrorCode;
   providerId?: PerpsProviderType; // Multi-provider: source provider identifier
   /**
    * For a chase cancel whose ending the provider knows, the chase's final
@@ -3377,6 +3388,15 @@ type ReadyPerpsOrderCapabilities = Readonly<{
   pricePrecision?: PerpsPricePrecision;
   /** Size, value, Scale and TWAP limits. Omitted means not reported. */
   orderLimits?: PerpsOrderLimits;
+  /**
+   * Account tier the venue reports for the selected account, when this
+   * client has read and classified it (Lighter: the authenticated
+   * `accountLimits` read, served from the session's tier cache). Omitted
+   * when the provider has no tier concept or the tier is still undetermined;
+   * `'unknown'` is a determined answer — the venue reported a tier this
+   * client does not map.
+   */
+  accountTier?: LighterAccountTier;
   /** Venue rules for the supported strategies; omitted means unreported. */
   strategyRules?: PerpsStrategyRules;
   /**
