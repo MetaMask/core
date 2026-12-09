@@ -1,21 +1,12 @@
 import type { Mutex, MutexInterface } from 'async-mutex';
 
-import { lockLogger as log } from './logger.js';
+import type { KeyringLogContext } from './logger.js';
+import { getKeyringLogFields, lockLogger as log } from './logger.js';
 
 /** An operation which may explicitly release its mutex before completing. */
 export type MutuallyExclusiveCallback<Result> = (options: {
   releaseLock: MutexInterface.Releaser;
-  setLogContext: (context: LogContext) => void;
 }) => Promise<Result>;
-
-/** The keyring identity and access path, not its serialized state. */
-export type LogContext = {
-  keyring: {
-    type: string;
-    kind: 'v1' | 'v2' | 'commit';
-    id: string;
-  };
-};
 
 /** Diagnostic labels only; never include operation arguments or secrets. */
 export type LockContext = {
@@ -32,12 +23,14 @@ let nextLockId = 0;
  * @param mutex - The mutex to acquire.
  * @param context - Non-sensitive labels identifying the lock and operation.
  * @param callback - The operation to run while holding the lock.
+ * @param logContext - Internal context from which safe log fields are selected.
  * @returns The operation's result.
  */
 export async function withLock<Result>(
   mutex: Mutex,
   context: LockContext,
   callback: MutuallyExclusiveCallback<Result>,
+  logContext?: KeyringLogContext,
 ): Promise<Result> {
   const details = { ...context, id: nextLockId };
   nextLockId += 1;
@@ -48,13 +41,17 @@ export async function withLock<Result>(
   const waitMs = acquiredAt - requestedAt;
   let holdMs: number | undefined;
   let success = false;
-  let logContext: LogContext | undefined;
 
   const releaseLock = (): void => {
     if (holdMs === undefined) {
       holdMs = performance.now() - acquiredAt;
       release();
-      log('Lock released', { ...details, ...logContext, waitMs, holdMs });
+      log('Lock released', {
+        ...details,
+        ...getKeyringLogFields(logContext),
+        waitMs,
+        holdMs,
+      });
     }
   };
 
@@ -62,9 +59,6 @@ export async function withLock<Result>(
     log('Lock acquired', { ...details, waitMs });
     const result = await callback({
       releaseLock,
-      setLogContext: (additionalContext) => {
-        logContext = { keyring: { ...additionalContext.keyring } };
-      },
     });
     success = true;
     return result;
@@ -72,7 +66,7 @@ export async function withLock<Result>(
     releaseLock();
     log('Locked operation finished', {
       ...details,
-      ...logContext,
+      ...getKeyringLogFields(logContext),
       waitMs,
       holdMs,
       totalMs: performance.now() - requestedAt,

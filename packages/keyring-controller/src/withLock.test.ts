@@ -1,10 +1,17 @@
 import { Mutex } from 'async-mutex';
 import { describe, expect, it, vi } from 'vitest';
 
+import { MockKeyring } from '../tests/mocks/mockKeyring.js';
+import type { KeyringEntry } from './KeyringController.js';
+import type { KeyringLogContext } from './logger.js';
+import type * as Logger from './logger.js';
 import { lockLogger } from './logger.js';
 import { withLock } from './withLock.js';
 
-vi.mock('./logger.js', () => ({ lockLogger: vi.fn() }));
+vi.mock('./logger.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof Logger>()),
+  lockLogger: vi.fn(),
+}));
 
 describe('withLock', () => {
   it('adds selected keyring metadata only to subsequent logs', async () => {
@@ -15,12 +22,19 @@ describe('withLock', () => {
         id: 'keyring-id',
       },
     };
+    const logContext: KeyringLogContext = { kind: 'v2' };
+    const entry: KeyringEntry = {
+      keyring: new MockKeyring(),
+      metadata: { id: 'keyring-id', name: '' },
+    };
+    entry.keyring.type = 'HD Key Tree';
     await withLock(
       new Mutex(),
       { lock: 'controller', operation: 'withKeyringV2' },
-      async ({ setLogContext }) => {
-        setLogContext(context);
+      async () => {
+        logContext.entry = entry;
       },
+      logContext,
     );
 
     expect(lockLogger).toHaveBeenCalledWith('Lock requested', {
@@ -42,6 +56,31 @@ describe('withLock', () => {
       'Locked operation finished',
       expect.objectContaining(context),
     );
+  });
+
+  it('logs failure timings without keyring metadata when setup fails', async () => {
+    const mutex = new Mutex();
+    await expect(
+      withLock(
+        mutex,
+        { lock: 'controller', operation: 'withKeyringV2' },
+        async () => {
+          throw new Error('setup failed');
+        },
+        { kind: 'v2' },
+      ),
+    ).rejects.toThrow('setup failed');
+
+    expect(mutex.isLocked()).toBe(false);
+    expect(lockLogger).toHaveBeenLastCalledWith('Locked operation finished', {
+      lock: 'controller',
+      operation: 'withKeyringV2',
+      id: expect.any(Number),
+      waitMs: expect.any(Number),
+      holdMs: expect.any(Number),
+      totalMs: expect.any(Number),
+      success: false,
+    });
   });
 
   it('logs requests, acquisition, release and completion with separate wait and hold times', async () => {

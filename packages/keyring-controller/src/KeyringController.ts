@@ -46,7 +46,8 @@ import { ulid } from 'ulid';
 import { KeyringControllerErrorMessage } from './constants.js';
 import { KeyringControllerError } from './errors.js';
 import type { KeyringControllerMethodActions } from './KeyringController-method-action-types.js';
-import { projectLogger as log } from './logger.js';
+import type { KeyringLogContext } from './logger.js';
+import { getKeyringLogFields, projectLogger as log } from './logger.js';
 import type {
   Eip7702AuthorizationParams,
   Credentials,
@@ -61,7 +62,7 @@ import type {
   WalletTransactionScope,
 } from './VaultTransaction.js';
 import { withLock } from './withLock.js';
-import type { LogContext, MutuallyExclusiveCallback } from './withLock.js';
+import type { MutuallyExclusiveCallback } from './withLock.js';
 
 /** Options for a transaction that snapshots the whole wallet. */
 type WalletTransactionOptions = {
@@ -75,7 +76,6 @@ type KeyringTransactionOptions = {
   v2: boolean;
   select: () => Promise<KeyringEntry | undefined>;
   create?: () => Promise<KeyringEntry | undefined>;
-  setLogContext: (context: LogContext) => void;
 };
 
 /**
@@ -830,7 +830,11 @@ const persistWhenSessionChanged: VaultPersistPolicy = (hasChanged) =>
  */
 type TransactionOutcome<Result> =
   | { type: 'result'; result: Result }
-  | { type: 'atomic'; run: () => Promise<Result> };
+  | {
+      type: 'atomic';
+      run: () => Promise<Result>;
+      logContext: KeyringLogContext;
+    };
 
 /**
  * Controller responsible for establishing and managing user identity.
@@ -3090,9 +3094,10 @@ export class KeyringController<
     keyring: AtomicKeyring,
     action: () => void | Promise<void>,
   ): Promise<void> {
+    const logContext: KeyringLogContext = { kind: 'commit' };
     await this.#withControllerLock(
       'atomicUpdate',
-      async ({ setLogContext }) => {
+      async () => {
         // Reject stale updates queued before locking or restoring the wallet.
         // Only the currently registered instance may update the vault.
         const keyringRef: object = keyring;
@@ -3104,18 +3109,13 @@ export class KeyringController<
             KeyringControllerErrorMessage.AtomicUpdateKeyringDetached,
           );
         }
-        setLogContext({
-          keyring: {
-            type: entry.keyring.type,
-            kind: 'commit',
-            id: entry.metadata.id,
-          },
-        });
 
+        logContext.entry = entry;
         const transaction = await this.#beginWalletTransaction(() => true);
         await action();
         await transaction.commit();
       },
+      logContext,
     );
   }
 
@@ -3351,26 +3351,30 @@ export class KeyringController<
    * @returns The result of the operation.
    */
   async #withKeyringOrRollback<Result>(
-    options: Omit<KeyringTransactionOptions, 'type' | 'setLogContext'>,
+    options: Omit<KeyringTransactionOptions, 'type'>,
     run: (
       entry: KeyringEntry,
       transaction?: VaultTransaction,
     ) => Promise<Result>,
   ): Promise<Result> {
-    let logContext: LogContext | undefined;
     const outcome = await this.#withTransaction<TransactionOutcome<Result>>(
       options.v2 ? 'withKeyringV2' : 'withKeyring',
       {
         type: 'keyring',
         ...options,
-        setLogContext: (context) => {
-          logContext = context;
-        },
       },
       async (transaction, entry) => {
         if (transaction.scope.type === 'atomic') {
           // Defer execution until after commit releases the controller lock.
-          return { type: 'atomic', run: (): Promise<Result> => run(entry) };
+          const logContext: KeyringLogContext = {
+            kind: options.v2 ? 'v2' : 'v1',
+            entry,
+          };
+          return {
+            type: 'atomic',
+            run: (): Promise<Result> => run(entry),
+            logContext,
+          };
         }
 
         // The drain cleanup below can only fire when the wallet holds
@@ -3411,7 +3415,7 @@ export class KeyringController<
       // take the controller lock.
       const startedAt = performance.now();
       const details = {
-        ...logContext,
+        ...getKeyringLogFields(outcome.logContext),
         id: this.#nextAtomicOperationId,
         operation: options.v2 ? 'withKeyringV2' : 'withKeyring',
       };
@@ -3454,14 +3458,12 @@ export class KeyringController<
    *   V2 adapter.
    * @param options.select - Selects the keyring entry to operate on, if any.
    * @param options.create - Optional factory used when selection finds no entry.
-   * @param options.setLogContext - Adds the selected identity to subsequent lock logs.
    * @returns The transaction, and the operated entry.
    */
   async #beginKeyringTransaction({
     v2,
     select,
     create,
-    setLogContext,
   }: Omit<KeyringTransactionOptions, 'type'>): Promise<{
     transaction: VaultTransaction;
     setup: KeyringEntry;
@@ -3474,14 +3476,6 @@ export class KeyringController<
         KeyringControllerErrorMessage.KeyringNotFound,
       );
     }
-
-    setLogContext({
-      keyring: {
-        type: entry.keyring.type,
-        kind: v2 ? 'v2' : 'v1',
-        id: entry.metadata.id,
-      },
-    });
 
     if (v2 && !entry.keyringV2) {
       throw new KeyringControllerError(
@@ -3591,43 +3585,48 @@ export class KeyringController<
           entry: KeyringEntry,
         ) => Promise<Result>),
   ): Promise<Result> {
-    return this.#withControllerLock(label, async ({ setLogContext }) => {
-      let transaction: VaultTransaction;
-      let operation: () => Promise<Result>;
-      if (options.type === 'keyring') {
-        const begun = await this.#beginKeyringTransaction({
-          ...options,
-          setLogContext: (context) => {
-            options.setLogContext(context);
-            setLogContext(context);
-          },
-        });
-        transaction = begun.transaction;
-        operation = async (): Promise<Result> =>
-          await run(transaction, begun.setup);
-      } else {
-        transaction = await this.#beginWalletTransaction(
-          options.persist ?? persistWhenSessionChanged,
-        );
-        // TypeScript cannot correlate options with run; the wallet overload guarantees this signature.
-        const runWallet = run as (
-          transaction: VaultTransaction,
-        ) => Promise<Result>;
-        operation = async (): Promise<Result> => await runWallet(transaction);
-      }
+    const logContext: KeyringLogContext | undefined =
+      options.type === 'keyring'
+        ? { kind: options.v2 ? 'v2' : 'v1' }
+        : undefined;
+    return this.#withControllerLock(
+      label,
+      async () => {
+        let transaction: VaultTransaction;
+        let operation: () => Promise<Result>;
+        if (options.type === 'keyring') {
+          const begun = await this.#beginKeyringTransaction(options);
+          transaction = begun.transaction;
+          if (logContext) {
+            logContext.entry = begun.setup;
+          }
+          operation = async (): Promise<Result> =>
+            await run(transaction, begun.setup);
+        } else {
+          transaction = await this.#beginWalletTransaction(
+            options.persist ?? persistWhenSessionChanged,
+          );
+          // TypeScript cannot correlate options with run; the wallet overload guarantees this signature.
+          const runWallet = run as (
+            transaction: VaultTransaction,
+          ) => Promise<Result>;
+          operation = async (): Promise<Result> => await runWallet(transaction);
+        }
 
-      try {
-        const result = await operation();
-        await transaction.commit();
+        try {
+          const result = await operation();
+          await transaction.commit();
 
-        return result;
-      } catch (error) {
-        // What the transaction owns is restored to its previous state.
-        await transaction.rollback();
+          return result;
+        } catch (error) {
+          // What the transaction owns is restored to its previous state.
+          await transaction.rollback();
 
-        throw error;
-      }
-    });
+          throw error;
+        }
+      },
+      logContext,
+    );
   }
 
   /**
@@ -3713,16 +3712,19 @@ export class KeyringController<
    *
    * @param operation - A non-sensitive operation label for lock diagnostics.
    * @param callback - The function to execute while the controller mutex is locked.
+   * @param logContext - Internal context from which safe log fields are selected.
    * @returns The result of the function.
    */
   async #withControllerLock<Result>(
     operation: string,
     callback: MutuallyExclusiveCallback<Result>,
+    logContext?: KeyringLogContext,
   ): Promise<Result> {
     return withLock(
       this.#controllerOperationMutex,
       { lock: 'controller', operation },
       callback,
+      logContext,
     );
   }
 

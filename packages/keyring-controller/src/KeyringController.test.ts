@@ -67,8 +67,13 @@ import {
   keyringBuilderFactory,
 } from './KeyringController.js';
 import { lockLogger, projectLogger } from './logger.js';
+import type * as Logger from './logger.js';
 
-vi.mock('./logger.js', () => ({ lockLogger: vi.fn(), projectLogger: vi.fn() }));
+vi.mock('./logger.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof Logger>()),
+  lockLogger: vi.fn(),
+  projectLogger: vi.fn(),
+}));
 
 type AllKeyringControllerActions = MessengerActions<KeyringControllerMessenger>;
 

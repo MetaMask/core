@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add debug timing logs for controller and vault mutex requests, acquisition, release, and completion, including wait, hold, and total durations; atomic keyring operations are timed separately from their controller-side commit windows ([#11267](https://github.com/MetaMask/core/pull/11267))
-  - Include `keyring: { type, id, kind }`, identifying the underlying keyring and access kind (`v1`, `v2`, or `commit`), in keyring-scoped release/completion logs and atomic operation logs once the entry is selected.
+  - Include `keyring: { type, id, kind }`, identifying the underlying keyring and access kind (`v1`, `v2`, or `commit`), in keyring-scoped release/completion logs and atomic operation logs after setup succeeds.
 - Add support for atomic keyring builders ([#11241](https://github.com/MetaMask/core/pull/11241))
   - Builders with `atomic: true` receive a `KeyringBuilderContext` and must return an `AtomicKeyring` that uses its `update` callback.
   - `withKeyring` and `withKeyringV2` do not snapshot atomic keyrings or roll back their committed updates when an operation fails.
