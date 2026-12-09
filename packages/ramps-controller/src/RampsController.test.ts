@@ -15962,6 +15962,40 @@ describe('RampsController', () => {
             'DE',
           ),
       },
+      {
+        name: 'getVbaMigrationStatus',
+        invoke: ({ rootMessenger }) =>
+          rootMessenger.call('RampsController:getVbaMigrationStatus', {
+            migrationId: '0xabc',
+            previousAddress: '0xold',
+            currentAddress: '0xnew',
+          }),
+      },
+      {
+        name: 'getVbaMigrationOwnershipMessage',
+        invoke: ({ rootMessenger }) =>
+          rootMessenger.call(
+            'RampsController:getVbaMigrationOwnershipMessage',
+            {
+              migrationId: '0xabc',
+              previousAddress: '0xold',
+              currentAddress: '0xnew',
+            },
+          ),
+      },
+      {
+        name: 'submitVbaMigration',
+        invoke: ({ rootMessenger }) =>
+          rootMessenger.call('RampsController:submitVbaMigration', {
+            migrationId: '0xabc',
+            previousAddress: '0xold',
+            currentAddress: '0xnew',
+            ownershipProof: {
+              message: 'test message',
+              signature: '0xsig',
+            },
+          }),
+      },
     ];
 
     /**
@@ -15993,6 +16027,7 @@ describe('RampsController', () => {
       'removeAutoramp',
       'markAutorampAsNotified',
       'applyAutorampStatusFromPush',
+      'retryVbaMigration',
       'startOrderPolling',
       'stopOrderPolling',
       'destroy',

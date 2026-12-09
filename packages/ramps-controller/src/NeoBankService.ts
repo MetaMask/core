@@ -300,6 +300,9 @@ const MESSENGER_EXPOSED_METHODS = [
   'getPixDepositInstructions',
   'getDepositInstructions',
   'listAutorampTransactions',
+  'getVbaMigrationStatus',
+  'getVbaMigrationOwnershipMessage',
+  'submitVbaMigration',
 ] as const;
 
 /**
@@ -1381,5 +1384,129 @@ export class NeoBankService extends BaseDataService<
       );
     }
     return externalId;
+  }
+
+  /**
+   * Gets the status of a VBA migration via neobank-proxy
+   * `GET /neobank/v1/vba-migrations/{migrationId}`.
+   *
+   * @param params - Migration parameters.
+   * @param params.migrationId - Deterministic migration id.
+   * @param params.previousAddress - Legacy Money Account address.
+   * @param params.currentAddress - MPC Money Account address.
+   * @returns Migration status and autoramps.
+   */
+  async getVbaMigrationStatus(params: {
+    migrationId: string;
+    previousAddress: string;
+    currentAddress: string;
+  }): Promise<{
+    migrationId: string;
+    status: 'not_required' | 'awaiting_signature' | 'processing' | 'completed' | 'blocked';
+    reason?: string;
+    autoramps?: Array<{
+      id: string;
+      recipient: 'previous' | 'current';
+      moonpayStatus: string;
+    }>;
+    walletRegistered?: boolean;
+    retryAfterMs?: number;
+  }> {
+    const { migrationId, previousAddress, currentAddress } = params;
+    return this.fetchQuery({
+      queryKey: [`${this.name}:getVbaMigrationStatus`, migrationId],
+      staleTime: 0,
+      gcTime: 0,
+      queryFn: async () =>
+        this.#getJson(
+          `v1/vba-migrations/${encodeURIComponent(migrationId)}`,
+          {
+            previousAddress,
+            currentAddress,
+          },
+        ),
+    });
+  }
+
+  /**
+   * Gets the ownership message for VBA migration via neobank-proxy
+   * `GET /neobank/v1/vba-migrations/{migrationId}/ownership-message`.
+   *
+   * @param params - Migration parameters.
+   * @param params.migrationId - Deterministic migration id.
+   * @param params.previousAddress - Legacy Money Account address.
+   * @param params.currentAddress - MPC Money Account address.
+   * @returns The ownership message to sign.
+   */
+  async getVbaMigrationOwnershipMessage(params: {
+    migrationId: string;
+    previousAddress: string;
+    currentAddress: string;
+  }): Promise<{
+    migrationId: string;
+    address: string;
+    message: string;
+    signedOn: string;
+  }> {
+    const { migrationId, previousAddress, currentAddress } = params;
+    return this.fetchQuery({
+      queryKey: [`${this.name}:getVbaMigrationOwnershipMessage`, migrationId],
+      staleTime: 0,
+      gcTime: 0,
+      queryFn: async () =>
+        this.#getJson(
+          `v1/vba-migrations/${encodeURIComponent(migrationId)}/ownership-message`,
+          {
+            previousAddress,
+            currentAddress,
+          },
+        ),
+    });
+  }
+
+  /**
+   * Submits a VBA migration with ownership proof via neobank-proxy
+   * `POST /neobank/v1/vba-migrations/{migrationId}`.
+   *
+   * @param params - Migration submission parameters.
+   * @param params.migrationId - Deterministic migration id.
+   * @param params.previousAddress - Legacy Money Account address.
+   * @param params.currentAddress - MPC Money Account address.
+   * @param params.ownershipProof - Signed ownership proof (optional if already registered).
+   * @returns Migration status after submission.
+   */
+  async submitVbaMigration(params: {
+    migrationId: string;
+    previousAddress: string;
+    currentAddress: string;
+    ownershipProof?: {
+      message: string;
+      signature: string;
+    };
+  }): Promise<{
+    migrationId: string;
+    status: 'not_required' | 'awaiting_signature' | 'processing' | 'completed' | 'blocked';
+    reason?: string;
+    autoramps?: Array<{
+      id: string;
+      recipient: 'previous' | 'current';
+      moonpayStatus: string;
+    }>;
+  }> {
+    const { migrationId, previousAddress, currentAddress, ownershipProof } = params;
+    const idempotencyKey = `vba-migration:${migrationId}`;
+    return this.executeMutation({
+      mutationKey: [`${this.name}:submitVbaMigration`, migrationId],
+      mutationFn: async () =>
+        this.#postJson(
+          `v1/vba-migrations/${encodeURIComponent(migrationId)}`,
+          {
+            previousAddress,
+            currentAddress,
+            ...(ownershipProof ? { ownershipProof } : {}),
+          },
+          { idempotencyKey },
+        ),
+    });
   }
 }

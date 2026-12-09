@@ -327,6 +327,11 @@ export {
   isTokenUnavailableInJurisdictionError,
 } from './autorampAccount.js';
 export { buildOwnershipMessage } from './ownership-message.js';
+export {
+  createVbaBindingMigrator,
+  VBA_BINDING_MIGRATOR_ID,
+} from './vba-binding-migrator.js';
+export type { VbaBindingMigratorMessenger } from './vba-binding-migrator.js';
 export type {
   AutorampTransactionRecord,
   AutorampTransactionRecords,

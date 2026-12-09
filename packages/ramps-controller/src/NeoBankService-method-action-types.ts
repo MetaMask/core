@@ -239,6 +239,52 @@ export type NeoBankServiceRegisterSelfHostedWalletAction = {
 };
 
 /**
+ * Gets the status of a VBA migration via neobank-proxy
+ * `GET /neobank/v1/vba-migrations/{migrationId}`.
+ *
+ * @param params - Migration parameters.
+ * @param params.migrationId - Deterministic migration id.
+ * @param params.previousAddress - Legacy Money Account address.
+ * @param params.currentAddress - MPC Money Account address.
+ * @returns Migration status and autoramps.
+ */
+export type NeoBankServiceGetVbaMigrationStatusAction = {
+  type: `NeoBankService:getVbaMigrationStatus`;
+  handler: NeoBankService['getVbaMigrationStatus'];
+};
+
+/**
+ * Gets the ownership message for VBA migration via neobank-proxy
+ * `GET /neobank/v1/vba-migrations/{migrationId}/ownership-message`.
+ *
+ * @param params - Migration parameters.
+ * @param params.migrationId - Deterministic migration id.
+ * @param params.previousAddress - Legacy Money Account address.
+ * @param params.currentAddress - MPC Money Account address.
+ * @returns The ownership message to sign.
+ */
+export type NeoBankServiceGetVbaMigrationOwnershipMessageAction = {
+  type: `NeoBankService:getVbaMigrationOwnershipMessage`;
+  handler: NeoBankService['getVbaMigrationOwnershipMessage'];
+};
+
+/**
+ * Submits a VBA migration with ownership proof via neobank-proxy
+ * `POST /neobank/v1/vba-migrations/{migrationId}`.
+ *
+ * @param params - Migration submission parameters.
+ * @param params.migrationId - Deterministic migration id.
+ * @param params.previousAddress - Legacy Money Account address.
+ * @param params.currentAddress - MPC Money Account address.
+ * @param params.ownershipProof - Signed ownership proof (optional if already registered).
+ * @returns Migration status after submission.
+ */
+export type NeoBankServiceSubmitVbaMigrationAction = {
+  type: `NeoBankService:submitVbaMigration`;
+  handler: NeoBankService['submitVbaMigration'];
+};
+
+/**
  * Union of all NeoBankService action types.
  */
 export type NeoBankServiceMethodActions =
@@ -257,4 +303,7 @@ export type NeoBankServiceMethodActions =
   | NeoBankServiceGetMicrodepositsAction
   | NeoBankServiceGetCustomerAbilitiesAction
   | NeoBankServiceGetWalletRegistrationStatusAction
-  | NeoBankServiceRegisterSelfHostedWalletAction;
+  | NeoBankServiceRegisterSelfHostedWalletAction
+  | NeoBankServiceGetVbaMigrationStatusAction
+  | NeoBankServiceGetVbaMigrationOwnershipMessageAction
+  | NeoBankServiceSubmitVbaMigrationAction;

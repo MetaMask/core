@@ -7,8 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add VBA binding migrator support for Money Account MFA migration ([#PLACEHOLDER](https://github.com/MetaMask/core/pull/PLACEHOLDER))
+  - Add `VbaMigrationRecord` type to `RampsControllerState` for tracking VBA autoramp migrations
+  - Add `getVbaMigrationStatus`, `getVbaMigrationOwnershipMessage`, and `submitVbaMigration` methods to `RampsController` (exposed on messenger as `RampsController:getVbaMigrationStatus`, `RampsController:getVbaMigrationOwnershipMessage`, and `RampsController:submitVbaMigration`)
+  - Add `retryVbaMigration` method to `RampsController` for manually retrying blocked migrations
+  - Add `createVbaBindingMigrator` factory function and `VBA_BINDING_MIGRATOR_ID` constant for creating the VBA binding migrator
+  - Add `getVbaMigrationStatus`, `getVbaMigrationOwnershipMessage`, and `submitVbaMigration` methods to `NeoBankService` (exposed on messenger)
+  - Export `VbaBindingMigratorMessenger` type for migrator messenger configuration
+
 ### Changed
 
+- Add dependency on `@metamask/money-account-utils` workspace package for binding migrator types
 - Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
 
 ## [31.1.0]
