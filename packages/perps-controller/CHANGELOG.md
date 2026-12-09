@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Uncategorized
+
+- Release 1496.0.0 ([#12033](https://github.com/MetaMask/core/pull/12033))
+- Release 1494.0.0 ([#12009](https://github.com/MetaMask/core/pull/12009))
+- Release 1492.0.0 ([#12005](https://github.com/MetaMask/core/pull/12005))
+
 ### Added
 
 - Add optional `providerId` attribution to aggregated funding and ledger updates, and expose the attribution on `UserHistoryItem`. ([#11986](https://github.com/MetaMask/core/pull/11986))
