@@ -9,9 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Added destination-aware autoramp helpers: `AutorampDestination`, `getDefaultAutorampDestination`, `buildAutorampRequest`, `buildBrazilAutorampRequest`, `getAutorampDepositRailReadiness` and `isAutorampDestinationAvailable` ([#12051](https://github.com/MetaMask/core/pull/12051))
-  - The default destination is USDC on Monad for EUR, and mUSD on Monad for BRL, USD and any other fiat.
-  - The destination is now an optional third argument to `buildAutorampRequest` and `getAutorampDepositRailReadiness`, overriding the fiat default.
+- Added destination support to the autoramp helpers: `AutorampDestination`, `getDefaultAutorampDestination`, `buildAutorampRequest`, `buildBrazilAutorampRequest`, `getAutorampDepositRailReadiness` and `isAutorampDestinationAvailable`. The default destination is USDC on Monad for EUR and mUSD on Monad for every other fiat, and `buildAutorampRequest` and `getAutorampDepositRailReadiness` take the destination as an optional third argument that overrides it ([#12051](https://github.com/MetaMask/core/pull/12051))
 
 ### Changed
 
@@ -19,8 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Deprecated
 
-- Deprecated `buildMusdAutorampRequest`, `buildBrazilMusdAutorampRequest`, `getMusdAutorampDepositRailReadiness` and the `MusdAutorampDepositRailReadiness` type in favor of the destination-aware names ([#12051](https://github.com/MetaMask/core/pull/12051))
-  - The deprecated helpers keep their mUSD behavior: `getMusdAutorampDepositRailReadiness` still checks mUSD on Monad for EUR, while `getAutorampDepositRailReadiness` checks USDC on Monad.
+- Deprecated `buildMusdAutorampRequest`, `buildBrazilMusdAutorampRequest`, `getMusdAutorampDepositRailReadiness` and the `MusdAutorampDepositRailReadiness` type in favor of `buildAutorampRequest`, `buildBrazilAutorampRequest`, `getAutorampDepositRailReadiness` and `AutorampDepositRailReadiness`. The deprecated helpers keep mUSD for every fiat; for EUR the replacements use USDC on Monad ([#12051](https://github.com/MetaMask/core/pull/12051))
 
 ## [31.1.0]
 
