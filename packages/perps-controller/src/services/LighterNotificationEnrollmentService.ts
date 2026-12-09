@@ -83,7 +83,6 @@ export class LighterNotificationEnrollmentService {
         );
         return { success: false, error: 'No token available' };
       }
-      const body = JSON.stringify({ account_index: accountIndex });
       const url = `${baseUrl.replace(/\/$/u, '')}${NOTIFY_PERPS_API_CONFIG.LighterNotificationAccountsPath}`;
 
       for (; attempt <= NOTIFY_PERPS_API_CONFIG.MaxRetries; attempt++) {
@@ -93,19 +92,13 @@ export class LighterNotificationEnrollmentService {
           );
         }
         try {
-          const response = await fetch(url, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${token}`,
-            },
-            body,
-          });
-          if (!response.ok) {
-            throw new Error(
-              `Lighter notification enrollment API error: ${response.status}`,
-            );
-          }
+          // A non-2xx response throws an HttpError, which is retried below.
+          await this.#messenger.call(
+            'LighterNotificationApiService:enrollAccount',
+            url,
+            token,
+            accountIndex,
+          );
           return { success: true };
         } catch (error) {
           lastError = ensureError(

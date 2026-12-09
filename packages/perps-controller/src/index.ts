@@ -1063,5 +1063,35 @@ export type {
   StreamRebindOptions,
 } from './services/StreamChannelManager.js';
 
+export {
+  DataLakeApiService,
+  dataLakeApiServiceName,
+} from './services/DataLakeApiService.js';
+export type {
+  DataLakeApiServiceActions,
+  DataLakeApiServiceCacheUpdatedEvent,
+  DataLakeApiServiceEvents,
+  DataLakeApiServiceGranularCacheUpdatedEvent,
+  DataLakeApiServiceInvalidateQueriesAction,
+  DataLakeApiServiceMessenger,
+  DataLakeApiServiceOptions,
+  DataLakeOrderReport,
+} from './services/DataLakeApiService.js';
+export type { DataLakeApiServiceReportOrderAction } from './services/DataLakeApiService-method-action-types.js';
+export {
+  LighterNotificationApiService,
+  lighterNotificationApiServiceName,
+} from './services/LighterNotificationApiService.js';
+export type {
+  LighterNotificationApiServiceActions,
+  LighterNotificationApiServiceCacheUpdatedEvent,
+  LighterNotificationApiServiceEvents,
+  LighterNotificationApiServiceGranularCacheUpdatedEvent,
+  LighterNotificationApiServiceInvalidateQueriesAction,
+  LighterNotificationApiServiceMessenger,
+  LighterNotificationApiServiceOptions,
+} from './services/LighterNotificationApiService.js';
+export type { LighterNotificationApiServiceEnrollAccountAction } from './services/LighterNotificationApiService-method-action-types.js';
+
 // Removed with Live Market Prices component:
 // - usePerpsPrices

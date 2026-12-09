@@ -1,6 +1,8 @@
+import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked } from 'vitest';
 
+import { LighterNotificationApiService } from '../../../src/services/LighterNotificationApiService.js';
 import { LighterNotificationEnrollmentService } from '../../../src/services/LighterNotificationEnrollmentService.js';
 import type { PerpsPlatformDependencies } from '../../../src/types/index.js';
 /* eslint-disable */
@@ -16,6 +18,22 @@ describe('LighterNotificationEnrollmentService', () => {
   const mockToken = 'mock-bearer-token';
   const mockFetch = vi.fn();
   const getAccountIndex = vi.fn();
+  let apiMessenger: Messenger<any, any, any>;
+
+  /**
+   * Registers a real `LighterNotificationApiService` backed by `mockFetch`, so
+   * the orchestration is tested against the real request path.
+   */
+  const createApiService = () => {
+    apiMessenger = new Messenger({ namespace: MOCK_ANY_NAMESPACE });
+    new LighterNotificationApiService({
+      messenger: new Messenger({
+        namespace: 'LighterNotificationApiService',
+        parent: apiMessenger,
+      }) as any,
+      fetch: mockFetch,
+    });
+  };
 
   const createService = (
     baseUrl: string | null = 'https://notify.test',
@@ -43,10 +61,17 @@ describe('LighterNotificationEnrollmentService', () => {
     vi.stubGlobal('fetch', mockFetch);
     vi.clearAllMocks();
     mockMessenger = createMockMessenger();
-    (mockMessenger.call as Mock).mockImplementation((action: string) =>
-      action === 'AuthenticationController:getBearerToken'
-        ? Promise.resolve(mockToken)
-        : undefined,
+    createApiService();
+    (mockMessenger.call as Mock).mockImplementation(
+      (action: string, ...args: unknown[]) => {
+        if (action === 'AuthenticationController:getBearerToken') {
+          return Promise.resolve(mockToken);
+        }
+        if (action === 'LighterNotificationApiService:enrollAccount') {
+          return apiMessenger.call(action, ...args);
+        }
+        return undefined;
+      },
     );
     getAccountIndex.mockResolvedValue(9828);
     mockFetch.mockResolvedValue({ ok: true, status: 204 });
