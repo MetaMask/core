@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [32.0.0]
+
 ### Changed
 
 - **BREAKING**: Stop sending MoonPay `customer_id` and `external_id` to `neobank-proxy` from `NeoBankService`, `WalletRegistrationService`, and `RampsController`; use id-less caller routes (`GET /customers/me`, `GET /customers/me/abilities`, `GET /customers/me/microdeposits`, `GET /addresses/crypto`) and omit `customer_id` from `POST /autoramps`, `POST /addresses/crypto/selfhosted`, and `GET /autoramps` ([#12017](https://github.com/MetaMask/core/pull/12017))
@@ -925,7 +927,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Add `OnRampService` for interacting with the OnRamp API
   - Add geolocation detection via IP address lookup
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@32.0.0...HEAD
+[32.0.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.1.0...@metamask/ramps-controller@32.0.0
 [31.1.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.0.1...@metamask/ramps-controller@31.1.0
 [31.0.1]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.0.0...@metamask/ramps-controller@31.0.1
 [31.0.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@30.1.0...@metamask/ramps-controller@31.0.0
