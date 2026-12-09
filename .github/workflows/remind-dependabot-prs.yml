@@ -13,14 +13,19 @@ jobs:
   remind:
     name: Remind Dependabot PRs
     if: github.repository == 'MetaMask/core'
+    runs-on: ubuntu-latest
+    environment: default-branch
     permissions:
       contents: read
       pull-requests: read
       checks: read
       statuses: read
       id-token: write
-    uses: MetaMask/github-tools/.github/workflows/remind-dependabot-prs.yml@v1
-    with:
-      maintainer-team: core-platform
-    secrets:
-      slack-webhook-url: ${{ secrets.DEPENDENCY_UPDATES_SLACK_WEBHOOK_URL }}
+    steps:
+      - name: Remind Dependabot PRs
+        uses: MetaMask/github-tools/.github/actions/remind-dependabot-prs@v1
+        with:
+          github-token: ${{ github.token }}
+          token-exchange-url: ${{ vars.TOKEN_EXCHANGE_URL }}
+          slack-webhook-url: ${{ secrets.DEPENDENCY_UPDATES_SLACK_WEBHOOK_URL }}
+          maintainer-team: core-platform
