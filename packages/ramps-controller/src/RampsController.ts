@@ -4113,6 +4113,13 @@ export class RampsController extends BaseController<
    * rejected or cancelled autoramp ids. A caller-supplied key is used only
    * when the body has no source fiat or recipient address.
    *
+   * When the create returns HTTP 409 (conflict), the method refetches the
+   * autoramp list and returns a matching existing autoramp if one is found
+   * for the same customer and recipient address. Source currency mismatches
+   * do not prevent the match, so an existing BRL autoramp matches a USD create
+   * request for the same wallet. When no matching autoramp is found after a
+   * 409, an error is thrown with a descriptive message.
+   *
    * @param request - CreateAutoramp payload, including the source fiat.
    * @param options - Optional idempotency key forwarded when the body does
    * not identify a fiat route.
@@ -4141,12 +4148,38 @@ export class RampsController extends BaseController<
         : options;
 
     const body = { ...request, customer_id: customerId };
-    const remote = await this.messenger.call(
-      'NeoBankService:createAutoramp',
-      body,
-      requestOptions,
-    );
-    return this.#applyAutorampRemoteSnapshot(remote);
+    
+    try {
+      const remote = await this.messenger.call(
+        'NeoBankService:createAutoramp',
+        body,
+        requestOptions,
+      );
+      return this.#applyAutorampRemoteSnapshot(remote);
+    } catch (error) {
+      if (error instanceof HttpError && error.httpStatus === 409) {
+        // Conflict: an autoramp already exists. Refetch the list and find
+        // the matching autoramp by customer + recipient, ignoring source
+        // currency mismatches.
+        await this.#replaceAutorampCursorFromList();
+        
+        const match = walletAddress
+          ? this.#findMatchingAutorampForWallet(customerId, walletAddress)
+          : null;
+        
+        if (match) {
+          return match;
+        }
+        
+        // No matching autoramp found after 409. This can happen if the
+        // conflicting autoramp belongs to a different customer or wallet,
+        // or was deleted between the POST and the refetch.
+        throw new Error(
+          `Autoramp creation returned HTTP 409 (already exists), but no matching autoramp was found for customer ${customerId}${walletAddress ? ` and wallet ${walletAddress}` : ''}. The existing autoramp may belong to a different account or have been deleted.`,
+        );
+      }
+      throw error;
+    }
   }
 
   /**
@@ -4642,6 +4675,52 @@ export class RampsController extends BaseController<
         autoramp.walletAddress.toLowerCase() === normalized &&
         autoramp.status !== AutorampStatus.Rejected &&
         autoramp.status !== AutorampStatus.Cancelled,
+    );
+  }
+
+  /**
+   * Finds a matching autoramp by customer and recipient wallet address.
+   * Matches on identity fields only (customer + wallet), not source currency,
+   * so an existing BRL autoramp matches a USD create request for the same
+   * wallet. This prevents 409 infinite loops when the source currency differs.
+   *
+   * Returns the first usable (non-terminal) match, or the most recently
+   * updated terminal autoramp if no usable match is found.
+   *
+   * @param customerId - MoonPay customer id.
+   * @param walletAddress - Destination wallet address.
+   * @returns The matching autoramp, or null when none is found.
+   */
+  #findMatchingAutorampForWallet(
+    customerId: string,
+    walletAddress: string,
+  ): AutorampAccount | null {
+    const normalizedWallet = walletAddress.trim().toLowerCase();
+    const normalizedCustomer = customerId.trim();
+
+    const candidates = this.state.autoramps.filter(
+      (autoramp) =>
+        autoramp.customerId === normalizedCustomer &&
+        autoramp.walletAddress.toLowerCase() === normalizedWallet,
+    );
+
+    if (candidates.length === 0) {
+      return null;
+    }
+
+    // Prefer a usable (non-terminal) autoramp
+    const usable = candidates.find(
+      (autoramp) =>
+        autoramp.status !== AutorampStatus.Rejected &&
+        autoramp.status !== AutorampStatus.Cancelled,
+    );
+    if (usable) {
+      return usable;
+    }
+
+    // Fall back to the most recently updated terminal autoramp
+    return candidates.reduce((latest, current) =>
+      current.updatedAt > latest.updatedAt ? current : latest,
     );
   }
 
