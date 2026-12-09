@@ -4,6 +4,9 @@ import type { Hex } from '@metamask/utils';
 
 export const CONTROLLER_NAME = 'TransactionPayController';
 
+/** Provider error code for an amount above the provider maximum. */
+export const AMOUNT_TOO_HIGH_ERROR_CODE = 'AMOUNT_TOO_HIGH';
+
 /**
  * Parent transaction types that represent a Hyperliquid perps deposit and
  * share the same Arbitrum-USDC → Hypercore handling in pay strategies.
