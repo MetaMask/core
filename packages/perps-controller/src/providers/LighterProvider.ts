@@ -17537,7 +17537,7 @@ export class LighterProvider implements PerpsProvider {
       // missing display margin must not disable closing an open position.
       let rows: LighterApiPosition[];
       try {
-        rows = await this.#readPositionRows(generation);
+        ({ positions: rows } = await this.#readPositionAccount(generation));
       } catch (error) {
         if (error instanceof LighterAccountNotFoundError) {
           return summarizeBatch(results);
