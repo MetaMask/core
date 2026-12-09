@@ -1,4 +1,5 @@
 import * as sigUtil from '@metamask/eth-sig-util';
+import { SignTypedDataVersion } from '@metamask/eth-sig-util';
 import type {
   JsonRpcMiddleware,
   MiddlewareContext,
@@ -7,7 +8,6 @@ import type {
 import { createScaffoldMiddleware } from '@metamask/json-rpc-engine/v2';
 import type { MessageRequest } from '@metamask/message-manager';
 import { rpcErrors } from '@metamask/rpc-errors';
-import { isValidHexAddress } from '@metamask/utils';
 import type { JsonRpcRequest, Json, Hex } from '@metamask/utils';
 
 import { createWalletGetGrantedExecutionPermissionsHandler } from './methods/wallet-get-granted-execution-permissions.js';
@@ -394,11 +394,10 @@ export function createWalletMiddleware({
       undefined,
       context,
     );
-    const message = normalizeTypedMessage(params[1]);
-    validatePrimaryType(message);
-    validateVerifyingContract(message);
-    validateTypedDataForPrototypePollution(message);
     const version = 'V3';
+    const message = normalizeTypedMessage(params[1], SignTypedDataVersion.V3);
+    validatePrimaryType(message);
+    validateTypedDataForPrototypePollution(message);
     const msgParams: TypedMessageParams = {
       data: message,
       from: address,
@@ -439,12 +438,11 @@ export function createWalletMiddleware({
       undefined,
       context,
     );
-    const message = normalizeTypedMessage(params[1]);
+    const version = 'V4';
+    const message = normalizeTypedMessage(params[1], SignTypedDataVersion.V4);
     validateTypedMessageKeys(message);
     validatePrimaryType(message);
-    validateVerifyingContract(message);
     validateTypedDataForPrototypePollution(message);
-    const version = 'V4';
     const msgParams: TypedMessageParams = {
       data: message,
       from: address,
@@ -671,28 +669,6 @@ function validatePrimaryType(data: string): void {
   // Return if the base type is not defined in the types
   const baseTypeDefinitions = types[baseType];
   if (!baseTypeDefinitions) {
-    throw rpcErrors.invalidInput();
-  }
-}
-
-/**
- * Validates verifyingContract of typedSignMessage.
- *
- * @param data - The data passed in typedSign request.
- * This function allows the verifyingContract to be either:
- * - A valid hex address
- * - The string "cosmos" (as it is hard-coded in some Cosmos ecosystem's EVM adapters)
- * - An empty string
- */
-function validateVerifyingContract(data: string): void {
-  const { domain: { verifyingContract } = {} } = parseTypedMessage(data);
-  // Explicit check for cosmos here has been added to address this issue
-  // https://github.com/MetaMask/eth-json-rpc-middleware/issues/337
-  if (
-    verifyingContract &&
-    (verifyingContract as string) !== 'cosmos' &&
-    !isValidHexAddress(verifyingContract)
-  ) {
     throw rpcErrors.invalidInput();
   }
 }

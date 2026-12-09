@@ -1,3 +1,11 @@
+import { TypedDataUtils } from '@metamask/eth-sig-util';
+import type {
+  MessageTypes,
+  SignTypedDataVersion,
+  TypedMessage,
+} from '@metamask/eth-sig-util';
+import { rpcErrors } from '@metamask/rpc-errors';
+import { isValidHexAddress } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 
 type EIP712Domain = {
@@ -14,10 +22,25 @@ type SignTypedMessageDataV3V4 = {
 /**
  * Normalizes the messageData for the eth_signTypedData
  *
+ * The `0X` prefix of `domain.verifyingContract` is replaced with `0x`, and
+ * `domain.verifyingContract` is validated, before the other values are
+ * normalized. This ensures that a `verifyingContract` that is rejected without
+ * normalization is still rejected.
+ *
+ * The values of the typed data are then replaced with the values that are
+ * signed for them, as returned by `TypedDataUtils.normalizeTypedData`, so that
+ * the values that are displayed and validated are the values that are signed.
+ *
  * @param messageData - The messageData to normalize.
- * @returns The normalized messageData.
+ * @param version - The version of the typed data.
+ * @returns The normalized messageData as a JSON string, or the original
+ * messageData if it is not changed or cannot be parsed.
+ * @throws An invalid input error if `domain.verifyingContract` is invalid.
  */
-export function normalizeTypedMessage(messageData: string): string {
+export function normalizeTypedMessage(
+  messageData: string,
+  version: SignTypedDataVersion.V3 | SignTypedDataVersion.V4,
+): string {
   let data;
   try {
     data = parseTypedMessage(messageData);
@@ -26,19 +49,30 @@ export function normalizeTypedMessage(messageData: string): string {
     return messageData;
   }
 
-  const { verifyingContract } = data.domain ?? {};
+  const verifyingContract = data.domain?.verifyingContract;
+  let dataWithContract = data;
 
-  if (!verifyingContract) {
-    return messageData;
+  if (
+    typeof verifyingContract === 'string' &&
+    verifyingContract.startsWith('0X')
+  ) {
+    dataWithContract = {
+      ...data,
+      domain: {
+        ...data.domain,
+        verifyingContract: normalizeContractAddress(verifyingContract),
+      },
+    };
   }
 
-  return JSON.stringify({
-    ...data,
-    domain: {
-      ...data.domain,
-      verifyingContract: normalizeContractAddress(verifyingContract),
-    },
-  });
+  validateVerifyingContract(dataWithContract);
+
+  const normalizedData: unknown = TypedDataUtils.normalizeTypedData(
+    dataWithContract as unknown as TypedMessage<MessageTypes>,
+    version,
+  );
+
+  return normalizedData === data ? messageData : JSON.stringify(normalizedData);
 }
 
 /**
@@ -56,14 +90,35 @@ export function parseTypedMessage(data: string): SignTypedMessageDataV3V4 {
 }
 
 /**
+ * Validates the verifyingContract of typed data.
+ *
+ * This function allows the verifyingContract to be either:
+ * - A valid hex address
+ * - The string "cosmos" (as it is hard-coded in some Cosmos ecosystem's EVM adapters)
+ * - An empty string
+ *
+ * @param data - The typed data.
+ * @throws An invalid input error if the verifyingContract is invalid.
+ */
+function validateVerifyingContract(data: SignTypedMessageDataV3V4): void {
+  const { verifyingContract } = data.domain ?? {};
+  // Explicit check for cosmos here has been added to address this issue
+  // https://github.com/MetaMask/eth-json-rpc-middleware/issues/337
+  if (
+    verifyingContract &&
+    (verifyingContract as string) !== 'cosmos' &&
+    !isValidHexAddress(verifyingContract)
+  ) {
+    throw rpcErrors.invalidInput();
+  }
+}
+
+/**
  * Normalizes the address to standard hexadecimal format
  *
  * @param address - The address to normalize.
  * @returns The normalized address.
  */
 function normalizeContractAddress(address: Hex): Hex {
-  if (address.startsWith('0X')) {
-    return `0x${address.slice(2)}`;
-  }
-  return address;
+  return `0x${address.slice(2)}`;
 }

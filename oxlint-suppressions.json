@@ -2850,9 +2850,6 @@
     }
   },
   "packages/eth-json-rpc-middleware/src/utils/normalize.test.ts": {
-    "typescript/consistent-type-imports": {
-      "count": 1
-    },
     "typescript/no-unsafe-return": {
       "count": 1
     }

@@ -1,4 +1,5 @@
-import { MessageTypes, TypedMessage } from '@metamask/eth-sig-util';
+import { SignTypedDataVersion } from '@metamask/eth-sig-util';
+import type { MessageTypes, TypedMessage } from '@metamask/eth-sig-util';
 import deepFreeze from 'deep-freeze-strict';
 import { klona } from 'klona';
 import { describe, expect, it } from 'vitest';
@@ -69,7 +70,9 @@ describe('normalizeTypedMessage', () => {
   const parseNormalizerResult = (
     data: Record<string, unknown>,
   ): TypedMessage<MessageTypes> => {
-    return JSON.parse(normalizeTypedMessage(JSON.stringify(data)));
+    return JSON.parse(
+      normalizeTypedMessage(JSON.stringify(data), SignTypedDataVersion.V4),
+    );
   };
 
   it('should normalize verifyingContract address in domain', () => {
@@ -117,22 +120,84 @@ describe('normalizeTypedMessage', () => {
     );
   });
 
-  it('should not modify if verifyingContract is not parsable', () => {
-    const expectedVerifyingContract =
-      'Notparsableaddress1234567890123456789012345678901234567890';
-    const messageDataWithHexAddress = {
+  it('should throw if verifyingContract is not a valid address', () => {
+    const messageData = {
       ...MESSAGE_DATA_MOCK,
       domain: {
         ...MESSAGE_DATA_MOCK.domain,
-        verifyingContract: expectedVerifyingContract,
+        verifyingContract:
+          'Notparsableaddress1234567890123456789012345678901234567890',
       },
     };
 
-    const normalizedData = parseNormalizerResult(messageDataWithHexAddress);
+    expect(() => parseNormalizerResult(messageData)).toThrow('Invalid input.');
+  });
 
-    expect(normalizedData.domain.verifyingContract).toBe(
-      expectedVerifyingContract,
+  it.each([
+    ['cosmos', '0x0000000000000000000000000000000000167004'],
+    ['', '0x0000000000000000000000000000000000000000'],
+  ])(
+    'should accept the verifyingContract %j and normalize it to the address that is signed',
+    (verifyingContract, expected) => {
+      const normalizedData = parseNormalizerResult({
+        ...MESSAGE_DATA_MOCK,
+        domain: { ...MESSAGE_DATA_MOCK.domain, verifyingContract },
+      });
+
+      expect(normalizedData.domain.verifyingContract).toBe(expected);
+    },
+  );
+
+  it('should return the same string if nothing is normalized', () => {
+    const messageData = JSON.stringify(MESSAGE_DATA_MOCK);
+
+    expect(normalizeTypedMessage(messageData, SignTypedDataVersion.V4)).toBe(
+      messageData,
     );
+  });
+
+  it('should normalize values to the values that are signed', () => {
+    const normalizedData = parseNormalizerResult({
+      ...MESSAGE_DATA_MOCK,
+      message: {
+        ...MESSAGE_DATA_MOCK.message,
+        spender: BigInt(MESSAGE_DATA_MOCK.message.spender).toString(10),
+        nonce: ' 0',
+      },
+    });
+
+    expect(normalizedData.message).toStrictEqual({
+      ...MESSAGE_DATA_MOCK.message,
+      spender: MESSAGE_DATA_MOCK.message.spender.toLowerCase(),
+      nonce: '0',
+    });
+  });
+
+  it('should normalize values of an object', () => {
+    const normalizedData: TypedMessage<MessageTypes> = JSON.parse(
+      normalizeTypedMessage(
+        {
+          ...MESSAGE_DATA_MOCK,
+          message: { ...MESSAGE_DATA_MOCK.message, nonce: ' 0' },
+        } as unknown as string,
+        SignTypedDataVersion.V4,
+      ),
+    );
+
+    expect(normalizedData.message.nonce).toBe('0');
+  });
+
+  it('should not modify a number in a string field', () => {
+    const messageData = {
+      ...MESSAGE_DATA_MOCK,
+      types: {
+        ...MESSAGE_DATA_MOCK.types,
+        Permit: [{ name: 'owner', type: 'string' }],
+      },
+      message: { owner: 1 },
+    };
+
+    expect(parseNormalizerResult(messageData)).toStrictEqual(messageData);
   });
 
   it('should not modify other parts of the message data', () => {
@@ -145,8 +210,8 @@ describe('normalizeTypedMessage', () => {
   });
 
   it('should return data as is if not parsable', () => {
-    expect(normalizeTypedMessage('Not parsable data')).toBe(
-      'Not parsable data',
-    );
+    expect(
+      normalizeTypedMessage('Not parsable data', SignTypedDataVersion.V4),
+    ).toBe('Not parsable data');
   });
 });
