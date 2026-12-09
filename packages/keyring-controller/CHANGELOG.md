@@ -9,13 +9,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [28.3.0]
 
-### Uncategorized
-
-- test: switch coverage provider from V8 back to Istanbul ([#11979](https://github.com/MetaMask/core/pull/11979))
-- chore(deps): bump the metamask-non-major group across 1 directory with 4 updates ([#11884](https://github.com/MetaMask/core/pull/11884))
-- chore: add vite as a devDependency to packages using vitest ([#11661](https://github.com/MetaMask/core/pull/11661))
-- chore: bump vitest stack to 5.1.1 ([#11607](https://github.com/MetaMask/core/pull/11607))
-
 ### Added
 
 - Add support for atomic keyring builders ([#11241](https://github.com/MetaMask/core/pull/11241))
@@ -38,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Recreated keyrings are checked for duplicate accounts during both scoped and whole-wallet rollback, and destroyed if validation fails.
   - Rollback does not retry destruction of a newly created keyring already removed by cleanup.
   - Instances created by a failed operation are destroyed before any keyring is recreated from its snapshot, releasing any shared resource they hold (e.g. a hardware SDK singleton) for the recreation.
-- Bump `@metamask/eth-sig-util` from `^10.0.0` to `^10.0.1` ([#11546](https://github.com/MetaMask/core/pull/11546))
+- Bump `@metamask/eth-sig-util` from `^10.0.0` to `^11.0.0` ([#11546](https://github.com/MetaMask/core/pull/11546), [#12033](https://github.com/MetaMask/core/pull/12033))
 - Bump `immer` from `^11.1.18` to `^11.2.14` ([#11645](https://github.com/MetaMask/core/pull/11645), [#11815](https://github.com/MetaMask/core/pull/11815), [#11965](https://github.com/MetaMask/core/pull/11965))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@ethereumjs/util` from `^9.1.0` to `^10.1.3` ([#11659](https://github.com/MetaMask/core/pull/11659))

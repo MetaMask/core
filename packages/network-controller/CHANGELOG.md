@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/eth-json-rpc-middleware` from `^26.0.1` to `^26.0.2` ([#12033](https://github.com/MetaMask/core/pull/12033))
+
 ## [38.0.2]
 
 ### Changed
