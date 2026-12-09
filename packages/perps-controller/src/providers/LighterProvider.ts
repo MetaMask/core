@@ -10970,14 +10970,19 @@ export class LighterProvider implements PerpsProvider {
    *
    * @param accountIndex - The bound account index.
    * @param generation - Session that initiated the read.
+   * @param force - Skip the cache and read the venue again (the quote's
+   * `skipCache` contract: the account's rates can change under it, e.g.
+   * after a fill or a backend tier move).
    * @returns The snapshot, or null when no tier was ever resolved.
    */
   readonly #resolveAccountTier = async (
     accountIndex: number,
     generation: number,
+    force = false,
   ): Promise<LighterTierSnapshot | null> => {
     const cached = this.#tierSnapshot;
     if (
+      !force &&
       cached &&
       Date.now() - cached.fetchedAt < LIGHTER_ACCOUNT_LIMITS_TTL_MS
     ) {
@@ -19660,15 +19665,20 @@ export class LighterProvider implements PerpsProvider {
   async calculateFees(
     params: FeeCalculationParams,
   ): Promise<FeeCalculationResult> {
+    const generation = this.#sessionGeneration;
     // Resolving the account also records the tier read the quote needs.
-    const accountIndex = await this.#ensureAccountIndex();
+    const accountIndex = await this.#readAccountIndex(generation);
     const snapshot = await this.#resolveAccountTier(
       accountIndex,
-      this.#sessionGeneration,
+      generation,
+      params.skipCache === true,
     );
     // Keep the market metadata warm for the quote's consumers; the tier's
     // own fee rate comes from accountLimits, not the metadata.
     await this.#ensureMarkets();
+    // The quote is per-account now: a wallet switch during the reads above
+    // must never price the new account with the previous account's tier.
+    this.#assertSession(generation);
     const amount = parseFloat(params.amount ?? '0');
     // The venue fee for THIS account's tier: the authenticated
     // `accountLimits` read reports the account's current effective fee

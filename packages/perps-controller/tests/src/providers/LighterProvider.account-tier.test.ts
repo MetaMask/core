@@ -9,6 +9,7 @@ import {
   StreamFakeWebSocket,
 } from '../../helpers/lighterProvider.js';
 import type { BuiltProvider } from '../../helpers/lighterProvider.js';
+import { createDeferred } from '../../helpers/serviceMocks.js';
 
 vi.mock(
   import('../../../src/services/LighterClientService'),
@@ -24,10 +25,19 @@ vi.mock('../../../src/services/LighterWalletService');
  * `accountLimits` read the tier resolution shares.
  *
  * @param built - Provider bundle under test.
+ * @returns Resolves once a read has minted the session's auth token.
  */
 const mintAuthToken = async (built: BuiltProvider): Promise<void> => {
   await built.provider.getOrders();
 };
+
+/**
+ * Yield one macrotask so pending provider work progresses.
+ *
+ * @returns Resolves after one macrotask round.
+ */
+const tick = async (): Promise<void> =>
+  await new Promise((resolve) => setImmediate(resolve));
 
 describe('Lighter account tiers (accountLimits)', () => {
   describe('tier resolution', () => {
@@ -236,6 +246,52 @@ describe('Lighter account tiers (accountLimits)', () => {
         isMaker: true,
       });
       expect(built.clientInstance.getAccountLimits).toHaveBeenCalledTimes(1);
+    });
+
+    it('re-reads the tier when the quote asks for fresh rates', async () => {
+      // `skipCache` is the fee stream's contract after the account's own
+      // fills and invalidations: the ticks can change under the cache.
+      const built = buildProvider();
+      await built.provider.calculateFees({
+        orderType: 'market',
+        symbol: 'BTC',
+        amount: '100',
+      });
+      expect(built.clientInstance.getAccountLimits).toHaveBeenCalledTimes(1);
+      await built.provider.calculateFees({
+        orderType: 'market',
+        symbol: 'BTC',
+        amount: '100',
+        skipCache: true,
+      });
+      expect(built.clientInstance.getAccountLimits).toHaveBeenCalledTimes(2);
+    });
+
+    it('refuses to quote a tier read under a wallet that has since switched', async () => {
+      const built = buildProvider();
+      const heldMarkets = createDeferred<unknown>();
+      built.clientInstance.getOrderBooks.mockImplementationOnce(
+        () => heldMarkets.promise as never,
+      );
+      const quote = built.provider.calculateFees({
+        orderType: 'market',
+        symbol: 'BTC',
+        amount: '100',
+      });
+      await tick();
+      // The quote is parked on the market read with account A's tier
+      // resolved. Switching wallets must invalidate it, not return A's
+      // rate for account B.
+      built.getUserAddressMock.mockReturnValue(
+        '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+      );
+      const statusAfterSwitch = built.provider
+        .getExchangeAccountStatus({ providerId: 'lighter' })
+        .catch((error: unknown) => error);
+      await tick();
+      heldMarkets.resolve({ code: 200, orderBooks: [BTC_MARKET] });
+      await expect(quote).rejects.toThrow('wallet switched accounts');
+      await statusAfterSwitch;
     });
   });
 
