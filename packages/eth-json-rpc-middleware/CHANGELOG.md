@@ -7,13 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Allow a generic context type in `providerAsMiddleware` and `providerAsMiddlewareV2`, so an `InternalProvider` with a custom context type can be passed ([#11833](https://github.com/MetaMask/core/pull/11833))
+- Bump `@metamask/eth-sig-util` from `^10.0.0` to `^10.0.1` ([#11546](https://github.com/MetaMask/core/pull/11546))
+- Bump `safe-stable-stringify` from `^2.5.0` to `^3.0.1` ([#11581](https://github.com/MetaMask/core/pull/11581))
+- Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
+
+## [26.0.1]
+
 ### Added
 
 - Add support for Node.js 26 ([#10981](https://github.com/MetaMask/core/pull/10981))
 
 ### Changed
 
-- Bump `@metamask/utils` from `^12.0.0` to `^12.0.1` ([#11107](https://github.com/MetaMask/core/pull/11107))
+- Bump `@metamask/utils` from `^12.0.0` to `^12.0.2` ([#11107](https://github.com/MetaMask/core/pull/11107), [#11474](https://github.com/MetaMask/core/pull/11474))
+- Bump `@metamask/eth-sig-util` from `^9.0.0` to `^10.0.0` ([#11474](https://github.com/MetaMask/core/pull/11474))
+- Bump `@metamask/message-manager` from `^15.0.0` to `^15.0.1` ([#11474](https://github.com/MetaMask/core/pull/11474))
 
 ## [26.0.0]
 
@@ -162,7 +173,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - See [`MetaMask/eth-json-rpc-middleware`](https://github.com/MetaMask/eth-json-rpc-middleware/blob/main/CHANGELOG.md)
     for the original changelog.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/eth-json-rpc-middleware@26.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/eth-json-rpc-middleware@26.0.1...HEAD
+[26.0.1]: https://github.com/MetaMask/core/compare/@metamask/eth-json-rpc-middleware@26.0.0...@metamask/eth-json-rpc-middleware@26.0.1
 [26.0.0]: https://github.com/MetaMask/core/compare/@metamask/eth-json-rpc-middleware@25.0.0...@metamask/eth-json-rpc-middleware@26.0.0
 [25.0.0]: https://github.com/MetaMask/core/compare/@metamask/eth-json-rpc-middleware@24.0.2...@metamask/eth-json-rpc-middleware@25.0.0
 [24.0.2]: https://github.com/MetaMask/core/compare/@metamask/eth-json-rpc-middleware@24.0.1...@metamask/eth-json-rpc-middleware@24.0.2

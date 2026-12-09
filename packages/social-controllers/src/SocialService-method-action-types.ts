@@ -376,22 +376,6 @@ export type SocialServiceUnfollowAction = {
 };
 
 /**
- * Opts the current user out of the PnL leaderboard.
- */
-export type SocialServiceOptOutOfLeaderboardAction = {
-  type: `SocialService:optOutOfLeaderboard`;
-  handler: SocialService['optOutOfLeaderboard'];
-};
-
-/**
- * Opts the current user back into the PnL leaderboard.
- */
-export type SocialServiceOptInToLeaderboardAction = {
-  type: `SocialService:optInToLeaderboard`;
-  handler: SocialService['optInToLeaderboard'];
-};
-
-/**
  * Asks the social-api to refresh its cached copy of the current user's
  * notification preferences.
  *
@@ -432,6 +416,22 @@ export type SocialServiceBlockAction = {
 };
 
 /**
+ * Removes the current user's block on a trader.
+ *
+ * Calls `DELETE ${baseUrl}/moderation/blocks/profiles/${profileId}`.
+ * Unblocking a trader who is not blocked is a no-op. The caller is
+ * identified server-side from the JWT sub claim carried in the
+ * Authorization header.
+ *
+ * @param options - Options bag.
+ * @param options.profileId - Profile id (UUID) of the trader to unblock.
+ */
+export type SocialServiceUnblockProfileAction = {
+  type: `SocialService:unblockProfile`;
+  handler: SocialService['unblockProfile'];
+};
+
+/**
  * Fetches traders the current user has blocked.
  *
  * Calls `GET ${baseUrl}/moderation/blocks/profiles`. Results are most
@@ -464,6 +464,73 @@ export type SocialServiceFetchBlockedContentAction = {
 };
 
 /**
+ * Fetches whether the moderation team has banned the current user.
+ *
+ * Calls `GET ${baseUrl}/moderation/status`. The caller is identified
+ * server-side from the JWT sub claim carried in the Authorization header.
+ *
+ * @returns The current user's ban status, with the reason they may be shown.
+ */
+export type SocialServiceFetchModerationStatusAction = {
+  type: `SocialService:fetchModerationStatus`;
+  handler: SocialService['fetchModerationStatus'];
+};
+
+/**
+ * Fetches native, wrapped native, and stablecoin assets that do not produce
+ * indexed positions.
+ *
+ * Calls `GET ${baseUrl}/tokens/quote-tokens`.
+ *
+ * @returns CAIP-19 ids grouped by asset category.
+ */
+export type SocialServiceFetchQuoteTokensAction = {
+  type: `SocialService:fetchQuoteTokens`;
+  handler: SocialService['fetchQuoteTokens'];
+};
+
+/**
+ * Fetches the networks social-api supports.
+ *
+ * Calls `GET ${baseUrl}/supportedNetworks`.
+ *
+ * @returns CAIP-2 chain ids, split into fully and partially supported.
+ */
+export type SocialServiceFetchSupportedNetworksAction = {
+  type: `SocialService:fetchSupportedNetworks`;
+  handler: SocialService['fetchSupportedNetworks'];
+};
+
+/**
+ * Fetches a page of trending GIFs through the social-api GIF proxy.
+ *
+ * Calls `GET ${baseUrl}/gifs/trending`. Query parameters are forwarded
+ * unchanged, and the return value is the provider page itself.
+ *
+ * @param params - Provider query parameters (`page`, `per_page`, `locale`,
+ * `content_filter`, `format_filter`, and any others the caller sets).
+ * @returns The GIF page response.
+ */
+export type SocialServiceFetchTrendingGifsAction = {
+  type: `SocialService:fetchTrendingGifs`;
+  handler: SocialService['fetchTrendingGifs'];
+};
+
+/**
+ * Searches GIFs through the social-api GIF proxy.
+ *
+ * Calls `GET ${baseUrl}/gifs/search`. Query parameters are forwarded
+ * unchanged, and the return value is the provider page itself.
+ *
+ * @param params - Provider query parameters. `q` is the search text.
+ * @returns The GIF page response.
+ */
+export type SocialServiceSearchGifsAction = {
+  type: `SocialService:searchGifs`;
+  handler: SocialService['searchGifs'];
+};
+
+/**
  * Union of all SocialService action types.
  */
 export type SocialServiceMethodActions =
@@ -487,9 +554,13 @@ export type SocialServiceMethodActions =
   | SocialServiceFetchMyFollowersAction
   | SocialServiceFollowAction
   | SocialServiceUnfollowAction
-  | SocialServiceOptOutOfLeaderboardAction
-  | SocialServiceOptInToLeaderboardAction
   | SocialServiceRefreshNotificationPreferencesCacheAction
   | SocialServiceBlockAction
+  | SocialServiceUnblockProfileAction
   | SocialServiceFetchBlockedProfilesAction
-  | SocialServiceFetchBlockedContentAction;
+  | SocialServiceFetchBlockedContentAction
+  | SocialServiceFetchModerationStatusAction
+  | SocialServiceFetchQuoteTokensAction
+  | SocialServiceFetchSupportedNetworksAction
+  | SocialServiceFetchTrendingGifsAction
+  | SocialServiceSearchGifsAction;

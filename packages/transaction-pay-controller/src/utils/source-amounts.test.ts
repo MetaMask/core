@@ -1,4 +1,4 @@
-import { TransactionType } from '@metamask/transaction-controller';
+import type { CaipAssetType } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getMessengerMock } from '../../tests/messenger-mock.js';
@@ -8,25 +8,30 @@ import {
   PaymentOverride,
 } from '../constants.js';
 import { TransactionPayStrategy } from '../index.js';
-import type { TransactionPaymentToken } from '../index.js';
+import type {
+  TransactionPayControllerMessenger,
+  TransactionPaymentToken,
+} from '../index.js';
 import type { TransactionData, TransactionPayRequiredToken } from '../types.js';
 import { updateSourceAmounts } from './source-amounts.js';
-import { getTokenFiatRate } from './token.js';
+import { getAssetFiatRate } from './token.js';
 import { getTransaction } from './transaction.js';
 
 vi.mock(import('./token.js'), async (importOriginal) => ({
   ...(await importOriginal()),
-  getTokenFiatRate: vi.fn(),
+  getAssetFiatRate: vi.fn(),
 }));
 vi.mock(import('./transaction.js'));
 
+const PAYMENT_TOKEN_ADDRESS_MOCK = '0x123';
+const PAYMENT_TOKEN_CHAIN_ID_MOCK = '0x1';
+
 const PAYMENT_TOKEN_MOCK: TransactionPaymentToken = {
-  address: '0x123',
+  assetId: `eip155:1/erc20:${PAYMENT_TOKEN_ADDRESS_MOCK}`,
   balanceFiat: '2.46',
   balanceHuman: '1.23',
   balanceRaw: '1230000',
   balanceUsd: '3.69',
-  chainId: '0x1',
   decimals: 6,
   symbol: 'TST',
 };
@@ -48,17 +53,33 @@ const TRANSACTION_TOKEN_MOCK: TransactionPayRequiredToken = {
   symbol: 'TST2',
 };
 
+const NON_EVM_PAYMENT_TOKEN_MOCK: TransactionPaymentToken = {
+  assetId: 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501',
+  balanceFiat: '170',
+  balanceHuman: '2',
+  balanceRaw: '2000000000',
+  balanceUsd: '200',
+  decimals: 9,
+  symbol: 'SOL',
+};
+
 const TRANSACTION_ID_MOCK = '123-456';
+const DESTINATION_TOKEN_ADDRESS_MOCK = '0xdef';
+
+// transfer(HL bridge, 1000000)
+const PERPS_DEPOSIT_DATA_MOCK =
+  '0xa9059cbb0000000000000000000000002df1c51e09aecf9cacb7bc98cb1742757f163df700000000000000000000000000000000000000000000000000000000000f4240';
 
 describe('Source Amounts Utils', () => {
-  const getTokenFiatRateMock = vi.mocked(getTokenFiatRate);
+  const getAssetFiatRateMock = vi.mocked(getAssetFiatRate);
   const getTransactionMock = vi.mocked(getTransaction);
-  const { messenger, getStrategyMock } = getMessengerMock();
+  const { messenger: untypedMessenger, getStrategyMock } = getMessengerMock();
+  const messenger = untypedMessenger as TransactionPayControllerMessenger;
 
   beforeEach(() => {
     vi.resetAllMocks();
 
-    getTokenFiatRateMock.mockReturnValue({ fiatRate: '2.0', usdRate: '3.0' });
+    getAssetFiatRateMock.mockReturnValue({ fiatRate: '2.0', usdRate: '3.0' });
     getStrategyMock.mockReturnValue(TransactionPayStrategy.Across);
     getTransactionMock.mockReturnValue({
       id: TRANSACTION_ID_MOCK,
@@ -91,8 +112,47 @@ describe('Source Amounts Utils', () => {
         tokens: [
           {
             ...TRANSACTION_TOKEN_MOCK,
-            address: PAYMENT_TOKEN_MOCK.address,
-            chainId: PAYMENT_TOKEN_MOCK.chainId,
+            address: PAYMENT_TOKEN_ADDRESS_MOCK,
+            chainId: PAYMENT_TOKEN_CHAIN_ID_MOCK,
+          },
+        ],
+      };
+
+      updateSourceAmounts(TRANSACTION_ID_MOCK, transactionData, messenger);
+
+      expect(transactionData.sourceAmounts).toStrictEqual([]);
+    });
+
+    it('returns empty array if payment token matches with a different address case', () => {
+      const transactionData: TransactionData = {
+        isLoading: false,
+        paymentToken: {
+          ...PAYMENT_TOKEN_MOCK,
+          assetId: 'eip155:1/erc20:0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed',
+        },
+        tokens: [
+          {
+            ...TRANSACTION_TOKEN_MOCK,
+            address: '0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed',
+            chainId: PAYMENT_TOKEN_CHAIN_ID_MOCK,
+          },
+        ],
+      };
+
+      updateSourceAmounts(TRANSACTION_ID_MOCK, transactionData, messenger);
+
+      expect(transactionData.sourceAmounts).toStrictEqual([]);
+    });
+
+    it('returns empty array if a native payment token matches the native required token', () => {
+      const transactionData: TransactionData = {
+        isLoading: false,
+        paymentToken: { ...PAYMENT_TOKEN_MOCK, assetId: 'eip155:1/slip44:60' },
+        tokens: [
+          {
+            ...TRANSACTION_TOKEN_MOCK,
+            address: '0x0000000000000000000000000000000000000000',
+            chainId: PAYMENT_TOKEN_CHAIN_ID_MOCK,
           },
         ],
       };
@@ -109,8 +169,7 @@ describe('Source Amounts Utils', () => {
         isLoading: false,
         paymentToken: {
           ...PAYMENT_TOKEN_MOCK,
-          address: ARBITRUM_USDC_ADDRESS,
-          chainId: CHAIN_ID_ARBITRUM,
+          assetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
         },
         tokens: [
           {
@@ -126,19 +185,21 @@ describe('Source Amounts Utils', () => {
       expect(transactionData.sourceAmounts).toHaveLength(1);
     });
 
-    it('does not return empty array if payment token matches but supported perps deposit and across strategy', () => {
+    it('does not return empty array if payment token matches but perps deposit and across strategy', () => {
       getStrategyMock.mockReturnValue(TransactionPayStrategy.Across);
       getTransactionMock.mockReturnValue({
         id: TRANSACTION_ID_MOCK,
-        type: TransactionType.perpsDeposit,
+        txParams: {
+          to: ARBITRUM_USDC_ADDRESS,
+          data: PERPS_DEPOSIT_DATA_MOCK,
+        },
       } as never);
 
       const transactionData: TransactionData = {
         isLoading: false,
         paymentToken: {
           ...PAYMENT_TOKEN_MOCK,
-          address: ARBITRUM_USDC_ADDRESS,
-          chainId: CHAIN_ID_ARBITRUM,
+          assetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
         },
         tokens: [
           {
@@ -154,19 +215,21 @@ describe('Source Amounts Utils', () => {
       expect(transactionData.sourceAmounts).toHaveLength(1);
     });
 
-    it('does not return empty array if payment token matches but perps deposit and order and across strategy', () => {
+    it('does not return empty array if payment token matches but nested perps deposit and across strategy', () => {
       getStrategyMock.mockReturnValue(TransactionPayStrategy.Across);
       getTransactionMock.mockReturnValue({
         id: TRANSACTION_ID_MOCK,
-        type: TransactionType.perpsDepositAndOrder,
+        txParams: {},
+        nestedTransactions: [
+          { to: ARBITRUM_USDC_ADDRESS, data: PERPS_DEPOSIT_DATA_MOCK },
+        ],
       } as never);
 
       const transactionData: TransactionData = {
         isLoading: false,
         paymentToken: {
           ...PAYMENT_TOKEN_MOCK,
-          address: ARBITRUM_USDC_ADDRESS,
-          chainId: CHAIN_ID_ARBITRUM,
+          assetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
         },
         tokens: [
           {
@@ -190,14 +253,52 @@ describe('Source Amounts Utils', () => {
         tokens: [
           {
             ...TRANSACTION_TOKEN_MOCK,
-            address: PAYMENT_TOKEN_MOCK.address,
-            chainId: PAYMENT_TOKEN_MOCK.chainId,
+            address: PAYMENT_TOKEN_ADDRESS_MOCK,
+            chainId: PAYMENT_TOKEN_CHAIN_ID_MOCK,
           },
         ],
       };
 
       updateSourceAmounts(TRANSACTION_ID_MOCK, transactionData, messenger);
 
+      expect(transactionData.sourceAmounts).toHaveLength(1);
+    });
+
+    it('does not return empty array if payment token matches but the required token is a Lighter deposit target', () => {
+      const transactionData: TransactionData = {
+        isLoading: false,
+        paymentToken: PAYMENT_TOKEN_MOCK,
+        tokens: [
+          {
+            ...TRANSACTION_TOKEN_MOCK,
+            address: PAYMENT_TOKEN_ADDRESS_MOCK,
+            assetId: 'lighter:mainnet/perps:usdc',
+            chainId: PAYMENT_TOKEN_CHAIN_ID_MOCK,
+          },
+        ],
+      };
+
+      updateSourceAmounts(TRANSACTION_ID_MOCK, transactionData, messenger);
+
+      expect(transactionData.sourceAmounts).toHaveLength(1);
+    });
+
+    it('returns source amounts for a Lighter payment token, priced by the fiat rate of its asset', () => {
+      const transactionData: TransactionData = {
+        isLoading: false,
+        paymentToken: {
+          ...PAYMENT_TOKEN_MOCK,
+          assetId: 'lighter:mainnet/perps:usdc',
+        },
+        tokens: [TRANSACTION_TOKEN_MOCK],
+      };
+
+      updateSourceAmounts(TRANSACTION_ID_MOCK, transactionData, messenger);
+
+      expect(getAssetFiatRateMock).toHaveBeenCalledWith(
+        messenger,
+        'lighter:mainnet/perps:usdc',
+      );
       expect(transactionData.sourceAmounts).toHaveLength(1);
     });
 
@@ -226,7 +327,7 @@ describe('Source Amounts Utils', () => {
         tokens: [TRANSACTION_TOKEN_MOCK],
       };
 
-      getTokenFiatRateMock.mockReturnValue(undefined);
+      getAssetFiatRateMock.mockReturnValue(undefined);
 
       updateSourceAmounts(TRANSACTION_ID_MOCK, transactionData, messenger);
 
@@ -461,12 +562,11 @@ describe('Source Amounts Utils', () => {
 
     it('uses getBalance override for isMaxAmount post-quote flow', () => {
       const DESTINATION_TOKEN = {
-        address: '0xdef' as const,
+        assetId: `eip155:56/erc20:${DESTINATION_TOKEN_ADDRESS_MOCK}` as const,
         balanceFiat: '100.00',
         balanceHuman: '1.00',
         balanceRaw: '1000000000000000000',
         balanceUsd: '100.00',
-        chainId: '0x38' as const,
         decimals: 18,
         symbol: 'BNB',
       };
@@ -503,7 +603,7 @@ describe('Source Amounts Utils', () => {
           sourceBalanceRaw: '5500000',
           sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
           sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
-          targetTokenAddress: DESTINATION_TOKEN.address,
+          targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
         },
       ]);
     });
@@ -577,14 +677,90 @@ describe('Source Amounts Utils', () => {
       updateSourceAmounts(TRANSACTION_ID_MOCK, undefined, messenger);
     });
 
+    describe('non-EVM payment token', () => {
+      beforeEach(() => {
+        getAssetFiatRateMock.mockReturnValue({
+          fiatRate: '85',
+          usdRate: '100',
+        });
+      });
+
+      it('calculates source amounts using the asset fiat rate', () => {
+        const transactionData: TransactionData = {
+          isLoading: false,
+          paymentToken: NON_EVM_PAYMENT_TOKEN_MOCK,
+          tokens: [TRANSACTION_TOKEN_MOCK],
+        };
+
+        updateSourceAmounts(TRANSACTION_ID_MOCK, transactionData, messenger);
+
+        expect(getAssetFiatRateMock).toHaveBeenCalledWith(
+          messenger,
+          NON_EVM_PAYMENT_TOKEN_MOCK.assetId,
+        );
+        expect(transactionData.sourceAmounts).toStrictEqual([
+          {
+            sourceAmountHuman: '0.06',
+            sourceAmountRaw: '60000000',
+            targetTokenAddress: TRANSACTION_TOKEN_MOCK.address,
+          },
+        ]);
+      });
+
+      it('uses the payment token balance if isMaxAmount is true', () => {
+        const transactionData: TransactionData = {
+          isLoading: false,
+          isMaxAmount: true,
+          paymentToken: NON_EVM_PAYMENT_TOKEN_MOCK,
+          tokens: [TRANSACTION_TOKEN_MOCK],
+        };
+
+        updateSourceAmounts(TRANSACTION_ID_MOCK, transactionData, messenger);
+
+        expect(transactionData.sourceAmounts).toStrictEqual([
+          {
+            sourceAmountHuman: NON_EVM_PAYMENT_TOKEN_MOCK.balanceHuman,
+            sourceAmountRaw: NON_EVM_PAYMENT_TOKEN_MOCK.balanceRaw,
+            targetTokenAddress: TRANSACTION_TOKEN_MOCK.address,
+          },
+        ]);
+      });
+
+      it('returns empty array if no asset fiat rate', () => {
+        getAssetFiatRateMock.mockReturnValue(undefined);
+
+        const transactionData: TransactionData = {
+          isLoading: false,
+          paymentToken: NON_EVM_PAYMENT_TOKEN_MOCK,
+          tokens: [TRANSACTION_TOKEN_MOCK],
+        };
+
+        updateSourceAmounts(TRANSACTION_ID_MOCK, transactionData, messenger);
+
+        expect(transactionData.sourceAmounts).toStrictEqual([]);
+      });
+
+      it('throws in post-quote flows', () => {
+        const transactionData: TransactionData = {
+          isLoading: false,
+          isPostQuote: true,
+          paymentToken: NON_EVM_PAYMENT_TOKEN_MOCK,
+          tokens: [TRANSACTION_TOKEN_MOCK],
+        };
+
+        expect(() =>
+          updateSourceAmounts(TRANSACTION_ID_MOCK, transactionData, messenger),
+        ).toThrow('Post-quote payment tokens must be EVM tokens');
+      });
+    });
+
     describe('post-quote (withdrawal) flow', () => {
       const DESTINATION_TOKEN_MOCK = {
-        address: '0xdef' as const,
+        assetId: `eip155:56/erc20:${DESTINATION_TOKEN_ADDRESS_MOCK}` as const,
         balanceFiat: '100.00',
         balanceHuman: '1.00',
         balanceRaw: '1000000000000000000',
         balanceUsd: '100.00',
-        chainId: '0x38' as const,
         decimals: 18,
         symbol: 'BNB',
       };
@@ -611,10 +787,46 @@ describe('Source Amounts Utils', () => {
             sourceBalanceRaw: TRANSACTION_TOKEN_MOCK.balanceRaw,
             sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
             sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
-            targetTokenAddress: DESTINATION_TOKEN_MOCK.address,
+            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
           },
         ]);
       });
+
+      it.each([
+        {
+          assetId: 'lighter:mainnet/perps:usdc',
+          targetTokenAddress: '0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48',
+        },
+        {
+          assetId: 'hyperliq:mainnet/perps:usdc',
+          targetTokenAddress: '0xaf88d065e77c8cC2239327C5EDb3A432268e5831',
+        },
+      ])(
+        'targets the stand-in token of the $assetId destination',
+        ({ assetId, targetTokenAddress }) => {
+          const transactionData: TransactionData = {
+            isLoading: false,
+            isPostQuote: true,
+            paymentToken: {
+              ...DESTINATION_TOKEN_MOCK,
+              assetId: assetId as CaipAssetType,
+              decimals: 6,
+            },
+            tokens: [
+              {
+                ...TRANSACTION_TOKEN_MOCK,
+                skipIfBalance: false,
+              },
+            ],
+          };
+
+          updateSourceAmounts(TRANSACTION_ID_MOCK, transactionData, messenger);
+
+          expect(transactionData.sourceAmounts).toStrictEqual([
+            expect.objectContaining({ targetTokenAddress }),
+          ]);
+        },
+      );
 
       it('filters out skipIfBalance tokens in post-quote flow', () => {
         const transactionData: TransactionData = {
@@ -673,8 +885,8 @@ describe('Source Amounts Utils', () => {
           tokens: [
             {
               ...TRANSACTION_TOKEN_MOCK,
-              address: DESTINATION_TOKEN_MOCK.address,
-              chainId: DESTINATION_TOKEN_MOCK.chainId,
+              address: DESTINATION_TOKEN_ADDRESS_MOCK,
+              chainId: '0x38',
               skipIfBalance: false,
             },
           ],
@@ -692,8 +904,7 @@ describe('Source Amounts Utils', () => {
           isHyperliquidSource: true,
           paymentToken: {
             ...DESTINATION_TOKEN_MOCK,
-            address: ARBITRUM_USDC_ADDRESS,
-            chainId: CHAIN_ID_ARBITRUM,
+            assetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
             decimals: 6,
             symbol: 'USDC',
           },
@@ -721,6 +932,42 @@ describe('Source Amounts Utils', () => {
         ]);
       });
 
+      it('does not filter out same token when the required token is a Lighter asset in post-quote flow', () => {
+        const transactionData: TransactionData = {
+          isLoading: false,
+          isPostQuote: true,
+          paymentToken: {
+            ...DESTINATION_TOKEN_MOCK,
+            assetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
+            decimals: 6,
+            symbol: 'USDC',
+          },
+          tokens: [
+            {
+              ...TRANSACTION_TOKEN_MOCK,
+              address: ARBITRUM_USDC_ADDRESS,
+              assetId: 'lighter:mainnet/perps:usdc',
+              chainId: CHAIN_ID_ARBITRUM,
+              skipIfBalance: false,
+            },
+          ],
+        };
+
+        updateSourceAmounts(TRANSACTION_ID_MOCK, transactionData, messenger);
+
+        expect(transactionData.sourceAmounts).toStrictEqual([
+          {
+            sourceAmountHuman: TRANSACTION_TOKEN_MOCK.amountHuman,
+            sourceAmountRaw: TRANSACTION_TOKEN_MOCK.amountRaw,
+            sourceAssetId: 'lighter:mainnet/perps:usdc',
+            sourceBalanceRaw: TRANSACTION_TOKEN_MOCK.balanceRaw,
+            sourceChainId: CHAIN_ID_ARBITRUM,
+            sourceTokenAddress: ARBITRUM_USDC_ADDRESS,
+            targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+          },
+        ]);
+      });
+
       it('still filters out same token when isHyperliquidSource is false in post-quote flow', () => {
         const transactionData: TransactionData = {
           isLoading: false,
@@ -730,8 +977,8 @@ describe('Source Amounts Utils', () => {
           tokens: [
             {
               ...TRANSACTION_TOKEN_MOCK,
-              address: DESTINATION_TOKEN_MOCK.address,
-              chainId: DESTINATION_TOKEN_MOCK.chainId,
+              address: DESTINATION_TOKEN_ADDRESS_MOCK,
+              chainId: '0x38',
               skipIfBalance: false,
             },
           ],
@@ -766,7 +1013,7 @@ describe('Source Amounts Utils', () => {
             sourceBalanceRaw: TRANSACTION_TOKEN_MOCK.balanceRaw,
             sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
             sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
-            targetTokenAddress: DESTINATION_TOKEN_MOCK.address,
+            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
           },
         ]);
       });
@@ -805,7 +1052,7 @@ describe('Source Amounts Utils', () => {
             sourceBalanceRaw: '21046127',
             sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
             sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
-            targetTokenAddress: DESTINATION_TOKEN_MOCK.address,
+            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
           },
         ]);
       });
@@ -844,12 +1091,12 @@ describe('Source Amounts Utils', () => {
             sourceBalanceRaw: '21040001',
             sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
             sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
-            targetTokenAddress: DESTINATION_TOKEN_MOCK.address,
+            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
           },
         ]);
       });
 
-      it('uses the balance on max when the transaction has no encoded amount', () => {
+      it('emits no source amount on max when the transaction has no encoded amount', () => {
         const getBalance = vi.fn().mockReturnValue({
           balanceRaw: '21046127',
         });
@@ -875,14 +1122,97 @@ describe('Source Amounts Utils', () => {
           getBalance,
         );
 
+        expect(transactionData.sourceAmounts).toStrictEqual([]);
+      });
+
+      it.each([
+        ['a HyperLiquid source', { isHyperliquidSource: true }],
+        [
+          'a Polymarket deposit wallet source',
+          { isPolymarketDepositWallet: true },
+        ],
+        [
+          'a payment override',
+          { paymentOverride: PaymentOverride.MoneyAccount },
+        ],
+      ] as const)(
+        'uses the balance on max when %s has no encoded amount',
+        (_label, sourceFlags) => {
+          const getBalance = vi.fn().mockReturnValue({
+            balanceRaw: '21046127',
+          });
+
+          const transactionData: TransactionData = {
+            isLoading: false,
+            isMaxAmount: true,
+            isPostQuote: true,
+            paymentToken: DESTINATION_TOKEN_MOCK,
+            ...sourceFlags,
+            tokens: [
+              {
+                ...TRANSACTION_TOKEN_MOCK,
+                amountRaw: '0',
+                skipIfBalance: false,
+              },
+            ],
+          };
+
+          updateSourceAmounts(
+            TRANSACTION_ID_MOCK,
+            transactionData,
+            messenger,
+            getBalance,
+          );
+
+          expect(transactionData.sourceAmounts).toStrictEqual([
+            {
+              sourceAmountHuman: TRANSACTION_TOKEN_MOCK.balanceHuman,
+              sourceAmountRaw: '21046127',
+              sourceBalanceRaw: '21046127',
+              sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
+              sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
+              targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
+            },
+          ]);
+        },
+      );
+
+      it('uses the balance on max when the required token is a Lighter asset with no encoded amount', () => {
+        const getBalance = vi.fn().mockReturnValue({
+          balanceRaw: '21046127',
+        });
+
+        const transactionData: TransactionData = {
+          isLoading: false,
+          isMaxAmount: true,
+          isPostQuote: true,
+          paymentToken: DESTINATION_TOKEN_MOCK,
+          tokens: [
+            {
+              ...TRANSACTION_TOKEN_MOCK,
+              amountRaw: '0',
+              assetId: 'lighter:mainnet/perps:usdc',
+              skipIfBalance: false,
+            },
+          ],
+        };
+
+        updateSourceAmounts(
+          TRANSACTION_ID_MOCK,
+          transactionData,
+          messenger,
+          getBalance,
+        );
+
         expect(transactionData.sourceAmounts).toStrictEqual([
           {
             sourceAmountHuman: TRANSACTION_TOKEN_MOCK.balanceHuman,
             sourceAmountRaw: '21046127',
+            sourceAssetId: 'lighter:mainnet/perps:usdc',
             sourceBalanceRaw: '21046127',
             sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
             sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
-            targetTokenAddress: DESTINATION_TOKEN_MOCK.address,
+            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
           },
         ]);
       });
@@ -921,7 +1251,7 @@ describe('Source Amounts Utils', () => {
             sourceBalanceRaw: '21046127',
             sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
             sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
-            targetTokenAddress: DESTINATION_TOKEN_MOCK.address,
+            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
           },
         ]);
       });
@@ -960,7 +1290,7 @@ describe('Source Amounts Utils', () => {
             sourceBalanceRaw: '21046127',
             sourceChainId: TRANSACTION_TOKEN_MOCK.chainId,
             sourceTokenAddress: TRANSACTION_TOKEN_MOCK.address,
-            targetTokenAddress: DESTINATION_TOKEN_MOCK.address,
+            targetTokenAddress: DESTINATION_TOKEN_ADDRESS_MOCK,
           },
         ]);
       });

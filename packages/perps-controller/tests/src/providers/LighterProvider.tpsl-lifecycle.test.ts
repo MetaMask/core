@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
@@ -29,10 +29,6 @@ vi.mock('../../../src/services/LighterWalletService');
 
 describe('LighterProvider', () => {
   finishPendingTimersAfterEach();
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
 
   describe('round-12 venue integrity and serialized TP/SL lifecycle', () => {
     it.each([false, true])(
@@ -1426,6 +1422,36 @@ describe('LighterProvider', () => {
         expect(venue.rawTriggers[0].triggerPrice).toBe('110000');
       },
     );
+    it('updates protection without adapting an unrelated market’s margin', async () => {
+      const { provider, clientInstance, bridge } = buildProvider();
+      setupTriggerVenue(clientInstance, bridge);
+      const btc = { ...ACCOUNT.positions[0], sign: -1, position: ' +0.1 ' };
+      clientInstance.getAccountByIndex.mockResolvedValue({
+        code: 200,
+        accounts: [
+          {
+            ...ACCOUNT,
+            positions: [
+              btc,
+              {
+                ...btc,
+                symbol: 'ETH',
+                marketId: btc.marketId + 1,
+                initialMarginFraction: 'unavailable',
+              },
+            ],
+          },
+        ],
+      });
+
+      expect(
+        await provider.updatePositionTPSL({
+          symbol: 'BTC',
+          stopLossPrice: '110000',
+        }),
+      ).toMatchObject({ success: true });
+    });
+
     it("a malformed venue position size ('0.1oops') fails closed with an explicit error and zero signer mutation", async () => {
       const { provider, calls, clientInstance } = buildProvider();
       clientInstance.getAccountByIndex.mockResolvedValue({

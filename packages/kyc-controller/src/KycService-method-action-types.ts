@@ -172,6 +172,8 @@ export type KycServiceFetchIdosRelayJwksAction = {
  * Authorization bearer value.
  * @param params.partnerIdentityToken - Optional partner identity token for
  * the session's vendor audience, sent as `partnerIdentityToken`.
+ * @param params.kycLevel - Optional KYC level, sent as `kycLevel`. Omitted
+ * from the request body when not provided. `0` is sent.
  * @returns The UKYC session id and encryption schemas.
  */
 export type KycServiceCreateUkycSessionAction = {
@@ -215,6 +217,49 @@ export type KycServiceSetAuthorizationsAction = {
 };
 
 /**
+ * Prepares deletion of the caller's encrypted KYC blobs
+ * (`POST /deletions`).
+ *
+ * The client registers a fresh X25519 public key. The response carries the
+ * deletion id and the `ukycCapabilityToken` encryption schema used to wrap
+ * a `delete`-scoped capability token and submit it via
+ * {@link KycService.completeDeletion}.
+ *
+ * Authenticated with `params.aal2Token` as the `Authorization` bearer
+ * value. The KYC API requires `ext.aal` of at least 2.
+ *
+ * @param params - The deletion parameters.
+ * @param params.sessionClientPublicKey - Per-request X25519 public key
+ * (unpadded base64url).
+ * @param params.aal2Token - AAL2 authentication token used as the
+ * Authorization bearer value.
+ * @returns The deletion id and the capability-token encryption schema.
+ */
+export type KycServiceCreateDeletionAction = {
+  type: `KycService:createDeletion`;
+  handler: KycService['createDeletion'];
+};
+
+/**
+ * Completes a prepared deletion (`DELETE /deletions/{deletionId}`) by
+ * forwarding the wrapped `delete`-scoped uKYC capability token. Relay
+ * redacts the encrypted blobs for the user named by that token.
+ *
+ * Authenticated with `params.aal2Token` as the `Authorization` bearer
+ * value. The KYC API requires `ext.aal` of at least 2.
+ *
+ * @param params - The wrapped deletion.
+ * @param params.deletionId - Deletion id from {@link KycService.createDeletion}.
+ * @param params.wrappedUkycCapabilityToken - Sealed `delete`-scoped token.
+ * @param params.aal2Token - AAL2 authentication token used as the
+ * Authorization bearer value.
+ */
+export type KycServiceCompleteDeletionAction = {
+  type: `KycService:completeDeletion`;
+  handler: KycService['completeDeletion'];
+};
+
+/**
  * Creates (or refreshes) the SumSub verification journey for a UKYC session,
  * returning the applicant access token used to launch the SDK.
  *
@@ -252,6 +297,118 @@ export type KycServiceGetSessionStatusForVendorAction = {
 };
 
 /**
+ * Fetches the vendor's current onboarding step
+ * (`GET /vendors/{vendor}/step`). kyc-api works it out from what it knows
+ * about the user, so the answer is the same on every device.
+ *
+ * @param vendor - The vendor to get the step for.
+ * @param clientContext - What only this device knows, sent so kyc-api can
+ * use it for this answer. kyc-api stores none of it.
+ * @returns The step, how verification is going, and the vendor's relay
+ * session id (`null` when there is none).
+ */
+export type KycServiceGetStepAction = {
+  type: `KycService:getStep`;
+  handler: KycService['getStep'];
+};
+
+/**
+ * Records the user's acceptance of a vendor's terms
+ * (`POST /vendors/{vendor}/disclaimers`). Needs no session. kyc-api stores
+ * the acceptance, so the next step moves on.
+ *
+ * @param params - The parameters.
+ * @param params.vendor - The vendor whose terms were accepted.
+ * @param params.disclaimerIds - Accepted terms ids from the vendor catalog.
+ * @param params.country - ISO 3166-1 alpha-3 country the terms were fetched
+ * for.
+ */
+export type KycServiceAcceptVendorTermsAction = {
+  type: `KycService:acceptVendorTerms`;
+  handler: KycService['acceptVendorTerms'];
+};
+
+/**
+ * Sends the vendor's email code again
+ * (`POST /sessions/{id}/onboarding/email/resend-otp`).
+ *
+ * Kalshi sends the phone-signed `users/link` as `signedRequest`. Other
+ * vendors send an empty body.
+ *
+ * @param params - The parameters.
+ * @param params.sessionId - UKYC session id.
+ * @param params.signedRequest - Phone-signed `users/link` for Kalshi.
+ * @returns The session status after the code is sent.
+ */
+export type KycServiceSendEmailOtpAction = {
+  type: `KycService:sendEmailOtp`;
+  handler: KycService['sendEmailOtp'];
+};
+
+/**
+ * Verifies the vendor's email code
+ * (`POST /sessions/{id}/onboarding/email/verify-otp`).
+ *
+ * Kalshi sends the phone-signed `users/link/verify` as `signedRequest` and
+ * no `otp`: the code is inside the signed body. Other vendors send `otp`.
+ *
+ * @param params - The parameters.
+ * @param params.sessionId - UKYC session id.
+ * @param params.otp - The code from the user. Omitted for Kalshi.
+ * @param params.signedRequest - Phone-signed `users/link/verify` for Kalshi.
+ * @returns The session status after the code is verified.
+ */
+export type KycServiceVerifyEmailOtpAction = {
+  type: `KycService:verifyEmailOtp`;
+  handler: KycService['verifyEmailOtp'];
+};
+
+/**
+ * Sends the vendor's SMS code
+ * (`POST /sessions/{id}/onboarding/phone/send-otp`).
+ *
+ * @param params - The parameters.
+ * @param params.sessionId - UKYC session id.
+ * @param params.phoneNumber - The phone number in E.164 format.
+ * @returns The session status after the code is sent.
+ */
+export type KycServiceSendPhoneOtpAction = {
+  type: `KycService:sendPhoneOtp`;
+  handler: KycService['sendPhoneOtp'];
+};
+
+/**
+ * Verifies the vendor's SMS code
+ * (`POST /sessions/{id}/onboarding/phone/verify-otp`).
+ *
+ * @param params - The parameters.
+ * @param params.sessionId - UKYC session id.
+ * @param params.otp - The code from the user.
+ * @returns The session status after the code is verified.
+ */
+export type KycServiceVerifyPhoneOtpAction = {
+  type: `KycService:verifyPhoneOtp`;
+  handler: KycService['verifyPhoneOtp'];
+};
+
+/**
+ * Fetches the vendors the customer's verified identity data has been shared
+ * with (`GET /api/kyc/external-user-id/{externalUserId}/shares` on the idOS
+ * relay), newest first.
+ *
+ * Reads metadata only, so shares remain listed after the relay redacts the
+ * underlying session (14 days).
+ *
+ * @param params - The parameters.
+ * @param params.externalUserId - The vendor-agnostic external user id.
+ * @returns The data shares, newest first.
+ */
+export type KycServiceGetDataSharesAction = {
+  type: `KycService:getDataShares`;
+  handler: KycService['getDataShares'];
+};
+
+/**
  * Union of all KycService action types.
  */
 export type KycServiceMethodActions =
@@ -268,6 +425,15 @@ export type KycServiceMethodActions =
   | KycServiceCreateUkycSessionAction
   | KycServiceResetWrappingKeysAction
   | KycServiceSetAuthorizationsAction
+  | KycServiceCreateDeletionAction
+  | KycServiceCompleteDeletionAction
   | KycServiceCreateJourneyAction
   | KycServiceGetSessionStatusAction
-  | KycServiceGetSessionStatusForVendorAction;
+  | KycServiceGetSessionStatusForVendorAction
+  | KycServiceGetStepAction
+  | KycServiceAcceptVendorTermsAction
+  | KycServiceSendEmailOtpAction
+  | KycServiceVerifyEmailOtpAction
+  | KycServiceSendPhoneOtpAction
+  | KycServiceVerifyPhoneOtpAction
+  | KycServiceGetDataSharesAction;

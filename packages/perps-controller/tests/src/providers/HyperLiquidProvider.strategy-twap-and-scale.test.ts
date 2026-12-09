@@ -8,8 +8,13 @@ import {
 } from '../../../src/constants/perpsConfig.js';
 import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
 import { HyperLiquidProvider } from '../../../src/providers/HyperLiquidProvider.js';
+import type { HyperLiquidClientService } from '../../../src/services/HyperLiquidClientService.js';
 import { HyperLiquidSubscriptionService } from '../../../src/services/HyperLiquidSubscriptionService.js';
-import type { Order, OrderParams } from '../../../src/types/index.js';
+import type {
+  Order,
+  OrderParams,
+  OrderResult,
+} from '../../../src/types/index.js';
 import { HYPERLIQUID_SCALE_CLOID_MARKER } from '../../../src/utils/hyperLiquidAdapter.js';
 import {
   hasFeeReductionAppliedFlag,
@@ -81,10 +86,12 @@ vi.mock('../../../src/services/TradingReadinessCache');
 
 describe('HyperLiquidProvider - strategy order types', () => {
   let provider: HyperLiquidProvider;
+  let mockClientService: Mocked<HyperLiquidClientService>;
   let mockSubscriptionService: Mocked<HyperLiquidSubscriptionService>;
 
   beforeEach(() => {
-    ({ provider, mockSubscriptionService } = setUpStrategyProvider());
+    ({ provider, mockClientService, mockSubscriptionService } =
+      setUpStrategyProvider());
   });
 
   describe('TWAP placement', () => {
@@ -314,7 +321,30 @@ describe('HyperLiquidProvider - strategy order types', () => {
       } satisfies OrderParams);
 
       expect(result.success).toBe(false);
-      expect(result.error).toContain('Insufficient margin');
+      expect(result.error).toBe(PERPS_ERROR_CODES.INSUFFICIENT_MARGIN);
+    });
+
+    it('surfaces a minimum-value rejection without resubmitting', async () => {
+      const { exchangeClient } = useStrategyClients({
+        exchange: {
+          twapOrder: vi
+            .fn()
+            .mockRejectedValue(
+              new Error('Order must have minimum value of $10'),
+            ),
+        },
+      });
+
+      const result = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'twap',
+        twapDuration: 30,
+      } satisfies OrderParams);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe(PERPS_ERROR_CODES.ORDER_SIZE_MIN);
+      expect(exchangeClient.twapOrder).toHaveBeenCalledTimes(1);
+      expect(exchangeClient.order).not.toHaveBeenCalled();
     });
 
     it.each(['987', Number.NaN, Number.POSITIVE_INFINITY, -1, 1.5])(
@@ -340,7 +370,7 @@ describe('HyperLiquidProvider - strategy order types', () => {
 
         expect(result.success).toBe(false);
         expect(result.orderId).toBeUndefined();
-        expect(result.error).toBe('TWAP order rejected');
+        expect(result.error).toBe(PERPS_ERROR_CODES.ORDER_REJECTED);
       },
     );
   });
@@ -382,6 +412,11 @@ describe('HyperLiquidProvider - strategy order types', () => {
           success: false,
           orderId,
           error: PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
+          errorCode: PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
+          errorDetails: {
+            code: PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
+            provider: 'hyperliquid',
+          },
         });
         expect(exchangeClient.twapCancel).not.toHaveBeenCalled();
         expect(exchangeClient.approveBuilderFee).not.toHaveBeenCalled();
@@ -455,6 +490,11 @@ describe('HyperLiquidProvider - strategy order types', () => {
         success: false,
         orderId: '654321',
         error: PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
+        errorCode: PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
+        errorDetails: {
+          code: PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
+          provider: 'hyperliquid',
+        },
       });
       expect(exchangeClient.twapCancel).not.toHaveBeenCalled();
     });
@@ -508,6 +548,11 @@ describe('HyperLiquidProvider - strategy order types', () => {
         success: false,
         orderId: '987',
         error: PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
+        errorCode: PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
+        errorDetails: {
+          code: PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
+          provider: 'hyperliquid',
+        },
       });
       expect(exchangeClient.twapCancel).toHaveBeenCalledWith({ a: 1, t: 987 });
     });
@@ -538,6 +583,11 @@ describe('HyperLiquidProvider - strategy order types', () => {
         success: false,
         orderId: placed.orderId,
         error: PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
+        errorCode: PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
+        errorDetails: {
+          code: PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
+          provider: 'hyperliquid',
+        },
       });
       expect(exchangeClient.twapCancel).not.toHaveBeenCalled();
 
@@ -582,7 +632,12 @@ describe('HyperLiquidProvider - strategy order types', () => {
       expect(result).toStrictEqual({
         success: false,
         orderId: '123',
-        error: 'Cancel unavailable',
+        error: PERPS_ERROR_CODES.UNKNOWN_ERROR,
+        errorCode: PERPS_ERROR_CODES.UNKNOWN_ERROR,
+        errorDetails: {
+          code: PERPS_ERROR_CODES.UNKNOWN_ERROR,
+          provider: 'hyperliquid',
+        },
       });
     });
 
@@ -730,6 +785,81 @@ describe('HyperLiquidProvider - strategy order types', () => {
       expect(infoClient.userTwapSliceFills).toHaveBeenCalledWith({
         user: userAddress,
       });
+    });
+
+    it('raises execution totals from slice fills while the venue still reports none', async () => {
+      const sliceFill = {
+        coin: 'ETH',
+        side: 'B',
+        startPosition: '0',
+        dir: 'Open Long',
+        closedPnl: '0',
+        crossed: true,
+        fee: '0.1',
+        feeToken: 'USDC',
+        twapId: 987,
+      };
+      useStrategyClients({
+        info: {
+          twapHistory: vi.fn().mockResolvedValue([
+            {
+              time: 1_700_000_030,
+              twapId: 987,
+              state: {
+                coin: 'ETH',
+                executedNtl: '0',
+                executedSz: '0',
+                minutes: 10,
+                randomize: false,
+                reduceOnly: false,
+                side: 'B',
+                sz: '1',
+                timestamp: startedAt,
+                user: userAddress,
+              },
+              status: { status: 'activated' },
+            },
+          ]),
+          userTwapSliceFills: vi.fn().mockResolvedValue([
+            {
+              twapId: 987,
+              fill: {
+                ...sliceFill,
+                px: '3000',
+                sz: '0.1',
+                time: startedAt + 30_000,
+                hash: '0x1',
+                oid: 11,
+                tid: 1,
+              },
+            },
+            {
+              twapId: 987,
+              fill: {
+                ...sliceFill,
+                px: '3010',
+                sz: '0.1',
+                time: startedAt + 60_000,
+                hash: '0x2',
+                oid: 12,
+                tid: 2,
+              },
+            },
+          ]),
+        },
+      });
+
+      expect(await provider.getTwapOrders()).toStrictEqual([
+        expect.objectContaining({
+          orderId: '987',
+          status: 'active',
+          executedSize: '0.2',
+          remainingSize: '0.8',
+          executedNotional: '601',
+          averagePrice: '3005',
+          fillProgressBps: 2000,
+        }),
+      ]);
     });
 
     it('deduplicates history and distinguishes an underfilled completion', async () => {
@@ -1007,8 +1137,18 @@ describe('HyperLiquidProvider - strategy order types', () => {
         }
         return Promise.resolve(createClearinghouseBalance(withdrawable));
       });
+      const cleanupStarted = createDeferred<void>();
+      const pendingCleanup = createDeferred<{ status: 'ok' }>();
+      const sendAsset = vi
+        .fn()
+        .mockResolvedValueOnce({ status: 'ok' })
+        .mockImplementationOnce(() => {
+          cleanupStarted.resolve();
+          return pendingCleanup.promise;
+        });
       useStrategyClients({
         exchange: {
+          sendAsset,
           twapOrder: vi.fn().mockImplementation(async () => {
             twapPlaced = true;
             return {
@@ -1055,15 +1195,6 @@ describe('HyperLiquidProvider - strategy order types', () => {
         useUnifiedAccount: false,
         initialAssetMapping: [['xyz:TSLA', 110000]],
       });
-      const cleanupStarted = createDeferred<void>();
-      const pendingCleanup = createDeferred<{ success: boolean }>();
-      const transfer = vi
-        .spyOn(provider, 'transferBetweenDexs')
-        .mockResolvedValueOnce({ success: true })
-        .mockImplementationOnce(() => {
-          cleanupStarted.resolve();
-          return pendingCleanup.promise;
-        });
 
       expect(
         await provider.placeOrder({
@@ -1076,14 +1207,14 @@ describe('HyperLiquidProvider - strategy order types', () => {
 
       const reads = [provider.getTwapOrders(), provider.getTwapOrders()];
       await cleanupStarted.promise;
-      expect(transfer).toHaveBeenCalledTimes(2);
-      pendingCleanup.resolve({ success: true });
+      expect(sendAsset).toHaveBeenCalledTimes(2);
+      pendingCleanup.resolve({ status: 'ok' });
       await Promise.all(reads);
 
-      expect(transfer).toHaveBeenCalledTimes(2);
+      expect(sendAsset).toHaveBeenCalledTimes(2);
     });
 
-    it('retries a failed HIP-3 collateral rebalance after provider recreation', async () => {
+    it('retries a failed HIP-3 collateral rebalance with fresh context after reconnect', async () => {
       let twapPlaced = false;
       const clearinghouseState = vi.fn().mockImplementation(({ dex }) => {
         let withdrawable = '1000';
@@ -1102,8 +1233,9 @@ describe('HyperLiquidProvider - strategy order types', () => {
           },
         };
       });
+      const sendAsset = vi.fn().mockResolvedValue({ status: 'ok' });
       useStrategyClients({
-        exchange: { twapOrder },
+        exchange: { sendAsset, twapOrder },
         info: {
           clearinghouseState,
           perpDexs: vi.fn().mockResolvedValue([null, { name: 'xyz' }]),
@@ -1139,9 +1271,6 @@ describe('HyperLiquidProvider - strategy order types', () => {
         useUnifiedAccount: false,
         initialAssetMapping: [['xyz:TSLA', 110000]],
       });
-      const initialTransfer = vi
-        .spyOn(provider, 'transferBetweenDexs')
-        .mockResolvedValue({ success: true });
 
       expect(
         await provider.placeOrder({
@@ -1151,28 +1280,22 @@ describe('HyperLiquidProvider - strategy order types', () => {
           twapDuration: 30,
         } satisfies OrderParams),
       ).toMatchObject({ success: true, orderId: '987' });
-      expect(initialTransfer).toHaveBeenCalledTimes(1);
+      expect(sendAsset).toHaveBeenCalledTimes(1);
       await provider.disconnect();
+      expect(await provider.initialize()).toMatchObject({ success: true });
+      sendAsset
+        .mockReset()
+        .mockResolvedValueOnce({ status: 'err' })
+        .mockResolvedValue({ status: 'ok' });
 
-      const recreatedProvider = createTestProvider({
-        hip3Enabled: true,
-        allowlistMarkets: ['xyz:*'],
-        useUnifiedAccount: false,
-        initialAssetMapping: [['xyz:TSLA', 110000]],
-      });
-      const rebalance = vi
-        .spyOn(recreatedProvider, 'transferBetweenDexs')
-        .mockResolvedValueOnce({ success: false, error: 'transfer failed' })
-        .mockResolvedValue({ success: true });
+      await provider.getTwapOrders();
+      expect(sendAsset).toHaveBeenCalledTimes(1);
 
-      await recreatedProvider.getTwapOrders();
-      expect(rebalance).toHaveBeenCalledTimes(1);
+      await provider.getTwapOrders();
+      expect(sendAsset).toHaveBeenCalledTimes(2);
 
-      await recreatedProvider.getTwapOrders();
-      expect(rebalance).toHaveBeenCalledTimes(2);
-
-      await recreatedProvider.getTwapOrders();
-      expect(rebalance).toHaveBeenCalledTimes(2);
+      await provider.getTwapOrders();
+      expect(sendAsset).toHaveBeenCalledTimes(2);
     });
   });
 
@@ -1485,6 +1608,42 @@ describe('HyperLiquidProvider - strategy order types', () => {
       expect(result.error).toBe(PERPS_ERROR_CODES.ORDER_REJECTED);
     });
 
+    it('corrects account support when every rung is rejected for multi-signature', async () => {
+      useStrategyClients({
+        exchange: {
+          order: vi.fn().mockResolvedValue({
+            status: 'ok',
+            response: {
+              data: {
+                statuses: [
+                  { error: 'Multi-sig required' },
+                  { error: 'Multi-sig required' },
+                  { error: 'Multi-sig required' },
+                ],
+              },
+            },
+          }),
+        },
+      });
+
+      const result = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'scale',
+        scaleMinPrice: '2000',
+        scaleMaxPrice: '3000',
+        scaleNumOrders: 3,
+      } satisfies OrderParams);
+
+      expect(result).toMatchObject({
+        success: false,
+        error: PERPS_ERROR_CODES.EXCHANGE_MULTI_SIG_REQUIRED,
+      });
+      expect(await provider.getAccountSupport()).toStrictEqual({
+        isSupported: false,
+        reason: 'multi_sig_account',
+      });
+    });
+
     it.each([
       ['missing', undefined],
       ['non-array', { resting: { oid: 11 } }],
@@ -1518,7 +1677,7 @@ describe('HyperLiquidProvider - strategy order types', () => {
         .mockResolvedValueOnce({
           status: 'ok',
           response: {
-            data: { statuses: [{ error: 'multi-sig required' }] },
+            data: { statuses: [{ error: 'cancel refused' }] },
           },
         })
         .mockResolvedValueOnce({
@@ -1616,6 +1775,61 @@ describe('HyperLiquidProvider - strategy order types', () => {
       expect(exchangeClient.approveBuilderFee).not.toHaveBeenCalled();
     });
 
+    /**
+     * The Scale group handle from a successful placement.
+     *
+     * @param placed - The placement result.
+     * @returns The group handle.
+     */
+    const requireScaleGroupHandle = (placed: OrderResult): string => {
+      if (!placed.orderId) {
+        throw new Error('Expected a Scale group handle');
+      }
+      return placed.orderId;
+    };
+
+    it('corrects account support when Scale cancellation requires multi-signature', async () => {
+      useStrategyClients({
+        exchange: {
+          order: vi.fn().mockResolvedValue(scaleStatuses),
+          cancel: vi.fn().mockResolvedValue({
+            status: 'ok',
+            response: {
+              data: {
+                statuses: [
+                  { error: 'Multi-sig required' },
+                  { error: 'Multi-sig required' },
+                  { error: 'Multi-sig required' },
+                ],
+              },
+            },
+          }),
+        },
+      });
+
+      const placed = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'scale',
+        scaleMinPrice: '2000',
+        scaleMaxPrice: '3000',
+        scaleNumOrders: 3,
+      } satisfies OrderParams);
+      const result = await provider.cancelOrder({
+        orderId: requireScaleGroupHandle(placed),
+        symbol: 'ETH',
+        orderType: 'scale',
+      });
+
+      expect(result).toMatchObject({
+        success: false,
+        error: PERPS_ERROR_CODES.ORDER_STRATEGY_CANCEL_INCOMPLETE,
+      });
+      expect(await provider.getAccountSupport()).toStrictEqual({
+        isSupported: false,
+        reason: 'multi_sig_account',
+      });
+    });
+
     it('does not restore a canceled group from a stale open-order cache', async () => {
       const { exchangeClient } = useStrategyClients({
         exchange: {
@@ -1674,6 +1888,11 @@ describe('HyperLiquidProvider - strategy order types', () => {
         success: false,
         orderId: placed.orderId,
         error: PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
+        errorCode: PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
+        errorDetails: {
+          code: PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
+          provider: 'hyperliquid',
+        },
       });
       expect(exchangeClient.cancel).toHaveBeenCalledTimes(1);
     });
@@ -1846,7 +2065,7 @@ describe('HyperLiquidProvider - strategy order types', () => {
           status: 'ok',
           response: {
             data: {
-              statuses: ['success', { error: 'multi-sig required' }, 'success'],
+              statuses: ['success', { error: 'cancel refused' }, 'success'],
             },
           },
         })
@@ -1901,6 +2120,188 @@ describe('HyperLiquidProvider - strategy order types', () => {
       expect(result.error).toBe(
         PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
       );
+    });
+  });
+
+  describe('skipped leverage verification for TWAP and Scale', () => {
+    it('skips updateLeverage for TWAP when a matching live frame is active', async () => {
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+      const { exchangeClient } = useStrategyClients();
+
+      const result = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'twap',
+        twapDuration: 30,
+        leverage: 5,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+
+      expect(result).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).not.toHaveBeenCalled();
+      expect(exchangeClient.twapOrder).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back to updateLeverage before TWAP dispatch on late invalidation', async () => {
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+      const { exchangeClient } = useStrategyClients();
+      const twapPaused = createDeferred<void>();
+      const releaseTwap = createDeferred<void>();
+
+      mockClientService.getExchangeClient.mockImplementation(
+        (beforeDispatch, hooks) =>
+          ({
+            ...exchangeClient,
+            twapOrder: vi.fn(async (params: unknown): Promise<unknown> => {
+              await hooks?.beforeSign?.();
+              twapPaused.resolve();
+              await releaseTwap.promise;
+              await beforeDispatch?.();
+              const response: unknown = await exchangeClient.twapOrder(params);
+              return response;
+            }),
+          }) as never,
+      );
+
+      const twapPromise = provider.placeOrder({
+        ...baseOrder,
+        orderType: 'twap',
+        twapDuration: 30,
+        leverage: 5,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+      await twapPaused.promise;
+      expect(exchangeClient.updateLeverage).not.toHaveBeenCalled();
+
+      // Competing 10x write invalidates the skipped 5x decision before dispatch.
+      const competingResult = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'market',
+        leverage: 10,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+      expect(competingResult).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).toHaveBeenCalledTimes(1);
+      expect(exchangeClient.updateLeverage).toHaveBeenNthCalledWith(1, {
+        asset: 1,
+        isCross: true,
+        leverage: 10,
+      });
+
+      releaseTwap.resolve();
+      const twapResult = await twapPromise;
+
+      expect(twapResult).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).toHaveBeenCalledTimes(2);
+      expect(exchangeClient.updateLeverage).toHaveBeenNthCalledWith(2, {
+        asset: 1,
+        isCross: true,
+        leverage: 5,
+      });
+      expect(exchangeClient.twapOrder).toHaveBeenCalledTimes(1);
+      expect(
+        exchangeClient.updateLeverage.mock.invocationCallOrder[1],
+      ).toBeLessThan(exchangeClient.twapOrder.mock.invocationCallOrder[0]);
+    });
+
+    it('skips updateLeverage for Scale when a matching live frame is active', async () => {
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+      const { exchangeClient } = useStrategyClients();
+
+      const result = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'scale',
+        scaleMinPrice: '2000',
+        scaleMaxPrice: '3000',
+        scaleNumOrders: 3,
+        leverage: 5,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+
+      expect(result).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).not.toHaveBeenCalled();
+      expect(exchangeClient.order).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back to updateLeverage before Scale dispatch on late invalidation', async () => {
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+      const { exchangeClient } = useStrategyClients();
+      const scalePaused = createDeferred<void>();
+      const releaseScale = createDeferred<void>();
+      const pauseFirstOrder = vi
+        .fn<() => Promise<void>>()
+        .mockImplementationOnce(async () => {
+          scalePaused.resolve();
+          await releaseScale.promise;
+        })
+        .mockResolvedValue(undefined);
+
+      mockClientService.getExchangeClient.mockImplementation(
+        (beforeDispatch, hooks) =>
+          ({
+            ...exchangeClient,
+            order: vi.fn(async (params: unknown): Promise<unknown> => {
+              await hooks?.beforeSign?.();
+              await pauseFirstOrder();
+              await beforeDispatch?.();
+              const response: unknown = await exchangeClient.order(params);
+              return response;
+            }),
+          }) as never,
+      );
+
+      const scalePromise = provider.placeOrder({
+        ...baseOrder,
+        orderType: 'scale',
+        scaleMinPrice: '2000',
+        scaleMaxPrice: '3000',
+        scaleNumOrders: 3,
+        leverage: 5,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+      await scalePaused.promise;
+      expect(exchangeClient.updateLeverage).not.toHaveBeenCalled();
+
+      // Competing 10x write invalidates the skipped 5x decision before dispatch.
+      const competingResult = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'market',
+        leverage: 10,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+      expect(competingResult).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).toHaveBeenCalledTimes(1);
+      expect(exchangeClient.updateLeverage).toHaveBeenNthCalledWith(1, {
+        asset: 1,
+        isCross: true,
+        leverage: 10,
+      });
+
+      releaseScale.resolve();
+      const scaleResult = await scalePromise;
+
+      expect(scaleResult).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).toHaveBeenCalledTimes(2);
+      expect(exchangeClient.updateLeverage).toHaveBeenNthCalledWith(2, {
+        asset: 1,
+        isCross: true,
+        leverage: 5,
+      });
+      expect(exchangeClient.order).toHaveBeenCalledTimes(2);
+      expect(
+        exchangeClient.updateLeverage.mock.invocationCallOrder[1],
+      ).toBeLessThan(exchangeClient.order.mock.invocationCallOrder[1]);
     });
   });
 });

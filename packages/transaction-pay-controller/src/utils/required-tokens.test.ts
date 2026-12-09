@@ -1,6 +1,6 @@
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { Hex } from '@metamask/utils';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { toHex } from '../../../controller-utils/src/index.js';
 import type { TransactionPayControllerMessenger } from '../types.js';
@@ -30,10 +30,6 @@ describe('Required Tokens Utils', () => {
   const getTokenBalanceMock = vi.mocked(getTokenBalance);
   const getTokenInfoMock = vi.mocked(getTokenInfo);
   const getTokenFiatRateMock = vi.mocked(getTokenFiatRate);
-
-  beforeEach(() => {
-    vi.resetAllMocks();
-  });
 
   describe('parseRequiredTokens', () => {
     describe('with requiredAssets', () => {
@@ -78,6 +74,31 @@ describe('Required Tokens Utils', () => {
             symbol: 'USDC',
           },
         ]);
+      });
+
+      it('keeps the asset ID the client declared for a required asset', () => {
+        getTokenInfoMock.mockReturnValue({ decimals: 6, symbol: 'USDC' });
+        getTokenBalanceMock.mockReturnValue('5000000');
+        getTokenFiatRateMock.mockReturnValue({
+          usdRate: '1',
+          fiatRate: '1',
+        });
+
+        const transactionMeta: TransactionMeta = {
+          ...TRANSACTION_META_MOCK,
+          requiredAssets: [
+            {
+              address: '0xabc123',
+              amount: '0x2DC6C0',
+              assetId: 'lighter:mainnet/perps:usdc',
+              standard: 'erc20',
+            },
+          ],
+        };
+
+        const [token] = parseRequiredTokens(transactionMeta, MESSENGER_MOCK);
+
+        expect(token.assetId).toBe('lighter:mainnet/perps:usdc');
       });
 
       it('returns multiple tokens from requiredAssets', () => {

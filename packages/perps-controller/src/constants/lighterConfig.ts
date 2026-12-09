@@ -47,8 +47,8 @@ export const LIGHTER_ENDPOINTS: LighterEndpoints = {
     ws: 'wss://mainnet.zklighter.elliot.ai/stream',
   },
   testnet: {
-    http: 'https://testnet.zklighter.elliot.ai',
-    ws: 'wss://testnet.zklighter.elliot.ai/stream',
+    http: 'https://api.testnet.lighter.xyz',
+    ws: 'wss://api.testnet.lighter.xyz/stream',
   },
 };
 
@@ -71,6 +71,9 @@ export function getLighterHttpEndpoint(network: LighterNetwork): string {
 export function getLighterWsEndpoint(network: LighterNetwork): string {
   return LIGHTER_ENDPOINTS[network].ws;
 }
+
+/** L2 transaction type: Transfer (funds move to another Lighter account). */
+export const LIGHTER_TX_TYPE_TRANSFER = 12;
 
 /** L2 transaction type: Withdraw (funds exit to L1). */
 export const LIGHTER_TX_TYPE_WITHDRAW = 13;
@@ -230,10 +233,87 @@ export const LIGHTER_FILL_REPLAY_LIMIT = 100;
  */
 export const LIGHTER_HTTP_TIMEOUT_MS = 10000;
 
+/** Default number of rows for a recent funding or fills read. */
+export const LIGHTER_HISTORY_DEFAULT_LIMIT = 50;
+
+/** Venue maximum per REST funding or fills page. */
+export const LIGHTER_HISTORY_MAX_PAGE_SIZE = 100;
+
+/** Keep one funding refresh from monopolizing the authenticated REST queue. */
+export const LIGHTER_FUNDING_PAGE_BUDGET = 5;
+
+/** Stop a cursor walk that never reaches the requested history boundary. */
+export const LIGHTER_HISTORY_PAGE_CAP = 100;
+
+/** Conservative REST body limit (venue maximum: 50 transactions). */
+export const LIGHTER_REST_BATCH_SIZE = 15;
+
+/** Must accommodate a full REST batch and previously persisted ledgers. */
+export const LIGHTER_NONCE_LEDGER_LIMIT = 16;
+
+/**
+ * Most trades `GET /api/v1/recentTrades` returns; a larger `limit` is rejected.
+ */
+export const LIGHTER_RECENT_TRADES_MAX_LIMIT = 100;
+
 /**
  * Interval for polling REST prices (no WS subscription in the POC)
  */
 export const LIGHTER_PRICE_POLLING_INTERVAL_MS = 5000;
+
+/**
+ * Standard-account REST budget: Lighter allows 60 requests per minute per IP
+ * and per L1 address, and answers 429 or 405 above it.
+ */
+export const LIGHTER_REST_REQUESTS_PER_MINUTE = 60;
+
+/** Sliding window the REST budget is counted over. */
+export const LIGHTER_REST_BUDGET_WINDOW_MS = 60_000;
+
+/** First cooldown after a 429/405 without Retry-After; doubles per strike. */
+export const LIGHTER_RATE_LIMIT_BASE_COOLDOWN_MS = 1_000;
+
+/** Longest cooldown after repeated 429/405 responses. */
+export const LIGHTER_RATE_LIMIT_MAX_COOLDOWN_MS = 60_000;
+
+/** Consecutive 5xx responses after which Lighter health reports degraded. */
+export const LIGHTER_SERVER_ERROR_DEGRADED_THRESHOLD = 3;
+
+// ============================================================================
+// WebSocket stream lifecycle
+// ============================================================================
+
+/**
+ * Wait after a channel's last listener leaves before unsubscribing it, so
+ * quick back-and-forth between markets does not churn frames (Lighter counts
+ * them against 200 messages per minute per IP).
+ */
+export const LIGHTER_CHANNEL_RELEASE_DELAY_MS = 5_000;
+
+/** Default time the shared socket stays open after its last listener leaves. */
+export const LIGHTER_SOCKET_IDLE_CLOSE_MS = 30_000;
+
+/** First reconnect delay after the socket drops; doubles per attempt. */
+export const LIGHTER_RECONNECT_BASE_DELAY_MS = 1_000;
+
+/** Longest reconnect delay. */
+export const LIGHTER_RECONNECT_MAX_DELAY_MS = 30_000;
+
+/** How long the socket may stay down with listeners before health degrades. */
+export const LIGHTER_SOCKET_DOWN_GRACE_MS = 10_000;
+
+/** Bounded discovery while Lighter account streams await a first deposit. */
+export const LIGHTER_ACCOUNT_DISCOVERY_CONFIG = {
+  InitialIntervalMs: 3_000,
+  MaxIntervalMs: 15_000,
+  DeadlineMs: 180_000,
+} as const;
+
+/** Bounded re-mint when a reconnect fails to re-subscribe the orders channel. */
+export const LIGHTER_ORDERS_RESUBSCRIBE_RETRY = {
+  DelayMs: 5_000,
+  MaxAttempts: 3,
+} as const;
 
 /**
  * Maximum leverage placeholder until per-market margin fractions are wired.
@@ -328,6 +408,41 @@ export function fromLighterInteger(value: number, decimals: number): number {
 }
 
 /**
+ * Check the size precision accepted by the maker sizing calculation.
+ *
+ * @param decimals - Venue size decimals.
+ * @returns Whether the value can be used as a size precision.
+ */
+export function isLighterOrderSizeDecimals(decimals: number): boolean {
+  // Number.toFixed accepts up to 100 fractional digits.
+  return Number.isSafeInteger(decimals) && decimals >= 0 && decimals <= 100;
+}
+
+/**
+ * Read both maker minimums as a pair. Sizing requires both values.
+ *
+ * @param market - Market metadata from `orderBooks`.
+ * @returns The parsed minimums, or null when either is invalid.
+ */
+export function getLighterMakerMinimums(
+  market: Pick<LighterOrderBookMeta, 'minBaseAmount' | 'minQuoteAmount'>,
+): { minBase: number; minQuote: number } | null {
+  const minBase = parseLighterStrictDecimal(market.minBaseAmount);
+  const minQuote = parseLighterStrictDecimal(market.minQuoteAmount);
+  if (
+    minBase === null ||
+    !Number.isFinite(minBase) ||
+    minBase <= 0 ||
+    minQuote === null ||
+    !Number.isFinite(minQuote) ||
+    minQuote <= 0
+  ) {
+    return null;
+  }
+  return { minBase, minQuote };
+}
+
+/**
  * Compute the minimum order base size for a market that satisfies both
  * `minBaseAmount` and `minQuoteAmount` at a given price.
  *
@@ -342,24 +457,18 @@ export function computeLighterMinOrderSize(
   >,
   price: number,
 ): number {
-  const minBase = parseLighterStrictDecimal(market.minBaseAmount);
-  const minQuote = parseLighterStrictDecimal(market.minQuoteAmount);
+  const minimums = getLighterMakerMinimums(market);
   if (
-    minBase === null ||
-    !Number.isFinite(minBase) ||
-    minBase <= 0 ||
-    minQuote === null ||
-    !Number.isFinite(minQuote) ||
-    minQuote <= 0 ||
+    minimums === null ||
     !Number.isFinite(price) ||
     price <= 0 ||
-    !Number.isSafeInteger(market.supportedSizeDecimals) ||
-    market.supportedSizeDecimals < 0
+    !isLighterOrderSizeDecimals(market.supportedSizeDecimals)
   ) {
     throw new Error(
       `${LIGHTER_DATA_INTEGRITY_PREFIX} invalid market minimum-size metadata`,
     );
   }
+  const { minBase, minQuote } = minimums;
   const step = 10 ** -market.supportedSizeDecimals;
   const byQuote = minQuote / price;
   const raw = Math.max(minBase, byQuote);
@@ -419,6 +528,11 @@ export const LIGHTER_MAX_MARKET_ID = 65535;
 export const LIGHTER_MAX_BASE_AMOUNT = '281474976710655';
 /** Inclusive uint48 client-order identity bound. */
 export const LIGHTER_MAX_CLIENT_ORDER_INDEX = '281474976710655';
+/**
+ * Bits 47..32 of the client order index of MetaMask stop loss and take profit
+ * orders. notify-perps decodes the same value from fills, so it must not change.
+ */
+export const LIGHTER_METAMASK_TAG_PREFIX = 0xa5c3;
 export const LIGHTER_MAX_ORDER_PRICE = '4294967295';
 export const LIGHTER_MAX_ORDER_ID = '1152921504606846975';
 export const LIGHTER_MAX_DECIMALS = 255;

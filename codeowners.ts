@@ -1,9 +1,5 @@
 // This file defines the mapping between GitHub teams and the packages they
 // codeown within this repo (and defines other, custom codeowner rules).
-//
-// Please keep the teams referenced in this file synchronized with the
-// `teams.json` file in the repository root. That file is used for some
-// automated workflows.
 
 import type { CodeownersConfig } from './scripts/manage-codeowners/types.js';
 
@@ -131,7 +127,7 @@ const config = {
       teams: ['@MetaMask/earn'],
     },
     'eip-5792-middleware': {
-      teams: ['@MetaMask/core-platform'],
+      teams: ['@MetaMask/confirmations', '@MetaMask/core-platform'],
     },
     'eip-7702-internal-rpc-middleware': {
       teams: ['@MetaMask/delegation', '@MetaMask/core-platform'],
@@ -149,6 +145,9 @@ const config = {
       teams: ['@MetaMask/core-platform'],
     },
     'eth-json-rpc-provider': {
+      teams: ['@MetaMask/core-platform'],
+    },
+    'eth-sig-util': {
       teams: ['@MetaMask/core-platform'],
     },
     foundryup: {
@@ -178,6 +177,9 @@ const config = {
     'json-rpc-middleware-stream': {
       teams: ['@MetaMask/core-platform'],
     },
+    'key-tree': {
+      teams: ['@MetaMask/core-platform'],
+    },
     'keyring-controller': {
       teams: ['@MetaMask/accounts-engineers', '@MetaMask/core-platform'],
       initializationPath: 'keyring-controller',
@@ -197,7 +199,7 @@ const config = {
       teams: ['@MetaMask/confirmations'],
       initializationPath: 'logging-controller',
     },
-    'marketing-consent-controller': {
+    'marketing-consent-sync-service': {
       teams: ['@MetaMask/engagement'],
     },
     'message-manager': {
@@ -221,8 +223,11 @@ const config = {
     'money-account-controller': {
       teams: ['@MetaMask/accounts-engineers'],
     },
-    'money-account-mfa-whitelist': {
+    'money-account-lifecycle-controller': {
       teams: ['@MetaMask/earn'],
+    },
+    'money-account-mfa-whitelist': {
+      teams: ['@MetaMask/earn', '@MetaMask/mfa-team'],
     },
     'money-account-upgrade-controller': {
       teams: ['@MetaMask/earn', '@MetaMask/delegation'],
@@ -253,11 +258,15 @@ const config = {
       teams: ['@MetaMask/core-platform'],
     },
     'network-controller': {
-      teams: ['@MetaMask/core-platform', '@MetaMask/metamask-assets'],
+      teams: [
+        '@MetaMask/core-platform',
+        '@MetaMask/metamask-assets',
+        '@MetaMask/networks',
+      ],
       initializationPath: 'network-controller',
     },
     'network-enablement-controller': {
-      teams: ['@MetaMask/metamask-assets'],
+      teams: ['@MetaMask/metamask-assets', '@MetaMask/networks'],
       initializationPath: 'network-enablement-controller',
     },
     'node-utils': {
@@ -296,7 +305,11 @@ const config = {
       teams: ['@MetaMask/accounts-engineers'],
     },
     'profile-metrics-controller': {
-      teams: ['@MetaMask/mobile-platform', '@MetaMask/extension-platform'],
+      teams: [
+        '@MetaMask/mobile-platform',
+        '@MetaMask/extension-platform',
+        '@MetaMask/accounts-engineers',
+      ],
     },
     'profile-sync-controller': {
       teams: ['@MetaMask/accounts-engineers'],
@@ -342,6 +355,7 @@ const config = {
     },
     'signature-controller': {
       teams: ['@MetaMask/confirmations'],
+      initializationPath: 'signature-controller',
     },
     'smart-transactions-controller': {
       teams: ['@MetaMask/transactions'],
@@ -397,9 +411,6 @@ const config = {
     'type-utils': {
       teams: ['@MetaMask/core-platform'],
     },
-    'user-operation-controller': {
-      teams: ['@MetaMask/confirmations'],
-    },
     utils: {
       teams: ['@MetaMask/core-platform'],
     },
@@ -414,14 +425,14 @@ const config = {
     },
   },
   overrides: [
-    { pattern: '/.github/', owners: ['@MetaMask/core-platform'] },
+    { pattern: '/.github/', primaryOwners: ['@MetaMask/core-platform'] },
     {
       pattern: '/packages/eth-json-rpc-middleware/src/methods',
-      owners: ['@MetaMask/confirmations', '@MetaMask/core-platform'],
+      primaryOwners: ['@MetaMask/confirmations', '@MetaMask/core-platform'],
     },
     {
       pattern: '/packages/eth-json-rpc-middleware/src/wallet.*',
-      owners: ['@MetaMask/confirmations', '@MetaMask/core-platform'],
+      primaryOwners: ['@MetaMask/confirmations', '@MetaMask/core-platform'],
     },
   ],
 } satisfies CodeownersConfig;

@@ -1,18 +1,37 @@
 import { Interface } from '@ethersproject/abi';
 import type { AssetsControllerState } from '@metamask/assets-controller';
 import { abiERC20 } from '@metamask/metamask-eth-abis';
-import { createModuleLogger } from '@metamask/utils';
+import {
+  createModuleLogger,
+  hexToBigInt,
+  KnownCaipNamespace,
+  numberToHex,
+  parseCaipAssetType,
+  toCaipAssetType,
+} from '@metamask/utils';
 import type { CaipAssetType, Hex } from '@metamask/utils';
-import { hexToBigInt, toCaipAssetType } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import {
+  ARBITRUM_USDC_ADDRESS,
+  CHAIN_ID_ARBITRUM,
   CHAIN_ID_POLYGON,
   NATIVE_TOKEN_ADDRESS,
   SLIP44_COIN_TYPE_BY_CHAIN,
 } from '../constants.js';
 import { projectLogger } from '../logger.js';
-import type { FiatRates, TransactionPayControllerMessenger } from '../types.js';
+import { SERVER_HYPERLIQUID_PERPS_USDC_ASSET } from '../strategy/server/constants.js';
+import {
+  isLighterAsset,
+  LIGHTER_USDC_STAND_IN_ASSET_ID,
+} from '../strategy/server/lighter.js';
+import type {
+  EvmPaymentToken,
+  FiatRates,
+  QuoteRequest,
+  TransactionPayControllerMessenger,
+  TransactionPaymentToken,
+} from '../types.js';
 import { getStablecoins, isChainExcludedFromInfura } from './feature-flags.js';
 import { rpcRequest } from './provider.js';
 
@@ -45,6 +64,196 @@ export function isSameToken(
     token1.address.toLowerCase() === token2.address.toLowerCase() &&
     token1.chainId === token2.chainId
   );
+}
+
+/**
+ * Check if a payment token is on a non-EVM chain.
+ *
+ * The chain is derived from the CAIP-19 asset type of the payment token.
+ *
+ * @param paymentToken - Payment token to check.
+ * @returns True if the payment token is a non-EVM payment token.
+ */
+export function isNonEvmPaymentToken(
+  paymentToken: TransactionPaymentToken,
+): boolean {
+  return !getEvmAsset(paymentToken.assetId);
+}
+
+/**
+ * Check if the source asset of a quote request is on an EVM chain.
+ *
+ * Strategies use it to support or reject a request and to select their
+ * execution path, which is the only place the source protocol matters.
+ *
+ * @param request - Quote request to check.
+ * @returns True if the source asset is on an EVM chain.
+ */
+export function isEvmQuoteRequest(
+  request: Pick<QuoteRequest, 'sourceAssetId'>,
+): boolean {
+  return Boolean(getEvmAsset(request.sourceAssetId));
+}
+
+/**
+ * Check if the source and target of a quote request are EVM assets that
+ * stand for themselves.
+ *
+ * A request with a `targetAssetIdOverride`, such as a Lighter or Hyperliquid
+ * perps balance, has an EVM target token that only stands in for the declared
+ * asset. Only strategies that read the override can quote it, so the others
+ * must reject it rather than deliver the stand-in token.
+ *
+ * @param request - Quote request to check.
+ * @returns True if the source is an EVM asset and the target has no declared override.
+ */
+export function isDirectEvmQuoteRequest(
+  request: Pick<QuoteRequest, 'sourceAssetId' | 'targetAssetIdOverride'>,
+): boolean {
+  return isEvmQuoteRequest(request) && !request.targetAssetIdOverride;
+}
+
+/**
+ * Get the Hex chain ID and token address of the EVM source asset of a quote
+ * request, as used by the EVM quote and execution paths.
+ *
+ * @param request - Quote request.
+ * @returns The Hex chain ID and token address derived from `sourceAssetId`.
+ */
+export function getEvmQuoteSource(
+  request: Pick<QuoteRequest, 'sourceAssetId'>,
+): { chainId: Hex; tokenAddress: Hex } {
+  const evmAsset = getEvmAsset(request.sourceAssetId);
+
+  if (!evmAsset) {
+    throw new Error(
+      `Unsupported non-EVM source asset: ${request.sourceAssetId}`,
+    );
+  }
+
+  return { chainId: evmAsset.chainId, tokenAddress: evmAsset.address };
+}
+
+/**
+ * Derive the Hex chain ID and token address of an EVM CAIP-19 asset type.
+ *
+ * A `slip44` native asset maps to the chain's native token address, so the
+ * result matches the address the EVM quote and balance paths expect.
+ *
+ * @param assetId - CAIP-19 asset type.
+ * @returns The Hex chain ID and token address, or undefined if the asset is
+ * not on an EVM chain.
+ */
+export function getEvmAsset(
+  assetId: CaipAssetType,
+): { address: Hex; chainId: Hex } | undefined {
+  const { chain, assetNamespace, assetReference } = parseCaipAssetType(assetId);
+
+  if (chain.namespace !== KnownCaipNamespace.Eip155) {
+    return undefined;
+  }
+
+  const chainId = numberToHex(Number(chain.reference));
+
+  const address =
+    assetNamespace === 'slip44'
+      ? getNativeToken(chainId)
+      : (assetReference as Hex);
+
+  return { address, chainId };
+}
+
+/**
+ * Add the Hex chain ID and token address derived from its asset type to an
+ * EVM payment token.
+ *
+ * @param paymentToken - Payment token, if any.
+ * @returns The payment token with its derived chain ID and address, or
+ * undefined if no payment token is provided or it is not an EVM token.
+ */
+export function getEvmPaymentToken(
+  paymentToken: TransactionPaymentToken | undefined,
+): EvmPaymentToken | undefined {
+  const evmAsset = paymentToken && getEvmAsset(paymentToken.assetId);
+
+  return evmAsset && { ...paymentToken, ...evmAsset };
+}
+
+/**
+ * Check if an asset is the Hyperliquid perps balance.
+ *
+ * @param assetId - CAIP-19 asset type, if any.
+ * @returns Whether the asset is the Hyperliquid perps balance.
+ */
+export function isHyperliquidAsset(assetId: string | undefined): boolean {
+  return assetId === SERVER_HYPERLIQUID_PERPS_USDC_ASSET;
+}
+
+/**
+ * Check if an asset is a perps balance that is not in `AssetsController`: the
+ * Lighter or the Hyperliquid perps balance.
+ *
+ * @param assetId - CAIP-19 asset type, if any.
+ * @returns Whether the asset is a perps balance.
+ */
+export function isPerpsBalanceAsset(assetId: string | undefined): boolean {
+  return isLighterAsset(assetId) || isHyperliquidAsset(assetId);
+}
+
+/**
+ * CAIP-19 asset type of Arbitrum USDC, which stands in for the Hyperliquid
+ * perps balance where the quote request needs an EVM asset.
+ */
+export const HYPERLIQUID_USDC_STAND_IN_ASSET_ID = buildCaipAssetType(
+  CHAIN_ID_ARBITRUM,
+  ARBITRUM_USDC_ADDRESS,
+);
+
+/**
+ * Get the EVM asset that stands in for a perps balance: mainnet USDC for the
+ * Lighter balance and Arbitrum USDC for the Hyperliquid balance. Its chain and
+ * address identify the asset in a quote request, and `AssetsController` prices
+ * it.
+ *
+ * @param assetId - CAIP-19 asset type.
+ * @returns The stand-in asset, or the asset itself if it is not a perps
+ * balance.
+ */
+export function getPerpsBalanceStandInAssetId(
+  assetId: CaipAssetType,
+): CaipAssetType {
+  if (isLighterAsset(assetId)) {
+    return LIGHTER_USDC_STAND_IN_ASSET_ID;
+  }
+
+  return isHyperliquidAsset(assetId)
+    ? HYPERLIQUID_USDC_STAND_IN_ASSET_ID
+    : assetId;
+}
+
+/**
+ * Get the EVM payment token that stands in for the destination of a post-quote
+ * flow, which the quote request needs to identify the target token.
+ *
+ * A Lighter perps balance is stood in for by mainnet USDC and a Hyperliquid
+ * perps balance by Arbitrum USDC, which `AssetsController` prices.
+ *
+ * @param paymentToken - Payment token, if any.
+ * @returns The payment token with the chain ID and address that identify the
+ * target, or undefined if it is neither an EVM token nor a perps balance.
+ */
+export function getPostQuoteDestinationToken(
+  paymentToken: TransactionPaymentToken | undefined,
+): EvmPaymentToken | undefined {
+  if (!paymentToken || !isPerpsBalanceAsset(paymentToken.assetId)) {
+    return getEvmPaymentToken(paymentToken);
+  }
+
+  const standIn = getEvmAsset(
+    getPerpsBalanceStandInAssetId(paymentToken.assetId),
+  );
+
+  return standIn && { ...paymentToken, ...standIn };
 }
 
 /**
@@ -83,21 +292,84 @@ export function getTokenBalance(
     return '0';
   }
 
-  const amount = assetsBalance[accountId]?.[assetId]?.amount;
+  return getRawBalance(assetsBalance, assetsInfo, accountId, assetId);
+}
 
-  if (amount === undefined) {
-    return '0';
+/**
+ * Get the balance of a CAIP-19 asset held by an `InternalAccount`.
+ *
+ * @param messenger - Controller messenger.
+ * @param walletAccountId - ID of the `InternalAccount` holding the asset.
+ * @param assetId - CAIP-19 asset type as keyed in `AssetsController` state.
+ * @returns Raw asset balance as a decimal string.
+ */
+export function getAssetBalance(
+  messenger: TransactionPayControllerMessenger,
+  walletAccountId: string,
+  assetId: CaipAssetType,
+): string {
+  const { assetsBalance, assetsInfo } = messenger.call(
+    'AssetsController:getState',
+  );
+
+  return getRawBalance(assetsBalance, assetsInfo, walletAccountId, assetId);
+}
+
+/**
+ * Get the decimals and symbol for a CAIP-19 asset.
+ *
+ * @param messenger - Controller messenger.
+ * @param assetId - CAIP-19 asset type as keyed in `AssetsController` state.
+ * @returns The asset decimals and symbol, or undefined if the asset is not found.
+ */
+export function getAssetInfo(
+  messenger: TransactionPayControllerMessenger,
+  assetId: CaipAssetType,
+): { decimals: number; symbol: string } | undefined {
+  const { assetsInfo } = messenger.call('AssetsController:getState');
+  const asset = assetsInfo[assetId];
+
+  if (!asset) {
+    return undefined;
   }
 
-  // AssetsController stores human-readable decimal amounts, whereas callers of
-  // this function expect raw base units. Shift by the token decimals to convert.
-  // The asset ID resolved above is a key of `assetsInfo`, so its metadata is
-  // read from the snapshot already in hand rather than re-fetched.
-  const { decimals } = assetsInfo[assetId];
+  return { decimals: Number(asset.decimals), symbol: asset.symbol };
+}
 
-  return new BigNumber(amount)
-    .shiftedBy(Number(decimals))
-    .toFixed(0, BigNumber.ROUND_DOWN);
+/**
+ * Get the fiat rates for a CAIP-19 asset.
+ *
+ * Configured EVM stablecoins are priced at exactly 1 USD. A perps balance is
+ * not in `AssetsController`, so it is priced as the USDC that stands in for it.
+ *
+ * @param messenger - Controller messenger.
+ * @param assetId - CAIP-19 asset type as keyed in `AssetsController` state.
+ * @returns An object containing the USD and fiat rates, or undefined if rates are not available.
+ */
+export function getAssetFiatRate(
+  messenger: TransactionPayControllerMessenger,
+  assetId: CaipAssetType,
+): FiatRates | undefined {
+  const { assetsPrice } = messenger.call('AssetsController:getState');
+  const pricedAssetId = getPerpsBalanceStandInAssetId(assetId);
+  const price = assetsPrice[pricedAssetId];
+
+  if (price?.assetPriceType !== 'fungible') {
+    return undefined;
+  }
+
+  const evmAsset = getEvmAsset(pricedAssetId);
+
+  const isStablecoin =
+    evmAsset &&
+    getStablecoins(messenger)[evmAsset.chainId]?.includes(
+      evmAsset.address.toLowerCase() as Hex,
+    );
+
+  return {
+    fiatRate: String(price.price),
+    usdRate: isStablecoin ? '1' : String(price.usdPrice),
+  };
 }
 
 /**
@@ -299,6 +571,43 @@ export async function getLiveTokenBalance(
 }
 
 /**
+ * Read the live on-chain token balance, returning `undefined` instead of
+ * throwing when the RPC request fails.
+ *
+ * An RPC failure means the balance is *unknown*, which is not the same as the
+ * balance being *insufficient*. Callers use the balance to fail fast before
+ * simulation and submission; when it cannot be read they should skip that
+ * optimisation rather than block the user, since simulation and the on-chain
+ * transaction still catch a genuine shortfall.
+ *
+ * @param messenger - Controller messenger.
+ * @param account - Address of the account.
+ * @param chainId - Chain ID.
+ * @param tokenAddress - Address of the token contract.
+ * @returns Raw token balance as a decimal string, or `undefined` if the
+ * balance could not be read.
+ */
+export async function getLiveTokenBalanceOrUndefined(
+  messenger: TransactionPayControllerMessenger,
+  account: Hex,
+  chainId: Hex,
+  tokenAddress: Hex,
+): Promise<string | undefined> {
+  try {
+    return await getLiveTokenBalance(messenger, account, chainId, tokenAddress);
+  } catch (error) {
+    log('Could not read live token balance, skipping balance check', {
+      account,
+      chainId,
+      error,
+      tokenAddress,
+    });
+
+    return undefined;
+  }
+}
+
+/**
  * Request a balance using the `pending` block tag, falling back to `latest`
  * if the `pending` query throws.
  *
@@ -407,6 +716,37 @@ export function normalizeTokenAddress(
   }
 
   return tokenAddress;
+}
+
+/**
+ * Read a raw balance from `AssetsController` state.
+ *
+ * `AssetsController` stores human-readable decimal amounts, whereas callers
+ * expect raw base units, so the amount is shifted by the asset decimals.
+ *
+ * @param assetsBalance - Asset balances keyed by account ID and CAIP-19 ID.
+ * @param assetsInfo - Asset metadata keyed by CAIP-19 ID.
+ * @param accountId - ID of the `InternalAccount` holding the asset.
+ * @param assetId - CAIP-19 asset type as keyed in state.
+ * @returns Raw balance as a decimal string, or `'0'` if no balance or asset
+ * metadata is stored.
+ */
+function getRawBalance(
+  assetsBalance: AssetsControllerState['assetsBalance'],
+  assetsInfo: AssetsControllerState['assetsInfo'],
+  accountId: string,
+  assetId: CaipAssetType,
+): string {
+  const amount = assetsBalance[accountId]?.[assetId]?.amount;
+  const decimals = assetsInfo[assetId]?.decimals;
+
+  if (amount === undefined || decimals === undefined) {
+    return '0';
+  }
+
+  return new BigNumber(amount)
+    .shiftedBy(Number(decimals))
+    .toFixed(0, BigNumber.ROUND_DOWN);
 }
 
 /**

@@ -1,10 +1,16 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { is } from '@metamask/superstruct';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mocked } from 'vitest';
 
 import { TERMINAL_API_CONFIG } from '../../../src/constants/perpsConfig.js';
+import { groupMarketsByMarketKey } from '../../../src/index.js';
 import { MarketDataService } from '../../../src/services/MarketDataService.js';
-import { TerminalMarketService } from '../../../src/services/TerminalMarketService.js';
+import {
+  GlobalSnapshotMarketStruct,
+  TerminalMarketService,
+} from '../../../src/services/TerminalMarketService.js';
 import type { PerpsPlatformDependencies } from '../../../src/types/index.js';
+import { getPerpsWatchlistReferences } from '../../../src/utils/marketUtils.js';
 import { createMockHyperLiquidProvider } from '../../helpers/providerMocks.js';
 import { createMockInfrastructure } from '../../helpers/serviceMocks.js';
 
@@ -117,10 +123,6 @@ describe('TerminalMarketService', () => {
     mockDeps = createMockInfrastructure();
     service = new TerminalMarketService(mockDeps);
     vi.clearAllMocks();
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
   });
 
   describe('fetchMarkets', () => {
@@ -561,6 +563,7 @@ describe('TerminalMarketService', () => {
         markets: [
           {
             id: 'btc-hyperliquid-mainnet',
+            providerId: 'hyperliquid',
             symbol: 'BTC',
             name: 'Bitcoin',
             description: 'Original cryptocurrency',
@@ -583,12 +586,19 @@ describe('TerminalMarketService', () => {
             tags: ['top-10'],
             categories: ['crypto'],
             listedAt: 1_600_000_000_000,
+            iconUrl: 'https://example.com/btc.png',
             trend: [
               [SNAPSHOT_NOW - 3_600_000, '49000'],
               [SNAPSHOT_NOW - 1_000, '50000'],
             ],
             dataSource: 'terminal-global-snapshot-mark',
             sourceExpiresAt: SNAPSHOT_NOW + 28_000,
+            numericValues: {
+              price: 50000,
+              change24hPercent: 0.25,
+              volume: 1000000,
+              openInterest: 1000000,
+            },
           },
         ],
         marketInfos: [
@@ -607,7 +617,7 @@ describe('TerminalMarketService', () => {
       );
     });
 
-    it('keeps main first when canonicalizing requested DEXes', async () => {
+    it('sorts requested DEXes as the backend canonicalizes them', async () => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValue({
         ok: false,
         status: 503,
@@ -623,10 +633,88 @@ describe('TerminalMarketService', () => {
       ).rejects.toThrow('Terminal global snapshot returned 503');
 
       expect(globalThis.fetch).toHaveBeenCalledWith(
-        'https://terminal.test-api.cx.metamask.io/v4/perpetuals?provider=hyperliquid&network=mainnet&dexes=main%2Cflx',
+        'https://terminal.test-api.cx.metamask.io/v4/perpetuals?provider=hyperliquid&network=mainnet&dexes=flx%2Cmain',
         expect.objectContaining({ method: 'GET' }),
       );
     });
+
+    it('accepts a DEX set without main', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        okJsonResponse(
+          createGlobalSnapshot({
+            network: 'testnet',
+            enabledDexes: ['ignp'],
+            fingerprint:
+              'sha256:1fea1ee60ef653237f7484bbeabf2e03fba90ad7f4acb7e62c34d804d25a4e5b',
+            markets: [
+              createSnapshotMarket({
+                id: 'ignp:aapl-hyperliquid-testnet',
+                symbol: 'ignp:AAPL',
+                network: 'testnet',
+                dex: 'ignp',
+              }),
+            ],
+          }),
+        ),
+      );
+
+      const result = await service.fetchGlobalSnapshot({
+        provider: 'hyperliquid',
+        network: 'testnet',
+        enabledDexes: ['ignp'],
+      });
+
+      expect(globalThis.fetch).toHaveBeenCalledWith(
+        expect.stringContaining('network=testnet&dexes=ignp'),
+        expect.anything(),
+      );
+      expect(result.markets.map((market) => market.symbol)).toStrictEqual([
+        'ignp:AAPL',
+      ]);
+    });
+
+    it.each([[['ignp', 'main']], [['main', 'ignp']]])(
+      'accepts the %j DEX set in the backend order',
+      async (enabledDexes) => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+          okJsonResponse(
+            createGlobalSnapshot({
+              network: 'testnet',
+              enabledDexes: ['ignp', 'main'],
+              fingerprint:
+                'sha256:3ef43ef0f131b9371dd7573a789a59d693e75a2e7e8a249709727ba8d3672b2f',
+              markets: [
+                createSnapshotMarket({
+                  id: 'ignp:aapl-hyperliquid-testnet',
+                  symbol: 'ignp:AAPL',
+                  network: 'testnet',
+                  dex: 'ignp',
+                }),
+                createSnapshotMarket({
+                  id: 'btc-hyperliquid-testnet',
+                  network: 'testnet',
+                }),
+              ],
+            }),
+          ),
+        );
+
+        const result = await service.fetchGlobalSnapshot({
+          provider: 'hyperliquid',
+          network: 'testnet',
+          enabledDexes,
+        });
+
+        expect(globalThis.fetch).toHaveBeenCalledWith(
+          expect.stringContaining('dexes=ignp%2Cmain'),
+          expect.anything(),
+        );
+        expect(result.markets.map((market) => market.symbol)).toStrictEqual([
+          'ignp:AAPL',
+          'BTC',
+        ]);
+      },
+    );
 
     it('maps a snapshot with unknown envelope and market fields', async () => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValue(
@@ -700,6 +788,31 @@ describe('TerminalMarketService', () => {
           marginTableId: 0,
           marginMode: 'noCross',
         },
+      ]);
+    });
+
+    it('accepts the venue normal margin mode as no restriction', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        okJsonResponse(
+          createGlobalSnapshot({
+            markets: [
+              createSnapshotMarket({
+                onlyIsolated: false,
+                marginMode: 'normal',
+              }),
+            ],
+          }),
+        ),
+      );
+
+      const result = await service.fetchGlobalSnapshot({
+        provider: 'hyperliquid',
+        network: 'mainnet',
+        enabledDexes: ['main'],
+      });
+
+      expect(result.marketInfos).toStrictEqual([
+        { name: 'BTC', szDecimals: 5, maxLeverage: 50, marginTableId: 0 },
       ]);
     });
 
@@ -996,6 +1109,138 @@ describe('TerminalMarketService', () => {
           enabledDexes: ['main'],
         }),
       ).rejects.toThrow('failed schema validation');
+    });
+
+    // `GlobalSnapshotMarketStruct` is the row schema. Whatever it rejects, the
+    // service must reject with the schema error, whichever way rows are checked.
+    const MISSING = Symbol('missing');
+    const BAD_VALUES: unknown[] = [
+      MISSING,
+      null,
+      0,
+      '',
+      'x',
+      '1',
+      [],
+      {},
+      true,
+    ];
+    const BAD_TRENDS: unknown[] = [
+      [[1, '1', 1]],
+      [[1]],
+      [['1', 1]],
+      [1],
+      [null],
+      'x',
+    ];
+    const schemaKeys = Object.keys(GlobalSnapshotMarketStruct.schema);
+    const mutatedMarkets: [string, unknown][] = [
+      ...schemaKeys.flatMap((key) =>
+        BAD_VALUES.map((value): [string, unknown] => {
+          const { [key]: _removed, ...rest } = createSnapshotMarket();
+          const market = value === MISSING ? rest : { ...rest, [key]: value };
+          return [
+            `${key}=${value === MISSING ? 'missing' : JSON.stringify(value)}`,
+            market,
+          ];
+        }),
+      ),
+      ...BAD_TRENDS.map((trend): [string, unknown] => [
+        `trend=${JSON.stringify(trend)}`,
+        createSnapshotMarket({ trend }),
+      ]),
+      [
+        'marginMode=crossOnly',
+        createSnapshotMarket({ marginMode: 'crossOnly' }),
+      ],
+      ['row=null', null],
+      ['row="BTC"', 'BTC'],
+      ['row=[]', []],
+    ];
+
+    it('covers every field of the market schema', () => {
+      expect(schemaKeys).toHaveLength(33);
+    });
+
+    const schemaRejected = mutatedMarkets.filter(
+      ([, market]) => !is(market, GlobalSnapshotMarketStruct),
+    );
+    const schemaAccepted = mutatedMarkets.filter(([, market]) =>
+      is(market, GlobalSnapshotMarketStruct),
+    );
+
+    it.each(schemaRejected)(
+      'rejects what the market schema rejects: %s',
+      async (_name, market) => {
+        const fetchSpy = vi
+          .spyOn(globalThis, 'fetch')
+          .mockResolvedValue(
+            okJsonResponse(createGlobalSnapshot({ markets: [market] })),
+          );
+        const request = {
+          provider: 'hyperliquid' as const,
+          network: 'mainnet' as const,
+          enabledDexes: ['main'],
+        };
+
+        await expect(service.fetchGlobalSnapshot(request)).rejects.toThrow(
+          'failed schema validation',
+        );
+        await expect(service.fetchGlobalSnapshot(request)).rejects.toThrow(
+          'failed schema validation',
+        );
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+      },
+    );
+
+    it.each(schemaAccepted)(
+      'does not reject on schema grounds what the market schema accepts: %s',
+      async (_name, market) => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+          okJsonResponse(createGlobalSnapshot({ markets: [market] })),
+        );
+
+        const outcome = await service
+          .fetchGlobalSnapshot({
+            provider: 'hyperliquid',
+            network: 'mainnet',
+            enabledDexes: ['main'],
+          })
+          .then(
+            () => 'accepted',
+            (error: Error) => error.message,
+          );
+
+        expect(outcome).not.toContain('failed schema validation');
+      },
+    );
+
+    it('accepts null optional fields, an empty trend and unknown keys', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        okJsonResponse(
+          createGlobalSnapshot({
+            markets: [
+              createSnapshotMarket({
+                onlyIsolated: null,
+                marginMode: null,
+                marketKey: null,
+                priceScale: null,
+                venueMarketId: null,
+                trend: [],
+                extraUnknownField: 'ignored',
+              }),
+            ],
+          }),
+        ),
+      );
+
+      const result = await service.fetchGlobalSnapshot({
+        provider: 'hyperliquid',
+        network: 'mainnet',
+        enabledDexes: ['main'],
+      });
+
+      expect(result.markets).toHaveLength(1);
     });
 
     it('rejects a rolling field with the wrong type', async () => {
@@ -1424,9 +1669,15 @@ describe('TerminalMarketService', () => {
     });
 
     it('serves getMarkets and market data from one snapshot request', async () => {
-      const fetchSpy = vi
-        .spyOn(globalThis, 'fetch')
-        .mockResolvedValue(okJsonResponse(createGlobalSnapshot()));
+      const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+        okJsonResponse(
+          createGlobalSnapshot({
+            markets: [
+              createSnapshotMarket({ marketKey: 'BTC-USD', priceScale: 1 }),
+            ],
+          }),
+        ),
+      );
       const marketData = new MarketDataService({
         ...mockDeps,
         terminalMarketService: service,
@@ -1434,14 +1685,16 @@ describe('TerminalMarketService', () => {
       const context = {
         tracingContext: { provider: 'hyperliquid', isTestnet: false },
         errorContext: { controller: 'PerpsController', method: 'getMarkets' },
-        globalSnapshot: {
-          request: {
-            provider: 'hyperliquid' as const,
-            network: 'mainnet' as const,
-            enabledDexes: ['main'],
+        globalSnapshots: {
+          hyperliquid: {
+            request: {
+              provider: 'hyperliquid' as const,
+              network: 'mainnet' as const,
+              enabledDexes: ['main'],
+            },
+            isCurrent: (): boolean => true,
+            isMarketAllowed: (): boolean => true,
           },
-          isCurrent: (): boolean => true,
-          isMarketAllowed: (): boolean => true,
         },
       };
       const provider = createMockHyperLiquidProvider();
@@ -1463,9 +1716,25 @@ describe('TerminalMarketService', () => {
       });
 
       expect(markets).toStrictEqual([
-        { name: 'BTC', szDecimals: 5, maxLeverage: 50, marginTableId: 0 },
+        {
+          name: 'BTC',
+          szDecimals: 5,
+          maxLeverage: 50,
+          marginTableId: 0,
+          marketKey: 'BTC-USD',
+          priceScale: 1,
+        },
       ]);
       expect(prices.map((market) => market.symbol)).toStrictEqual(['BTC']);
+      const [group] = groupMarketsByMarketKey(prices, 'hyperliquid');
+      expect(group.providerId).toBe('hyperliquid');
+      expect(
+        getPerpsWatchlistReferences(
+          group.symbol,
+          group.marketKey,
+          group.venues,
+        ),
+      ).toStrictEqual(['market-key:BTC-USD', 'BTC']);
       expect(fetchSpy).toHaveBeenCalledTimes(1);
       const urls = fetchSpy.mock.calls.map((call): string => {
         const input = call[0];
@@ -1481,6 +1750,229 @@ describe('TerminalMarketService', () => {
       expect(urls[0]).toContain('/v4/perpetuals');
       expect(getMarkets).not.toHaveBeenCalled();
       expect(getMarketDataWithPrices).not.toHaveBeenCalled();
+    });
+
+    describe('Lighter snapshot', () => {
+      const LIGHTER_TESTNET_FINGERPRINT =
+        'sha256:cfb3ac760540ae944b003fe0af04552e617ef32d1700e16746e27cd1db7a757f';
+      const lighterRequest = {
+        provider: 'lighter' as const,
+        network: 'testnet' as const,
+        enabledDexes: ['main'],
+      };
+      const createLighterMarket = (
+        overrides: Record<string, unknown> = {},
+      ): Record<string, unknown> =>
+        createSnapshotMarket({
+          id: 'btc-lighter-testnet',
+          network: 'testnet',
+          provider: 'lighter',
+          marketKey: 'BTC-USD',
+          priceScale: 1,
+          venueMarketId: '1',
+          ...overrides,
+        });
+      const createLighterSnapshot = (
+        markets: Record<string, unknown>[],
+      ): Record<string, unknown> =>
+        createGlobalSnapshot({
+          provider: 'lighter',
+          network: 'testnet',
+          fingerprint: LIGHTER_TESTNET_FINGERPRINT,
+          markets,
+        });
+
+      it('accepts the main DEX and maps marketKey, iconUrl and the category market type', async () => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+          okJsonResponse(
+            createLighterSnapshot([
+              createLighterMarket(),
+              createLighterMarket({
+                id: 'nvda-lighter-testnet',
+                symbol: 'NVDA',
+                name: 'NVIDIA',
+                category: 'stocks',
+                marketKey: 'NVDA-USD',
+                venueMarketId: '42',
+                priceScale: 0.5,
+              }),
+            ]),
+          ),
+        );
+
+        const result = await service.fetchGlobalSnapshot(lighterRequest);
+
+        expect(globalThis.fetch).toHaveBeenCalledWith(
+          'https://terminal.test-api.cx.metamask.io/v4/perpetuals?provider=lighter&network=testnet&dexes=main',
+          expect.objectContaining({ method: 'GET' }),
+        );
+        expect(result.markets[0]).toMatchObject({
+          symbol: 'BTC',
+          providerId: 'lighter',
+          name: 'Bitcoin',
+          iconUrl: 'https://example.com/btc.png',
+          marketKey: 'BTC-USD',
+          marketType: 'crypto',
+          isHip3: false,
+        });
+        expect(result.markets[1]).toMatchObject({
+          symbol: 'NVDA',
+          marketKey: 'NVDA-USD',
+          priceScale: 0.5,
+          marketType: 'stock',
+          isHip3: false,
+          isNewMarket: false,
+        });
+        expect(result.marketInfos[1]).toMatchObject({
+          name: 'NVDA',
+          marketKey: 'NVDA-USD',
+          priceScale: 0.5,
+        });
+      });
+
+      it('accepts live Lighter daily changes based on the last trade price', async () => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+          okJsonResponse(
+            createLighterSnapshot([
+              createLighterMarket({
+                id: 'eth-lighter-testnet',
+                symbol: 'ETH',
+                name: 'Ethereum',
+                markPrice: '1693.52',
+                price: '1693.52',
+                midPrice: null,
+                oraclePrice: '1693.52',
+                change24h: '45.13',
+                changePercent24h: 2.7217571707717174,
+              }),
+            ]),
+          ),
+        );
+
+        const result = await service.fetchGlobalSnapshot(lighterRequest);
+
+        expect(result.markets[0]).toMatchObject({
+          symbol: 'ETH',
+          providerId: 'lighter',
+          price: '$1693.52',
+          change24h: '+$45.13',
+          change24hPercent: '2.72%',
+        });
+      });
+
+      it.each([
+        { change24h: '1', changePercent24h: -0.25 },
+        { change24h: '-1', changePercent24h: -100 },
+        { change24h: '1', changePercent24h: 0 },
+      ])('rejects impossible Lighter daily changes %j', async (overrides) => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+          okJsonResponse(
+            createLighterSnapshot([createLighterMarket(overrides)]),
+          ),
+        );
+
+        await expect(
+          service.fetchGlobalSnapshot(lighterRequest),
+        ).rejects.toThrow('changePercent24h coherence');
+      });
+
+      it('leaves a Lighter market without a known category untyped', async () => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+          okJsonResponse(
+            createLighterSnapshot([createLighterMarket({ category: null })]),
+          ),
+        );
+
+        const result = await service.fetchGlobalSnapshot(lighterRequest);
+
+        expect(result.markets[0]?.marketType).toBeUndefined();
+      });
+
+      it('keeps HyperLiquid main markets typed as crypto whatever their category', async () => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+          okJsonResponse(
+            createGlobalSnapshot({
+              markets: [createSnapshotMarket({ category: 'stocks' })],
+            }),
+          ),
+        );
+
+        const result = await service.fetchGlobalSnapshot({
+          provider: 'hyperliquid',
+          network: 'mainnet',
+          enabledDexes: ['main'],
+        });
+
+        expect(result.markets[0]?.marketType).toBe('crypto');
+      });
+
+      it('accepts rows without the optional cross-venue fields', async () => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+          okJsonResponse(
+            createLighterSnapshot([
+              createLighterMarket({
+                marketKey: null,
+                priceScale: null,
+                venueMarketId: null,
+              }),
+            ]),
+          ),
+        );
+
+        const result = await service.fetchGlobalSnapshot(lighterRequest);
+
+        expect(result.markets[0]).not.toHaveProperty('marketKey');
+      });
+
+      it.each([[['main', 'xyz']], [['xyz']]])(
+        'rejects the Lighter DEX set %j',
+        async (enabledDexes) => {
+          const fetchSpy = vi.spyOn(globalThis, 'fetch');
+
+          await expect(
+            service.fetchGlobalSnapshot({
+              ...lighterRequest,
+              enabledDexes,
+            }),
+          ).rejects.toThrow(
+            'Terminal global snapshot Lighter DEX must be main',
+          );
+          expect(fetchSpy).not.toHaveBeenCalled();
+        },
+      );
+
+      it('rejects a Lighter snapshot served for the HyperLiquid identity', async () => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+          okJsonResponse(createLighterSnapshot([createLighterMarket()])),
+        );
+
+        await expect(
+          service.fetchGlobalSnapshot({
+            provider: 'hyperliquid',
+            network: 'testnet',
+            enabledDexes: ['main'],
+          }),
+        ).rejects.toThrow('Terminal global snapshot identity mismatch');
+      });
+
+      it.each([
+        ['empty marketKey', { marketKey: '' }],
+        ['negative priceScale', { priceScale: -1 }],
+        ['zero priceScale', { priceScale: 0 }],
+        ['empty venueMarketId', { venueMarketId: '' }],
+        ['negative venueMarketId', { venueMarketId: -1 }],
+        ['non-string marketKey', { marketKey: 7 }],
+      ])('rejects a row with %s', async (_name, overrides) => {
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+          okJsonResponse(
+            createLighterSnapshot([createLighterMarket(overrides)]),
+          ),
+        );
+
+        await expect(
+          service.fetchGlobalSnapshot(lighterRequest),
+        ).rejects.toThrow('Terminal global snapshot');
+      });
     });
   });
 

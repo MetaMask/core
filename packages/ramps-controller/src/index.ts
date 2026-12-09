@@ -21,7 +21,10 @@ export type {
   VbaKycStatus,
   VbaOnboardingSnapshot,
   VbaProviderFlowStatus,
+  SelectProviderForAssetOptions,
 } from './RampsController.js';
+export type { RampsProviderHistoryEntry } from './providerHistory.js';
+export { getPreviouslyUsedProviders } from './providerHistory.js';
 export type {
   RampsControllerExecuteRequestAction,
   RampsControllerAbortRequestAction,
@@ -29,6 +32,7 @@ export type {
   RampsControllerSetUserRegionAction,
   RampsControllerSetSelectedProviderAction,
   RampsControllerSetSelectedProviderForAssetAction,
+  RampsControllerSelectProviderForAssetAction,
   RampsControllerInitAction,
   RampsControllerGetCountriesAction,
   RampsControllerGetTokensAction,
@@ -51,6 +55,7 @@ export type {
   RampsControllerRefreshAutorampAction,
   RampsControllerRefreshAutorampsAction,
   RampsControllerRefreshAutorampTransactionsAction,
+  RampsControllerRefreshCustomerAbilitiesAction,
   RampsControllerStartOrderPollingAction,
   RampsControllerStopOrderPollingAction,
   RampsControllerGetBuyWidgetDataAction,
@@ -84,6 +89,9 @@ export type {
   RampsControllerTransakCancelOrderAction,
   RampsControllerTransakCancelAllActiveOrdersAction,
   RampsControllerTransakGetActiveOrdersAction,
+  RampsControllerTransakSubmitMicaConsentAction,
+  RampsControllerTransakSubmitSourceOfIncomeAction,
+  RampsControllerTransakSubmitAdditionalDetailsNationalityAction,
   RampsControllerSyncOrdersWithUserStorageAction,
 } from './RampsController-method-action-types.js';
 export {
@@ -100,6 +108,9 @@ export type {
   RampsServiceActions,
   RampsServiceEvents,
   RampsServiceMessenger,
+  RampsServiceInvalidateQueriesAction,
+  RampsServiceCacheUpdatedEvent,
+  RampsServiceGranularCacheUpdatedEvent,
   Country,
   State,
   SupportedActions,
@@ -146,6 +157,9 @@ export {
 export type { RampsClientIdentity } from './client-identity.js';
 export {
   addRampsClientIdentityParams,
+  isRampsClientBuild,
+  RampsClientBuild,
+  RAMPS_CLIENT_BUILD_PARAM,
   RAMPS_CLIENT_PRODUCT_PARAM,
   RAMPS_CLIENT_VERSION_PARAM,
 } from './client-identity.js';
@@ -236,7 +250,10 @@ export {
 } from './order-syncing/index.js';
 export type {
   TransakServiceActions,
+  TransakServiceCacheUpdatedEvent,
   TransakServiceEvents,
+  TransakServiceGranularCacheUpdatedEvent,
+  TransakServiceInvalidateQueriesAction,
   TransakServiceMessenger,
   TransakAccessToken,
   TransakUserDetails,
@@ -259,6 +276,12 @@ export type {
   TransakUserLimits,
   TransakIdProofStatus,
   PatchUserRequestBody as TransakPatchUserRequestBody,
+  SubmitMicaConsentRequest,
+  SubmitMicaConsentResponse,
+  SubmitSourceOfIncomeRequest,
+  SubmitSourceOfIncomeResponse,
+  SubmitAdditionalDetailsNationalityRequest,
+  SubmitAdditionalDetailsNationalityResponse,
 } from './TransakService.js';
 export {
   TransakApiError,
@@ -287,6 +310,7 @@ export type {
   AutorampAccount,
   ApplyAutorampRemoteStatusResult,
   CreateAutorampRequest,
+  MusdAutorampDepositRailReadiness,
 } from './autorampAccount.js';
 export {
   AutorampStatus,
@@ -299,6 +323,8 @@ export {
   markAutorampNotified,
   buildMusdAutorampRequest,
   buildBrazilMusdAutorampRequest,
+  getMusdAutorampDepositRailReadiness,
+  isTokenUnavailableInJurisdictionError,
 } from './autorampAccount.js';
 export { buildOwnershipMessage } from './ownership-message.js';
 export type {
@@ -313,14 +339,24 @@ export type {
   AutorampRemoteSnapshot,
   AutorampTransactionSummary,
   PixDepositInstructions,
+  SepaDepositInstructions,
   UsBankDepositInstructions,
   UsBankDepositRail,
 } from './autoramp-types.js';
 export type {
   NeoBankServiceActions,
+  NeoBankServiceCacheUpdatedEvent,
   NeoBankServiceEvents,
+  NeoBankServiceGranularCacheUpdatedEvent,
+  NeoBankServiceInvalidateQueriesAction,
   NeoBankServiceMessenger,
   NeoBankAutorampResponse,
+  NeoBankMicrodeposit,
+  NeoBankAbilityCurrency,
+  NeoBankAbilityStatus,
+  NeoBankCurrencyAbility,
+  NeoBankCustomerAbilities,
+  NeoBankFiatAbilities,
   NeoBankRequestOptions,
   NeoBankQueryParams,
   GetWalletRegistrationStatusParams,
@@ -339,6 +375,8 @@ export type {
   NeoBankServiceAttachAutorampQuoteAction,
   NeoBankServiceGetCustomerByExternalIdAction,
   NeoBankServiceGetMoonpayCustomerIdAction,
+  NeoBankServiceGetMicrodepositsAction,
+  NeoBankServiceGetCustomerAbilitiesAction,
   NeoBankServiceGetWalletRegistrationStatusAction,
   NeoBankServiceRegisterSelfHostedWalletAction,
 } from './NeoBankService-method-action-types.js';
@@ -347,6 +385,7 @@ export {
   serviceName as neoBankServiceName,
   mapNeoBankAutorampToRemoteSnapshot,
   extractPixDepositInstructions,
+  extractSepaDepositInstructions,
   extractUsBankDepositInstructions,
 } from './NeoBankService.js';
 export type {

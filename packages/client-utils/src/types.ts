@@ -44,6 +44,7 @@ export type ActivityKind =
   | 'predictionClaimWinnings'
   | 'predictionCashedOut'
   | 'predictionPlaced'
+  | 'predictionSettled'
   | 'perpsAddFunds'
   | 'perpsWithdraw'
   | 'perpsOpenLong'
@@ -110,6 +111,8 @@ export type RampOrderPaymentDetail = {
   fields: { name: string; id: string; value: string }[];
 };
 
+export type ActivityPerpsProviderId = 'hyperliquid' | 'lighter';
+
 export type ActivityItem =
   | ActivityData<
       'approveSpendingCap' | 'revokeSpendingCap' | 'increaseSpendingCap',
@@ -171,6 +174,7 @@ export type ActivityItem =
       'perpsAddFunds' | 'perpsWithdraw',
       {
         from?: string;
+        providerId?: ActivityPerpsProviderId;
         fiat?: FiatAmount;
         networkFee?: FiatAmount;
         token?: TokenAmount;
@@ -187,6 +191,7 @@ export type ActivityItem =
       | 'predictionClaimWinnings'
       | 'predictionCashedOut'
       | 'predictionPlaced'
+      | 'predictionSettled'
       | 'perpsOpenLong'
       | 'perpsCloseLong'
       | 'perpsCloseLongLiquidated'

@@ -22,8 +22,6 @@ import {
 import type { Hex } from '@metamask/utils';
 import stableStringify from 'json-stable-stringify';
 
-import type { Identifier } from './types.js';
-
 const WRAP_INFO = new TextEncoder().encode('escrow-wrap-v1');
 const WRAP_KEY_LEN = 32;
 
@@ -48,47 +46,6 @@ export function canonicalize(value: unknown): string {
  */
 export async function hash(value: unknown): Promise<Hex> {
   return bytesToHex(await sha256(stringToBytes(canonicalize(value))));
-}
-
-/**
- * Orders two strings by their UTF-8 bytes. The escrow sorts identifiers the same
- * way (Rust `String` ordering), so this must not be locale or UTF-16 aware.
- *
- * @param left - First string.
- * @param right - Second string.
- * @returns Negative, zero, or positive like `Array.prototype.sort` expects.
- */
-export function compareUtf8(left: string, right: string): number {
-  const leftBytes = stringToBytes(left);
-  const rightBytes = stringToBytes(right);
-  const shared = Math.min(leftBytes.length, rightBytes.length);
-  for (let index = 0; index < shared; index += 1) {
-    const difference = leftBytes[index] - rightBytes[index];
-    if (difference !== 0) {
-      return difference;
-    }
-  }
-  return leftBytes.length - rightBytes.length;
-}
-
-/**
- * Canonical identifier list bound into AuthController `identifiersHash`.
- *
- * @param identifiers - Identifier set.
- * @returns Identifier records including verifier material, sorted by the UTF-8
- * bytes of their canonical JSON.
- */
-export function canonicalizeIdentifiers(identifiers: Identifier[]): unknown {
-  return [...identifiers]
-    .map((identifier) => ({
-      namespace: identifier.namespace,
-      type: identifier.type,
-      value: identifier.value,
-      verifier: identifier.verifier,
-    }))
-    .sort((left, right) =>
-      compareUtf8(canonicalize(left), canonicalize(right)),
-    );
 }
 
 /**
@@ -203,7 +160,7 @@ export async function hashMutationReceipt(receipt: {
  * SHA-256 of the raw 32-byte X25519 wrap public key, as `0x` hex.
  *
  * @param wrapPublicKey - Raw 32-byte X25519 wrap public key.
- * @returns Key id matching cubist `wrapKeyId`.
+ * @returns Key id matching the escrow's `wrapKeyId`.
  */
 export async function wrapKeyId(wrapPublicKey: Uint8Array): Promise<Hex> {
   return bytesToHex(await sha256(new Uint8Array(wrapPublicKey)));
@@ -213,7 +170,7 @@ export async function wrapKeyId(wrapPublicKey: Uint8Array): Promise<Hex> {
  * SHA-256 of the raw 32-byte Ed25519 receipt public key, as `0x` hex.
  *
  * @param receiptPublicKey - Raw 32-byte Ed25519 receipt public key.
- * @returns Key id matching cubist `receiptKeyId`.
+ * @returns Key id matching the escrow's `receiptKeyId`.
  */
 export async function receiptKeyId(receiptPublicKey: Uint8Array): Promise<Hex> {
   return bytesToHex(await sha256(new Uint8Array(receiptPublicKey)));

@@ -8,6 +8,9 @@
       "path": "../accounts-controller"
     },
     {
+      "path": "../assets-controller"
+    },
+    {
       "path": "../base-controller"
     },
     {
@@ -39,6 +42,24 @@
     },
     {
       "path": "../utils"
+    },
+    {
+      "path": "../money-account-utils"
+    },
+    {
+      "path": "../money-account-controller"
+    },
+    {
+      "path": "../multichain-transactions-controller"
+    },
+    {
+      "path": "../transaction-pay-controller"
+    },
+    {
+      "path": "../approval-controller"
+    },
+    {
+      "path": "../eth-json-rpc-provider"
     }
   ],
   "include": ["../../types", "./src", "./test"]

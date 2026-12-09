@@ -18,7 +18,7 @@ import type {
   TransactionPayControllerMessenger,
   TransactionPayQuote,
 } from '../../types.js';
-import { accountSupports7702 } from '../../utils/7702.js';
+import { accountSupports7702 } from '../../utils/account.js';
 import { prefixError } from '../../utils/error-prefix.js';
 import {
   getFeatureFlags,
@@ -37,7 +37,8 @@ import {
 import { getNetworkClientId } from '../../utils/provider.js';
 import { submitSecondLeg } from '../../utils/second-leg.js';
 import {
-  getLiveTokenBalance,
+  getEvmQuoteSource,
+  getLiveTokenBalanceOrUndefined,
   normalizeTokenAddress,
   TokenAddressTarget,
 } from '../../utils/token.js';
@@ -215,6 +216,16 @@ async function executeSingleQuote(
     }
   }
 
+  const settlementHash = getSettlementHash({
+    completion,
+    quote,
+    submittedSourceHash,
+  });
+
+  if (!settlementHash) {
+    throw new Error('Missing settlement hash');
+  }
+
   // Non-atomic flow: the quote bridged funds to `recipient` without embedding
   // the second leg. Now that Relay has settled, resolve the settled amount from
   // the on-chain Transfer log and submit the second-leg batch (approve + vault
@@ -243,7 +254,9 @@ async function executeSingleQuote(
     },
   );
 
-  return { transactionHash: secondLegHash ?? completion.targetHash };
+  return {
+    transactionHash: secondLegHash ?? settlementHash,
+  };
 }
 
 /**
@@ -258,8 +271,7 @@ async function executeSingleQuote(
  * @param options.messenger - Controller messenger.
  * @param options.quote - The Relay quote that was submitted.
  * @param options.submittedSourceHash - Hash of the submitted source
- * transaction, used as the settlement hash when Relay skips polling on
- * same-chain flows.
+ * transaction.
  * @param options.transaction - Original transaction meta.
  * @returns Hash of the final submitted child transaction, if available.
  */
@@ -350,9 +362,10 @@ async function buildPostQuoteDepositCalls({
  * recipient.
  *
  * Cross-chain relays surface the target-chain hash from polling. Same-chain
- * relays skip polling, but the submitted source transaction itself moved the
- * funds, so its hash is used instead. Relay execute submissions return
- * `FALLBACK_HASH` rather than a real hash, leaving nothing to read.
+ * relays have no separate fill transaction, so the submitted source transaction
+ * itself moved the funds and its hash is used instead. Relay execute
+ * submissions return `FALLBACK_HASH` rather than a real hash, leaving nothing
+ * to read.
  *
  * @param options - Resolution options.
  * @param options.completion - Outcome of `waitForRelayCompletion`.
@@ -375,7 +388,7 @@ function getSettlementHash({
   }
 
   const isSameChain =
-    quote.request.sourceChainId === quote.request.targetChainId;
+    getEvmQuoteSource(quote.request).chainId === quote.request.targetChainId;
 
   if (isSameChain && submittedSourceHash !== FALLBACK_HASH) {
     return submittedSourceHash;
@@ -416,14 +429,6 @@ async function waitForRelayCompletion(
     quote.details.currencyIn.currency.chainId ===
     quote.details.currencyOut.currency.chainId;
 
-  const isSingleDepositStep =
-    quote.steps.length === 1 && quote.steps[0].id === 'deposit';
-
-  if (isSameChain && !isSingleDepositStep) {
-    log('Skipping polling as same chain');
-    return { status: 'success', targetHash: FALLBACK_HASH };
-  }
-
   const { requestId } = quote.steps[0];
 
   const pollingInterval = getRelayPollingInterval(messenger);
@@ -440,7 +445,7 @@ async function waitForRelayCompletion(
     let status: RelayStatusResponse | undefined;
 
     try {
-      status = await getRelayStatus(requestId);
+      status = await getRelayStatus(messenger, requestId);
     } catch (error) {
       log('Polling network error', error);
     }
@@ -456,7 +461,11 @@ async function waitForRelayCompletion(
 
       if (status.status === 'success') {
         const targetHash =
-          (status.txHashes?.slice(-1)[0] as Hex | undefined) ?? FALLBACK_HASH;
+          (status.txHashes?.slice(-1)[0] as Hex | undefined) ??
+          (isSameChain
+            ? (status.inTxHashes?.[0] as Hex | undefined)
+            : undefined) ??
+          FALLBACK_HASH;
         return { status: 'success', targetHash };
       }
 
@@ -522,6 +531,10 @@ function normalizeParams(
  * required source amount to prevent submitting transactions that will revert
  * on-chain due to insufficient balance.
  *
+ * This is a fast-fail optimisation, not a safety net: if the balance cannot be
+ * read the check is skipped and submission proceeds, since the Relay and the
+ * chain still reject an underfunded transaction.
+ *
  * @param quote - Relay quote containing the required source amount.
  * @param messenger - Controller messenger.
  */
@@ -529,7 +542,9 @@ async function validateSourceBalance(
   quote: TransactionPayQuote<RelayQuote>,
   messenger: TransactionPayControllerMessenger,
 ): Promise<void> {
-  const { from, sourceChainId, sourceTokenAddress } = quote.request;
+  const { from } = quote.request;
+  const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
+    getEvmQuoteSource(quote.request);
 
   const normalizedSourceTokenAddress = normalizeTokenAddress(
     sourceTokenAddress,
@@ -537,19 +552,22 @@ async function validateSourceBalance(
     TokenAddressTarget.MetaMask,
   );
 
-  let currentBalance: string;
+  const currentBalance = await getLiveTokenBalanceOrUndefined(
+    messenger,
+    from,
+    sourceChainId,
+    normalizedSourceTokenAddress,
+  );
 
-  try {
-    currentBalance = await getLiveTokenBalance(
-      messenger,
+  // An unreadable balance is unknown, not insufficient. Submit anyway and let
+  // the Relay and the chain reject a genuinely underfunded transaction.
+  if (currentBalance === undefined) {
+    log('Skipping source balance check: live balance unavailable', {
       from,
       sourceChainId,
-      normalizedSourceTokenAddress,
-    );
-  } catch (error) {
-    throw new Error(
-      `Cannot validate payment token balance - ${(error as Error).message}`,
-    );
+      sourceTokenAddress,
+    });
+    return;
   }
 
   const requiredAmount = new BigNumber(quote.sourceAmount.raw);
@@ -790,8 +808,9 @@ async function submitViaTransactionController(
   allParams: TransactionParams[],
 ): Promise<Hex> {
   const transactionIds: string[] = [];
-  const { from, sourceChainId, sourceTokenAddress } = quote.request;
-  const { isPostQuote } = quote.request;
+  const { from, isPostQuote } = quote.request;
+  const { chainId: sourceChainId, tokenAddress: sourceTokenAddress } =
+    getEvmQuoteSource(quote.request);
 
   const networkClientId = getNetworkClientId(messenger, sourceChainId);
 
@@ -974,7 +993,8 @@ function buildRelayTransactionBatchRequest({
   quote: TransactionPayQuote<RelayQuote>;
   transaction: TransactionMeta;
 }): TransactionBatchRequest {
-  const { from, sourceChainId } = quote.request;
+  const { from } = quote.request;
+  const { chainId: sourceChainId } = getEvmQuoteSource(quote.request);
   const { metamask } = quote.original;
   const networkClientId = getNetworkClientId(messenger, sourceChainId);
   const gasLimit7702 = getGasLimit7702(quote);

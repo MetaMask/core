@@ -10,6 +10,7 @@ import type {
   TwapHistoryResponse,
   UserFillsWsEvent,
   UserTwapHistoryWsEvent,
+  UserTwapSliceFillsWsEvent,
 } from '@nktkas/hyperliquid';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, Mocked } from 'vitest';
@@ -17,6 +18,7 @@ import type { Mock, Mocked } from 'vitest';
 import { ABSTRACTION_MODE_REFRESH_THROTTLE_MS } from '../../../src/constants/perpsConfig.js';
 import type { HyperLiquidClientService } from '../../../src/services/HyperLiquidClientService.js';
 import { HyperLiquidSubscriptionService } from '../../../src/services/HyperLiquidSubscriptionService.js';
+import type { TwapOrderAdapter } from '../../../src/services/HyperLiquidSubscriptionService.js';
 import type { HyperLiquidWalletService } from '../../../src/services/HyperLiquidWalletService.js';
 import type {
   OrderFill,
@@ -331,9 +333,10 @@ describe('HyperLiquidSubscriptionService', () => {
         return Promise.resolve(mockSubscription);
       }),
       userFills: vi.fn((_params: any, callback: any) => {
-        // Simulate order fill data
+        // Simulate initial userFills snapshot delivered on subscribe
         setTimeout(() => {
           callback({
+            isSnapshot: true,
             fills: [
               {
                 oid: 12345,
@@ -381,6 +384,12 @@ describe('HyperLiquidSubscriptionService', () => {
           }, 0);
           return Promise.resolve(mockSubscription);
         },
+      ),
+      userTwapSliceFills: vi.fn(
+        (
+          _params: { user: `0x${string}` },
+          _callback: (event: UserTwapSliceFillsWsEvent) => void,
+        ) => Promise.resolve(mockSubscription),
       ),
       l2Book: vi.fn((_params: any, callback: any) => {
         // Simulate l2Book data
@@ -504,6 +513,10 @@ describe('HyperLiquidSubscriptionService', () => {
     mockWalletService = {
       createWalletAdapter: vi.fn(() => mockWalletAdapter),
       getUserAddressWithDefault: vi.fn().mockResolvedValue('0x123' as Hex),
+      getAccountStreamAddress: vi.fn(
+        (accountId?: CaipAccountId) =>
+          (accountId?.split(':').at(-1) ?? '0x123') as Hex,
+      ),
     } as any;
 
     service = new HyperLiquidSubscriptionService(
@@ -532,10 +545,12 @@ describe('HyperLiquidSubscriptionService', () => {
       expect(mockSubscriptionClient.activeAssetCtx).toHaveBeenCalledWith(
         { coin: 'BTC' },
         expect.any(Function),
+        { onError: expect.any(Function) },
       );
       expect(mockSubscriptionClient.activeAssetCtx).toHaveBeenCalledWith(
         { coin: 'ETH' },
         expect.any(Function),
+        { onError: expect.any(Function) },
       );
 
       // Advance timers to trigger async callbacks
@@ -715,6 +730,7 @@ describe('HyperLiquidSubscriptionService', () => {
       expect(mockSubscriptionClient.fastAssetCtxs).toHaveBeenCalledTimes(1);
       expect(mockSubscriptionClient.fastAssetCtxs).toHaveBeenCalledWith(
         expect.any(Function),
+        { onError: expect.any(Function) },
       );
 
       unsubscribe();
@@ -937,6 +953,1554 @@ describe('HyperLiquidSubscriptionService', () => {
     });
   });
 
+  describe('subscribeToActiveAssetData', () => {
+    const frame = {
+      user: '0x123',
+      coin: 'BTC',
+      leverage: { type: 'isolated', value: 2, rawUsd: '-7.4688' },
+      maxTradeSzs: ['0.01095', '0.01135'],
+      availableToTrade: ['413.904112', '429.016554'],
+      markPx: '75580.0',
+    };
+
+    const captureListener = (): {
+      emit: (data: unknown) => void;
+      fail: (error: Error) => void;
+      subscription: MockSubscription;
+    } => {
+      const subscription: MockSubscription = {
+        unsubscribe: vi.fn().mockResolvedValue(undefined),
+      };
+      let listener: ((data: unknown) => void) | undefined;
+      let onSubscriptionError: ((error: Error) => void) | undefined;
+      mockSubscriptionClient.activeAssetData = vi.fn(
+        (
+          _params: unknown,
+          callback: (data: unknown) => void,
+          options?: { onError?: (error: Error) => void },
+        ) => {
+          listener = callback;
+          onSubscriptionError = options?.onError;
+          return Promise.resolve(subscription);
+        },
+      );
+      return {
+        emit: (data) => listener?.(data),
+        fail: (error) => onSubscriptionError?.(error),
+        subscription,
+      };
+    };
+
+    it('streams frames for the selected account and market only', async () => {
+      const { emit } = captureListener();
+      const callback = vi.fn();
+
+      service.subscribeToActiveAssetData({ symbol: 'BTC', callback });
+      await vi.advanceTimersByTimeAsync(0);
+      emit(frame);
+      emit({ ...frame, coin: 'ETH' });
+      emit({ ...frame, user: '0x456' });
+
+      expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledWith(
+        { user: '0x123', coin: 'BTC' },
+        expect.any(Function),
+        { onError: expect.any(Function) },
+      );
+      expect(mockWalletService.getUserAddressWithDefault).toHaveBeenCalledWith(
+        undefined,
+      );
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback).toHaveBeenCalledWith(frame);
+    });
+
+    describe('late joiner replay', () => {
+      it('replays the latest frame of a live stream for the same account and market', async () => {
+        const { emit } = captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit(frame);
+        captureListener();
+        const lateCallback = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: lateCallback,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lateCallback).toHaveBeenCalledTimes(1);
+        expect(lateCallback).toHaveBeenCalledWith(frame);
+      });
+
+      it('does not replay before any stream has received a frame', async () => {
+        captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        const lateCallback = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: lateCallback,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lateCallback).not.toHaveBeenCalled();
+      });
+
+      it('does not replay a frame for another market', async () => {
+        const { emit } = captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'ETH',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit({ ...frame, coin: 'ETH' });
+        captureListener();
+        const lateCallback = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: lateCallback,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lateCallback).not.toHaveBeenCalled();
+      });
+
+      it('does not replay a frame for another account', async () => {
+        const { emit } = captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit(frame);
+        captureListener();
+        mockWalletService.getUserAddressWithDefault.mockResolvedValue(
+          '0x456' as Hex,
+        );
+        const lateCallback = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: lateCallback,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lateCallback).not.toHaveBeenCalled();
+      });
+
+      it('does not replay a frame from an earlier connection', async () => {
+        const { emit } = captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit(frame);
+        captureListener();
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        const lateCallback = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: lateCallback,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lateCallback).not.toHaveBeenCalled();
+      });
+
+      it('does not replay a frame from a stream that failed', async () => {
+        const { emit, fail } = captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+          onError: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit(frame);
+        fail(new Error('resubscribe rejected'));
+        captureListener();
+        const lateCallback = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: lateCallback,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lateCallback).not.toHaveBeenCalled();
+      });
+
+      it('does not replay a frame from a stream that was cleaned up', async () => {
+        const { emit } = captureListener();
+        const cleanup = service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit(frame);
+        cleanup();
+        captureListener();
+        const lateCallback = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: lateCallback,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lateCallback).not.toHaveBeenCalled();
+      });
+
+      it('does not replay when the stream received its own frame while opening', async () => {
+        const { emit } = captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit(frame);
+        const ownFrame = { ...frame, availableToTrade: ['500', '510'] };
+        let lateListener: ((data: unknown) => void) | undefined;
+        let resolveOpen: (sub: MockSubscription) => void = () => undefined;
+        mockSubscriptionClient.activeAssetData = vi.fn(
+          (_params: unknown, callback: (data: unknown) => void) => {
+            lateListener = callback;
+            return new Promise<MockSubscription>((resolve) => {
+              resolveOpen = resolve;
+            });
+          },
+        );
+        const lateCallback = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: lateCallback,
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        lateListener?.(ownFrame);
+        resolveOpen({ unsubscribe: vi.fn().mockResolvedValue(undefined) });
+        await vi.advanceTimersByTimeAsync(0);
+
+        expect(lateCallback).toHaveBeenCalledTimes(1);
+        expect(lateCallback).toHaveBeenCalledWith(ownFrame);
+      });
+
+      it('does not treat a callback error during the replay as a failed open', async () => {
+        const { emit } = captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit(frame);
+        captureListener();
+        const onError = vi.fn();
+
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: () => {
+            throw new Error('consumer failed');
+          },
+          onError,
+        });
+        await vi.advanceTimersByTimeAsync(5000);
+
+        expect(onError).not.toHaveBeenCalled();
+        expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledTimes(1);
+        expect(mockDeps.debugLogger.log).toHaveBeenCalledWith(
+          'activeAssetData replay callback failed',
+          expect.objectContaining({ symbol: 'BTC' }),
+        );
+      });
+    });
+
+    it("serves the market's streamed leverage only for that wallet, market and connection", async () => {
+      const { emit } = captureListener();
+
+      const cleanup = service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(service.getCachedActiveAssetLeverage('BTC', '0x123')).toBeNull();
+
+      emit(frame);
+
+      expect(
+        service.getCachedActiveAssetLeverage('BTC', '0x123'),
+      ).toStrictEqual(frame.leverage);
+      expect(service.getCachedActiveAssetLeverage('ETH', '0x123')).toBeNull();
+      expect(service.getCachedActiveAssetLeverage('BTC', '0x456')).toBeNull();
+
+      mockClientService.getConnectionEpoch.mockReturnValue(2);
+      expect(service.getCachedActiveAssetLeverage('BTC', '0x123')).toBeNull();
+      mockClientService.getConnectionEpoch.mockReturnValue(1);
+
+      cleanup();
+      expect(service.getCachedActiveAssetLeverage('BTC', '0x123')).toBeNull();
+    });
+
+    it('serves the leverage from the latest frame', async () => {
+      const { emit } = captureListener();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      emit(frame);
+
+      emit({ ...frame, leverage: { type: 'cross', value: 7 } });
+
+      expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toStrictEqual({
+        type: 'cross',
+        value: 7,
+      });
+    });
+
+    it('keeps the cached leverage of a dropped stream but serves no live leverage', async () => {
+      const { emit, fail } = captureListener();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      emit(frame);
+
+      fail(new Error('resubscribe rejected'));
+
+      // The margin-mode lock keeps reading the last frame on this connection
+      // without a venue request; the leverage-write skip does not trust it.
+      expect(
+        service.getCachedActiveAssetLeverage('BTC', '0x123'),
+      ).toStrictEqual(frame.leverage);
+      expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+    });
+
+    it('serves no live leverage after a transport replacement until a fresh frame arrives', async () => {
+      const previous = captureListener();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      previous.emit(frame);
+      const replacement = captureListener();
+
+      await service.restoreSubscriptions();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+      replacement.emit(frame);
+      expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toStrictEqual(
+        frame.leverage,
+      );
+    });
+
+    describe('after a local leverage write', () => {
+      const sent = { type: 'isolated', value: 10 } as const;
+      const sentFrame = {
+        ...frame,
+        leverage: { ...sent, rawUsd: '0' },
+      };
+
+      const openStream = async (): Promise<(data: unknown) => void> => {
+        const { emit } = captureListener();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+        emit(frame);
+        return emit;
+      };
+
+      it('serves no live leverage while the write is in flight, even for a frame matching it', async () => {
+        const emit = await openStream();
+
+        const finish = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          sent,
+        );
+        // Sent before the venue applied the write, so it proves nothing.
+        emit(sentFrame);
+
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        finish('applied');
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(sentFrame);
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(sentFrame.leverage);
+      });
+
+      it('serves no live leverage after the write is applied until a frame reports the sent setting', async () => {
+        const emit = await openStream();
+
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', sent)('applied');
+
+        // The earlier 2x frame, and any other pre-write frame, must not count.
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(frame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        // The margin-mode lock reader keeps serving the latest frame.
+        expect(
+          service.getCachedActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(frame.leverage);
+        emit(sentFrame);
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(sentFrame.leverage);
+      });
+
+      it('reports a post-settlement leverage conflict when a conflicting frame arrives after an applied write', async () => {
+        const emit = await openStream();
+        const fiveX = { type: 'cross', value: 5 } as const;
+        const tenX = { type: 'cross', value: 10 } as const;
+        const fiveXFrame = { ...frame, leverage: fiveX };
+        const tenXFrame = { ...frame, leverage: tenX };
+
+        // Start from a pre-write 10x frame, then apply 5x.
+        emit(tenXFrame);
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', fiveX)('applied');
+
+        // Pre-write 10x frame does not count as a post-settlement conflict.
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        expect(
+          service.hasPostSettlementActiveAssetLeverageConflict(
+            'BTC',
+            '0x123',
+            fiveX,
+          ),
+        ).toBe(false);
+
+        // Once a post-settlement 10x frame arrives, live leverage remains null
+        // while the conflict is surfaced explicitly.
+        emit(tenXFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        expect(
+          service.hasPostSettlementActiveAssetLeverageConflict(
+            'BTC',
+            '0x123',
+            fiveX,
+          ),
+        ).toBe(true);
+
+        // Reconnecting without a fresh frame preserves the conflict.
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        expect(
+          service.hasPostSettlementActiveAssetLeverageConflict(
+            'BTC',
+            '0x123',
+            fiveX,
+          ),
+        ).toBe(true);
+
+        // Reapplying 5x supersedes the earlier post-settlement conflict.
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', fiveX)('applied');
+        expect(
+          service.hasPostSettlementActiveAssetLeverageConflict(
+            'BTC',
+            '0x123',
+            fiveX,
+          ),
+        ).toBe(false);
+
+        // A matching post-settlement 5x frame clears the awaiting guard.
+        emit(fiveXFrame);
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(fiveX);
+        expect(
+          service.hasPostSettlementActiveAssetLeverageConflict(
+            'BTC',
+            '0x123',
+            fiveX,
+          ),
+        ).toBe(false);
+      });
+
+      it('serves live leverage again once the venue rejects the write', async () => {
+        await openStream();
+
+        const finish = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          sent,
+        );
+        finish('rejected');
+        // A second call is ignored.
+        finish('applied');
+
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(frame.leverage);
+      });
+
+      it('serves no live leverage after overlapping writes until a fresh connection', async () => {
+        const emit = await openStream();
+        const finishFirst = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          { type: 'cross', value: 3 },
+        );
+        const finishSecond = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          sent,
+        );
+
+        finishSecond('applied');
+        finishFirst('applied');
+        // Either write may have been applied last.
+        emit(sentFrame);
+        emit({ ...frame, leverage: { type: 'cross', value: 3 } });
+
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        emit({ ...frame, leverage: { type: 'cross', value: 3 } });
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual({ type: 'cross', value: 3 });
+      });
+
+      it('serves the fresh snapshot of a later connection', async () => {
+        const emit = await openStream();
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', sent)('applied');
+
+        // The socket reconnected; its snapshot postdates the write's answer.
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        emit(frame);
+
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(frame.leverage);
+      });
+
+      it('keeps serving no live leverage across reconnect after an unknown outcome until a later write is confirmed', async () => {
+        const emit = await openStream();
+        const fiveX = { type: 'cross', value: 5 } as const;
+        const fiveXFrame = { ...frame, leverage: fiveX };
+        emit(fiveXFrame);
+
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', sent)('unknown');
+
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(sentFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+
+        // A reconnect snapshot may still predate the venue processing the
+        // timed-out write, so the guard must survive the new epoch.
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        emit(fiveXFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+
+        // A venue refusal leaves the earlier unknown write unresolved.
+        service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          fiveX,
+        )('rejected');
+        mockClientService.getConnectionEpoch.mockReturnValue(3);
+        emit(fiveXFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+
+        // A subsequent confirmed write resolves the unknown guard once a fresh
+        // post-settlement frame confirms its setting.
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', fiveX)('applied');
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        // A delayed push from the earlier timed-out write does not clear it.
+        emit(sentFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(fiveXFrame);
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(fiveX);
+      });
+
+      it.each([
+        ['unknown then applied', ['unknown', 'applied']],
+        ['applied then unknown', ['applied', 'unknown']],
+      ] as const)(
+        'keeps serving no live leverage across reconnect after overlapping writes (%s)',
+        async (_label, [firstOutcome, secondOutcome]) => {
+          const emit = await openStream();
+          const finishFirst = service.beginActiveAssetLeverageWrite(
+            'BTC',
+            '0x123',
+            { type: 'cross', value: 3 },
+          );
+          const finishSecond = service.beginActiveAssetLeverageWrite(
+            'BTC',
+            '0x123',
+            sent,
+          );
+
+          finishFirst(firstOutcome);
+          finishSecond(secondOutcome);
+
+          mockClientService.getConnectionEpoch.mockReturnValue(2);
+          emit(frame);
+          emit(sentFrame);
+
+          expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        },
+      );
+
+      it('preserves an unknown-outcome guard when later overlapping writes are all rejected', async () => {
+        const emit = await openStream();
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', sent)('unknown');
+
+        const finishFirst = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          { type: 'cross', value: 3 },
+        );
+        const finishSecond = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          { type: 'cross', value: 5 },
+        );
+        finishFirst('rejected');
+        finishSecond('rejected');
+
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        emit(frame);
+
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+      });
+
+      it('preserves an unknown-outcome guard across reconnect when a later overlapping batch has accepted writes', async () => {
+        const emit = await openStream();
+        const threeX = { type: 'cross', value: 3 } as const;
+        const fiveX = { type: 'cross', value: 5 } as const;
+        const threeXFrame = { ...frame, leverage: threeX };
+        const fiveXFrame = { ...frame, leverage: fiveX };
+
+        // A 10x write times out with an unknown outcome.
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', sent)('unknown');
+
+        // A later overlapping batch has accepted writes; it must not clear the
+        // unknown guard or allow the next reconnect snapshot to authorize a skip.
+        const finishFirst = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          threeX,
+        );
+        const finishSecond = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          fiveX,
+        );
+        finishFirst('applied');
+        finishSecond('applied');
+
+        emit(threeXFrame);
+        emit(fiveXFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        emit(threeXFrame);
+        emit(fiveXFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+
+        // Only a later standalone accepted write confirmed by a post-settlement
+        // frame on the same connection resolves the unknown state.
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', fiveX)('applied');
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(fiveXFrame);
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(fiveX);
+      });
+
+      it('preserves an unknown-outcome guard when reconnect occurs before a standalone accepted write is confirmed', async () => {
+        const emit = await openStream();
+        const fiveX = { type: 'cross', value: 5 } as const;
+        const fiveXFrame = { ...frame, leverage: fiveX };
+
+        // A 10x write times out with an unknown outcome.
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', sent)('unknown');
+
+        // A later standalone write is accepted on epoch 1, but reconnect happens
+        // before a matching post-settlement frame confirms it.
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', fiveX)('applied');
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        emit(frame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(fiveXFrame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+
+        // A fresh standalone accepted write on epoch 2 followed by a matching
+        // post-settlement frame on epoch 2 clears the guard.
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', fiveX)('applied');
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(fiveXFrame);
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(fiveX);
+      });
+
+      it('drops write state on clearAll', async () => {
+        const { emit } = captureListener();
+        service.beginActiveAssetLeverageWrite('BTC', '0x123', {
+          type: 'cross',
+          value: 3,
+        });
+        service.clearAll();
+        service.subscribeToActiveAssetData({
+          symbol: 'BTC',
+          callback: vi.fn(),
+        });
+        await vi.advanceTimersByTimeAsync(0);
+
+        emit(frame);
+
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(frame.leverage);
+      });
+
+      it('ignores a late answer from a write retired by clearAll', async () => {
+        const finishRetired = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          { type: 'cross', value: 3 },
+        );
+        service.clearAll();
+        const emit = await openStream();
+        const finishCurrent = service.beginActiveAssetLeverageWrite(
+          'BTC',
+          '0x123',
+          sent,
+        );
+
+        // The retired write's refusal arrives after the new write registered.
+        finishRetired('rejected');
+
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        finishCurrent('applied');
+        // The 2x frame predates the current write.
+        emit(frame);
+        expect(service.getLiveActiveAssetLeverage('BTC', '0x123')).toBeNull();
+        emit(sentFrame);
+        expect(
+          service.getLiveActiveAssetLeverage('BTC', '0x123'),
+        ).toStrictEqual(sentFrame.leverage);
+      });
+    });
+
+    it('stops streaming and unsubscribes on cleanup', async () => {
+      const { emit, subscription } = captureListener();
+      const callback = vi.fn();
+
+      const cleanup = service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      cleanup();
+      emit(frame);
+
+      expect(subscription.unsubscribe).toHaveBeenCalledTimes(1);
+      expect(callback).not.toHaveBeenCalled();
+    });
+
+    it('never opens a venue subscription when cleaned up first', async () => {
+      captureListener();
+
+      const cleanup = service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+      });
+      cleanup();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(mockSubscriptionClient.activeAssetData).not.toHaveBeenCalled();
+    });
+
+    it('drops a venue subscription that opens after cleanup', async () => {
+      const subscription: MockSubscription = {
+        unsubscribe: vi.fn().mockResolvedValue(undefined),
+      };
+      let resolveOpen: (sub: MockSubscription) => void = () => undefined;
+      mockSubscriptionClient.activeAssetData = vi.fn(
+        () =>
+          new Promise<MockSubscription>((resolve) => {
+            resolveOpen = resolve;
+          }),
+      );
+      const onError = vi.fn();
+
+      const cleanup = service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      cleanup();
+      resolveOpen(subscription);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(subscription.unsubscribe).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('logs a failed unsubscribe without throwing', async () => {
+      const { subscription } = captureListener();
+      vi.mocked(subscription.unsubscribe).mockRejectedValue(
+        new Error('socket closed'),
+      );
+
+      const cleanup = service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+      });
+      await vi.advanceTimersByTimeAsync(0);
+      cleanup();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(mockDeps.logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'socket closed' }),
+        expect.anything(),
+      );
+    });
+
+    it('reports a stream that cannot open', async () => {
+      mockSubscriptionClient.activeAssetData = vi
+        .fn()
+        .mockRejectedValue(new Error('subscribe error'));
+      const onError = vi.fn();
+
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'subscribe error' }),
+      );
+
+      // A non-transient failure is not retried.
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports a missing subscription client', async () => {
+      mockClientService.getSubscriptionClient.mockReturnValue(undefined);
+      const onError = vi.fn();
+
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: 'Subscription client not available',
+        }),
+      );
+    });
+
+    it('reports a stream that fails after it opens', async () => {
+      const { emit, fail, subscription } = captureListener();
+      const callback = vi.fn();
+      const onError = vi.fn();
+      const cleanup = service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback,
+        onError,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+
+      emit(frame);
+      fail(new Error('resubscribe rejected'));
+      cleanup();
+
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'resubscribe rejected' }),
+      );
+      expect(mockDeps.logger.error).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'resubscribe rejected' }),
+        expect.anything(),
+      );
+      // The venue already dropped the failed subscription.
+      expect(subscription.unsubscribe).not.toHaveBeenCalled();
+    });
+
+    it('resumes after a transport replacement that failed the stream', async () => {
+      const previous = captureListener();
+      const callback = vi.fn();
+      const onError = vi.fn();
+      service.subscribeToActiveAssetData({ symbol: 'BTC', callback, onError });
+      await vi.advanceTimersByTimeAsync(0);
+
+      // The old transport closes before the replacement restores streams.
+      const closed = new Error('connection terminated');
+      closed.name = 'WebSocketRequestError';
+      previous.fail(closed);
+      const replacement = captureListener();
+      await service.restoreSubscriptions();
+      await vi.advanceTimersByTimeAsync(0);
+      replacement.emit(frame);
+      // The retry scheduled by the transient failure lost to the reopen.
+      await vi.advanceTimersByTimeAsync(500);
+
+      expect(onError).not.toHaveBeenCalled();
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback).toHaveBeenCalledWith(frame);
+      expect(replacement.subscription.unsubscribe).not.toHaveBeenCalled();
+      expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledTimes(1);
+      expect(mockDeps.debugLogger.log).toHaveBeenCalledWith(
+        'Transient activeAssetData subscription failure, retrying',
+        expect.objectContaining({ error: 'connection terminated' }),
+      );
+      expect(mockDeps.logger.error).not.toHaveBeenCalled();
+    });
+
+    const transientError = (): Error => {
+      const error = new Error('connection terminated');
+      error.name = 'WebSocketRequestError';
+      return error;
+    };
+
+    it('retries a transient open failure on the same transport', async () => {
+      const { emit } = captureListener();
+      const open = mockSubscriptionClient.activeAssetData;
+      mockSubscriptionClient.activeAssetData = vi
+        .fn()
+        .mockRejectedValueOnce(transientError())
+        .mockImplementation(open);
+      const callback = vi.fn();
+      const onError = vi.fn();
+      service.subscribeToActiveAssetData({ symbol: 'BTC', callback, onError });
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(500);
+      emit(frame);
+
+      expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledTimes(2);
+      expect(callback).toHaveBeenCalledWith(frame);
+      expect(onError).not.toHaveBeenCalled();
+      expect(mockDeps.logger.error).not.toHaveBeenCalled();
+    });
+
+    it('reports a transient failure once retries are exhausted', async () => {
+      mockSubscriptionClient.activeAssetData = vi
+        .fn()
+        .mockRejectedValue(transientError());
+      const onError = vi.fn();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError,
+      });
+      await vi.advanceTimersByTimeAsync(500);
+
+      expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledTimes(2);
+      expect(onError).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1000);
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledTimes(3);
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'connection terminated' }),
+      );
+    });
+
+    it('releases a retried subscription when the transport is replaced', async () => {
+      const first = captureListener();
+      const callback = vi.fn();
+      service.subscribeToActiveAssetData({ symbol: 'BTC', callback });
+      await vi.advanceTimersByTimeAsync(0);
+
+      first.fail(transientError());
+      const retry = captureListener();
+      await vi.advanceTimersByTimeAsync(500);
+      const replacement = captureListener();
+      await service.restoreSubscriptions();
+      await vi.advanceTimersByTimeAsync(0);
+      retry.emit(frame);
+      replacement.emit(frame);
+
+      expect(retry.subscription.unsubscribe).toHaveBeenCalledTimes(1);
+      expect(replacement.subscription.unsubscribe).not.toHaveBeenCalled();
+      expect(callback).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports post-open transient failures once and stops after three', async () => {
+      const { fail } = captureListener();
+      const onError = vi.fn();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+
+      fail(transientError());
+      await vi.advanceTimersByTimeAsync(500);
+      fail(transientError());
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledTimes(3);
+      expect(onError).not.toHaveBeenCalled();
+
+      fail(transientError());
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledTimes(3);
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'connection terminated' }),
+      );
+    });
+
+    it('resets the retry budget when a frame arrives', async () => {
+      const { emit, fail } = captureListener();
+      const onError = vi.fn();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+
+      fail(transientError());
+      await vi.advanceTimersByTimeAsync(500);
+      fail(transientError());
+      await vi.advanceTimersByTimeAsync(1000);
+      emit(frame);
+      fail(transientError());
+      await vi.advanceTimersByTimeAsync(500);
+      fail(transientError());
+      await vi.advanceTimersByTimeAsync(1000);
+
+      expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledTimes(5);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('reports one failure when the open rejects and the SDK reports it too', async () => {
+      const failure = new Error('subscribe error');
+      mockSubscriptionClient.activeAssetData = vi.fn(
+        (
+          _params: unknown,
+          _callback: unknown,
+          options?: { onError?: (error: Error) => void },
+        ) => {
+          options?.onError?.(failure);
+          return Promise.reject(failure);
+        },
+      );
+      const onError = vi.fn();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError,
+      });
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not subscribe again after clearAll during a pending retry', async () => {
+      const { fail } = captureListener();
+      const onError = vi.fn();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+
+      fail(transientError());
+      service.clearAll();
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('reopens an exhausted stream on the replacement transport', async () => {
+      mockSubscriptionClient.activeAssetData = vi
+        .fn()
+        .mockRejectedValue(transientError());
+      const callback = vi.fn();
+      const onError = vi.fn();
+      service.subscribeToActiveAssetData({ symbol: 'BTC', callback, onError });
+      await vi.advanceTimersByTimeAsync(1500);
+
+      expect(onError).toHaveBeenCalledTimes(1);
+
+      const replacement = captureListener();
+      await service.restoreSubscriptions();
+      await vi.advanceTimersByTimeAsync(0);
+      replacement.emit(frame);
+
+      expect(callback).toHaveBeenCalledWith(frame);
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
+
+    it('retries a transient failure after the stream opened', async () => {
+      const first = captureListener();
+      const callback = vi.fn();
+      const onError = vi.fn();
+      service.subscribeToActiveAssetData({ symbol: 'BTC', callback, onError });
+      await vi.advanceTimersByTimeAsync(0);
+
+      first.fail(transientError());
+      const retry = captureListener();
+      await vi.advanceTimersByTimeAsync(500);
+      first.emit(frame);
+      retry.emit(frame);
+
+      expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledTimes(1);
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback).toHaveBeenCalledWith(frame);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('does not report a failure after cleanup', async () => {
+      const { fail } = captureListener();
+      const onError = vi.fn();
+      const cleanup = service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+
+      cleanup();
+      fail(new Error('connection terminated'));
+
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('does not report a failure from a replaced transport', async () => {
+      const previous = captureListener();
+      const onError = vi.fn();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+
+      captureListener();
+      await service.restoreSubscriptions();
+      await vi.advanceTimersByTimeAsync(0);
+      previous.fail(new Error('connection terminated'));
+
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    const deferOpen = (): {
+      resolveOpen: (sub: MockSubscription) => void;
+    } => {
+      const deferred = {
+        resolveOpen: (_sub: MockSubscription): void => undefined,
+      };
+      mockSubscriptionClient.activeAssetData = vi.fn(
+        () =>
+          new Promise<MockSubscription>((resolve) => {
+            deferred.resolveOpen = resolve;
+          }),
+      );
+      return deferred;
+    };
+
+    it('reopens an open stream on the replacement transport', async () => {
+      const previous = captureListener();
+      const callback = vi.fn();
+      service.subscribeToActiveAssetData({ symbol: 'BTC', callback });
+      await vi.advanceTimersByTimeAsync(0);
+
+      const replacement = captureListener();
+      await service.restoreSubscriptions();
+      await vi.advanceTimersByTimeAsync(0);
+      previous.emit(frame);
+      replacement.emit(frame);
+
+      expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledWith(
+        { user: '0x123', coin: 'BTC' },
+        expect.any(Function),
+        { onError: expect.any(Function) },
+      );
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback).toHaveBeenCalledWith(frame);
+    });
+
+    it('drops an open that was pending when the transport was replaced', async () => {
+      const pending = deferOpen();
+      const callback = vi.fn();
+      const onError = vi.fn();
+      service.subscribeToActiveAssetData({ symbol: 'BTC', callback, onError });
+      await vi.advanceTimersByTimeAsync(0);
+
+      const replacement = captureListener();
+      await service.restoreSubscriptions();
+      await vi.advanceTimersByTimeAsync(0);
+      const stale: MockSubscription = {
+        unsubscribe: vi.fn().mockResolvedValue(undefined),
+      };
+      pending.resolveOpen(stale);
+      await vi.advanceTimersByTimeAsync(0);
+      replacement.emit(frame);
+
+      expect(stale.unsubscribe).toHaveBeenCalledTimes(1);
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it('retires open streams on clearAll', async () => {
+      const { emit, subscription } = captureListener();
+      const callback = vi.fn();
+      service.subscribeToActiveAssetData({ symbol: 'BTC', callback });
+      await vi.advanceTimersByTimeAsync(0);
+
+      service.clearAll();
+      emit(frame);
+      await service.restoreSubscriptions();
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(subscription.unsubscribe).toHaveBeenCalledTimes(1);
+      expect(callback).not.toHaveBeenCalled();
+      expect(mockSubscriptionClient.activeAssetData).toHaveBeenCalledTimes(1);
+    });
+
+    it('retires pending streams on clearAll', async () => {
+      const pending = deferOpen();
+      const onError = vi.fn();
+      service.subscribeToActiveAssetData({
+        symbol: 'BTC',
+        callback: vi.fn(),
+        onError,
+      });
+      await vi.advanceTimersByTimeAsync(0);
+
+      service.clearAll();
+      const late: MockSubscription = {
+        unsubscribe: vi.fn().mockResolvedValue(undefined),
+      };
+      pending.resolveOpen(late);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(late.unsubscribe).toHaveBeenCalledTimes(1);
+      expect(onError).not.toHaveBeenCalled();
+    });
+  });
+
+  it.each(['positions', 'orders'])(
+    'waits for the %s channel before publishing its initial empty snapshot',
+    async (delayedChannel) => {
+      await service.updateFeatureFlags(true, [], [], []);
+      const subscription = {
+        unsubscribe: vi.fn().mockResolvedValue(undefined),
+      };
+      mockSubscriptionClient.clearinghouseState.mockResolvedValue(subscription);
+      mockSubscriptionClient.openOrders.mockResolvedValue(subscription);
+      const onPositions = vi.fn();
+      const onOrders = vi.fn();
+      service.subscribeToPositions({
+        callback: onPositions,
+        includeSnapshotStatus: true,
+      });
+      service.subscribeToOrders({
+        callback: onOrders,
+        includeSnapshotStatus: true,
+      });
+      await vi.runAllTimersAsync();
+
+      const publishPositions = () =>
+        mockSubscriptionClient.clearinghouseState.mock.calls[0][1]({
+          dex: '',
+          clearinghouseState: {
+            assetPositions: [],
+            marginSummary: { accountValue: '0', totalMarginUsed: '0' },
+            withdrawable: '0',
+          },
+        });
+      const publishOrders = () =>
+        mockSubscriptionClient.openOrders.mock.calls[0][1]({
+          dex: '',
+          orders: [],
+        });
+      if (delayedChannel === 'positions') {
+        publishOrders();
+        expect(onOrders).toHaveBeenCalledExactlyOnceWith([], undefined, true);
+        expect(onPositions).not.toHaveBeenCalled();
+        publishPositions();
+      } else {
+        publishPositions();
+        expect(onPositions).toHaveBeenCalledExactlyOnceWith([], true);
+        expect(onOrders).not.toHaveBeenCalled();
+        publishOrders();
+      }
+      expect(onPositions).toHaveBeenCalledExactlyOnceWith([], true);
+      expect(onOrders).toHaveBeenCalledExactlyOnceWith([], undefined, true);
+
+      mockClientService.getConnectionEpoch.mockReturnValue(2);
+      publishPositions();
+      expect(onPositions).toHaveBeenCalledTimes(2);
+      expect(onOrders).toHaveBeenCalledTimes(1);
+      publishOrders();
+      expect(onOrders).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('removes an order subscriber whose synchronous complete replay throws', async () => {
+    await service.updateFeatureFlags(false, [], [], []);
+    const unsubscribe = service.subscribeToOrders({
+      includeSnapshotStatus: true,
+      callback: vi.fn(),
+    });
+    await vi.runAllTimersAsync();
+    const error = new Error('order callback failed');
+    const replay = vi.fn().mockImplementation(() => {
+      throw error;
+    });
+
+    expect(() =>
+      service.subscribeToOrders({
+        includeSnapshotStatus: true,
+        callback: replay,
+      }),
+    ).toThrow(error);
+    mockSubscriptionClient.openOrders.mock.calls[0][1]({ dex: '', orders: [] });
+    expect(replay).toHaveBeenCalledOnce();
+
+    unsubscribe();
+    expect(service.getOrdersCacheIfInitialized(true)).toBeNull();
+  });
+
+  it('publishes a reverted order list to a complete subscriber that joined after the opt-in set emptied', async () => {
+    await service.updateFeatureFlags(false, [], [], []);
+    const unsubscribeLegacy = service.subscribeToOrders({ callback: vi.fn() });
+    const first = vi.fn();
+    const unsubscribeFirst = service.subscribeToOrders({
+      includeSnapshotStatus: true,
+      callback: first,
+    });
+    await vi.runAllTimersAsync();
+    const publish = mockSubscriptionClient.openOrders.mock.calls[0][1];
+    publish({ dex: '', orders: [] });
+    expect(first).toHaveBeenLastCalledWith([], undefined, true);
+
+    unsubscribeFirst();
+    publish({
+      dex: '',
+      orders: [{ oid: 1, coin: 'BTC', side: 'B', sz: '1', limitPx: '50000' }],
+    });
+    const second = vi.fn();
+    const unsubscribeSecond = service.subscribeToOrders({
+      includeSnapshotStatus: true,
+      callback: second,
+    });
+    expect(second).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ orderId: '1' })],
+      undefined,
+      true,
+    );
+    publish({ dex: '', orders: [] });
+
+    expect(second).toHaveBeenLastCalledWith([], undefined, true);
+    unsubscribeSecond();
+    unsubscribeLegacy();
+  });
+
+  it('publishes a reverted position list to a complete subscriber that joined after the opt-in set emptied', async () => {
+    await service.updateFeatureFlags(false, [], [], []);
+    const unsubscribeLegacy = service.subscribeToPositions({
+      callback: vi.fn(),
+    });
+    const first = vi.fn();
+    const unsubscribeFirst = service.subscribeToPositions({
+      includeSnapshotStatus: true,
+      callback: first,
+    });
+    await vi.runAllTimersAsync();
+    const publish = (assetPositions: unknown[]): void =>
+      mockSubscriptionClient.clearinghouseState.mock.calls[0][1]({
+        dex: '',
+        clearinghouseState: {
+          assetPositions,
+          marginSummary: { accountValue: '1000', totalMarginUsed: '0' },
+          withdrawable: '1000',
+        },
+      });
+    publish([]);
+    expect(first).toHaveBeenLastCalledWith([], true);
+
+    unsubscribeFirst();
+    publish([
+      {
+        type: 'oneWay',
+        position: {
+          coin: 'BTC',
+          szi: '0.1',
+          entryPx: '50000',
+          positionValue: '5000',
+          unrealizedPnl: '0',
+          returnOnEquity: '0',
+          leverage: { type: 'cross', value: 5 },
+          liquidationPx: '40000',
+          marginUsed: '1000',
+          maxLeverage: 50,
+          cumFunding: { allTime: '0', sinceOpen: '0', sinceChange: '0' },
+        },
+      },
+    ]);
+    const second = vi.fn();
+    const unsubscribeSecond = service.subscribeToPositions({
+      includeSnapshotStatus: true,
+      callback: second,
+    });
+    expect(second).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ symbol: 'BTC' })],
+      true,
+    );
+    publish([]);
+
+    expect(second).toHaveBeenLastCalledWith([], true);
+    unsubscribeSecond();
+    unsubscribeLegacy();
+  });
+
+  it('restores user-data streams after a reconnect when only complete-snapshot subscribers remain', async () => {
+    await service.updateFeatureFlags(false, [], [], []);
+    const unsubscribePositions = service.subscribeToPositions({
+      includeSnapshotStatus: true,
+      callback: vi.fn(),
+    });
+    const unsubscribeOrders = service.subscribeToOrders({
+      includeSnapshotStatus: true,
+      callback: vi.fn(),
+    });
+    await vi.runAllTimersAsync();
+    const clearinghouseOpens =
+      mockSubscriptionClient.clearinghouseState.mock.calls.length;
+    const openOrdersOpens = mockSubscriptionClient.openOrders.mock.calls.length;
+
+    await service.restoreSubscriptions();
+    await vi.runAllTimersAsync();
+
+    expect(
+      mockSubscriptionClient.clearinghouseState.mock.calls.length,
+    ).toBeGreaterThan(clearinghouseOpens);
+    expect(mockSubscriptionClient.openOrders.mock.calls.length).toBeGreaterThan(
+      openOrdersOpens,
+    );
+    unsubscribePositions();
+    unsubscribeOrders();
+  });
+
+  it('publishes replacements with a new order ID on both complete and legacy streams', async () => {
+    await service.updateFeatureFlags(false, [], [], []);
+    const subscription = { unsubscribe: vi.fn().mockResolvedValue(undefined) };
+    mockSubscriptionClient.openOrders.mockResolvedValue(subscription);
+    const complete = vi.fn();
+    const legacy = vi.fn();
+    const unsubscribeComplete = service.subscribeToOrders({
+      includeSnapshotStatus: true,
+      callback: complete,
+    });
+    const unsubscribeLegacy = service.subscribeToOrders({ callback: legacy });
+    await vi.runAllTimersAsync();
+
+    const publishOrder = (oid: number): void => {
+      mockSubscriptionClient.openOrders.mock.calls[0][1]({
+        dex: '',
+        orders: [{ oid, coin: 'BTC', side: 'B', sz: '1', limitPx: '50000' }],
+      });
+    };
+    publishOrder(1);
+    publishOrder(2);
+
+    expect(complete).toHaveBeenCalledTimes(2);
+    expect(complete).toHaveBeenLastCalledWith(
+      [expect.objectContaining({ orderId: '2' })],
+      undefined,
+      true,
+    );
+    expect(legacy).toHaveBeenCalledTimes(2);
+    expect(legacy).toHaveBeenLastCalledWith([
+      expect.objectContaining({ orderId: '2' }),
+    ]);
+    expect(service.getOrdersCacheIfInitialized()).toStrictEqual([
+      expect.objectContaining({ orderId: '2' }),
+    ]);
+    unsubscribeLegacy();
+    unsubscribeComplete();
+  });
+
+  it('publishes updates to triggerPrice and reduceOnly on the legacy stream', async () => {
+    await service.updateFeatureFlags(false, [], [], []);
+    const subscription = { unsubscribe: vi.fn().mockResolvedValue(undefined) };
+    mockSubscriptionClient.openOrders.mockResolvedValue(subscription);
+    const legacy = vi.fn();
+    const unsubscribeLegacy = service.subscribeToOrders({ callback: legacy });
+    await vi.runAllTimersAsync();
+
+    const publishOrder = (overrides: Record<string, unknown>): void => {
+      mockSubscriptionClient.openOrders.mock.calls[0][1]({
+        dex: '',
+        orders: [
+          {
+            oid: 10,
+            coin: 'BTC',
+            side: 'A',
+            sz: '1',
+            limitPx: '50000',
+            isTrigger: true,
+            triggerPx: '49000',
+            reduceOnly: false,
+            ...overrides,
+          },
+        ],
+      });
+    };
+    publishOrder({});
+    publishOrder({ triggerPx: '48500' });
+    publishOrder({ triggerPx: '48500', reduceOnly: true });
+
+    expect(legacy).toHaveBeenCalledTimes(3);
+    expect(legacy).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        orderId: '10',
+        triggerPrice: '48500',
+        reduceOnly: true,
+      }),
+    ]);
+    unsubscribeLegacy();
+  });
+
   describe('Position Subscriptions', () => {
     it('should subscribe to position updates successfully', async () => {
       const mockCallback = vi.fn();
@@ -954,7 +2518,7 @@ describe('HyperLiquidSubscriptionService', () => {
       await Promise.resolve();
       await vi.runAllTimersAsync();
 
-      expect(mockWalletService.getUserAddressWithDefault).toHaveBeenCalledWith(
+      expect(mockWalletService.getAccountStreamAddress).toHaveBeenCalledWith(
         params.accountId,
       );
 
@@ -963,23 +2527,26 @@ describe('HyperLiquidSubscriptionService', () => {
       expect(mockSubscriptionClient.clearinghouseState).toHaveBeenCalledWith(
         { user: '0x123', dex: undefined },
         expect.any(Function),
+        { onError: expect.any(Function) },
       );
       expect(mockSubscriptionClient.openOrders).toHaveBeenCalledWith(
         { user: '0x123', dex: undefined },
         expect.any(Function),
+        { onError: expect.any(Function) },
       );
       expect(mockSubscriptionClient.webData3).toHaveBeenCalledWith(
         { user: '0x123' },
         expect.any(Function),
+        { onError: expect.any(Function) },
       );
       expect(mockCallback).toHaveBeenCalled();
       expect(typeof unsubscribe).toBe('function');
     });
 
     it('should handle wallet service errors', async () => {
-      mockWalletService.getUserAddressWithDefault.mockRejectedValue(
-        new Error('Wallet error'),
-      );
+      mockWalletService.getAccountStreamAddress.mockImplementation(() => {
+        throw new Error('Wallet error');
+      });
 
       const mockCallback = vi.fn();
       const params: SubscribePositionsParams = {
@@ -1082,12 +2649,35 @@ describe('HyperLiquidSubscriptionService', () => {
       expect(mockSubscriptionClient.userFills).toHaveBeenCalledWith(
         { user: '0x123' },
         expect.any(Function),
+        { onError: expect.any(Function) },
       );
       expect(mockCallback).toHaveBeenCalled();
       expect(typeof unsubscribe).toBe('function');
     });
 
     it('should transform order fill data correctly', async () => {
+      mockSubscriptionClient.userFills.mockImplementationOnce(
+        (_params: any, callback: any) => {
+          setTimeout(() => {
+            callback({
+              fills: [
+                {
+                  oid: 12345,
+                  coin: 'BTC',
+                  side: 'B',
+                  sz: '0.1',
+                  px: '50000',
+                  fee: '5',
+                  time: Date.now(),
+                },
+              ],
+            });
+          }, 0);
+          return Promise.resolve({
+            unsubscribe: vi.fn().mockResolvedValue(undefined),
+          });
+        },
+      );
       const mockCallback = vi.fn();
 
       const unsubscribe = service.subscribeToOrderFills({
@@ -1456,6 +3046,244 @@ describe('HyperLiquidSubscriptionService', () => {
         });
       });
     });
+
+    it('re-establishes the venue subscription after a reconnect', async () => {
+      const callback = vi.fn();
+      const unsubscribe = service.subscribeToOrderFills({
+        callback,
+      });
+      await vi.runAllTimersAsync();
+      expect(mockSubscriptionClient.userFills).toHaveBeenCalledTimes(1);
+
+      await service.restoreSubscriptions();
+      await vi.runAllTimersAsync();
+
+      expect(mockSubscriptionClient.userFills).toHaveBeenCalledTimes(2);
+      unsubscribe();
+    });
+
+    it('discards a pre-reconnect userFills open that resolves after restore', async () => {
+      // Race: subscribe starts an open that is still awaiting when reconnect
+      // clears the map and opens a replacement. The stale open must unsubscribe
+      // itself instead of overwriting the live post-reconnect subscription
+      // (MetaMask/metamask-extension#47287).
+      let resolveFirstOpen:
+        | ((subscription: { unsubscribe: ReturnType<typeof vi.fn> }) => void)
+        | undefined;
+      const firstSubscription = {
+        unsubscribe: vi.fn().mockResolvedValue(undefined),
+      };
+      const secondSubscription = {
+        unsubscribe: vi.fn().mockResolvedValue(undefined),
+      };
+      let openCount = 0;
+      mockSubscriptionClient.userFills.mockImplementation(() => {
+        openCount += 1;
+        if (openCount === 1) {
+          return new Promise((resolve) => {
+            resolveFirstOpen = resolve;
+          });
+        }
+        return Promise.resolve(secondSubscription);
+      });
+
+      const callback = vi.fn();
+      const unsubscribe = service.subscribeToOrderFills({ callback });
+      // Let the first open start but not resolve.
+      await vi.waitFor(() => {
+        expect(openCount).toBe(1);
+      });
+
+      const restorePromise = service.restoreSubscriptions();
+      await vi.waitFor(() => {
+        expect(openCount).toBe(2);
+      });
+
+      resolveFirstOpen?.(firstSubscription);
+      await restorePromise;
+      await vi.runAllTimersAsync();
+
+      expect(firstSubscription.unsubscribe).toHaveBeenCalled();
+      expect(secondSubscription.unsubscribe).not.toHaveBeenCalled();
+      expect(mockSubscriptionClient.userFills).toHaveBeenCalledTimes(2);
+      unsubscribe();
+    });
+
+    describe('userFills open lifecycle', () => {
+      type ControlledOpen = {
+        emit: (event: unknown) => void;
+        resolve: () => void;
+        reject: (error: Error) => void;
+        subscription: { unsubscribe: ReturnType<typeof vi.fn> };
+      };
+
+      const liveFill = (oid: number): unknown => ({
+        user: '0x0000000000000000000000000000000000000000',
+        fills: [
+          {
+            oid,
+            coin: 'BTC',
+            side: 'B',
+            sz: '0.1',
+            px: '50000',
+            fee: '5',
+            time: 1_700_000_000_000 + oid,
+            closedPnl: '0',
+            dir: 'Open Long',
+            feeToken: 'USDC',
+            startPosition: '0',
+          },
+        ],
+        isSnapshot: false,
+      });
+
+      // Each userFills call returns a promise the test settles by hand, and
+      // exposes the listener the service registered so frames can be pushed.
+      const controlUserFillsOpens = (): ControlledOpen[] => {
+        const opens: ControlledOpen[] = [];
+        mockSubscriptionClient.userFills.mockImplementation(
+          (_params: unknown, callback: (event: unknown) => void) => {
+            const subscription = {
+              unsubscribe: vi.fn().mockResolvedValue(undefined),
+            };
+            return new Promise((resolve, reject) => {
+              opens.push({
+                emit: callback,
+                resolve: () => resolve(subscription),
+                reject,
+                subscription,
+              });
+            });
+          },
+        );
+        return opens;
+      };
+
+      const waitForOpens = async (
+        opens: ControlledOpen[],
+        count: number,
+      ): Promise<void> => {
+        await vi.waitFor(() => {
+          expect(opens).toHaveLength(count);
+        });
+      };
+
+      it('delivers fills on the post-reconnect subscription and drops pre-reconnect frames', async () => {
+        const opens = controlUserFillsOpens();
+        const callback = vi.fn();
+        const unsubscribe = service.subscribeToOrderFills({ callback });
+        await waitForOpens(opens, 1);
+
+        const restorePromise = service.restoreSubscriptions();
+        await waitForOpens(opens, 2);
+        opens[1].resolve();
+        opens[0].resolve();
+        await restorePromise;
+        await vi.runAllTimersAsync();
+
+        opens[0].emit(liveFill(1));
+        expect(callback).not.toHaveBeenCalled();
+
+        opens[1].emit(liveFill(2));
+        expect(callback).toHaveBeenCalledTimes(1);
+        expect(callback).toHaveBeenCalledWith(
+          [expect.objectContaining({ orderId: '2' })],
+          false,
+        );
+        expect(opens[0].subscription.unsubscribe).toHaveBeenCalled();
+        expect(opens[1].subscription.unsubscribe).not.toHaveBeenCalled();
+        unsubscribe();
+      });
+
+      it('opens its own userFills when the pending open it awaited rejects', async () => {
+        const opens = controlUserFillsOpens();
+        const firstCallback = vi.fn();
+        const secondCallback = vi.fn();
+        const unsubscribeFirst = service.subscribeToOrderFills({
+          callback: firstCallback,
+        });
+        await waitForOpens(opens, 1);
+        const unsubscribeSecond = service.subscribeToOrderFills({
+          callback: secondCallback,
+        });
+
+        opens[0].reject(new Error('socket closed'));
+        await waitForOpens(opens, 2);
+        opens[1].resolve();
+        await vi.runAllTimersAsync();
+
+        opens[1].emit(liveFill(3));
+        expect(firstCallback).toHaveBeenCalledTimes(1);
+        expect(secondCallback).toHaveBeenCalledTimes(1);
+        expect(mockSubscriptionClient.userFills).toHaveBeenCalledTimes(2);
+        unsubscribeFirst();
+        unsubscribeSecond();
+      });
+
+      it('does not open when the last subscriber left while a waiter was pending', async () => {
+        const opens = controlUserFillsOpens();
+        const unsubscribeFirst = service.subscribeToOrderFills({
+          callback: vi.fn(),
+        });
+        await waitForOpens(opens, 1);
+        const unsubscribeSecond = service.subscribeToOrderFills({
+          callback: vi.fn(),
+        });
+
+        unsubscribeFirst();
+        unsubscribeSecond();
+        opens[0].resolve();
+        await vi.runAllTimersAsync();
+
+        expect(mockSubscriptionClient.userFills).toHaveBeenCalledTimes(1);
+        expect(opens[0].subscription.unsubscribe).toHaveBeenCalled();
+      });
+
+      it('discards an in-flight open when the last subscriber leaves', async () => {
+        const opens = controlUserFillsOpens();
+        const staleCallback = vi.fn();
+        const liveCallback = vi.fn();
+        const unsubscribeStale = service.subscribeToOrderFills({
+          callback: staleCallback,
+        });
+        await waitForOpens(opens, 1);
+        unsubscribeStale();
+
+        const unsubscribeLive = service.subscribeToOrderFills({
+          callback: liveCallback,
+        });
+        await waitForOpens(opens, 2);
+
+        opens[0].emit(liveFill(4));
+        expect(staleCallback).not.toHaveBeenCalled();
+        expect(liveCallback).not.toHaveBeenCalled();
+
+        opens[1].resolve();
+        opens[0].resolve();
+        await vi.runAllTimersAsync();
+
+        expect(opens[0].subscription.unsubscribe).toHaveBeenCalled();
+        expect(opens[1].subscription.unsubscribe).not.toHaveBeenCalled();
+        opens[1].emit(liveFill(5));
+        expect(liveCallback).toHaveBeenCalledTimes(1);
+        unsubscribeLive();
+      });
+
+      it('discards an in-flight open when clearAll runs', async () => {
+        const opens = controlUserFillsOpens();
+        const callback = vi.fn();
+        service.subscribeToOrderFills({ callback });
+        await waitForOpens(opens, 1);
+
+        service.clearAll();
+        opens[0].emit(liveFill(6));
+        opens[0].resolve();
+        await vi.runAllTimersAsync();
+
+        expect(callback).not.toHaveBeenCalled();
+        expect(opens[0].subscription.unsubscribe).toHaveBeenCalled();
+      });
+    });
   });
 
   describe('Shared WebData3 Subscription', () => {
@@ -1638,6 +3466,9 @@ describe('HyperLiquidSubscriptionService', () => {
                     position: {
                       coin: 'BTC',
                       szi: '1.5',
+                      unrealizedPnl: '100',
+                      marginUsed: '7500',
+                      returnOnEquity: '0.0133333333',
                     },
                   },
                 ],
@@ -1725,14 +3556,17 @@ describe('HyperLiquidSubscriptionService', () => {
       expect(mockSubscriptionClient.clearinghouseState).toHaveBeenCalledWith(
         expect.objectContaining({ user: '0x123' }),
         expect.any(Function),
+        { onError: expect.any(Function) },
       );
       expect(mockSubscriptionClient.openOrders).toHaveBeenCalledWith(
         expect.objectContaining({ user: '0x123' }),
         expect.any(Function),
+        { onError: expect.any(Function) },
       );
       expect(mockSubscriptionClient.webData3).toHaveBeenCalledWith(
         { user: '0x123' },
         expect.any(Function),
+        { onError: expect.any(Function) },
       );
 
       expect(positionCallback).toHaveBeenCalledWith(
@@ -1761,6 +3595,27 @@ describe('HyperLiquidSubscriptionService', () => {
       );
 
       expect(oiCapCallback).toHaveBeenCalledWith(['BTC', 'DOGE']);
+
+      // A mode-only frame needs to invalidate the quote's account context.
+      const publishWebData = mockSubscriptionClient.webData3.mock.calls[0][1];
+      const previousAccount = accountCallback.mock.lastCall?.[0];
+      for (const abstraction of ['unifiedAccount', 'disabled']) {
+        publishWebData({
+          userState: { user: '0x123', abstraction },
+          perpDexStates: [],
+        });
+        // The first frame folded with the REST mode (Unified). Standard adds
+        // the ledgers instead, so only the Unified total matches it.
+        expect(accountCallback).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            totalBalance:
+              abstraction === 'unifiedAccount'
+                ? previousAccount.totalBalance
+                : expect.any(String),
+            accountMode: abstraction,
+          }),
+        );
+      }
 
       // Cleanup
       unsubscribePositions();
@@ -1832,6 +3687,22 @@ describe('HyperLiquidSubscriptionService', () => {
         fills: [],
       }));
 
+    const adaptSliceFills: TwapOrderAdapter['sliceFills'] = (sliceFills) =>
+      sliceFills.map(({ twapId, fill }) => ({
+        orderId: String(twapId),
+        fill: {
+          fillId: String(fill.tid),
+          orderId: String(fill.oid),
+          side: 'buy',
+          price: fill.px,
+          size: fill.sz,
+          fee: fill.fee,
+          feeToken: fill.feeToken,
+          timestamp: fill.time,
+          transactionHash: fill.hash,
+        },
+      }));
+
     it('delivers adapted schedules from the venue push channel', async () => {
       // Arrange
       const callback = vi.fn();
@@ -1839,7 +3710,7 @@ describe('HyperLiquidSubscriptionService', () => {
       // Act
       const unsubscribe = service.subscribeToTwapOrders({
         callback,
-        adapt: adaptStub,
+        adapt: { history: adaptStub, sliceFills: adaptSliceFills },
       });
       await vi.runAllTimersAsync();
 
@@ -1859,12 +3730,12 @@ describe('HyperLiquidSubscriptionService', () => {
       // Act
       const unsubscribeFirst = service.subscribeToTwapOrders({
         callback: first,
-        adapt: adaptStub,
+        adapt: { history: adaptStub, sliceFills: adaptSliceFills },
       });
       await vi.runAllTimersAsync();
       const unsubscribeSecond = service.subscribeToTwapOrders({
         callback: second,
-        adapt: adaptStub,
+        adapt: { history: adaptStub, sliceFills: adaptSliceFills },
       });
       await vi.runAllTimersAsync();
 
@@ -1880,11 +3751,11 @@ describe('HyperLiquidSubscriptionService', () => {
       const second = vi.fn();
       const unsubscribeFirst = service.subscribeToTwapOrders({
         callback: first,
-        adapt: adaptStub,
+        adapt: { history: adaptStub, sliceFills: adaptSliceFills },
       });
       const unsubscribeSecond = service.subscribeToTwapOrders({
         callback: second,
-        adapt: adaptStub,
+        adapt: { history: adaptStub, sliceFills: adaptSliceFills },
       });
       await vi.runAllTimersAsync();
 
@@ -1905,7 +3776,7 @@ describe('HyperLiquidSubscriptionService', () => {
       const callback = vi.fn();
       const unsubscribe = service.subscribeToTwapOrders({
         callback,
-        adapt: adaptStub,
+        adapt: { history: adaptStub, sliceFills: adaptSliceFills },
       });
       await vi.runAllTimersAsync();
 
@@ -1951,7 +3822,7 @@ describe('HyperLiquidSubscriptionService', () => {
       // Act
       const unsubscribe = service.subscribeToTwapOrders({
         callback,
-        adapt: adaptStub,
+        adapt: { history: adaptStub, sliceFills: adaptSliceFills },
       });
       await vi.runAllTimersAsync();
 
@@ -1998,7 +3869,7 @@ describe('HyperLiquidSubscriptionService', () => {
       // Act
       const unsubscribe = service.subscribeToTwapOrders({
         callback,
-        adapt: adaptStub,
+        adapt: { history: adaptStub, sliceFills: adaptSliceFills },
       });
       await vi.runAllTimersAsync();
 
@@ -2022,12 +3893,12 @@ describe('HyperLiquidSubscriptionService', () => {
       const unsubscribeA = service.subscribeToTwapOrders({
         callback: callbackA,
         accountId: accountA,
-        adapt: adaptStub,
+        adapt: { history: adaptStub, sliceFills: adaptSliceFills },
       });
       const unsubscribeB = service.subscribeToTwapOrders({
         callback: callbackB,
         accountId: accountB,
-        adapt: adaptStub,
+        adapt: { history: adaptStub, sliceFills: adaptSliceFills },
       });
       await vi.runAllTimersAsync();
       // Act: account A's only subscriber leaves
@@ -2044,7 +3915,7 @@ describe('HyperLiquidSubscriptionService', () => {
       service.subscribeToTwapOrders({
         callback: vi.fn(),
         accountId: accountB,
-        adapt: adaptStub,
+        adapt: { history: adaptStub, sliceFills: adaptSliceFills },
       })();
       expect(mockSubscriptionClient.userTwapHistory).toHaveBeenCalledTimes(
         subscribeCallCount,
@@ -2057,7 +3928,7 @@ describe('HyperLiquidSubscriptionService', () => {
       const callback = vi.fn();
       const unsubscribe = service.subscribeToTwapOrders({
         callback,
-        adapt: adaptStub,
+        adapt: { history: adaptStub, sliceFills: adaptSliceFills },
       });
       await vi.runAllTimersAsync();
       expect(mockSubscriptionClient.userTwapHistory).toHaveBeenCalledTimes(1);
@@ -2110,7 +3981,7 @@ describe('HyperLiquidSubscriptionService', () => {
       // Act
       const unsubscribe = service.subscribeToTwapOrders({
         callback,
-        adapt: statusAwareAdapt,
+        adapt: { history: statusAwareAdapt, sliceFills: adaptSliceFills },
       });
       await vi.runAllTimersAsync();
 
@@ -2134,7 +4005,7 @@ describe('HyperLiquidSubscriptionService', () => {
       const callback = vi.fn();
       const unsubscribe = service.subscribeToTwapOrders({
         callback,
-        adapt: adaptStub,
+        adapt: { history: adaptStub, sliceFills: adaptSliceFills },
       });
       await vi.runAllTimersAsync();
       const deliveredWhileSubscribed = callback.mock.calls.length;
@@ -2145,6 +4016,77 @@ describe('HyperLiquidSubscriptionService', () => {
 
       // Assert
       expect(callback).toHaveBeenCalledTimes(deliveredWhileSubscribed);
+    });
+
+    describe('getCachedActiveTwapOrders', () => {
+      it('returns the active schedules once the snapshot arrived on this connection', async () => {
+        const unsubscribe = service.subscribeToTwapOrders({
+          callback: vi.fn(),
+          adapt: { history: statusAwareAdapt, sliceFills: adaptSliceFills },
+        });
+        await vi.runAllTimersAsync();
+
+        expect(service.getCachedActiveTwapOrders('0x123')).toStrictEqual([
+          expect.objectContaining({ orderId: '77', symbol: 'BTC' }),
+        ]);
+        unsubscribe();
+      });
+
+      it('leaves out terminal schedules', async () => {
+        mockSubscriptionClient.userTwapHistory.mockImplementation(
+          (
+            params: { user: `0x${string}` },
+            listener: (event: UserTwapHistoryWsEvent) => void,
+          ) => {
+            setTimeout(() => {
+              listener({
+                user: params.user,
+                history: [
+                  {
+                    ...buildHistoryEntry(77, 'BTC'),
+                    state: {
+                      ...buildHistoryEntry(77, 'BTC').state,
+                      stopPx: null,
+                      trigger: null,
+                    },
+                    status: { status: 'finished' },
+                  },
+                ],
+                isSnapshot: true,
+              });
+            }, 0);
+            return Promise.resolve({
+              unsubscribe: vi.fn().mockResolvedValue(undefined),
+            });
+          },
+        );
+        const unsubscribe = service.subscribeToTwapOrders({
+          callback: vi.fn(),
+          adapt: { history: statusAwareAdapt, sliceFills: adaptSliceFills },
+        });
+        await vi.runAllTimersAsync();
+
+        expect(service.getCachedActiveTwapOrders('0x123')).toStrictEqual([]);
+        unsubscribe();
+      });
+
+      it('returns null for another wallet, before the snapshot, after a reconnect and after unsubscribing', async () => {
+        expect(service.getCachedActiveTwapOrders('0x123')).toBeNull();
+        const unsubscribe = service.subscribeToTwapOrders({
+          callback: vi.fn(),
+          adapt: { history: statusAwareAdapt, sliceFills: adaptSliceFills },
+        });
+        await vi.runAllTimersAsync();
+
+        expect(service.getCachedActiveTwapOrders('0x456')).toBeNull();
+        mockClientService.getConnectionEpoch.mockReturnValue(2);
+        expect(service.getCachedActiveTwapOrders('0x123')).toBeNull();
+        mockClientService.getConnectionEpoch.mockReturnValue(1);
+        expect(service.getCachedActiveTwapOrders('0x123')).not.toBeNull();
+
+        unsubscribe();
+        expect(service.getCachedActiveTwapOrders('0x123')).toBeNull();
+      });
     });
   });
 });

@@ -46,6 +46,7 @@ export type {
   TransactionControllerSetTransactionActiveAction,
   TransactionControllerApproveTransactionsWithSameNonceAction,
   TransactionControllerEstimateGasFeeAction,
+  TransactionControllerFinalizeResumedTransactionAction,
   TransactionControllerFailTransactionAction,
   TransactionControllerGetLayer1GasFeeAction,
   TransactionControllerClearUnapprovedTransactionsAction,
@@ -57,6 +58,7 @@ export type {
   TransactionControllerUpdatePreviousGasParamsAction,
   TransactionControllerUpdateSelectedGasFeeTokenAction,
   TransactionControllerUpdateRequiredTransactionIdsAction,
+  TransactionControllerUpdateBatchTransactionsAction,
 } from './TransactionController-method-action-types.js';
 export {
   CANCEL_RATE,

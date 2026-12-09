@@ -7,6 +7,7 @@ import type {
   AutorampDepositRailsSummary,
   AutorampRemoteSnapshot,
 } from './autoramp-types.js';
+import type { NeoBankCustomerAbilities } from './NeoBankService.js';
 
 export type {
   AutorampDepositRailsSummary,
@@ -66,11 +67,17 @@ export type AutorampAccount = {
  */
 export type CreateAutorampRequest = Record<string, unknown>;
 
+/** Destination of every {@link buildMusdAutorampRequest} autoramp. */
+const MUSD_DESTINATION = { token: 'mUSD', blockchain: 'Monad' } as const;
+
 /**
  * Standing fiat → mUSD autoramp for a Money Account on Monad.
  *
  * `customer_id` is omitted; {@link RampsController.createAutoramp} injects it.
  * The fiat code is required: this helper does not default to BRL.
+ *
+ * The body does not set `source_is_third_party`: neobank-proxy overwrites it
+ * on every market create, choosing per customer from the eligible rails.
  *
  * @param walletAddress - Money Account address that receives mUSD.
  * @param sourceCurrencyCode - Fiat code placed in `source_currencies[0].code`.
@@ -82,17 +89,12 @@ export function buildMusdAutorampRequest(
 ): CreateAutorampRequest {
   return {
     source_currencies: [{ type: 'Fiat', code: sourceCurrencyCode }],
-    destination_currency: {
-      type: 'Crypto',
-      token: 'mUSD',
-      blockchain: 'Monad',
-    },
+    destination_currency: { type: 'Crypto', ...MUSD_DESTINATION },
     recipient_account: {
       type: 'Crypto',
-      chain: 'Monad',
+      chain: MUSD_DESTINATION.blockchain,
       address: walletAddress,
     },
-    source_is_third_party: false,
   };
 }
 
@@ -109,6 +111,146 @@ export function buildBrazilMusdAutorampRequest(
   walletAddress: string,
 ): CreateAutorampRequest {
   return buildMusdAutorampRequest(walletAddress, 'BRL');
+}
+
+/**
+ * Whether the customer may onramp into mUSD on Monad. MoonPay lists in
+ * `currencies` only what the customer's jurisdiction allows, and rejects a
+ * create for anything else. Fails open when `currencies` is missing.
+ *
+ * @param abilities - Customer abilities.
+ * @returns False only when `currencies` lacks mUSD on Monad with `Onramp`.
+ */
+function isMusdDestinationAvailable(
+  abilities: NeoBankCustomerAbilities,
+): boolean {
+  const { currencies } = abilities as { currencies?: unknown };
+  if (!Array.isArray(currencies)) {
+    return true;
+  }
+  return (currencies as NeoBankCustomerAbilities['currencies']).some(
+    ({ currency, flows }) =>
+      currency?.type === 'Crypto' &&
+      currency.token?.toLowerCase() === MUSD_DESTINATION.token.toLowerCase() &&
+      currency.blockchain?.toLowerCase() ===
+        MUSD_DESTINATION.blockchain.toLowerCase() &&
+      Array.isArray(flows) &&
+      flows.includes('Onramp'),
+  );
+}
+
+/**
+ * A create rejected because the destination token is not available in the
+ * customer's jurisdiction: neobank-proxy's error code, or MoonPay's own text
+ * when the proxy forwards the body as is.
+ */
+const TOKEN_UNAVAILABLE_IN_JURISDICTION =
+  /token_unavailable_in_jurisdiction|not available in the jurisdiction/iu;
+
+/**
+ * Whether a failed create was rejected because the destination token is not
+ * available in the customer's jurisdiction. The response body is only carried
+ * in the error message, so this matches it there.
+ *
+ * @param error - Error thrown by `RampsController.createAutoramp`.
+ * @returns True when the error message carries the jurisdiction rejection.
+ */
+export function isTokenUnavailableInJurisdictionError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    TOKEN_UNAVAILABLE_IN_JURISDICTION.test(error.message)
+  );
+}
+
+/**
+ * Deposit rails MoonPay needs Active before it accepts a
+ * {@link buildMusdAutorampRequest} create, keyed by fiat code. neobank-proxy
+ * normally sends creates as third-party, so that rail is required too. EUR is
+ * the exception: the proxy falls back to a first-party autoramp when
+ * `sepa_thirdparty` is not Active, so only the base rail is required.
+ */
+const MUSD_AUTORAMP_REQUIRED_DEPOSIT_RAILS: Readonly<
+  Record<string, readonly string[]>
+> = {
+  BRL: ['pix', 'pix_thirdparty'],
+  USD: ['ach', 'ach_thirdparty'],
+  EUR: ['sepa'],
+};
+
+const BLOCKED_ABILITY_STATUSES: ReadonlySet<string> = new Set([
+  'Unavailable',
+  'Blocked',
+]);
+
+/**
+ * Whether a fiat → mUSD autoramp can be created now.
+ *
+ * - `active`: every required rail is Active, or the fiat has none, and mUSD
+ * on Monad is available to the customer.
+ * - `pending`: a required rail is not Active yet (Pending, Maintenance or
+ * missing), so MoonPay would reject the create for now.
+ * - `blocked`: a required rail is Unavailable or Blocked.
+ * - `unavailable`: the rails are ready, but mUSD on Monad is not available to
+ * the customer's jurisdiction (missing from abilities `currencies`, or
+ * without `Onramp`), so MoonPay would reject the create. It follows the
+ * customer's KYC region, so an immediate retry does not help, but a later
+ * check passes once MoonPay offers the token to that customer.
+ */
+export type MusdAutorampDepositRailReadiness =
+  | 'active'
+  | 'pending'
+  | 'blocked'
+  | 'unavailable';
+
+/**
+ * Reads whether a fiat → mUSD autoramp can be created from the customer's
+ * abilities: the deposit rails first, then the destination token. The token
+ * is only checked once the rails are ready, so a customer whose rails are
+ * still settling keeps waiting instead of failing on a partial `currencies`.
+ *
+ * @param abilities - Customer abilities, e.g. `vbaCustomerAbilities`.
+ * @param sourceCurrencyCode - Fiat code passed to
+ * {@link buildMusdAutorampRequest}.
+ * @returns The autoramp readiness.
+ */
+export function getMusdAutorampDepositRailReadiness(
+  abilities: NeoBankCustomerAbilities,
+  sourceCurrencyCode: string,
+): MusdAutorampDepositRailReadiness {
+  const railReadiness = getDepositRailReadiness(abilities, sourceCurrencyCode);
+  if (railReadiness === 'active' && !isMusdDestinationAvailable(abilities)) {
+    return 'unavailable';
+  }
+  return railReadiness;
+}
+
+/**
+ * Reads the deposit rail readiness for a fiat → mUSD autoramp.
+ *
+ * @param abilities - Customer abilities.
+ * @param sourceCurrencyCode - Fiat code passed to
+ * {@link buildMusdAutorampRequest}.
+ * @returns The rail readiness.
+ */
+function getDepositRailReadiness(
+  abilities: NeoBankCustomerAbilities,
+  sourceCurrencyCode: string,
+): Exclude<MusdAutorampDepositRailReadiness, 'unavailable'> {
+  const code = sourceCurrencyCode.toUpperCase();
+  const rails = MUSD_AUTORAMP_REQUIRED_DEPOSIT_RAILS[code];
+  if (!rails) {
+    return 'active';
+  }
+  const currencyRails = abilities.fiat_deposit[code.toLowerCase()] ?? {};
+  const statuses = rails.map((rail) => currencyRails[rail]);
+  if (
+    statuses.some(
+      (status) => status !== undefined && BLOCKED_ABILITY_STATUSES.has(status),
+    )
+  ) {
+    return 'blocked';
+  }
+  return statuses.every((status) => status === 'Active') ? 'active' : 'pending';
 }
 
 /**

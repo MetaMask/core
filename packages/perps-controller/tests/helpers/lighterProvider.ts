@@ -15,6 +15,7 @@ import { LighterWalletService } from '../../src/services/LighterWalletService.js
 import type {
   PerpsActiveProviderMode,
   PerpsProvider,
+  PerpsProviderType,
 } from '../../src/types/index.js';
 import type {
   LighterSignerBridge,
@@ -229,6 +230,13 @@ export function createMockBridge(): MockBridgeBundle {
             return {
               txInfo: JSON.stringify({
                 createOrder: true,
+                MarketIndex: call.params[1],
+                BaseAmount: call.params[3],
+                Price: call.params[4],
+                IsAsk: call.params[5],
+                Type: call.params[6],
+                TimeInForce: call.params[7],
+                ReduceOnly: call.params[8],
                 ClientOrderIndex: Number(call.params[2]),
                 OrderExpiry:
                   Number(call.params[10]) === -1
@@ -265,6 +273,7 @@ export function createMockBridge(): MockBridgeBundle {
             return {
               txInfo: JSON.stringify({
                 cancelOrder: true,
+                Index: call.params[2],
                 Nonce: Number((call.params as (string | number)[]).at(-1)),
                 ExpiredAt: Date.now() + 599_000,
               }),
@@ -327,6 +336,23 @@ export function createMockBridge(): MockBridgeBundle {
               txHash: `abab${String(signSequence).padStart(12, '0')}`,
             } as LighterSignerResult<Operation>;
           }
+          case '_getTransferTransaction':
+            return {
+              success: true,
+              pubKeySuccess: true,
+              body: `Transfer Lighter funds\n\nnonce: ${Number(call.params[1])}`,
+            } as LighterSignerResult<Operation>;
+          case '_signTransfer': {
+            signSequence += 1;
+            return {
+              txInfo: JSON.stringify({
+                transfer: true,
+                Nonce: Number(call.params[2]),
+                ExpiredAt: Date.now() + 599_000,
+              }),
+              txHash: `acac${String(signSequence).padStart(12, '0')}`,
+            } as LighterSignerResult<Operation>;
+          }
           case '_createAuthToken':
             return {
               token: 'auth-token',
@@ -354,6 +380,9 @@ export type MockClientInstance = {
   getOrderBookOrders: Mock;
   getOrderBooks: Mock;
   getOrderBookDetails: Mock;
+  getRequestHealth: Mock;
+  runTradingSection: Mock;
+  cancelHeldRequests: Mock;
   getAccountsByL1Address: Mock;
   getAccountByIndex: Mock;
   getApiKeys: Mock;
@@ -367,6 +396,7 @@ export type MockClientInstance = {
   getTransferHistory: Mock;
   getPositionFundings: Mock;
   getTrades: Mock;
+  sendTxBatch: Mock<LighterClientService['sendTxBatch']>;
   sendTx: Mock;
 };
 
@@ -376,6 +406,7 @@ export type BuiltProvider = {
   bridge: LighterSignerBridge;
   calls: LighterWasmCall[];
   getUserAddressMock: Mock;
+  signPersonalMessageMock: Mock;
   fireReset: () => void;
   resetListenerCount: () => number;
   resetUnsubscribe: Mock;
@@ -414,6 +445,8 @@ export function buildProvider(
     apiKeyIndex?: number;
     /** Share ANOTHER provider's bridge OBJECT (singleton-client model). */
     sharedBridge?: MockBridgeBundle;
+    /** Idle time before the socket closes. */
+    socketIdleCloseMs?: number;
   } = {},
 ): BuiltProvider {
   const {
@@ -461,6 +494,13 @@ export function buildProvider(
       ],
     }),
     getOrderBooks: vi.fn().mockResolvedValue([BTC_MARKET]),
+    getRequestHealth: vi
+      .fn()
+      .mockReturnValue({ consecutiveServerErrors: 0, cooldownUntil: null }),
+    runTradingSection: vi.fn(
+      async (section: () => Promise<unknown>) => await section(),
+    ),
+    cancelHeldRequests: vi.fn(),
     getOrderBookDetails: vi.fn().mockResolvedValue({
       code: 200,
       orderBookDetails: [
@@ -600,6 +640,9 @@ export function buildProvider(
       positionFundings: [],
     }),
     getTrades: vi.fn().mockResolvedValue({ code: 200, trades: [] }),
+    sendTxBatch: vi.fn<LighterClientService['sendTxBatch']>(async (types) =>
+      types.map((_, index) => `hash${index}`),
+    ),
     sendTx: vi.fn().mockResolvedValue({ code: 200, txHash: '0xsent' }),
   };
   MockedClientService.mockImplementation(function () {
@@ -608,10 +651,13 @@ export function buildProvider(
   const getUserAddressMock = vi
     .fn()
     .mockReturnValue('0x8D7f03FdE1A626223364E592740a233b72395235');
+  const signPersonalMessageMock = vi
+    .fn()
+    .mockResolvedValue(`0x${'cd'.repeat(65)}`);
   MockedWalletService.mockImplementation(function () {
     return {
       getUserAddress: getUserAddressMock,
-      signPersonalMessage: vi.fn().mockResolvedValue(`0x${'cd'.repeat(65)}`),
+      signPersonalMessage: signPersonalMessageMock,
       network: 'testnet',
     } as unknown as LighterWalletService;
   });
@@ -632,6 +678,7 @@ export function buildProvider(
     },
     // Tests default to the REST-polling transport; the WS suite injects a fake.
     webSocketCtor: webSocketCtor ?? null,
+    socketIdleCloseMs: options.socketIdleCloseMs,
     ...(withBridge ? { signerBridge: bridge } : {}),
   });
 
@@ -641,6 +688,7 @@ export function buildProvider(
     bridge,
     calls,
     getUserAddressMock,
+    signPersonalMessageMock,
     fireReset,
     resetListenerCount,
     resetUnsubscribe,
@@ -707,6 +755,17 @@ export class ChaseOwnershipController extends PerpsController {
       state.activeProvider = mode;
       state.initializationState = InitializationState.Initialized;
     });
+  }
+
+  /**
+   * @param providerId - Registry key.
+   * @param provider - Provider the controller should hold for that venue.
+   */
+  registerProvider(
+    providerId: PerpsProviderType,
+    provider: PerpsProvider,
+  ): void {
+    this.providers.set(providerId, provider);
   }
 
   /**

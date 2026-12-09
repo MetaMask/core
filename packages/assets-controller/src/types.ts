@@ -225,8 +225,12 @@ export type FungibleAssetPrice = BaseAssetPrice & {
   marketCapPercentChange1d?: number;
   /** 24h price change in USD */
   priceChange1d?: number;
+  /** 5m price change percentage */
+  pricePercentChange5m?: number;
   /** 1h price change percentage */
   pricePercentChange1h?: number;
+  /** 4h price change percentage */
+  pricePercentChange4h?: number;
   /** 24h price change percentage */
   pricePercentChange1d?: number;
   /** 7d price change percentage */
@@ -241,6 +245,11 @@ export type FungibleAssetPrice = BaseAssetPrice & {
   pricePercentChange1y?: number;
   /** Current price in USD */
   usdPrice: number;
+  /**
+   * True when this asset can stream on `market-stats.v1`.
+   * Absent or false keeps the asset on the `/v3/spot-prices` poll.
+   */
+  wssSupport?: boolean;
 };
 
 /**
@@ -350,14 +359,6 @@ export type DataRequest = {
    * snapshot. RPC fallback additionally refetches existing balances.
    */
   customAssets?: Caip19AssetId[];
-  /**
-   * When true, the data source should poll only the user's `customAssets`
-   * for the requested chains and skip refreshing the regular tracked
-   * balances. Used by the AssetsController to issue a supplemental RPC
-   * subscription on chains that another data source is already covering
-   * (Accounts API v5 path). Ignored when Accounts API v6 is enabled.
-   */
-  customAssetsOnly?: boolean;
   /** Force fresh fetch, bypass cache */
   forceUpdate?: boolean;
   /**
@@ -499,6 +500,11 @@ export type AssetsControllerState = {
   /** Currently-active ISO 4217 currency code */
   selectedCurrency: SupportedCurrency;
   assetsLoadingStatus?: Record<AccountId, AssetsLoadingStatus>;
+  /**
+   * Per-account status of the background (Snap + RPC) fetch that runs after
+   * the initial balance has resolved. Tracked on every forced fetch.
+   */
+  assetsBackgroundLoadingStatus?: Record<AccountId, AssetsLoadingStatus>;
 };
 
 // ============================================================================

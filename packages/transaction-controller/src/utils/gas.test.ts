@@ -1,14 +1,14 @@
 import type { NetworkClientId } from '@metamask/network-controller';
+import type {
+  SentinelSimulationResponse,
+  SentinelSimulationResponseTransaction,
+} from '@metamask/sentinel-api-service';
 import { remove0x } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import { cloneDeep } from 'lodash-es';
 import type { Mocked } from 'vitest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type {
-  SimulationResponse,
-  SimulationResponseTransaction,
-} from '../api/simulation-api.js';
 import { simulateTransactions } from '../api/simulation-api.js';
 import { SimulationChainNotSupportedError } from '../errors.js';
 import type { TransactionControllerMessenger } from '../TransactionController.js';
@@ -35,9 +35,12 @@ import {
   getProvidedBatchGasLimits,
   updateGas,
   DEFAULT_GAS_MULTIPLIER,
+  DUMMY_AUTHORIZATION_SIGNATURE,
   MAX_GAS_BLOCK_PERCENT,
   EIP_2780_AUTHORIZATION_GAS,
   EIP7280_AUTHORIZATION_INTRINSIC_GAS,
+  EIP7702_AUTHORIZATION_INTRINSIC_GAS,
+  REPLACE_AUTHORIZATION_GAS,
   UPGRADE_AUTHORIZATION_GAS,
   simulateGasBatch,
 } from './gas.js';
@@ -63,7 +66,6 @@ const BLOCK_GAS_LIMIT_MOCK = 123456789;
 const BLOCK_NUMBER_MOCK = '0x5678';
 const NETWORK_CLIENT_ID_MOCK = 'testNetworkClientId' as NetworkClientId;
 const FALLBACK_MULTIPLIER_35_PERCENT = 0.35;
-const GET_SIMULATION_CONFIG_MOCK = vi.fn();
 const MAX_GAS_MULTIPLIER = MAX_GAS_BLOCK_PERCENT / 100;
 const CHAIN_ID_MOCK = '0x123';
 const GAS_2_MOCK = 12345;
@@ -189,9 +191,9 @@ const TRANSACTION_BATCH_REQUEST_MOCK: TransactionBatchSingleRequest[] = [
   },
 ];
 
-const SIMULATED_TRANSACTIONS_RESPONSE_MOCK: SimulationResponse = {
+const SIMULATED_TRANSACTIONS_RESPONSE_MOCK: SentinelSimulationResponse = {
   transactions: [{ gasLimit: GAS_MOCK_1 }, { gasLimit: GAS_MOCK_2 }],
-} as unknown as SimulationResponse;
+} as unknown as SentinelSimulationResponse;
 
 const AUTHORIZATION_LIST_MOCK: AuthorizationList = [
   {
@@ -225,7 +227,6 @@ const UPDATE_GAS_REQUEST_MOCK = {
   txMeta: TRANSACTION_META_MOCK,
   isCustomNetwork: false,
   isSimulationEnabled: false,
-  getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
   messenger: MESSENGER_MOCK,
 } as UpdateGasRequest;
 
@@ -346,6 +347,11 @@ describe('gas', () => {
       EIP7280_AUTHORIZATION_INTRINSIC_GAS + EIP_2780_AUTHORIZATION_GAS,
     );
     expect(UPGRADE_AUTHORIZATION_GAS).toBe(43006);
+  });
+
+  it('uses the larger of the EIP-7702 and EIP-2780 intrinsic gas when replacing a delegation in the batch fallback', () => {
+    expect(EIP7702_AUTHORIZATION_INTRINSIC_GAS).toBe(25000);
+    expect(REPLACE_AUTHORIZATION_GAS).toBe(25000);
   });
 
   describe('updateGas', () => {
@@ -655,7 +661,6 @@ describe('gas', () => {
       const result = await estimateGas({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         isSimulationEnabled: false,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         messenger: MESSENGER_MOCK,
         txParams: TRANSACTION_META_MOCK.txParams,
       });
@@ -681,7 +686,6 @@ describe('gas', () => {
       const result = await estimateGas({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         isSimulationEnabled: false,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         messenger: MESSENGER_MOCK,
         txParams: TRANSACTION_META_MOCK.txParams,
       });
@@ -717,7 +721,6 @@ describe('gas', () => {
       const result = await estimateGas({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         isSimulationEnabled: false,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         messenger: MESSENGER_MOCK,
         txParams: TRANSACTION_META_MOCK.txParams,
       });
@@ -743,7 +746,6 @@ describe('gas', () => {
       const result = await estimateGas({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         isSimulationEnabled: false,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         messenger: MESSENGER_MOCK,
         txParams: TRANSACTION_META_MOCK.txParams,
       });
@@ -766,7 +768,6 @@ describe('gas', () => {
       const result = await estimateGas({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         isSimulationEnabled: false,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         messenger: MESSENGER_MOCK,
         txParams: TRANSACTION_META_MOCK.txParams,
       });
@@ -792,7 +793,6 @@ describe('gas', () => {
       const result = await estimateGas({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         isSimulationEnabled: false,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         messenger: MESSENGER_MOCK,
         txParams: TRANSACTION_META_MOCK.txParams,
       });
@@ -824,7 +824,6 @@ describe('gas', () => {
       const result = await estimateGas({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         isSimulationEnabled: false,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         messenger: MESSENGER_MOCK,
         txParams: TRANSACTION_META_MOCK.txParams,
       });
@@ -851,7 +850,6 @@ describe('gas', () => {
       const result = await estimateGas({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         isSimulationEnabled: false,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         messenger: MESSENGER_MOCK,
         txParams: TRANSACTION_META_MOCK.txParams,
       });
@@ -876,7 +874,6 @@ describe('gas', () => {
       const result = await estimateGas({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         isSimulationEnabled: false,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         messenger: MESSENGER_MOCK,
         txParams: TRANSACTION_META_MOCK.txParams,
       });
@@ -893,7 +890,6 @@ describe('gas', () => {
       await estimateGas({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         isSimulationEnabled: false,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         messenger: MESSENGER_MOCK,
         txParams: {
           ...TRANSACTION_META_MOCK.txParams,
@@ -925,7 +921,6 @@ describe('gas', () => {
       await estimateGas({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         isSimulationEnabled: false,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         messenger: MESSENGER_MOCK,
         txParams: {
           ...TRANSACTION_META_MOCK.txParams,
@@ -968,7 +963,6 @@ describe('gas', () => {
         await estimateGas({
           networkClientId: NETWORK_CLIENT_ID_MOCK,
           isSimulationEnabled: false,
-          getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
           messenger: MESSENGER_MOCK,
           txParams: {
             ...TRANSACTION_META_MOCK.txParams,
@@ -990,7 +984,7 @@ describe('gas', () => {
       },
     );
 
-    it('preserves execution parameters while omitting unsigned authorizations in the node fallback', async () => {
+    it('preserves execution parameters and unsigned authorizations with placeholder signatures in the node fallback', async () => {
       const accessList = [
         {
           address: '0x0000000000000000000000000000000000000001',
@@ -1008,7 +1002,6 @@ describe('gas', () => {
       await estimateGas({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         isSimulationEnabled: false,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         messenger: MESSENGER_MOCK,
         txParams: {
           ...TRANSACTION_META_MOCK.txParams,
@@ -1027,8 +1020,17 @@ describe('gas', () => {
           {
             ...TRANSACTION_META_MOCK.txParams,
             accessList,
-            authorizationList: undefined,
-            type: undefined,
+            authorizationList: [
+              {
+                ...AUTHORIZATION_LIST_MOCK[0],
+                chainId: CHAIN_ID_MOCK,
+                nonce: '0x1',
+                r: DUMMY_AUTHORIZATION_SIGNATURE,
+                s: DUMMY_AUTHORIZATION_SIGNATURE,
+                yParity: '0x1',
+              },
+            ],
+            type: TransactionEnvelopeType.setCode,
             value: '0x0',
           },
           'latest',
@@ -1051,7 +1053,7 @@ describe('gas', () => {
               gasLimit: toHex(SIMULATE_GAS_MOCK),
             },
           ],
-        } as SimulationResponse);
+        } as SentinelSimulationResponse);
 
         mockQuery({
           getBlockByNumberResponse: { gasLimit: toHex(BLOCK_GAS_LIMIT_MOCK) },
@@ -1062,7 +1064,6 @@ describe('gas', () => {
           networkClientId: NETWORK_CLIENT_ID_MOCK,
           ignoreDelegationSignatures: true,
           isSimulationEnabled: true,
-          getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
           messenger: MESSENGER_MOCK,
           txParams: TRANSACTION_META_MOCK.txParams,
         });
@@ -1082,7 +1083,6 @@ describe('gas', () => {
             networkClientId: NETWORK_CLIENT_ID_MOCK,
             ignoreDelegationSignatures: true,
             isSimulationEnabled: false,
-            getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
             messenger: MESSENGER_MOCK,
             txParams: TRANSACTION_META_MOCK.txParams,
           }),
@@ -1159,7 +1159,6 @@ describe('gas', () => {
       return await estimateGas({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         isSimulationEnabled,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         messenger: MESSENGER_MOCK,
         txParams: { ...TYPE_4_TX_PARAMS_MOCK, ...txParams },
       });
@@ -1171,16 +1170,35 @@ describe('gas', () => {
      * @param transaction - The simulated transaction.
      */
     function mockSimulationResponse(
-      transaction: Partial<SimulationResponseTransaction>,
+      transaction: Partial<SentinelSimulationResponseTransaction>,
     ): void {
       simulateTransactionsMock.mockResolvedValueOnce({
         transactions: [transaction],
-      } as SimulationResponse);
+      } as SentinelSimulationResponse);
     }
 
     /**
-     * Get the expected node estimate request without unsigned authorizations
-     * and with the delegation of the sender overridden.
+     * Get an authorization with the placeholder values used in the node request.
+     *
+     * @param authorization - The unsigned authorization.
+     * @returns The authorization with placeholder values.
+     */
+    function withPlaceholderSignature(
+      authorization: AuthorizationList[number],
+    ): AuthorizationList[number] {
+      return {
+        ...authorization,
+        chainId: CHAIN_ID_MOCK,
+        nonce: '0x1',
+        r: DUMMY_AUTHORIZATION_SIGNATURE,
+        s: DUMMY_AUTHORIZATION_SIGNATURE,
+        yParity: '0x1',
+      };
+    }
+
+    /**
+     * Get the expected node estimate request with placeholder signatures for
+     * unsigned authorizations and with the delegation of the sender overridden.
      *
      * @param txParams - Overrides for the expected transaction parameters.
      * @returns The expected eth_estimateGas parameters.
@@ -1191,8 +1209,9 @@ describe('gas', () => {
       return [
         {
           ...TYPE_4_TX_PARAMS_MOCK,
-          authorizationList: undefined,
-          type: undefined,
+          authorizationList: AUTHORIZATION_LIST_MOCK.map(
+            withPlaceholderSignature,
+          ),
           ...txParams,
         },
         'latest',
@@ -1261,23 +1280,27 @@ describe('gas', () => {
         });
 
         expect(simulateTransactionsMock).toHaveBeenCalledTimes(1);
-        expect(simulateTransactionsMock).toHaveBeenCalledWith(CHAIN_ID_MOCK, {
-          getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
-          transactions: [
-            {
-              authorizationList: [
-                {
-                  address: AUTHORIZATION_LIST_MOCK[0].address,
-                  from: TRANSACTION_META_MOCK.txParams.from,
-                },
-              ],
-              data: TRANSACTION_META_MOCK.txParams.data,
-              from: TRANSACTION_META_MOCK.txParams.from,
-              to: TRANSACTION_META_MOCK.txParams.from,
-              value: TRANSACTION_META_MOCK.txParams.value,
-            },
-          ],
-        });
+        expect(simulateTransactionsMock).toHaveBeenCalledWith(
+          MESSENGER_MOCK,
+          CHAIN_ID_MOCK,
+          {
+            transactions: [
+              {
+                authorizationList: [
+                  {
+                    address: AUTHORIZATION_LIST_MOCK[0].address,
+                    from: TRANSACTION_META_MOCK.txParams.from,
+                  },
+                ],
+                data: TRANSACTION_META_MOCK.txParams.data,
+                from: TRANSACTION_META_MOCK.txParams.from,
+                to: TRANSACTION_META_MOCK.txParams.from,
+                value: TRANSACTION_META_MOCK.txParams.value,
+              },
+            ],
+          },
+          { getSimulationConfig: undefined },
+        );
 
         expectEstimateGasNotCalled();
       });
@@ -1294,10 +1317,14 @@ describe('gas', () => {
 
           expect(result.estimatedGas).toBe(toHex(SIMULATE_GAS_MOCK));
           expect(result.isUpgradeWithData).toBe(false);
-          expect(simulateTransactionsMock).toHaveBeenCalledWith(CHAIN_ID_MOCK, {
-            getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
-            transactions: [expect.objectContaining({ data })],
-          });
+          expect(simulateTransactionsMock).toHaveBeenCalledWith(
+            MESSENGER_MOCK,
+            CHAIN_ID_MOCK,
+            {
+              transactions: [expect.objectContaining({ data })],
+            },
+            { getSimulationConfig: undefined },
+          );
           expectEstimateGasNotCalled();
         },
       );
@@ -1312,12 +1339,16 @@ describe('gas', () => {
 
           await estimateType4Gas({ to: TO_MOCK, value });
 
-          expect(simulateTransactionsMock).toHaveBeenCalledWith(CHAIN_ID_MOCK, {
-            getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
-            transactions: [
-              expect.objectContaining({ to: TO_MOCK, value: expectedValue }),
-            ],
-          });
+          expect(simulateTransactionsMock).toHaveBeenCalledWith(
+            MESSENGER_MOCK,
+            CHAIN_ID_MOCK,
+            {
+              transactions: [
+                expect.objectContaining({ to: TO_MOCK, value: expectedValue }),
+              ],
+            },
+            { getSimulationConfig: undefined },
+          );
         },
       );
 
@@ -1333,7 +1364,7 @@ describe('gas', () => {
 
         expect(result.estimatedGas).toBe(toHex(SIMULATE_GAS_MOCK));
         expect(
-          simulateTransactionsMock.mock.calls[0][1].transactions[0]
+          simulateTransactionsMock.mock.calls[0][2].transactions[0]
             .authorizationList,
         ).toStrictEqual([
           {
@@ -1418,14 +1449,14 @@ describe('gas', () => {
           (): void => mockSimulationResponse({ gasLimit: '0x0' }),
         ],
       ])(
-        'uses node estimate with intrinsic and delegation gas if simulation %s',
+        'uses node estimate with placeholder signatures and delegation gas if simulation %s',
         async (_title, mockSimulation) => {
           mockSimulation();
 
           const result = await estimateType4Gas();
 
           expect(result.estimatedGas).toBe(
-            toHex(GAS_2_MOCK + 7816 + EIP_2780_AUTHORIZATION_GAS),
+            toHex(GAS_2_MOCK + EIP_2780_AUTHORIZATION_GAS),
           );
           expect(result.simulationFails).toBeUndefined();
           expect(simulateTransactionsMock).toHaveBeenCalledTimes(1);
@@ -1437,11 +1468,11 @@ describe('gas', () => {
     });
 
     describe('with unsigned authorizations and no simulation', () => {
-      it('uses node estimate without unsigned authorizations and adds intrinsic and delegation gas', async () => {
+      it('uses node estimate with placeholder signatures and adds delegation gas', async () => {
         const result = await estimateType4Gas({}, false);
 
         expect(result).toStrictEqual({
-          estimatedGas: toHex(GAS_2_MOCK + 7816 + EIP_2780_AUTHORIZATION_GAS),
+          estimatedGas: toHex(GAS_2_MOCK + EIP_2780_AUTHORIZATION_GAS),
           blockGasLimit: toHex(BLOCK_GAS_LIMIT_MOCK),
           simulationFails: undefined,
           gasRevert: undefined,
@@ -1462,25 +1493,26 @@ describe('gas', () => {
       });
 
       it.each([1, 2])(
-        'adds only intrinsic gas for %i unsigned authorizations if sender already delegated',
+        'uses only node estimate for %i unsigned authorizations if sender already delegated',
         async (count) => {
           mockNode({
             senderCode: `${DELEGATION_PREFIX}${'1'.repeat(40)}`,
           });
 
-          const result = await estimateType4Gas(
-            {
-              authorizationList: Array.from(
-                { length: count },
-                () => AUTHORIZATION_LIST_MOCK[0],
-              ),
-            },
-            false,
+          const authorizationList = Array.from(
+            { length: count },
+            () => AUTHORIZATION_LIST_MOCK[0],
           );
 
-          expect(result.estimatedGas).toBe(toHex(GAS_2_MOCK + count * 7816));
+          const result = await estimateType4Gas({ authorizationList }, false);
+
+          expect(result.estimatedGas).toBe(toHex(GAS_2_MOCK));
           expect(getEstimateGasParams()).toStrictEqual([
-            getExpectedNodeOverrideParams(),
+            getExpectedNodeOverrideParams({
+              authorizationList: authorizationList.map(
+                withPlaceholderSignature,
+              ),
+            }),
           ]);
         },
       );
@@ -1489,7 +1521,7 @@ describe('gas', () => {
         ['not delegated', '0x', EIP_2780_AUTHORIZATION_GAS],
         ['already delegated', `${DELEGATION_PREFIX}${'1'.repeat(40)}`, 0],
       ] as const)(
-        'preserves signed authorizations and adds intrinsic gas only for unsigned entries when %s',
+        'preserves signed authorizations and adds placeholder signatures to unsigned entries when %s',
         async (_title, senderCode, delegationGas) => {
           mockNode({ senderCode });
           const secondAddress = '0x456' as Hex;
@@ -1505,14 +1537,16 @@ describe('gas', () => {
             false,
           );
 
-          expect(result.estimatedGas).toBe(
-            toHex(GAS_2_MOCK + 2 * 7816 + delegationGas),
-          );
+          expect(result.estimatedGas).toBe(toHex(GAS_2_MOCK + delegationGas));
 
           expect(getEstimateGasParams()).toStrictEqual([
             [
               expect.objectContaining({
-                authorizationList: [SIGNED_AUTHORIZATION_MOCK],
+                authorizationList: [
+                  withPlaceholderSignature(AUTHORIZATION_LIST_MOCK[0]),
+                  withPlaceholderSignature({ address: secondAddress }),
+                  SIGNED_AUTHORIZATION_MOCK,
+                ],
                 type: TransactionEnvelopeType.setCode,
               }),
               'latest',
@@ -1649,12 +1683,11 @@ describe('gas', () => {
             gasLimit: toHex(GAS_MOCK),
           },
         ],
-      } as SimulationResponse);
+      } as SentinelSimulationResponse);
 
       const result = await estimateGasBatch({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         from: FROM_MOCK,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         isAtomicBatchSupported: isAtomicBatchSupportedMock,
         messenger: MESSENGER_MOCK,
         transactions: BATCH_TX_PARAMS_MOCK,
@@ -1672,20 +1705,24 @@ describe('gas', () => {
         BATCH_TX_PARAMS_MOCK,
       );
 
-      expect(simulateTransactionsMock).toHaveBeenCalledWith(CHAIN_ID_MOCK, {
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
-        transactions: [
-          {
-            authorizationList: [
-              { address: UPGRADE_CONTRACT_ADDRESS_MOCK, from: FROM_MOCK },
-            ],
-            data: DATA_MOCK,
-            from: FROM_MOCK,
-            to: TO_MOCK,
-            value: '0x0',
-          },
-        ],
-      });
+      expect(simulateTransactionsMock).toHaveBeenCalledWith(
+        MESSENGER_MOCK,
+        CHAIN_ID_MOCK,
+        {
+          transactions: [
+            {
+              authorizationList: [
+                { address: UPGRADE_CONTRACT_ADDRESS_MOCK, from: FROM_MOCK },
+              ],
+              data: DATA_MOCK,
+              from: FROM_MOCK,
+              to: TO_MOCK,
+              value: '0x0',
+            },
+          ],
+        },
+        { getSimulationConfig: undefined },
+      );
 
       expectEstimateGasNotCalled();
     });
@@ -1712,7 +1749,6 @@ describe('gas', () => {
       const result = await estimateGasBatch({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         from: FROM_MOCK,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         isAtomicBatchSupported: isAtomicBatchSupportedMock,
         messenger: MESSENGER_MOCK,
         transactions: BATCH_TX_PARAMS_MOCK,
@@ -1765,7 +1801,6 @@ describe('gas', () => {
       const result = await estimateGasBatch({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         from: FROM_MOCK,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         isAtomicBatchSupported: isAtomicBatchSupportedMock,
         messenger: MESSENGER_MOCK,
         transactions: BATCH_TX_PARAMS_WITH_GAS_MOCK,
@@ -1804,7 +1839,6 @@ describe('gas', () => {
       const result = await estimateGasBatch({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         from: FROM_MOCK,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         isAtomicBatchSupported: isAtomicBatchSupportedMock,
         messenger: MESSENGER_MOCK,
         transactions: BATCH_TX_PARAMS_WITH_GAS_MOCK,
@@ -1819,7 +1853,7 @@ describe('gas', () => {
 
     it.each([
       ['first upgrade', undefined, 43006],
-      ['replacing an existing delegation', TO_MOCK, 7816],
+      ['replacing an existing delegation', TO_MOCK, 25000],
     ] as const)(
       'adds authorization gas to provided gas for %s when estimation fails',
       async (_title, delegationAddress, authorizationGas) => {
@@ -1845,7 +1879,6 @@ describe('gas', () => {
         const result = await estimateGasBatch({
           networkClientId: NETWORK_CLIENT_ID_MOCK,
           from: FROM_MOCK,
-          getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
           isAtomicBatchSupported: isAtomicBatchSupportedMock,
           messenger: MESSENGER_MOCK,
           transactions: BATCH_TX_PARAMS_WITH_GAS_MOCK,
@@ -1873,7 +1906,6 @@ describe('gas', () => {
         estimateGasBatch({
           networkClientId: NETWORK_CLIENT_ID_MOCK,
           from: FROM_MOCK,
-          getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
           isAtomicBatchSupported: isAtomicBatchSupportedMock,
           messenger: MESSENGER_MOCK,
           transactions: BATCH_TX_PARAMS_MOCK,
@@ -1887,7 +1919,6 @@ describe('gas', () => {
       const result = await estimateGasBatch({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         from: FROM_MOCK,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         isAtomicBatchSupported: isAtomicBatchSupportedMock,
         messenger: MESSENGER_MOCK,
         transactions: BATCH_TX_PARAMS_WITH_GAS_MOCK,
@@ -1912,7 +1943,6 @@ describe('gas', () => {
       const result = await estimateGasBatch({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         from: FROM_MOCK,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         isAtomicBatchSupported: isAtomicBatchSupportedMock,
         messenger: MESSENGER_MOCK,
         transactions: BATCH_TX_PARAMS_MOCK,
@@ -1924,19 +1954,23 @@ describe('gas', () => {
         mode: 'separate',
       });
 
-      expect(simulateTransactionsMock).toHaveBeenCalledWith(CHAIN_ID_MOCK, {
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
-        transactions: [
-          {
-            ...BATCH_TX_PARAMS_MOCK[0],
-            from: FROM_MOCK,
-          },
-          {
-            ...BATCH_TX_PARAMS_MOCK[1],
-            from: FROM_MOCK,
-          },
-        ],
-      });
+      expect(simulateTransactionsMock).toHaveBeenCalledWith(
+        MESSENGER_MOCK,
+        CHAIN_ID_MOCK,
+        {
+          transactions: [
+            {
+              ...BATCH_TX_PARAMS_MOCK[0],
+              from: FROM_MOCK,
+            },
+            {
+              ...BATCH_TX_PARAMS_MOCK[1],
+              from: FROM_MOCK,
+            },
+          ],
+        },
+        { getSimulationConfig: undefined },
+      );
     });
 
     it('prefers provided gas over simulated gas when both available', async () => {
@@ -1965,7 +1999,6 @@ describe('gas', () => {
       const result = await estimateGasBatch({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         from: FROM_MOCK,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         isAtomicBatchSupported: isAtomicBatchSupportedMock,
         messenger: MESSENGER_MOCK,
         transactions: mixedBatchParams,
@@ -2016,7 +2049,6 @@ describe('gas', () => {
       const result = await estimateGasBatch({
         networkClientId: NETWORK_CLIENT_ID_MOCK,
         from: FROM_MOCK,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
         isAtomicBatchSupported: isAtomicBatchSupportedMock,
         messenger: MESSENGER_MOCK,
         transactions: BATCH_TX_PARAMS_MOCK,
@@ -2079,7 +2111,7 @@ describe('gas', () => {
       const result = await simulateGasBatch({
         chainId: CHAIN_ID_MOCK,
         from: FROM_MOCK,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
+        messenger: MESSENGER_MOCK,
         transactions: TRANSACTION_BATCH_REQUEST_MOCK,
       });
 
@@ -2089,25 +2121,31 @@ describe('gas', () => {
       });
 
       expect(simulateTransactionsMock).toHaveBeenCalledTimes(1);
-      expect(simulateTransactionsMock).toHaveBeenCalledWith(CHAIN_ID_MOCK, {
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
-        transactions: [
-          {
-            ...TRANSACTION_BATCH_REQUEST_MOCK[0].params,
-            from: FROM_MOCK,
-          },
-          {
-            ...TRANSACTION_BATCH_REQUEST_MOCK[1].params,
-            from: FROM_MOCK,
-          },
-        ],
-      });
+      expect(simulateTransactionsMock).toHaveBeenCalledWith(
+        MESSENGER_MOCK,
+        CHAIN_ID_MOCK,
+        {
+          transactions: [
+            {
+              ...TRANSACTION_BATCH_REQUEST_MOCK[0].params,
+              from: FROM_MOCK,
+            },
+            {
+              ...TRANSACTION_BATCH_REQUEST_MOCK[1].params,
+              from: FROM_MOCK,
+            },
+          ],
+        },
+        { getSimulationConfig: undefined },
+      );
     });
 
     it('throws an error if the simulated response does not match the number of transactions', async () => {
       simulateTransactionsMock.mockResolvedValueOnce({
         transactions: [
-          { gasLimit: GAS_MOCK_1 } as unknown as SimulationResponseTransaction,
+          {
+            gasLimit: GAS_MOCK_1,
+          } as unknown as SentinelSimulationResponseTransaction,
         ], // Only one transaction returned
         sponsorship: {
           isSponsored: false,
@@ -2119,7 +2157,7 @@ describe('gas', () => {
         simulateGasBatch({
           chainId: CHAIN_ID_MOCK,
           from: FROM_MOCK,
-          getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
+          messenger: MESSENGER_MOCK,
           transactions: TRANSACTION_BATCH_REQUEST_MOCK,
         }),
       ).rejects.toThrow(
@@ -2134,7 +2172,7 @@ describe('gas', () => {
         transactions: [
           { gasLimit: undefined },
           { gasLimit: GAS_MOCK_2 },
-        ] as unknown as SimulationResponseTransaction[],
+        ] as unknown as SentinelSimulationResponseTransaction[],
         sponsorship: {
           isSponsored: false,
           error: null,
@@ -2145,7 +2183,7 @@ describe('gas', () => {
         simulateGasBatch({
           chainId: CHAIN_ID_MOCK,
           from: FROM_MOCK,
-          getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
+          messenger: MESSENGER_MOCK,
           transactions: TRANSACTION_BATCH_REQUEST_MOCK,
         }),
       ).rejects.toThrow(
@@ -2167,7 +2205,7 @@ describe('gas', () => {
       const result = await simulateGasBatch({
         chainId: CHAIN_ID_MOCK,
         from: FROM_MOCK,
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
+        messenger: MESSENGER_MOCK,
         transactions: [],
       });
 
@@ -2177,10 +2215,14 @@ describe('gas', () => {
       });
 
       expect(simulateTransactionsMock).toHaveBeenCalledTimes(1);
-      expect(simulateTransactionsMock).toHaveBeenCalledWith(CHAIN_ID_MOCK, {
-        getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
-        transactions: [],
-      });
+      expect(simulateTransactionsMock).toHaveBeenCalledWith(
+        MESSENGER_MOCK,
+        CHAIN_ID_MOCK,
+        {
+          transactions: [],
+        },
+        { getSimulationConfig: undefined },
+      );
     });
 
     it('throws an error if the simulation fails', async () => {
@@ -2192,7 +2234,7 @@ describe('gas', () => {
         simulateGasBatch({
           chainId: CHAIN_ID_MOCK,
           from: FROM_MOCK,
-          getSimulationConfig: GET_SIMULATION_CONFIG_MOCK,
+          messenger: MESSENGER_MOCK,
           transactions: TRANSACTION_BATCH_REQUEST_MOCK,
         }),
       ).rejects.toThrow(

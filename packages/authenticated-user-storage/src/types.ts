@@ -138,7 +138,7 @@ export type MarketingConsent = {
 // ---------------------------------------------------------------------------
 
 /** Partner audience that may receive verified identity claims. */
-export type IdentitySharingAudience = 'kyc' | 'iron';
+export type IdentitySharingAudience = 'kyc' | 'iron' | 'kalshi';
 
 /**
  * Granted identity-sharing audiences for the authenticated user.
@@ -147,6 +147,7 @@ export type IdentitySharingAudience = 'kyc' | 'iron';
 export type IdentitySharingConsent = {
   kyc?: boolean;
   iron?: boolean;
+  kalshi?: boolean;
 };
 
 /** Body for granting or revoking a single identity-sharing audience. */
@@ -164,6 +165,13 @@ export type IdentitySharingConsentWrite = {
 // `./types`. Keeping the runtime schema and the static type co-located in
 // one file keeps the two in lock-step.
 export type { AssetsWatchlistBlob } from './validators.js';
+
+// ---------------------------------------------------------------------------
+// User assets (custom tokens)
+// ---------------------------------------------------------------------------
+
+// Re-exported from './validators' so the public type surface stays in './types'.
+export type { UserAssetsBlob } from './validators.js';
 
 // ---------------------------------------------------------------------------
 // Shared

@@ -31,7 +31,10 @@ import type {
   SubscriptionControllerOptions,
   SubscriptionControllerState,
 } from './SubscriptionController.js';
-import { SubscriptionBenefitsResponseStruct } from './SubscriptionService-structs.js';
+import {
+  GetSubscriptionsResponseStruct,
+  SubscriptionBenefitsResponseStruct,
+} from './SubscriptionService-structs.js';
 import type {
   Subscription,
   SubscriptionBenefitsResponse,
@@ -53,6 +56,8 @@ import type {
 import {
   CANCEL_TYPES,
   CRYPTO_AUTH_METHODS,
+  CRYPTO_PAYMENT_ERRORS,
+  INVOICE_PAYMENT_STATUSES,
   MODAL_TYPE,
   PAYMENT_TYPES,
   PRODUCT_TYPES,
@@ -240,6 +245,9 @@ const MOCK_PRODUCT_ENTITLEMENTS: ProductEntitlements = {
 
 const MOCK_BENEFITS_RESPONSE: SubscriptionBenefitsResponse = {
   eligible: true,
+  benefitPeriodId: 'bp_2026_08_15',
+  benefitPeriodStart: '2026-08-15T00:00:00.000Z',
+  benefitPeriodEnd: '2026-09-15T00:00:00.000Z',
   billingPeriodId: 'bp_2026_08_15',
   products: {
     swaps: {
@@ -268,6 +276,9 @@ const MOCK_BENEFITS_RESPONSE: SubscriptionBenefitsResponse = {
 
 const MOCK_INELIGIBLE_BENEFITS_RESPONSE: SubscriptionBenefitsResponse = {
   eligible: false,
+  benefitPeriodId: null,
+  benefitPeriodStart: null,
+  benefitPeriodEnd: null,
   billingPeriodId: null,
   products: {
     swaps: {
@@ -290,6 +301,9 @@ const MOCK_INELIGIBLE_BENEFITS_RESPONSE: SubscriptionBenefitsResponse = {
 
 const MOCK_BENEFITS_STATE: SubscriptionBenefitsState = {
   billingPeriodId: MOCK_BENEFITS_RESPONSE.billingPeriodId,
+  benefitPeriodId: MOCK_BENEFITS_RESPONSE.benefitPeriodId,
+  benefitPeriodStart: MOCK_BENEFITS_RESPONSE.benefitPeriodStart,
+  benefitPeriodEnd: MOCK_BENEFITS_RESPONSE.benefitPeriodEnd,
   ...MOCK_BENEFITS_RESPONSE.products,
 };
 
@@ -315,8 +329,11 @@ const SUBSCRIPTION_SERVICE_ACTIONS = [
   'SubscriptionService:unCancelSubscription',
   'SubscriptionService:startSubscriptionWithCard',
   'SubscriptionService:startSubscriptionWithCrypto',
+  'SubscriptionService:replacePaymentMethod',
   'SubscriptionService:updatePaymentMethodCard',
   'SubscriptionService:updatePaymentMethodCrypto',
+  'SubscriptionService:payLastInvoice',
+  'SubscriptionService:verifyPaymentMethod',
   'SubscriptionService:getSubscriptionsEligibilities',
   'SubscriptionService:submitUserEvent',
   'SubscriptionService:assignUserToCohort',
@@ -425,8 +442,11 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
     startSubscriptionWithCard: Mock;
     getPricing: Mock;
     startSubscriptionWithCrypto: Mock;
+    replacePaymentMethod: Mock;
     updatePaymentMethodCard: Mock;
     updatePaymentMethodCrypto: Mock;
+    payLastInvoice: Mock;
+    verifyPaymentMethod: Mock;
     getBillingPortalUrl: Mock;
     getSubscriptionsEligibilities: Mock;
     submitUserEvent: Mock;
@@ -443,6 +463,7 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
   mockStartSubscriptionWithCrypto: Mock;
   mockUpdatePaymentMethodCard: Mock;
   mockUpdatePaymentMethodCrypto: Mock;
+  mockReplacePaymentMethod: Mock;
   mockSubmitSponsorshipIntents: Mock;
   mockAssignUserToCohort: Mock;
 } {
@@ -455,6 +476,9 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
   const mockStartSubscriptionWithCrypto = vi.fn();
   const mockUpdatePaymentMethodCard = vi.fn();
   const mockUpdatePaymentMethodCrypto = vi.fn();
+  const mockReplacePaymentMethod = vi.fn();
+  const mockPayLastInvoice = vi.fn();
+  const mockVerifyPaymentMethod = vi.fn();
   const mockGetBillingPortalUrl = vi.fn();
   const mockGetSubscriptionsEligibilities = vi.fn();
   const mockSubmitUserEvent = vi.fn();
@@ -491,12 +515,24 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
     mockStartSubscriptionWithCrypto,
   );
   rootMessenger.registerActionHandler(
+    'SubscriptionService:replacePaymentMethod',
+    mockReplacePaymentMethod,
+  );
+  rootMessenger.registerActionHandler(
     'SubscriptionService:updatePaymentMethodCard',
     mockUpdatePaymentMethodCard,
   );
   rootMessenger.registerActionHandler(
     'SubscriptionService:updatePaymentMethodCrypto',
     mockUpdatePaymentMethodCrypto,
+  );
+  rootMessenger.registerActionHandler(
+    'SubscriptionService:payLastInvoice',
+    mockPayLastInvoice,
+  );
+  rootMessenger.registerActionHandler(
+    'SubscriptionService:verifyPaymentMethod',
+    mockVerifyPaymentMethod,
   );
   rootMessenger.registerActionHandler(
     'SubscriptionService:getBillingPortalUrl',
@@ -531,8 +567,11 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
     startSubscriptionWithCard: mockStartSubscriptionWithCard,
     getPricing: mockGetPricing,
     startSubscriptionWithCrypto: mockStartSubscriptionWithCrypto,
+    replacePaymentMethod: mockReplacePaymentMethod,
     updatePaymentMethodCard: mockUpdatePaymentMethodCard,
     updatePaymentMethodCrypto: mockUpdatePaymentMethodCrypto,
+    payLastInvoice: mockPayLastInvoice,
+    verifyPaymentMethod: mockVerifyPaymentMethod,
     getBillingPortalUrl: mockGetBillingPortalUrl,
     getSubscriptionsEligibilities: mockGetSubscriptionsEligibilities,
     submitUserEvent: mockSubmitUserEvent,
@@ -552,6 +591,7 @@ function registerMockSubscriptionService(rootMessenger: RootMessenger): {
     mockStartSubscriptionWithCrypto,
     mockUpdatePaymentMethodCard,
     mockUpdatePaymentMethodCrypto,
+    mockReplacePaymentMethod,
     mockSubmitSponsorshipIntents,
     mockAssignUserToCohort,
   };
@@ -843,6 +883,7 @@ describe('SubscriptionController', () => {
     it.each([
       SUBSCRIPTION_STATUSES.incomplete,
       SUBSCRIPTION_STATUSES.incompleteExpired,
+      SUBSCRIPTION_STATUSES.awaitingFunds,
       SUBSCRIPTION_STATUSES.pastDue,
       SUBSCRIPTION_STATUSES.unpaid,
       SUBSCRIPTION_STATUSES.canceled,
@@ -922,6 +963,40 @@ describe('SubscriptionController', () => {
   });
 
   describe('getSubscriptions', () => {
+    it('replaces cached active state with past_due despite malformed crypto payment details', async () => {
+      await withController(
+        { state: { subscriptions: [MOCK_CRYPTO_SUBSCRIPTION] } },
+        async ({ controller, rootMessenger, mockService }) => {
+          const pastDue = {
+            ...MOCK_CRYPTO_SUBSCRIPTION,
+            status: SUBSCRIPTION_STATUSES.pastDue,
+            paymentMethod: { type: PAYMENT_TYPES.byCrypto },
+          };
+          mockService.getSubscriptions.mockResolvedValue(
+            create(
+              {
+                ...MOCK_GET_SUBSCRIPTIONS_RESPONSE,
+                subscriptions: [
+                  {
+                    ...pastDue,
+                    paymentMethod: {
+                      ...pastDue.paymentMethod,
+                      crypto: { tokenSymbol: 'USDC' },
+                    },
+                  },
+                ],
+              },
+              GetSubscriptionsResponseStruct,
+            ),
+          );
+
+          await rootMessenger.call('SubscriptionController:getSubscriptions');
+
+          expect(controller.state.subscriptions).toStrictEqual([pastDue]);
+        },
+      );
+    });
+
     it('stores product entitlements', async () => {
       await withController(
         async ({ controller, rootMessenger, mockService }) => {
@@ -1986,6 +2061,9 @@ describe('SubscriptionController', () => {
       };
       const nextPeriodBenefits: SubscriptionBenefitsResponse = {
         ...MOCK_BENEFITS_RESPONSE,
+        benefitPeriodId: 'bp_2024_02_01',
+        benefitPeriodStart: '2024-02-01T00:00:00.000Z',
+        benefitPeriodEnd: '2024-03-01T00:00:00.000Z',
         billingPeriodId: 'bp_2024_02_01',
       };
 
@@ -2011,6 +2089,9 @@ describe('SubscriptionController', () => {
           ]);
           expect(controller.state.benefits).toStrictEqual({
             billingPeriodId: nextPeriodBenefits.billingPeriodId,
+            benefitPeriodId: nextPeriodBenefits.benefitPeriodId,
+            benefitPeriodStart: nextPeriodBenefits.benefitPeriodStart,
+            benefitPeriodEnd: nextPeriodBenefits.benefitPeriodEnd,
             ...nextPeriodBenefits.products,
           });
           expect(mockService.getBenefits).toHaveBeenCalledTimes(1);
@@ -2596,17 +2677,26 @@ describe('SubscriptionController', () => {
       );
     });
 
-    it('should throw error when user is already subscribed', async () => {
-      await withController(
-        {
-          state: {
-            subscriptions: [MOCK_SUBSCRIPTION],
-          },
-        },
-        async ({ rootMessenger, mockService }) => {
+    it.each([
+      SUBSCRIPTION_STATUSES.active,
+      SUBSCRIPTION_STATUSES.awaitingFunds,
+      SUBSCRIPTION_STATUSES.paused,
+      SUBSCRIPTION_STATUSES.pastDue,
+      SUBSCRIPTION_STATUSES.unpaid,
+    ])(
+      'rejects a %s subscription even after a canceled one for the same product',
+      async (status) => {
+        await withController(async ({ rootMessenger, mockService }) => {
           mockService.getSubscriptions.mockResolvedValue({
             customerId: 'cus_1',
-            subscriptions: [MOCK_SUBSCRIPTION],
+            subscriptions: [
+              {
+                ...MOCK_SUBSCRIPTION,
+                id: 'sub_old',
+                status: SUBSCRIPTION_STATUSES.canceled,
+              },
+              { ...MOCK_SUBSCRIPTION, status },
+            ],
             trialedProducts: [],
           });
 
@@ -2625,9 +2715,9 @@ describe('SubscriptionController', () => {
 
           // Verify the subscription service was not called
           expect(mockService.startSubscriptionWithCard).not.toHaveBeenCalled();
-        },
-      );
-    });
+        });
+      },
+    );
 
     it('should handle subscription service errors during start subscription', async () => {
       await withController(
@@ -3088,49 +3178,65 @@ describe('SubscriptionController', () => {
   });
 
   describe('startCryptoSubscription', () => {
-    it('should start crypto subscription successfully when user is not subscribed', async () => {
-      await withController(
-        {
-          state: {
-            subscriptions: [],
-            pricing: MOCK_PRICE_INFO_RESPONSE,
+    it.each([
+      { statuses: [] },
+      { statuses: [SUBSCRIPTION_STATUSES.canceled] },
+      { statuses: [SUBSCRIPTION_STATUSES.incomplete] },
+      { statuses: [SUBSCRIPTION_STATUSES.incompleteExpired] },
+    ])(
+      'starts crypto checkout with previous subscription statuses $statuses',
+      async ({ statuses }) => {
+        await withController(
+          {
+            state: {
+              subscriptions: [],
+              pricing: MOCK_PRICE_INFO_RESPONSE,
+            },
           },
-        },
-        async ({ rootMessenger, mockService }) => {
-          const request: StartCryptoSubscriptionRequest = {
-            products: [PRODUCT_TYPES.SHIELD],
-            isTrialRequested: true,
-            recurringInterval: RECURRING_INTERVALS.month,
-            billingCycles: 3,
-            chainId: '0x1',
-            payerAddress: '0x0000000000000000000000000000000000000001',
-            tokenSymbol: 'USDC',
-            rawTransaction: '0xdeadbeef',
-          };
+          async ({ rootMessenger, mockService }) => {
+            const request: StartCryptoSubscriptionRequest = {
+              products: [PRODUCT_TYPES.SHIELD],
+              isTrialRequested: true,
+              recurringInterval: RECURRING_INTERVALS.month,
+              billingCycles: 3,
+              chainId: '0x1',
+              payerAddress: '0x0000000000000000000000000000000000000001',
+              tokenSymbol: 'USDC',
+              rawTransaction: '0xdeadbeef',
+            };
 
-          const response: StartCryptoSubscriptionResponse =
-            MOCK_CRYPTO_SUBSCRIPTION;
+            const response: StartCryptoSubscriptionResponse =
+              MOCK_CRYPTO_SUBSCRIPTION;
 
-          mockService.startSubscriptionWithCrypto.mockResolvedValue(response);
-          mockService.getSubscriptions
-            .mockResolvedValueOnce(MOCK_EMPTY_GET_SUBSCRIPTIONS_RESPONSE)
-            .mockResolvedValue(MOCK_GET_SUBSCRIPTIONS_RESPONSE);
+            mockService.startSubscriptionWithCrypto.mockResolvedValue(response);
+            mockService.getSubscriptions
+              .mockResolvedValueOnce({
+                ...MOCK_EMPTY_GET_SUBSCRIPTIONS_RESPONSE,
+                subscriptions: statuses.map((status) => ({
+                  ...MOCK_CRYPTO_SUBSCRIPTION,
+                  status,
+                })),
+              })
+              .mockResolvedValue(MOCK_GET_SUBSCRIPTIONS_RESPONSE);
 
-          const result = await rootMessenger.call(
-            'SubscriptionController:startSubscriptionWithCrypto',
-            request,
-          );
+            const result = await rootMessenger.call(
+              'SubscriptionController:startSubscriptionWithCrypto',
+              request,
+            );
 
-          expect(result).toStrictEqual(response);
-          expect(mockService.startSubscriptionWithCrypto).toHaveBeenCalledWith({
-            ...request,
-            isEligibleForRefund: false,
-          });
-          expect(mockService.getSubscriptions).toHaveBeenCalledTimes(2);
-          expect(mockService.getBenefits).not.toHaveBeenCalled();
-        },
-      );
-    });
+            expect(result).toStrictEqual(response);
+            expect(
+              mockService.startSubscriptionWithCrypto,
+            ).toHaveBeenCalledWith({
+              ...request,
+              isEligibleForRefund: false,
+            });
+            expect(mockService.getSubscriptions).toHaveBeenCalledTimes(2);
+            expect(mockService.getBenefits).not.toHaveBeenCalled();
+          },
+        );
+      },
+    );
 
     it('should throw error when products array is empty', async () => {
       await withController(async ({ rootMessenger, mockService }) => {
@@ -3931,49 +4037,58 @@ describe('SubscriptionController', () => {
       );
     });
 
-    it('should throw when Money Account is already active', async () => {
-      await withController(
-        {
-          state: {
-            subscriptions: [MOCK_MONEY_ACCOUNT_SUBSCRIPTION],
-            pricing: {
-              products: [MOCK_MONEY_ACCOUNT_PRODUCT_PRICE],
-              paymentMethods: [],
+    it.each([
+      SUBSCRIPTION_STATUSES.active,
+      SUBSCRIPTION_STATUSES.awaitingFunds,
+      SUBSCRIPTION_STATUSES.paused,
+      SUBSCRIPTION_STATUSES.pastDue,
+      SUBSCRIPTION_STATUSES.unpaid,
+    ])(
+      'rejects crypto start when the refreshed Money Account subscription is %s',
+      async (status) => {
+        await withController(
+          {
+            state: {
+              subscriptions: [],
+              pricing: {
+                products: [MOCK_MONEY_ACCOUNT_PRODUCT_PRICE],
+                paymentMethods: [],
+              },
             },
           },
-        },
-        async ({ rootMessenger, mockService }) => {
-          mockService.getSubscriptions.mockResolvedValue({
-            customerId: 'cus_1',
-            subscriptions: [MOCK_MONEY_ACCOUNT_SUBSCRIPTION],
-            trialedProducts: [],
-          });
+          async ({ rootMessenger, mockService }) => {
+            mockService.getSubscriptions.mockResolvedValue({
+              customerId: 'cus_1',
+              subscriptions: [{ ...MOCK_MONEY_ACCOUNT_SUBSCRIPTION, status }],
+              trialedProducts: [],
+            });
 
-          await expect(
-            rootMessenger.call(
-              'SubscriptionController:startSubscriptionWithCrypto',
-              {
-                products: [PRODUCT_TYPES.MONEY_ACCOUNT_PLUS],
-                isTrialRequested: false,
-                recurringInterval: RECURRING_INTERVALS.month,
-                billingCycles: 12,
-                chainId: '0x8f',
-                payerAddress: '0x0000000000000000000000000000000000000001',
-                tokenSymbol: 'pvmUSD',
-                cryptoAuthMethod: 'delegation',
-                delegationHash: '0xabc',
-              },
-            ),
-          ).rejects.toThrow(
-            SubscriptionControllerErrorMessage.UserAlreadySubscribed,
-          );
+            await expect(
+              rootMessenger.call(
+                'SubscriptionController:startSubscriptionWithCrypto',
+                {
+                  products: [PRODUCT_TYPES.MONEY_ACCOUNT_PLUS],
+                  isTrialRequested: false,
+                  recurringInterval: RECURRING_INTERVALS.month,
+                  billingCycles: 12,
+                  chainId: '0x8f',
+                  payerAddress: '0x0000000000000000000000000000000000000001',
+                  tokenSymbol: 'pvmUSD',
+                  cryptoAuthMethod: 'delegation',
+                  delegationHash: '0xabc',
+                },
+              ),
+            ).rejects.toThrow(
+              SubscriptionControllerErrorMessage.UserAlreadySubscribed,
+            );
 
-          expect(
-            mockService.startSubscriptionWithCrypto,
-          ).not.toHaveBeenCalled();
-        },
-      );
-    });
+            expect(
+              mockService.startSubscriptionWithCrypto,
+            ).not.toHaveBeenCalled();
+          },
+        );
+      },
+    );
 
     it('throws when product pricing is not available', async () => {
       await withController(
@@ -5036,6 +5151,342 @@ describe('SubscriptionController', () => {
     });
   });
 
+  describe('replacePaymentMethod', () => {
+    const request = {
+      subscriptionId: 'sub_123456789',
+      type: 'crypto',
+      crypto: {
+        authMethod: CRYPTO_AUTH_METHODS.ERC20_APPROVAL,
+        chainId: '0x1',
+        payerAddress: '0x0000000000000000000000000000000000000001',
+        tokenSymbol: 'USDC',
+        rawTransaction: '0xdeadbeef',
+        billingCycles: 3,
+      },
+    } as const;
+
+    it('should keep the response when the subscription refresh returns stale data', async () => {
+      const updatedSubscription = {
+        ...MOCK_SUBSCRIPTION,
+        status: SUBSCRIPTION_STATUSES.pastDue,
+      };
+
+      await withController(
+        {
+          state: {
+            customerId: MOCK_GET_SUBSCRIPTIONS_RESPONSE.customerId,
+            subscriptions: [MOCK_SUBSCRIPTION],
+            lastSubscription: MOCK_SUBSCRIPTION,
+          },
+        },
+        async ({ controller, rootMessenger, mockService }) => {
+          mockService.replacePaymentMethod.mockResolvedValue(
+            updatedSubscription,
+          );
+          mockService.getSubscriptions.mockResolvedValue({
+            ...MOCK_GET_SUBSCRIPTIONS_RESPONSE,
+            lastSubscription: MOCK_SUBSCRIPTION,
+          });
+          const refreshSpy = vi.spyOn(controller, 'triggerAccessTokenRefresh');
+
+          const result = await rootMessenger.call(
+            'SubscriptionController:replacePaymentMethod',
+            request,
+          );
+
+          expect(mockService.replacePaymentMethod).toHaveBeenCalledWith(
+            request,
+          );
+          expect(result).toStrictEqual(updatedSubscription);
+          expect(controller.state.subscriptions).toStrictEqual([
+            updatedSubscription,
+          ]);
+          expect(controller.state.lastSubscription).toStrictEqual(
+            updatedSubscription,
+          );
+          expect(refreshSpy).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('keeps the replacement when the refresh lacks crypto payment details', async () => {
+      const posted = {
+        ...MOCK_CRYPTO_SUBSCRIPTION,
+        id: request.subscriptionId,
+      };
+      await withController(
+        { state: { subscriptions: [MOCK_SUBSCRIPTION] } },
+        async ({ controller, rootMessenger, mockService }) => {
+          mockService.replacePaymentMethod.mockResolvedValue(posted);
+          mockService.getSubscriptions.mockResolvedValue({
+            ...MOCK_GET_SUBSCRIPTIONS_RESPONSE,
+            subscriptions: [
+              { ...posted, paymentMethod: { type: PAYMENT_TYPES.byCrypto } },
+            ],
+          });
+
+          await rootMessenger.call(
+            'SubscriptionController:replacePaymentMethod',
+            request,
+          );
+
+          expect(controller.state.subscriptions).toStrictEqual([posted]);
+        },
+      );
+    });
+
+    it('should keep the refreshed subscription when GET already reflects the new payment method', async () => {
+      const postSubscription = {
+        ...MOCK_SUBSCRIPTION,
+        paymentMethod: {
+          type: PAYMENT_TYPES.byCrypto,
+          crypto: {
+            payerAddress: request.crypto.payerAddress,
+            chainId: request.crypto.chainId,
+            tokenSymbol: request.crypto.tokenSymbol,
+          },
+        },
+        lastInvoice: {
+          id: 'in_123',
+          status: INVOICE_PAYMENT_STATUSES.PROCESSING,
+        },
+      };
+      const getSubscription = {
+        ...postSubscription,
+        lastInvoice: {
+          id: 'in_123',
+          status: INVOICE_PAYMENT_STATUSES.SUCCEEDED,
+        },
+      };
+
+      await withController(
+        {
+          state: {
+            customerId: MOCK_GET_SUBSCRIPTIONS_RESPONSE.customerId,
+            subscriptions: [MOCK_SUBSCRIPTION],
+          },
+        },
+        async ({ controller, rootMessenger, mockService }) => {
+          mockService.replacePaymentMethod.mockResolvedValue(postSubscription);
+          mockService.getSubscriptions.mockResolvedValue({
+            ...MOCK_GET_SUBSCRIPTIONS_RESPONSE,
+            subscriptions: [getSubscription],
+          });
+          const refreshSpy = vi.spyOn(controller, 'triggerAccessTokenRefresh');
+
+          const result = await rootMessenger.call(
+            'SubscriptionController:replacePaymentMethod',
+            request,
+          );
+
+          expect(result).toStrictEqual(getSubscription);
+          expect(controller.state.subscriptions).toStrictEqual([
+            getSubscription,
+          ]);
+          expect(refreshSpy).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('should keep SUCCEEDED from the GET for a same-payer replacement of the same invoice', async () => {
+      const previousSubscription = {
+        ...MOCK_CRYPTO_SUBSCRIPTION,
+        id: request.subscriptionId,
+        status: SUBSCRIPTION_STATUSES.pastDue,
+        lastInvoice: {
+          id: 'in_123',
+          status: INVOICE_PAYMENT_STATUSES.FAILED,
+        },
+      };
+      const postSubscription = {
+        ...previousSubscription,
+        status: SUBSCRIPTION_STATUSES.paused,
+        paymentMethod: {
+          type: PAYMENT_TYPES.byCrypto,
+          crypto: {
+            payerAddress: request.crypto.payerAddress,
+            chainId: request.crypto.chainId,
+            tokenSymbol: request.crypto.tokenSymbol,
+            error: 'insufficient_balance',
+          },
+        },
+        lastInvoice: {
+          id: 'in_123',
+          status: INVOICE_PAYMENT_STATUSES.PROCESSING,
+          errorCode: 'insufficient_balance',
+        },
+      };
+      const getSubscription = {
+        ...previousSubscription,
+        status: SUBSCRIPTION_STATUSES.active,
+        lastInvoice: {
+          id: 'in_123',
+          status: INVOICE_PAYMENT_STATUSES.SUCCEEDED,
+        },
+      };
+      const expected = {
+        ...postSubscription,
+        status: SUBSCRIPTION_STATUSES.active,
+        paymentMethod: getSubscription.paymentMethod,
+        lastInvoice: getSubscription.lastInvoice,
+      };
+
+      await withController(
+        {
+          state: {
+            customerId: MOCK_GET_SUBSCRIPTIONS_RESPONSE.customerId,
+            subscriptions: [previousSubscription],
+            lastSubscription: previousSubscription,
+          },
+        },
+        async ({ controller, rootMessenger, mockService }) => {
+          mockService.replacePaymentMethod.mockResolvedValue(postSubscription);
+          mockService.getSubscriptions.mockResolvedValue({
+            ...MOCK_GET_SUBSCRIPTIONS_RESPONSE,
+            subscriptions: [getSubscription],
+            lastSubscription: getSubscription,
+          });
+
+          const result = await rootMessenger.call(
+            'SubscriptionController:replacePaymentMethod',
+            request,
+          );
+
+          expect(result).toStrictEqual(expected);
+          expect(controller.state.subscriptions).toStrictEqual([expected]);
+          expect(controller.state.lastSubscription).toStrictEqual(expected);
+        },
+      );
+    });
+
+    it('should keep the response when the subscription refresh fails', async () => {
+      const updatedSubscription = {
+        ...MOCK_SUBSCRIPTION,
+        status: SUBSCRIPTION_STATUSES.pastDue,
+      };
+
+      const otherSubscription = {
+        ...MOCK_SUBSCRIPTION,
+        id: 'sub_other',
+      };
+
+      await withController(
+        {
+          state: {
+            subscriptions: [MOCK_SUBSCRIPTION, otherSubscription],
+          },
+        },
+        async ({ controller, rootMessenger, mockService }) => {
+          mockService.replacePaymentMethod.mockResolvedValue(
+            updatedSubscription,
+          );
+          mockService.getSubscriptions.mockRejectedValue(
+            new Error('refresh failed'),
+          );
+          const refreshSpy = vi.spyOn(controller, 'triggerAccessTokenRefresh');
+
+          const result = await rootMessenger.call(
+            'SubscriptionController:replacePaymentMethod',
+            request,
+          );
+
+          expect(result).toStrictEqual(updatedSubscription);
+          expect(controller.state.subscriptions).toStrictEqual([
+            updatedSubscription,
+            otherSubscription,
+          ]);
+          expect(refreshSpy).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    const pausedSubscription = {
+      ...MOCK_CRYPTO_SUBSCRIPTION,
+      id: request.subscriptionId,
+      status: SUBSCRIPTION_STATUSES.paused,
+    };
+    const otherSubscription = {
+      ...MOCK_SUBSCRIPTION,
+      id: 'sub_other',
+    };
+    const subscriptions = [pausedSubscription, otherSubscription];
+
+    it.each([
+      [
+        'stale',
+        'mockResolvedValue',
+        {
+          ...MOCK_GET_SUBSCRIPTIONS_RESPONSE,
+          subscriptions,
+          lastSubscription: pausedSubscription,
+        },
+      ],
+      ['failed', 'mockRejectedValue', new Error('refresh failed')],
+    ] as const)(
+      'keeps the POST response for a same-method approval when the GET is %s',
+      async (_refresh, mockGet, getResult) => {
+        const updatedSubscription = {
+          ...pausedSubscription,
+          status: SUBSCRIPTION_STATUSES.provisional,
+        };
+
+        await withController(
+          {
+            state: {
+              customerId: MOCK_GET_SUBSCRIPTIONS_RESPONSE.customerId,
+              subscriptions,
+              lastSubscription: pausedSubscription,
+            },
+          },
+          async ({ controller, rootMessenger, mockService }) => {
+            mockService.replacePaymentMethod.mockResolvedValue(
+              updatedSubscription,
+            );
+            mockService.getSubscriptions[mockGet](getResult);
+            const refreshSpy = vi.spyOn(
+              controller,
+              'triggerAccessTokenRefresh',
+            );
+
+            const result = await rootMessenger.call(
+              'SubscriptionController:replacePaymentMethod',
+              request,
+            );
+
+            expect(mockService.getSubscriptions).toHaveBeenCalledTimes(1);
+            expect(result).toStrictEqual(updatedSubscription);
+            expect(controller.state.subscriptions).toStrictEqual([
+              updatedSubscription,
+              otherSubscription,
+            ]);
+            expect(controller.state.lastSubscription).toStrictEqual(
+              updatedSubscription,
+            );
+            expect(refreshSpy).toHaveBeenCalledTimes(1);
+          },
+        );
+      },
+    );
+
+    it('should propagate service errors without refreshing', async () => {
+      await withController(
+        async ({ controller, rootMessenger, mockService }) => {
+          mockService.replacePaymentMethod.mockRejectedValue(new Error('boom'));
+          const refreshSpy = vi.spyOn(controller, 'triggerAccessTokenRefresh');
+
+          await expect(
+            rootMessenger.call(
+              'SubscriptionController:replacePaymentMethod',
+              request,
+            ),
+          ).rejects.toThrow('boom');
+          expect(mockService.getSubscriptions).not.toHaveBeenCalled();
+          expect(refreshSpy).not.toHaveBeenCalled();
+        },
+      );
+    });
+  });
+
   describe('updatePaymentMethod', () => {
     it('should update card payment method successfully', async () => {
       await withController(async ({ rootMessenger, mockService }) => {
@@ -5159,6 +5610,129 @@ describe('SubscriptionController', () => {
             opts,
           ),
         ).rejects.toThrow('Invalid payment type');
+      });
+    });
+  });
+
+  describe('retryCryptoCharge', () => {
+    it.each([
+      [SUBSCRIPTION_STATUSES.paused, 'verifyPaymentMethod', 'payLastInvoice'],
+      [SUBSCRIPTION_STATUSES.pastDue, 'payLastInvoice', 'verifyPaymentMethod'],
+      [SUBSCRIPTION_STATUSES.active, 'payLastInvoice', 'verifyPaymentMethod'],
+    ] as const)(
+      'calls %s subscriptions through %s and refreshes state',
+      async (status, calledMethod, skippedMethod) => {
+        await withController(
+          { state: { subscriptions: [{ ...MOCK_SUBSCRIPTION, status }] } },
+          async ({ controller, rootMessenger, mockService }) => {
+            mockService[calledMethod].mockResolvedValue(MOCK_SUBSCRIPTION);
+            mockService.getSubscriptions.mockResolvedValue(
+              MOCK_GET_SUBSCRIPTIONS_RESPONSE,
+            );
+
+            await rootMessenger.call(
+              'SubscriptionController:retryCryptoCharge',
+              { subscriptionId: MOCK_SUBSCRIPTION.id },
+            );
+
+            expect(mockService[calledMethod]).toHaveBeenCalledWith({
+              subscriptionId: MOCK_SUBSCRIPTION.id,
+            });
+            expect(mockService[skippedMethod]).not.toHaveBeenCalled();
+            expect(controller.state.subscriptions).toStrictEqual([
+              MOCK_SUBSCRIPTION,
+            ]);
+          },
+        );
+      },
+    );
+
+    it('keeps the charged subscription when the refresh returns stale state', async () => {
+      const failed: Subscription = {
+        ...MOCK_CRYPTO_SUBSCRIPTION,
+        status: SUBSCRIPTION_STATUSES.pastDue,
+        lastInvoice: {
+          id: 'in_1',
+          status: INVOICE_PAYMENT_STATUSES.FAILED,
+          errorCode: CRYPTO_PAYMENT_ERRORS.INSUFFICIENT_BALANCE,
+        },
+      };
+      const charged: Subscription = {
+        ...failed,
+        lastInvoice: {
+          id: 'in_1',
+          status: INVOICE_PAYMENT_STATUSES.PROCESSING,
+        },
+      };
+      await withController(
+        { state: { subscriptions: [failed] } },
+        async ({ controller, rootMessenger, mockService }) => {
+          mockService.payLastInvoice.mockResolvedValue(charged);
+          mockService.getSubscriptions.mockResolvedValue({
+            ...MOCK_GET_SUBSCRIPTIONS_RESPONSE,
+            subscriptions: [failed, MOCK_SUBSCRIPTION],
+          });
+
+          const result = await rootMessenger.call(
+            'SubscriptionController:retryCryptoCharge',
+            { subscriptionId: failed.id },
+          );
+
+          expect(controller.state.subscriptions).toStrictEqual([
+            charged,
+            MOCK_SUBSCRIPTION,
+          ]);
+          expect(result).toStrictEqual(controller.state.subscriptions);
+        },
+      );
+    });
+
+    it('refreshes the access token when the refresh returns unchanged state', async () => {
+      const failed: Subscription = {
+        ...MOCK_CRYPTO_SUBSCRIPTION,
+        status: SUBSCRIPTION_STATUSES.paused,
+      };
+      await withController(
+        {
+          state: {
+            customerId: 'cus_1',
+            subscriptions: [failed],
+            trialedProducts: [],
+          },
+        },
+        async ({ controller, rootMessenger, mockService }) => {
+          mockService.verifyPaymentMethod.mockResolvedValue({
+            ...failed,
+            status: SUBSCRIPTION_STATUSES.provisional,
+          });
+          mockService.getSubscriptions.mockResolvedValue({
+            customerId: 'cus_1',
+            subscriptions: [failed],
+            trialedProducts: [],
+          });
+          const triggerAccessTokenRefreshSpy = vi.spyOn(
+            controller,
+            'triggerAccessTokenRefresh',
+          );
+
+          await rootMessenger.call('SubscriptionController:retryCryptoCharge', {
+            subscriptionId: failed.id,
+          });
+
+          expect(triggerAccessTokenRefreshSpy).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('throws when the user has no such subscription', async () => {
+      await withController(async ({ rootMessenger, mockService }) => {
+        await expect(
+          rootMessenger.call('SubscriptionController:retryCryptoCharge', {
+            subscriptionId: 'sub_unknown',
+          }),
+        ).rejects.toThrow(SubscriptionControllerErrorMessage.UserNotSubscribed);
+        expect(mockService.payLastInvoice).not.toHaveBeenCalled();
+        expect(mockService.verifyPaymentMethod).not.toHaveBeenCalled();
       });
     });
   });
@@ -5469,6 +6043,24 @@ describe('SubscriptionController', () => {
         ).toThrow(
           SubscriptionControllerErrorMessage.PaymentTokenAddressAndSymbolRequiredForCrypto,
         );
+      });
+    });
+  });
+
+  describe('setChargeRetryInProgress', () => {
+    it('sets and clears the charge retry in-progress flag', async () => {
+      await withController(async ({ controller, rootMessenger }) => {
+        rootMessenger.call(
+          'SubscriptionController:setChargeRetryInProgress',
+          true,
+        );
+        expect(controller.state.isChargeRetryInProgress).toBe(true);
+
+        rootMessenger.call(
+          'SubscriptionController:setChargeRetryInProgress',
+          false,
+        );
+        expect(controller.state.isChargeRetryInProgress).toBe(false);
       });
     });
   });

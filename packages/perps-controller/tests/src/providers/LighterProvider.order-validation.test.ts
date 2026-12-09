@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
+import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
 import { TradingService } from '../../../src/services/TradingService.js';
 import type {
   CandleData,
@@ -8,6 +9,7 @@ import type {
   Position,
 } from '../../../src/types/index.js';
 import type { LighterWasmCall } from '../../../src/types/lighter-types.js';
+import { calculateOrderBookSpread } from '../../../src/utils/orderBookGrouping.js';
 import {
   ACCOUNT,
   BTC_MARKET,
@@ -36,11 +38,47 @@ vi.mock(
 );
 vi.mock('../../../src/services/LighterWalletService');
 
+const writeBytes =
+  (bytes: readonly number[]) =>
+  <TView extends ArrayBufferView | null>(array: TView): TView => {
+    (array as Uint8Array).set(bytes);
+    return array;
+  };
+
+const tagOf = (
+  clientOrderIndex: number,
+): 'stopLoss' | 'takeProfit' | 'untagged' => {
+  if (Math.floor(clientOrderIndex / 2 ** 32) !== 0xa5c3) {
+    return 'untagged';
+  }
+  return Math.floor(clientOrderIndex / 2 ** 31) % 2 === 0
+    ? 'stopLoss'
+    : 'takeProfit';
+};
+
 describe('LighterProvider', () => {
   finishPendingTimersAfterEach();
 
-  beforeEach(() => {
-    vi.clearAllMocks();
+  describe('replacePositionTPSLLeg', () => {
+    it.each([
+      ['tp', '110000'],
+      ['sl', '80000'],
+    ] as const)(
+      'rejects a %s leg replace as unsupported before any venue read or signature',
+      async (leg, triggerPrice) => {
+        const { provider, calls, clientInstance } = buildProvider();
+
+        await expect(
+          provider.replacePositionTPSLLeg({ symbol: 'BTC', leg, triggerPrice }),
+        ).rejects.toMatchObject({
+          errorCode: PERPS_ERROR_CODES.TPSL_LEG_REPLACE_UNSUPPORTED,
+          message: PERPS_ERROR_CODES.TPSL_LEG_REPLACE_UNSUPPORTED,
+        });
+        // Never a sweep: no account read, no cancel, no signer call.
+        expect(clientInstance.getAccountByIndex).not.toHaveBeenCalled();
+        expect(calls).toHaveLength(0);
+      },
+    );
   });
 
   describe('round-11 TP/SL local preflight', () => {
@@ -540,6 +578,70 @@ describe('LighterProvider', () => {
       } finally {
         randomSpy.mockRestore();
       }
+    });
+  });
+
+  describe('market order market status', () => {
+    const marketOrder = {
+      symbol: 'BTC',
+      isBuy: true,
+      orderType: 'market' as const,
+      size: '0.001',
+    };
+
+    it('refreshes metadata and refuses a market order once the market is no longer active', async () => {
+      const { provider, clientInstance, calls } = buildProvider();
+      await provider.getMarkets();
+      clientInstance.getOrderBooks.mockResolvedValue([
+        { ...BTC_MARKET, status: 'inactive' },
+      ]);
+
+      expect(await provider.validateOrder(marketOrder)).toStrictEqual({
+        isValid: false,
+        error: PERPS_ERROR_CODES.ORDER_UNKNOWN_COIN,
+      });
+      expect(await provider.placeOrder(marketOrder)).toMatchObject({
+        success: false,
+        error: PERPS_ERROR_CODES.ORDER_UNKNOWN_COIN,
+      });
+      expect(calls).toHaveLength(0);
+    });
+
+    it('keeps a reduce-only market close available on an inactive market', async () => {
+      const { provider, clientInstance } = buildProvider();
+      clientInstance.getOrderBooks.mockResolvedValue([
+        { ...BTC_MARKET, status: 'inactive' },
+      ]);
+
+      const validation = await provider.validateOrder({
+        ...marketOrder,
+        reduceOnly: true,
+      });
+
+      expect(validation.error).not.toBe(PERPS_ERROR_CODES.ORDER_UNKNOWN_COIN);
+    });
+  });
+
+  describe('validateOrder leverage and price bounds', () => {
+    it.each([
+      [{ leverage: 0 }, 'Invalid leverage'],
+      [{ leverage: -2 }, 'Invalid leverage'],
+      [{ price: 'Infinity' }, 'Invalid limit price'],
+    ])('rejects %o', async (overrides, error) => {
+      const { provider, calls } = buildProvider();
+
+      const validation = await provider.validateOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        orderType: 'limit',
+        price: '90000',
+        size: '0.001',
+        ...overrides,
+      });
+
+      expect(validation.isValid).toBe(false);
+      expect(validation.error).toContain(error);
+      expect(calls).toHaveLength(0);
     });
   });
 
@@ -1699,6 +1801,62 @@ describe('LighterProvider', () => {
       }
     });
 
+    it('redraws an untagged id that would carry the MetaMask tag prefix', async () => {
+      const { provider, calls } = buildProvider();
+      const randomSpy = vi
+        .spyOn(ensureWebCrypto(), 'getRandomValues')
+        .mockImplementationOnce(
+          writeBytes([0xa5, 0xc3, 0x12, 0x34, 0x56, 0x78]),
+        )
+        .mockImplementationOnce(writeBytes(Array(6).fill(0x40)));
+      try {
+        const result = await provider.placeOrder({
+          symbol: 'BTC',
+          isBuy: true,
+          size: '0.001',
+          orderType: 'limit',
+          price: '90000',
+        });
+        expect(result.success).toBe(true);
+        const ids = calls
+          .filter((call) => call.function === '_signCreateOrder')
+          .map((call) => call.params[2]);
+        expect(ids).toStrictEqual([0x4040_4040_4040]);
+        expect(randomSpy).toHaveBeenCalledTimes(2);
+      } finally {
+        randomSpy.mockRestore();
+      }
+    });
+
+    it('redraws a tagged stop loss id that collides with one already issued', async () => {
+      const { provider, calls } = buildProvider();
+      const randomSpy = vi
+        .spyOn(ensureWebCrypto(), 'getRandomValues')
+        .mockImplementationOnce(writeBytes(Array(6).fill(0x80)))
+        .mockImplementationOnce(writeBytes(Array(6).fill(0x80)))
+        .mockImplementationOnce(writeBytes(Array(6).fill(0x40)));
+      const stopLimit = {
+        symbol: 'BTC',
+        isBuy: false,
+        size: '0.001',
+        orderType: 'stop_limit',
+        triggerPrice: '80000',
+        price: '79900',
+      } as const;
+      try {
+        expect((await provider.placeOrder(stopLimit)).success).toBe(true);
+        expect((await provider.placeOrder(stopLimit)).success).toBe(true);
+        const ids = calls
+          .filter((call) => call.function === '_signCreateOrder')
+          .map((call) => call.params[2]);
+        // Tag 0xa5c3, bit 31 clear, then the low 31 bits of each draw.
+        expect(ids).toStrictEqual([0xa5c3_0080_8080, 0xa5c3_4040_4040]);
+        expect(randomSpy).toHaveBeenCalledTimes(3);
+      } finally {
+        randomSpy.mockRestore();
+      }
+    });
+
     it('grouped TP/SL ids are unique against each other and prior placements', async () => {
       const { provider, calls } = buildProvider();
       await provider.placeOrder({
@@ -1731,7 +1889,74 @@ describe('LighterProvider', () => {
         expect(id).toBeLessThan(2 ** 48);
       }
       expect(new Set(allIds).size).toBe(3);
+      expect(tagOf(orderId)).toBe('untagged');
+      expect(tagOf(takeProfitId)).toBe('takeProfit');
+      expect(tagOf(stopLossId)).toBe('stopLoss');
     });
+
+    it('tags a single position stop loss placed as an ordinary trigger order', async () => {
+      const { provider, calls, clientInstance, bridge } = buildProvider();
+      setupTriggerVenue(clientInstance, bridge);
+      const result = await provider.updatePositionTPSL({
+        symbol: 'BTC',
+        stopLossPrice: '80000',
+      });
+
+      expect(result.error).toBeUndefined();
+      expect(result.success).toBe(true);
+      const ids = calls
+        .filter((call) => call.function === '_signCreateOrder')
+        .map((call) => call.params[2]);
+      expect(ids).toHaveLength(1);
+      expect(tagOf(ids[0])).toBe('stopLoss');
+    });
+
+    it('tags attached take profit and stop loss children but not their parent', async () => {
+      const { provider, calls } = buildProvider();
+      const result = await provider.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        size: '0.001',
+        orderType: 'limit',
+        price: '90000',
+        takeProfitPrice: '110000',
+        stopLossPrice: '80000',
+      });
+
+      expect(result.success).toBe(true);
+      const groupedParams = calls.find(
+        (call) => call.function === '_signCreateGroupedOrders',
+      )?.params as (string | number)[];
+      // Orders are 10 elements from offset 3, client id at offset 1:
+      // parent, take profit, stop loss.
+      expect(tagOf(groupedParams[4] as number)).toBe('untagged');
+      expect(tagOf(groupedParams[14] as number)).toBe('takeProfit');
+      expect(tagOf(groupedParams[24] as number)).toBe('stopLoss');
+    });
+
+    it.each([
+      ['stop_limit', 'stopLoss', { triggerPrice: '80000', price: '79900' }],
+      ['take_profit_market', 'takeProfit', { triggerPrice: '110000' }],
+    ] as const)(
+      'tags a standalone %s order as %s',
+      async (orderType, expectedTag, prices) => {
+        const { provider, calls } = buildProvider();
+        const result = await provider.placeOrder({
+          symbol: 'BTC',
+          isBuy: false,
+          size: '0.001',
+          orderType,
+          ...prices,
+        });
+
+        expect(result.success).toBe(true);
+        const ids = calls
+          .filter((call) => call.function === '_signCreateOrder')
+          .map((call) => call.params[2]);
+        expect(ids).toHaveLength(1);
+        expect(tagOf(ids[0])).toBe(expectedTag);
+      },
+    );
   });
 
   describe('full-close precision and validate/execute parity', () => {
@@ -2065,6 +2290,55 @@ describe('LighterProvider', () => {
       expect(marketPlacement.success).toBe(true);
     });
 
+    it('resolves the canonical symbol on a cold strict open-orders snapshot', async () => {
+      const { provider, clientInstance, bridge } = buildProvider();
+      const venue = setupTriggerVenue(clientInstance, bridge);
+      const orderIndex = venue.seedTrigger('stop-loss', '80000');
+      expect(clientInstance.getOrderBooks).not.toHaveBeenCalled();
+
+      const orders = await provider.getOpenOrders({
+        throwOnUnavailable: true,
+      });
+
+      expect(orders).toMatchObject([
+        { symbol: 'BTC', orderId: String(orderIndex) },
+      ]);
+      expect(clientInstance.getOrderBooks).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects a strict open-orders snapshot with an unknown market ID', async () => {
+      const { provider, clientInstance, bridge } = buildProvider();
+      const venue = setupTriggerVenue(clientInstance, bridge);
+      venue.seedTrigger('stop-loss', '80000');
+      venue.rawTriggers[0].marketIndex = 999;
+
+      await expect(
+        provider.getOpenOrders({ throwOnUnavailable: true }),
+      ).rejects.toThrow(PERPS_ERROR_CODES.PROVIDER_NOT_AVAILABLE);
+      expect(clientInstance.getOrderBooks).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads a confirmed missing account as empty without swallowing outages', async () => {
+      const { provider, clientInstance } = buildProvider({
+        configuredAccountIndex: null,
+      });
+      clientInstance.getAccountsByL1Address.mockResolvedValueOnce({
+        code: 200,
+        l1Address: ACCOUNT.l1Address,
+        subAccounts: [],
+      });
+      const options = { throwOnUnavailable: true } as const;
+
+      expect(await provider.getOpenOrders(options)).toStrictEqual([]);
+      clientInstance.getAccountsByL1Address.mockRejectedValueOnce(
+        new Error('lookup offline'),
+      );
+      await expect(provider.getOpenOrders(options)).rejects.toThrow(
+        'lookup offline',
+      );
+      expect(clientInstance.getActiveOrders).not.toHaveBeenCalled();
+    });
+
     it('preserves subscriber state when channel setup hits a capability gate', async () => {
       const { provider, clientInstance, getUserAddressMock } = buildProvider({
         webSocketCtor: fakeStreamCtor,
@@ -2145,6 +2419,17 @@ describe('LighterProvider', () => {
       expect(parseFloat(book.bids[1].totalNotional)).toBeCloseTo(
         45000 + 89990 * 1.5,
       );
+      // Spread fields come from the shared helper.
+      const top = calculateOrderBookSpread({
+        bestBid: '90000',
+        bestAsk: '90010',
+      });
+      expect(book).toMatchObject({
+        spread: String(top?.spread),
+        spreadPercentage: String(top?.spreadPercentage),
+        midPrice: String(top?.midPrice),
+      });
+      expect(book.spread).toBe('10');
       // Book-level scaling fields the UI depends on.
       expect(parseFloat(book.maxTotal)).toBeCloseTo(2.4);
       expect(typeof book.lastUpdated).toBe('number');
@@ -2534,12 +2819,43 @@ describe('LighterProvider', () => {
       // External switch: nothing else observes it before the response lands.
       getUserAddressMock.mockReturnValue('0xbbbb');
       releaseResponse({ code: 200, accounts: [ACCOUNT] });
-      const result = await delayedRead;
-      // Cancelled → empty state, never account A's balances.
-      expect(result.totalBalance).toBe('0');
+      // Cancelled → stale, never account A's balances or an invented zero.
+      await expect(delayedRead).rejects.toThrow(
+        PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
+      );
     });
 
-    it('getOpenOrders returns nothing when the account switches between index and token', async () => {
+    it('a delayed cross margin metadata read never surfaces the old account', async () => {
+      const { provider, clientInstance, getUserAddressMock } = buildProvider({
+        configuredAccountIndex: null,
+      });
+      clientInstance.getAccountsByL1Address.mockImplementation(
+        perAddressLookup(),
+      );
+      let releaseMetadata = (): void => undefined;
+      let signalMetadataRead = (): void => undefined;
+      const metadataReadStarted = new Promise<void>((resolve) => {
+        signalMetadataRead = resolve;
+      });
+      const metadata = await clientInstance.getOrderBookDetails();
+      clientInstance.getOrderBookDetails.mockImplementationOnce(
+        async (): Promise<unknown> => {
+          signalMetadataRead();
+          return await new Promise((resolve) => {
+            releaseMetadata = (): void => resolve(metadata);
+          });
+        },
+      );
+      const delayedRead = provider.getAccountState();
+      await metadataReadStarted;
+      getUserAddressMock.mockReturnValue('0xbbbb');
+      releaseMetadata();
+      await expect(delayedRead).rejects.toThrow(
+        PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
+      );
+    });
+
+    it('getOpenOrders rejects as stale when the account switches between index and token', async () => {
       const { provider, clientInstance, getUserAddressMock, bridge } =
         buildProvider({ configuredAccountIndex: null });
       clientInstance.getAccountsByL1Address.mockImplementation(
@@ -2567,8 +2883,9 @@ describe('LighterProvider', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       getUserAddressMock.mockReturnValue('0xbbbb');
       releaseToken();
-      const orders = await readUnderA;
-      expect(orders).toStrictEqual([]);
+      await expect(readUnderA).rejects.toThrow(
+        PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
+      );
       // The A index + fresh token pairing never reached the venue.
       expect(clientInstance.getActiveOrders).not.toHaveBeenCalled();
     });
@@ -2594,9 +2911,10 @@ describe('LighterProvider', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       getUserAddressMock.mockReturnValue('0xbbbb');
       releaseOpen({ code: 200, orders: [] });
-      const orders = await mergedRead;
       // The merge is refused outright — no A-historical leakage.
-      expect(orders).toStrictEqual([]);
+      await expect(mergedRead).rejects.toThrow(
+        PERPS_ERROR_CODES.PROVIDER_LIFECYCLE_STALE,
+      );
     });
 
     it('a paused write never signs after ALL accounts are deselected', async () => {
@@ -2806,10 +3124,9 @@ describe('LighterProvider', () => {
         }),
       });
       // The frame itself is the first observer: it must be dropped, and
-      // the rebind replaces the socket for account B.
-      expect(accountCallback).toHaveBeenCalledWith(
-        expect.objectContaining({ totalBalance: '0', providerId: 'lighter' }),
-      );
+      // the rebind replaces the socket for account B, whose balance is not
+      // known yet.
+      expect(accountCallback).toHaveBeenCalledWith(null);
       expect(accountCallback).not.toHaveBeenCalledWith(
         expect.objectContaining({ totalBalance: '9999' }),
       );
@@ -3091,209 +3408,7 @@ describe('LighterProvider', () => {
     });
   });
 
-  describe('history and routes', () => {
-    it('getOrders merges open orders with the historical lifecycle', async () => {
-      const { provider, clientInstance } = buildProvider();
-      const orders = await provider.getOrders();
-      expect(clientInstance.getInactiveOrders).toHaveBeenCalled();
-      expect(orders.map((order) => order.status)).toStrictEqual([
-        'open',
-        'filled',
-      ]);
-    });
-
-    it('getUserHistory maps deposits and withdrawals with venue statuses', async () => {
-      const { provider } = buildProvider();
-      const history = await provider.getUserHistory();
-      expect(history).toHaveLength(2);
-      expect(history[0]).toMatchObject({
-        type: 'withdrawal',
-        amount: '1.000000',
-        status: 'pending',
-        asset: 'USDC',
-      });
-      expect(history[1]).toMatchObject({
-        type: 'deposit',
-        amount: '10000.000000',
-        status: 'completed',
-      });
-    });
-
-    it('getUserNonFundingLedgerUpdates merges signed flows newest first', async () => {
-      const { provider } = buildProvider();
-      const updates = await provider.getUserNonFundingLedgerUpdates();
-      expect(updates.map((update) => update.delta.type)).toStrictEqual([
-        'transferOut',
-        'withdraw',
-        'deposit',
-      ]);
-      expect(updates[0].delta.usdc).toBe('-100.000000');
-      expect(updates[1].delta.usdc).toBe('-1.000000');
-      expect(updates[2].delta.usdc).toBe('10000.000000');
-    });
-
-    it('rejects unknown transfer types through the public ledger path', async () => {
-      const { provider, clientInstance } = buildProvider();
-      clientInstance.getTransferHistory.mockResolvedValue({
-        code: 200,
-        transfers: [
-          {
-            id: 'bad-transfer',
-            assetId: 3,
-            amount: '100.000000',
-            fee: '0.000000',
-            timestamp: 1700000004000,
-            type: 'L2TransferRebate',
-            fromL1Address: ACCOUNT.l1Address,
-            toL1Address: ACCOUNT.l1Address,
-            fromAccountIndex: 28,
-            toAccountIndex: 999,
-            txHash: '0xbad',
-          },
-        ],
-      });
-
-      await expect(provider.getUserNonFundingLedgerUpdates()).rejects.toThrow(
-        'Invalid Lighter venue data',
-      );
-    });
-
-    it('rethrows venue integrity failures from every financial-history API', async () => {
-      const integrityError = new Error(
-        'Invalid Lighter venue data: malformed financial history',
-      );
-
-      const funding = buildProvider();
-      funding.clientInstance.getPositionFundings.mockRejectedValue(
-        integrityError,
-      );
-      await expect(funding.provider.getFunding()).rejects.toThrow(
-        'Invalid Lighter venue data',
-      );
-
-      const ledger = buildProvider();
-      ledger.clientInstance.getDepositHistory.mockRejectedValue(integrityError);
-      await expect(
-        ledger.provider.getUserNonFundingLedgerUpdates(),
-      ).rejects.toThrow('Invalid Lighter venue data');
-
-      const history = buildProvider();
-      history.clientInstance.getWithdrawHistory.mockRejectedValue(
-        integrityError,
-      );
-      await expect(history.provider.getUserHistory()).rejects.toThrow(
-        'Invalid Lighter venue data',
-      );
-    });
-
-    it('honors fill limit, time range, symbol, and selected-account contracts', async () => {
-      const { provider, clientInstance } = buildProvider();
-      const matchingTrade = {
-        tradeId: 1,
-        txHash: '0xtrade',
-        type: 'trade',
-        marketId: 1,
-        size: '0.1',
-        price: '90000',
-        usdAmount: '9000',
-        askId: 10,
-        bidId: 11,
-        askAccountId: 99,
-        bidAccountId: 28,
-        isMakerAsk: false,
-        timestamp: 1700000000000,
-        askAccountPnl: '0',
-        bidAccountPnl: '0',
-        takerPositionSizeBefore: '0',
-        makerPositionSizeBefore: '0',
-        takerPositionSignChanged: true,
-        makerPositionSignChanged: true,
-      };
-      clientInstance.getTrades
-        .mockResolvedValueOnce({
-          code: 200,
-          nextCursor: 'page-2',
-          trades: [{ ...matchingTrade, tradeId: 2, timestamp: 1700000001000 }],
-        })
-        .mockResolvedValue({ code: 200, trades: [matchingTrade] });
-
-      expect(
-        await provider.getOrderFills({
-          startTime: 1699999999999,
-          endTime: 1700000000001,
-          limit: 7,
-        }),
-      ).toHaveLength(1);
-      expect(clientInstance.getTrades).toHaveBeenCalledWith(
-        28,
-        expect.any(String),
-        { limit: 100, cursor: 'page-2', marketId: undefined },
-      );
-      expect(
-        await provider.getOrderFills({ startTime: 1700000000001 }),
-      ).toStrictEqual([]);
-      expect(await provider.getOrFetchFills({ symbol: 'ETH' })).toStrictEqual(
-        [],
-      );
-
-      await expect(
-        provider.getOrderFills({
-          user: '0x0000000000000000000000000000000000000001',
-        }),
-      ).rejects.toThrow('selected wallet');
-      await expect(
-        provider.getOrderFills({ aggregateByTime: true }),
-      ).rejects.toThrow('aggregateByTime');
-    });
-
-    it('continues fill pagination across pages sharing the start-time boundary', async () => {
-      const { provider, clientInstance } = buildProvider();
-      const boundaryTrade = {
-        tradeId: 1,
-        txHash: '0xtrade',
-        type: 'trade',
-        marketId: 1,
-        size: '0.1',
-        price: '90000',
-        usdAmount: '9000',
-        askId: 10,
-        bidId: 11,
-        askAccountId: 99,
-        bidAccountId: 28,
-        isMakerAsk: false,
-        timestamp: 1700000000000,
-        askAccountPnl: '0',
-        bidAccountPnl: '0',
-        takerPositionSizeBefore: '0',
-        makerPositionSizeBefore: '0',
-        takerPositionSignChanged: true,
-        makerPositionSignChanged: true,
-      };
-      clientInstance.getTrades
-        .mockResolvedValueOnce({
-          code: 200,
-          nextCursor: 'same-timestamp',
-          trades: [boundaryTrade],
-        })
-        .mockResolvedValueOnce({
-          code: 200,
-          trades: [{ ...boundaryTrade, tradeId: 2 }],
-        });
-
-      const fills = await provider.getOrderFills({
-        startTime: boundaryTrade.timestamp,
-      });
-      expect(fills.map((fill) => fill.orderId)).toStrictEqual(['11', '11']);
-      expect(clientInstance.getTrades).toHaveBeenCalledTimes(2);
-    });
-
-    it('surfaces fill-history transport and authentication failures', async () => {
-      const { provider, clientInstance } = buildProvider();
-      clientInstance.getTrades.mockRejectedValue(new Error('auth expired'));
-      await expect(provider.getOrderFills()).rejects.toThrow('auth expired');
-      await expect(provider.getOrFetchFills()).rejects.toThrow('auth expired');
-    });
-
+  describe('deposit and withdrawal routes', () => {
     it('suppresses deposits until the Lighter bridge call is implemented; withdrawals remain mainnet-only', () => {
       // Testnet settles on the venue-hosted devnet chain 123456 that the
       // wallet cannot reach: advertising it made mobile pay-with flows
@@ -3341,11 +3456,6 @@ describe('LighterProvider', () => {
       for (const result of results) {
         expect(result.success).toBe(false);
       }
-      // Batch operations are deliberately absent (optional interface
-      // members) so the controller falls back to per-item calls.
-      const optionalBatch = provider as unknown as Record<string, unknown>;
-      expect(optionalBatch.cancelOrders).toBeUndefined();
-      expect(optionalBatch.closePositions).toBeUndefined();
     });
 
     it('gates the historical portfolio instead of returning false zeros', async () => {
@@ -3424,14 +3534,14 @@ describe('LighterProvider', () => {
           asset: 'UNKNOWN',
         }),
       ).rejects.toThrow('maintenance margin metadata unavailable');
-      // Malformed inputs report the explicit zero contract.
-      expect(
-        await provider.calculateLiquidationPrice({
+      // Malformed inputs have no liquidation price.
+      await expect(
+        provider.calculateLiquidationPrice({
           entryPrice: 0,
           leverage: 10,
           direction: 'long',
         }),
-      ).toBe('0.00');
+      ).rejects.toThrow(PERPS_ERROR_CODES.PRICE_UNAVAILABLE);
       await expect(
         provider.calculateLiquidationPrice({
           entryPrice: 100,
@@ -3440,7 +3550,18 @@ describe('LighterProvider', () => {
           marginType: 'cross',
           asset: 'BTC',
         }),
-      ).rejects.toThrow('cross-margin liquidation previews');
+      ).rejects.toMatchObject({
+        errorCode: PERPS_ERROR_CODES.LIQUIDATION_PRICE_UNAVAILABLE,
+      });
+      expect(
+        await provider.estimateCrossLiquidation({
+          symbol: 'BTC',
+          direction: 'long',
+          size: '1',
+          entryPrice: '100',
+          leverage: 10,
+        }),
+      ).toStrictEqual({ status: 'unavailable', reason: 'provider' });
       expect(await provider.getMaxLeverage('BTC')).toBeGreaterThan(0);
       await expect(provider.getMaxLeverage('UNKNOWN')).rejects.toThrow(
         'margin metadata unavailable',
@@ -3485,12 +3606,6 @@ describe('LighterProvider', () => {
         expect(() => unsubscribe()).not.toThrow();
       }
       expect(() => provider.setLiveDataConfig({})).not.toThrow();
-    });
-
-    it('returns an explorer URL', () => {
-      const { provider } = buildProvider();
-      expect(provider.getBlockExplorerUrl('0xabc')).toContain('/address/0xabc');
-      expect(provider.getBlockExplorerUrl()).toMatch(/^https:/u);
     });
   });
 });

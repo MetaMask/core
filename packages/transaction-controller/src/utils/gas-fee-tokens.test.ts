@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { simulateTransactions } from '../api/simulation-api.js';
 import type {
   GasFeeToken,
-  GetSimulationConfig,
   TransactionControllerMessenger,
   TransactionMeta,
 } from '../index.js';
@@ -39,11 +38,12 @@ const TRANSACTION_META_MOCK = {
   },
 } as TransactionMeta;
 
+const MESSENGER_MOCK = {} as TransactionControllerMessenger;
+
 const REQUEST_MOCK: GetGasFeeTokensRequest = {
   chainId: CHAIN_ID_MOCK,
   isEIP7702GasFeeTokensEnabled: vi.fn().mockResolvedValue(true),
-  getSimulationConfig: vi.fn(),
-  messenger: {} as TransactionControllerMessenger,
+  messenger: MESSENGER_MOCK,
   publicKeyEIP7702: '0x123',
   transactionMeta: TRANSACTION_META_MOCK,
 };
@@ -348,6 +348,123 @@ describe('Gas Fee Tokens Utils', () => {
       expect(result).not.toHaveProperty('gasFeeSponsor');
     });
 
+    it('treats gas fee as not sponsored when sponsorship error is non-empty', async () => {
+      simulateTransactionsMock.mockResolvedValueOnce({
+        transactions: [
+          {
+            fees: [
+              {
+                gas: '0x1',
+                maxFeePerGas: '0x2',
+                maxPriorityFeePerGas: '0x3',
+                tokenFees: [
+                  {
+                    token: {
+                      address: TOKEN_ADDRESS_1_MOCK,
+                      decimals: 3,
+                      symbol: 'TEST1',
+                    },
+                    balanceNeededToken: '0x4',
+                    currentBalanceToken: '0x5',
+                    feeRecipient: '0x6',
+                    rateWei: '0x7',
+                    transferEstimate: '0x7a',
+                  },
+                ],
+              },
+            ],
+            return: '0x',
+          },
+        ],
+        sponsorship: {
+          isSponsored: true,
+          error: 'Sponsorship limit exceeded',
+          sponsor: 'Uniswap',
+        },
+      });
+
+      const result = await getGasFeeTokens(REQUEST_MOCK);
+
+      expect(result.isGasFeeSponsored).toBe(false);
+      expect(result.gasFeeSponsor).toBeUndefined();
+      expect(result.gasFeeTokens).toHaveLength(1);
+      expect(result.gasFeeTokens[0]).not.toHaveProperty('sponsor');
+    });
+
+    it('treats gas fee as not sponsored when isSponsored is false and sponsorship error is non-empty', async () => {
+      simulateTransactionsMock.mockResolvedValueOnce({
+        transactions: [
+          {
+            fees: [
+              {
+                gas: '0x1',
+                maxFeePerGas: '0x2',
+                maxPriorityFeePerGas: '0x3',
+                tokenFees: [
+                  {
+                    token: {
+                      address: TOKEN_ADDRESS_1_MOCK,
+                      decimals: 3,
+                      symbol: 'TEST1',
+                    },
+                    balanceNeededToken: '0x4',
+                    currentBalanceToken: '0x5',
+                    feeRecipient: '0x6',
+                    rateWei: '0x7',
+                    transferEstimate: '0x7a',
+                  },
+                ],
+              },
+            ],
+            return: '0x',
+          },
+        ],
+        sponsorship: {
+          isSponsored: false,
+          error: 'Transaction not eligible',
+          sponsor: 'Uniswap',
+        },
+      });
+
+      const result = await getGasFeeTokens(REQUEST_MOCK);
+
+      expect(result.isGasFeeSponsored).toBe(false);
+      expect(result.gasFeeSponsor).toBeUndefined();
+      expect(result.gasFeeTokens).toHaveLength(1);
+      expect(result.gasFeeTokens[0]).not.toHaveProperty('sponsor');
+    });
+
+    it('treats gas fee as sponsored when sponsorship error is whitespace only', async () => {
+      simulateTransactionsMock.mockResolvedValueOnce({
+        transactions: [
+          {
+            fees: [
+              {
+                gas: '0x1',
+                maxFeePerGas: '0x2',
+                maxPriorityFeePerGas: '0x3',
+                tokenFees: [],
+              },
+            ],
+            return: '0x',
+          },
+        ],
+        sponsorship: {
+          isSponsored: true,
+          error: '   ',
+          sponsor: 'Uniswap',
+        },
+      });
+
+      const result = await getGasFeeTokens(REQUEST_MOCK);
+
+      expect(result).toStrictEqual({
+        gasFeeSponsor: 'Uniswap',
+        gasFeeTokens: [],
+        isGasFeeSponsored: true,
+      });
+    });
+
     it('returns empty if error', async () => {
       simulateTransactionsMock.mockImplementationOnce(() => {
         throw new Error('Simulation error');
@@ -378,8 +495,14 @@ describe('Gas Fee Tokens Utils', () => {
 
       await getGasFeeTokens(REQUEST_MOCK);
 
+      expect(simulateTransactionsMock).toHaveBeenCalledWith(
+        MESSENGER_MOCK,
+        CHAIN_ID_MOCK,
+        expect.anything(),
+        { getSimulationConfig: undefined },
+      );
       expect(
-        simulateTransactionsMock.mock.calls[0][1].suggestFees,
+        simulateTransactionsMock.mock.calls[0][2].suggestFees,
       ).toMatchObject({
         with7702: true,
         withRedeemerEnforcer: true,
@@ -403,8 +526,14 @@ describe('Gas Fee Tokens Utils', () => {
 
       await getGasFeeTokens(REQUEST_MOCK);
 
+      expect(simulateTransactionsMock).toHaveBeenCalledWith(
+        MESSENGER_MOCK,
+        CHAIN_ID_MOCK,
+        expect.anything(),
+        { getSimulationConfig: undefined },
+      );
       expect(
-        simulateTransactionsMock.mock.calls[0][1].suggestFees,
+        simulateTransactionsMock.mock.calls[0][2].suggestFees,
       ).toMatchObject({
         with7702: false,
         withRedeemerEnforcer: false,
@@ -429,6 +558,7 @@ describe('Gas Fee Tokens Utils', () => {
       await getGasFeeTokens(REQUEST_MOCK);
 
       expect(simulateTransactionsMock).toHaveBeenCalledWith(
+        MESSENGER_MOCK,
         CHAIN_ID_MOCK,
         expect.objectContaining({
           transactions: [
@@ -442,6 +572,7 @@ describe('Gas Fee Tokens Utils', () => {
             }),
           ],
         }),
+        { getSimulationConfig: undefined },
       );
     });
 
@@ -469,6 +600,7 @@ describe('Gas Fee Tokens Utils', () => {
       await getGasFeeTokens(request);
 
       expect(simulateTransactionsMock).toHaveBeenCalledWith(
+        MESSENGER_MOCK,
         CHAIN_ID_MOCK,
         expect.objectContaining({
           transactions: [
@@ -482,25 +614,19 @@ describe('Gas Fee Tokens Utils', () => {
             }),
           ],
         }),
+        { getSimulationConfig: undefined },
       );
     });
 
-    it('forwards simulation config', async () => {
-      const getSimulationConfigMock: GetSimulationConfig = vi.fn();
-
-      const request = {
-        ...REQUEST_MOCK,
-        getSimulationConfig: getSimulationConfigMock,
-      };
-
-      await getGasFeeTokens(request);
+    it('forwards the messenger to simulateTransactions', async () => {
+      await getGasFeeTokens(REQUEST_MOCK);
 
       expect(simulateTransactionsMock).toHaveBeenCalledTimes(1);
       expect(simulateTransactionsMock).toHaveBeenCalledWith(
+        MESSENGER_MOCK,
         expect.any(String),
-        expect.objectContaining({
-          getSimulationConfig: getSimulationConfigMock,
-        }),
+        expect.any(Object),
+        { getSimulationConfig: undefined },
       );
     });
   });

@@ -98,7 +98,7 @@ import type {
   ResolvedNetworkControllerAnalyticsOptions,
 } from './rpc-service-analytics.js';
 import type { RpcServiceOptionsWithDefaults } from './rpc-service/rpc-service.js';
-import { getRpcFailoverMode } from './selectors.js';
+import { selectRpcFailoverModeFeatureFlag } from './selectors.js';
 import type { RpcFailoverMode } from './selectors.js';
 import { NetworkClientType } from './types.js';
 import type {
@@ -113,6 +113,126 @@ const debugLog = createModuleLogger(projectLogger, 'NetworkController');
 
 const INFURA_URL_REGEX =
   /^https:\/\/(?<networkName>[^.]+)\.infura\.io\/v\d+\/(?<apiKey>.+)$/u;
+
+/**
+ * IDs of chains known to support EIP-1559, i.e., those whose blocks have been
+ * verified to contain a `baseFeePerGas` field. They have been sourced from
+ * MetaMask's built-in and "featured" network lists and constants within the
+ * `transaction-controller` and `controller-utils` packages.
+ *
+ * We use this list to avoid making requests, and therefore eliminating points
+ * of failure, when performing other operations within the wallet experience
+ * such as sending transactions.
+ */
+const EIP_1559_SUPPORTING_CHAINS = new Set([
+  '0x1', // Ethereum Mainnet
+  '0x5', // Goerli
+  '0xa', // Optimism
+  '0xe', // Flare
+  '0x13', // Songbird
+  '0x19', // Cronos
+  '0x2a', // LUKSO
+  '0x32', // XDC Network
+  '0x38', // BNB Smart Chain
+  '0x61', // BNB Smart Chain Testnet
+  '0x64', // Gnosis
+  '0x82', // Unichain
+  '0x89', // Polygon
+  '0x8f', // Monad
+  '0xc4', // X Layer
+  '0xcc', // opBNB
+  '0xe8', // Lens
+  '0xfa', // Fantom
+  '0xfc', // Fraxtal
+  '0x12c', // zkSync Sepolia
+  '0x13a', // Filecoin
+  '0x144', // zkSync Era
+  '0x1a4', // Optimism Goerli
+  '0x2ba', // Matchain
+  '0x2eb', // Flow EVM
+  '0x397', // Mode Testnet
+  '0x3dc', // Stable
+  '0x3e7', // HyperEVM
+  '0x3e9', // Kaia Kairos Testnet
+  '0x504', // Moonbeam
+  '0x505', // Moonriver
+  '0x507', // Moonbase Alpha
+  '0x515', // Unichain Sepolia
+  '0x531', // Sei
+  '0x6f0', // Injective
+  '0x74c', // Soneium
+  '0x79a', // Soneium Minato Testnet
+  '0xab5', // Abstract
+  '0x1079', // Tempo Mainnet
+  '0x10e6', // MegaETH
+  '0x1237', // Robinhood Chain
+  '0x1388', // Mantle
+  '0x138b', // Mantle Sepolia
+  '0x13a7', // Somnia
+  '0x13b2', // Arc
+  '0x15eb', // opBNB Testnet
+  '0x18c6', // MegaETH Testnet V1
+  '0x18c7', // MegaETH Testnet V2
+  '0x2019', // Kaia
+  '0x2105', // Base
+  '0x2611', // Plasma
+  '0x279f', // Monad Testnet
+  '0x290b', // Numbers
+  '0x4115', // 0G
+  '0x4341', // KONET
+  '0x8157', // ApeChain Curtis Testnet
+  '0x8173', // ApeChain
+  '0x868b', // Mode
+  '0xa4b1', // Arbitrum One
+  '0xa4ec', // Celo
+  '0xa5bf', // Tempo Testnet
+  '0xa729', // Etherlink
+  '0xa867', // Hemi
+  '0xa869', // Avalanche Fuji Testnet
+  '0xa86a', // Avalanche C-Chain
+  '0xdef1', // Ink
+  '0xe705', // Linea Sepolia
+  '0xe708', // Linea
+  '0xed88', // BOB
+  '0x10b3e', // Henesys
+  '0x13882', // Polygon Amoy
+  '0x138de', // Berachain
+  '0x14a33', // Base Goerli Testnet
+  '0x14a34', // Base Sepolia
+  '0x15b38', // Chiliz
+  '0x18232', // Plume
+  '0x1f019', // Gravity
+  '0x66eee', // Arbitrum Sepolia
+  '0x82750', // Scroll
+  '0x88bb0', // Hoodi
+  '0xb67d2', // Katana
+  '0xba5ed', // Ink Sepolia
+  '0x15f900', // XRPL EVM Sidechain
+  '0x161c28', // XRPL EVM Sidechain Testnet
+  '0x76adf1', // Zora
+  '0xaa36a7', // Sepolia
+  '0xaa37dc', // Optimism Sepolia
+]);
+
+/**
+ * Checks whether the ID of a chain has been predetermined to support EIP-1559,
+ * i.e., blocks have a `baseFeePerGas` field.
+ *
+ * We use this to avoid making requests, and therefore eliminating points of
+ * failure, when performing other operations within the wallet experience such
+ * as sending transactions.
+ *
+ * @param chainId - The chain ID to check.
+ * @returns Whether the chain is known to support EIP-1559.
+ */
+function hasKnownSupportForEIP1559(chainId: Hex): boolean {
+  return EIP_1559_SUPPORTING_CHAINS.has(chainId.toLowerCase());
+}
+
+/**
+ * The failover mode that network clients will be initialized with.
+ */
+export const DEFAULT_RPC_FAILOVER_MODE: RpcFailoverMode = 'enabled';
 
 export type Block = {
   baseFeePerGas?: string;
@@ -158,10 +278,6 @@ const InfuraRpcEndpointUrlStruct =
 
 const InfuraRpcEndpointStruct = superstructObject({
   /**
-   * Alternate RPC endpoints to use when this endpoint is down.
-   */
-  failoverUrls: optional(array(string())),
-  /**
    * The optional user-facing nickname of the endpoint.
    */
   name: optional(string()),
@@ -199,10 +315,6 @@ const InfuraRpcEndpointStruct = superstructObject({
 export type InfuraRpcEndpoint = Infer<typeof InfuraRpcEndpointStruct>;
 
 const CustomRpcEndpointStruct = superstructObject({
-  /**
-   * Alternate RPC endpoints to use when this endpoint is down.
-   */
-  failoverUrls: optional(array(string())),
   /**
    * The optional user-facing nickname of the endpoint.
    */
@@ -908,7 +1020,6 @@ function getDefaultInfuraNetworkConfigurationsByChainId(): Record<
         nativeCurrency: NetworksTicker[infuraNetworkType],
         rpcEndpoints: [
           {
-            failoverUrls: [],
             networkClientId: infuraNetworkType,
             type: RpcEndpointType.Infura,
             url: rpcEndpointUrl,
@@ -965,7 +1076,6 @@ function getCustomNetworkConfiguration(
     nativeCurrency: ticker,
     rpcEndpoints: [
       {
-        failoverUrls: [],
         networkClientId: customNetworkType,
         type: RpcEndpointType.Custom,
         url: rpcEndpointUrl,
@@ -1367,7 +1477,7 @@ export class NetworkController extends BaseController<
     NetworkConfiguration
   >;
 
-  #rpcFailoverMode: RpcFailoverMode = 'disabled';
+  #rpcFailoverMode: RpcFailoverMode = DEFAULT_RPC_FAILOVER_MODE;
 
   /**
    * Constructs a NetworkController.
@@ -1377,9 +1487,9 @@ export class NetworkController extends BaseController<
   constructor(options: NetworkControllerOptions) {
     const {
       messenger,
-      state,
       infuraProjectId,
       failoverUrls,
+      state,
       log,
       getRpcServiceOptions,
       getBlockTrackerOptions,
@@ -1484,9 +1594,11 @@ export class NetworkController extends BaseController<
     this.messenger.subscribe(
       'RemoteFeatureFlagController:stateChange',
       (rpcFailoverMode) => {
-        this.#updateRpcFailover(rpcFailoverMode);
+        if (rpcFailoverMode) {
+          this.#updateRpcFailover(rpcFailoverMode);
+        }
       },
-      getRpcFailoverMode,
+      selectRpcFailoverModeFeatureFlag,
     );
 
     this.messenger.subscribe(
@@ -1693,14 +1805,20 @@ export class NetworkController extends BaseController<
   }
 
   /**
-   * Initialize the NetworkController:
-   *   - Apply the RPC failover mode from the `corePlatformRpcFailoverMode` remote feature flag;
-   *   - Apply the network selection.
-   *   - Auto-add networks for any chains that are configured to be auto-enabled in ConfigRegistryController.
+   * Initialize the NetworkController by:
+   *
+   * - applying the RPC failover mode from the `corePlatformRpcFailoverMode`
+   *   feature flag, if present;
+   * - setting proxies for the globally selected network; and
+   * - auto-adding networks for any chains that are configured to be
+   *   auto-enabled in ConfigRegistryController.
    */
   init(): void {
     const state = this.messenger.call('RemoteFeatureFlagController:getState');
-    this.#updateRpcFailover(getRpcFailoverMode(state));
+    const rpcFailoverMode = selectRpcFailoverModeFeatureFlag(state);
+    if (rpcFailoverMode) {
+      this.#updateRpcFailover(rpcFailoverMode);
+    }
 
     this.#applyNetworkSelection(this.state.selectedNetworkClientId);
 
@@ -2055,13 +2173,17 @@ export class NetworkController extends BaseController<
   }
 
   /**
-   * Determines whether the network supports EIP-1559 by checking whether the
-   * latest block has a `baseFeePerGas` property, then updates state
-   * appropriately.
+   * Determines whether a network (either the globally selected one or the
+   * provided one) supports EIP-1559. For common networks, we already know up
+   * front whether they have support, so we can return a status right away
+   * without consulting state or making any requests; but for others, we check
+   * whether the latest block has a `baseFeePerGas` property and update state
+   * with the finding.
    *
-   * @param networkClientId - The networkClientId to fetch the correct provider against which to check 1559 compatibility.
-   * @returns A promise that resolves to true if the network supports EIP-1559
-   * , false otherwise, or `undefined` if unable to determine the compatibility.
+   * @param networkClientId - The client ID of the network for which to check
+   * EIP-1559 compatibility.
+   * @returns `true` if EIP-1559 support is available for the network, `false`
+   * if support is unavailable, or `undefined` if support is unknown.
    */
   async getEIP1559Compatibility(
     networkClientId?: NetworkClientId,
@@ -2069,6 +2191,15 @@ export class NetworkController extends BaseController<
     if (networkClientId) {
       return this.get1559CompatibilityWithNetworkClientId(networkClientId);
     }
+
+    const selectedChainId = this.getNetworkConfigurationByNetworkClientId(
+      this.state.selectedNetworkClientId,
+    )?.chainId;
+
+    if (selectedChainId && hasKnownSupportForEIP1559(selectedChainId)) {
+      return true;
+    }
+
     if (!this.#ethQuery) {
       return false;
     }
@@ -2092,9 +2223,29 @@ export class NetworkController extends BaseController<
     return isEIP1559Compatible;
   }
 
+  /**
+   * Determines whether a network (either the globally selected one or the
+   * provided one) supports EIP-1559. For common networks, we already know up
+   * front whether they have support, so we can return a status right away
+   * without consulting state or making any requests; but for others, we check
+   * whether the latest block has a `baseFeePerGas` property and update state
+   * with the finding.
+   *
+   * @param networkClientId - The client ID of the network for which to check
+   * EIP-1559 compatibility.
+   * @returns `true` if EIP-1559 support is available for the network, `false`
+   * if support is unavailable, or `undefined` if support is unknown.
+   */
   async get1559CompatibilityWithNetworkClientId(
     networkClientId: NetworkClientId,
   ): Promise<boolean> {
+    const chainId =
+      this.getNetworkConfigurationByNetworkClientId(networkClientId)?.chainId;
+
+    if (chainId && hasKnownSupportForEIP1559(chainId)) {
+      return true;
+    }
+
     let metadata = this.state.networksMetadata[networkClientId];
     if (metadata?.EIPS[1559] === undefined) {
       await this.lookupNetwork(networkClientId);
@@ -2902,7 +3053,7 @@ export class NetworkController extends BaseController<
           ),
       );
 
-    const defaultFailoverUrls = this.#failoverUrls?.[networkFields.chainId];
+    const failoverUrls = this.#failoverUrls?.[networkFields.chainId] ?? [];
     for (const addedRpcEndpoint of addedRpcEndpoints) {
       if (addedRpcEndpoint.type === RpcEndpointType.Infura) {
         autoManagedNetworkClientRegistry[NetworkClientType.Infura][
@@ -2913,8 +3064,7 @@ export class NetworkController extends BaseController<
             type: NetworkClientType.Infura,
             chainId: networkFields.chainId,
             network: addedRpcEndpoint.networkClientId,
-            failoverRpcUrls:
-              defaultFailoverUrls ?? addedRpcEndpoint.failoverUrls,
+            failoverRpcUrls: failoverUrls,
             infuraProjectId: this.#infuraProjectId,
             ticker: networkFields.nativeCurrency,
           },
@@ -2932,8 +3082,7 @@ export class NetworkController extends BaseController<
           networkClientConfiguration: {
             type: NetworkClientType.Custom,
             chainId: networkFields.chainId,
-            failoverRpcUrls:
-              defaultFailoverUrls ?? addedRpcEndpoint.failoverUrls,
+            failoverRpcUrls: failoverUrls,
             rpcUrl: addedRpcEndpoint.url,
             ticker: networkFields.nativeCurrency,
           },
@@ -3084,7 +3233,7 @@ export class NetworkController extends BaseController<
     const networkClientsWithIds = chainIds.flatMap((chainId) => {
       const networkConfiguration =
         this.state.networkConfigurationsByChainId[chainId];
-      const defaultFailoverUrls = this.#failoverUrls?.[chainId];
+      const failoverUrls = this.#failoverUrls?.[chainId] ?? [];
       return networkConfiguration.rpcEndpoints.map((rpcEndpoint) => {
         if (rpcEndpoint.type === RpcEndpointType.Infura) {
           const infuraNetworkName = deriveInfuraNetworkNameFromRpcEndpointUrl(
@@ -3097,8 +3246,7 @@ export class NetworkController extends BaseController<
               networkClientConfiguration: {
                 type: NetworkClientType.Infura,
                 network: infuraNetworkName,
-                failoverRpcUrls:
-                  defaultFailoverUrls ?? rpcEndpoint.failoverUrls,
+                failoverRpcUrls: failoverUrls,
                 infuraProjectId: this.#infuraProjectId,
                 chainId: networkConfiguration.chainId,
                 ticker: networkConfiguration.nativeCurrency,
@@ -3118,7 +3266,7 @@ export class NetworkController extends BaseController<
             networkClientConfiguration: {
               type: NetworkClientType.Custom,
               chainId: networkConfiguration.chainId,
-              failoverRpcUrls: defaultFailoverUrls ?? rpcEndpoint.failoverUrls,
+              failoverRpcUrls: failoverUrls,
               rpcUrl: rpcEndpoint.url,
               ticker: networkConfiguration.nativeCurrency,
             },

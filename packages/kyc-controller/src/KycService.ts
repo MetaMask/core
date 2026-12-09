@@ -14,19 +14,24 @@ import {
   array,
   assert,
   boolean,
+  nullable,
   optional,
   string,
   StructError,
   type,
+  unknown,
 } from '@metamask/superstruct';
 import type { Json } from '@metamask/utils';
 import { Duration, inMilliseconds } from '@metamask/utils';
 import type { QueryClientConfig } from '@tanstack/query-core';
 
 import { alpha2ToAlpha3 } from './countryCodes.js';
+import { KycApiError } from './KycApiError.js';
 import type { KycServiceMethodActions } from './KycService-method-action-types.js';
+import { patchKycSessionStatus } from './types.js';
 import type {
   KycConsentRecord,
+  KycDataShare,
   KycDisclaimer,
   KycDisclaimersCatalog,
   KycSessionDisclaimers,
@@ -35,6 +40,13 @@ import type {
   KycVendorSigning,
 } from './types.js';
 import { UKYC_JWKS_PATH } from './ukyc/constants.js';
+import { toKycStepObject, toKycStepStatus } from './VendorOnboardingTypes.js';
+import type {
+  KycClientContext,
+  KycSignedRequest,
+  KycStepInfo,
+  OnboardingVendor,
+} from './VendorOnboardingTypes.js';
 
 // === GENERAL ===
 
@@ -59,9 +71,18 @@ const MESSENGER_EXPOSED_METHODS = [
   'createUkycSession',
   'resetWrappingKeys',
   'setAuthorizations',
+  'createDeletion',
+  'completeDeletion',
   'createJourney',
   'getSessionStatus',
   'getSessionStatusForVendor',
+  'getDataShares',
+  'getStep',
+  'acceptVendorTerms',
+  'sendEmailOtp',
+  'verifyEmailOtp',
+  'sendPhoneOtp',
+  'verifyPhoneOtp',
 ] as const;
 
 /**
@@ -169,6 +190,15 @@ const VendorSigningStruct = type({
 });
 const VendorSigningsResponseStruct = array(VendorSigningStruct);
 
+/** `GET /vendors/{vendor}/step`, the only route that reports the step. */
+const StepResponseStruct = type({
+  vendor: string(),
+  step: type({ id: string(), metadata: optional(unknown()) }),
+  status: string(),
+  sessionId: optional(nullable(string())),
+  reasons: optional(array(string())),
+});
+
 const CreateSessionResponseStruct = type({ sessionToken: string() });
 
 // The session server's public key, in JWK-like form, returned inside an
@@ -209,6 +239,12 @@ const UkycSessionResponseStruct = type({
 });
 export type UkycSessionResponse = Infer<typeof UkycSessionResponseStruct>;
 
+const CreateDeletionResponseStruct = type({
+  deletionId: string(),
+  ukycCapabilityToken: EncryptionSchemaStruct,
+});
+export type CreateDeletionResponse = Infer<typeof CreateDeletionResponseStruct>;
+
 const ApplicantAccessTokenResponseStruct = type({
   status: string(),
   applicantAccessToken: string(),
@@ -228,7 +264,19 @@ const SessionStatusResponseStruct = type({
   consentStatus: optional(string()),
   idOSStatus: optional(string()),
   capabilityAuthorizationStatus: optional(string()),
+  currentStep: optional(string()),
 });
+
+// A single data-sharing record from the idOS relay. `vendor` is validated as a
+// plain string — like `SessionStatusResponseStruct.vendor` — because the relay
+// serves vendors this package does not model (e.g. `kalshi`, `kraken`), and one
+// of those must not invalidate the whole list.
+const DataShareStruct = type({
+  kycSessionId: string(),
+  vendor: string(),
+  sharedAt: string(),
+});
+const DataSharesResponseStruct = type({ shares: array(DataShareStruct) });
 
 // Vendor customer subset — `type` (not `object`) keeps extra vendor fields from
 // failing validation while still requiring the fields the controller needs.
@@ -248,6 +296,16 @@ const CatalogDocumentFields = {
 
 const CatalogDocumentStruct = type(CatalogDocumentFields);
 
+// The consuming vendor's documents. Only `key` and `version` are required,
+// because kyc-api passes through what the relay sends.
+const ConsumerDocumentStruct = type({
+  key: string(),
+  version: string(),
+  title: optional(string()),
+  url: optional(string()),
+  consented: optional(boolean()),
+});
+
 // Session documents also report whether that version was already consented to.
 const ConsentDocumentStruct = type({
   ...CatalogDocumentFields,
@@ -261,12 +319,14 @@ const ConsentDocumentStruct = type({
 const GlobalDisclaimersResponseStruct = type({
   idOS: array(CatalogDocumentStruct),
   kycProvider: array(CatalogDocumentStruct),
+  kycConsumer: array(ConsumerDocumentStruct),
 });
 
 /** Session catalog from `GET`/`POST /sessions/{id}/disclaimers`. */
 const SessionDisclaimersResponseStruct = type({
   idOS: array(ConsentDocumentStruct),
   kycProvider: array(ConsentDocumentStruct),
+  kycConsumer: array(ConsumerDocumentStruct),
   credentialReusabilityConsentGiven: boolean(),
 });
 
@@ -310,6 +370,11 @@ export type SubmitSessionDisclaimersParams = {
    * from the catalog).
    */
   kycProvider: KycConsentRecord[];
+  /**
+   * Consents to the consuming vendor's legal documents. Sent as `[]`
+   * when empty. Omit for vendors that have none.
+   */
+  kycConsumer?: KycConsentRecord[];
   /** Consent to reuse the user's existing idOS credentials. */
   credentialReusabilityConsentGiven: boolean;
 };
@@ -330,7 +395,7 @@ export type CreateUkycSessionParams = {
    * existing Check/Auth flow. Pass a non-MoonPay vendor (e.g. `iron`) for
    * the consents path (no MoonPay metadata required).
    */
-  vendor?: KycVendor;
+  vendor?: KycVendor | OnboardingVendor;
   /**
    * Vendor-specific metadata. Required for MoonPay (`moonPayAccessToken` /
    * `moonPayUserId`); optional / omitted for other vendors.
@@ -344,10 +409,24 @@ export type CreateUkycSessionParams = {
   aal2Token: string;
   /**
    * Partner identity token minted by
-   * `AuthenticationController:getPartnerIdentityToken` for the session's
-   * vendor audience. Omitted from the request body when not provided.
+   * `AuthenticationController:getPartnerIdentityToken`. kyc-api verifies it
+   * and takes the MetaMask user's email from its `ext.email` claim.
+   * Omitted from the request body when not provided.
    */
   partnerIdentityToken?: string;
+  /**
+   * Kalshi calls the phone signed: `[enrollment/intents, users/link]`, or
+   * `[users/link]` when an intent is already open. kyc-api forwards them to
+   * the relay, which checks the signatures and sends them to Kalshi. A
+   * signature lasts 60 seconds, so sign right before this call. Omitted for
+   * vendors that do not link an account this way.
+   */
+  signedRequests?: readonly KycSignedRequest[];
+  /**
+   * KYC level for the session, sent as `kycLevel` on `POST /sessions`.
+   * Omitted from the body when not provided. `0` is sent.
+   */
+  kycLevel?: number;
 };
 
 /**
@@ -367,8 +446,46 @@ export type SetAuthorizationsParams = {
   wrappedUkycCapabilityToken: CapabilityAuthorization;
 };
 
+export type CreateDeletionParams = {
+  /**
+   * The client's per-request X25519 public key (unpadded base64url). Generated
+   * with the matching private key used to wrap the `delete`-scoped
+   * `ukyc_capability_token`, so the deletion server can open that box.
+   */
+  sessionClientPublicKey: string;
+  /**
+   * AAL2 authentication token sent as the `Authorization` bearer value.
+   * `POST /deletions` rejects a canonical JWT whose `ext.aal` is below 2.
+   */
+  aal2Token: string;
+};
+
+export type CompleteDeletionParams = {
+  /**
+   * Deletion id returned by {@link KycService.createDeletion}. Relay uses it
+   * to find the server-side private key for this request.
+   */
+  deletionId: string;
+  /** `delete`-scoped uKYC capability token, sealed with `wrapEncryptionKey`. */
+  wrappedUkycCapabilityToken: CapabilityAuthorization;
+  /**
+   * AAL2 authentication token sent as the `Authorization` bearer value.
+   * `DELETE /deletions/{deletionId}` rejects a canonical JWT whose `ext.aal`
+   * is below 2.
+   */
+  aal2Token: string;
+};
+
 export type GetSessionStatusParams = {
   sessionId: string;
+};
+
+export type GetDataSharesParams = {
+  /**
+   * The vendor-agnostic external user id, from
+   * {@link KycSessionStatus.externalUserId}.
+   */
+  externalUserId: string;
 };
 
 export type ResetWrappingKeysParams = {
@@ -513,7 +630,7 @@ export class KycService extends BaseDataService<
     vendor = 'moonpay',
     country,
   }: {
-    vendor?: KycVendor;
+    vendor?: KycVendor | OnboardingVendor;
     country: string;
   }): Promise<KycDisclaimer[]> {
     const url = new URL(`/vendors/${vendor}/disclaimers`, this.#baseUrl);
@@ -683,6 +800,7 @@ export class KycService extends BaseDataService<
       body: JSON.stringify({
         idOS: params.idOS,
         kycProvider: params.kycProvider,
+        ...(params.kycConsumer && { kycConsumer: params.kycConsumer }),
         credentialReusabilityConsentGiven:
           params.credentialReusabilityConsentGiven,
       }),
@@ -717,7 +835,7 @@ export class KycService extends BaseDataService<
       throw new Error(missingConfigMessage);
     }
     const url = new URL(UKYC_JWKS_PATH, baseUrl);
-    return this.fetchQuery({
+    return await this.fetchQuery({
       queryKey: [`${serviceName}:fetchWellKnownJwks`, url.toString()],
       queryFn: async () => {
         const data = await this.#requestJson(
@@ -747,7 +865,7 @@ export class KycService extends BaseDataService<
    * @returns The JWKS keys.
    */
   async fetchIdosEnclaveJwks(): Promise<JwksResponse> {
-    return this.#fetchWellKnownJwks(
+    return await this.#fetchWellKnownJwks(
       this.#idosEnclaveBaseUrl,
       'idOS enclave JWKS',
       'KycService: idosEnclaveBaseUrl is not configured; cannot fetch JWKS to verify the encryptionDataKey schema.',
@@ -765,7 +883,7 @@ export class KycService extends BaseDataService<
    * @returns The JWKS keys.
    */
   async fetchIdosRelayJwks(): Promise<JwksResponse> {
-    return this.#fetchWellKnownJwks(
+    return await this.#fetchWellKnownJwks(
       this.#idosRelayBaseUrl,
       'idOS relay JWKS',
       'KycService: idosRelayBaseUrl is not configured; cannot fetch JWKS to verify the ukycCapabilityToken schema.',
@@ -791,6 +909,8 @@ export class KycService extends BaseDataService<
    * Authorization bearer value.
    * @param params.partnerIdentityToken - Optional partner identity token for
    * the session's vendor audience, sent as `partnerIdentityToken`.
+   * @param params.kycLevel - Optional KYC level, sent as `kycLevel`. Omitted
+   * from the request body when not provided. `0` is sent.
    * @returns The UKYC session id and encryption schemas.
    */
   async createUkycSession(
@@ -815,6 +935,13 @@ export class KycService extends BaseDataService<
           vendorMetadata: params.vendorMetadata ?? {},
           ...(params.partnerIdentityToken && {
             partnerIdentityToken: params.partnerIdentityToken,
+          }),
+          ...(params.signedRequests && {
+            signedRequests: params.signedRequests,
+          }),
+          // `0` is a real level, so this cannot use a truthiness check.
+          ...(params.kycLevel !== undefined && {
+            kycLevel: params.kycLevel,
           }),
         }),
       },
@@ -886,10 +1013,89 @@ export class KycService extends BaseDataService<
         wrappedUkycCapabilityToken: params.wrappedUkycCapabilityToken,
       }),
     });
+    return this.#validateAndPatchSessionStatus(data, 'authorizations');
+  }
+
+  /**
+   * Prepares deletion of the caller's encrypted KYC blobs
+   * (`POST /deletions`).
+   *
+   * The client registers a fresh X25519 public key. The response carries the
+   * deletion id and the `ukycCapabilityToken` encryption schema used to wrap
+   * a `delete`-scoped capability token and submit it via
+   * {@link KycService.completeDeletion}.
+   *
+   * Authenticated with `params.aal2Token` as the `Authorization` bearer
+   * value. The KYC API requires `ext.aal` of at least 2.
+   *
+   * @param params - The deletion parameters.
+   * @param params.sessionClientPublicKey - Per-request X25519 public key
+   * (unpadded base64url).
+   * @param params.aal2Token - AAL2 authentication token used as the
+   * Authorization bearer value.
+   * @returns The deletion id and the capability-token encryption schema.
+   */
+  async createDeletion(
+    params: CreateDeletionParams,
+  ): Promise<CreateDeletionResponse> {
+    if (!params.aal2Token) {
+      throw new Error(
+        'KycService.createDeletion: aal2Token is required to authenticate deletion preparation.',
+      );
+    }
+
+    const url = new URL('/deletions', this.#baseUrl);
+    const data = await this.#requestJson(
+      url,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          sessionClientPublicKey: params.sessionClientPublicKey,
+        }),
+      },
+      { bearerToken: params.aal2Token },
+    );
     return this.#validateResponse(
       data,
-      SessionStatusResponseStruct,
-      'authorizations',
+      CreateDeletionResponseStruct,
+      'deletions',
+    );
+  }
+
+  /**
+   * Completes a prepared deletion (`DELETE /deletions/{deletionId}`) by
+   * forwarding the wrapped `delete`-scoped uKYC capability token. Relay
+   * redacts the encrypted blobs for the user named by that token.
+   *
+   * Authenticated with `params.aal2Token` as the `Authorization` bearer
+   * value. The KYC API requires `ext.aal` of at least 2.
+   *
+   * @param params - The wrapped deletion.
+   * @param params.deletionId - Deletion id from {@link KycService.createDeletion}.
+   * @param params.wrappedUkycCapabilityToken - Sealed `delete`-scoped token.
+   * @param params.aal2Token - AAL2 authentication token used as the
+   * Authorization bearer value.
+   */
+  async completeDeletion(params: CompleteDeletionParams): Promise<void> {
+    if (!params.aal2Token) {
+      throw new Error(
+        'KycService.completeDeletion: aal2Token is required to authenticate deletion.',
+      );
+    }
+
+    const url = new URL(
+      `/deletions/${encodeURIComponent(params.deletionId)}`,
+      this.#baseUrl,
+    );
+    await this.#requestJson(
+      url,
+      {
+        method: 'DELETE',
+        body: JSON.stringify({
+          wrappedUkycCapabilityToken: params.wrappedUkycCapabilityToken,
+        }),
+      },
+      { bearerToken: params.aal2Token },
     );
   }
 
@@ -931,11 +1137,7 @@ export class KycService extends BaseDataService<
       this.#baseUrl,
     );
     const data = await this.#requestJson(url, { method: 'GET' });
-    return this.#validateResponse(
-      data,
-      SessionStatusResponseStruct,
-      'session status',
-    );
+    return this.#validateAndPatchSessionStatus(data, 'session status');
   }
 
   /**
@@ -946,7 +1148,7 @@ export class KycService extends BaseDataService<
    * @returns The session status, or `null` when no latest session exists.
    */
   async getSessionStatusForVendor(
-    vendor: KycVendor,
+    vendor: KycVendor | OnboardingVendor,
   ): Promise<KycSessionStatus | null> {
     const url = new URL(
       `/sessions/latest/status/${encodeURIComponent(vendor)}`,
@@ -957,17 +1159,253 @@ export class KycService extends BaseDataService<
       if (data === null) {
         return null;
       }
-      return this.#validateResponse(
-        data,
-        SessionStatusResponseStruct,
-        'latest session status',
-      );
+      return this.#validateAndPatchSessionStatus(data, 'latest session status');
     } catch (error) {
       if (error instanceof HttpError && error.httpStatus === 404) {
         return null;
       }
       throw error;
     }
+  }
+
+  /**
+   * Fetches the vendor's current onboarding step
+   * (`GET /vendors/{vendor}/step`). kyc-api works it out from what it knows
+   * about the user, so the answer is the same on every device.
+   *
+   * @param vendor - The vendor to get the step for.
+   * @param clientContext - What only this device knows, sent so kyc-api can
+   * use it for this answer. kyc-api stores none of it.
+   * @returns The step, how verification is going, and the vendor's relay
+   * session id (`null` when there is none).
+   */
+  async getStep(
+    vendor: OnboardingVendor,
+    clientContext: KycClientContext = {},
+  ): Promise<KycStepInfo> {
+    const url = new URL(
+      `/vendors/${encodeURIComponent(vendor)}/step`,
+      this.#baseUrl,
+    );
+    // What only this device knows. kyc-api reads it for one answer and
+    // stores none of it.
+    if (clientContext.vendorTermsAcceptedLocally) {
+      url.searchParams.set('vendorTermsAcceptedLocally', 'true');
+    }
+    if (clientContext.acceptedDisclaimerIds) {
+      url.searchParams.set(
+        'acceptedDisclaimerIds',
+        clientContext.acceptedDisclaimerIds.join(','),
+      );
+    }
+    if (clientContext.country) {
+      url.searchParams.set('country', clientContext.country);
+    }
+    if (clientContext.mfaCompleted) {
+      url.searchParams.set('mfaCompleted', 'true');
+    }
+    const data = await this.#requestJson(url, { method: 'GET' });
+    const { step, status, sessionId, reasons } = this.#validateResponse(
+      data,
+      StepResponseStruct,
+      'vendor step',
+    );
+    return {
+      step: toKycStepObject(step),
+      status: toKycStepStatus(status),
+      sessionId: sessionId ?? null,
+      reasons: reasons ?? [],
+    };
+  }
+
+  /**
+   * Records the user's acceptance of a vendor's terms
+   * (`POST /vendors/{vendor}/disclaimers`). Needs no session. kyc-api stores
+   * the acceptance, so the next step moves on.
+   *
+   * @param params - The parameters.
+   * @param params.vendor - The vendor whose terms were accepted.
+   * @param params.disclaimerIds - Accepted terms ids from the vendor catalog.
+   * @param params.country - ISO 3166-1 alpha-3 country the terms were fetched
+   * for.
+   */
+  async acceptVendorTerms(params: {
+    vendor: OnboardingVendor;
+    disclaimerIds: string[];
+    country?: string;
+  }): Promise<void> {
+    const url = new URL(
+      `/vendors/${encodeURIComponent(params.vendor)}/disclaimers`,
+      this.#baseUrl,
+    );
+    await this.#requestJson(url, {
+      method: 'POST',
+      body: JSON.stringify({
+        disclaimerIds: params.disclaimerIds,
+        ...(params.country ? { country: params.country } : {}),
+      }),
+    });
+  }
+
+  /**
+   * Sends the vendor's email code again
+   * (`POST /sessions/{id}/onboarding/email/resend-otp`).
+   *
+   * Kalshi sends the phone-signed `users/link` as `signedRequest`. Other
+   * vendors send an empty body.
+   *
+   * @param params - The parameters.
+   * @param params.sessionId - UKYC session id.
+   * @param params.signedRequest - Phone-signed `users/link` for Kalshi.
+   * @returns The session status after the code is sent.
+   */
+  async sendEmailOtp(params: {
+    sessionId: string;
+    signedRequest?: KycSignedRequest;
+  }): Promise<KycSessionStatus> {
+    return await this.#postOnboarding(
+      params.sessionId,
+      'email/resend-otp',
+      params.signedRequest ? { signedRequest: params.signedRequest } : {},
+    );
+  }
+
+  /**
+   * Verifies the vendor's email code
+   * (`POST /sessions/{id}/onboarding/email/verify-otp`).
+   *
+   * Kalshi sends the phone-signed `users/link/verify` as `signedRequest` and
+   * no `otp`: the code is inside the signed body. Other vendors send `otp`.
+   *
+   * @param params - The parameters.
+   * @param params.sessionId - UKYC session id.
+   * @param params.otp - The code from the user. Omitted for Kalshi.
+   * @param params.signedRequest - Phone-signed `users/link/verify` for Kalshi.
+   * @returns The session status after the code is verified.
+   */
+  async verifyEmailOtp(params: {
+    sessionId: string;
+    otp?: string;
+    signedRequest?: KycSignedRequest;
+  }): Promise<KycSessionStatus> {
+    return await this.#postOnboarding(params.sessionId, 'email/verify-otp', {
+      ...(params.otp === undefined ? {} : { otp: params.otp }),
+      ...(params.signedRequest === undefined
+        ? {}
+        : { signedRequest: params.signedRequest }),
+    });
+  }
+
+  /**
+   * Sends the vendor's SMS code
+   * (`POST /sessions/{id}/onboarding/phone/send-otp`).
+   *
+   * @param params - The parameters.
+   * @param params.sessionId - UKYC session id.
+   * @param params.phoneNumber - The phone number in E.164 format.
+   * @returns The session status after the code is sent.
+   */
+  async sendPhoneOtp(params: {
+    sessionId: string;
+    phoneNumber: string;
+  }): Promise<KycSessionStatus> {
+    return await this.#postOnboarding(params.sessionId, 'phone/send-otp', {
+      phoneNumber: params.phoneNumber,
+    });
+  }
+
+  /**
+   * Verifies the vendor's SMS code
+   * (`POST /sessions/{id}/onboarding/phone/verify-otp`).
+   *
+   * @param params - The parameters.
+   * @param params.sessionId - UKYC session id.
+   * @param params.otp - The code from the user.
+   * @returns The session status after the code is verified.
+   */
+  async verifyPhoneOtp(params: {
+    sessionId: string;
+    otp: string;
+  }): Promise<KycSessionStatus> {
+    return await this.#postOnboarding(params.sessionId, 'phone/verify-otp', {
+      otp: params.otp,
+    });
+  }
+
+  /**
+   * Fetches the vendors the customer's verified identity data has been shared
+   * with (`GET /api/kyc/external-user-id/{externalUserId}/shares` on the idOS
+   * relay), newest first.
+   *
+   * Reads metadata only, so shares remain listed after the relay redacts the
+   * underlying session (14 days).
+   *
+   * @param params - The parameters.
+   * @param params.externalUserId - The vendor-agnostic external user id.
+   * @returns The data shares, newest first.
+   */
+  async getDataShares({
+    externalUserId,
+  }: GetDataSharesParams): Promise<KycDataShare[]> {
+    if (!this.#idosRelayBaseUrl) {
+      throw new Error(
+        'KycService: idosRelayBaseUrl is not configured; cannot fetch data shares.',
+      );
+    }
+    const url = new URL(
+      `/api/kyc/external-user-id/${encodeURIComponent(externalUserId)}/shares`,
+      this.#idosRelayBaseUrl,
+    );
+    const data = await this.#requestJson(url, { method: 'GET' });
+    const { shares } = this.#validateResponse(
+      data,
+      DataSharesResponseStruct,
+      'data shares',
+    );
+    return shares;
+  }
+
+  /**
+   * Validates a kyc-api session-status body and applies
+   * {@link patchKycSessionStatus} so `finalStatus` stays as reported unless
+   * the session is `pending` at the `kyc` step.
+   *
+   * @param data - The parsed response body.
+   * @param apiName - A human-readable name of the API, used in the error message.
+   * @returns The session status consumers should store and act on.
+   */
+  /**
+   * Posts one onboarding call and returns the session status kyc-api answers
+   * with. The step itself is read separately.
+   *
+   * @param sessionId - UKYC session id.
+   * @param path - Path under `/sessions/{id}/onboarding/`.
+   * @param body - The request body.
+   * @returns The session status.
+   */
+  async #postOnboarding(
+    sessionId: string,
+    path: string,
+    body: Record<string, unknown>,
+  ): Promise<KycSessionStatus> {
+    const url = new URL(
+      `/sessions/${encodeURIComponent(sessionId)}/onboarding/${path}`,
+      this.#baseUrl,
+    );
+    const data = await this.#requestJson(url, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    });
+    return this.#validateAndPatchSessionStatus(data, 'onboarding step');
+  }
+
+  #validateAndPatchSessionStatus(
+    data: unknown,
+    apiName: string,
+  ): KycSessionStatus {
+    return patchKycSessionStatus(
+      this.#validateResponse(data, SessionStatusResponseStruct, apiName),
+    );
   }
 
   /**
@@ -1057,6 +1495,7 @@ export class KycService extends BaseDataService<
     });
     if (!response.ok) {
       let detail = '';
+      let code: string | undefined;
       try {
         const errorBody: unknown = await response.json();
         if (errorBody && typeof errorBody === 'object') {
@@ -1066,16 +1505,26 @@ export class KycService extends BaseDataService<
           } else if (typeof record.error === 'string') {
             detail = record.error;
           }
+          if (typeof record.code === 'string') {
+            code = record.code;
+          } else if (typeof record.error === 'string') {
+            code = record.error;
+          }
         }
       } catch {
         // Ignore body parse failures; status alone is still useful.
       }
-      throw new HttpError(
-        response.status,
-        `Fetching '${url.toString()}' failed with status '${response.status}'${
-          detail ? `: ${detail}` : ''
-        }`,
-      );
+      // The code rides in the message too. A wrapped failure keeps only the
+      // message, and the body's message can be human text that does not name
+      // the code.
+      let text = `Fetching '${url.toString()}' failed with status '${response.status}'`;
+      if (detail) {
+        text += `: ${detail}`;
+      }
+      if (code !== undefined && !detail.includes(code)) {
+        text += `: ${code}`;
+      }
+      throw new KycApiError(response.status, text, code);
     }
 
     // DELETE (and similar) endpoints return 204 No Content.

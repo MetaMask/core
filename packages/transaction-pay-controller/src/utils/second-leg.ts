@@ -10,7 +10,7 @@ import { createModuleLogger } from '@metamask/utils';
 
 import { projectLogger } from '../logger.js';
 import type {
-  QuoteRequest,
+  GetAmountDataResponse,
   TransactionPayControllerMessenger,
 } from '../types.js';
 import { withChompRecovery } from './chomp.js';
@@ -31,57 +31,6 @@ const log = createModuleLogger(projectLogger, 'second-leg');
 export type SecondLegCallsBuilder = (
   sourceAmountRaw: string,
 ) => Promise<BatchTransactionParams[]>;
-
-/**
- * Derives the quote recipient for non-atomic flows, where the second leg runs
- * after settlement so funds must land directly on the account submitting that
- * leg.
- *
- * Post-quote flows (e.g. Perps/Predict withdraw to Money Account) ask the
- * client `getPaymentOverrideData` callback, which knows the Money Account
- * address that cannot be derived from the request. Non-post-quote flows (e.g.
- * max-amount Money Account deposit) use the parent transaction's own `from`,
- * which is the Money Account rather than the funding EOA in `request.from`.
- *
- * Atomic flows return `undefined`: the provider executes the calls as part of
- * the quote, so the funds must land on the account running them.
- *
- * @param transaction - Transaction metadata.
- * @param request - Quote request.
- * @param messenger - Controller messenger.
- * @returns The recipient address, or `undefined` for atomic flows.
- */
-export async function resolveNonAtomicRecipient(
-  transaction: TransactionMeta,
-  request: QuoteRequest,
-  messenger: TransactionPayControllerMessenger,
-): Promise<Hex | undefined> {
-  if (request.atomic !== false) {
-    return undefined;
-  }
-
-  if (!request.isPostQuote) {
-    return transaction.txParams.from as Hex;
-  }
-
-  const { transactionData: transactionDataList } = messenger.call(
-    'TransactionPayController:getState',
-  );
-
-  const transactionData = transactionDataList[transaction.id];
-  const amountHuman = transactionData?.tokens?.[0]?.amountHuman ?? '0';
-
-  const { recipient } = await messenger.call(
-    'TransactionPayController:getPaymentOverrideData',
-    {
-      amount: amountHuman,
-      transaction,
-      transactionData,
-    },
-  );
-
-  return recipient;
-}
 
 /**
  * Submits the second leg of a non-atomic flow: the calls that the quote could
@@ -223,6 +172,7 @@ async function resolveSecondLegCalls({
     'TransactionPayController:getAmountData',
     {
       amount: sourceAmountRaw,
+      secondLeg: true,
       transaction: updatedTransaction,
     },
   );
@@ -239,18 +189,10 @@ async function resolveSecondLegCalls({
     throw new Error('Missing nested transactions');
   }
 
-  for (const { nestedTransactionIndex, data } of updates) {
-    if (nestedTransactions[nestedTransactionIndex]) {
-      nestedTransactions[nestedTransactionIndex].data = data;
-    }
-  }
+  applyAmountUpdates(nestedTransactions, updates);
 
   updateTransaction({ transactionId, messenger, note }, (tx) => {
-    for (const { nestedTransactionIndex, data } of updates) {
-      if (tx.nestedTransactions?.[nestedTransactionIndex]) {
-        tx.nestedTransactions[nestedTransactionIndex].data = data;
-      }
-    }
+    applyAmountUpdates(tx.nestedTransactions, updates);
 
     if (tx.requiredAssets?.[0]) {
       tx.requiredAssets[0].amount = `0x${BigInt(sourceAmountRaw).toString(16)}`;
@@ -258,6 +200,26 @@ async function resolveSecondLegCalls({
   });
 
   return nestedTransactions;
+}
+
+/**
+ * Applies `getAmountData` updates to nested calls in place, skipping updates
+ * whose index has no call.
+ *
+ * @param nestedTransactions - Calls to update.
+ * @param updates - Updates returned by `getAmountData`.
+ */
+function applyAmountUpdates(
+  nestedTransactions: NestedTransactionMetadata[] | undefined,
+  updates: GetAmountDataResponse['updates'],
+): void {
+  for (const { nestedTransactionIndex, data, to } of updates) {
+    const nested = nestedTransactions?.[nestedTransactionIndex];
+    if (nested) {
+      nested.data = data;
+      nested.to = to ?? nested.to;
+    }
+  }
 }
 
 /**
@@ -363,6 +325,11 @@ async function submitBatch({
       (tx) => {
         tx.requiredTransactionIds ??= [];
         tx.requiredTransactionIds.push(id);
+
+        // Recorded so a resume can find the second leg after a restart.
+        if (tx.metamaskPay?.requiresSecondLeg) {
+          tx.metamaskPay.secondLegTransactionId = id;
+        }
       },
     );
   });
