@@ -505,6 +505,7 @@ describe('Gas Fee Tokens Utils', () => {
         simulateTransactionsMock.mock.calls[0][2].suggestFees,
       ).toMatchObject({
         with7702: true,
+        withExactExecutionBatchEnforcer: true,
         withRedeemerEnforcer: true,
       });
     });
@@ -536,6 +537,7 @@ describe('Gas Fee Tokens Utils', () => {
         simulateTransactionsMock.mock.calls[0][2].suggestFees,
       ).toMatchObject({
         with7702: false,
+        withExactExecutionBatchEnforcer: false,
         withRedeemerEnforcer: false,
       });
     });
