@@ -25,6 +25,35 @@ describe('useQuery', () => {
       ...options,
     });
   });
+
+  it('turns a numeric `refetchInterval` into a polling interval for the data service, turning off the timer in TanStack Query', () => {
+    const options = {
+      queryKey: ['foo'] as const,
+      refetchInterval: 30_000,
+      meta: { bar: 'baz' },
+    };
+    expect(() => useQuery(options)).not.toThrow();
+    expect(useQueryFromTanStack).toHaveBeenCalledWith({
+      staleTime: 0,
+      retry: false,
+      ...options,
+      refetchInterval: false,
+      meta: { bar: 'baz', dataServicePollingInterval: 30_000 },
+    });
+  });
+
+  it('passes a `refetchInterval` function through to TanStack Query', () => {
+    const options = {
+      queryKey: ['foo'] as const,
+      refetchInterval: (): number => 30_000,
+    };
+    expect(() => useQuery(options)).not.toThrow();
+    expect(useQueryFromTanStack).toHaveBeenCalledWith({
+      staleTime: 0,
+      retry: false,
+      ...options,
+    });
+  });
 });
 
 describe('useInfiniteQuery', () => {

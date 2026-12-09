@@ -26,8 +26,16 @@ export type {
   PersistenceConfiguration,
   PollingHandle,
   PollingOptions,
+  PollingLeaseOptions,
+  PollingLeaseStatus,
+  DataServiceAcquirePollingLeaseAction,
+  DataServiceReleasePollingLeaseAction,
+  DataServicePollingLeaseActions,
 } from './BaseDataService.js';
-export { BaseDataService } from './BaseDataService.js';
+export {
+  BaseDataService,
+  POLLING_LEASE_GRACE_PERIOD,
+} from './BaseDataService.js';
 
 export {
   DEFAULT_CIRCUIT_BREAK_DURATION,
