@@ -2,12 +2,15 @@ import type { AccountTreeControllerState } from '@metamask/account-tree-controll
 import { toHex } from '@metamask/controller-utils';
 import type { TraceCallback } from '@metamask/controller-utils';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
-import type { CaipChainId, Hex } from '@metamask/utils';
+import type { CaipChainId, Decimal, Hex } from '@metamask/utils';
 import {
+  addDecimal,
+  formatDecimal,
   KnownCaipNamespace,
   isStrictHexString,
   parseCaipAssetType,
   parseCaipChainId,
+  parseDecimal,
 } from '@metamask/utils';
 
 import type { AssetsControllerState } from '../AssetsController.js';
@@ -18,8 +21,6 @@ import type {
   AssetPreferences,
   Caip19AssetId,
 } from '../types.js';
-import { addDecimal, formatDecimal, parseDecimal } from '../utils/decimal.js';
-import type { Decimal } from '../utils/decimal.js';
 import { emitTrace, withTrace } from '../utils/trace.js';
 
 // ============================================================================

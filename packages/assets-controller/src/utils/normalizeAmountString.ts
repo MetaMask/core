@@ -1,4 +1,4 @@
-import { formatDecimal, parseDecimal, setDecimalPlaces } from './decimal.js';
+import { formatDecimal, parseDecimal, setDecimalPlaces } from '@metamask/utils';
 
 /**
  * Normalize an asset balance `amount` string into a canonical plain-decimal

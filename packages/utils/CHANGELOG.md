@@ -9,7 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add BigInt and token minimal unit conversion utilities (`addHexPrefix`, `bigIntAbs`, `fromTokenMinimalUnit`, `isBigInt`, `safeBigIntToHex`, `safeNumberToBigInt`, `toDecimalString`, `toGwei`, `toHexadecimal`, `toTokenMinimalUnit`) ([#11864](https://github.com/MetaMask/core/pull/11864))
+- Add BigInt, token minimal unit and fiat rendering utilities ported from MetaMask Mobile (`addHexPrefix`, `bigIntAbs`, `fromTokenMinimalUnit`, `fromTokenMinimalUnitString`, `formatSubscriptNotation`, `formatPriceWithSubscriptNotation`, `isBigInt`, `renderFromWei`, `renderFiat`, `safeBigIntToHex`, `safeNumberToBigInt`, `toDecimalString`, `toGwei`, `toHexadecimal`, `toTokenMinimalUnit`, `weiToFiat`, and others) ([#11864](https://github.com/MetaMask/core/pull/11864))
+- Add `bignumber.js` as a dependency of `@metamask/utils` for the fiat and rendering helpers ([#11864](https://github.com/MetaMask/core/pull/11864))
+- Add `signedHexToBigInt` and `signedBigIntToHex`, lenient hex helpers that accept a `-0x` prefix and an empty string. They are separate from the strict `hexToBigInt` and `bigIntToHex` from `@metamask/byte-utils` ([#11864](https://github.com/MetaMask/core/pull/11864))
+- Add exact decimal string helpers built on `BigInt` (`Decimal` type, `addDecimal`, `formatDecimal`, `parseDecimal`, `setDecimalPlaces`, `shiftDecimal`) for arithmetic on human-readable amounts without floats ([#11864](https://github.com/MetaMask/core/pull/11864))
 
 ### Changed
 

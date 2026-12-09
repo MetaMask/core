@@ -1,7 +1,7 @@
 /**
  * An exact decimal number: `units * 10^-scale`, where `scale` is never
- * negative. Built on native `BigInt` so amount arithmetic stays exact without
- * `bignumber.js`.
+ * negative. Built on native `BigInt`, so arithmetic on human-readable amounts
+ * stays exact without floats.
  */
 export type Decimal = { units: bigint; scale: number };
 

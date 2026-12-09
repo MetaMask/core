@@ -142,8 +142,8 @@ export function numberToString(arg: string | number | bigint): string {
  * @throws Error if the number is invalid.
  */
 export function fromWei(
-  weiInput: string | number | bigint,
-  unit: EthereumUnit,
+  weiInput: string | number | bigint = 0,
+  unit: EthereumUnit = 'ether',
   optionsInput?: { pad?: boolean; commify?: boolean },
 ): string {
   let wei = numericToBigInt(weiInput);
@@ -207,7 +207,7 @@ export function fromWei(
  */
 export function toWei(
   etherInput: string | number | bigint,
-  unit: EthereumUnit,
+  unit: EthereumUnit = 'ether',
 ): bigint {
   const unitLower = unit.toLowerCase() as EthereumUnit;
   const base = unitMapBigInt[unitLower];
@@ -238,7 +238,12 @@ export function toWei(
     return etherInput * base;
   }
 
-  let ether = numberToString(etherInput);
+  let ether = numberToString(
+    typeof etherInput === 'number' &&
+      etherInput.toString().toLowerCase().includes('e')
+      ? etherInput.toFixed(18)
+      : etherInput,
+  );
 
   // Is it negative?
   const negative = ether.startsWith('-');

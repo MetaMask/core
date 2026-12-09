@@ -1,115 +1,802 @@
+/**
+ * Collection of utility functions for consistent formatting and conversion
+ */
+
+import { add0x } from '@metamask/byte-utils';
+import { BigNumber } from 'bignumber.js';
+
+import { currencySymbols } from './currency-symbols.js';
+import { formatSubscriptNotation } from './subscript-notation.js';
 import { fromWei, numberToString } from './unitsConversion.js';
 import type { EthereumUnit } from './unitsConversion.js';
 
-export type SignedHex = `0x${string}` | `-0x${string}`;
-
-const HEX_PREFIX_REGEX = /^-?0x/u;
-const UPPERCASE_HEX_PREFIX_REGEX = /^-?0X/u;
-const FRACTION_REGEX = /^([0-9]*[1-9]|0)(0*)/u;
-const EXPONENT_REGEX = /e/iu;
+type SignedHex = `0x${string}` | `-0x${string}`;
 
 /**
- * Performs a fast string split and returns the first item based on the divider.
- *
- * @param valueInput - Number or string to split.
- * @param divider - String delimiter to split on (default '.').
- * @returns The substring before the first occurrence of the divider.
+ * Regular expressions used by the conversion helpers in this module.
  */
-function fastSplit(valueInput: string | number, divider = '.'): string {
-  const value =
-    typeof valueInput === 'string' ? valueInput : valueInput.toString();
-  const index = value.indexOf(divider);
-  return index === -1 ? value : value.slice(0, index);
-}
+const regex = {
+  decimalString: /[1-9]/u,
+  fractions: /^([0-9]*[1-9]|0)(0*)/u,
+  hexPrefix: /^-?0x/u,
+  number: /^(\d+(\.\d+)?)$/u,
+  prefixedFormattedHexString: /^0x[1-9a-f][0-9a-f]*$/iu,
+  trailingZero: /\.?0+$/u,
+};
 
 /**
- * Gets the absolute value of a BigInt.
- *
- * @param value - The BigInt value.
- * @returns The absolute value as a BigInt.
- */
-export function bigIntAbs(value: bigint): bigint {
-  return value < 0n ? -value : value;
-}
-
-/**
- * Checks whether a value is a `bigint`.
+ * Checks whether a value stringifies to zero (`'0'` or `'0x0'`).
  *
  * @param value - The value to check.
- * @returns True if the value is a `bigint`.
+ * @returns True if the value is zero.
  */
-export function isBigInt(value: unknown): value is bigint {
-  return typeof value === 'bigint';
+const isZero = (value: unknown): boolean => {
+  const str = (
+    value as { toString?: () => string } | null | undefined
+  )?.toString?.();
+  return str === '0' || str === '0x0';
+};
+
+/**
+ * Strips a leading `0x` prefix, if present.
+ *
+ * @param str - The string to strip.
+ * @returns The string without its `0x` prefix.
+ */
+const stripHexPrefix = (str: string): string =>
+  str.startsWith('0x') ? str.slice(2) : str;
+
+const currencySymbolByCode = currencySymbols;
+
+function currencySymbol(currencyCode: string | undefined): string | undefined {
+  return currencyCode ? currencySymbolByCode[currencyCode] : undefined;
+}
+
+function currencySymbolIgnoreCase(
+  currencyCode: string | undefined,
+): string | undefined {
+  return (
+    currencySymbol(currencyCode) ?? currencySymbol(currencyCode?.toLowerCase())
+  );
+}
+
+const MAX_DECIMALS_FOR_TOKENS = 36;
+// File-scoped subclass with 36 d.p. — does not mutate the shared BigNumber global default (20 d.p.)
+const ScopedBigNumber = BigNumber.clone({
+  DECIMAL_PLACES: MAX_DECIMALS_FOR_TOKENS,
+});
+
+// Big Number Constants
+const BIG_NUMBER_WEI_MULTIPLIER = new ScopedBigNumber('1000000000000000000');
+const BIG_NUMBER_GWEI_MULTIPLIER = new ScopedBigNumber('1000000000');
+const BIG_NUMBER_ETH_MULTIPLIER = new ScopedBigNumber('1');
+
+export const signedHexToBigInt = (
+  inputHex: string | number | bigint,
+): bigint => {
+  if (typeof inputHex !== 'string') {
+    return BigInt(inputHex);
+  }
+  // not an empty string
+  if (inputHex) {
+    const signedHex: string = addHexPrefix(inputHex);
+    if (signedHex.startsWith('-0x')) {
+      // BigInt cannot handle -0x prefix directly; negate the positive conversion to preserve full precision
+      return -BigInt(signedHex.slice(1));
+    }
+    return BigInt(signedHex);
+  }
+  return BigInt(0);
+};
+
+export const signedBigIntToHex = (value: bigint): string =>
+  value < 0n ? `-0x${(-value).toString(16)}` : `0x${value.toString(16)}`;
+
+// Setter Maps
+// Setter map keys mirror the `NumericBase` names used across the codebase.
+export const toBigInt = {
+  // eslint-disable-next-line id-denylist
+  hex: (input: string): bigint => BigInt(add0x(input)),
+  dec: (input: string | number): bigint => BigInt(String(input)),
+};
+export const toBigNumber = {
+  // eslint-disable-next-line id-denylist
+  hex: (input: string): BigNumber =>
+    new ScopedBigNumber(stripHexPrefix(input), 16),
+  dec: (input: string | number): BigNumber =>
+    new ScopedBigNumber(String(input), 10),
+  BN: (input: bigint | BigNumber | string | number): BigNumber =>
+    new ScopedBigNumber(input.toString(16), 16),
+};
+type NumericBase = keyof typeof toBigNumber;
+
+const toNormalizedDenomination = {
+  WEI: (bigNumber: BigNumber): BigNumber =>
+    bigNumber.div(BIG_NUMBER_WEI_MULTIPLIER),
+  GWEI: (bigNumber: BigNumber): BigNumber =>
+    bigNumber.div(BIG_NUMBER_GWEI_MULTIPLIER),
+  ETH: (bigNumber: BigNumber): BigNumber =>
+    bigNumber.div(BIG_NUMBER_ETH_MULTIPLIER),
+};
+type NormalizedDenomination = keyof typeof toNormalizedDenomination;
+
+const toSpecifiedDenomination = {
+  WEI: (bigNumber: BigNumber): BigNumber =>
+    bigNumber.times(BIG_NUMBER_WEI_MULTIPLIER).decimalPlaces(0),
+  GWEI: (bigNumber: BigNumber): BigNumber =>
+    bigNumber.times(BIG_NUMBER_GWEI_MULTIPLIER).decimalPlaces(9),
+  ETH: (bigNumber: BigNumber): BigNumber =>
+    bigNumber.times(BIG_NUMBER_ETH_MULTIPLIER).decimalPlaces(9),
+};
+type SpecifiedDenomination = keyof typeof toSpecifiedDenomination;
+
+const baseChange = {
+  // eslint-disable-next-line id-denylist
+  hex: (input: bigint | BigNumber): string => input.toString(16),
+  dec: (input: bigint | BigNumber): string => input.toString(10),
+  BN: (input: bigint | BigNumber): string => input.toString(16), // Returns hex string that can be used to create BigInt
+};
+
+function roundToDecimalString(value: number, decimals: number): string {
+  const base = Math.pow(10, decimals);
+  return (Math.round(value * base) / base).toString();
+}
+
+function floorToDecimals(value: number, decimals: number): number {
+  const base = Math.pow(10, decimals);
+  const result = Math.floor(value * base) / base;
+  return isNaN(result) ? 0 : result;
 }
 
 /**
- * Prefixes a hex string with `'0x'` or `'-0x'` and returns it. Idempotent.
- * Normalizes uppercase `'0X'` / `'-0X'` prefixes to lowercase.
+ * Prefixes a hex string with '0x' or '-0x' and returns it. Idempotent.
  *
  * @param str - The string to prefix.
- * @returns The prefixed hex string.
+ * @returns The prefixed string.
  */
 export function addHexPrefix(str: string): SignedHex {
   if (typeof str !== 'string') {
     return str;
   }
 
-  if (HEX_PREFIX_REGEX.test(str)) {
+  if (str.match(regex.hexPrefix)) {
     return str as SignedHex;
   }
 
-  if (UPPERCASE_HEX_PREFIX_REGEX.test(str)) {
+  if (str.match(/^-?0X/u)) {
     return str.replace('0X', '0x') as SignedHex;
   }
 
   if (str.startsWith('-')) {
-    return `-0x${str.slice(1)}`;
+    return `-0x${str.slice(1)}` as SignedHex;
   }
 
   return `0x${str}`;
 }
 
 /**
- * Null-safe conversion of a `bigint` to a `'0x'`- or `'-0x'`-prefixed hex
- * string.
+ * Converts token minimal unit to readable string value
  *
- * @param value - The `bigint` value to convert, or `null` / `undefined`.
- * @returns The prefixed hex string, or `null` / `undefined` unchanged.
+ * @param {number|string|Object} minimalInput - Token minimal unit to convert
+ * @param {number|string} decimals - Token decimals to convert
+ * @param {boolean} isRounding - If true, minimalInput is converted to number and rounded for large numbers. Defaults to true.
+ * @returns {string} - String containing the new number
  */
-export function safeBigIntToHex(value: bigint): SignedHex;
-export function safeBigIntToHex(value: null): null;
-export function safeBigIntToHex(value: undefined): undefined;
-export function safeBigIntToHex(
-  value: bigint | null | undefined,
-): SignedHex | null | undefined;
-export function safeBigIntToHex(
-  value: bigint | null | undefined,
-): SignedHex | null | undefined {
-  if (value === null || value === undefined) {
-    return value;
+
+export function fromTokenMinimalUnit(
+  minimalInput: number | string | bigint,
+  decimals: number,
+  isRounding = true,
+): string {
+  let input: number | string | bigint = minimalInput;
+  if (isRounding) {
+    input = Number(minimalInput);
+  } else if (typeof minimalInput === 'string') {
+    input = BigInt(minimalInput);
   }
-  return value < 0n ? `-0x${(-value).toString(16)}` : `0x${value.toString(16)}`;
+  const prefixedInput = addHexPrefix(input.toString(16));
+  let minimal = safeNumberToBigInt(prefixedInput);
+  const negative = minimal < 0n;
+  const base = 10n ** BigInt(decimals);
+
+  if (negative) {
+    minimal = bigIntAbs(minimal); // Use absolute value
+  }
+  let fraction = (minimal % base).toString(10);
+  while (fraction.length < decimals) {
+    fraction = `0${fraction}`;
+  }
+  fraction = fraction.match(regex.fractions)?.[1] ?? '0';
+  const whole = (minimal / base).toString(10);
+  let value = String(whole) + (fraction === '0' ? '' : '.' + fraction);
+  if (negative) {
+    value = `-${value}`;
+  }
+  return value;
 }
 
 /**
- * Safely converts a number, string, or `bigint` to a `bigint`, truncating
- * fractional parts and handling signed hex strings. Returns `0n` if conversion
- * fails.
+ * Converts token minimal unit to readable string value
  *
- * @param value - The value to convert.
- * @returns The converted `bigint`, or `0n` on invalid input.
+ * @param {string} minimalInput - Token minimal unit to convert
+ * @param {number} decimals - Token decimals to convert
+ * @returns {string} - String containing the new number
  */
-export function safeNumberToBigInt(
-  value: number | string | bigint | null | undefined,
+export function fromTokenMinimalUnitString(
+  minimalInput: string,
+  decimals: number,
+): string {
+  if (typeof minimalInput !== 'string') {
+    throw new TypeError('minimalInput must be a string');
+  }
+
+  return fromTokenMinimalUnit(minimalInput, decimals, false);
+}
+
+/**
+ * Converts some unit to token minimal unit
+ *
+ * @param tokenValue - Value to convert
+ * @param decimals - Unit to convert from, ether by default
+ * @returns - BigInt instance containing the new number
+ */
+export function toTokenMinimalUnit(
+  tokenValue: number | string | bigint,
+  decimals: number,
 ): bigint {
+  const base = 10n ** BigInt(decimals);
+  let value = numberToString(tokenValue);
+  const negative = value.startsWith('-');
+  if (negative) {
+    value = value.substring(1);
+  }
+  if (value === '.') {
+    throw new Error(
+      `[number] while converting number ${
+        tokenValue
+      } to token minimal util, invalid value`,
+    );
+  }
+  // Split it into a whole and fractional part
+  const comps = value.split('.');
+  if (comps.length > 2) {
+    throw new Error(
+      `[number] while converting number ${
+        tokenValue
+      } to token minimal util, too many decimal points`,
+    );
+  }
+  const whole = comps[0] === undefined || comps[0] === '' ? '0' : comps[0];
+  let fraction = comps[1] ?? '';
+  if (fraction.length > decimals) {
+    throw new Error(
+      `[number] while converting number ${
+        tokenValue
+      } to token minimal util, too many decimal places`,
+    );
+  }
+  while (fraction.length < decimals) {
+    fraction += '0';
+  }
+  const wholeBigInt = BigInt(whole);
+  const fractionBigInt = BigInt(fraction);
+  let tokenMinimal = wholeBigInt * base + fractionBigInt;
+  if (negative) {
+    tokenMinimal *= -1n;
+  }
+  return tokenMinimal;
+}
+
+/**
+ * Normalizes a localized numeric string to dot-decimal with no grouping.
+ * Examples: "9,336822" -> "9.336822", "1.234,56" -> "1234.56", "1,234.56" -> "1234.56"
+ *
+ * @param {string | number} value - The value to normalize.
+ * @returns {string} - The normalized value.
+ */
+export function normalizeToDotDecimal(value: string | number): string {
+  const str = String(value ?? '0').trim();
+
+  // keep only digits, separators, and sign
+  const cleaned = str.replace(/[^\d.,-]/gu, '');
+
+  const lastComma = cleaned.lastIndexOf(',');
+  const lastDot = cleaned.lastIndexOf('.');
+
+  if (lastComma === -1 && lastDot === -1) {
+    return cleaned;
+  }
+
+  if (lastComma > lastDot) {
+    // comma is decimal separator: remove all dots (grouping), turn comma into dot
+    return cleaned.replace(/\./gu, '').replace(',', '.');
+  }
+
+  // dot is decimal separator: remove all commas (grouping)
+  return cleaned.replace(/,/gu, '');
+}
+
+/**
+ * Rounds a number to the given decimal places, returning '< 0.00001' for
+ * tiny positive values that would otherwise display as zero.
+ *
+ * @param value - The numeric value to format
+ * @param decimalsToShow - Maximum decimal places (default 5)
+ * @returns Formatted string
+ */
+export function renderSmallNumber(value: number, decimalsToShow = 5): string {
+  if (value < 0.00001 && value > 0) {
+    return '< 0.00001';
+  }
+  return roundToDecimalString(value, decimalsToShow);
+}
+
+/**
+ * Converts some token minimal unit to render format string, showing 5 decimals
+ *
+ * @param {Number|String|bigint} tokenValue - Token value to convert
+ * @param {Number} decimals - Token decimals to convert
+ * @param {Number} decimalsToShow - Decimals to 5
+ * @returns {String} - Number of token minimal unit, in render format
+ * If value is less than 5 precision decimals will show '< 0.00001'
+ */
+export function renderFromTokenMinimalUnit(
+  tokenValue: number | string | bigint,
+  decimals: number,
+  decimalsToShow = 5,
+): string {
+  const minimalUnit = fromTokenMinimalUnit(tokenValue || 0, decimals);
+  return renderSmallNumber(parseFloat(minimalUnit), decimalsToShow);
+}
+
+/**
+ * Converts two fiat amounts into one with their respective currency, showing up to 5 decimals
+ *
+ * @param {number} transferFiat - Number representing fiat value of a transfer
+ * @param {number} feeFiat - Number representing fiat value of transaction fee
+ * @param {string} currentCurrency - Currency
+ * @param {number} decimalsToShow - Defaults to 5
+ * @returns {String} - Formatted fiat value of the addition, in render format
+ * If value is less than 5 precision decimals will show '< 0.00001'
+ */
+export function renderFiatAddition(
+  transferFiat: number,
+  feeFiat: number,
+  currentCurrency: string,
+  decimalsToShow = 5,
+): string {
+  const formattedSum = renderSmallNumber(
+    transferFiat + feeFiat,
+    decimalsToShow,
+  );
+  const symbol = currencySymbol(currentCurrency);
+  if (symbol) {
+    return `${symbol}${formattedSum}`;
+  }
+  return `${formattedSum} ${currentCurrency}`;
+}
+
+/**
+ * Limits a number to a max decimal places.
+ *
+ * Matches the legacy `index.js` behavior: when `amount` (or `maxDecimalPlaces`)
+ * is `NaN`, the raw `amount` is returned unchanged. This preserves callers that
+ * rely on `typeof result === 'number'` or `isNaN(result)` checks downstream
+ * (e.g. via `formatAmountWithThreshold`).
+ *
+ * @param {number} amount - The number to limit.
+ * @param {number} maxDecimalPlaces - Maximum decimal places to keep.
+ * @returns {string | number} Formatted string, or the original `amount` when NaN.
+ */
+export function limitToMaximumDecimalPlaces(
+  amount: number,
+  maxDecimalPlaces = 5,
+): string | number {
+  if (isNaN(amount) || isNaN(maxDecimalPlaces)) {
+    return amount;
+  }
+  return roundToDecimalString(amount, maxDecimalPlaces);
+}
+
+/**
+ * Minimum display threshold for small values
+ */
+export const MINIMUM_DISPLAY_THRESHOLD = 0.00001;
+
+/**
+ * Formats a number with decimal capping and threshold handling.
+ * Shows "< 0.00001" for very small positive values, otherwise caps at maxDecimalPlaces.
+ *
+ * For `NaN` input the raw `NaN` is returned (delegated to
+ * `limitToMaximumDecimalPlaces`), matching the legacy implementation.
+ *
+ * @param {number} amount - The number to format
+ * @param {number} maxDecimalPlaces - Maximum decimal places to show (default 5)
+ * @returns {string | number} - Formatted number string, or `NaN` for NaN input.
+ */
+export function formatAmountWithThreshold(
+  amount: number,
+  maxDecimalPlaces = 5,
+): string | number {
+  if (amount < MINIMUM_DISPLAY_THRESHOLD && amount > 0) {
+    return `< ${MINIMUM_DISPLAY_THRESHOLD}`;
+  }
+  return limitToMaximumDecimalPlaces(amount, maxDecimalPlaces);
+}
+
+/**
+ * Converts fiat number as human-readable fiat string to token miniml unit expressed as a BN
+ *
+ * @param {number|string} fiat - Fiat number
+ * @param {number} conversionRate - ETH to current currency conversion rate
+ * @param {number} exchangeRate - Asset to ETH conversion rate
+ * @param {number} decimals - Asset decimals
+ * @returns {bigint} - The converted balance as bigint instance
+ */
+export function fiatNumberToTokenMinimalUnit(
+  fiat: number | string,
+  conversionRate: number,
+  exchangeRate: number,
+  decimals: number,
+): bigint {
+  const fiatNumber = typeof fiat === 'string' ? parseFloat(fiat) : fiat;
+  const floatFiatConverted = fiatNumber / (conversionRate * exchangeRate);
+  const base = Math.pow(10, decimals);
+  const weiNumber = floatFiatConverted * base;
+  // avoid decimals
+  const weiNumberLocale = weiNumber.toLocaleString('fullwide', {
+    useGrouping: false,
+  });
+  const weiBN = safeNumberToBigInt(weiNumberLocale);
+  return weiBN;
+}
+
+/**
+ * Converts wei to render format string, showing 5 decimals
+ *
+ * @param value - Wei to convert
+ * @param decimalsToShow - Decimals to 5
+ * @returns Number of token minimal unit, in render format
+ * If value is less than 5 precision decimals will show '< 0.00001'
+ */
+export function renderFromWei(
+  value: number | string | bigint,
+  decimalsToShow = 5,
+): string {
+  if (!value) {
+    return '0';
+  }
+  return renderSmallNumber(parseFloat(fromWei(value)), decimalsToShow);
+}
+
+/**
+ * Checks if a value is a BigInt instance
+ *
+ * @param {object|string} value - Value to check
+ * @returns {boolean} - True if the value is a BigInt instance
+ */
+export function isBigInt(value: number | string | bigint): boolean {
+  return typeof value === 'bigint';
+}
+
+/**
+ * Determines if a string is a valid decimal
+ *
+ * @param {number | string} valueInput - String to check
+ * @returns {boolean} - True if the string is a valid decimal
+ */
+export function isDecimal(valueInput: number | string): boolean {
+  const value =
+    typeof valueInput === 'string' ? valueInput : valueInput.toString();
+  return (
+    Number.isFinite(parseFloat(value)) &&
+    !Number.isNaN(parseFloat(value)) &&
+    !isNaN(Number(value))
+  );
+}
+
+/**
+ * Determines if a string is a valid number
+ *
+ * @param {*} str - Number string
+ * @returns {boolean} - True if the string  is a valid number
+ */
+export function isNumber(str?: string | null): boolean {
+  if (str === null || str === undefined) {
+    return false;
+  }
+  return regex.number.test(str);
+}
+
+/**
+ * Determines if a value is a number
+ *
+ * @param {number | string | null | undefined} value - Value to check
+ * @returns {boolean} - True if the value is a valid number
+ */
+export function isNumberValue(
+  value: number | string | null | undefined,
+): boolean {
+  if (value === null || value === undefined) {
+    return false;
+  }
+
+  if (typeof value === 'number') {
+    return !Number.isNaN(value) && Number.isFinite(value);
+  }
+
+  return isDecimal(value);
+}
+
+export const dotAndCommaDecimalFormatter = (value: number | string): string => {
+  const valueStr = String(value);
+
+  const formattedValue = valueStr.replace(',', '.');
+
+  return formattedValue;
+};
+
+/**
+ * Determines whether the given number is going to be
+ * displalyed in scientific notation after being converted to a string.
+ *
+ * @param {number} value - The value to check.
+ * @returns {boolean} True if the value is a number in scientific notation, false otherwise.
+ * @see https://262.ecma-international.org/5.1/#sec-9.8.1
+ */
+
+export const isNumberScientificNotationWhenString = (
+  value: number | string | bigint,
+): value is number => {
+  if (typeof value !== 'number') {
+    return false;
+  }
+  // toLowerCase is needed since E is also valid
+  return value.toString().toLowerCase().includes('e');
+};
+
+/**
+ * Converts a numeric string that may be in scientific notation (e.g. "1e+21")
+ * to a plain decimal string suitable for BigInt parsing, without going through
+ * a JS float (which loses precision beyond 2^53).
+ *
+ * @param value - Numeric string, potentially in scientific notation.
+ * @returns Plain decimal string.
+ */
+export const toDecimalString = (value: string): string => {
+  if (!/e/iu.test(value)) {
+    return value;
+  }
+
+  const [mantissa = '', rawExp = ''] = value.toLowerCase().split('e');
+  const exponent = parseInt(rawExp, 10);
+
+  if (isNaN(exponent) || exponent < 0) {
+    return value;
+  }
+
+  const [intPart = '', decPart = ''] = mantissa.split('.');
+  const digits = intPart + decPart;
+  const totalShift = intPart.length + exponent;
+
+  return digits.padEnd(totalShift, '0').slice(0, totalShift);
+};
+
+/**
+ * Converts some unit to Gwei
+ *
+ * @param {number|string|bigint} value - Value to convert
+ * @param {string} unit - Unit to convert from, ether by default
+ * @returns {bigint} - BigInt instance containing the new number
+ */
+export function toGwei(
+  value: number | string | bigint,
+  unit: EthereumUnit = 'ether',
+): bigint {
+  const etherStr = fromWei(value, unit);
+  const negative = etherStr.startsWith('-');
+  const absStr = negative ? etherStr.slice(1) : etherStr;
+  const [intPart = '0', fracPart = ''] = absStr.split('.');
+  const paddedFrac = fracPart.padEnd(9, '0').slice(0, 9);
+  const result = BigInt(intPart) * 1000000000n + BigInt(paddedFrac);
+  return negative ? -result : result;
+}
+
+/**
+ * Converts some unit to Gwei and return it in render format
+ *
+ * @param {number|string|bigint} value - Value to convert
+ * @param {string} unit - Unit to convert from, ether by default
+ * @returns {string} - String instance containing the renderable number
+ */
+export function renderToGwei(
+  value: number | string | bigint,
+  unit: EthereumUnit = 'ether',
+): number {
+  const gwei = parseFloat(fromWei(value, unit)) * 1000000000;
+  const gweiFixed = Math.round(gwei);
+  return isNaN(gweiFixed) ? 0 : gweiFixed;
+}
+
+/**
+ * Converts wei expressed as a BigInt instance into a human-readable fiat string
+ * TODO: wei should be a BigInt instance, but we're not sure if it's always the case
+//
+ * @param {number | bigint} wei - BigInt corresponding to an amount of wei
+ * @param {number | null} conversionRate - ETH to current currency conversion rate
+ * @param {string} currencyCode - Current currency code to display
+ * @returns {string} - Currency-formatted string
+ */
+export function weiToFiat(
+  wei: number | bigint,
+  conversionRate: number | null,
+  currencyCode: string,
+): string | undefined {
+  if (!conversionRate) {
+    return;
+  }
+  if (typeof wei === 'number' && !Number.isFinite(wei)) {
+    return addCurrencySymbol(0, currencyCode);
+  }
+  const weiBigInt = typeof wei === 'number' ? BigInt(Math.trunc(wei)) : wei;
+  if (!weiBigInt) {
+    return addCurrencySymbol(0, currencyCode);
+  }
+  const decimalsToShow = (currencyCode === 'usd' && 2) || undefined;
+  const value = weiToFiatNumber(weiBigInt, conversionRate, decimalsToShow);
+  return addCurrencySymbol(value, currencyCode);
+}
+
+/**
+ * Renders fiat amount with currency symbol if exists
+ *
+ * @param {number|string} amountInput - Number corresponding to a currency amount
+ * @param {string} currencyCode - Current currency code to display
+ * @param {boolean} extendDecimals - Whether to keep more decimal places
+ * @param {boolean} useSubscriptNotation - Whether to use subscript notation for very small values
+ * @returns {string} - Currency-formatted string
+ */
+export function addCurrencySymbol(
+  amountInput: number | string,
+  currencyCode: string,
+  extendDecimals = false,
+  useSubscriptNotation = false,
+): string {
+  let amount: number | string =
+    typeof amountInput === 'string' ? parseFloat(amountInput) : amountInput;
+  const prefix = amount < 0 ? '-' : '';
+
+  if (useSubscriptNotation) {
+    const absNum = Math.abs(Number(amount));
+    const formatted = formatSubscriptNotation(absNum);
+
+    if (formatted) {
+      const symbol = currencySymbolIgnoreCase(currencyCode);
+
+      return symbol
+        ? `${prefix}${symbol}${formatted}`
+        : `${prefix}${formatted} ${currencyCode}`;
+    }
+  }
+
+  if (extendDecimals) {
+    if (isNumberScientificNotationWhenString(amount)) {
+      amount = amount.toFixed(18);
+    }
+
+    // if bigger than 0.01, show 2 decimals
+    if (Number(amount) >= 0.01 || Number(amount) <= -0.01) {
+      amount = parseFloat(amount).toFixed(2);
+    }
+
+    // if less than 0.01, show all the decimals that are zero except the trailing zeros, and 3 decimals for the rest that are not zero
+    if (
+      (Number(amount) < 0.01 && Number(amount) > 0) ||
+      (Number(amount) > -0.01 && Number(amount) < 0)
+    ) {
+      const decimalString = amount.toString().split('.')[1];
+      if (decimalString && decimalString.length > 1) {
+        const firstNonZeroDecimal = decimalString.indexOf(
+          // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+          decimalString.match(regex.decimalString)![0],
+        );
+        if (firstNonZeroDecimal > 0) {
+          amount = parseFloat(amount).toFixed(firstNonZeroDecimal + 3);
+          // remove trailing zeros
+          amount = amount.replace(regex.trailingZero, '');
+        }
+      }
+    }
+  }
+
+  if (currencyCode === 'usd' && !extendDecimals) {
+    amount = Number(amount).toFixed(2);
+  }
+
+  const amountString = amount.toString();
+  const absAmountStr = amountString.startsWith('-')
+    ? amountString.slice(1) // Remove the first character if it's a '-'
+    : amountString;
+
+  const symbol = currencySymbolIgnoreCase(currencyCode);
+  if (symbol) {
+    return `${prefix}${symbol}${absAmountStr}`;
+  }
+
+  return `${prefix}${absAmountStr} ${currencyCode}`;
+}
+
+/**
+ * Converts wei expressed as a BigInt instance into a human-readable fiat string
+ *
+ * @param wei - BigInt corresponding to an amount of wei
+ * @param conversionRate - ETH to current currency conversion rate
+ * @param decimalsToShow - Decimals to 5
+ * @returns The converted balance
+ */
+export function weiToFiatNumber(
+  wei: number | string | bigint,
+  conversionRate: number,
+  decimalsToShow = 5,
+): number {
+  const eth = fromWei(wei, 'ether');
+  return floorToDecimals(parseFloat(eth) * conversionRate, decimalsToShow);
+}
+
+/**
+ * Handles wie input to have less or equal to 18 decimals
+ *
+ * @param {string} wei - Amount in decimal notation
+ * @returns {string} - Number string with less or equal 18 decimals
+ */
+export function handleWeiNumber(wei: string): string {
+  const [whole = '', decimalPart] = wei.split('.');
+  let fraction = decimalPart;
+  if (fraction && fraction.length > 18) {
+    fraction = fraction.substring(0, 18);
+  }
+  const finalWei = fraction ? [whole, fraction].join('.') : whole;
+  return finalWei;
+}
+
+/**
+ * Converts fiat number as human-readable fiat string to wei expressed as a BN
+ *
+ * @param {number|string} fiatInput - Fiat number
+ * @param {number} conversionRate - ETH to current currency conversion rate
+ * @returns {bigint} - The converted balance as BigInt instance
+ */
+export function fiatNumberToWei(
+  fiatInput: number | string,
+  conversionRate: number,
+): bigint {
+  const fiat =
+    typeof fiatInput === 'string' ? parseFloat(fiatInput) : fiatInput;
+  const floatFiatConverted = fiat / conversionRate;
+  if (!Number.isFinite(floatFiatConverted)) {
+    return BigInt(0);
+  }
+  const base = Math.pow(10, 18);
+  let weiNumber: number | string = Math.trunc(base * floatFiatConverted);
+  // avoid decimals
+  weiNumber = weiNumber.toLocaleString('fullwide', { useGrouping: false });
+  return safeNumberToBigInt(weiNumber);
+}
+
+/**
+ * Wraps 'numberToBigInt' method to avoid potential undefined and decimal values
+ *
+ * @param value -  number
+ * @returns - The converted value as BigInt instance
+ */
+export function safeNumberToBigInt(value: number | string | bigint): bigint {
   if (typeof value === 'bigint') {
     return value;
   }
-  if (value === null || value === undefined) {
-    return 0n;
-  }
-  const safeValue = fastSplit(value.toString()) || '0';
+  const safeValue = fastSplit(value?.toString()) || '0';
+  // Nested try/catch because of performance reasons
   try {
+    // Try quickly convert number/string which should work in most cases
     return BigInt(safeValue);
   } catch {
     try {
@@ -123,173 +810,402 @@ export function safeNumberToBigInt(
       }
       return BigInt(signedHex);
     } catch {
-      return 0n;
+      // In case everything fails return zero
+      return BigInt(0);
     }
   }
 }
 
 /**
- * Converts a decimal value or `bigint` to a hexadecimal string (without `'0x'`
- * prefix, unless already `'0x'`-prefixed). Passes `null` and `undefined`
- * through unchanged.
+ * Performs a fast string split and returns the first item of the string based on the divider provided
  *
- * @param decimal - The decimal number, string, or `bigint` to convert.
- * @returns The hexadecimal string, or `null` / `undefined`.
+ * @param {number|string} valueInput - number/string to be splitted
+ * @param {string} divider - string value to use to split the string (default '.')
+ * @returns {string} - the selected splitted element
  */
-export function toHexadecimal(decimal: number | string | bigint): string;
-export function toHexadecimal(decimal: null): null;
-export function toHexadecimal(decimal: undefined): undefined;
-export function toHexadecimal(
+
+export function fastSplit(valueInput: string | number, divider = '.'): string {
+  const value =
+    typeof valueInput === 'string' ? valueInput : valueInput.toString();
+  const index = value.indexOf(divider);
+  return index === -1 ? value : value.slice(0, index);
+}
+
+/**
+ * Calculates fiat balance of an asset
+ *
+ * @param {number|string} balance - Number corresponding to a balance of an asset
+ * @param {number|null|undefined} conversionRate - ETH to current currency conversion rate
+ * @param {number|undefined} exchangeRate - Asset to ETH conversion rate
+ * @param {string} currencyCode - Current currency code to display
+ * @returns {string} - Currency-formatted string
+ */
+export function balanceToFiat(
+  balance: number | string | bigint,
+  conversionRate: number | null | undefined,
+  exchangeRate: number | undefined,
+  currencyCode: string,
+): string | undefined {
+  if (
+    balance === undefined ||
+    balance === null ||
+    exchangeRate === undefined ||
+    conversionRate === undefined ||
+    exchangeRate === 0
+  ) {
+    return undefined;
+  }
+  const fiatFixed = balanceToFiatNumber(
+    balance,
+    conversionRate ?? 0,
+    exchangeRate,
+  );
+  return addCurrencySymbol(fiatFixed, currencyCode);
+}
+
+/**
+ * Calculates fiat balance of an asset and returns a number
+ *
+ * @param {number|string} balance - Number or string corresponding to a balance of an asset
+ * @param {number} conversionRate - ETH to current currency conversion rate
+ * @param {number} exchangeRate - Asset to ETH conversion rate
+ * @param {number} decimalsToShow - Decimals to 5
+ * @returns {Number} - The converted balance
+ */
+export function balanceToFiatNumber(
+  balance: number | string | bigint,
+  conversionRate: number,
+  exchangeRate: number,
+  decimalsToShow = 5,
+): number {
+  return floorToDecimals(
+    Number(balance) * conversionRate * exchangeRate,
+    decimalsToShow,
+  );
+}
+
+export function getCurrencySymbol(currencyCode: string): string {
+  return currencySymbol(currencyCode) ?? currencyCode;
+}
+
+/**
+ * Formats a fiat value into a string ready to be rendered
+ *
+ * @param {number} value - number corresponding to a balance of an asset
+ * @param {string} currencyCode - Current currency code to display
+ * @param {number} decimalsToShow - Decimals to 5
+ * @returns {string} - The converted balance
+ */
+export function renderFiat(
+  value: number | string,
+  currencyCode: string,
+  decimalsToShow: number = 5,
+): string {
+  const amount = Number(value);
+  const fiatFixed = isNaN(amount)
+    ? 0
+    : parseFloat(roundToDecimalString(amount, decimalsToShow));
+  const symbol = currencySymbol(currencyCode);
+  if (symbol) {
+    const isNegative = fiatFixed < 0;
+    const absValue = Math.abs(fiatFixed);
+    const sign = isNegative ? '-' : '';
+    return `${sign}${symbol}${absValue}`;
+  }
+  return `${fiatFixed} ${currencyCode.toUpperCase()}`;
+}
+
+/**
+ * Converts BN wei value to wei units in string format
+ *
+ * @param {object} value - Object containing wei value in BN format
+ * @returns {string} - Corresponding wei value
+ */
+export function renderWei(value?: bigint | null): string {
+  if (!value) {
+    return '0';
+  }
+  const wei = fromWei(value);
+  const weiDisplay = Number(wei) * Math.pow(10, 18);
+  return weiDisplay.toString();
+}
+/**
+ * Format a string number into a string number with at most 5 decimal places.
+ *
+ * Behavior diverges from the legacy `renderNumber` in `index.js` for **integer
+ * strings**.
+ *
+ * @param {string} number - String containing a number
+ * @returns {string} - String number with none or at most 5 decimal places
+ */
+export function renderNumber(number: string): string {
+  const index = number.indexOf('.');
+  if (index === -1) {
+    return number;
+  }
+  return number.substring(0, index + 6);
+}
+
+/**
+ * Checks whether the given value is a 0x-prefixed, non-zero, non-zero-padded,
+ * hexadecimal string.
+ *
+ * @param value - The value to check.
+ * @returns {boolean} True if the value is a correctly formatted hex string,
+ * false otherwise.
+ */
+export function isPrefixedFormattedHexString(
+  value: string | number | bigint,
+): boolean {
+  if (typeof value !== 'string') {
+    return false;
+  }
+  return regex.prefixedFormattedHexString.test(value);
+}
+
+const converter = ({
+  value,
+  fromNumericBase,
+  fromDenomination,
+  fromCurrency,
+  toNumericBase,
+  toDenomination,
+  toCurrency,
+  numberOfDecimals,
+  conversionRate,
+  invertConversionRate,
+  roundDown,
+}: {
+  value: number | string | bigint | BigNumber;
+  fromNumericBase: NumericBase;
+  fromDenomination: NormalizedDenomination;
+  fromCurrency?: string | null;
+  toNumericBase: NumericBase;
+  toDenomination: SpecifiedDenomination;
+  toCurrency?: string | null;
+  numberOfDecimals?: number | undefined;
+  conversionRate?: number | undefined;
+  invertConversionRate?: boolean | undefined;
+  roundDown?: number | undefined;
+}): BigNumber | string => {
+  let convertedValue: BigNumber | string = fromNumericBase
+    ? toBigNumber[fromNumericBase](value as unknown as string)
+    : new ScopedBigNumber(value as unknown as string);
+
+  if (fromDenomination) {
+    convertedValue = toNormalizedDenomination[fromDenomination](convertedValue);
+  }
+
+  if (fromCurrency !== toCurrency) {
+    if (conversionRate === null || conversionRate === undefined) {
+      throw new Error(
+        `Converting from ${fromCurrency} to ${toCurrency} requires a conversionRate, but one was not provided`,
+      );
+    }
+    let rate = toBigNumber.dec(conversionRate);
+    if (invertConversionRate) {
+      rate = new ScopedBigNumber(1.0).div(conversionRate);
+    }
+    convertedValue = convertedValue.times(rate);
+  }
+
+  if (toDenomination) {
+    convertedValue = toSpecifiedDenomination[toDenomination](convertedValue);
+  }
+
+  if (numberOfDecimals) {
+    convertedValue = convertedValue.decimalPlaces(
+      numberOfDecimals,
+      BigNumber.ROUND_HALF_DOWN,
+    );
+  }
+
+  if (roundDown) {
+    convertedValue = convertedValue.decimalPlaces(
+      roundDown,
+      BigNumber.ROUND_DOWN,
+    );
+  }
+
+  if (toNumericBase) {
+    convertedValue = baseChange[toNumericBase](convertedValue);
+  }
+  return convertedValue;
+};
+
+export const conversionUtil = (
+  value: number | string | bigint | BigNumber,
+  {
+    fromCurrency = null,
+    toCurrency = fromCurrency,
+    fromNumericBase,
+    toNumericBase,
+    fromDenomination,
+    toDenomination,
+    numberOfDecimals,
+    conversionRate,
+    invertConversionRate,
+  }: {
+    fromCurrency?: string | null;
+    toCurrency?: string | null;
+    fromNumericBase: NumericBase;
+    toNumericBase: NumericBase;
+    fromDenomination: NormalizedDenomination;
+    toDenomination: SpecifiedDenomination;
+    numberOfDecimals?: number | undefined;
+    conversionRate?: number | undefined;
+    invertConversionRate?: boolean | undefined;
+  },
+): BigNumber | string =>
+  converter({
+    fromCurrency,
+    toCurrency,
+    fromNumericBase,
+    toNumericBase,
+    fromDenomination,
+    toDenomination,
+    numberOfDecimals,
+    conversionRate,
+    invertConversionRate,
+    value: value || '0',
+  });
+
+export const toHexadecimal = (
   decimal: number | string | bigint | null | undefined,
-): string | null | undefined;
-export function toHexadecimal(
-  decimal: number | string | bigint | null | undefined,
-): string | null | undefined {
+): string | null | undefined => {
   if (decimal === null || decimal === undefined) {
     return decimal;
   }
   if (typeof decimal === 'bigint') {
     return decimal.toString(16);
   }
-  const decimalStr = typeof decimal === 'string' ? decimal : String(decimal);
-  if (decimalStr.startsWith('0x')) {
-    return decimalStr;
+  const decimalString = typeof decimal === 'string' ? decimal : String(decimal);
+  if (decimalString.startsWith('0x')) {
+    return decimalString;
   }
-  return BigInt(decimalStr).toString(16);
-}
+  return toBigInt.dec(decimalString).toString(16);
+};
+
+export const calculateEthFeeForMultiLayer = ({
+  multiLayerL1FeeTotal,
+  ethFee = 0,
+}: {
+  multiLayerL1FeeTotal?: number | string | bigint | null;
+  ethFee: number | string | bigint;
+}): string | number | bigint => {
+  if (!multiLayerL1FeeTotal) {
+    return ethFee;
+  }
+  const multiLayerL1FeeTotalDecEth = conversionUtil(multiLayerL1FeeTotal, {
+    fromNumericBase: 'hex',
+    toNumericBase: 'dec',
+    fromDenomination: 'WEI',
+    toDenomination: 'ETH',
+  });
+  return new ScopedBigNumber(multiLayerL1FeeTotalDecEth)
+    .plus(new ScopedBigNumber(String(ethFee ?? 0)))
+    .toString(10);
+};
 
 /**
- * Converts a numeric string in positive scientific notation (e.g. `"1e+21"`)
- * to a plain decimal string suitable for `BigInt` parsing, without going
- * through a JS float (which loses precision beyond 2^53).
  *
- * @param value - Numeric string, potentially in scientific notation.
- * @returns Plain decimal string.
+ * @param {number|string|bigint} value - Value to check
+ * @returns {boolean} - true if value is zero
  */
-export function toDecimalString(value: string): string {
-  if (!EXPONENT_REGEX.test(value)) {
+export const isZeroValue = (value: number | string | bigint): boolean => {
+  if (value === null || value === undefined) {
+    return false;
+  }
+  return value === '0x0' || (isBigInt(value) && value === 0n) || isZero(value);
+};
+
+export const formatValueToMatchTokenDecimals = (
+  valueInput: number | string | bigint | null | undefined,
+  decimal?: number | string | null,
+): string | number | bigint | null | undefined => {
+  if (
+    valueInput === null ||
+    valueInput === undefined ||
+    decimal === null ||
+    decimal === undefined ||
+    typeof decimal === 'string'
+  ) {
+    return valueInput;
+  }
+  let value = valueInput.toString();
+  const decimalIndex = value.indexOf('.');
+  if (decimalIndex !== -1) {
+    const fractionalLength = value.substring(decimalIndex + 1).length;
+    if (fractionalLength > decimal) {
+      value = parseFloat(value).toFixed(decimal);
+    }
+  }
+  return value;
+};
+
+export const safeBigIntToHex = (
+  value: bigint | null | undefined,
+): string | null | undefined => {
+  if (value === null || value === undefined) {
     return value;
   }
-
-  const [mantissa = '', rawExp = ''] = value.toLowerCase().split('e');
-  const exponent = parseInt(rawExp, 10);
-
-  if (Number.isNaN(exponent) || exponent < 0) {
-    return value;
-  }
-
-  const [intPart = '', decPart = ''] = mantissa.split('.');
-  const digits = intPart + decPart;
-  const totalShift = intPart.length + exponent;
-
-  return digits.padEnd(totalShift, '0').slice(0, totalShift);
-}
+  return signedBigIntToHex(value);
+};
 
 /**
- * Converts a token minimal unit value to a human-readable decimal string.
+ * Formats a potentially large number to the nearest unit.
+ * e.g. 1T for trillions, 2.3B for billions, 4.56M for millions, 7.89K for thousands, etc.
  *
- * @param minimalInput - Token minimal unit to convert.
- * @param decimals - Number of token decimals.
- * @param isRounding - If true (default), converts `minimalInput` through
- * `Number` first (matching legacy mobile behavior). Pass `false` for exact
- * `BigInt` precision on large values.
- * @returns String containing the human-readable token amount.
+ * @param i18n - An I18nContext translator with a `t` method.
+ * @param number - The number to format.
+ * @param options - Optional formatting options.
+ * @param options.decimals - Number of decimal places (default: 2).
+ * @param options.includeK - Whether to include K suffix for thousands (default: false for backward compatibility).
+ * @returns A localized string of the formatted number + unit.
  */
-export function fromTokenMinimalUnit(
-  minimalInput: number | string | bigint,
-  decimals: number,
-  isRounding = true,
-): string {
-  let normalizedInput: number | bigint;
-  if (isRounding) {
-    normalizedInput = Number(minimalInput);
-  } else if (typeof minimalInput === 'string') {
-    normalizedInput = BigInt(minimalInput);
-  } else {
-    normalizedInput = minimalInput;
+export const localizeLargeNumber = (
+  i18n: { t: (k: string) => string },
+  number: number,
+  options: { decimals?: number; includeK?: boolean } = {},
+): string => {
+  const { decimals = 2, includeK = false } = options;
+  const oneTrillion = 1000000000000;
+  const oneBillion = 1000000000;
+  const oneMillion = 1000000;
+  const oneThousand = 1000;
+
+  if (number >= oneTrillion) {
+    return `${(number / oneTrillion).toFixed(decimals)}${i18n.t(
+      'token.trillion_abbreviation',
+    )}`;
+  } else if (number >= oneBillion) {
+    return `${(number / oneBillion).toFixed(decimals)}${i18n.t(
+      'token.billion_abbreviation',
+    )}`;
+  } else if (number >= oneMillion) {
+    return `${(number / oneMillion).toFixed(decimals)}${i18n.t(
+      'token.million_abbreviation',
+    )}`;
+  } else if (includeK && number >= oneThousand) {
+    return `${(number / oneThousand).toFixed(decimals)}${i18n.t(
+      'token.thousand_abbreviation',
+    )}`;
   }
+  return number.toFixed(decimals);
+};
 
-  const prefixedInput = addHexPrefix(normalizedInput.toString(16));
-  let minimal = safeNumberToBigInt(prefixedInput);
-  const negative = minimal < 0n;
-  const base = 10n ** BigInt(decimals);
-
-  if (negative) {
-    minimal = bigIntAbs(minimal);
+export const convertDecimalToPercentage = (decimal: number): string => {
+  if (typeof decimal !== 'number' || isNaN(decimal)) {
+    throw new Error('Input must be a valid number');
   }
-
-  let fraction = (minimal % base).toString(10).padStart(decimals, '0');
-  fraction = fraction.match(FRACTION_REGEX)?.[1] ?? '0';
-  const whole = (minimal / base).toString(10);
-  const value = `${whole}${fraction === '0' ? '' : `.${fraction}`}`;
-
-  return negative ? `-${value}` : value;
-}
+  return `${(decimal * 100).toFixed(2)}%`;
+};
 
 /**
- * Converts a human-readable token amount to its minimal unit as a `bigint`.
- *
- * @param tokenValue - Human-readable token value to convert.
- * @param decimals - Number of token decimals.
- * @returns The token amount in minimal units as a `bigint`.
+ * Gets the absolute value of a BigInt
+ * @param value - The BigInt value
+ * @returns The absolute value as BigInt
  */
-export function toTokenMinimalUnit(
-  tokenValue: number | string | bigint,
-  decimals: number,
-): bigint {
-  const base = 10n ** BigInt(decimals);
-  let value = numberToString(tokenValue);
-  const negative = value.startsWith('-');
-  if (negative) {
-    value = value.slice(1);
-  }
-  if (value === '.') {
-    throw new Error(
-      `[number] while converting number ${tokenValue} to token minimal unit, invalid value`,
-    );
-  }
-
-  const comps = value.split('.');
-  if (comps.length > 2) {
-    throw new Error(
-      `[number] while converting number ${tokenValue} to token minimal unit, too many decimal points`,
-    );
-  }
-
-  const whole = comps[0] === undefined || comps[0] === '' ? '0' : comps[0];
-  let fraction = comps[1] ?? '';
-
-  if (fraction.length > decimals) {
-    throw new Error(
-      `[number] while converting number ${tokenValue} to token minimal unit, too many decimal places`,
-    );
-  }
-
-  fraction = fraction.padEnd(decimals, '0');
-
-  const wholeBigInt = BigInt(whole);
-  const fractionBigInt = fraction === '' ? 0n : BigInt(fraction);
-  const tokenMinimal = wholeBigInt * base + fractionBigInt;
-
-  return negative ? -tokenMinimal : tokenMinimal;
-}
-
-/**
- * Converts an Ethereum amount from the given unit to Gwei as a `bigint`.
- *
- * @param value - Value in wei to convert.
- * @param unit - Unit to convert from (default `'ether'`).
- * @returns The converted value in Gwei as a `bigint`.
- */
-export function toGwei(
-  value: number | string | bigint,
-  unit: EthereumUnit = 'ether',
-): bigint {
-  const etherStr = fromWei(value, unit);
-  const negative = etherStr.startsWith('-');
-  const absStr = negative ? etherStr.slice(1) : etherStr;
-  const [intPart = '0', fracPart = ''] = absStr.split('.');
-  const paddedFrac = fracPart.padEnd(9, '0').slice(0, 9);
-  const result = BigInt(intPart) * 1000000000n + BigInt(paddedFrac);
-  return negative ? -result : result;
+export function bigIntAbs(value: bigint): bigint {
+  return value < 0n ? -value : value;
 }

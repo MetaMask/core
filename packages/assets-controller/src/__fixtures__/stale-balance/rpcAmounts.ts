@@ -1,11 +1,12 @@
-import type { Decimal } from '../../utils/decimal.js';
+import type { Decimal } from '@metamask/utils';
 import {
   addDecimal,
   formatDecimal,
   parseDecimal,
   setDecimalPlaces,
   shiftDecimal,
-} from '../../utils/decimal.js';
+} from '@metamask/utils';
+
 import v6MultiAccountBalancesBsc from './api-responses/accounts-api/v6-multiaccount-balances-bsc.js';
 import v6MultiAccountBalancesMainnet from './api-responses/accounts-api/v6-multiaccount-balances-mainnet.js';
 import type { V6BalanceEntry } from './api-responses/index.js';
