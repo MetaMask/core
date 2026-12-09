@@ -4,7 +4,6 @@ import type { BindingMigrationContext } from '@metamask/money-account-utils';
 import type { Hex } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { VbaMigrationRecord } from './RampsController.js';
 import { getDefaultRampsControllerState } from './RampsController.js';
 import type { RampsControllerState } from './RampsController.js';
 import {
@@ -38,18 +37,7 @@ const OWNERSHIP_MESSAGE = {
 const SIGNATURE: Hex =
   '0x1111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111111';
 
-function buildMessenger(): {
-  messenger: VbaBindingMigratorMessenger;
-  mockActions: {
-    getState: ReturnType<typeof vi.fn<() => RampsControllerState>>;
-    getVbaMigrationStatus: ReturnType<typeof vi.fn>;
-    getVbaMigrationOwnershipMessage: ReturnType<typeof vi.fn>;
-    submitVbaMigration: ReturnType<typeof vi.fn>;
-    signPersonalMessage: ReturnType<typeof vi.fn>;
-    getFeatureFlagState: ReturnType<typeof vi.fn>;
-  };
-  updateState: (updates: Partial<RampsControllerState>) => void;
-} {
+function buildMessenger() {
   const state = getDefaultRampsControllerState();
 
   const mockActions = {

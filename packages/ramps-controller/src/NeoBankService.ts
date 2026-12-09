@@ -1409,11 +1409,11 @@ export class NeoBankService extends BaseDataService<
       | 'completed'
       | 'blocked';
     reason?: string;
-    autoramps?: Array<{
+    autoramps?: {
       id: string;
       recipient: 'previous' | 'current';
       moonpayStatus: string;
-    }>;
+    }[];
     walletRegistered?: boolean;
     retryAfterMs?: number;
   }> {
@@ -1494,11 +1494,11 @@ export class NeoBankService extends BaseDataService<
       | 'completed'
       | 'blocked';
     reason?: string;
-    autoramps?: Array<{
+    autoramps?: {
       id: string;
       recipient: 'previous' | 'current';
       moonpayStatus: string;
-    }>;
+    }[];
   }> {
     const { migrationId, previousAddress, currentAddress, ownershipProof } =
       params;

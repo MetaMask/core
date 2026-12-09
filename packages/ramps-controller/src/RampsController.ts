@@ -5032,11 +5032,11 @@ export class RampsController extends BaseController<
       | 'completed'
       | 'blocked';
     reason?: string;
-    autoramps?: Array<{
+    autoramps?: {
       id: string;
       recipient: 'previous' | 'current';
       moonpayStatus: string;
-    }>;
+    }[];
     walletRegistered?: boolean;
     retryAfterMs?: number;
   }> {
@@ -5059,7 +5059,8 @@ export class RampsController extends BaseController<
         record.status = 'not_required';
       } else if (proxyStatus.status === 'blocked') {
         record.status = 'blocked';
-        record.blockedReason = proxyStatus.reason ?? 'unknown';
+        record.blockedReason =
+          (proxyStatus.reason as string | undefined) ?? 'unknown';
       } else if (proxyStatus.status === 'processing') {
         record.status = 'processing';
       }
@@ -5125,11 +5126,11 @@ export class RampsController extends BaseController<
       | 'completed'
       | 'blocked';
     reason?: string;
-    autoramps?: Array<{
+    autoramps?: {
       id: string;
       recipient: 'previous' | 'current';
       moonpayStatus: string;
-    }>;
+    }[];
   }> {
     this.#assertNetworkAccessAllowed();
 
@@ -5159,7 +5160,8 @@ export class RampsController extends BaseController<
           record.status = 'processing';
         } else if (result.status === 'blocked') {
           record.status = 'blocked';
-          record.blockedReason = result.reason ?? 'unknown';
+          record.blockedReason =
+            (result.reason as string | undefined) ?? 'unknown';
         }
         record.lastCheckedAt = Date.now();
       });
@@ -5186,7 +5188,7 @@ export class RampsController extends BaseController<
   retryVbaMigration(migrationId: string): void {
     this.update((state) => {
       const record = state.vbaMigrations[migrationId];
-      if (record && record.status === 'blocked') {
+      if (record?.status === 'blocked') {
         record.status = 'not_started';
         delete record.blockedReason;
         delete record.submitAttemptedAt;

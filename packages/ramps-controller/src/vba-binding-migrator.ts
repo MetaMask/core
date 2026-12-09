@@ -6,7 +6,6 @@ import type {
   BindingMigratorStatus,
 } from '@metamask/money-account-utils';
 import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
-import type { Hex } from '@metamask/utils';
 
 import type {
   RampsControllerGetStateAction,
@@ -92,14 +91,15 @@ async function reconcile(
 ): Promise<BindingMigrationResult> {
   const { previousAddress, currentAddress, migrationId } = context;
 
-  // Check kill switch
-  const featureFlags = messenger.call('RemoteFeatureFlagController:getState');
-  const rampsVbaMigration = featureFlags.rampsVbaMigration as
-    | { enabled: boolean }
-    | undefined;
-  if (!rampsVbaMigration?.enabled) {
-    return { status: 'not_required' };
-  }
+  try {
+    // Check kill switch
+    const featureFlags = messenger.call('RemoteFeatureFlagController:getState');
+    const rampsVbaMigration = featureFlags.rampsVbaMigration as
+      | { enabled: boolean }
+      | undefined;
+    if (!rampsVbaMigration?.enabled) {
+      return { status: 'not_required' };
+    }
 
   // Always query status first
   const proxyStatus = await messenger.call(
@@ -188,11 +188,15 @@ async function reconcile(
     };
   }
 
-  if (submitResult.status === 'processing') {
-    return { status: 'pending', reason: 'moonpay_processing' };
-  }
+    if (submitResult.status === 'processing') {
+      return { status: 'pending', reason: 'moonpay_processing' };
+    }
 
-  return { status: 'pending', reason: 'proxy_unavailable' };
+    return { status: 'pending', reason: 'proxy_unavailable' };
+  } catch {
+    // On any error, return pending so the migrator can retry
+    return { status: 'pending', reason: 'reconcile_error' };
+  }
 }
 
 /**
