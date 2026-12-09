@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** `ShieldApiService` now requires `baseUrl` instead of `env`. The `Env`, `SHIELD_API_URL_MAP`, and `getShieldApiBaseUrl` exports have been removed. ([#11703](https://github.com/MetaMask/core/pull/11703))
+  - Pass the API base URL without a trailing slash, for example `https://ruleset-engine.api.cx.metamask.io` for production.
 - Bump `@metamask/transaction-controller` from `^74.0.0` to `^74.8.0` ([#11579](https://github.com/MetaMask/core/pull/11579), [#11605](https://github.com/MetaMask/core/pull/11605), [#11669](https://github.com/MetaMask/core/pull/11669), [#11732](https://github.com/MetaMask/core/pull/11732), [#11761](https://github.com/MetaMask/core/pull/11761), [#11784](https://github.com/MetaMask/core/pull/11784), [#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840), [#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997))
 - Bump `@metamask/profile-sync-controller` from `^36.1.1` to `^36.3.1` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11800](https://github.com/MetaMask/core/pull/11800), [#11851](https://github.com/MetaMask/core/pull/11851), [#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
 - Bump `@metamask/signature-controller` from `^40.1.0` to `^40.1.3` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11966](https://github.com/MetaMask/core/pull/11966), [#12033](https://github.com/MetaMask/core/pull/12033))
