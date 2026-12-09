@@ -253,6 +253,9 @@ export const RAMPS_CONTROLLER_REQUIRED_SERVICE_ACTIONS = [
   'NeoBankService:getWalletRegistrationStatus',
   'NeoBankService:registerSelfHostedWallet',
   'NeoBankService:getCustomerAbilities',
+  'NeoBankService:getVbaMigrationStatus',
+  'NeoBankService:getVbaMigrationOwnershipMessage',
+  'NeoBankService:submitVbaMigration',
 ] as const satisfies readonly (
   | RampsServiceActions['type']
   | TransakServiceActions['type']
