@@ -50,7 +50,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/bridge-controller": "^84.0.1",
+    "@metamask/bridge-controller": "^84.1.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/preferences-controller": "^24.0.0",
     "@metamask/sentinel-api-service": "^2.5.0",
