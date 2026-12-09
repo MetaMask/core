@@ -207,6 +207,15 @@ describe('createFormatters with userCurrency', () => {
       ).toBe('$100.00');
     });
 
+    it('treats an undefined call currency display as not set', () => {
+      expect(formatCurrency(100, 'USD', { currencyDisplay: undefined })).toBe(
+        'US$100.00',
+      );
+      expect(formatCurrency(100, 'ARS', { currencyDisplay: undefined })).toBe(
+        `ARS${NBSP}100.00`,
+      );
+    });
+
     it('leaves an invalid currency code as a plain number', () => {
       expect(formatCurrency(100, 'USDC')).toBe('100.00');
     });
@@ -276,6 +285,69 @@ describe('createFormatters with userCurrency', () => {
     },
   ])(
     'formats $currency for a $userCurrency user in $locale without a bare shared sign',
+    ({ locale, userCurrency, currency, expected }) => {
+      const { formatCurrency } = createFormatters({
+        locale,
+        currencyDisplay: 'narrowSymbol',
+        userCurrency,
+      });
+
+      expect(formatCurrency(100, currency)).toBe(expected);
+    },
+  );
+
+  it.each([
+    {
+      locale: 'en',
+      userCurrency: 'SEK',
+      currency: 'NOK',
+      expected: `NOK${NBSP}100.00`,
+    },
+    {
+      locale: 'en',
+      userCurrency: 'NOK',
+      currency: 'SEK',
+      expected: `SEK${NBSP}100.00`,
+    },
+    {
+      locale: 'en',
+      userCurrency: 'GBP',
+      currency: 'GIP',
+      expected: `GIP${NBSP}100.00`,
+    },
+    {
+      locale: 'en',
+      userCurrency: 'GIP',
+      currency: 'GBP',
+      expected: `GBP${NBSP}100.00`,
+    },
+    {
+      locale: 'sv',
+      userCurrency: 'SEK',
+      currency: 'NOK',
+      expected: `100,00${NBSP}NOK`,
+    },
+    // The user's own currency and unrelated users keep the symbol.
+    {
+      locale: 'en',
+      userCurrency: 'SEK',
+      currency: 'SEK',
+      expected: `kr${NBSP}100.00`,
+    },
+    {
+      locale: 'en',
+      userCurrency: 'USD',
+      currency: 'SEK',
+      expected: `kr${NBSP}100.00`,
+    },
+    {
+      locale: 'en',
+      userCurrency: 'ETH',
+      currency: 'GBP',
+      expected: '£100.00',
+    },
+  ])(
+    'formats $currency for a $userCurrency user in $locale without the symbol of the user currency',
     ({ locale, userCurrency, currency, expected }) => {
       const { formatCurrency } = createFormatters({
         locale,

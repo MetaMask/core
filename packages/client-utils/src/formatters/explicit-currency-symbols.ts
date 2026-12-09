@@ -72,12 +72,14 @@ export function isSameCurrency(first: string, second: string): boolean {
  * Work out how to show a currency other than the user's so its symbol cannot
  * be read as another currency. Only currencies whose sign is shared change:
  * `$100.00` becomes `US$100.00`, and a peso printed as `$` becomes `ARS`.
- * A symbol of its own (`€`, `₺`) is left alone. Cached per locale, currency
- * and display.
+ * So does a currency printed with the user's own symbol: `kr` for NOK becomes
+ * `NOK` for a SEK user. A symbol of its own (`€`, `₺`) is left alone. Cached
+ * per locale, currency, user currency and display.
  *
  * @param formatOne - Formats 1 in a currency with a `currencyDisplay`.
  * @param locale - The locale.
  * @param currency - The currency code.
+ * @param userCurrency - The user's currency code.
  * @param configDisplay - The formatters' own `currencyDisplay`.
  * @returns The display to use, or undefined to format as usual.
  */
@@ -85,14 +87,21 @@ export function getOtherCurrencyDisplay(
   formatOne: FormatOne,
   locale: string,
   currency: string,
+  userCurrency: string,
   configDisplay: SymbolDisplay,
 ): OtherCurrencyDisplay | undefined {
   const code = currency.toUpperCase();
-  const key = `${locale}_${code}_${configDisplay ?? 'symbol'}`;
+  const userCode = userCurrency.toUpperCase();
+  const key = `${locale}_${code}_${userCode}_${configDisplay ?? 'symbol'}`;
   if (displayCache.has(key)) {
     return displayCache.get(key);
   }
-  const display = findOtherCurrencyDisplay(formatOne, code, configDisplay);
+  const display = findOtherCurrencyDisplay(
+    formatOne,
+    code,
+    userCode,
+    configDisplay,
+  );
   displayCache.set(key, display);
   return display;
 }
@@ -102,12 +111,14 @@ export function getOtherCurrencyDisplay(
  *
  * @param formatOne - Formats 1 in a currency with a `currencyDisplay`.
  * @param code - The currency code, in upper case.
+ * @param userCode - The user's currency code, in upper case.
  * @param configDisplay - The formatters' own `currencyDisplay`.
  * @returns The display to use, or undefined to format as usual.
  */
 function findOtherCurrencyDisplay(
   formatOne: FormatOne,
   code: string,
+  userCode: string,
   configDisplay: SymbolDisplay,
 ): OtherCurrencyDisplay | undefined {
   // Anything else makes Intl throw; the caller already handles that.
@@ -117,11 +128,18 @@ function findOtherCurrencyDisplay(
   // Read from real output, since Hermes on iOS has no `formatToParts`.
   const readSymbol = (
     currencyDisplay: Intl.NumberFormatOptions['currencyDisplay'],
-  ): string => formatOne(code, currencyDisplay).replace(NOT_SYMBOL_TEXT, '');
+    currency = code,
+  ): string =>
+    formatOne(currency, currencyDisplay).replace(NOT_SYMBOL_TEXT, '');
 
   const explicit = EXPLICIT_CURRENCY_SYMBOLS[code];
   if (explicit === undefined) {
-    return SHARED_SIGNS.has(readSymbol(configDisplay))
+    const symbol = readSymbol(configDisplay);
+    const isUserSymbol =
+      symbol !== '' &&
+      ISO_CURRENCY_CODE.test(userCode) &&
+      symbol === readSymbol(configDisplay, userCode);
+    return SHARED_SIGNS.has(symbol) || isUserSymbol
       ? { currencyDisplay: 'code' }
       : undefined;
   }

@@ -298,6 +298,7 @@ function getOtherCurrencyDisplayFor(
       ),
     locale,
     currency,
+    userCurrency,
     currencyDisplay,
   );
 }
@@ -315,14 +316,17 @@ function formatCurrency(
   const {
     minThreshold,
     trailingZeroDisplay = config.trailingZeroDisplay,
+    currencyDisplay: callCurrencyDisplay,
     ...callOptions
   } = options;
   const otherCurrency =
-    callOptions.currencyDisplay === undefined
+    callCurrencyDisplay === undefined
       ? getOtherCurrencyDisplayFor(config, currency)
       : undefined;
   const currencyDisplay =
-    otherCurrency?.currencyDisplay ?? config.currencyDisplay;
+    callCurrencyDisplay ??
+    otherCurrency?.currencyDisplay ??
+    config.currencyDisplay;
   const intlOptions: NumberFormatOptions = {
     style: 'currency',
     currency,
