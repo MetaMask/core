@@ -415,6 +415,25 @@ describe('server-quotes', () => {
     expect(result[0].isInputBased).toBe(false);
   });
 
+  it('requests a declared non-EVM target asset', async () => {
+    const targetAssetIdOverride =
+      'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp/slip44:501';
+
+    await getServerQuotes({
+      accountSupports7702: true,
+      from: FROM_MOCK,
+      messenger,
+      requests: [{ ...QUOTE_REQUEST_MOCK, targetAssetIdOverride }],
+      transaction: TRANSACTION_META_MOCK,
+    });
+
+    expect(fetchServerQuoteMock).toHaveBeenCalledWith(
+      messenger,
+      expect.objectContaining({ targetAsset: targetAssetIdOverride }),
+      undefined,
+    );
+  });
+
   it('requests the Lighter perps asset when the target asset is Lighter, leaving the payment override free', async () => {
     vi.mocked(processLighterRequest).mockResolvedValue({
       recipient: '770167',

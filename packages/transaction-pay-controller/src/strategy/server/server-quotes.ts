@@ -54,6 +54,7 @@ import {
   buildCaipAssetType,
   getEvmQuoteSource,
   getTokenFiatRate,
+  isPerpsBalanceAsset,
 } from '../../utils/token.js';
 import { getQuotePricing, TradeType } from '../../utils/trade-type.js';
 import { isQuoteError, QuoteError } from '../../utils/validation.js';
@@ -385,7 +386,7 @@ async function buildServerQuoteRequest(
           normalizedRequest,
         )
       : normalizedRequest.sourceAssetId,
-    targetAsset: buildServerAsset(
+    targetAsset: getServerTargetAsset(
       targetChainId,
       targetTokenAddress,
       normalizedRequest,
@@ -588,6 +589,32 @@ async function applyDepositWalletOverrides(
   body.sender = depositWallet;
   body.refundTo = depositWallet;
   body.useDepositAddress = true;
+}
+
+/**
+ * Get the CAIP-19 asset ID of the target the server intents API should quote.
+ *
+ * A declared target asset, such as a Solana token, is quoted directly, while
+ * the target chain and token address only stand in for it. Perps balances
+ * keep their own mapping in {@link buildServerAsset}.
+ *
+ * @param chainId - Chain ID of the target token.
+ * @param tokenAddress - Address of the target token.
+ * @param request - The normalized quote request.
+ * @returns CAIP-19 asset ID.
+ */
+function getServerTargetAsset(
+  chainId: Hex,
+  tokenAddress: Hex,
+  request: QuoteRequest,
+): CaipAssetType {
+  const { targetAssetIdOverride } = request;
+
+  if (targetAssetIdOverride && !isPerpsBalanceAsset(targetAssetIdOverride)) {
+    return targetAssetIdOverride;
+  }
+
+  return buildServerAsset(chainId, tokenAddress, request);
 }
 
 /**

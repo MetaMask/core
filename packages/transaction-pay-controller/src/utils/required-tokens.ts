@@ -7,14 +7,19 @@ import { createModuleLogger } from '@metamask/utils';
 
 import { projectLogger } from '../logger.js';
 import type {
+  FiatRates,
   TransactionPayControllerMessenger,
   TransactionPayRequiredToken,
 } from '../types.js';
 import {
   computeTokenAmounts,
+  getAssetFiatRate,
+  getAssetInfo,
+  getEvmAsset,
   getTokenBalance,
   getTokenFiatRate,
   getTokenInfo,
+  isPerpsBalanceAsset,
 } from './token.js';
 
 const log = createModuleLogger(projectLogger, 'required-tokens');
@@ -132,18 +137,21 @@ function buildRequiredToken(
   messenger: TransactionPayControllerMessenger,
   assetId?: CaipAssetType,
 ): TransactionPayRequiredToken | undefined {
-  const { chainId, txParams } = transaction;
-  const from = txParams.from as Hex;
+  const { chainId } = transaction;
 
-  const { decimals: tokenDecimals, symbol } =
-    getTokenInfo(messenger, tokenAddress, chainId) ?? {};
+  const { fiatRates, info, tokenBalance } = getRequiredTokenData(
+    transaction,
+    tokenAddress,
+    messenger,
+    assetId,
+  );
 
-  const fiatRates = getTokenFiatRate(messenger, tokenAddress, chainId);
-  const tokenBalance = getTokenBalance(messenger, from, chainId, tokenAddress);
+  const { decimals: tokenDecimals, symbol } = info ?? {};
 
   if (tokenDecimals === undefined || !symbol || fiatRates === undefined) {
     log('Missing token data', {
       transactionId: transaction.id,
+      assetId,
       chainId,
       tokenAddress,
       missing: {
@@ -185,6 +193,47 @@ function buildRequiredToken(
     decimals: tokenDecimals,
     skipIfBalance: false,
     symbol,
+  };
+}
+
+/**
+ * Get the info, fiat rates and balance of a required token.
+ *
+ * A declared non-EVM asset, such as a Solana token, is looked up by its asset
+ * ID with no balance, as `tokenAddress` only stands in for it. Perps balances
+ * are not in `AssetsController`, so they are looked up by `tokenAddress`.
+ *
+ * @param transaction - Transaction metadata.
+ * @param tokenAddress - Token address on the transaction chain.
+ * @param messenger - Controller messenger.
+ * @param assetId - CAIP-19 asset type declared by the client, if any.
+ * @returns The token info, fiat rates and raw balance.
+ */
+function getRequiredTokenData(
+  transaction: TransactionMeta,
+  tokenAddress: Hex,
+  messenger: TransactionPayControllerMessenger,
+  assetId?: CaipAssetType,
+): {
+  fiatRates: FiatRates | undefined;
+  info: { decimals: number; symbol: string } | undefined;
+  tokenBalance: string;
+} {
+  if (assetId && !getEvmAsset(assetId) && !isPerpsBalanceAsset(assetId)) {
+    return {
+      fiatRates: getAssetFiatRate(messenger, assetId),
+      info: getAssetInfo(messenger, assetId),
+      tokenBalance: '0',
+    };
+  }
+
+  const { chainId, txParams } = transaction;
+  const from = txParams.from as Hex;
+
+  return {
+    fiatRates: getTokenFiatRate(messenger, tokenAddress, chainId),
+    info: getTokenInfo(messenger, tokenAddress, chainId),
+    tokenBalance: getTokenBalance(messenger, from, chainId, tokenAddress),
   };
 }
 
