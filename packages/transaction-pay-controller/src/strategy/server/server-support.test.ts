@@ -1,9 +1,15 @@
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import { TransactionType } from '@metamask/transaction-controller';
-import type { CaipAssetType } from '@metamask/utils';
+import type { CaipAssetType, Hex } from '@metamask/utils';
 import { describe, expect, it } from 'vitest';
 
-import type { QuoteRequest } from '../../types.js';
+import {
+  buildStrategyRequest,
+  STRATEGY_REQUEST_PAYMENT_TOKEN_MOCK,
+  STRATEGY_REQUEST_REQUIRED_TOKEN_MOCK,
+} from '../../../tests/strategy-request.js';
+import type { PayStrategyGetQuotesRequest } from '../../types.js';
+import { getPostQuoteDestinationToken } from '../../utils/token.js';
 import {
   DEFAULT_SERVER_ENABLED_TRANSACTION_TYPES,
   getServerUnsupportedReason,
@@ -17,39 +23,89 @@ const TRANSACTION_MOCK = {
   type: TransactionType.perpsDeposit,
 } as TransactionMeta;
 
-const TRUE_EXACT_OUTPUT_REQUEST_MOCK = {
-  from: '0x1234567890123456789012345678901234567890',
-  isTrueExactOutput: true,
-  sourceAccountId: 'eip155:1:0x1234567890123456789012345678901234567890',
-  sourceAssetId: 'eip155:1/erc20:0x0000000000000000000000000000000000000001',
-  sourceBalanceRaw: '1000000',
-  sourceTokenAmount: '1000',
-  targetAmountMinimum: '900',
-  targetChainId: '0x2105',
-  targetTokenAddress: '0x0000000000000000000000000000000000000002',
-} as QuoteRequest;
+/**
+ * Build a true exact output strategy quote request.
+ *
+ * @returns The strategy quote request.
+ */
+function buildTrueExactOutputRequest(): PayStrategyGetQuotesRequest {
+  return buildStrategyRequest({ transactionData: { isTrueExactOutput: true } });
+}
+
+/**
+ * Build a post-quote strategy quote request whose destination is an asset.
+ *
+ * @param destinationAssetId - CAIP-19 asset type of the destination.
+ * @returns The strategy quote request.
+ */
+function buildPostQuoteRequest(
+  destinationAssetId: CaipAssetType,
+): PayStrategyGetQuotesRequest {
+  const paymentToken = {
+    ...STRATEGY_REQUEST_PAYMENT_TOKEN_MOCK,
+    assetId: destinationAssetId,
+  };
+
+  return buildStrategyRequest({
+    transactionData: {
+      isPostQuote: true,
+      paymentToken,
+      sourceAmounts: [
+        {
+          sourceAmountHuman: '1',
+          sourceAmountRaw: '1000000',
+          sourceBalanceRaw: '1000000',
+          sourceChainId: '0x89',
+          sourceTokenAddress: '0x3c499c542cef5e3811e1192ce70d8cc03d5c3359',
+          targetTokenAddress: getPostQuoteDestinationToken(paymentToken)
+            ?.address as Hex,
+        },
+      ],
+      tokens: [],
+    },
+  });
+}
+
+/**
+ * Build a standard strategy quote request paid from an asset.
+ *
+ * @param paymentAssetId - CAIP-19 asset type of the payment token.
+ * @returns The strategy quote request.
+ */
+function buildPaymentRequest(
+  paymentAssetId: CaipAssetType,
+): PayStrategyGetQuotesRequest {
+  return buildStrategyRequest({
+    transactionData: {
+      paymentToken: {
+        ...STRATEGY_REQUEST_PAYMENT_TOKEN_MOCK,
+        assetId: paymentAssetId,
+      },
+    },
+  });
+}
 
 /**
  * Invoke the util with sensible defaults for a supported perps deposit.
  *
  * @param overrides - Values to override on the default arguments.
  * @param overrides.enabledTransactionTypes - Allowlisted transaction types.
- * @param overrides.requests - Quote requests for the transaction.
+ * @param overrides.request - Strategy quote request.
  * @param overrides.transaction - Parent transaction.
  * @returns The unsupported reason, if any.
  */
 function getReason({
   enabledTransactionTypes = [TransactionType.perpsDeposit],
-  requests,
+  request,
   transaction = TRANSACTION_MOCK,
 }: {
   enabledTransactionTypes?: TransactionType[];
-  requests?: QuoteRequest[];
+  request?: PayStrategyGetQuotesRequest;
   transaction?: TransactionMeta;
 } = {}): ServerUnsupportedReason | undefined {
   return getServerUnsupportedReason({
     enabledTransactionTypes,
-    requests,
+    request,
     transaction,
   });
 }
@@ -105,14 +161,14 @@ describe('server-support', () => {
       expect(
         getReason({
           enabledTransactionTypes: [],
-          requests: [TRUE_EXACT_OUTPUT_REQUEST_MOCK],
+          request: buildTrueExactOutputRequest(),
         }),
       ).toBe(ServerUnsupportedReason.DisabledTransactionType);
     });
 
     it('returns undefined for a true exact output request whose flow is allowlisted', () => {
       expect(
-        getReason({ requests: [TRUE_EXACT_OUTPUT_REQUEST_MOCK] }),
+        getReason({ request: buildTrueExactOutputRequest() }),
       ).toBeUndefined();
     });
 
@@ -124,7 +180,9 @@ describe('server-support', () => {
       (_title, overrides) => {
         expect(
           getReason({
-            requests: [{ ...TRUE_EXACT_OUTPUT_REQUEST_MOCK, ...overrides }],
+            request: buildStrategyRequest({
+              transactionData: { isTrueExactOutput: true, ...overrides },
+            }),
           }),
         ).toBe(ServerUnsupportedReason.UnsupportedTrueExactOutput);
       },
@@ -163,12 +221,9 @@ describe('server-support', () => {
         expect(
           getServerUnsupportedReason({
             enabledTransactionTypes: [],
-            requests: [
-              {
-                isPostQuote: true,
-                targetAssetIdOverride,
-              } as QuoteRequest,
-            ],
+            request: buildPostQuoteRequest(
+              targetAssetIdOverride as CaipAssetType,
+            ),
             transaction: {
               nestedTransactions: [{ type: TransactionType.perpsWithdraw }],
               type: TransactionType.batch,
@@ -182,12 +237,7 @@ describe('server-support', () => {
       expect(
         getServerUnsupportedReason({
           enabledTransactionTypes: [],
-          requests: [
-            {
-              isPostQuote: true,
-              targetAssetIdOverride: undefined,
-            } as QuoteRequest,
-          ],
+          request: buildPostQuoteRequest(EVM_ASSET_ID_MOCK),
           transaction: {
             type: TransactionType.perpsWithdraw,
           } as TransactionMeta,
@@ -199,12 +249,7 @@ describe('server-support', () => {
       expect(
         getServerUnsupportedReason({
           enabledTransactionTypes: [],
-          requests: [
-            {
-              isPostQuote: true,
-              targetAssetIdOverride: LIGHTER_ASSET_ID_MOCK,
-            } as QuoteRequest,
-          ],
+          request: buildPostQuoteRequest(LIGHTER_ASSET_ID_MOCK),
           transaction: {
             type: TransactionType.perpsDeposit,
           } as TransactionMeta,
@@ -216,7 +261,7 @@ describe('server-support', () => {
       expect(
         getServerUnsupportedReason({
           enabledTransactionTypes: [],
-          requests: [{ sourceAssetId: LIGHTER_ASSET_ID_MOCK } as QuoteRequest],
+          request: buildPaymentRequest(LIGHTER_ASSET_ID_MOCK),
           transaction: {
             type: TransactionType.perpsDeposit,
           } as TransactionMeta,
@@ -228,7 +273,7 @@ describe('server-support', () => {
       expect(
         getServerUnsupportedReason({
           enabledTransactionTypes: [],
-          requests: [{ isHyperliquidSource: true } as QuoteRequest],
+          request: buildPaymentRequest('hyperliq:mainnet/perps:usdc'),
           transaction: {
             type: TransactionType.perpsDeposit,
           } as TransactionMeta,
@@ -240,7 +285,7 @@ describe('server-support', () => {
       expect(
         getServerUnsupportedReason({
           enabledTransactionTypes: [],
-          requests: [{ sourceAssetId: EVM_ASSET_ID_MOCK } as QuoteRequest],
+          request: buildPaymentRequest(EVM_ASSET_ID_MOCK),
           transaction: {
             type: TransactionType.perpsDeposit,
           } as TransactionMeta,
@@ -252,14 +297,42 @@ describe('server-support', () => {
       expect(
         getServerUnsupportedReason({
           enabledTransactionTypes: [],
-          requests: [
-            {
-              isPostQuote: false,
-              targetAssetIdOverride: LIGHTER_ASSET_ID_MOCK,
-            } as QuoteRequest,
-          ],
+          request: buildStrategyRequest({
+            transactionData: {
+              tokens: [
+                {
+                  ...STRATEGY_REQUEST_REQUIRED_TOKEN_MOCK,
+                  assetId: LIGHTER_ASSET_ID_MOCK,
+                },
+              ],
+            },
+          }),
           transaction: {
             type: TransactionType.perpsWithdraw,
+          } as TransactionMeta,
+        }),
+      ).toBe(ServerUnsupportedReason.DisabledTransactionType);
+    });
+
+    it('does not support a Perps deposit that is a post-quote transfer', () => {
+      expect(
+        getServerUnsupportedReason({
+          enabledTransactionTypes: [],
+          request: buildPostQuoteRequest(LIGHTER_ASSET_ID_MOCK),
+          transaction: {
+            type: TransactionType.perpsDeposit,
+          } as TransactionMeta,
+        }),
+      ).toBe(ServerUnsupportedReason.DisabledTransactionType);
+    });
+
+    it('does not support a payment from a Perps balance outside a Perps deposit or withdraw', () => {
+      expect(
+        getServerUnsupportedReason({
+          enabledTransactionTypes: [],
+          request: buildPaymentRequest(LIGHTER_ASSET_ID_MOCK),
+          transaction: {
+            type: TransactionType.simpleSend,
           } as TransactionMeta,
         }),
       ).toBe(ServerUnsupportedReason.DisabledTransactionType);

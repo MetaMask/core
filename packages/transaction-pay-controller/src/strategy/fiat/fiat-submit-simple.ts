@@ -4,7 +4,7 @@ import { createModuleLogger } from '@metamask/utils';
 import { projectLogger } from '../../logger.js';
 import type { PayStrategyExecuteRequest, QuoteRequest } from '../../types.js';
 import { getFiatMaxRateDriftPercent } from '../../utils/feature-flags.js';
-import { getServerQuotes } from '../server/server-quotes.js';
+import { getServerQuotesForQuoteRequest } from '../server/server-quotes.js';
 import { submitServerQuotes } from '../server/server-submit.js';
 import type { FiatQuote } from './types.js';
 import { validateRelayRateDrift } from './utils.js';
@@ -51,13 +51,14 @@ export async function submitSimpleRelay({
     sourceTokenAmount: sourceAmountRaw,
   };
 
-  const relayQuotes = await getServerQuotes({
-    accountSupports7702: request.accountSupports7702,
-    from: baseRequest.from,
-    messenger,
-    requests: [relayRequest],
-    transaction,
-  });
+  const relayQuotes = await getServerQuotesForQuoteRequest(
+    {
+      accountSupports7702: request.accountSupports7702,
+      messenger,
+      transaction,
+    },
+    relayRequest,
+  );
 
   if (!relayQuotes.length) {
     throw new Error('No relay quotes returned for completed fiat order');

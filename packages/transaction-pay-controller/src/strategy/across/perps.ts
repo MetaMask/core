@@ -1,9 +1,7 @@
-import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { Hex } from '@metamask/utils';
 
 import { CHAIN_ID_HYPERCORE } from '../../constants.js';
-import type { QuoteRequest } from '../../types.js';
-import { normalizePerpsDepositRequest } from '../../utils/perps.js';
+import { getPerpsDepositTarget } from '../../utils/perps.js';
 import type { AcrossSwapApprovalResponse } from './types.js';
 
 export const ACROSS_HYPERCORE_USDC_PERPS_ADDRESS =
@@ -17,23 +15,28 @@ export const ACROSS_HYPERCORE_USDC_PERPS_ADDRESS =
 export const ACROSS_HYPERCORE_USDC_PERPS_DECIMALS = 6;
 
 /**
- * Convert the transaction-pay request into the Across route shape required for
- * direct perps deposits, targeting the HyperCore USDC-PERPS token.
+ * Get the Across route target required for direct perps deposits, targeting
+ * the HyperCore USDC-PERPS token.
  *
- * @param request - Transaction pay quote request.
- * @param transaction - Parent transaction whose calls are inspected.
- * @returns Normalized request for Across quoting.
+ * @param options - Options bag.
+ * @param options.isPostQuote - Whether this is a post-quote flow.
+ * @param options.targetAmountMinimum - Minimum amount of the target token.
+ * @param options.targetChainId - Chain ID of the target token.
+ * @param options.targetTokenAddress - Address of the target token.
+ * @param options.transaction - Parent transaction whose calls are inspected.
+ * @returns The target for Across quoting.
  */
-export function normalizeAcrossRequest(
-  request: QuoteRequest,
-  transaction: Pick<TransactionMeta, 'txParams' | 'nestedTransactions'>,
-): QuoteRequest {
-  return normalizePerpsDepositRequest(
-    request,
-    transaction,
-    ACROSS_HYPERCORE_USDC_PERPS_ADDRESS,
-    ACROSS_HYPERCORE_USDC_PERPS_DECIMALS,
-  );
+export function getAcrossPerpsTarget(
+  options: Omit<
+    Parameters<typeof getPerpsDepositTarget>[0],
+    'hypercoreUsdcAddress' | 'targetDecimals'
+  >,
+): ReturnType<typeof getPerpsDepositTarget> {
+  return getPerpsDepositTarget({
+    ...options,
+    hypercoreUsdcAddress: ACROSS_HYPERCORE_USDC_PERPS_ADDRESS,
+    targetDecimals: ACROSS_HYPERCORE_USDC_PERPS_DECIMALS,
+  });
 }
 
 /**
@@ -48,7 +51,7 @@ export function normalizeAcrossRequest(
  * @param quote - Across swap approval response.
  */
 export function validateAcrossPerpsQuote(
-  request: Pick<QuoteRequest, 'targetChainId' | 'targetTokenAddress'>,
+  request: { targetChainId: Hex; targetTokenAddress: Hex },
   quote: AcrossSwapApprovalResponse,
 ): void {
   const isPerpsDeposit =

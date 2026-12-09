@@ -1,10 +1,19 @@
+import type { AccountsControllerGetStateAction } from '@metamask/accounts-controller';
+import type { KeyringControllerGetStateAction } from '@metamask/keyring-controller';
 import { TransactionType } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { Hex } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { MockedFunction } from 'vitest';
 
 import { getMessengerMock } from '../../../tests/messenger-mock.js';
 import { mockModuleExcept } from '../../../tests/mock-module-except.js';
+import {
+  buildStrategyRequest,
+  STRATEGY_REQUEST_PAYMENT_TOKEN_MOCK,
+  STRATEGY_REQUEST_REQUIRED_TOKEN_MOCK,
+  STRATEGY_REQUEST_SOURCE_AMOUNT_MOCK,
+} from '../../../tests/strategy-request.js';
 import {
   ARBITRUM_USDC_ADDRESS,
   CHAIN_ID_ARBITRUM,
@@ -17,8 +26,13 @@ import {
 import type {
   GetDelegationTransactionCallback,
   QuoteRequest,
+  TransactionData,
   TransactionPayFees,
+  TransactionPaymentToken,
+  TransactionPayRequiredToken,
+  TransactionPaySourceAmount,
 } from '../../types.js';
+import { accountSupports7702 } from '../../utils/account.js';
 import {
   getFeatureFlags,
   getSlippage,
@@ -27,7 +41,7 @@ import {
 } from '../../utils/feature-flags.js';
 import { resolveGasStationCost } from '../../utils/gas-payment.js';
 import { calculateGasCost, getGasFee } from '../../utils/gas.js';
-import { applyHyperliquidActivationFee } from '../../utils/hyperliquid-activation.js';
+import { reserveHyperliquidActivationFee } from '../../utils/hyperliquid-activation.js';
 import { getMaxQuotes, isAtomicMaxSupported } from '../../utils/max-quote.js';
 import type { MaxQuotesRequest } from '../../utils/max-quote.js';
 import {
@@ -47,10 +61,17 @@ import {
 } from './constants.js';
 import { processLighterRequest } from './lighter.js';
 import { fetchServerQuote } from './server-api.js';
-import { getServerQuotes } from './server-quotes.js';
+import {
+  getServerQuotes,
+  getServerQuotesForQuoteRequest,
+} from './server-quotes.js';
 import { validateServerQuotes } from './server-validation.js';
 import type { ServerQuote } from './types.js';
 
+vi.mock(import('../../utils/account.js'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  accountSupports7702: vi.fn(),
+}));
 vi.mock(import('./lighter.js'), async (importOriginal) => ({
   ...(await importOriginal()),
   processLighterRequest: vi.fn(),
@@ -79,6 +100,7 @@ vi.mock(import('../../utils/token.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
     'buildCaipAssetType',
     'getEvmQuoteSource',
+    'getPostQuoteDestinationToken',
   ]),
 );
 
@@ -116,6 +138,49 @@ const QUOTE_REQUEST_MOCK: QuoteRequest = {
   targetAmountMinimum: '123',
   targetChainId: '0x2',
   targetTokenAddress: TARGET_TOKEN_ADDRESS_MOCK,
+};
+const PAYMENT_TOKEN_MOCK: TransactionPaymentToken = {
+  ...STRATEGY_REQUEST_PAYMENT_TOKEN_MOCK,
+  assetId: SOURCE_ASSET_MOCK,
+  balanceRaw: '10000000000000000000',
+};
+
+const REQUIRED_TOKEN_MOCK: TransactionPayRequiredToken = {
+  ...STRATEGY_REQUEST_REQUIRED_TOKEN_MOCK,
+  address: TARGET_TOKEN_ADDRESS_MOCK,
+  amountRaw: '123',
+  chainId: '0x2',
+};
+
+const SOURCE_AMOUNT_MOCK: TransactionPaySourceAmount = {
+  ...STRATEGY_REQUEST_SOURCE_AMOUNT_MOCK,
+  sourceAmountRaw: '1000000000000000000',
+  targetTokenAddress: REQUIRED_TOKEN_MOCK.address,
+};
+
+const TRANSACTION_DATA_MOCK: Partial<TransactionData> = {
+  paymentToken: PAYMENT_TOKEN_MOCK,
+  sourceAmounts: [SOURCE_AMOUNT_MOCK],
+  tokens: [REQUIRED_TOKEN_MOCK],
+};
+
+const DESTINATION_TOKEN_MOCK: TransactionPaymentToken = {
+  ...STRATEGY_REQUEST_PAYMENT_TOKEN_MOCK,
+  assetId: TARGET_ASSET_MOCK,
+};
+
+const POST_QUOTE_SOURCE_AMOUNT_MOCK: TransactionPaySourceAmount = {
+  ...SOURCE_AMOUNT_MOCK,
+  sourceBalanceRaw: '10000000000000000000',
+  sourceChainId: '0x1',
+  sourceTokenAddress: SOURCE_TOKEN_ADDRESS_MOCK,
+};
+
+const POST_QUOTE_TRANSACTION_DATA_MOCK: Partial<TransactionData> = {
+  isPostQuote: true,
+  paymentToken: DESTINATION_TOKEN_MOCK,
+  sourceAmounts: [POST_QUOTE_SOURCE_AMOUNT_MOCK],
+  tokens: [],
 };
 
 const FULFILLED_RESULT_MOCK = {
@@ -212,24 +277,41 @@ const DELEGATION_RESULT_MOCK = {
 } as Awaited<ReturnType<GetDelegationTransactionCallback>>;
 
 describe('server-quotes', () => {
+  const accountSupports7702Mock = vi.mocked(accountSupports7702);
   const fetchServerQuoteMock = vi.mocked(fetchServerQuote);
   const getSlippageMock = vi.mocked(getSlippage);
   const isEIP7702ChainMock = vi.mocked(isEIP7702Chain);
   const {
+    getAccountsControllerStateMock: accountsControllerStateMock,
     getControllerStateMock,
     getDelegationTransactionMock,
+    getKeyringControllerStateMock: keyringControllerStateMock,
     getPaymentOverrideDataMock,
     messenger,
     polymarketGetDepositWalletAddressMock,
   } = getMessengerMock();
+  const getAccountsControllerStateMock =
+    accountsControllerStateMock as MockedFunction<
+      AccountsControllerGetStateAction['handler']
+    >;
+  const getKeyringControllerStateMock =
+    keyringControllerStateMock as MockedFunction<
+      KeyringControllerGetStateAction['handler']
+    >;
 
   beforeEach(() => {
     vi.resetAllMocks();
+
+    accountSupports7702Mock.mockReturnValue(true);
 
     fetchServerQuoteMock.mockResolvedValue({
       results: [FULFILLED_RESULT_MOCK],
     });
     getDelegationTransactionMock.mockResolvedValue(DELEGATION_RESULT_MOCK);
+    getKeyringControllerStateMock.mockReturnValue({
+      isUnlocked: true,
+      keyrings: [],
+    });
     getSlippageMock.mockReturnValue(0.005);
     isEIP7702ChainMock.mockReturnValue(false);
     vi.mocked(isServerGaslessEnabled).mockReturnValue(true);
@@ -259,26 +341,113 @@ describe('server-quotes', () => {
     } as never);
     vi.mocked(resolveGasStationCost).mockResolvedValue({ isAvailable: false });
     vi.mocked(getMaxQuotes).mockImplementation(
-      async ({ fullRequest, getQuotes, request }) =>
-        getQuotes(request, fullRequest.transaction),
+      async ({ getQuotes, request, sourceAmountRaw, targetAmountMinimum }) =>
+        getQuotes(request, { sourceAmountRaw, targetAmountMinimum }),
     );
     vi.mocked(isAtomicMaxSupported).mockReturnValue(false);
-    vi.mocked(applyHyperliquidActivationFee).mockImplementation(
-      async (request) => request,
+    vi.mocked(reserveHyperliquidActivationFee).mockImplementation(
+      async ({ sourceAmountRaw }) => ({ sourceAmountRaw }),
     );
+  });
+
+  describe('strategy quote request', () => {
+    it('returns no quotes if there is nothing to quote', async () => {
+      const result = await getServerQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: { ...TRANSACTION_DATA_MOCK, sourceAmounts: [] },
+        }),
+      );
+
+      expect(result).toStrictEqual([]);
+      expect(fetchServerQuoteMock).not.toHaveBeenCalled();
+    });
+
+    it('returns the quote request built from the transaction data', async () => {
+      const result = await getServerQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
+
+      expect(result[0].request).toStrictEqual({
+        ...QUOTE_REQUEST_MOCK,
+        atomic: undefined,
+        hyperliquidActivationFeeUsd: undefined,
+        isMaxAmount: false,
+        paymentOverride: undefined,
+        recipient: FROM_MOCK,
+        refundTo: undefined,
+      });
+    });
+  });
+
+  describe('prebuilt quote request', () => {
+    it('returns the quote request unchanged', async () => {
+      const quoteRequest: QuoteRequest = {
+        ...QUOTE_REQUEST_MOCK,
+        isMaxAmount: false,
+        isPostQuote: false,
+        targetAmountMinimum: '456',
+      };
+
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        quoteRequest,
+      );
+
+      expect(result[0].request).toStrictEqual({
+        ...quoteRequest,
+        hyperliquidActivationFeeUsd: undefined,
+        recipient: FROM_MOCK,
+      });
+    });
+
+    it('returns a post-quote request that skips no transactions unchanged', async () => {
+      const quoteRequest: QuoteRequest = {
+        ...QUOTE_REQUEST_MOCK,
+        isMaxAmount: false,
+        isPostQuote: true,
+        skipProcessTransactions: false,
+        sourceBalanceRaw: QUOTE_REQUEST_MOCK.sourceTokenAmount,
+      };
+
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        quoteRequest,
+      );
+
+      expect(result[0].request).toStrictEqual({
+        ...quoteRequest,
+        hyperliquidActivationFeeUsd: undefined,
+        recipient: FROM_MOCK,
+      });
+    });
+
+    it('does not use max quoting', async () => {
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        { ...QUOTE_REQUEST_MOCK, isMaxAmount: true },
+      );
+
+      expect(vi.mocked(getMaxQuotes)).not.toHaveBeenCalled();
+    });
   });
 
   it('validates the normalized quotes', async () => {
     const abortController = new AbortController();
 
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      signal: abortController.signal,
-      transaction: TRANSACTION_META_MOCK,
-    });
+    const result = await getServerQuotesForQuoteRequest(
+      {
+        messenger,
+        signal: abortController.signal,
+        transaction: TRANSACTION_META_MOCK,
+      },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(vi.mocked(validateServerQuotes)).toHaveBeenCalledWith({
       messenger,
@@ -288,16 +457,25 @@ describe('server-quotes', () => {
     });
   });
 
+  it('checks 7702 support for the account sending the quote', async () => {
+    await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
+
+    expect(accountSupports7702Mock).toHaveBeenCalledWith(
+      messenger,
+      QUOTE_REQUEST_MOCK.from,
+    );
+  });
+
   it('does not validate when there are no quotes', async () => {
     fetchServerQuoteMock.mockResolvedValue({ results: [] });
 
-    await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(vi.mocked(validateServerQuotes)).not.toHaveBeenCalled();
   });
@@ -308,23 +486,18 @@ describe('server-quotes', () => {
     );
 
     await expect(
-      getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      }),
+      getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        QUOTE_REQUEST_MOCK,
+      ),
     ).rejects.toThrow('Quote simulation failed');
   });
 
   it('maps transactions without bundled calls to EXACT_INPUT quote requests', async () => {
-    await getServerQuotes({
-      accountSupports7702: true,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(fetchServerQuoteMock).toHaveBeenCalledWith(
       messenger,
@@ -347,18 +520,13 @@ describe('server-quotes', () => {
       recipient: '770167',
     });
 
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [
-        {
-          ...QUOTE_REQUEST_MOCK,
-          paymentOverride: PaymentOverride.PerpsLighter,
-        },
-      ],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    const result = await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      {
+        ...QUOTE_REQUEST_MOCK,
+        paymentOverride: PaymentOverride.PerpsLighter,
+      },
+    );
 
     expect(fetchServerQuoteMock).toHaveBeenCalledWith(
       messenger,
@@ -385,21 +553,19 @@ describe('server-quotes', () => {
       recipient: '770167',
     });
 
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [
-        {
-          ...QUOTE_REQUEST_MOCK,
+    const result = await getServerQuotes(
+      buildStrategyRequest({
+        messenger,
+        transaction: {
+          ...TRANSACTION_META_MOCK,
+          type: TransactionType.perpsLighterDepositAndOrder,
+        },
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
           paymentOverride: PaymentOverride.PerpsLighter,
         },
-      ],
-      transaction: {
-        ...TRANSACTION_META_MOCK,
-        type: TransactionType.perpsLighterDepositAndOrder,
-      },
-    });
+      }),
+    );
 
     expect(fetchServerQuoteMock).toHaveBeenCalledWith(
       messenger,
@@ -420,19 +586,19 @@ describe('server-quotes', () => {
       recipient: '770167',
     });
 
-    await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [
-        {
-          ...QUOTE_REQUEST_MOCK,
+    await getServerQuotes(
+      buildStrategyRequest({
+        messenger,
+        transaction: TRANSACTION_META_MOCK,
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
           paymentOverride: PaymentOverride.MoneyAccount,
-          targetAssetIdOverride: 'lighter:mainnet/perps:usdc',
+          tokens: [
+            { ...REQUIRED_TOKEN_MOCK, assetId: 'lighter:mainnet/perps:usdc' },
+          ],
         },
-      ],
-      transaction: TRANSACTION_META_MOCK,
-    });
+      }),
+    );
 
     expect(fetchServerQuoteMock).toHaveBeenCalledWith(
       messenger,
@@ -454,24 +620,34 @@ describe('server-quotes', () => {
 
   it('requests the Lighter perps asset as the source of a flow that is not post-quote, for the account of the payer', async () => {
     const payer = '0x3333333333333333333333333333333333333333' as Hex;
+    const payerAccountId = 'payer-account-id';
+
+    getAccountsControllerStateMock.mockReturnValue({
+      accountIdByAddress: {},
+      internalAccounts: {
+        accounts: {
+          [payerAccountId]: { address: payer, scopes: ['eip155:0'] },
+        },
+      },
+    } as never);
     vi.mocked(processLighterRequest).mockResolvedValue({
       sender: '770167',
     });
 
-    await getServerQuotes({
-      accountSupports7702: true,
-      from: payer,
-      messenger,
-      requests: [
-        {
-          ...QUOTE_REQUEST_MOCK,
-          from: payer,
-          sourceAccountId: `lighter:mainnet:${payer}`,
-          sourceAssetId: 'lighter:mainnet/perps:usdc',
+    await getServerQuotes(
+      buildStrategyRequest({
+        messenger,
+        transaction: TRANSACTION_META_MOCK,
+        transactionData: {
+          ...TRANSACTION_DATA_MOCK,
+          accountOverride: payerAccountId,
+          paymentToken: {
+            ...PAYMENT_TOKEN_MOCK,
+            assetId: 'lighter:mainnet/perps:usdc',
+          },
         },
-      ],
-      transaction: TRANSACTION_META_MOCK,
-    });
+      }),
+    );
 
     expect(fetchServerQuoteMock).toHaveBeenCalledWith(
       messenger,
@@ -497,20 +673,21 @@ describe('server-quotes', () => {
       sender: '770167',
     });
 
-    await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [
-        {
-          ...QUOTE_REQUEST_MOCK,
-          isPostQuote: true,
-          sourceAccountId: `lighter:mainnet:${FROM_MOCK}`,
-          sourceAssetId: 'lighter:mainnet/perps:usdc',
+    await getServerQuotes(
+      buildStrategyRequest({
+        messenger,
+        transaction: TRANSACTION_META_MOCK,
+        transactionData: {
+          ...POST_QUOTE_TRANSACTION_DATA_MOCK,
+          sourceAmounts: [
+            {
+              ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+              sourceAssetId: 'lighter:mainnet/perps:usdc',
+            },
+          ],
         },
-      ],
-      transaction: TRANSACTION_META_MOCK,
-    });
+      }),
+    );
 
     expect(fetchServerQuoteMock).toHaveBeenCalledWith(
       messenger,
@@ -539,20 +716,21 @@ describe('server-quotes', () => {
       usdRate: '1.5',
     });
 
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [
-        {
-          ...QUOTE_REQUEST_MOCK,
-          isPostQuote: true,
-          sourceAccountId: `lighter:mainnet:${FROM_MOCK}`,
-          sourceAssetId: 'lighter:mainnet/perps:usdc',
+    const result = await getServerQuotes(
+      buildStrategyRequest({
+        messenger,
+        transaction: TRANSACTION_META_MOCK,
+        transactionData: {
+          ...POST_QUOTE_TRANSACTION_DATA_MOCK,
+          sourceAmounts: [
+            {
+              ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+              sourceAssetId: 'lighter:mainnet/perps:usdc',
+            },
+          ],
         },
-      ],
-      transaction: TRANSACTION_META_MOCK,
-    });
+      }),
+    );
 
     expect(getTokenFiatRate).toHaveBeenCalledTimes(1);
     expect(getTokenFiatRate).toHaveBeenCalledWith(
@@ -593,20 +771,21 @@ describe('server-quotes', () => {
         ],
       });
 
-      const quotes = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
-            sourceAccountId: `lighter:mainnet:${FROM_MOCK}`,
-            sourceAssetId: 'lighter:mainnet/perps:usdc',
+      const quotes = await getServerQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
+            sourceAmounts: [
+              {
+                ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+                sourceAssetId: 'lighter:mainnet/perps:usdc',
+              },
+            ],
           },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+        }),
+      );
 
       return quotes[0].fees;
     }
@@ -639,40 +818,36 @@ describe('server-quotes', () => {
         ],
       });
 
-      const quotes = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
-            sourceAccountId: `lighter:mainnet:${FROM_MOCK}`,
-            sourceAssetId: 'lighter:mainnet/perps:usdc',
+      const quotes = await getServerQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
+            sourceAmounts: [
+              {
+                ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+                sourceAssetId: 'lighter:mainnet/perps:usdc',
+              },
+            ],
           },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+        }),
+      );
 
       expect(quotes[0].original.sender).toBe('770167');
     });
   });
 
   it('requests native tokens as SLIP-44 assets', async () => {
-    await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [
-        {
-          ...QUOTE_REQUEST_MOCK,
-          sourceAccountId: `eip155:137:${FROM_MOCK}`,
-          sourceAssetId: 'eip155:137/slip44:966',
-          targetTokenAddress: NATIVE_TOKEN_ADDRESS,
-        },
-      ],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      {
+        ...QUOTE_REQUEST_MOCK,
+        sourceAccountId: `eip155:137:${FROM_MOCK}`,
+        sourceAssetId: 'eip155:137/slip44:966',
+        targetTokenAddress: NATIVE_TOKEN_ADDRESS,
+      },
+    );
 
     expect(fetchServerQuoteMock).toHaveBeenCalledWith(
       messenger,
@@ -685,12 +860,10 @@ describe('server-quotes', () => {
   });
 
   it('maps max-amount transactions to input-based EXACT_INPUT quotes', async () => {
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      messenger,
-      requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    const result = await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      { ...QUOTE_REQUEST_MOCK, isMaxAmount: true },
+    );
 
     expect(result[0].isInputBased).toBe(true);
     expect(fetchServerQuoteMock).toHaveBeenCalledWith(
@@ -704,15 +877,15 @@ describe('server-quotes', () => {
   });
 
   it('requests an exact output on the target amount to the transfer recipient when isTrueExactOutput is set', async () => {
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
-      transaction: {
-        txParams: { data: TOKEN_TRANSFER_DATA_MOCK, from: FROM_MOCK },
-      } as TransactionMeta,
-    });
+    const result = await getServerQuotesForQuoteRequest(
+      {
+        messenger,
+        transaction: {
+          txParams: { data: TOKEN_TRANSFER_DATA_MOCK, from: FROM_MOCK },
+        } as TransactionMeta,
+      },
+      { ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true },
+    );
 
     const body = fetchServerQuoteMock.mock.calls[0][1];
 
@@ -729,13 +902,10 @@ describe('server-quotes', () => {
   });
 
   it('omits useTrueExactOutput from the request when isTrueExactOutput is not set', async () => {
-    await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(fetchServerQuoteMock.mock.calls[0][1]).not.toHaveProperty(
       'useTrueExactOutput',
@@ -743,14 +913,15 @@ describe('server-quotes', () => {
   });
 
   it('decodes ERC-20 transfer calldata and uses the transfer recipient', async () => {
-    await getServerQuotes({
-      accountSupports7702: true,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: {
-        txParams: { data: TOKEN_TRANSFER_DATA_MOCK },
-      } as TransactionMeta,
-    });
+    await getServerQuotesForQuoteRequest(
+      {
+        messenger,
+        transaction: {
+          txParams: { data: TOKEN_TRANSFER_DATA_MOCK },
+        } as TransactionMeta,
+      },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(fetchServerQuoteMock).toHaveBeenCalledWith(
       messenger,
@@ -761,17 +932,17 @@ describe('server-quotes', () => {
   });
 
   it('pays ordinary post-quote withdrawals to the selected receiving account', async () => {
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [{ ...QUOTE_REQUEST_MOCK, isPostQuote: true }],
-      transaction: {
-        ...TRANSACTION_META_MOCK,
-        nestedTransactions: [{ data: TOKEN_TRANSFER_DATA_MOCK }],
-        txParams: { from: OVERRIDE_RECIPIENT_MOCK },
+    const result = await getServerQuotesForQuoteRequest(
+      {
+        messenger,
+        transaction: {
+          ...TRANSACTION_META_MOCK,
+          nestedTransactions: [{ data: TOKEN_TRANSFER_DATA_MOCK }],
+          txParams: { from: OVERRIDE_RECIPIENT_MOCK },
+        },
       },
-    });
+      { ...QUOTE_REQUEST_MOCK, isPostQuote: true },
+    );
 
     expect(fetchServerQuoteMock.mock.calls[0][1].recipient).toBe(FROM_MOCK);
     expect(result[0].request.recipient).toBe(FROM_MOCK);
@@ -784,16 +955,16 @@ describe('server-quotes', () => {
       const MONEY_ACCOUNT_MOCK =
         '0xaaaa000000000000000000000000000000000001' as Hex;
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, recipient }],
-        transaction: {
-          nestedTransactions: [{ data: '0x1234' }],
-          txParams: { from: MONEY_ACCOUNT_MOCK },
-        } as TransactionMeta,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        {
+          messenger,
+          transaction: {
+            nestedTransactions: [{ data: '0x1234' }],
+            txParams: { from: MONEY_ACCOUNT_MOCK },
+          } as TransactionMeta,
+        },
+        { ...QUOTE_REQUEST_MOCK, recipient },
+      );
 
       expect(fetchServerQuoteMock).toHaveBeenCalledWith(
         messenger,
@@ -817,15 +988,16 @@ describe('server-quotes', () => {
   );
 
   it('settles on the sender when no account override is active', async () => {
-    await getServerQuotes({
-      accountSupports7702: true,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: {
-        nestedTransactions: [{ data: '0x1234' }],
-        txParams: { from: FROM_MOCK },
-      } as TransactionMeta,
-    });
+    await getServerQuotesForQuoteRequest(
+      {
+        messenger,
+        transaction: {
+          nestedTransactions: [{ data: '0x1234' }],
+          txParams: { from: FROM_MOCK },
+        } as TransactionMeta,
+      },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(fetchServerQuoteMock).toHaveBeenCalledWith(
       messenger,
@@ -835,15 +1007,16 @@ describe('server-quotes', () => {
   });
 
   it('decodes ERC-20 transfer calldata from a single nested transaction', async () => {
-    await getServerQuotes({
-      accountSupports7702: true,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: {
-        nestedTransactions: [{ data: TOKEN_TRANSFER_DATA_MOCK }],
-        txParams: {},
-      } as TransactionMeta,
-    });
+    await getServerQuotesForQuoteRequest(
+      {
+        messenger,
+        transaction: {
+          nestedTransactions: [{ data: TOKEN_TRANSFER_DATA_MOCK }],
+          txParams: {},
+        } as TransactionMeta,
+      },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(fetchServerQuoteMock).toHaveBeenCalledWith(
       messenger,
@@ -853,12 +1026,10 @@ describe('server-quotes', () => {
   });
 
   it('builds calls from delegation for complex non-transfer transactions', async () => {
-    await getServerQuotes({
-      accountSupports7702: true,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: COMPLEX_TRANSACTION_META_MOCK,
-    });
+    await getServerQuotesForQuoteRequest(
+      { messenger, transaction: COMPLEX_TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(fetchServerQuoteMock).toHaveBeenCalledWith(
       messenger,
@@ -896,12 +1067,10 @@ describe('server-quotes', () => {
       authorizationList: [],
     });
 
-    await getServerQuotes({
-      accountSupports7702: true,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: COMPLEX_TRANSACTION_META_MOCK,
-    });
+    await getServerQuotesForQuoteRequest(
+      { messenger, transaction: COMPLEX_TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(fetchServerQuoteMock).toHaveBeenCalledWith(
       messenger,
@@ -911,13 +1080,10 @@ describe('server-quotes', () => {
   });
 
   it('keeps the authorizationList on the quote when the calls are embedded', async () => {
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: COMPLEX_TRANSACTION_META_MOCK,
-    });
+    const result = await getServerQuotesForQuoteRequest(
+      { messenger, transaction: COMPLEX_TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(result[0].original.authorizationList).toStrictEqual([
       {
@@ -941,29 +1107,22 @@ describe('server-quotes', () => {
       ],
     });
 
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: COMPLEX_TRANSACTION_META_MOCK,
-    });
+    const result = await getServerQuotesForQuoteRequest(
+      { messenger, transaction: COMPLEX_TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(result[0].original).not.toHaveProperty('authorizationList');
   });
 
   it('does not build delegation calls for Hypercore transactions', async () => {
-    await getServerQuotes({
-      accountSupports7702: true,
-      messenger,
-      requests: [
-        {
-          ...QUOTE_REQUEST_MOCK,
-          targetChainId: CHAIN_ID_HYPERCORE,
-        },
-      ],
-      transaction: COMPLEX_TRANSACTION_META_MOCK,
-    });
+    await getServerQuotesForQuoteRequest(
+      { messenger, transaction: COMPLEX_TRANSACTION_META_MOCK },
+      {
+        ...QUOTE_REQUEST_MOCK,
+        targetChainId: CHAIN_ID_HYPERCORE,
+      },
+    );
 
     expect(fetchServerQuoteMock).toHaveBeenCalledWith(
       messenger,
@@ -976,12 +1135,10 @@ describe('server-quotes', () => {
   it('sets supportsGasless when the account supports 7702 and the source chain is EIP-7702-capable', async () => {
     isEIP7702ChainMock.mockReturnValue(true);
 
-    await getServerQuotes({
-      accountSupports7702: true,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(fetchServerQuoteMock).toHaveBeenCalledWith(
       messenger,
@@ -990,17 +1147,35 @@ describe('server-quotes', () => {
     );
   });
 
+  it('uses the EIP-7702 support of the quote context over the support of the account', async () => {
+    isEIP7702ChainMock.mockReturnValue(true);
+    accountSupports7702Mock.mockReturnValue(true);
+
+    await getServerQuotesForQuoteRequest(
+      {
+        accountSupports7702: false,
+        messenger,
+        transaction: TRANSACTION_META_MOCK,
+      },
+      QUOTE_REQUEST_MOCK,
+    );
+
+    expect(accountSupports7702Mock).not.toHaveBeenCalled();
+    expect(fetchServerQuoteMock).toHaveBeenCalledWith(
+      messenger,
+      expect.objectContaining({ supportsGasless: false }),
+      undefined,
+    );
+  });
+
   it('leaves supportsGasless false when the gasless flag is disabled', async () => {
     isEIP7702ChainMock.mockReturnValue(true);
     vi.mocked(isServerGaslessEnabled).mockReturnValue(false);
 
-    await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(isServerGaslessEnabled).toHaveBeenCalledWith(messenger);
     expect(fetchServerQuoteMock).toHaveBeenCalledWith(
@@ -1018,12 +1193,12 @@ describe('server-quotes', () => {
     async (_label, supports7702, eip7702Chain) => {
       isEIP7702ChainMock.mockReturnValue(eip7702Chain);
 
-      await getServerQuotes({
-        accountSupports7702: supports7702,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      accountSupports7702Mock.mockReturnValue(supports7702);
+
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        QUOTE_REQUEST_MOCK,
+      );
 
       expect(fetchServerQuoteMock).toHaveBeenCalledWith(
         messenger,
@@ -1038,12 +1213,10 @@ describe('server-quotes', () => {
       results: [REJECTED_RESULT_MOCK],
     });
 
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    const result = await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(result).toStrictEqual([]);
   });
@@ -1062,13 +1235,13 @@ describe('server-quotes', () => {
     });
 
     await expect(
-      getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      }),
+      getServerQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      ),
     ).rejects.toMatchObject({
       info: {
         message: 'Lighter USDC (Perp) transfer amount is too small',
@@ -1088,13 +1261,13 @@ describe('server-quotes', () => {
       ],
     });
 
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    const result = await getServerQuotes(
+      buildStrategyRequest({
+        messenger,
+        transaction: TRANSACTION_META_MOCK,
+        transactionData: TRANSACTION_DATA_MOCK,
+      }),
+    );
 
     expect(result).toHaveLength(1);
   });
@@ -1109,12 +1282,10 @@ describe('server-quotes', () => {
       ],
     });
 
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    const result = await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(result[0].original.gasless).toBe(true);
   });
@@ -1132,36 +1303,28 @@ describe('server-quotes', () => {
       ],
     });
 
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    const result = await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(result[0].original.signature).toBe('signature-mock');
   });
 
   it('omits signature from the normalized quote when not returned', async () => {
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      from: FROM_MOCK,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    const result = await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(result[0].original).not.toHaveProperty('signature');
   });
 
   it('normalizes network fees to zero for gasless quotes and uses the server strategy', async () => {
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    const result = await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     const { quote } = FULFILLED_RESULT_MOCK;
 
@@ -1220,12 +1383,10 @@ describe('server-quotes', () => {
       usdRate: '1.5',
     });
 
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    const result = await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     const { quote } = FULFILLED_RESULT_MOCK;
 
@@ -1243,12 +1404,10 @@ describe('server-quotes', () => {
       usdRate: '1.5',
     });
 
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    const result = await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(getTokenFiatRate).toHaveBeenCalledWith(
       messenger,
@@ -1264,16 +1423,16 @@ describe('server-quotes', () => {
   });
 
   it('filters zero target amount requests unless they are post-quote or max amount requests', async () => {
-    await getServerQuotes({
-      accountSupports7702: true,
-      messenger,
-      requests: [
-        { ...QUOTE_REQUEST_MOCK, targetAmountMinimum: '0' },
-        { ...QUOTE_REQUEST_MOCK, isPostQuote: true, targetAmountMinimum: '0' },
-        { ...QUOTE_REQUEST_MOCK, isMaxAmount: true, targetAmountMinimum: '0' },
-      ],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    for (const quoteRequest of [
+      { ...QUOTE_REQUEST_MOCK, targetAmountMinimum: '0' },
+      { ...QUOTE_REQUEST_MOCK, isPostQuote: true, targetAmountMinimum: '0' },
+      { ...QUOTE_REQUEST_MOCK, isMaxAmount: true, targetAmountMinimum: '0' },
+    ]) {
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        quoteRequest,
+      );
+    }
 
     expect(fetchServerQuoteMock).toHaveBeenCalledTimes(2);
   });
@@ -1281,12 +1440,10 @@ describe('server-quotes', () => {
   it('logs and returns empty array when fetchServerQuote throws', async () => {
     fetchServerQuoteMock.mockRejectedValue(new Error('network error'));
 
-    const result = await getServerQuotes({
-      accountSupports7702: true,
-      messenger,
-      requests: [QUOTE_REQUEST_MOCK],
-      transaction: TRANSACTION_META_MOCK,
-    });
+    const result = await getServerQuotesForQuoteRequest(
+      { messenger, transaction: TRANSACTION_META_MOCK },
+      QUOTE_REQUEST_MOCK,
+    );
 
     expect(result).toStrictEqual([]);
   });
@@ -1342,12 +1499,10 @@ describe('server-quotes', () => {
       };
 
       it('zeroes source network fees', async () => {
-        const result = await getServerQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [SAME_CHAIN_REQUEST_MOCK],
-          transaction: SPONSORED_TRANSACTION_MOCK,
-        });
+        const result = await getServerQuotesForQuoteRequest(
+          { messenger, transaction: SPONSORED_TRANSACTION_MOCK },
+          SAME_CHAIN_REQUEST_MOCK,
+        );
 
         expect(result[0].fees.sourceNetwork.estimate).toStrictEqual(
           expect.objectContaining({ raw: '0' }),
@@ -1358,12 +1513,10 @@ describe('server-quotes', () => {
       });
 
       it('reports a zero gas limit in 7702 mode', async () => {
-        const result = await getServerQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [SAME_CHAIN_REQUEST_MOCK],
-          transaction: SPONSORED_TRANSACTION_MOCK,
-        });
+        const result = await getServerQuotesForQuoteRequest(
+          { messenger, transaction: SPONSORED_TRANSACTION_MOCK },
+          SAME_CHAIN_REQUEST_MOCK,
+        );
 
         // Sponsored transactions go through the EIP-7702 gas station hook, so
         // no user-paid gas is required.
@@ -1372,49 +1525,46 @@ describe('server-quotes', () => {
       });
 
       it('skips gas estimation entirely', async () => {
-        await getServerQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [SAME_CHAIN_REQUEST_MOCK],
-          transaction: SPONSORED_TRANSACTION_MOCK,
-        });
+        await getServerQuotesForQuoteRequest(
+          { messenger, transaction: SPONSORED_TRANSACTION_MOCK },
+          SAME_CHAIN_REQUEST_MOCK,
+        );
 
         expect(vi.mocked(estimateSourceGas)).not.toHaveBeenCalled();
         expect(vi.mocked(resolveGasStationCost)).not.toHaveBeenCalled();
       });
 
       it('does not zero fees when the route is cross-chain', async () => {
-        const result = await getServerQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: SPONSORED_TRANSACTION_MOCK,
-        });
+        const result = await getServerQuotesForQuoteRequest(
+          { messenger, transaction: SPONSORED_TRANSACTION_MOCK },
+          QUOTE_REQUEST_MOCK,
+        );
 
         expect(result[0].fees.sourceNetwork.estimate).toBe(GAS_ESTIMATE_MOCK);
       });
 
       it('does not zero fees when the account cannot sign 7702 authorizations', async () => {
-        const result = await getServerQuotes({
-          accountSupports7702: false,
-          messenger,
-          requests: [SAME_CHAIN_REQUEST_MOCK],
-          transaction: SPONSORED_TRANSACTION_MOCK,
-        });
+        accountSupports7702Mock.mockReturnValue(false);
+
+        const result = await getServerQuotesForQuoteRequest(
+          { messenger, transaction: SPONSORED_TRANSACTION_MOCK },
+          SAME_CHAIN_REQUEST_MOCK,
+        );
 
         expect(result[0].fees.sourceNetwork.estimate).toBe(GAS_ESTIMATE_MOCK);
       });
 
       it('does not zero fees when the parent transaction is not sponsored', async () => {
-        const result = await getServerQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [SAME_CHAIN_REQUEST_MOCK],
-          transaction: {
-            ...SPONSORED_TRANSACTION_MOCK,
-            isGasFeeSponsored: false,
+        const result = await getServerQuotesForQuoteRequest(
+          {
+            messenger,
+            transaction: {
+              ...SPONSORED_TRANSACTION_MOCK,
+              isGasFeeSponsored: false,
+            },
           },
-        });
+          SAME_CHAIN_REQUEST_MOCK,
+        );
 
         expect(result[0].fees.sourceNetwork.estimate).toBe(GAS_ESTIMATE_MOCK);
       });
@@ -1423,12 +1573,10 @@ describe('server-quotes', () => {
     it('returns gas cost estimate and max when native balance is sufficient', async () => {
       vi.mocked(getTokenBalance).mockReturnValue('9999999999999999999999');
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        QUOTE_REQUEST_MOCK,
+      );
 
       expect(result[0].fees.sourceNetwork.estimate).toBe(GAS_ESTIMATE_MOCK);
       expect(result[0].fees.sourceNetwork.max).toBe(GAS_ESTIMATE_MOCK);
@@ -1440,12 +1588,10 @@ describe('server-quotes', () => {
         isAvailable: false,
       });
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        QUOTE_REQUEST_MOCK,
+      );
 
       expect(result[0].fees.sourceNetwork.estimate).toBe(GAS_ESTIMATE_MOCK);
     });
@@ -1457,12 +1603,10 @@ describe('server-quotes', () => {
         isAvailable: true,
       });
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        QUOTE_REQUEST_MOCK,
+      );
 
       expect(result[0].fees.sourceNetwork.estimate).toBe(GAS_ESTIMATE_MOCK);
     });
@@ -1482,12 +1626,10 @@ describe('server-quotes', () => {
         isAvailable: true,
       });
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        QUOTE_REQUEST_MOCK,
+      );
 
       expect(result[0].fees.sourceNetwork.estimate).toBe(GAS_FEE_TOKEN_COST);
       expect(result[0].fees.isSourceGasFeeToken).toBe(true);
@@ -1495,19 +1637,18 @@ describe('server-quotes', () => {
 
     it.each([true, false])(
       'passes accountSupports7702 as %s to gas station',
-      async (accountSupports7702) => {
+      async (supports7702) => {
         vi.mocked(getTokenBalance).mockReturnValue('0');
 
-        await getServerQuotes({
-          accountSupports7702,
-          from: FROM_MOCK,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        accountSupports7702Mock.mockReturnValue(supports7702);
+
+        await getServerQuotesForQuoteRequest(
+          { messenger, transaction: TRANSACTION_META_MOCK },
+          QUOTE_REQUEST_MOCK,
+        );
 
         expect(vi.mocked(resolveGasStationCost)).toHaveBeenCalledWith(
-          expect.objectContaining({ accountSupports7702 }),
+          expect.objectContaining({ accountSupports7702: supports7702 }),
         );
       },
     );
@@ -1538,16 +1679,14 @@ describe('server-quotes', () => {
         ],
       });
 
-      await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        QUOTE_REQUEST_MOCK,
+      );
 
       expect(getSourceTransactions).toHaveBeenCalledWith({
-        request: expect.objectContaining(QUOTE_REQUEST_MOCK),
+        from: QUOTE_REQUEST_MOCK.from,
+        isPostQuote: undefined,
         transaction: TRANSACTION_META_MOCK,
         transactions: [DEPOSIT_STEP_MOCK, SECOND_STEP_MOCK].map((step) => ({
           chainId: '0x1',
@@ -1572,12 +1711,10 @@ describe('server-quotes', () => {
         ],
       });
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        QUOTE_REQUEST_MOCK,
+      );
 
       expect(result[0].fees.sourceNetwork.estimate).toStrictEqual({
         fiat: '0',
@@ -1609,12 +1746,10 @@ describe('server-quotes', () => {
         ],
       });
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        QUOTE_REQUEST_MOCK,
+      );
 
       expect(result[0].fees.sourceNetwork.estimate).toBe(GAS_ESTIMATE_MOCK);
     });
@@ -1628,13 +1763,10 @@ describe('server-quotes', () => {
         totalGasLimit: 50000,
       });
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        QUOTE_REQUEST_MOCK,
+      );
 
       expect(result[0].original.client).toStrictEqual(
         expect.objectContaining({ gasLimits: [50000], is7702: true }),
@@ -1668,12 +1800,10 @@ describe('server-quotes', () => {
         ],
       });
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        QUOTE_REQUEST_MOCK,
+      );
 
       expect(result[0].fees.sourceNetwork.estimate).toBe(GAS_ESTIMATE_MOCK);
       expect(vi.mocked(calculateGasCost)).toHaveBeenCalledWith(
@@ -1698,12 +1828,10 @@ describe('server-quotes', () => {
         ],
       });
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        QUOTE_REQUEST_MOCK,
+      );
 
       expect(result[0].fees.sourceNetwork.estimate).toStrictEqual(
         expect.objectContaining({ raw: '0' }),
@@ -1740,37 +1868,28 @@ describe('server-quotes', () => {
     it('rejects a missing recipient even when the override returns empty calls', async () => {
       getPaymentOverrideDataMock.mockResolvedValue({ calls: [] });
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
-            paymentOverride: PaymentOverride.MoneyAccount,
-          },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        {
+          ...QUOTE_REQUEST_MOCK,
+          isPostQuote: true,
+          paymentOverride: PaymentOverride.MoneyAccount,
+        },
+      );
 
       expect(result).toStrictEqual([]);
       expect(fetchServerQuoteMock).not.toHaveBeenCalled();
     });
 
     it('adds override calls to server quote body when isPostQuote + MoneyAccount', async () => {
-      await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
-            paymentOverride: PaymentOverride.MoneyAccount,
-          },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        {
+          ...QUOTE_REQUEST_MOCK,
+          isPostQuote: true,
+          paymentOverride: PaymentOverride.MoneyAccount,
+        },
+      );
 
       expect(fetchServerQuoteMock).toHaveBeenCalledWith(
         messenger,
@@ -1784,18 +1903,14 @@ describe('server-quotes', () => {
     });
 
     it('prices the quote as exact output on the deposit amount', async () => {
-      await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
-            paymentOverride: PaymentOverride.MoneyAccount,
-          },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        {
+          ...QUOTE_REQUEST_MOCK,
+          isPostQuote: true,
+          paymentOverride: PaymentOverride.MoneyAccount,
+        },
+      );
 
       expect(fetchServerQuoteMock).toHaveBeenCalledWith(
         messenger,
@@ -1808,18 +1923,14 @@ describe('server-quotes', () => {
     });
 
     it('settles on the money account and carries only the deposit calls', async () => {
-      await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
-            paymentOverride: PaymentOverride.MoneyAccount,
-          },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        {
+          ...QUOTE_REQUEST_MOCK,
+          isPostQuote: true,
+          paymentOverride: PaymentOverride.MoneyAccount,
+        },
+      );
 
       // The deposit calls are delegated from the money account, so the funds
       // must settle there directly rather than on the EOA behind a forwarding
@@ -1842,18 +1953,14 @@ describe('server-quotes', () => {
         authorizationList: undefined,
       });
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
-            paymentOverride: PaymentOverride.MoneyAccount,
-          },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        {
+          ...QUOTE_REQUEST_MOCK,
+          isPostQuote: true,
+          paymentOverride: PaymentOverride.MoneyAccount,
+        },
+      );
 
       expect(result).toStrictEqual([]);
       expect(fetchServerQuoteMock).not.toHaveBeenCalled();
@@ -1875,18 +1982,14 @@ describe('server-quotes', () => {
         ],
       });
 
-      await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
-            paymentOverride: PaymentOverride.MoneyAccount,
-          },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        {
+          ...QUOTE_REQUEST_MOCK,
+          isPostQuote: true,
+          paymentOverride: PaymentOverride.MoneyAccount,
+        },
+      );
 
       expect(fetchServerQuoteMock).toHaveBeenCalledWith(
         messenger,
@@ -1906,18 +2009,14 @@ describe('server-quotes', () => {
         transactionData: {},
       });
 
-      await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
-            paymentOverride: PaymentOverride.MoneyAccount,
-          },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        {
+          ...QUOTE_REQUEST_MOCK,
+          isPostQuote: true,
+          paymentOverride: PaymentOverride.MoneyAccount,
+        },
+      );
 
       expect(getPaymentOverrideDataMock).toHaveBeenCalledWith(
         expect.objectContaining({ amount: '0' }),
@@ -1936,18 +2035,14 @@ describe('server-quotes', () => {
         authorizationList: undefined,
       });
 
-      await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
-            paymentOverride: PaymentOverride.MoneyAccount,
-          },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        {
+          ...QUOTE_REQUEST_MOCK,
+          isPostQuote: true,
+          paymentOverride: PaymentOverride.MoneyAccount,
+        },
+      );
 
       expect(fetchServerQuoteMock).toHaveBeenCalledWith(
         messenger,
@@ -1970,18 +2065,14 @@ describe('server-quotes', () => {
         authorizationList: undefined,
       });
 
-      await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
-            paymentOverride: PaymentOverride.MoneyAccount,
-          },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        {
+          ...QUOTE_REQUEST_MOCK,
+          isPostQuote: true,
+          paymentOverride: PaymentOverride.MoneyAccount,
+        },
+      );
 
       expect(fetchServerQuoteMock).toHaveBeenCalledWith(
         messenger,
@@ -1993,22 +2084,20 @@ describe('server-quotes', () => {
 
   describe('requiresSecondLeg', () => {
     it('is true when the quote could not embed the calls', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isMaxAmount: true,
-            recipient: TOKEN_TRANSFER_RECIPIENT_MOCK,
+      const result = await getServerQuotesForQuoteRequest(
+        {
+          messenger,
+          transaction: {
+            ...CONTRACT_CALL_TRANSACTION_MOCK,
+            txParams: { from: OVERRIDE_RECIPIENT_MOCK },
           },
-        ],
-        transaction: {
-          ...CONTRACT_CALL_TRANSACTION_MOCK,
-          txParams: { from: OVERRIDE_RECIPIENT_MOCK },
         },
-      });
+        {
+          ...QUOTE_REQUEST_MOCK,
+          isMaxAmount: true,
+          recipient: TOKEN_TRANSFER_RECIPIENT_MOCK,
+        },
+      );
 
       expect(result[0].requiresSecondLeg).toBe(true);
       expect(fetchServerQuoteMock.mock.calls[0][1].recipient).toBe(
@@ -2018,12 +2107,10 @@ describe('server-quotes', () => {
     });
 
     it('is true when atomic is false, and the calls are left out of the quote', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, atomic: false }],
-        transaction: CONTRACT_CALL_TRANSACTION_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: CONTRACT_CALL_TRANSACTION_MOCK },
+        { ...QUOTE_REQUEST_MOCK, atomic: false },
+      );
 
       expect(result[0].requiresSecondLeg).toBe(true);
       expect(fetchServerQuoteMock).toHaveBeenCalledWith(
@@ -2034,124 +2121,114 @@ describe('server-quotes', () => {
     });
 
     it('is false when the calls are embedded in the quote', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: CONTRACT_CALL_TRANSACTION_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: CONTRACT_CALL_TRANSACTION_MOCK },
+        QUOTE_REQUEST_MOCK,
+      );
 
       expect(result[0].requiresSecondLeg).toBe(false);
     });
 
     it('is false when there are no calls to run', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        { ...QUOTE_REQUEST_MOCK, isMaxAmount: true },
+      );
 
       expect(result[0].requiresSecondLeg).toBe(false);
     });
 
     it('is false for plain token transfers', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
-        transaction: {
-          nestedTransactions: [{ data: TOKEN_TRANSFER_DATA_MOCK }],
-          txParams: {},
-        } as TransactionMeta,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        {
+          messenger,
+          transaction: {
+            nestedTransactions: [{ data: TOKEN_TRANSFER_DATA_MOCK }],
+            txParams: {},
+          } as TransactionMeta,
+        },
+        { ...QUOTE_REQUEST_MOCK, isMaxAmount: true },
+      );
 
       expect(result[0].requiresSecondLeg).toBe(false);
     });
 
     it('is false when the nested calls carry no calldata', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
-        transaction: {
-          nestedTransactions: [{ data: '0x' }],
-          txParams: {},
-        } as TransactionMeta,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        {
+          messenger,
+          transaction: {
+            nestedTransactions: [{ data: '0x' }],
+            txParams: {},
+          } as TransactionMeta,
+        },
+        { ...QUOTE_REQUEST_MOCK, isMaxAmount: true },
+      );
 
       expect(result[0].requiresSecondLeg).toBe(false);
     });
 
     it('is false when the resolved calldata is empty', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
-        transaction: {
-          nestedTransactions: [{ data: '0x' }],
-          txParams: { data: '0x' },
-        } as TransactionMeta,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        {
+          messenger,
+          transaction: {
+            nestedTransactions: [{ data: '0x' }],
+            txParams: { data: '0x' },
+          } as TransactionMeta,
+        },
+        { ...QUOTE_REQUEST_MOCK, isMaxAmount: true },
+      );
 
       expect(result[0].requiresSecondLeg).toBe(false);
     });
 
     it('is false when the target chain is HyperCore', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isMaxAmount: true,
-            targetChainId: CHAIN_ID_HYPERCORE,
-          },
-        ],
-        transaction: CONTRACT_CALL_TRANSACTION_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: CONTRACT_CALL_TRANSACTION_MOCK },
+        {
+          ...QUOTE_REQUEST_MOCK,
+          isMaxAmount: true,
+          targetChainId: CHAIN_ID_HYPERCORE,
+        },
+      );
 
       expect(result[0].requiresSecondLeg).toBe(false);
     });
 
     it('is false when the source chain is HyperCore', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isMaxAmount: true,
-            sourceAssetId: buildCaipAssetType(
-              CHAIN_ID_HYPERCORE,
-              SOURCE_TOKEN_ADDRESS_MOCK,
-            ),
-          },
-        ],
-        transaction: CONTRACT_CALL_TRANSACTION_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: CONTRACT_CALL_TRANSACTION_MOCK },
+        {
+          ...QUOTE_REQUEST_MOCK,
+          isMaxAmount: true,
+          sourceAssetId: buildCaipAssetType(
+            CHAIN_ID_HYPERCORE,
+            SOURCE_TOKEN_ADDRESS_MOCK,
+          ),
+        },
+      );
 
       expect(result[0].requiresSecondLeg).toBe(false);
     });
 
     it('is false for perps deposits rewritten to HyperCore', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetChainId: CHAIN_ID_ARBITRUM,
-            targetTokenAddress: ARBITRUM_USDC_ADDRESS,
-          },
-        ],
-        transaction: {
-          nestedTransactions: [
-            { data: '0x1234', to: HYPERLIQUID_BRIDGE_ADDRESS_MOCK },
-          ],
-          txParams: {},
-        } as TransactionMeta,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        {
+          messenger,
+          transaction: {
+            nestedTransactions: [
+              { data: '0x1234', to: HYPERLIQUID_BRIDGE_ADDRESS_MOCK },
+            ],
+            txParams: {},
+          } as TransactionMeta,
+        },
+        {
+          ...QUOTE_REQUEST_MOCK,
+          targetChainId: CHAIN_ID_ARBITRUM,
+          targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+        },
+      );
 
       expect(fetchServerQuoteMock).toHaveBeenCalledWith(
         messenger,
@@ -2164,12 +2241,10 @@ describe('server-quotes', () => {
     });
 
     it('is false for post-quote flows, which submit the original transaction separately', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, isPostQuote: true }],
-        transaction: CONTRACT_CALL_TRANSACTION_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: CONTRACT_CALL_TRANSACTION_MOCK },
+        { ...QUOTE_REQUEST_MOCK, isPostQuote: true },
+      );
 
       expect(result[0].requiresSecondLeg).toBe(false);
     });
@@ -2181,13 +2256,10 @@ describe('server-quotes', () => {
         recipient: OVERRIDE_RECIPIENT_MOCK,
       });
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, atomic: false, isPostQuote: true }],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        { ...QUOTE_REQUEST_MOCK, atomic: false, isPostQuote: true },
+      );
 
       expect(result[0].requiresSecondLeg).toBe(true);
     });
@@ -2202,12 +2274,10 @@ describe('server-quotes', () => {
         ],
       });
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: CONTRACT_CALL_TRANSACTION_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: CONTRACT_CALL_TRANSACTION_MOCK },
+        QUOTE_REQUEST_MOCK,
+      );
 
       expect(result[0].requiresSecondLeg).toBe(true);
     });
@@ -2222,12 +2292,10 @@ describe('server-quotes', () => {
         ],
       });
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: CONTRACT_CALL_TRANSACTION_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: CONTRACT_CALL_TRANSACTION_MOCK },
+        QUOTE_REQUEST_MOCK,
+      );
 
       expect(result[0].requiresSecondLeg).toBe(false);
     });
@@ -2256,19 +2324,14 @@ describe('server-quotes', () => {
             },
           ],
         });
-        const result = await getServerQuotes({
-          accountSupports7702: true,
-          from: FROM_MOCK,
-          messenger,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
-              atomic: true,
-              recipient: TOKEN_TRANSFER_RECIPIENT_MOCK,
-            },
-          ],
-          transaction: SPONSORED_TRANSACTION_MOCK,
-        });
+        const result = await getServerQuotesForQuoteRequest(
+          { messenger, transaction: SPONSORED_TRANSACTION_MOCK },
+          {
+            ...QUOTE_REQUEST_MOCK,
+            atomic: true,
+            recipient: TOKEN_TRANSFER_RECIPIENT_MOCK,
+          },
+        );
 
         expect(fetchServerQuoteMock).toHaveBeenCalledTimes(1);
         expect(fetchServerQuoteMock).toHaveBeenCalledWith(
@@ -2298,7 +2361,7 @@ describe('server-quotes', () => {
       ],
       [
         'the account cannot sign EIP-7702 authorizations',
-        { accountSupports7702: false },
+        { supports7702: false },
       ],
       ['gas is not sponsored', { transaction: { isGasFeeSponsored: false } }],
       [
@@ -2321,27 +2384,30 @@ describe('server-quotes', () => {
       async (
         _title,
         {
-          accountSupports7702 = true,
           eip7702Chain = true,
           expectedRecipient = OVERRIDE_RECIPIENT_MOCK,
           request = {},
+          supports7702 = true,
           transaction = {},
         }: {
-          accountSupports7702?: boolean;
           eip7702Chain?: boolean;
           expectedRecipient?: Hex;
           request?: Partial<QuoteRequest>;
+          supports7702?: boolean;
           transaction?: Partial<TransactionMeta>;
         },
       ) => {
         isEIP7702ChainMock.mockReturnValue(eip7702Chain);
 
-        await getServerQuotes({
-          accountSupports7702,
-          messenger,
-          requests: [{ ...QUOTE_REQUEST_MOCK, ...request }],
-          transaction: { ...SPONSORED_TRANSACTION_MOCK, ...transaction },
-        });
+        accountSupports7702Mock.mockReturnValue(supports7702);
+
+        await getServerQuotesForQuoteRequest(
+          {
+            messenger,
+            transaction: { ...SPONSORED_TRANSACTION_MOCK, ...transaction },
+          },
+          { ...QUOTE_REQUEST_MOCK, ...request },
+        );
 
         expect(fetchServerQuoteMock).toHaveBeenCalledWith(
           messenger,
@@ -2359,15 +2425,10 @@ describe('server-quotes', () => {
 
   describe('refundTo', () => {
     it('honours the caller refund address for post-quote flows', async () => {
-      await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [
-          { ...QUOTE_REQUEST_MOCK, isPostQuote: true, refundTo: SAFE_MOCK },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        { ...QUOTE_REQUEST_MOCK, isPostQuote: true, refundTo: SAFE_MOCK },
+      );
 
       expect(fetchServerQuoteMock).toHaveBeenCalledWith(
         messenger,
@@ -2377,13 +2438,10 @@ describe('server-quotes', () => {
     });
 
     it('ignores the caller refund address when the calls are embedded', async () => {
-      await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, refundTo: SAFE_MOCK }],
-        transaction: CONTRACT_CALL_TRANSACTION_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: CONTRACT_CALL_TRANSACTION_MOCK },
+        { ...QUOTE_REQUEST_MOCK, refundTo: SAFE_MOCK },
+      );
 
       expect(fetchServerQuoteMock).toHaveBeenCalledWith(
         messenger,
@@ -2409,13 +2467,10 @@ describe('server-quotes', () => {
     });
 
     it('quotes the USDC.e unwrapped from the deposit wallet to a deposit address', async () => {
-      await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [DEPOSIT_WALLET_REQUEST_MOCK],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK },
+        DEPOSIT_WALLET_REQUEST_MOCK,
+      );
 
       expect(polymarketGetDepositWalletAddressMock).toHaveBeenCalledWith({
         eoa: FROM_MOCK,
@@ -2434,13 +2489,10 @@ describe('server-quotes', () => {
     });
 
     it('embeds no calls', async () => {
-      await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [{ ...DEPOSIT_WALLET_REQUEST_MOCK, isPostQuote: false }],
-        transaction: CONTRACT_CALL_TRANSACTION_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: CONTRACT_CALL_TRANSACTION_MOCK },
+        { ...DEPOSIT_WALLET_REQUEST_MOCK, isPostQuote: false },
+      );
 
       expect(getDelegationTransactionMock).not.toHaveBeenCalled();
       expect(fetchServerQuoteMock).toHaveBeenCalledWith(
@@ -2468,13 +2520,13 @@ describe('server-quotes', () => {
         ],
       });
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [DEPOSIT_WALLET_REQUEST_MOCK],
-        transaction: { txParams: { from: FROM_MOCK } } as TransactionMeta,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        {
+          messenger,
+          transaction: { txParams: { from: FROM_MOCK } } as TransactionMeta,
+        },
+        DEPOSIT_WALLET_REQUEST_MOCK,
+      );
 
       expect(result).toStrictEqual([]);
     });
@@ -2490,13 +2542,13 @@ describe('server-quotes', () => {
         results: [NON_GASLESS_DEPOSIT_RESULT_MOCK],
       });
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [DEPOSIT_WALLET_REQUEST_MOCK],
-        transaction: { txParams: { from: FROM_MOCK } } as TransactionMeta,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        {
+          messenger,
+          transaction: { txParams: { from: FROM_MOCK } } as TransactionMeta,
+        },
+        DEPOSIT_WALLET_REQUEST_MOCK,
+      );
 
       const zeroAmount = { fiat: '0', human: '0', raw: '0', usd: '0' };
 
@@ -2513,18 +2565,16 @@ describe('server-quotes', () => {
         results: [NON_GASLESS_DEPOSIT_RESULT_MOCK],
       });
 
-      await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [
-          {
-            ...DEPOSIT_WALLET_REQUEST_MOCK,
-            sourceBalanceRaw: DEPOSIT_WALLET_REQUEST_MOCK.sourceTokenAmount,
-          },
-        ],
-        transaction: { txParams: { from: FROM_MOCK } } as TransactionMeta,
-      });
+      await getServerQuotesForQuoteRequest(
+        {
+          messenger,
+          transaction: { txParams: { from: FROM_MOCK } } as TransactionMeta,
+        },
+        {
+          ...DEPOSIT_WALLET_REQUEST_MOCK,
+          sourceBalanceRaw: DEPOSIT_WALLET_REQUEST_MOCK.sourceTokenAmount,
+        },
+      );
 
       expect(fetchServerQuoteMock).toHaveBeenCalledTimes(1);
     });
@@ -2559,13 +2609,10 @@ describe('server-quotes', () => {
     });
 
     it('settles on the Money Account without embedding the override calls', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [NON_ATOMIC_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        NON_ATOMIC_REQUEST_MOCK,
+      );
 
       expect(fetchServerQuoteMock).toHaveBeenCalledWith(
         messenger,
@@ -2588,29 +2635,26 @@ describe('server-quotes', () => {
       const executionAccount =
         '0xaaaa000000000000000000000000000000000001' as Hex;
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [NON_ATOMIC_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          txParams: { from: executionAccount },
+      const result = await getServerQuotesForQuoteRequest(
+        {
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            txParams: { from: executionAccount },
+          },
         },
-      });
+        NON_ATOMIC_REQUEST_MOCK,
+      );
 
       expect(result).toStrictEqual([]);
       expect(fetchServerQuoteMock).not.toHaveBeenCalled();
     });
 
     it('requires the target-side vault deposit after settling a HyperCore withdrawal', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [{ ...NON_ATOMIC_REQUEST_MOCK, isHyperliquidSource: true }],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        { ...NON_ATOMIC_REQUEST_MOCK, isHyperliquidSource: true },
+      );
 
       expect(fetchServerQuoteMock.mock.calls[0][1].sourceAsset).toBe(
         SERVER_HYPERLIQUID_PERPS_USDC_ASSET,
@@ -2620,16 +2664,16 @@ describe('server-quotes', () => {
     });
 
     it('does not replace the second-leg recipient with source transfer calldata', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [NON_ATOMIC_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          nestedTransactions: [{ data: TOKEN_TRANSFER_DATA_MOCK }],
+      const result = await getServerQuotesForQuoteRequest(
+        {
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            nestedTransactions: [{ data: TOKEN_TRANSFER_DATA_MOCK }],
+          },
         },
-      });
+        NON_ATOMIC_REQUEST_MOCK,
+      );
 
       expect(fetchServerQuoteMock.mock.calls[0][1].recipient).toBe(
         OVERRIDE_RECIPIENT_MOCK,
@@ -2667,18 +2711,15 @@ describe('server-quotes', () => {
     });
 
     it('estimates gas for the original transaction and the quote steps', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [SAFE_REQUEST_MOCK],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK },
+        SAFE_REQUEST_MOCK,
+      );
 
-      const [{ request, transaction, transactions }] =
+      const [{ isPostQuote, transaction, transactions }] =
         vi.mocked(estimateSourceGas).mock.calls[0];
 
-      expect(request.isPostQuote).toBe(true);
+      expect(isPostQuote).toBe(true);
       expect(transaction).toBe(PREDICT_WITHDRAW_TRANSACTION_MOCK);
       expect(transactions.map((tx) => tx.to)).toStrictEqual([
         DEPOSIT_STEP_MOCK.to,
@@ -2689,13 +2730,10 @@ describe('server-quotes', () => {
     });
 
     it('estimates deposit routes from the Safe', async () => {
-      await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [SAFE_REQUEST_MOCK],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK },
+        SAFE_REQUEST_MOCK,
+      );
 
       expect(estimateSourceGas).toHaveBeenCalledWith(
         expect.objectContaining({ fromOverride: SAFE_MOCK }),
@@ -2715,13 +2753,10 @@ describe('server-quotes', () => {
         ],
       });
 
-      await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [SAFE_REQUEST_MOCK],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK },
+        SAFE_REQUEST_MOCK,
+      );
 
       const [{ fromOverride, transactions }] =
         vi.mocked(estimateSourceGas).mock.calls[0];
@@ -2731,13 +2766,10 @@ describe('server-quotes', () => {
     });
 
     it('looks up gas fee tokens on the Safe', async () => {
-      await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [SAFE_REQUEST_MOCK],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK },
+        SAFE_REQUEST_MOCK,
+      );
 
       expect(resolveGasStationCost).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -2788,13 +2820,10 @@ describe('server-quotes', () => {
     });
 
     it('re-quotes the same provider with gas reserved from the source amount', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [POST_QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        POST_QUOTE_REQUEST_MOCK,
+      );
 
       expect(fetchServerQuoteMock).toHaveBeenCalledTimes(2);
       expect(fetchServerQuoteMock).toHaveBeenLastCalledWith(
@@ -2817,13 +2846,10 @@ describe('server-quotes', () => {
           results: [{ ...REQUOTE_RESULT_MOCK, provider: 'across' }],
         });
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [POST_QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        POST_QUOTE_REQUEST_MOCK,
+      );
 
       expect(result[0].original.id).toBe(
         NON_GASLESS_DEPOSIT_RESULT_MOCK.quote.id,
@@ -2831,13 +2857,10 @@ describe('server-quotes', () => {
     });
 
     it('does not re-quote flows that are not post-quote', async () => {
-      await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        QUOTE_REQUEST_MOCK,
+      );
 
       expect(fetchServerQuoteMock).toHaveBeenCalledTimes(1);
     });
@@ -2847,6 +2870,16 @@ describe('server-quotes', () => {
     const MAX_REQUEST_MOCK: QuoteRequest = {
       ...QUOTE_REQUEST_MOCK,
       isMaxAmount: true,
+    };
+
+    const MAX_TRANSACTION_DATA_MOCK: Partial<TransactionData> = {
+      ...TRANSACTION_DATA_MOCK,
+      isMaxAmount: true,
+    };
+
+    const MAX_AMOUNTS_MOCK = {
+      sourceAmountRaw: MAX_REQUEST_MOCK.sourceTokenAmount,
+      targetAmountMinimum: MAX_REQUEST_MOCK.targetAmountMinimum,
     };
 
     const getMaxQuotesMock = vi.mocked(getMaxQuotes);
@@ -2859,17 +2892,16 @@ describe('server-quotes', () => {
     async function getMaxQuoteDetails(): Promise<
       ReturnType<Parameters<typeof getMaxQuotes>[0]['getQuoteDetails']>
     > {
-      await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [MAX_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getServerQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: MAX_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
-      const { fullRequest, getQuoteDetails, getQuotes, request } =
-        getMaxQuotesRequest();
-      const [quote] = await getQuotes(request, fullRequest.transaction);
+      const { getQuoteDetails, getQuotes, request } = getMaxQuotesRequest();
+      const [quote] = await getQuotes(request, MAX_AMOUNTS_MOCK);
 
       return getQuoteDetails(quote);
     }
@@ -2878,19 +2910,27 @@ describe('server-quotes', () => {
       const maxQuote = { id: 'max' } as never;
       getMaxQuotesMock.mockResolvedValue([maxQuote]);
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [MAX_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: MAX_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result).toStrictEqual([maxQuote]);
       expect(getMaxQuotesRequest()).toStrictEqual(
         expect.objectContaining({
-          fullRequest: expect.objectContaining({ messenger }),
-          request: MAX_REQUEST_MOCK,
+          request: buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: MAX_TRANSACTION_DATA_MOCK,
+          }),
+          sourceAmountRaw: MAX_REQUEST_MOCK.sourceTokenAmount,
+          sourceAssetId: MAX_REQUEST_MOCK.sourceAssetId,
+          targetAmountMinimum: MAX_REQUEST_MOCK.targetAmountMinimum,
+          targetChainId: MAX_REQUEST_MOCK.targetChainId,
+          targetTokenAddress: MAX_REQUEST_MOCK.targetTokenAddress,
         }),
       );
     });
@@ -2898,13 +2938,13 @@ describe('server-quotes', () => {
     it('returns no quotes if max quoting fails', async () => {
       getMaxQuotesMock.mockRejectedValue(new Error('Test error'));
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [MAX_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: MAX_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result).toStrictEqual([]);
     });
@@ -2968,39 +3008,40 @@ describe('server-quotes', () => {
     });
 
     it('quotes with the provided transaction', async () => {
-      await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [MAX_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getServerQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: MAX_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const { getQuotes, request } = getMaxQuotesRequest();
       const transaction = { ...TRANSACTION_META_MOCK, id: 'updated' };
-      const [quote] = await getQuotes(request, transaction);
+      const [quote] = await getQuotes(
+        { ...request, transaction },
+        MAX_AMOUNTS_MOCK,
+      );
 
       expect(quote.original.id).toBe('quote-id');
     });
 
     it('re-quotes the same provider', async () => {
-      await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [MAX_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
-
-      const { fullRequest, getQuotes, request, requote } =
-        getMaxQuotesRequest();
-      const [quote] = await getQuotes(request, fullRequest.transaction);
-
-      const requoted = await requote(
-        quote,
-        { ...quote.request, sourceTokenAmount: '500' },
-        fullRequest.transaction,
+      await getServerQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: MAX_TRANSACTION_DATA_MOCK,
+        }),
       );
+
+      const { getQuotes, request, requote } = getMaxQuotesRequest();
+      const [quote] = await getQuotes(request, MAX_AMOUNTS_MOCK);
+
+      const requoted = await requote(quote, request, {
+        ...MAX_AMOUNTS_MOCK,
+        sourceAmountRaw: '500',
+      });
 
       expect(fetchServerQuoteMock).toHaveBeenLastCalledWith(
         messenger,
@@ -3014,13 +3055,13 @@ describe('server-quotes', () => {
     });
 
     it('is not used for requests that are not max amount', async () => {
-      await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getServerQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(getMaxQuotesMock).not.toHaveBeenCalled();
     });
@@ -3039,13 +3080,13 @@ describe('server-quotes', () => {
       it('embeds calls as an exact output quote supporting deferred calls if atomic max is supported', async () => {
         isAtomicMaxSupportedMock.mockReturnValue(true);
 
-        await getServerQuotes({
-          accountSupports7702: true,
-          from: FROM_MOCK,
-          messenger,
-          requests: [{ ...MAX_REQUEST_MOCK, atomic: true }],
-          transaction: SPONSORED_TRANSACTION_MOCK,
-        });
+        await getServerQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: SPONSORED_TRANSACTION_MOCK,
+            transactionData: { ...MAX_TRANSACTION_DATA_MOCK, atomic: true },
+          }),
+        );
 
         const body = fetchServerQuoteMock.mock.calls[0][1];
 
@@ -3054,20 +3095,20 @@ describe('server-quotes', () => {
         expect(body.tradeType).toBe(TradeType.ExactOutput);
         expect(body.supportsDeferredCalls).toBe(true);
         expect(isAtomicMaxSupportedMock).toHaveBeenCalledWith({
+          isPostQuote: undefined,
           messenger,
-          request: expect.objectContaining({ isMaxAmount: true }),
-          transaction: SPONSORED_TRANSACTION_MOCK,
+          transaction: expect.objectContaining(SPONSORED_TRANSACTION_MOCK),
         });
       });
 
       it('does not embed calls if atomic max is not supported', async () => {
-        await getServerQuotes({
-          accountSupports7702: true,
-          from: FROM_MOCK,
-          messenger,
-          requests: [{ ...MAX_REQUEST_MOCK, atomic: true }],
-          transaction: SPONSORED_TRANSACTION_MOCK,
-        });
+        await getServerQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: SPONSORED_TRANSACTION_MOCK,
+            transactionData: { ...MAX_TRANSACTION_DATA_MOCK, atomic: true },
+          }),
+        );
 
         const body = fetchServerQuoteMock.mock.calls[0][1];
 
@@ -3078,15 +3119,43 @@ describe('server-quotes', () => {
       it('does not embed calls if not atomic', async () => {
         isAtomicMaxSupportedMock.mockReturnValue(true);
 
-        await getServerQuotes({
-          accountSupports7702: true,
-          from: FROM_MOCK,
-          messenger,
-          requests: [{ ...MAX_REQUEST_MOCK, atomic: false }],
-          transaction: SPONSORED_TRANSACTION_MOCK,
-        });
+        await getServerQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: SPONSORED_TRANSACTION_MOCK,
+            transactionData: { ...MAX_TRANSACTION_DATA_MOCK, atomic: false },
+          }),
+        );
 
         expect(fetchServerQuoteMock.mock.calls[0][1].calls).toBeUndefined();
+      });
+
+      it('does not embed calls if the signing keyring requires MFA', async () => {
+        isAtomicMaxSupportedMock.mockReturnValue(true);
+        getKeyringControllerStateMock.mockReturnValue({
+          isUnlocked: true,
+          keyrings: [
+            {
+              accounts: [SPONSORED_TRANSACTION_MOCK.txParams.from],
+              metadata: { id: 'mpc-money-keyring', name: 'MPC Money Keyring' },
+              type: 'MPC Money Keyring',
+            },
+          ],
+        });
+
+        const result = await getServerQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: SPONSORED_TRANSACTION_MOCK,
+            transactionData: { ...MAX_TRANSACTION_DATA_MOCK, atomic: true },
+          }),
+        );
+
+        expect(result[0].request.atomic).toBe(false);
+        expect(fetchServerQuoteMock.mock.calls[0][1].calls).toBeUndefined();
+        expect(fetchServerQuoteMock.mock.calls[0][1].tradeType).toBe(
+          TradeType.ExactInput,
+        );
       });
     });
   });
@@ -3102,67 +3171,58 @@ describe('server-quotes', () => {
       targetAmountMinimum: '0',
     };
 
-    const reserveFeeMock = async (
-      request: QuoteRequest,
-    ): Promise<QuoteRequest> => ({
-      ...request,
+    const reserveFeeMock = async (): Promise<{
+      hyperliquidActivationFeeUsd: string;
+      sourceAmountRaw: string;
+    }> => ({
       hyperliquidActivationFeeUsd: '1',
-      sourceTokenAmount: '380000000',
+      sourceAmountRaw: '380000000',
     });
 
     it('applies the fee to the HyperCore-normalized request', async () => {
       const abortController = new AbortController();
 
-      await getServerQuotes({
-        accountSupports7702: true,
+      await getServerQuotesForQuoteRequest(
+        {
+          messenger,
+          signal: abortController.signal,
+          transaction: TRANSACTION_META_MOCK,
+        },
+        HYPERLIQUID_REQUEST_MOCK,
+      );
+
+      expect(vi.mocked(reserveHyperliquidActivationFee)).toHaveBeenCalledWith({
         from: FROM_MOCK,
+        isHyperliquidSource: true,
         messenger,
-        requests: [HYPERLIQUID_REQUEST_MOCK],
         signal: abortController.signal,
+        sourceAmountRaw: '480000000',
         transaction: TRANSACTION_META_MOCK,
       });
-
-      expect(vi.mocked(applyHyperliquidActivationFee)).toHaveBeenCalledWith(
-        expect.objectContaining({
-          sourceAssetId: expect.stringMatching(
-            new RegExp(`^eip155:${Number(CHAIN_ID_HYPERCORE)}/`, 'u'),
-          ),
-          sourceTokenAmount: '480000000',
-        }),
-        messenger,
-        TRANSACTION_META_MOCK,
-        abortController.signal,
-      );
     });
 
     it('quotes the amount remaining after the fee is reserved', async () => {
-      vi.mocked(applyHyperliquidActivationFee).mockImplementation(
+      vi.mocked(reserveHyperliquidActivationFee).mockImplementation(
         reserveFeeMock,
       );
 
-      await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [HYPERLIQUID_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        HYPERLIQUID_REQUEST_MOCK,
+      );
 
       expect(fetchServerQuoteMock.mock.calls[0][1].amount).toBe('380000000');
     });
 
     it('adds the reserved fee to the provider fee', async () => {
-      vi.mocked(applyHyperliquidActivationFee).mockImplementation(
+      vi.mocked(reserveHyperliquidActivationFee).mockImplementation(
         reserveFeeMock,
       );
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [HYPERLIQUID_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        HYPERLIQUID_REQUEST_MOCK,
+      );
 
       expect(result[0].fees.provider).toStrictEqual({
         fiat: '1.25',
@@ -3172,29 +3232,23 @@ describe('server-quotes', () => {
     });
 
     it('keeps the original source amount on the quote request', async () => {
-      vi.mocked(applyHyperliquidActivationFee).mockImplementation(
+      vi.mocked(reserveHyperliquidActivationFee).mockImplementation(
         reserveFeeMock,
       );
 
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [HYPERLIQUID_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        HYPERLIQUID_REQUEST_MOCK,
+      );
 
       expect(result[0].request.sourceTokenAmount).toBe('4800000');
     });
 
     it('does not set the fee on the quote request when none is reserved', async () => {
-      const result = await getServerQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [HYPERLIQUID_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getServerQuotesForQuoteRequest(
+        { messenger, transaction: TRANSACTION_META_MOCK },
+        HYPERLIQUID_REQUEST_MOCK,
+      );
 
       expect(result[0].request.hyperliquidActivationFeeUsd).toBeUndefined();
       expect(result[0].fees.provider).toStrictEqual({

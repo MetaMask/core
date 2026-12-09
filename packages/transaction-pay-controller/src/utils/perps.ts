@@ -1,5 +1,5 @@
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
+import type { CaipAccountId, CaipAssetType, Hex } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
 import {
@@ -9,7 +9,6 @@ import {
   HYPERCORE_USDC_DECIMALS,
   USDC_DECIMALS,
 } from '../constants.js';
-import type { QuoteRequest } from '../types.js';
 import { getCaipAccountId } from './account.js';
 import { extractErc20TransferRecipient } from './polymarket/calldata.js';
 import { buildCaipAssetType } from './token.js';
@@ -53,33 +52,40 @@ export function isPerpsDepositTransaction(
 }
 
 /**
- * Detect whether a quote request is a Hyperliquid perps deposit, meaning the
- * parent transaction deposits into the Hyperliquid bridge and the request
- * targets the Arbitrum USDC it requires.
+ * Detect whether a quote is a Hyperliquid perps deposit, meaning the parent
+ * transaction deposits into the Hyperliquid bridge and the quote targets the
+ * Arbitrum USDC it requires.
  *
- * @param request - Quote request from the transaction-pay controller.
+ * @param request - Quote target.
+ * @param request.isPostQuote - Whether this is a post-quote flow.
+ * @param request.targetChainId - Chain ID of the target token.
+ * @param request.targetTokenAddress - Address of the target token.
  * @param transaction - Parent transaction whose calls are inspected.
- * @returns Whether the request matches a Hyperliquid perps deposit.
+ * @returns Whether the quote matches a Hyperliquid perps deposit.
  */
 export function isPerpsDepositRequest(
-  request: Pick<
-    QuoteRequest,
-    'isPostQuote' | 'targetChainId' | 'targetTokenAddress'
-  >,
+  {
+    isPostQuote,
+    targetChainId,
+    targetTokenAddress,
+  }: {
+    isPostQuote?: boolean;
+    targetChainId: Hex;
+    targetTokenAddress: Hex;
+  },
   transaction: PerpsTransaction | undefined,
 ): boolean {
   return (
-    request.isPostQuote !== true &&
-    request.targetChainId === CHAIN_ID_ARBITRUM &&
-    request.targetTokenAddress.toLowerCase() ===
-      ARBITRUM_USDC_ADDRESS.toLowerCase() &&
+    isPostQuote !== true &&
+    targetChainId === CHAIN_ID_ARBITRUM &&
+    targetTokenAddress.toLowerCase() === ARBITRUM_USDC_ADDRESS.toLowerCase() &&
     isPerpsDepositTransaction(transaction)
   );
 }
 
 /**
- * Rewrite a Hyperliquid perps-deposit quote request into a HyperCore direct
- * deposit.
+ * Get the target of a quote, rewritten as a HyperCore direct deposit for a
+ * Hyperliquid perps deposit.
  *
  * Transaction pay starts from the parent on-chain asset (Arbitrum USDC,
  * 6 decimals), so the target amount is shifted to the decimals the strategy's
@@ -87,27 +93,51 @@ export function isPerpsDepositRequest(
  * HyperCore USDC, but providers may represent it differently (e.g. Across
  * quotes USDC-PERPS in 6 decimals).
  *
- * @param request - Quote request from the transaction-pay controller.
- * @param transaction - Parent transaction whose calls are inspected.
- * @param hypercoreUsdcAddress - Strategy-specific HyperCore USDC address to
- * set as the target token.
- * @param targetDecimals - Decimals of the HyperCore token in the strategy's
- * quote API.
- * @returns Normalized request, or the original request if not a perps deposit.
+ * @param options - Options bag.
+ * @param options.hypercoreUsdcAddress - Strategy-specific HyperCore USDC
+ * address to set as the target token.
+ * @param options.isPostQuote - Whether this is a post-quote flow.
+ * @param options.targetAmountMinimum - Minimum amount of the target token.
+ * @param options.targetChainId - Chain ID of the target token.
+ * @param options.targetDecimals - Decimals of the HyperCore token in the
+ * strategy's quote API.
+ * @param options.targetTokenAddress - Address of the target token.
+ * @param options.transaction - Parent transaction whose calls are inspected.
+ * @returns The HyperCore target, or the original target if not a perps
+ * deposit.
  */
-export function normalizePerpsDepositRequest(
-  request: QuoteRequest,
-  transaction: PerpsTransaction | undefined,
-  hypercoreUsdcAddress: Hex,
-  targetDecimals: number = HYPERCORE_USDC_DECIMALS,
-): QuoteRequest {
-  if (!isPerpsDepositRequest(request, transaction)) {
-    return request;
+export function getPerpsDepositTarget({
+  hypercoreUsdcAddress,
+  isPostQuote,
+  targetAmountMinimum,
+  targetChainId,
+  targetDecimals = HYPERCORE_USDC_DECIMALS,
+  targetTokenAddress,
+  transaction,
+}: {
+  hypercoreUsdcAddress: Hex;
+  isPostQuote?: boolean;
+  targetAmountMinimum: string;
+  targetChainId: Hex;
+  targetDecimals?: number;
+  targetTokenAddress: Hex;
+  transaction: PerpsTransaction | undefined;
+}): {
+  targetAmountMinimum: string;
+  targetChainId: Hex;
+  targetTokenAddress: Hex;
+} {
+  if (
+    !isPerpsDepositRequest(
+      { isPostQuote, targetChainId, targetTokenAddress },
+      transaction,
+    )
+  ) {
+    return { targetAmountMinimum, targetChainId, targetTokenAddress };
   }
 
   return {
-    ...request,
-    targetAmountMinimum: new BigNumber(request.targetAmountMinimum)
+    targetAmountMinimum: new BigNumber(targetAmountMinimum)
       .shiftedBy(targetDecimals - USDC_DECIMALS)
       .toFixed(0),
     targetChainId: CHAIN_ID_HYPERCORE,
@@ -116,37 +146,57 @@ export function normalizePerpsDepositRequest(
 }
 
 /**
- * Rewrite a Hyperliquid perps-withdraw quote request so the source is
- * HyperCore USDC rather than Arbitrum USDC.
+ * Get the source of a quote, rewritten as HyperCore USDC rather than Arbitrum
+ * USDC for a Hyperliquid perps withdraw.
  *
  * The source amount is provided in 6 decimals and shifted to the 8 decimals
  * HyperCore expects.
  *
- * @param request - Quote request from the transaction-pay controller.
- * @param hypercoreUsdcAddress - Strategy-specific HyperCore USDC address to
- * set as the source token.
- * @returns Normalized request, or the original request if not a perps withdraw.
+ * @param options - Options bag.
+ * @param options.from - Account sending the quote.
+ * @param options.hypercoreUsdcAddress - Strategy-specific HyperCore USDC
+ * address to set as the source token.
+ * @param options.isHyperliquidSource - Whether the source is HyperCore.
+ * @param options.sourceAccountId - CAIP-10 account holding the source asset.
+ * @param options.sourceAmountRaw - Raw amount of the source token.
+ * @param options.sourceAssetId - CAIP-19 asset type of the source asset.
+ * @returns The HyperCore source, or the original source if not a perps
+ * withdraw.
  */
-export function normalizePerpsWithdrawRequest(
-  request: QuoteRequest,
-  hypercoreUsdcAddress: Hex,
-): QuoteRequest {
-  if (!request.isHyperliquidSource) {
-    return request;
+export function getPerpsWithdrawSource({
+  from,
+  hypercoreUsdcAddress,
+  isHyperliquidSource,
+  sourceAccountId,
+  sourceAmountRaw,
+  sourceAssetId,
+}: {
+  from: Hex;
+  hypercoreUsdcAddress: Hex;
+  isHyperliquidSource?: boolean;
+  sourceAccountId: CaipAccountId;
+  sourceAmountRaw: string;
+  sourceAssetId: CaipAssetType;
+}): {
+  sourceAccountId: CaipAccountId;
+  sourceAmountRaw: string;
+  sourceAssetId: CaipAssetType;
+} {
+  if (!isHyperliquidSource) {
+    return { sourceAccountId, sourceAmountRaw, sourceAssetId };
   }
 
-  const sourceAssetId = buildCaipAssetType(
+  const hypercoreAssetId = buildCaipAssetType(
     CHAIN_ID_HYPERCORE,
     hypercoreUsdcAddress,
   );
 
   return {
-    ...request,
-    sourceAccountId: getCaipAccountId(sourceAssetId, request.from),
-    sourceAssetId,
-    sourceTokenAmount: request.sourceTokenAmount
-      ? toHypercoreAmount(request.sourceTokenAmount)
-      : request.sourceTokenAmount,
+    sourceAccountId: getCaipAccountId(hypercoreAssetId, from),
+    sourceAmountRaw: sourceAmountRaw
+      ? toHypercoreAmount(sourceAmountRaw)
+      : sourceAmountRaw,
+    sourceAssetId: hypercoreAssetId,
   };
 }
 

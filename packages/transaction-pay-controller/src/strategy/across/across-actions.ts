@@ -3,7 +3,6 @@ import type { TransactionDescription } from '@ethersproject/abi';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 import type { Hex } from '@metamask/utils';
 
-import type { QuoteRequest } from '../../types.js';
 import { isPerpsDepositRequest } from '../../utils/perps.js';
 import type { AcrossAction, AcrossActionArg } from './types.js';
 
@@ -27,6 +26,13 @@ export type AcrossDestination = {
   recipient: Hex;
 };
 
+export type AcrossDestinationRequest = {
+  from: Hex;
+  isPostQuote?: boolean;
+  targetChainId: Hex;
+  targetTokenAddress: Hex;
+};
+
 type ParsedAcrossActionCall = {
   functionSignature: string;
   transaction: TransactionDescription;
@@ -44,7 +50,7 @@ const ACROSS_ACTION_SIGNATURES = [
 
 export function buildAcrossActionFromCall(
   call: AcrossDestinationCall,
-  request: QuoteRequest,
+  request: { targetTokenAddress: Hex },
 ): AcrossAction {
   if (isTransferCall(call.data)) {
     return buildAcrossTransferAction(call, request);
@@ -76,7 +82,7 @@ export function getTransferRecipient(data: Hex): Hex {
 
 export function getAcrossDestination(
   transaction: TransactionMeta,
-  request: QuoteRequest,
+  request: AcrossDestinationRequest,
 ): AcrossDestination {
   if (isPerpsDepositRequest(request, transaction)) {
     return {
@@ -112,7 +118,7 @@ export function getAcrossDestination(
 
 export function isExtractableOutputTokenTransferCall(
   call: AcrossDestinationCall,
-  request: QuoteRequest,
+  request: { targetTokenAddress: Hex },
 ): boolean {
   return (
     isTransferCall(call.data) &&
@@ -159,7 +165,7 @@ function serializeAcrossActionValue(value: unknown): AcrossActionArg['value'] {
 
 function buildAcrossTransferAction(
   call: AcrossDestinationCall,
-  request: QuoteRequest,
+  request: { targetTokenAddress: Hex },
 ): AcrossAction {
   return {
     args: [

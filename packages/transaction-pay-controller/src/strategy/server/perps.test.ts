@@ -6,10 +6,10 @@ import {
   CHAIN_ID_ARBITRUM,
   CHAIN_ID_HYPERCORE,
 } from '../../constants.js';
-import type { QuoteRequest } from '../../types.js';
 import {
   SERVER_HYPERCORE_USDC_PERPS_ADDRESS,
-  normalizeServerPerpsRequest,
+  getServerPerpsSource,
+  getServerPerpsTarget,
 } from './perps.js';
 
 const BRIDGE_ADDRESS_LOWER = '0x2df1c51e09aecf9cacb7bc98cb1742757f163df7';
@@ -18,12 +18,9 @@ const BRIDGE_ADDRESS_LOWER = '0x2df1c51e09aecf9cacb7bc98cb1742757f163df7';
 const BRIDGE_TRANSFER_DATA =
   '0xa9059cbb0000000000000000000000002df1c51e09aecf9cacb7bc98cb1742757f163df700000000000000000000000000000000000000000000000000000000000f4240';
 
-const baseRequest: QuoteRequest = {
-  from: '0x97e298b35d580c080f4a59f1f0fabd09b5add715',
-  sourceAccountId: 'eip155:1:0x97e298b35d580c080f4a59f1f0fabd09b5add715',
-  sourceAssetId: 'eip155:1/erc20:0x0000000000000000000000000000000000000001',
-  sourceBalanceRaw: '0',
-  sourceTokenAmount: '1000000',
+const FROM_MOCK = '0x97e298b35d580c080f4a59f1f0fabd09b5add715';
+
+const TARGET_MOCK = {
   targetAmountMinimum: '1000000',
   targetChainId: CHAIN_ID_ARBITRUM,
   targetTokenAddress: ARBITRUM_USDC_ADDRESS,
@@ -54,95 +51,96 @@ const bridgeTransferTransaction = {
 } as unknown as TransactionMeta;
 
 describe('strategy/server/perps', () => {
-  describe('normalizeServerPerpsRequest', () => {
+  describe('getServerPerpsTarget', () => {
     it('rewrites target chain, token, and amount when the bridge is referenced', () => {
-      const result = normalizeServerPerpsRequest(
-        baseRequest,
-        bridgeTransaction,
-      );
-
-      expect(result.targetChainId).toBe(CHAIN_ID_HYPERCORE);
-      expect(result.targetTokenAddress).toBe(
-        SERVER_HYPERCORE_USDC_PERPS_ADDRESS,
-      );
-      expect(result.targetAmountMinimum).toBe('100000000');
+      expect(
+        getServerPerpsTarget({
+          ...TARGET_MOCK,
+          transaction: bridgeTransaction,
+        }),
+      ).toStrictEqual({
+        targetAmountMinimum: '100000000',
+        targetChainId: CHAIN_ID_HYPERCORE,
+        targetTokenAddress: SERVER_HYPERCORE_USDC_PERPS_ADDRESS,
+      });
     });
 
     it('rewrites target chain, token, and amount for a token transfer to the bridge', () => {
-      const result = normalizeServerPerpsRequest(
-        baseRequest,
-        bridgeTransferTransaction,
-      );
-
-      expect(result.targetChainId).toBe(CHAIN_ID_HYPERCORE);
-      expect(result.targetTokenAddress).toBe(
-        SERVER_HYPERCORE_USDC_PERPS_ADDRESS,
-      );
-      expect(result.targetAmountMinimum).toBe('100000000');
+      expect(
+        getServerPerpsTarget({
+          ...TARGET_MOCK,
+          transaction: bridgeTransferTransaction,
+        }),
+      ).toStrictEqual({
+        targetAmountMinimum: '100000000',
+        targetChainId: CHAIN_ID_HYPERCORE,
+        targetTokenAddress: SERVER_HYPERCORE_USDC_PERPS_ADDRESS,
+      });
     });
 
-    it('returns the original request when the bridge is not referenced', () => {
-      const result = normalizeServerPerpsRequest(
-        baseRequest,
-        innocuousTransaction,
-      );
-
-      expect(result).toBe(baseRequest);
+    it('returns the original target when the bridge is not referenced', () => {
+      expect(
+        getServerPerpsTarget({
+          ...TARGET_MOCK,
+          transaction: innocuousTransaction,
+        }),
+      ).toStrictEqual(TARGET_MOCK);
     });
 
-    it('rewrites source chain, token, and amount when isHyperliquidSource is true', () => {
-      const withdrawRequest: QuoteRequest = {
-        ...baseRequest,
-        isHyperliquidSource: true,
-        sourceAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
-        sourceTokenAmount: '1000000',
-      };
-
-      const result = normalizeServerPerpsRequest(
-        withdrawRequest,
-        innocuousTransaction,
-      );
-
-      expect(result.sourceAssetId).toBe(
-        `eip155:1337/erc20:${SERVER_HYPERCORE_USDC_PERPS_ADDRESS}`,
-      );
-      expect(result.sourceTokenAmount).toBe('100000000');
+    it('returns the original target when isHyperliquidSource is true', () => {
+      expect(
+        getServerPerpsTarget({
+          ...TARGET_MOCK,
+          isHyperliquidSource: true,
+          transaction: bridgeTransaction,
+        }),
+      ).toStrictEqual(TARGET_MOCK);
     });
 
     it('rewrites the target to HyperCore for a post-quote Hyperliquid destination', () => {
-      const postQuoteRequest: QuoteRequest = {
-        ...baseRequest,
-        isPostQuote: true,
+      expect(
+        getServerPerpsTarget({
+          ...TARGET_MOCK,
+          isPostQuote: true,
+          targetAmountMinimum: '0',
+          targetAssetIdOverride: 'hyperliq:mainnet/perps:usdc',
+          transaction: innocuousTransaction,
+        }),
+      ).toStrictEqual({
         targetAmountMinimum: '0',
-        targetAssetIdOverride: 'hyperliq:mainnet/perps:usdc',
-      };
-
-      const result = normalizeServerPerpsRequest(
-        postQuoteRequest,
-        innocuousTransaction,
-      );
-
-      expect(result).toStrictEqual({
-        ...postQuoteRequest,
         targetChainId: CHAIN_ID_HYPERCORE,
         targetTokenAddress: SERVER_HYPERCORE_USDC_PERPS_ADDRESS,
       });
     });
 
     it('keeps the target of a post-quote request to another destination', () => {
-      const postQuoteRequest: QuoteRequest = {
-        ...baseRequest,
-        isPostQuote: true,
-        targetAmountMinimum: '0',
-        targetAssetIdOverride: 'lighter:mainnet/perps:usdc',
-      };
+      expect(
+        getServerPerpsTarget({
+          ...TARGET_MOCK,
+          isPostQuote: true,
+          targetAmountMinimum: '0',
+          targetAssetIdOverride: 'lighter:mainnet/perps:usdc',
+          transaction: innocuousTransaction,
+        }),
+      ).toStrictEqual({ ...TARGET_MOCK, targetAmountMinimum: '0' });
+    });
+  });
 
-      const result = normalizeServerPerpsRequest(
-        postQuoteRequest,
-        innocuousTransaction,
-      );
+  describe('getServerPerpsSource', () => {
+    it('rewrites source chain, token, and amount when isHyperliquidSource is true', () => {
+      const result = getServerPerpsSource({
+        from: FROM_MOCK,
+        isHyperliquidSource: true,
+        sourceAccountId: `eip155:42161:${FROM_MOCK}`,
+        sourceAmountRaw: '1000000',
+        sourceAssetId: `eip155:42161/erc20:${ARBITRUM_USDC_ADDRESS}`,
+      });
 
-      expect(result).toBe(postQuoteRequest);
+      expect(result).toStrictEqual({
+        sourceAccountId: `eip155:1337:${FROM_MOCK}`,
+        sourceAmountRaw: '100000000',
+        sourceAssetId: `eip155:1337/erc20:${SERVER_HYPERCORE_USDC_PERPS_ADDRESS}`,
+      });
     });
   });
 });

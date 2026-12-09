@@ -5,15 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockInstance } from 'vitest';
 
 import { HYPERLIQUID_INFO_URL } from '../constants.js';
-import type {
-  QuoteRequest,
-  TransactionPayControllerMessenger,
-} from '../types.js';
+import type { TransactionPayControllerMessenger } from '../types.js';
 import { getHyperliquidActivationFeeConfig } from './feature-flags.js';
 import type { HyperLiquidLedgerUpdate } from './hyperliquid-activation.js';
 import {
-  applyHyperliquidActivationFee,
   isHyperLiquidAccountActivated,
+  reserveHyperliquidActivationFee,
 } from './hyperliquid-activation.js';
 
 vi.mock(import('./feature-flags.js'), () => ({
@@ -28,17 +25,11 @@ const MESSENGER_MOCK = {} as TransactionPayControllerMessenger;
 const SOURCE_AMOUNT_MOCK = '480000000';
 const REDUCED_AMOUNT_MOCK = '380000000';
 
-const HYPERLIQUID_SOURCE_REQUEST_MOCK: QuoteRequest = {
+const RESERVE_OPTIONS_MOCK = {
   from: ADDRESS_MOCK,
   isHyperliquidSource: true,
-  isPostQuote: true,
-  sourceAccountId: `eip155:1337:${ADDRESS_MOCK}`,
-  sourceAssetId: 'eip155:1337/erc20:0x00000000000000000000000000000000',
-  sourceBalanceRaw: SOURCE_AMOUNT_MOCK,
-  sourceTokenAmount: SOURCE_AMOUNT_MOCK,
-  targetAmountMinimum: '0',
-  targetChainId: '0xa4b1',
-  targetTokenAddress: '0xaf88d065e77c8cc2239327c5edb3a432268e5831',
+  messenger: MESSENGER_MOCK,
+  sourceAmountRaw: SOURCE_AMOUNT_MOCK,
 };
 
 /**
@@ -209,46 +200,37 @@ describe('HyperLiquid Activation', () => {
     });
   });
 
-  describe('applyHyperliquidActivationFee', () => {
-    it('returns the request unchanged when not a HyperLiquid source', async () => {
-      const request: QuoteRequest = {
-        ...HYPERLIQUID_SOURCE_REQUEST_MOCK,
+  describe('reserveHyperliquidActivationFee', () => {
+    it('returns the amount unchanged when not a HyperLiquid source', async () => {
+      const result = await reserveHyperliquidActivationFee({
+        ...RESERVE_OPTIONS_MOCK,
         isHyperliquidSource: false,
-      };
+      });
 
-      const result = await applyHyperliquidActivationFee(
-        request,
-        MESSENGER_MOCK,
-      );
-
-      expect(result).toStrictEqual(request);
+      expect(result).toStrictEqual({ sourceAmountRaw: SOURCE_AMOUNT_MOCK });
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it('returns the request unchanged when the feature is disabled', async () => {
+    it('returns the amount unchanged when the feature is disabled', async () => {
       getConfigMock.mockReturnValue({ enabled: false, amountUsd: 1 });
 
-      const result = await applyHyperliquidActivationFee(
-        HYPERLIQUID_SOURCE_REQUEST_MOCK,
-        MESSENGER_MOCK,
-      );
+      const result =
+        await reserveHyperliquidActivationFee(RESERVE_OPTIONS_MOCK);
 
-      expect(result).toStrictEqual(HYPERLIQUID_SOURCE_REQUEST_MOCK);
+      expect(result).toStrictEqual({ sourceAmountRaw: SOURCE_AMOUNT_MOCK });
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it('returns the request unchanged when the account is activated', async () => {
+    it('returns the amount unchanged when the account is activated', async () => {
       fetchMock.mockResolvedValue({
         ok: true,
         json: async () => [outboundSend()],
       });
 
-      const result = await applyHyperliquidActivationFee(
-        HYPERLIQUID_SOURCE_REQUEST_MOCK,
-        MESSENGER_MOCK,
-      );
+      const result =
+        await reserveHyperliquidActivationFee(RESERVE_OPTIONS_MOCK);
 
-      expect(result).toStrictEqual(HYPERLIQUID_SOURCE_REQUEST_MOCK);
+      expect(result).toStrictEqual({ sourceAmountRaw: SOURCE_AMOUNT_MOCK });
     });
 
     it('reserves the fee for an unactivated account', async () => {
@@ -257,22 +239,19 @@ describe('HyperLiquid Activation', () => {
         json: async () => [inboundSend()],
       });
 
-      const result = await applyHyperliquidActivationFee(
-        HYPERLIQUID_SOURCE_REQUEST_MOCK,
-        MESSENGER_MOCK,
-      );
+      const result =
+        await reserveHyperliquidActivationFee(RESERVE_OPTIONS_MOCK);
 
-      expect(result.sourceTokenAmount).toBe(REDUCED_AMOUNT_MOCK);
-      expect(result.hyperliquidActivationFeeUsd).toBe('1');
+      expect(result).toStrictEqual({
+        hyperliquidActivationFeeUsd: '1',
+        sourceAmountRaw: REDUCED_AMOUNT_MOCK,
+      });
     });
 
     it('queries the HyperLiquid info endpoint with the account address', async () => {
       fetchMock.mockResolvedValue({ ok: true, json: async () => [] });
 
-      await applyHyperliquidActivationFee(
-        HYPERLIQUID_SOURCE_REQUEST_MOCK,
-        MESSENGER_MOCK,
-      );
+      await reserveHyperliquidActivationFee(RESERVE_OPTIONS_MOCK);
 
       expect(fetchMock).toHaveBeenCalledWith(
         HYPERLIQUID_INFO_URL,
@@ -291,64 +270,58 @@ describe('HyperLiquid Activation', () => {
       getConfigMock.mockReturnValue({ enabled: true, amountUsd: 2 });
       fetchMock.mockResolvedValue({ ok: true, json: async () => [] });
 
-      const result = await applyHyperliquidActivationFee(
-        HYPERLIQUID_SOURCE_REQUEST_MOCK,
-        MESSENGER_MOCK,
-      );
+      const result =
+        await reserveHyperliquidActivationFee(RESERVE_OPTIONS_MOCK);
 
       // $4.80 - $2.00 = $2.80 = 280000000 (8 decimals).
-      expect(result.sourceTokenAmount).toBe('280000000');
-      expect(result.hyperliquidActivationFeeUsd).toBe('2');
+      expect(result).toStrictEqual({
+        hyperliquidActivationFeeUsd: '2',
+        sourceAmountRaw: '280000000',
+      });
     });
 
-    it('returns the request unchanged when the amount does not exceed the fee', async () => {
+    it('returns the amount unchanged when the amount does not exceed the fee', async () => {
       fetchMock.mockResolvedValue({ ok: true, json: async () => [] });
 
-      const request: QuoteRequest = {
-        ...HYPERLIQUID_SOURCE_REQUEST_MOCK,
-        sourceTokenAmount: '100000000',
-      };
+      const result = await reserveHyperliquidActivationFee({
+        ...RESERVE_OPTIONS_MOCK,
+        sourceAmountRaw: '100000000',
+      });
 
-      const result = await applyHyperliquidActivationFee(
-        request,
-        MESSENGER_MOCK,
-      );
-
-      expect(result).toStrictEqual(request);
+      expect(result).toStrictEqual({ sourceAmountRaw: '100000000' });
     });
 
     it('reserves the fee when the info request throws', async () => {
       fetchMock.mockRejectedValue(new Error('network'));
 
-      const result = await applyHyperliquidActivationFee(
-        HYPERLIQUID_SOURCE_REQUEST_MOCK,
-        MESSENGER_MOCK,
-      );
+      const result =
+        await reserveHyperliquidActivationFee(RESERVE_OPTIONS_MOCK);
 
-      expect(result.sourceTokenAmount).toBe(REDUCED_AMOUNT_MOCK);
-      expect(result.hyperliquidActivationFeeUsd).toBe('1');
+      expect(result).toStrictEqual({
+        hyperliquidActivationFeeUsd: '1',
+        sourceAmountRaw: REDUCED_AMOUNT_MOCK,
+      });
     });
 
     it('reserves the fee when the info request is not ok', async () => {
       fetchMock.mockResolvedValue({ ok: false, status: 500 });
 
-      const result = await applyHyperliquidActivationFee(
-        HYPERLIQUID_SOURCE_REQUEST_MOCK,
-        MESSENGER_MOCK,
-      );
+      const result =
+        await reserveHyperliquidActivationFee(RESERVE_OPTIONS_MOCK);
 
-      expect(result.sourceTokenAmount).toBe(REDUCED_AMOUNT_MOCK);
-      expect(result.hyperliquidActivationFeeUsd).toBe('1');
+      expect(result).toStrictEqual({
+        hyperliquidActivationFeeUsd: '1',
+        sourceAmountRaw: REDUCED_AMOUNT_MOCK,
+      });
     });
 
     it('resolves the config for the transaction type', async () => {
       fetchMock.mockResolvedValue({ ok: true, json: async () => [] });
 
-      await applyHyperliquidActivationFee(
-        HYPERLIQUID_SOURCE_REQUEST_MOCK,
-        MESSENGER_MOCK,
-        { type: TransactionType.perpsWithdraw } as TransactionMeta,
-      );
+      await reserveHyperliquidActivationFee({
+        ...RESERVE_OPTIONS_MOCK,
+        transaction: { type: TransactionType.perpsWithdraw } as TransactionMeta,
+      });
 
       expect(getConfigMock).toHaveBeenCalledWith(
         MESSENGER_MOCK,
@@ -359,14 +332,13 @@ describe('HyperLiquid Activation', () => {
     it('resolves the config for the nested transaction type when batched', async () => {
       fetchMock.mockResolvedValue({ ok: true, json: async () => [] });
 
-      await applyHyperliquidActivationFee(
-        HYPERLIQUID_SOURCE_REQUEST_MOCK,
-        MESSENGER_MOCK,
-        {
+      await reserveHyperliquidActivationFee({
+        ...RESERVE_OPTIONS_MOCK,
+        transaction: {
           type: TransactionType.batch,
           nestedTransactions: [{}, { type: TransactionType.perpsWithdraw }],
         } as TransactionMeta,
-      );
+      });
 
       expect(getConfigMock).toHaveBeenCalledWith(
         MESSENGER_MOCK,
@@ -377,14 +349,13 @@ describe('HyperLiquid Activation', () => {
     it('resolves the config for the batch type when no nested transaction is typed', async () => {
       fetchMock.mockResolvedValue({ ok: true, json: async () => [] });
 
-      await applyHyperliquidActivationFee(
-        HYPERLIQUID_SOURCE_REQUEST_MOCK,
-        MESSENGER_MOCK,
-        {
+      await reserveHyperliquidActivationFee({
+        ...RESERVE_OPTIONS_MOCK,
+        transaction: {
           type: TransactionType.batch,
           nestedTransactions: [{}],
         } as TransactionMeta,
-      );
+      });
 
       expect(getConfigMock).toHaveBeenCalledWith(
         MESSENGER_MOCK,

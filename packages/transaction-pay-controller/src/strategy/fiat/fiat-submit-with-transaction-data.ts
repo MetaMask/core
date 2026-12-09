@@ -13,7 +13,7 @@ import {
   getFiatMaxRateDriftPercent,
 } from '../../utils/feature-flags.js';
 import { getTransaction, updateTransaction } from '../../utils/transaction.js';
-import { getServerQuotes } from '../server/server-quotes.js';
+import { getServerQuotesForQuoteRequest } from '../server/server-quotes.js';
 import { submitServerQuotes } from '../server/server-submit.js';
 import type { ServerQuote } from '../server/types.js';
 import type { FiatQuote } from './types.js';
@@ -80,13 +80,14 @@ export async function submitWithTransactionData({
     sourceTokenAmount: discoverySourceAmount,
   };
 
-  const discoveryQuotes = await getServerQuotes({
-    accountSupports7702: request.accountSupports7702,
-    from: baseRequest.from,
-    messenger,
-    requests: [discoveryRequest],
-    transaction,
-  });
+  const discoveryQuotes = await getServerQuotesForQuoteRequest(
+    {
+      accountSupports7702: request.accountSupports7702,
+      messenger,
+      transaction,
+    },
+    discoveryRequest,
+  );
 
   if (!discoveryQuotes.length) {
     throw new Error('No relay quotes returned for fiat discovery');
@@ -139,13 +140,14 @@ export async function submitWithTransactionData({
     targetAmountMinimum: adjustedTargetRaw,
   };
 
-  const relayQuotes = await getServerQuotes({
-    accountSupports7702: request.accountSupports7702,
-    from: baseRequest.from,
-    messenger,
-    requests: [relayRequest],
-    transaction: updatedTransaction,
-  });
+  const relayQuotes = await getServerQuotesForQuoteRequest(
+    {
+      accountSupports7702: request.accountSupports7702,
+      messenger,
+      transaction: updatedTransaction,
+    },
+    relayRequest,
+  );
 
   if (!relayQuotes.length) {
     throw new Error('No relay quotes returned for completed fiat order');

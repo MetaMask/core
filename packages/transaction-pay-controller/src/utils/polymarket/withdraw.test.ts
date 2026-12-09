@@ -234,27 +234,19 @@ describe('Polymarket withdraw', () => {
   describe('isPredictWithdraw', () => {
     it('returns true for a post-quote predict withdraw', () => {
       expect(
-        isPredictWithdraw(
-          { isPostQuote: true } as QuoteRequest,
-          WITHDRAW_TRANSACTION_MOCK,
-        ),
+        isPredictWithdraw({ isPostQuote: true }, WITHDRAW_TRANSACTION_MOCK),
       ).toBe(true);
     });
 
     it('returns false when not post-quote', () => {
-      expect(
-        isPredictWithdraw({} as QuoteRequest, WITHDRAW_TRANSACTION_MOCK),
-      ).toBe(false);
+      expect(isPredictWithdraw({}, WITHDRAW_TRANSACTION_MOCK)).toBe(false);
     });
 
     it('returns false when the transaction is not a predict withdraw', () => {
       expect(
-        isPredictWithdraw(
-          { isPostQuote: true } as QuoteRequest,
-          {
-            type: TransactionType.simpleSend,
-          } as TransactionMeta,
-        ),
+        isPredictWithdraw({ isPostQuote: true }, {
+          type: TransactionType.simpleSend,
+        } as TransactionMeta),
       ).toBe(false);
     });
   });
@@ -310,7 +302,7 @@ describe('Polymarket withdraw', () => {
     it('returns refundTo for a predict withdraw', () => {
       expect(
         getPredictWithdrawFeeTokenAccount(
-          { isPostQuote: true, refundTo: DEPOSIT_WALLET_MOCK } as QuoteRequest,
+          { isPostQuote: true, refundTo: DEPOSIT_WALLET_MOCK },
           WITHDRAW_TRANSACTION_MOCK,
         ),
       ).toBe(DEPOSIT_WALLET_MOCK);
@@ -319,7 +311,7 @@ describe('Polymarket withdraw', () => {
     it('returns undefined when not a predict withdraw', () => {
       expect(
         getPredictWithdrawFeeTokenAccount(
-          { refundTo: DEPOSIT_WALLET_MOCK } as QuoteRequest,
+          { refundTo: DEPOSIT_WALLET_MOCK },
           WITHDRAW_TRANSACTION_MOCK,
         ),
       ).toBeUndefined();

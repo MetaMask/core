@@ -15,7 +15,7 @@ import {
   getFiatMaxRateDriftPercent,
 } from '../../utils/feature-flags.js';
 import { getTransaction, updateTransaction } from '../../utils/transaction.js';
-import { getServerQuotes } from '../server/server-quotes.js';
+import { getServerQuotesForQuoteRequest } from '../server/server-quotes.js';
 import { submitServerQuotes } from '../server/server-submit.js';
 import type { ServerQuote } from '../server/types.js';
 import { submitWithTransactionData } from './fiat-submit-with-transaction-data.js';
@@ -136,7 +136,7 @@ function buildRequest({
 }
 
 describe('submitWithCalldataReEncoding', () => {
-  const getRelayQuotesMock = vi.mocked(getServerQuotes);
+  const getRelayQuotesMock = vi.mocked(getServerQuotesForQuoteRequest);
   const submitRelayQuotesMock = vi.mocked(submitServerQuotes);
   const getTransactionMock = vi.mocked(getTransaction);
   const updateTransactionMock = vi.mocked(updateTransaction);
@@ -166,7 +166,7 @@ describe('submitWithCalldataReEncoding', () => {
 
     // Phase 1: discovery (EXACT_INPUT)
     expect(getRelayQuotesMock).toHaveBeenCalledTimes(2);
-    expect(getRelayQuotesMock.mock.calls[0][0].requests[0]).toStrictEqual(
+    expect(getRelayQuotesMock.mock.calls[0][1]).toStrictEqual(
       expect.objectContaining({
         isPostQuote: true,
         isMaxAmount: false,
@@ -174,7 +174,7 @@ describe('submitWithCalldataReEncoding', () => {
     );
 
     // Phase 3: delegation (EXACT_OUTPUT)
-    expect(getRelayQuotesMock.mock.calls[1][0].requests[0]).toStrictEqual(
+    expect(getRelayQuotesMock.mock.calls[1][1]).toStrictEqual(
       expect.objectContaining({
         isPostQuote: false,
         isMaxAmount: false,
@@ -198,7 +198,7 @@ describe('submitWithCalldataReEncoding', () => {
     // Fee quote: sourceUsd=5.00, targetUsd=4.85, sourceRaw=1e18
     // feeUsd = 0.15, feeReserveRaw = 0.15 / (5.00/1e18) = 3e16
     // discoverySource = 1e18 - 3e16 = 970000000000000000
-    const discoveryRequest = getRelayQuotesMock.mock.calls[0][0].requests[0];
+    const discoveryRequest = getRelayQuotesMock.mock.calls[0][1];
     expect(discoveryRequest.sourceTokenAmount).toBe('970000000000000000');
     expect(discoveryRequest.sourceBalanceRaw).toBe('1000000000000000000');
   });
@@ -216,7 +216,7 @@ describe('submitWithCalldataReEncoding', () => {
 
     // feeReserveRaw = 3e16 * 1.5 = 4.5e16
     // discoverySource = 1e18 - 4.5e16 = 955000000000000000
-    const discoveryRequest = getRelayQuotesMock.mock.calls[0][0].requests[0];
+    const discoveryRequest = getRelayQuotesMock.mock.calls[0][1];
     expect(discoveryRequest.sourceTokenAmount).toBe('955000000000000000');
   });
 
@@ -231,7 +231,7 @@ describe('submitWithCalldataReEncoding', () => {
     });
 
     // feeReserve (3e16) > settled (1e16) → clamped to 1
-    const discoveryRequest = getRelayQuotesMock.mock.calls[0][0].requests[0];
+    const discoveryRequest = getRelayQuotesMock.mock.calls[0][1];
     expect(discoveryRequest.sourceTokenAmount).toBe('1');
   });
 
@@ -248,7 +248,7 @@ describe('submitWithCalldataReEncoding', () => {
     });
 
     // Zero USD → fee reserve = 0 → full amount used
-    const discoveryRequest = getRelayQuotesMock.mock.calls[0][0].requests[0];
+    const discoveryRequest = getRelayQuotesMock.mock.calls[0][1];
     expect(discoveryRequest.sourceTokenAmount).toBe('1000000000000000000');
   });
 
@@ -264,7 +264,7 @@ describe('submitWithCalldataReEncoding', () => {
       transaction: TRANSACTION_MOCK,
     });
 
-    const discoveryRequest = getRelayQuotesMock.mock.calls[0][0].requests[0];
+    const discoveryRequest = getRelayQuotesMock.mock.calls[0][1];
     expect(discoveryRequest.sourceTokenAmount).toBe('1000000000000000000');
   });
 
@@ -282,7 +282,7 @@ describe('submitWithCalldataReEncoding', () => {
     // discoveryFeeUsd=0.15, usdPerTargetRaw=4.85/11900000
     // discoveryFeeInTargetRaw=0.15/(4.85/11900000)=368041
     // adjustedTarget=11900000+368041=12268041
-    const finalRequest = getRelayQuotesMock.mock.calls[1][0].requests[0];
+    const finalRequest = getRelayQuotesMock.mock.calls[1][1];
     expect(finalRequest.targetAmountMinimum).toBe('12268041');
   });
 

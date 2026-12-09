@@ -28,7 +28,6 @@ import {
 import type {
   EvmPaymentToken,
   FiatRates,
-  QuoteRequest,
   TransactionPayControllerMessenger,
   TransactionPaymentToken,
 } from '../types.js';
@@ -81,36 +80,16 @@ export function isNonEvmPaymentToken(
 }
 
 /**
- * Check if the source asset of a quote request is on an EVM chain.
+ * Check if a source asset is on an EVM chain.
  *
- * Strategies use it to support or reject a request and to select their
+ * Strategies use it to support or reject a quote and to select their
  * execution path, which is the only place the source protocol matters.
  *
- * @param request - Quote request to check.
+ * @param sourceAssetId - CAIP-19 asset type of the source asset.
  * @returns True if the source asset is on an EVM chain.
  */
-export function isEvmQuoteRequest(
-  request: Pick<QuoteRequest, 'sourceAssetId'>,
-): boolean {
-  return Boolean(getEvmAsset(request.sourceAssetId));
-}
-
-/**
- * Check if the source and target of a quote request are EVM assets that
- * stand for themselves.
- *
- * A request with a `targetAssetIdOverride`, such as a Lighter or Hyperliquid
- * perps balance, has an EVM target token that only stands in for the declared
- * asset. Only strategies that read the override can quote it, so the others
- * must reject it rather than deliver the stand-in token.
- *
- * @param request - Quote request to check.
- * @returns True if the source is an EVM asset and the target has no declared override.
- */
-export function isDirectEvmQuoteRequest(
-  request: Pick<QuoteRequest, 'sourceAssetId' | 'targetAssetIdOverride'>,
-): boolean {
-  return isEvmQuoteRequest(request) && !request.targetAssetIdOverride;
+export function isEvmSourceAsset(sourceAssetId: CaipAssetType): boolean {
+  return Boolean(getEvmAsset(sourceAssetId));
 }
 
 /**
@@ -120,9 +99,10 @@ export function isDirectEvmQuoteRequest(
  * @param request - Quote request.
  * @returns The Hex chain ID and token address derived from `sourceAssetId`.
  */
-export function getEvmQuoteSource(
-  request: Pick<QuoteRequest, 'sourceAssetId'>,
-): { chainId: Hex; tokenAddress: Hex } {
+export function getEvmQuoteSource(request: { sourceAssetId: CaipAssetType }): {
+  chainId: Hex;
+  tokenAddress: Hex;
+} {
   const evmAsset = getEvmAsset(request.sourceAssetId);
 
   if (!evmAsset) {

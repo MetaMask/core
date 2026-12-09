@@ -111,14 +111,17 @@ describe('getMaxGasStationQuote', () => {
   function run(
     quote: TransactionPayQuote<OriginalQuoteMock>,
     requote: (
-      request: QuoteRequest,
+      sourceAmountRaw: string,
     ) => Promise<TransactionPayQuote<OriginalQuoteMock>>,
   ): Promise<TransactionPayQuote<OriginalQuoteMock>> {
     return getMaxGasStationQuote({
+      from: quote.request.from,
       getQuoteDetails: ({ original }) => original,
       messenger: MESSENGER_MOCK,
       quote,
       requote,
+      sourceAmountRaw: quote.request.sourceTokenAmount,
+      sourceAssetId: quote.request.sourceAssetId,
     });
   }
 
@@ -135,14 +138,8 @@ describe('getMaxGasStationQuote', () => {
     const result = await run(quote, requote);
 
     expect(result).toStrictEqual(adjustedQuote);
-    expect(requote).toHaveBeenNthCalledWith(1, {
-      ...REQUEST_MOCK,
-      sourceTokenAmount: '25000',
-    });
-    expect(requote).toHaveBeenNthCalledWith(2, {
-      ...REQUEST_MOCK,
-      sourceTokenAmount: '99900',
-    });
+    expect(requote).toHaveBeenNthCalledWith(1, '25000');
+    expect(requote).toHaveBeenNthCalledWith(2, '99900');
   });
 
   it('reserves the gas station cost buffer on top of the probe gas cost', async () => {
@@ -161,9 +158,7 @@ describe('getMaxGasStationQuote', () => {
 
     expect(await run(quote, requote)).toBe(adjustedQuote);
     expect(getGasStationCostBufferMock).toHaveBeenCalledWith(MESSENGER_MOCK);
-    expect(requote).toHaveBeenLastCalledWith(
-      expect.objectContaining({ sourceTokenAmount: '99898' }),
-    );
+    expect(requote).toHaveBeenLastCalledWith('99898');
   });
 
   it('accepts an adjusted quote with different gas limits', async () => {
@@ -302,9 +297,7 @@ describe('getMaxGasStationQuote', () => {
       totalGasEstimate: 3000,
       transactions: [STEP_DATA_MOCK, STEP_DATA_MOCK],
     });
-    expect(requote).toHaveBeenLastCalledWith(
-      expect.objectContaining({ sourceTokenAmount: '99700' }),
-    );
+    expect(requote).toHaveBeenLastCalledWith('99700');
   });
 
   it('returns the original quote when the probe has no gas station transactions', async () => {

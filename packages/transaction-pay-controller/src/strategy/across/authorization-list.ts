@@ -4,8 +4,6 @@ import {
 } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
 
-import type { QuoteRequest } from '../../types.js';
-
 /**
  * Check whether an authorization list on the original transaction is unsupported by Across.
  *
@@ -15,12 +13,12 @@ import type { QuoteRequest } from '../../types.js';
  * Across' post-swap action payload.
  *
  * @param transaction - Original transaction metadata.
- * @param requests - Across quote requests.
+ * @param isPostQuote - Whether the Across quote is a post-quote flow.
  * @returns `true` if the authorization list should block Across.
  */
 export function hasUnsupportedTransactionAuthorizationList(
   transaction: TransactionMeta,
-  requests: QuoteRequest[],
+  isPostQuote: boolean | undefined,
 ): boolean {
   if (!transaction.txParams?.authorizationList?.length) {
     return false;
@@ -28,6 +26,6 @@ export function hasUnsupportedTransactionAuthorizationList(
 
   return (
     !hasTransactionType(transaction, [TransactionType.predictWithdraw]) ||
-    requests.some((request) => request.isPostQuote !== true)
+    isPostQuote !== true
   );
 }

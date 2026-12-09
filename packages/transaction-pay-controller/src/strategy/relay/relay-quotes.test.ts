@@ -1,3 +1,7 @@
+import type {
+  AccountsControllerGetStateAction,
+  AccountsControllerState,
+} from '@metamask/accounts-controller';
 import { toHex } from '@metamask/controller-utils';
 import type { KeyringControllerGetStateAction } from '@metamask/keyring-controller';
 import {
@@ -19,6 +23,12 @@ import { getDefaultRemoteFeatureFlagControllerState } from '../../../../remote-f
 import { getMessengerMock } from '../../../tests/messenger-mock.js';
 import { mockModuleExcept } from '../../../tests/mock-module-except.js';
 import {
+  buildStrategyRequest,
+  STRATEGY_REQUEST_PAYMENT_TOKEN_MOCK,
+  STRATEGY_REQUEST_REQUIRED_TOKEN_MOCK,
+  STRATEGY_REQUEST_SOURCE_AMOUNT_MOCK,
+} from '../../../tests/strategy-request.js';
+import {
   ARBITRUM_USDC_ADDRESS,
   CHAIN_ID_ARBITRUM,
   CHAIN_ID_HYPERCORE,
@@ -31,7 +41,12 @@ import type { TransactionPayControllerGetAmountDataAction } from '../../Transact
 import type {
   GetDelegationTransactionCallback,
   QuoteRequest,
+  TransactionData,
+  TransactionPaymentToken,
+  TransactionPayRequiredToken,
+  TransactionPaySourceAmount,
 } from '../../types.js';
+import { accountSupports7702 } from '../../utils/account.js';
 import {
   DEFAULT_RELAY_ORIGIN_GAS_OVERHEAD,
   DEFAULT_RELAY_QUOTE_URL,
@@ -57,11 +72,19 @@ import type {
   RelayTransactionStep,
 } from './types.js';
 
+vi.mock(import('../../utils/account.js'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  accountSupports7702: vi.fn(),
+}));
 vi.mock(import('../../utils/token.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
     'buildCaipAssetType',
+    'getEvmAsset',
+    'getEvmPaymentToken',
     'getEvmQuoteSource',
-    'isEvmQuoteRequest',
+    'getPostQuoteDestinationToken',
+    'isEvmSourceAsset',
+    'isNonEvmPaymentToken',
     'normalizeTokenAddress',
   ]),
 );
@@ -80,6 +103,9 @@ vi.mock(import('../../utils/feature-flags.js'), async (importOriginal) => ({
 vi.mock(import('./relay-validation.js'));
 
 const FROM_MOCK = '0x1234567890123456789012345678901234567891' as Hex;
+const OVERRIDE_ACCOUNT_ID_MOCK = 'override-account-id';
+const OVERRIDE_ADDRESS_MOCK = '0xaa00000000000000000000000000000000000001';
+const PAYER_ACCOUNT_ID_MOCK = 'payer-account-id';
 const TRANSACTION_META_MOCK = {
   txParams: { from: FROM_MOCK },
 } as TransactionMeta;
@@ -92,7 +118,7 @@ const PERPS_DEPOSIT_TRANSACTION_MOCK = {
   },
 } as TransactionMeta;
 const PREDICT_WITHDRAW_TRANSACTION_MOCK = {
-  txParams: {},
+  txParams: { from: FROM_MOCK },
   nestedTransactions: [{ type: TransactionType.predictWithdraw }],
 } as TransactionMeta;
 const TOKEN_TRANSFER_RECIPIENT_MOCK =
@@ -113,6 +139,50 @@ const QUOTE_REQUEST_MOCK: QuoteRequest = {
   targetAmountMinimum: '123',
   targetChainId: '0x2',
   targetTokenAddress: '0x1234567890123456789012345678901234567890',
+};
+
+const PAYMENT_TOKEN_MOCK: TransactionPaymentToken = {
+  ...STRATEGY_REQUEST_PAYMENT_TOKEN_MOCK,
+  assetId: 'eip155:1/erc20:0xabc',
+  balanceRaw: '10000000000000000000',
+};
+
+const REQUIRED_TOKEN_MOCK: TransactionPayRequiredToken = {
+  ...STRATEGY_REQUEST_REQUIRED_TOKEN_MOCK,
+  address: '0x1234567890123456789012345678901234567890',
+  amountRaw: '123',
+  chainId: '0x2',
+};
+
+const SOURCE_AMOUNT_MOCK: TransactionPaySourceAmount = {
+  ...STRATEGY_REQUEST_SOURCE_AMOUNT_MOCK,
+  sourceAmountRaw: '1000000000000000000',
+  targetTokenAddress: REQUIRED_TOKEN_MOCK.address,
+};
+
+const TRANSACTION_DATA_MOCK: Partial<TransactionData> = {
+  paymentToken: PAYMENT_TOKEN_MOCK,
+  sourceAmounts: [SOURCE_AMOUNT_MOCK],
+  tokens: [REQUIRED_TOKEN_MOCK],
+};
+
+const DESTINATION_TOKEN_MOCK: TransactionPaymentToken = {
+  ...STRATEGY_REQUEST_PAYMENT_TOKEN_MOCK,
+  assetId: 'eip155:2/erc20:0x1234567890123456789012345678901234567890',
+};
+
+const POST_QUOTE_SOURCE_AMOUNT_MOCK: TransactionPaySourceAmount = {
+  ...SOURCE_AMOUNT_MOCK,
+  sourceBalanceRaw: '10000000000000000000',
+  sourceChainId: SOURCE_CHAIN_ID_MOCK,
+  sourceTokenAddress: SOURCE_TOKEN_ADDRESS_MOCK,
+};
+
+const POST_QUOTE_TRANSACTION_DATA_MOCK: Partial<TransactionData> = {
+  isPostQuote: true,
+  paymentToken: DESTINATION_TOKEN_MOCK,
+  sourceAmounts: [POST_QUOTE_SOURCE_AMOUNT_MOCK],
+  tokens: [],
 };
 
 const STEP_MOCK: RelayTransactionStep = {
@@ -196,6 +266,7 @@ const TOKEN_TRANSFER_DATA_MOCK =
   '0xa9059cbb0000000000000000000000005678901234567890123456789012345678901234000000000000000000000000000000000000000000000000000000000000007b' as Hex;
 
 describe('Relay Quotes Utils', () => {
+  const accountSupports7702Mock = vi.mocked(accountSupports7702);
   let successfulFetchMock: MockInstance;
   const getTokenFiatRateMock = vi.mocked(getTokenFiatRate);
   const calculateGasCostMock = vi.mocked(calculateGasCost);
@@ -215,6 +286,7 @@ describe('Relay Quotes Utils', () => {
     estimateGasMock,
     estimateGasBatchMock,
     findNetworkClientIdByChainIdMock,
+    getAccountsControllerStateMock: accountsControllerStateMock,
     getControllerStateMock,
     getDelegationTransactionMock,
     getGasFeeTokensMock,
@@ -235,6 +307,10 @@ describe('Relay Quotes Utils', () => {
   const gasFeeTokensMock = getGasFeeTokensMock as MockedFunction<
     TransactionControllerGetGasFeeTokensAction['handler']
   >;
+  const getAccountsControllerStateMock =
+    accountsControllerStateMock as MockedFunction<
+      AccountsControllerGetStateAction['handler']
+    >;
 
   messenger.registerActionHandler(
     'TransactionPayController:getAmountData',
@@ -244,7 +320,26 @@ describe('Relay Quotes Utils', () => {
   beforeEach(() => {
     vi.resetAllMocks();
 
+    accountSupports7702Mock.mockReturnValue(true);
+
     successfulFetchMock = vi.spyOn(global, 'fetch');
+
+    getAccountsControllerStateMock.mockReturnValue({
+      accountIdByAddress: {},
+      internalAccounts: {
+        accounts: {
+          [OVERRIDE_ACCOUNT_ID_MOCK]: {
+            address: OVERRIDE_ADDRESS_MOCK,
+            scopes: ['eip155:0'],
+          },
+          [PAYER_ACCOUNT_ID_MOCK]: {
+            address: FROM_MOCK,
+            scopes: ['eip155:0'],
+          },
+        },
+        selectedAccount: PAYER_ACCOUNT_ID_MOCK,
+      },
+    } as unknown as AccountsControllerState);
 
     getKeyringControllerStateMock.mockReturnValue({
       isUnlocked: true,
@@ -295,23 +390,42 @@ describe('Relay Quotes Utils', () => {
   });
 
   describe('getRelayQuotes', () => {
+    it('checks 7702 support for the account sending the quote', async () => {
+      successfulFetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => QUOTE_MOCK,
+      });
+
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
+
+      expect(accountSupports7702Mock).toHaveBeenCalledWith(
+        messenger,
+        QUOTE_REQUEST_MOCK.from,
+      );
+    });
+
     it('pays an ordinary Money Account withdrawal to the selected receiving account', async () => {
       successfulFetchMock.mockResolvedValue({
         ok: true,
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, isPostQuote: true }],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          nestedTransactions: [{ data: TOKEN_TRANSFER_DATA_MOCK }],
-          txParams: { from: '0xaaaa000000000000000000000000000000000001' },
-        },
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            nestedTransactions: [{ data: TOKEN_TRANSFER_DATA_MOCK }],
+          },
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -328,17 +442,20 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          nestedTransactions: [{ data: NESTED_TRANSACTION_DATA_MOCK }],
-          txParams: { from: executionAccount },
-        },
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            nestedTransactions: [{ data: NESTED_TRANSACTION_DATA_MOCK }],
+            txParams: { from: executionAccount },
+          },
+          transactionData: {
+            ...TRANSACTION_DATA_MOCK,
+            accountOverride: PAYER_ACCOUNT_ID_MOCK,
+          },
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -353,12 +470,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result).toStrictEqual([
         expect.objectContaining({
@@ -373,12 +491,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalledWith(
         DEFAULT_RELAY_QUOTE_URL,
@@ -414,12 +533,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -438,12 +558,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -460,12 +581,15 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: false,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      accountSupports7702Mock.mockReturnValue(false);
+
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -480,14 +604,23 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: { ...TRANSACTION_DATA_MOCK, isMaxAmount: true },
+        }),
+      );
 
       expect(result[0].isInputBased).toBe(true);
+      expect(result[0].request).toStrictEqual({
+        ...QUOTE_REQUEST_MOCK,
+        atomic: undefined,
+        isMaxAmount: true,
+        paymentOverride: undefined,
+        recipient: FROM_MOCK,
+        refundTo: undefined,
+      });
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -511,13 +644,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: { ...TRANSACTION_DATA_MOCK, isMaxAmount: true },
+        }),
+      );
 
       expect(result).toHaveLength(1);
       expect(successfulFetchMock).toHaveBeenCalledTimes(1);
@@ -532,18 +665,17 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          txParams: {
-            data: TOKEN_TRANSFER_DATA_MOCK,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            txParams: { from: FROM_MOCK, data: TOKEN_TRANSFER_DATA_MOCK },
+            type: TransactionType.simpleSend,
           },
-          type: TransactionType.simpleSend,
-        },
-      });
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -564,20 +696,23 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, isTrueExactOutput: true }],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          txParams: {
-            data: TOKEN_TRANSFER_DATA_MOCK,
-            from: FROM_MOCK,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            txParams: {
+              data: TOKEN_TRANSFER_DATA_MOCK,
+              from: FROM_MOCK,
+            },
+            type: TransactionType.simpleSend,
           },
-          type: TransactionType.simpleSend,
-        },
-      });
+          transactionData: {
+            ...TRANSACTION_DATA_MOCK,
+            isTrueExactOutput: true,
+          },
+        }),
+      );
 
       const [, init] = successfulFetchMock.mock.calls[0] as [
         string,
@@ -603,13 +738,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [, init] = successfulFetchMock.mock.calls[0] as [
         string,
@@ -626,21 +761,22 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          nestedTransactions: [
-            {
-              data: TOKEN_TRANSFER_DATA_MOCK,
-              type: TransactionType.simpleSend,
-            },
-          ],
-          type: TransactionType.batch,
-        },
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            nestedTransactions: [
+              {
+                data: TOKEN_TRANSFER_DATA_MOCK,
+                type: TransactionType.simpleSend,
+              },
+            ],
+            type: TransactionType.batch,
+          },
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -654,48 +790,29 @@ describe('Relay Quotes Utils', () => {
       );
     });
 
-    it('rejects max included transactions for post-quote requests', async () => {
-      await expect(
-        getRelayQuotes({
-          accountSupports7702: true,
-          from: FROM_MOCK,
-          messenger,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
-              isMaxAmount: true,
-              isPostQuote: true,
-              skipProcessTransactions: false,
-            },
-          ],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            txParams: { data: '0xabc' },
-          } as TransactionMeta,
-        }),
-      ).rejects.toThrow(
-        'Max amount quotes do not support included transactions',
-      );
-    });
-
     it('skips transaction embedding when isMaxAmount is true and atomic is false', async () => {
       successfulFetchMock.mockResolvedValue({
         ok: true,
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true, atomic: false }],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          txParams: {
-            ...TRANSACTION_META_MOCK.txParams,
-            data: '0xabc',
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            txParams: {
+              ...TRANSACTION_META_MOCK.txParams,
+              data: '0xabc',
+            },
           },
-        },
-      });
+          transactionData: {
+            ...TRANSACTION_DATA_MOCK,
+            atomic: false,
+            isMaxAmount: true,
+          },
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(1);
 
@@ -713,18 +830,19 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          txParams: {
-            ...TRANSACTION_META_MOCK.txParams,
-            data: '0xabc',
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            txParams: {
+              ...TRANSACTION_META_MOCK.txParams,
+              data: '0xabc',
+            },
           },
-        },
-      });
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -778,19 +896,19 @@ describe('Relay Quotes Utils', () => {
           ],
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          from: FROM_MOCK,
-          messenger,
-          requests: [{ ...QUOTE_REQUEST_MOCK, atomic }],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            txParams: {
-              ...TRANSACTION_META_MOCK.txParams,
-              data: '0xabc',
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...TRANSACTION_META_MOCK,
+              txParams: {
+                ...TRANSACTION_META_MOCK.txParams,
+                data: '0xabc',
+              },
             },
-          },
-        });
+            transactionData: { ...TRANSACTION_DATA_MOCK, atomic },
+          }),
+        );
 
         const [, requestInit] = successfulFetchMock.mock.calls[0] as [
           unknown,
@@ -814,18 +932,22 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          txParams: {
-            from: delegatorAddress,
-            data: '0xabc',
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            txParams: {
+              from: delegatorAddress,
+              data: '0xabc',
+            },
           },
-        },
-      });
+          transactionData: {
+            ...TRANSACTION_DATA_MOCK,
+            accountOverride: PAYER_ACCOUNT_ID_MOCK,
+          },
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -844,12 +966,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].original.request).toStrictEqual({
         amount: QUOTE_REQUEST_MOCK.sourceTokenAmount,
@@ -865,23 +988,78 @@ describe('Relay Quotes Utils', () => {
       });
     });
 
+    it('includes the quote request in the quote', async () => {
+      successfulFetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => QUOTE_MOCK,
+      });
+
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
+
+      expect(result[0].request).toStrictEqual({
+        ...QUOTE_REQUEST_MOCK,
+        atomic: undefined,
+        isMaxAmount: false,
+        paymentOverride: undefined,
+        recipient: FROM_MOCK,
+        refundTo: undefined,
+      });
+    });
+
+    it('includes the post-quote request in the quote', async () => {
+      successfulFetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => QUOTE_MOCK,
+      });
+
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
+            accountOverride: OVERRIDE_ACCOUNT_ID_MOCK,
+          },
+        }),
+      );
+
+      expect(result[0].request).toStrictEqual({
+        ...QUOTE_REQUEST_MOCK,
+        accountOverride: OVERRIDE_ADDRESS_MOCK,
+        atomic: undefined,
+        isHyperliquidSource: undefined,
+        isMaxAmount: false,
+        isPolymarketDepositWallet: undefined,
+        isPostQuote: true,
+        paymentOverride: undefined,
+        recipient: OVERRIDE_ADDRESS_MOCK,
+        refundTo: undefined,
+        targetAmountMinimum: '0',
+      });
+    });
+
     it('skips delegation for token transfers', async () => {
       successfulFetchMock.mockResolvedValue({
         ok: true,
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          txParams: {
-            data: TOKEN_TRANSFER_DATA_MOCK,
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            txParams: { from: FROM_MOCK, data: TOKEN_TRANSFER_DATA_MOCK },
           },
-        } as TransactionMeta,
-      });
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(getDelegationTransactionMock).not.toHaveBeenCalled();
     });
@@ -894,18 +1072,16 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          from: FROM_MOCK,
-          messenger,
-          requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount }],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            txParams: {
-              data: TOKEN_TRANSFER_DATA_MOCK,
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...TRANSACTION_META_MOCK,
+              txParams: { from: FROM_MOCK, data: TOKEN_TRANSFER_DATA_MOCK },
             },
-          } as TransactionMeta,
-        });
+            transactionData: { ...TRANSACTION_DATA_MOCK, isMaxAmount },
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -923,23 +1099,24 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          nestedTransactions: [
-            {
-              data: NESTED_TRANSACTION_DATA_MOCK,
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            nestedTransactions: [
+              {
+                data: NESTED_TRANSACTION_DATA_MOCK,
+              },
+            ],
+            txParams: {
+              ...TRANSACTION_META_MOCK.txParams,
+              data: '0xabc',
             },
-          ],
-          txParams: {
-            ...TRANSACTION_META_MOCK.txParams,
-            data: '0xabc',
           },
-        },
-      });
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -978,23 +1155,24 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          nestedTransactions: [
-            {
-              data: TOKEN_TRANSFER_DATA_MOCK,
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            nestedTransactions: [
+              {
+                data: TOKEN_TRANSFER_DATA_MOCK,
+              },
+            ],
+            txParams: {
+              ...TRANSACTION_META_MOCK.txParams,
+              data: '0xabc',
             },
-          ],
-          txParams: {
-            ...TRANSACTION_META_MOCK.txParams,
-            data: '0xabc',
           },
-        },
-      });
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(getDelegationTransactionMock).not.toHaveBeenCalled();
     });
@@ -1005,23 +1183,24 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          nestedTransactions: [
-            {
-              data: TOKEN_TRANSFER_DATA_MOCK,
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            nestedTransactions: [
+              {
+                data: TOKEN_TRANSFER_DATA_MOCK,
+              },
+            ],
+            txParams: {
+              ...TRANSACTION_META_MOCK.txParams,
+              data: '0xabc',
             },
-          ],
-          txParams: {
-            ...TRANSACTION_META_MOCK.txParams,
-            data: '0xabc',
           },
-        },
-      });
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -1036,26 +1215,27 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          nestedTransactions: [
-            {
-              data: NESTED_TRANSACTION_DATA_MOCK,
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            nestedTransactions: [
+              {
+                data: NESTED_TRANSACTION_DATA_MOCK,
+              },
+              {
+                data: TOKEN_TRANSFER_DATA_MOCK,
+              },
+            ],
+            txParams: {
+              ...TRANSACTION_META_MOCK.txParams,
+              data: '0xabc',
             },
-            {
-              data: TOKEN_TRANSFER_DATA_MOCK,
-            },
-          ],
-          txParams: {
-            ...TRANSACTION_META_MOCK.txParams,
-            data: '0xabc',
           },
-        },
-      });
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -1071,23 +1251,22 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetChainId: CHAIN_ID_HYPERCORE,
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            txParams: {
+              ...TRANSACTION_META_MOCK.txParams,
+              data: '0xabc',
+            },
           },
-        ],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          txParams: {
-            ...TRANSACTION_META_MOCK.txParams,
-            data: '0xabc',
+          transactionData: {
+            ...TRANSACTION_DATA_MOCK,
+            tokens: [{ ...REQUIRED_TOKEN_MOCK, chainId: CHAIN_ID_HYPERCORE }],
           },
-        },
-      });
+        }),
+      );
 
       expect(getDelegationTransactionMock).not.toHaveBeenCalled();
     });
@@ -1098,23 +1277,22 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetChainId: CHAIN_ID_HYPERCORE,
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            txParams: {
+              data: TOKEN_TRANSFER_DATA_MOCK,
+              from: FROM_MOCK,
+            },
           },
-        ],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          txParams: {
-            data: TOKEN_TRANSFER_DATA_MOCK,
-            from: FROM_MOCK,
+          transactionData: {
+            ...TRANSACTION_DATA_MOCK,
+            tokens: [{ ...REQUIRED_TOKEN_MOCK, chainId: CHAIN_ID_HYPERCORE }],
           },
-        },
-      });
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -1142,12 +1320,13 @@ describe('Relay Quotes Utils', () => {
         },
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalledWith(
         relayQuoteUrl,
@@ -1161,18 +1340,17 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            sourceTokenAmount: '0',
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: {
+            ...TRANSACTION_DATA_MOCK,
+            sourceAmounts: [{ ...SOURCE_AMOUNT_MOCK, sourceAmountRaw: '0' }],
+            tokens: [{ ...REQUIRED_TOKEN_MOCK, amountRaw: '0' }],
           },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+        }),
+      );
 
       expect(successfulFetchMock).not.toHaveBeenCalled();
     });
@@ -1183,18 +1361,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
-          },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalled();
 
@@ -1206,6 +1379,62 @@ describe('Relay Quotes Utils', () => {
       expect(body.amount).toBe(QUOTE_REQUEST_MOCK.sourceTokenAmount);
     });
 
+    it('ignores isTrueExactOutput for post-quote requests', async () => {
+      successfulFetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => QUOTE_MOCK,
+      });
+
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
+            isTrueExactOutput: true,
+          },
+        }),
+      );
+
+      const [, init] = successfulFetchMock.mock.calls[0] as [
+        string,
+        RequestInit,
+      ];
+      const body = JSON.parse(init.body as string) as RelayQuoteRequest;
+
+      expect(body.enableTrueExactOutput).toBeUndefined();
+      expect(body.tradeType).toBe('EXACT_INPUT');
+      expect(result[0].request.isTrueExactOutput).toBeUndefined();
+    });
+
+    it('ignores isHyperliquidSource for standard requests with an EVM payment token', async () => {
+      successfulFetchMock.mockResolvedValue({
+        ok: true,
+        json: async () => QUOTE_MOCK,
+      });
+
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: {
+            ...TRANSACTION_DATA_MOCK,
+            isHyperliquidSource: true,
+          },
+        }),
+      );
+
+      const [, init] = successfulFetchMock.mock.calls[0] as [
+        string,
+        RequestInit,
+      ];
+      const body = JSON.parse(init.body as string) as RelayQuoteRequest;
+
+      expect(body.originChainId).toBe(parseInt(SOURCE_CHAIN_ID_MOCK, 16));
+      expect(body.originCurrency).toBe(SOURCE_TOKEN_ADDRESS_MOCK);
+      expect(result[0].request.isHyperliquidSource).toBeUndefined();
+    });
+
     it('sets refundTo in request body for post-quote when provided', async () => {
       successfulFetchMock.mockResolvedValue({
         ok: true,
@@ -1214,19 +1443,13 @@ describe('Relay Quotes Utils', () => {
 
       const refundTo = '0xsafe000000000000000000000000000000000001' as Hex;
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
-            refundTo,
-          },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: { ...POST_QUOTE_TRANSACTION_DATA_MOCK, refundTo },
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -1235,53 +1458,19 @@ describe('Relay Quotes Utils', () => {
       expect(body.refundTo).toBe(refundTo);
     });
 
-    it('uses request.recipient as body recipient when provided', async () => {
-      const recipientOverride =
-        '0xrecipient0000000000000000000000000000001' as Hex;
-
-      successfulFetchMock.mockResolvedValue({
-        ok: true,
-        json: async () => QUOTE_MOCK,
-      });
-
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            recipient: recipientOverride,
-          },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
-
-      const body = JSON.parse(
-        successfulFetchMock.mock.calls[0][1]?.body as string,
-      );
-
-      expect(body.recipient).toBe(recipientOverride);
-      expect(body.user).toBe(FROM_MOCK);
-    });
-
     it('does not set refundTo in request body for post-quote when not provided', async () => {
       successfulFetchMock.mockResolvedValue({
         ok: true,
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
-          },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -1314,18 +1503,13 @@ describe('Relay Quotes Utils', () => {
         },
       } as TransactionMeta;
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
-          },
-        ],
-        transaction: postQuoteTransaction,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: postQuoteTransaction,
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(estimateGasBatchMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1350,28 +1534,23 @@ describe('Relay Quotes Utils', () => {
         totalGasLimit: 100000,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            chainId: '0x1',
+            txParams: {
+              from: FROM_MOCK,
+              to: '0x9',
+              data: '0xaaa',
+              gas: '0x13498',
+              value: '0',
+            },
           },
-        ],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          chainId: '0x1',
-          txParams: {
-            from: FROM_MOCK,
-            to: '0x9',
-            data: '0xaaa',
-            gas: '0x13498',
-            value: '0',
-          },
-        },
-      });
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].original.metamask.gasLimits).toStrictEqual([100000]);
       expect(result[0].original.metamask.is7702).toBe(true);
@@ -1391,29 +1570,24 @@ describe('Relay Quotes Utils', () => {
         totalGasLimit: 71000,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            chainId: '0x1',
+            txParams: {
+              from: FROM_MOCK,
+              to: '0x9',
+              data: '0xaaa',
+              gas: '0x13498',
+              value: '0',
+            },
+            nestedTransactions: [{ gas: '0xC350' }],
           },
-        ],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          chainId: '0x1',
-          txParams: {
-            from: FROM_MOCK,
-            to: '0x9',
-            data: '0xaaa',
-            gas: '0x13498',
-            value: '0',
-          },
-          nestedTransactions: [{ gas: '0xC350' }],
-        },
-      });
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(estimateGasBatchMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1459,28 +1633,23 @@ describe('Relay Quotes Utils', () => {
         gasLimits: [130000],
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            chainId: '0x1',
+            txParams: {
+              from: FROM_MOCK,
+              to: '0x9',
+              data: '0xaaa',
+              gas: '0x13498',
+              value: '0',
+            },
           },
-        ],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          chainId: '0x1',
-          txParams: {
-            from: FROM_MOCK,
-            to: '0x9',
-            data: '0xaaa',
-            gas: '0x13498',
-            value: '0',
-          },
-        },
-      });
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].original.metamask.gasLimits).toStrictEqual([130000]);
       expect(result[0].original.metamask.is7702).toBe(true);
@@ -1518,28 +1687,23 @@ describe('Relay Quotes Utils', () => {
         gasLimits: [79000, 21000, 30000],
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            chainId: '0x1',
+            txParams: {
+              from: FROM_MOCK,
+              to: '0x9',
+              data: '0xaaa',
+              gas: '0x13498',
+              value: '0',
+            },
           },
-        ],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          chainId: '0x1',
-          txParams: {
-            from: FROM_MOCK,
-            to: '0x9',
-            data: '0xaaa',
-            gas: '0x13498',
-            value: '0',
-          },
-        },
-      });
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].original.metamask.gasLimits).toStrictEqual([
         79000, 21000, 30000,
@@ -1559,27 +1723,22 @@ describe('Relay Quotes Utils', () => {
         totalGasLimit: 80000,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            chainId: '0x1',
+            txParams: {
+              from: FROM_MOCK,
+              to: '0x9',
+              data: '0xaaa',
+              value: '0',
+            },
           },
-        ],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          chainId: '0x1',
-          txParams: {
-            from: FROM_MOCK,
-            to: '0x9',
-            data: '0xaaa',
-            value: '0',
-          },
-        },
-      });
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(estimateGasBatchMock).toHaveBeenCalled();
       expect(result[0].original.metamask.gasLimits).toStrictEqual([80000]);
@@ -1603,28 +1762,23 @@ describe('Relay Quotes Utils', () => {
 
       getGasBufferMock.mockReturnValue(1);
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            chainId: '0x1',
+            txParams: {
+              from: FROM_MOCK,
+              to: '0x9',
+              data: '0xaaa',
+              gas: '0x13498',
+              value: '0',
+            },
           },
-        ],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          chainId: '0x1',
-          txParams: {
-            from: FROM_MOCK,
-            to: '0x9',
-            data: '0xaaa',
-            gas: '0x13498',
-            value: '0',
-          },
-        },
-      });
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(estimateGasBatchMock).toHaveBeenCalled();
       expect(result[0].original.metamask.gasLimits).toStrictEqual([1000000]);
@@ -1643,63 +1797,25 @@ describe('Relay Quotes Utils', () => {
         totalGasLimit: 80000,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            chainId: '0x1',
+            txParams: {
+              from: FROM_MOCK,
+              to: '0x9',
+            },
           },
-        ],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          chainId: '0x1',
-          txParams: {
-            from: FROM_MOCK,
-            to: '0x9',
-          },
-        },
-      });
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const batchCall = estimateGasBatchMock.mock.calls[0][0];
       const originalTxParams = batchCall.transactions[0];
       expect(originalTxParams.data).toBe('0x');
       expect(originalTxParams.value).toBe('0x0');
-    });
-
-    it('skips original tx in batch estimation when accountOverride diverges from txParams.from', async () => {
-      successfulFetchMock.mockResolvedValue({
-        ok: true,
-        json: async () => QUOTE_MOCK,
-      });
-
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            from: '0xOverrideEOA',
-            targetAmountMinimum: '0',
-            isPostQuote: true,
-          },
-        ],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          chainId: '0x1',
-          txParams: {
-            from: '0xMoneyAccount',
-            to: '0x9',
-            data: '0xaaa',
-            gas: '0x13498',
-            value: '0',
-          },
-        },
-      });
-
-      expect(estimateGasBatchMock).not.toHaveBeenCalled();
     });
 
     it('does not prepend original transaction for post-quote when txParams.to is missing', async () => {
@@ -1708,18 +1824,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
-          },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(estimateGasBatchMock).not.toHaveBeenCalled();
     });
@@ -1732,24 +1843,19 @@ describe('Relay Quotes Utils', () => {
 
       getGasBufferMock.mockReturnValue(1);
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            txParams: {
+              from: FROM_MOCK,
+              gas: '0x13498',
+            },
           },
-        ],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          txParams: {
-            from: FROM_MOCK,
-            gas: '0x13498',
-          },
-        },
-      });
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(estimateGasBatchMock).not.toHaveBeenCalled();
       expect(result[0].original.metamask.gasLimits).toStrictEqual([
@@ -1790,24 +1896,19 @@ describe('Relay Quotes Utils', () => {
         gasLimits: [51000],
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            txParams: {
+              from: FROM_MOCK,
+              gas: '0x13498',
+            },
           },
-        ],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          txParams: {
-            from: FROM_MOCK,
-            gas: '0x13498',
-          },
-        },
-      });
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].original.metamask.gasLimits).toStrictEqual([130000]);
       expect(result[0].original.metamask.is7702).toBe(true);
@@ -1829,19 +1930,16 @@ describe('Relay Quotes Utils', () => {
 
       const proxyAddress = '0xproxyAddress1234567890123456789012345678' as Hex;
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo: proxyAddress,
           },
-        ],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+        }),
+      );
 
       expect(estimateGasMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1864,19 +1962,16 @@ describe('Relay Quotes Utils', () => {
 
       const proxyAddress = '0xproxyAddress1234567890123456789012345678' as Hex;
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo: proxyAddress,
           },
-        ],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+        }),
+      );
 
       expect(estimateGasMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1911,19 +2006,16 @@ describe('Relay Quotes Utils', () => {
 
       const proxyAddress = '0xproxyAddress1234567890123456789012345678' as Hex;
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo: proxyAddress,
           },
-        ],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+        }),
+      );
 
       expect(estimateGasBatchMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1958,19 +2050,16 @@ describe('Relay Quotes Utils', () => {
 
       const proxyAddress = '0xproxyAddress1234567890123456789012345678' as Hex;
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo: proxyAddress,
           },
-        ],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+        }),
+      );
 
       expect(estimateGasBatchMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1981,11 +2070,7 @@ describe('Relay Quotes Utils', () => {
 
     it.each([
       ['no account override', undefined, FROM_MOCK],
-      [
-        'an account override',
-        '0xaa00000000000000000000000000000000000001',
-        '0xaa00000000000000000000000000000000000001',
-      ],
+      ['an account override', OVERRIDE_ACCOUNT_ID_MOCK, OVERRIDE_ADDRESS_MOCK],
     ])(
       'quotes Predict Safe withdraws from the transaction account with %s',
       async (_title, accountOverride, recipient) => {
@@ -2005,25 +2090,21 @@ describe('Relay Quotes Utils', () => {
           gasLimits: [50000, 50000],
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          from: FROM_MOCK,
-          messenger,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
-              accountOverride: accountOverride as Hex | undefined,
-              isPostQuote: true,
-              refundTo: safeAddress,
-              targetAmountMinimum: '0',
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+              chainId: '0x1',
+              txParams: { ...withdrawCall, from: FROM_MOCK },
             },
-          ],
-          transaction: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-            chainId: '0x1',
-            txParams: { ...withdrawCall, from: FROM_MOCK },
-          },
-        });
+            transactionData: {
+              ...POST_QUOTE_TRANSACTION_DATA_MOCK,
+              refundTo: safeAddress,
+              accountOverride,
+            },
+          }),
+        );
 
         expect(result[0].original.request).toStrictEqual(
           expect.objectContaining({
@@ -2060,19 +2141,16 @@ describe('Relay Quotes Utils', () => {
 
       const proxyAddress = '0xproxyAddress1234567890123456789012345678' as Hex;
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo: proxyAddress,
           },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+        }),
+      );
 
       expect(estimateGasMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -2096,12 +2174,13 @@ describe('Relay Quotes Utils', () => {
         simulationFails: undefined,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(estimateGasMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -2132,12 +2211,13 @@ describe('Relay Quotes Utils', () => {
         gasLimits: [50000, 50000],
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(estimateGasBatchMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -2169,18 +2249,16 @@ describe('Relay Quotes Utils', () => {
 
       const proxyAddress = '0xproxyAddress1234567890123456789012345678' as Hex;
 
-      await getRelayQuotes({
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo: proxyAddress,
           },
-        ],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+        }),
+      );
 
       expect(estimateGasBatchMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -2214,18 +2292,16 @@ describe('Relay Quotes Utils', () => {
 
       const proxyAddress = '0xproxyAddress1234567890123456789012345678' as Hex;
 
-      const result = await getRelayQuotes({
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo: proxyAddress,
           },
-        ],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+        }),
+      );
 
       expect(getGasFeeTokensMock).toHaveBeenCalledWith(
         expect.objectContaining({ from: proxyAddress }),
@@ -2242,19 +2318,16 @@ describe('Relay Quotes Utils', () => {
       getTokenBalanceMock.mockReturnValue('0');
       getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo: '0xproxy',
           },
-        ],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+        }),
+      );
 
       expect(result[0].fees.isSourceGasFeeToken).toBe(true);
     });
@@ -2268,19 +2341,16 @@ describe('Relay Quotes Utils', () => {
       getTokenBalanceMock.mockReturnValue('0');
       getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo: '0xproxy',
           },
-        ],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+        }),
+      );
 
       expect(getGasFeeTokensMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -2303,19 +2373,16 @@ describe('Relay Quotes Utils', () => {
       getTokenBalanceMock.mockReturnValue('0');
       getGasFeeTokensMock.mockResolvedValue([]);
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo: '0xproxy',
           },
-        ],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+        }),
+      );
 
       expect(result[0].fees.isSourceGasFeeToken).toBeUndefined();
     });
@@ -2328,19 +2395,16 @@ describe('Relay Quotes Utils', () => {
 
       getTokenBalanceMock.mockReturnValue('0');
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo: '0xproxy',
           },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+        }),
+      );
 
       expect(result[0].fees.isSourceGasFeeToken).toBeUndefined();
     });
@@ -2354,19 +2418,21 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            sourceBalanceRaw: QUOTE_REQUEST_MOCK.sourceTokenAmount,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
+            sourceAmounts: [
+              {
+                ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+                sourceBalanceRaw: QUOTE_REQUEST_MOCK.sourceTokenAmount,
+              },
+            ],
           },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(1);
     });
@@ -2404,20 +2470,22 @@ describe('Relay Quotes Utils', () => {
         usd: '4.45',
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            sourceBalanceRaw: QUOTE_REQUEST_MOCK.sourceTokenAmount,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo: '0xproxy',
+            sourceAmounts: [
+              {
+                ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+                sourceBalanceRaw: QUOTE_REQUEST_MOCK.sourceTokenAmount,
+              },
+            ],
           },
-        ],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(2);
 
@@ -2468,23 +2536,23 @@ describe('Relay Quotes Utils', () => {
         usd: '0.50',
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            sourceBalanceRaw: QUOTE_REQUEST_MOCK.sourceTokenAmount,
-            sourceAssetId: buildCaipAssetType(
-              '0x89',
-              '0x0000000000000000000000000000000000001010',
-            ),
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
+            sourceAmounts: [
+              {
+                ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+                sourceBalanceRaw: QUOTE_REQUEST_MOCK.sourceTokenAmount,
+                sourceChainId: '0x89',
+                sourceTokenAddress: NATIVE_TOKEN_ADDRESS,
+              },
+            ],
           },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(2);
       expect(result[0].targetAmount).toStrictEqual(
@@ -2522,23 +2590,24 @@ describe('Relay Quotes Utils', () => {
         usd: '0.50',
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            sourceBalanceRaw: QUOTE_REQUEST_MOCK.sourceTokenAmount,
-            sourceAssetId: buildCaipAssetType(
-              '0x89',
-              '0x0000000000000000000000000000000000000000',
-            ),
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
+            sourceAmounts: [
+              {
+                ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+                sourceBalanceRaw: QUOTE_REQUEST_MOCK.sourceTokenAmount,
+                sourceChainId: '0x89',
+                sourceTokenAddress:
+                  '0x0000000000000000000000000000000000000000',
+              },
+            ],
           },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(2);
       expect(result[0].targetAmount).toStrictEqual(
@@ -2562,20 +2631,19 @@ describe('Relay Quotes Utils', () => {
         usd: '999',
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            sourceTokenAmount: '1',
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo: '0xproxy',
+            sourceAmounts: [
+              { ...POST_QUOTE_SOURCE_AMOUNT_MOCK, sourceAmountRaw: '1' },
+            ],
           },
-        ],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(1);
       expect(result).toHaveLength(1);
@@ -2590,19 +2658,16 @@ describe('Relay Quotes Utils', () => {
       getTokenBalanceMock.mockReturnValue('0');
       getGasFeeTokensMock.mockRejectedValue(new Error('Simulation failed'));
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo: '0xproxy',
           },
-        ],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+        }),
+      );
 
       expect(result[0].fees.isSourceGasFeeToken).toBeUndefined();
     });
@@ -2625,20 +2690,22 @@ describe('Relay Quotes Utils', () => {
         usd: '4.45',
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            sourceBalanceRaw: QUOTE_REQUEST_MOCK.sourceTokenAmount,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo: '0xproxy',
+            sourceAmounts: [
+              {
+                ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+                sourceBalanceRaw: QUOTE_REQUEST_MOCK.sourceTokenAmount,
+              },
+            ],
           },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(2);
       expect(result).toHaveLength(1);
@@ -2672,20 +2739,22 @@ describe('Relay Quotes Utils', () => {
         usd: '4.45',
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            sourceBalanceRaw: QUOTE_REQUEST_MOCK.sourceTokenAmount,
-            targetAmountMinimum: '0',
-            isPostQuote: true,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo: '0xproxy',
+            sourceAmounts: [
+              {
+                ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+                sourceBalanceRaw: QUOTE_REQUEST_MOCK.sourceTokenAmount,
+              },
+            ],
           },
-        ],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(2);
       expect(result[0].fees.isSourceGasFeeToken).toBe(true);
@@ -2697,12 +2766,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].estimatedDuration).toBe(300);
     });
@@ -2713,12 +2783,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].fees.metaMask).toStrictEqual({
         usd: '0',
@@ -2736,12 +2807,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].fees.metaMask).toStrictEqual({
         usd: '0.75',
@@ -2759,12 +2831,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].fees.provider).toStrictEqual({
         usd: '1.11',
@@ -2778,12 +2851,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].fees.provider).toStrictEqual({
         usd: '1.11',
@@ -2810,12 +2884,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].fees.provider).toStrictEqual({
         usd: '0',
@@ -2842,12 +2917,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].fees.provider).toStrictEqual({
         usd: '0',
@@ -2861,12 +2937,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].dust).toStrictEqual({
         usd: '0.0246',
@@ -2881,12 +2958,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(result[0].fees.sourceNetwork).toStrictEqual({
           estimate: {
@@ -2913,12 +2991,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => quoteMock,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(calculateGasCostMock).toHaveBeenCalledWith(
           expect.objectContaining({ gas: 900000 }),
@@ -2931,21 +3010,22 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
-              targetChainId: SOURCE_CHAIN_ID_MOCK,
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...TRANSACTION_META_MOCK,
+              chainId: SOURCE_CHAIN_ID_MOCK,
+              isGasFeeSponsored: true,
             },
-          ],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            chainId: SOURCE_CHAIN_ID_MOCK,
-            isGasFeeSponsored: true,
-          },
-        });
+            transactionData: {
+              ...TRANSACTION_DATA_MOCK,
+              tokens: [
+                { ...REQUIRED_TOKEN_MOCK, chainId: SOURCE_CHAIN_ID_MOCK },
+              ],
+            },
+          }),
+        );
 
         const zeroAmount = { fiat: '0', human: '0', raw: '0', usd: '0' };
 
@@ -2973,24 +3053,27 @@ describe('Relay Quotes Utils', () => {
           getTokenBalanceMock.mockReturnValue('0');
           getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-          const result = await getRelayQuotes({
-            accountSupports7702: false,
-            messenger,
-            requests: [
-              {
-                ...QUOTE_REQUEST_MOCK,
-                targetChainId: SOURCE_CHAIN_ID_MOCK,
+          accountSupports7702Mock.mockReturnValue(false);
+
+          const result = await getRelayQuotes(
+            buildStrategyRequest({
+              messenger,
+              transaction: {
+                ...TRANSACTION_META_MOCK,
+                txParams: {
+                  from: '0x1234567890123456789012345678901234567892',
+                },
+                chainId: SOURCE_CHAIN_ID_MOCK,
+                isGasFeeSponsored: true,
               },
-            ],
-            transaction: {
-              ...TRANSACTION_META_MOCK,
-              txParams: {
-                from: '0x1234567890123456789012345678901234567892',
+              transactionData: {
+                ...TRANSACTION_DATA_MOCK,
+                tokens: [
+                  { ...REQUIRED_TOKEN_MOCK, chainId: SOURCE_CHAIN_ID_MOCK },
+                ],
               },
-              chainId: SOURCE_CHAIN_ID_MOCK,
-              isGasFeeSponsored: true,
-            },
-          });
+            }),
+          );
 
           const expectedCost = {
             fiat: '4.56',
@@ -3017,20 +3100,21 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
-              targetChainId: SOURCE_CHAIN_ID_MOCK,
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...TRANSACTION_META_MOCK,
+              chainId: SOURCE_CHAIN_ID_MOCK,
             },
-          ],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            chainId: SOURCE_CHAIN_ID_MOCK,
-          },
-        });
+            transactionData: {
+              ...TRANSACTION_DATA_MOCK,
+              tokens: [
+                { ...REQUIRED_TOKEN_MOCK, chainId: SOURCE_CHAIN_ID_MOCK },
+              ],
+            },
+          }),
+        );
 
         expect(result[0].fees.sourceNetwork.estimate).toStrictEqual({
           fiat: '4.56',
@@ -3086,12 +3170,13 @@ describe('Relay Quotes Utils', () => {
           gasLimits: [21000, 480000, 1000, 2000],
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(calculateGasCostMock).toHaveBeenCalledWith(
           expect.objectContaining({ gas: 504000 }),
@@ -3107,12 +3192,13 @@ describe('Relay Quotes Utils', () => {
         getTokenBalanceMock.mockReturnValue('1724999999999999');
         getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(result[0].fees.isSourceGasFeeToken).toBe(true);
         expect(result[0].fees.sourceNetwork).toStrictEqual({
@@ -3140,12 +3226,15 @@ describe('Relay Quotes Utils', () => {
         getTokenBalanceMock.mockReturnValue('1724999999999999');
         getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-        const result = await getRelayQuotes({
-          accountSupports7702: false,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        accountSupports7702Mock.mockReturnValue(false);
+
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(result[0].fees.isSourceGasFeeToken).toBeUndefined();
         expect(getGasFeeTokensMock).not.toHaveBeenCalled();
@@ -3180,12 +3269,13 @@ describe('Relay Quotes Utils', () => {
         getTokenBalanceMock.mockReturnValue('1724999999999999');
         getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         const batch = generateEIP7702BatchTransaction(FROM_MOCK, [
           {
@@ -3233,29 +3323,23 @@ describe('Relay Quotes Utils', () => {
         getTokenBalanceMock.mockReturnValue('1724999999999999');
         gasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          from: FROM_MOCK,
-          messenger,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
-              isPostQuote: true,
-              targetAmountMinimum: '0',
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...TRANSACTION_META_MOCK,
+              chainId: '0x1',
+              txParams: {
+                data: '0xaaaa',
+                from: FROM_MOCK,
+                gas: '0x5208',
+                to: ORIGINAL_TO_MOCK,
+                value: '0x0',
+              },
             },
-          ],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            chainId: '0x1',
-            txParams: {
-              data: '0xaaaa',
-              from: FROM_MOCK,
-              gas: '0x5208',
-              to: ORIGINAL_TO_MOCK,
-              value: '0x0',
-            },
-          },
-        });
+            transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         const batch = generateEIP7702BatchTransaction(FROM_MOCK, [
           { data: '0xaaaa', to: ORIGINAL_TO_MOCK, value: '0x0' },
@@ -3290,29 +3374,26 @@ describe('Relay Quotes Utils', () => {
         getTokenBalanceMock.mockReturnValue('1724999999999999');
         getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
-              targetAmountMinimum: '0',
-              isPostQuote: true,
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+              chainId: '0x1',
+              txParams: {
+                from: FROM_MOCK,
+                to: '0x9',
+                data: '0xaaa',
+                gas: '0x5208',
+                value: '0',
+              },
+            },
+            transactionData: {
+              ...POST_QUOTE_TRANSACTION_DATA_MOCK,
               refundTo: '0xproxy',
             },
-          ],
-          transaction: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-            chainId: '0x1',
-            txParams: {
-              from: FROM_MOCK,
-              to: '0x9',
-              data: '0xaaa',
-              gas: '0x5208',
-              value: '0',
-            },
-          },
-        });
+          }),
+        );
 
         expect(getGasFeeTokensMock).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -3335,12 +3416,13 @@ describe('Relay Quotes Utils', () => {
         getTokenBalanceMock.mockReturnValue('1725000000000000');
         getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(result[0].fees.isSourceGasFeeToken).toBeUndefined();
         expect(result[0].fees.sourceNetwork).toStrictEqual({
@@ -3370,12 +3452,13 @@ describe('Relay Quotes Utils', () => {
           { ...GAS_FEE_TOKEN_MOCK, tokenAddress: '0xdef' },
         ]);
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(result[0].fees.isSourceGasFeeToken).toBeUndefined();
         expect(result[0].fees.sourceNetwork).toStrictEqual({
@@ -3404,12 +3487,13 @@ describe('Relay Quotes Utils', () => {
         getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
         calculateGasFeeTokenCostMock.mockReturnValue(undefined);
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(result[0].fees.isSourceGasFeeToken).toBeUndefined();
         expect(result[0].fees.sourceNetwork).toStrictEqual({
@@ -3440,12 +3524,13 @@ describe('Relay Quotes Utils', () => {
         getTokenBalanceMock.mockReturnValue('1724999999999999');
         getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(getGasFeeTokensMock).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -3472,12 +3557,13 @@ describe('Relay Quotes Utils', () => {
           },
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(result[0].fees.isSourceGasFeeToken).toBeUndefined();
         expect(result[0].fees.sourceNetwork).toStrictEqual({
@@ -3497,12 +3583,15 @@ describe('Relay Quotes Utils', () => {
       });
 
       it('not using gas fee token if insufficient native balance and chain does not support EIP-7702', async () => {
-        const lineaQuoteRequest: QuoteRequest = {
-          ...QUOTE_REQUEST_MOCK,
-          sourceAssetId: buildCaipAssetType(
-            CHAIN_ID_LINEA,
-            SOURCE_TOKEN_ADDRESS_MOCK,
-          ),
+        const lineaQuoteTransactionData: Partial<TransactionData> = {
+          ...TRANSACTION_DATA_MOCK,
+          paymentToken: {
+            ...PAYMENT_TOKEN_MOCK,
+            assetId: buildCaipAssetType(
+              CHAIN_ID_LINEA,
+              SOURCE_TOKEN_ADDRESS_MOCK,
+            ),
+          },
         };
 
         successfulFetchMock.mockResolvedValue({
@@ -3513,12 +3602,13 @@ describe('Relay Quotes Utils', () => {
         getTokenBalanceMock.mockReturnValue('1724999999999999');
         isEIP7702ChainMock.mockReturnValue(true);
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [lineaQuoteRequest],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: lineaQuoteTransactionData,
+          }),
+        );
 
         expect(result[0].fees.isSourceGasFeeToken).toBeUndefined();
         expect(result[0].fees.sourceNetwork).toStrictEqual({
@@ -3550,12 +3640,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => quoteMock,
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(result[0].fees.sourceNetwork).toStrictEqual({
           estimate: ZERO_AMOUNT,
@@ -3572,12 +3663,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => quoteMock,
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(result[0].original.metamask.isExecute).toBe(true);
       });
@@ -3588,12 +3680,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(result[0].fees.sourceNetwork).not.toStrictEqual({
           estimate: ZERO_AMOUNT,
@@ -3610,12 +3703,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => quoteMock,
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(result[0].original.metamask.gasLimits).toStrictEqual([]);
       });
@@ -3626,17 +3720,16 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: {
+              ...TRANSACTION_DATA_MOCK,
               paymentOverride: PaymentOverride.MoneyAccount,
             },
-          ],
-          transaction: TRANSACTION_META_MOCK,
-        });
+          }),
+        );
 
         expect(calculateGasCostMock).toHaveBeenCalledWith(
           expect.objectContaining({ gas: 21000 + 75000 }),
@@ -3674,17 +3767,16 @@ describe('Relay Quotes Utils', () => {
           gasLimits: [51000],
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: {
+              ...TRANSACTION_DATA_MOCK,
               paymentOverride: PaymentOverride.MoneyAccount,
             },
-          ],
-          transaction: TRANSACTION_META_MOCK,
-        });
+          }),
+        );
 
         expect(result[0].original.metamask.gasLimits).toStrictEqual([
           51000 + 75000,
@@ -3710,9 +3802,8 @@ describe('Relay Quotes Utils', () => {
         id: TRANSACTION_ID_MOCK,
       } as TransactionMeta;
 
-      const MONEY_ACCOUNT_REQUEST_MOCK: QuoteRequest = {
-        ...QUOTE_REQUEST_MOCK,
-        isPostQuote: true,
+      const MONEY_ACCOUNT_TRANSACTION_DATA_MOCK: Partial<TransactionData> = {
+        ...POST_QUOTE_TRANSACTION_DATA_MOCK,
         paymentOverride: PaymentOverride.MoneyAccount,
       };
 
@@ -3751,12 +3842,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_REQUEST_MOCK],
-          transaction: MONEY_ACCOUNT_TX_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_TX_MOCK,
+            transactionData: MONEY_ACCOUNT_TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -3776,17 +3868,21 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [
-            {
-              ...MONEY_ACCOUNT_REQUEST_MOCK,
-              sourceTokenAmount: sourceTokenAmountWithDifferentDecimals,
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_TX_MOCK,
+            transactionData: {
+              ...MONEY_ACCOUNT_TRANSACTION_DATA_MOCK,
+              sourceAmounts: [
+                {
+                  ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+                  sourceAmountRaw: sourceTokenAmountWithDifferentDecimals,
+                },
+              ],
             },
-          ],
-          transaction: MONEY_ACCOUNT_TX_MOCK,
-        });
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -3813,12 +3909,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_REQUEST_MOCK],
-          transaction: MONEY_ACCOUNT_TX_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_TX_MOCK,
+            transactionData: MONEY_ACCOUNT_TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -3842,12 +3939,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_REQUEST_MOCK],
-          transaction: MONEY_ACCOUNT_TX_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_TX_MOCK,
+            transactionData: MONEY_ACCOUNT_TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -3863,12 +3961,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_REQUEST_MOCK],
-          transaction: MONEY_ACCOUNT_TX_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_TX_MOCK,
+            transactionData: MONEY_ACCOUNT_TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -3887,12 +3986,13 @@ describe('Relay Quotes Utils', () => {
           getPaymentOverrideDataMock.mockResolvedValue({ calls });
 
           await expect(
-            getRelayQuotes({
-              accountSupports7702: true,
-              messenger,
-              requests: [MONEY_ACCOUNT_REQUEST_MOCK],
-              transaction: MONEY_ACCOUNT_TX_MOCK,
-            }),
+            getRelayQuotes(
+              buildStrategyRequest({
+                messenger,
+                transaction: MONEY_ACCOUNT_TX_MOCK,
+                transactionData: MONEY_ACCOUNT_TRANSACTION_DATA_MOCK,
+              }),
+            ),
           ).rejects.toThrow('Missing post-quote payment override recipient');
           expect(successfulFetchMock).not.toHaveBeenCalled();
         },
@@ -3905,12 +4005,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_REQUEST_MOCK],
-          transaction: MONEY_ACCOUNT_TX_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_TX_MOCK,
+            transactionData: MONEY_ACCOUNT_TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -3929,12 +4030,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_REQUEST_MOCK],
-          transaction: MONEY_ACCOUNT_TX_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_TX_MOCK,
+            transactionData: MONEY_ACCOUNT_TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -3951,12 +4053,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_REQUEST_MOCK],
-          transaction: MONEY_ACCOUNT_TX_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_TX_MOCK,
+            transactionData: MONEY_ACCOUNT_TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -3978,12 +4081,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_REQUEST_MOCK],
-          transaction: MONEY_ACCOUNT_TX_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_TX_MOCK,
+            transactionData: MONEY_ACCOUNT_TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(getPaymentOverrideDataMock).toHaveBeenCalledWith(
           expect.objectContaining({
@@ -4010,12 +4114,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_REQUEST_MOCK],
-          transaction: MONEY_ACCOUNT_TX_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_TX_MOCK,
+            transactionData: MONEY_ACCOUNT_TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(getPaymentOverrideDataMock).toHaveBeenCalledWith(
           expect.objectContaining({ amount: '0' }),
@@ -4046,12 +4151,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_REQUEST_MOCK],
-          transaction: MONEY_ACCOUNT_TX_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_TX_MOCK,
+            transactionData: MONEY_ACCOUNT_TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -4062,10 +4168,9 @@ describe('Relay Quotes Utils', () => {
     });
 
     describe('non-atomic post-quote (atomic: false)', () => {
-      const NON_ATOMIC_REQUEST: QuoteRequest = {
-        ...QUOTE_REQUEST_MOCK,
+      const NON_ATOMIC_TRANSACTION_DATA: Partial<TransactionData> = {
+        ...POST_QUOTE_TRANSACTION_DATA_MOCK,
         atomic: false,
-        isPostQuote: true,
       };
 
       const CALLBACK_RECIPIENT_MOCK =
@@ -4088,17 +4193,16 @@ describe('Relay Quotes Utils', () => {
       });
 
       it('does not embed transactions in the quote body when atomic is false', async () => {
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [
-            {
-              ...NON_ATOMIC_REQUEST,
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: {
+              ...NON_ATOMIC_TRANSACTION_DATA,
               paymentOverride: PaymentOverride.MoneyAccount,
             },
-          ],
-          transaction: TRANSACTION_META_MOCK,
-        });
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -4113,12 +4217,13 @@ describe('Relay Quotes Utils', () => {
           recipient: CALLBACK_RECIPIENT_MOCK,
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [NON_ATOMIC_REQUEST],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: NON_ATOMIC_TRANSACTION_DATA,
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -4132,12 +4237,13 @@ describe('Relay Quotes Utils', () => {
         getPaymentOverrideDataMock.mockResolvedValue({ calls: [] });
 
         await expect(
-          getRelayQuotes({
-            accountSupports7702: true,
-            messenger,
-            requests: [NON_ATOMIC_REQUEST],
-            transaction: TRANSACTION_META_MOCK,
-          }),
+          getRelayQuotes(
+            buildStrategyRequest({
+              messenger,
+              transaction: TRANSACTION_META_MOCK,
+              transactionData: NON_ATOMIC_TRANSACTION_DATA,
+            }),
+          ),
         ).rejects.toThrow('Missing post-quote payment override recipient');
         expect(successfulFetchMock).not.toHaveBeenCalled();
       });
@@ -4146,15 +4252,20 @@ describe('Relay Quotes Utils', () => {
         const transactionFrom =
           '0xcc00000000000000000000000000000000000042' as Hex;
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [{ ...QUOTE_REQUEST_MOCK, atomic: false }],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            txParams: { from: transactionFrom },
-          },
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...TRANSACTION_META_MOCK,
+              txParams: { from: transactionFrom },
+            },
+            transactionData: {
+              ...TRANSACTION_DATA_MOCK,
+              atomic: false,
+              accountOverride: PAYER_ACCOUNT_ID_MOCK,
+            },
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -4166,12 +4277,13 @@ describe('Relay Quotes Utils', () => {
       });
 
       it('uses the shared payer and execution account for non-atomic deposits', async () => {
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [{ ...QUOTE_REQUEST_MOCK, atomic: false }],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: { ...TRANSACTION_DATA_MOCK, atomic: false },
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -4183,12 +4295,13 @@ describe('Relay Quotes Utils', () => {
       it('honours caller-specified refundTo when atomic is false', async () => {
         const refundTo = '0xaa00000000000000000000000000000000000042' as Hex;
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [{ ...NON_ATOMIC_REQUEST, refundTo }],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: { ...NON_ATOMIC_TRANSACTION_DATA, refundTo },
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -4210,6 +4323,17 @@ describe('Relay Quotes Utils', () => {
       sourceBalanceRaw: SOURCE_CAP_RAW,
       sourceTokenAmount: SOURCE_CAP_RAW,
       targetAmountMinimum: '0',
+    };
+
+    const MONEY_ACCOUNT_MAX_TRANSACTION_DATA: Partial<TransactionData> = {
+      ...TRANSACTION_DATA_MOCK,
+      atomic: false,
+      isMaxAmount: true,
+      paymentToken: { ...PAYMENT_TOKEN_MOCK, balanceRaw: SOURCE_CAP_RAW },
+      sourceAmounts: [
+        { ...SOURCE_AMOUNT_MOCK, sourceAmountRaw: SOURCE_CAP_RAW },
+      ],
+      tokens: [{ ...REQUIRED_TOKEN_MOCK, amountRaw: '0' }],
     };
 
     const MONEY_ACCOUNT_MAX_TRANSACTION = {
@@ -4349,12 +4473,13 @@ describe('Relay Quotes Utils', () => {
         const originalRequest = cloneDeep(MONEY_ACCOUNT_MAX_REQUEST);
         const originalTransaction = cloneDeep(MONEY_ACCOUNT_MAX_TRANSACTION);
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_MAX_REQUEST],
-          transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+            transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+          }),
+        );
 
         expect(successfulFetchMock).toHaveBeenCalledTimes(2);
         expect(getAmountDataMock).toHaveBeenCalledWith({
@@ -4395,13 +4520,14 @@ describe('Relay Quotes Utils', () => {
             ],
           }),
         });
-        expect(result[0].request).toStrictEqual(
-          expect.objectContaining({
-            atomic: true,
-            isMaxAmount: true,
-            targetAmountMinimum: DISCOVERY_OUTPUT_RAW,
-          }),
-        );
+        expect(result[0].request).toStrictEqual({
+          ...MONEY_ACCOUNT_MAX_REQUEST,
+          atomic: true,
+          paymentOverride: undefined,
+          recipient: FROM_MOCK,
+          refundTo: undefined,
+          targetAmountMinimum: DISCOVERY_OUTPUT_RAW,
+        });
         expect(result[0].isInputBased).toBe(false);
         expect(result[0].sourceAmount.raw).toBe(DISCOVERY_OUTPUT_RAW);
         expect(MONEY_ACCOUNT_MAX_REQUEST).toStrictEqual(originalRequest);
@@ -4423,12 +4549,13 @@ describe('Relay Quotes Utils', () => {
           },
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_MAX_REQUEST],
-          transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+            transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+          }),
+        );
 
         expect(result[0].request.atomic).toBe(false);
         expect(successfulFetchMock).toHaveBeenCalledTimes(1);
@@ -4449,15 +4576,20 @@ describe('Relay Quotes Utils', () => {
           ],
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          from: FROM_MOCK,
-          messenger,
-          requests: [MONEY_ACCOUNT_MAX_REQUEST],
-          transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+            transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+          }),
+        );
 
-        expect(result[0].request.atomic).toBe(false);
+        expect(result[0].request).toStrictEqual({
+          ...MONEY_ACCOUNT_MAX_REQUEST,
+          paymentOverride: undefined,
+          recipient: FROM_MOCK,
+          refundTo: undefined,
+        });
         expect(getAmountDataMock).not.toHaveBeenCalled();
         expect(successfulFetchMock).toHaveBeenCalledTimes(1);
 
@@ -4486,13 +4618,13 @@ describe('Relay Quotes Utils', () => {
           ],
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          from: FROM_MOCK,
-          messenger,
-          requests: [MONEY_ACCOUNT_MAX_REQUEST],
-          transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+            transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+          }),
+        );
 
         expect(result[0].request.atomic).toBe(true);
       });
@@ -4510,15 +4642,24 @@ describe('Relay Quotes Utils', () => {
           ],
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          from: FROM_MOCK,
-          messenger,
-          requests: [{ ...MONEY_ACCOUNT_MAX_REQUEST, atomic: true }],
-          transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+            transactionData: {
+              ...MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+              atomic: true,
+            },
+          }),
+        );
 
-        expect(result[0].request.atomic).toBe(false);
+        expect(result[0].request).toStrictEqual({
+          ...MONEY_ACCOUNT_MAX_REQUEST,
+          atomic: false,
+          paymentOverride: undefined,
+          recipient: FROM_MOCK,
+          refundTo: undefined,
+        });
         expect(getAmountDataMock).not.toHaveBeenCalled();
         expect(successfulFetchMock).toHaveBeenCalledTimes(1);
 
@@ -4539,12 +4680,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => unsubsidizedQuote,
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_MAX_REQUEST],
-          transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+            transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+          }),
+        );
 
         expect(successfulFetchMock).toHaveBeenCalledTimes(1);
         expect(getAmountDataMock).not.toHaveBeenCalled();
@@ -4559,18 +4701,19 @@ describe('Relay Quotes Utils', () => {
         async (atomic) => {
           mockRelayResponses(buildRelayQuote({ amountOut: SOURCE_CAP_RAW }));
 
-          const result = await getRelayQuotes({
-            accountSupports7702: true,
-            messenger,
-            requests: [
-              {
-                ...MONEY_ACCOUNT_MAX_REQUEST,
+          const result = await getRelayQuotes(
+            buildStrategyRequest({
+              messenger,
+              transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+              transactionData: {
+                ...MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
                 atomic,
-                targetAmountMinimum: OLD_DEPOSIT_RAW,
+                tokens: [
+                  { ...REQUIRED_TOKEN_MOCK, amountRaw: OLD_DEPOSIT_RAW },
+                ],
               },
-            ],
-            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-          });
+            }),
+          );
 
           expect(successfulFetchMock).toHaveBeenCalledTimes(1);
           const body = JSON.parse(
@@ -4612,13 +4755,14 @@ describe('Relay Quotes Utils', () => {
               ],
             }),
           );
-          expect(result[0].request).toStrictEqual(
-            expect.objectContaining({
-              atomic: true,
-              isMaxAmount: true,
-              targetAmountMinimum: SOURCE_CAP_RAW,
-            }),
-          );
+          expect(result[0].request).toStrictEqual({
+            ...MONEY_ACCOUNT_MAX_REQUEST,
+            atomic: true,
+            paymentOverride: undefined,
+            recipient: FROM_MOCK,
+            refundTo: undefined,
+            targetAmountMinimum: SOURCE_CAP_RAW,
+          });
           expect(result[0].isInputBased).toBe(false);
         },
       );
@@ -4659,20 +4803,23 @@ describe('Relay Quotes Utils', () => {
           );
           const transaction = cloneDeep(MONEY_ACCOUNT_MAX_TRANSACTION);
 
-          const [quote] = await getRelayQuotes({
-            accountSupports7702: true,
-            from: FROM_MOCK,
-            messenger,
-            requests: [
-              {
-                ...MONEY_ACCOUNT_MAX_REQUEST,
+          const [quote] = await getRelayQuotes(
+            buildStrategyRequest({
+              messenger,
+              transaction,
+              transactionData: {
+                ...MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
                 atomic: true,
-                sourceTokenAmount: sourceAmount,
-                sourceBalanceRaw: sourceAmount,
+                paymentToken: {
+                  ...PAYMENT_TOKEN_MOCK,
+                  balanceRaw: sourceAmount,
+                },
+                sourceAmounts: [
+                  { ...SOURCE_AMOUNT_MOCK, sourceAmountRaw: sourceAmount },
+                ],
               },
-            ],
-            transaction,
-          });
+            }),
+          );
 
           const body = JSON.parse(
             successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -4696,19 +4843,25 @@ describe('Relay Quotes Utils', () => {
         'supports a non-Money Account transaction with atomic %s when enabled by the flag',
         async (atomic) => {
           mockRelayResponses();
-          const [quote] = await getRelayQuotes({
-            accountSupports7702: true,
-            from: FROM_MOCK,
-            messenger,
-            requests: [{ ...MONEY_ACCOUNT_MAX_REQUEST, atomic }],
-            transaction: {
-              ...MONEY_ACCOUNT_MAX_TRANSACTION,
-              type: TransactionType.contractInteraction,
-              nestedTransactions: [
-                { data: '0xaaaa', type: TransactionType.contractInteraction },
-              ],
-            },
-          });
+          const [quote] = await getRelayQuotes(
+            buildStrategyRequest({
+              messenger,
+              transaction: {
+                ...MONEY_ACCOUNT_MAX_TRANSACTION,
+                type: TransactionType.contractInteraction,
+                nestedTransactions: [
+                  {
+                    data: '0xaaaa',
+                    type: TransactionType.contractInteraction,
+                  },
+                ],
+              },
+              transactionData: {
+                ...MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+                atomic,
+              },
+            }),
+          );
 
           expect(quote.request.atomic).toBe(true);
           expect(successfulFetchMock).toHaveBeenCalledTimes(atomic ? 1 : 2);
@@ -4726,13 +4879,16 @@ describe('Relay Quotes Utils', () => {
           );
 
           await expect(
-            getRelayQuotes({
-              accountSupports7702: true,
-              from: FROM_MOCK,
-              messenger,
-              requests: [{ ...MONEY_ACCOUNT_MAX_REQUEST, atomic: true }],
-              transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-            }),
+            getRelayQuotes(
+              buildStrategyRequest({
+                messenger,
+                transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+                transactionData: {
+                  ...MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+                  atomic: true,
+                },
+              }),
+            ),
           ).rejects.toThrow('Token decimals not found for atomic max quote');
           expect(successfulFetchMock).not.toHaveBeenCalled();
         },
@@ -4744,18 +4900,17 @@ describe('Relay Quotes Utils', () => {
           buildRelayQuote({ subsidizedAmountUsd: '0' }),
         );
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [
-            {
-              ...MONEY_ACCOUNT_MAX_REQUEST,
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+            transactionData: {
+              ...MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
               atomic: true,
-              targetAmountMinimum: OLD_DEPOSIT_RAW,
+              tokens: [{ ...REQUIRED_TOKEN_MOCK, amountRaw: OLD_DEPOSIT_RAW }],
             },
-          ],
-          transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-        });
+          }),
+        );
 
         expect(successfulFetchMock).toHaveBeenCalledTimes(2);
         const hintBody = JSON.parse(
@@ -4781,19 +4936,19 @@ describe('Relay Quotes Utils', () => {
         successfulFetchMock.mockRejectedValue(abortError);
 
         await expect(
-          getRelayQuotes({
-            accountSupports7702: true,
-            from: FROM_MOCK,
-            messenger,
-            requests: [
-              {
-                ...MONEY_ACCOUNT_MAX_REQUEST,
+          getRelayQuotes(
+            buildStrategyRequest({
+              messenger,
+              transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+              transactionData: {
+                ...MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
                 atomic: false,
-                targetAmountMinimum: DISCOVERY_OUTPUT_RAW,
+                tokens: [
+                  { ...REQUIRED_TOKEN_MOCK, amountRaw: DISCOVERY_OUTPUT_RAW },
+                ],
               },
-            ],
-            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-          }),
+            }),
+          ),
         ).rejects.toThrow('aborted');
 
         expect(successfulFetchMock).toHaveBeenCalledTimes(1);
@@ -4802,18 +4957,17 @@ describe('Relay Quotes Utils', () => {
       it('uses the source budget for atomic max when the original target is zero', async () => {
         mockRelayResponses();
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [
-            {
-              ...MONEY_ACCOUNT_MAX_REQUEST,
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+            transactionData: {
+              ...MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
               atomic: true,
-              targetAmountMinimum: '0',
+              tokens: [{ ...REQUIRED_TOKEN_MOCK, amountRaw: '0' }],
             },
-          ],
-          transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-        });
+          }),
+        );
 
         expect(successfulFetchMock).toHaveBeenCalledTimes(1);
         const body = JSON.parse(
@@ -4845,19 +4999,19 @@ describe('Relay Quotes Utils', () => {
           });
 
           await expect(
-            getRelayQuotes({
-              accountSupports7702: true,
-              from: FROM_MOCK,
-              messenger,
-              requests: [
-                {
-                  ...MONEY_ACCOUNT_MAX_REQUEST,
+            getRelayQuotes(
+              buildStrategyRequest({
+                messenger,
+                transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+                transactionData: {
+                  ...MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
                   atomic,
-                  targetAmountMinimum: DISCOVERY_OUTPUT_RAW,
+                  tokens: [
+                    { ...REQUIRED_TOKEN_MOCK, amountRaw: DISCOVERY_OUTPUT_RAW },
+                  ],
                 },
-              ],
-              transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-            }),
+              }),
+            ),
           ).rejects.toThrow(
             'Max amount quotes do not support included transactions',
           );
@@ -4877,19 +5031,20 @@ describe('Relay Quotes Utils', () => {
             }),
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [
-            {
-              ...MONEY_ACCOUNT_MAX_REQUEST,
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+            transactionData: {
+              ...MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
               atomic: true,
               isMaxAmount: false,
-              targetAmountMinimum: DISCOVERY_OUTPUT_RAW,
+              tokens: [
+                { ...REQUIRED_TOKEN_MOCK, amountRaw: DISCOVERY_OUTPUT_RAW },
+              ],
             },
-          ],
-          transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-        });
+          }),
+        );
 
         expect(successfulFetchMock).toHaveBeenCalledTimes(1);
         const body = JSON.parse(
@@ -4910,12 +5065,13 @@ describe('Relay Quotes Utils', () => {
         );
 
         await expect(
-          getRelayQuotes({
-            accountSupports7702: true,
-            messenger,
-            requests: [MONEY_ACCOUNT_MAX_REQUEST],
-            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-          }),
+          getRelayQuotes(
+            buildStrategyRequest({
+              messenger,
+              transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+              transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+            }),
+          ),
         ).rejects.toMatchObject({
           info: expect.objectContaining({
             reason: 'no-quotes',
@@ -4936,15 +5092,16 @@ describe('Relay Quotes Utils', () => {
         );
         getGasFeeTokensMock.mockResolvedValue([GAS_FEE_TOKEN_MOCK]);
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_MAX_REQUEST],
-          transaction: {
-            ...MONEY_ACCOUNT_MAX_TRANSACTION,
-            isGasFeeSponsored: false,
-          },
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...MONEY_ACCOUNT_MAX_TRANSACTION,
+              isGasFeeSponsored: false,
+            },
+            transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+          }),
+        );
 
         expect(result[0].request.atomic).toBe(true);
         expect(result[0].request.isMaxAmount).toBe(true);
@@ -4968,27 +5125,38 @@ describe('Relay Quotes Utils', () => {
           usd: '1',
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_MAX_REQUEST],
-          transaction: {
-            ...MONEY_ACCOUNT_MAX_TRANSACTION,
-            isGasFeeSponsored: false,
-          },
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...MONEY_ACCOUNT_MAX_TRANSACTION,
+              isGasFeeSponsored: false,
+            },
+            transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+          }),
+        );
 
         expect(result[0].request.atomic).toBe(true);
         expect(result[0].request.isMaxAmount).toBe(true);
       });
 
       it('promotes a native max quote above the spend cap, leaving balance enforcement to validation', async () => {
-        const nativeRequest = {
-          ...MONEY_ACCOUNT_MAX_REQUEST,
-          sourceAssetId: buildCaipAssetType(
-            SOURCE_CHAIN_ID_MOCK,
-            NATIVE_TOKEN_ADDRESS,
-          ),
+        const nativeTransactionData: Partial<TransactionData> = {
+          ...TRANSACTION_DATA_MOCK,
+          atomic: false,
+          isMaxAmount: true,
+          paymentToken: {
+            ...PAYMENT_TOKEN_MOCK,
+            assetId: buildCaipAssetType(
+              SOURCE_CHAIN_ID_MOCK,
+              NATIVE_TOKEN_ADDRESS,
+            ),
+            balanceRaw: SOURCE_CAP_RAW,
+          },
+          sourceAmounts: [
+            { ...SOURCE_AMOUNT_MOCK, sourceAmountRaw: SOURCE_CAP_RAW },
+          ],
+          tokens: [{ ...REQUIRED_TOKEN_MOCK, amountRaw: '0' }],
         };
         mockRelayResponses(
           buildRelayQuote(),
@@ -5009,15 +5177,16 @@ describe('Relay Quotes Utils', () => {
           usd: '2',
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [nativeRequest],
-          transaction: {
-            ...MONEY_ACCOUNT_MAX_TRANSACTION,
-            isGasFeeSponsored: false,
-          },
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...MONEY_ACCOUNT_MAX_TRANSACTION,
+              isGasFeeSponsored: false,
+            },
+            transactionData: nativeTransactionData,
+          }),
+        );
 
         expect(result[0].request.atomic).toBe(true);
         expect(result[0].request.isMaxAmount).toBe(true);
@@ -5030,12 +5199,13 @@ describe('Relay Quotes Utils', () => {
         );
 
         await expect(
-          getRelayQuotes({
-            accountSupports7702: true,
-            messenger,
-            requests: [MONEY_ACCOUNT_MAX_REQUEST],
-            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-          }),
+          getRelayQuotes(
+            buildStrategyRequest({
+              messenger,
+              transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+              transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+            }),
+          ),
         ).rejects.toMatchObject({
           info: expect.objectContaining({
             reason: 'no-quotes',
@@ -5051,12 +5221,13 @@ describe('Relay Quotes Utils', () => {
         );
 
         await expect(
-          getRelayQuotes({
-            accountSupports7702: true,
-            messenger,
-            requests: [MONEY_ACCOUNT_MAX_REQUEST],
-            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-          }),
+          getRelayQuotes(
+            buildStrategyRequest({
+              messenger,
+              transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+              transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+            }),
+          ),
         ).rejects.toThrow('validation boom');
       });
 
@@ -5070,12 +5241,13 @@ describe('Relay Quotes Utils', () => {
         );
 
         await expect(
-          getRelayQuotes({
-            accountSupports7702: true,
-            messenger,
-            requests: [QUOTE_REQUEST_MOCK],
-            transaction: TRANSACTION_META_MOCK,
-          }),
+          getRelayQuotes(
+            buildStrategyRequest({
+              messenger,
+              transaction: TRANSACTION_META_MOCK,
+              transactionData: TRANSACTION_DATA_MOCK,
+            }),
+          ),
         ).rejects.toThrow('validation boom');
       });
 
@@ -5083,12 +5255,13 @@ describe('Relay Quotes Utils', () => {
         mockRelayResponses(buildRelayQuote({ amountOut: '0' }));
 
         await expect(
-          getRelayQuotes({
-            accountSupports7702: true,
-            messenger,
-            requests: [MONEY_ACCOUNT_MAX_REQUEST],
-            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-          }),
+          getRelayQuotes(
+            buildStrategyRequest({
+              messenger,
+              transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+              transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+            }),
+          ),
         ).rejects.toMatchObject({
           info: expect.objectContaining({
             reason: 'no-quotes',
@@ -5102,12 +5275,13 @@ describe('Relay Quotes Utils', () => {
         getAmountDataMock.mockResolvedValue({ updates: [] });
 
         await expect(
-          getRelayQuotes({
-            accountSupports7702: true,
-            messenger,
-            requests: [MONEY_ACCOUNT_MAX_REQUEST],
-            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-          }),
+          getRelayQuotes(
+            buildStrategyRequest({
+              messenger,
+              transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+              transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+            }),
+          ),
         ).rejects.toMatchObject({
           info: expect.objectContaining({
             reason: 'no-quotes',
@@ -5120,15 +5294,16 @@ describe('Relay Quotes Utils', () => {
         mockRelayResponses();
 
         await expect(
-          getRelayQuotes({
-            accountSupports7702: true,
-            messenger,
-            requests: [MONEY_ACCOUNT_MAX_REQUEST],
-            transaction: {
-              ...MONEY_ACCOUNT_MAX_TRANSACTION,
-              nestedTransactions: [],
-            },
-          }),
+          getRelayQuotes(
+            buildStrategyRequest({
+              messenger,
+              transaction: {
+                ...MONEY_ACCOUNT_MAX_TRANSACTION,
+                nestedTransactions: [],
+              },
+              transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+            }),
+          ),
         ).rejects.toMatchObject({
           info: expect.objectContaining({
             reason: 'no-quotes',
@@ -5149,12 +5324,13 @@ describe('Relay Quotes Utils', () => {
         });
 
         await expect(
-          getRelayQuotes({
-            accountSupports7702: true,
-            messenger,
-            requests: [MONEY_ACCOUNT_MAX_REQUEST],
-            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-          }),
+          getRelayQuotes(
+            buildStrategyRequest({
+              messenger,
+              transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+              transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+            }),
+          ),
         ).rejects.toMatchObject({
           info: expect.objectContaining({
             reason: 'no-quotes',
@@ -5167,15 +5343,16 @@ describe('Relay Quotes Utils', () => {
         mockRelayResponses();
 
         await expect(
-          getRelayQuotes({
-            accountSupports7702: true,
-            messenger,
-            requests: [MONEY_ACCOUNT_MAX_REQUEST],
-            transaction: {
-              ...MONEY_ACCOUNT_MAX_TRANSACTION,
-              requiredAssets: [],
-            },
-          }),
+          getRelayQuotes(
+            buildStrategyRequest({
+              messenger,
+              transaction: {
+                ...MONEY_ACCOUNT_MAX_TRANSACTION,
+                requiredAssets: [],
+              },
+              transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+            }),
+          ),
         ).rejects.toMatchObject({
           info: expect.objectContaining({
             reason: 'no-quotes',
@@ -5187,12 +5364,13 @@ describe('Relay Quotes Utils', () => {
       it('promotes when the discovery target needs normalization', async () => {
         mockRelayResponses(buildRelayQuote({ amountOut: '099000000' }));
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_MAX_REQUEST],
-          transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+            transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+          }),
+        );
 
         expect(result[0].request.atomic).toBe(true);
         expect(result[0].request.isMaxAmount).toBe(true);
@@ -5203,12 +5381,13 @@ describe('Relay Quotes Utils', () => {
         getAmountDataMock.mockRejectedValueOnce('boom-string');
 
         await expect(
-          getRelayQuotes({
-            accountSupports7702: true,
-            messenger,
-            requests: [MONEY_ACCOUNT_MAX_REQUEST],
-            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-          }),
+          getRelayQuotes(
+            buildStrategyRequest({
+              messenger,
+              transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+              transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+            }),
+          ),
         ).rejects.toMatchObject({
           info: expect.objectContaining({
             detail: ['Atomic promotion failed: boom-string'],
@@ -5218,49 +5397,16 @@ describe('Relay Quotes Utils', () => {
         });
       });
 
-      it('rethrows validation failure unwrapped when a mixed batch fails on its non-promoted quote', async () => {
-        successfulFetchMock
-          .mockResolvedValueOnce({
-            ok: true,
-            json: async () => buildRelayQuote({ requestId: '0x0' }),
-          })
-          .mockResolvedValueOnce({
-            ok: true,
-            json: async () => buildRelayQuote(),
-          })
-          .mockResolvedValueOnce({
-            ok: true,
-            json: async () =>
-              buildRelayQuote({
-                amountIn: DISCOVERY_OUTPUT_RAW,
-                requestId: '0x2',
-                tradeType: 'EXACT_OUTPUT',
-              }),
-          });
-        validateRelayQuotesMock.mockRejectedValueOnce(
-          new Error('validation boom'),
-        );
-
-        await expect(
-          getRelayQuotes({
-            accountSupports7702: true,
-            messenger,
-            requests: [QUOTE_REQUEST_MOCK, MONEY_ACCOUNT_MAX_REQUEST],
-            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-          }),
-        ).rejects.toThrow('validation boom');
-        expect(validateRelayQuotesMock).toHaveBeenCalledTimes(1);
-      });
-
       it('validates the promoted batch carrying the embedded calls', async () => {
         mockRelayResponses();
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [MONEY_ACCOUNT_MAX_REQUEST],
-          transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: MONEY_ACCOUNT_MAX_TRANSACTION,
+            transactionData: MONEY_ACCOUNT_MAX_TRANSACTION_DATA,
+          }),
+        );
         expect(validateRelayQuotesMock).toHaveBeenCalledTimes(1);
         const validatedQuotes = validateRelayQuotesMock.mock.calls[0][0].quotes;
         expect(validatedQuotes).toHaveLength(1);
@@ -5272,15 +5418,17 @@ describe('Relay Quotes Utils', () => {
     });
 
     describe('HyperLiquid source (isHyperliquidSource)', () => {
-      const HL_REQUEST: QuoteRequest = {
-        ...QUOTE_REQUEST_MOCK,
+      const HL_TRANSACTION_DATA: Partial<TransactionData> = {
+        ...POST_QUOTE_TRANSACTION_DATA_MOCK,
         isHyperliquidSource: true,
-        isPostQuote: true,
-        sourceAssetId: buildCaipAssetType(
-          CHAIN_ID_ARBITRUM,
-          ARBITRUM_USDC_ADDRESS,
-        ),
-        sourceTokenAmount: '100000000',
+        sourceAmounts: [
+          {
+            ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+            sourceAmountRaw: '100000000',
+            sourceChainId: CHAIN_ID_ARBITRUM,
+            sourceTokenAddress: ARBITRUM_USDC_ADDRESS,
+          },
+        ],
       };
 
       it('overrides source chain and token to HyperCore', async () => {
@@ -5289,12 +5437,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [HL_REQUEST],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: HL_TRANSACTION_DATA,
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -5310,12 +5459,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [HL_REQUEST],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: HL_TRANSACTION_DATA,
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -5330,12 +5480,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [HL_REQUEST],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: HL_TRANSACTION_DATA,
+          }),
+        );
 
         const zeroAmount = { fiat: '0', human: '0', raw: '0', usd: '0' };
 
@@ -5349,12 +5500,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [HL_REQUEST],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: HL_TRANSACTION_DATA,
+          }),
+        );
 
         expect(getTokenFiatRateMock).toHaveBeenCalledWith(
           expect.anything(),
@@ -5370,12 +5522,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].fees.targetNetwork).toStrictEqual({
         usd: '0',
@@ -5389,12 +5542,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].targetAmount).toStrictEqual({
         usd: '1.23',
@@ -5421,12 +5575,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: { ...TRANSACTION_DATA_MOCK, isMaxAmount: true },
+        }),
+      );
 
       expect(result[0].targetAmount).toStrictEqual({
         usd: '1.23',
@@ -5440,18 +5595,28 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetChainId: CHAIN_ID_ARBITRUM,
-            targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: {
+            ...TRANSACTION_DATA_MOCK,
+            sourceAmounts: [
+              {
+                ...SOURCE_AMOUNT_MOCK,
+                targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+              },
+            ],
+            tokens: [
+              {
+                ...REQUIRED_TOKEN_MOCK,
+                address: ARBITRUM_USDC_ADDRESS,
+                chainId: CHAIN_ID_ARBITRUM,
+              },
+            ],
           },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+        }),
+      );
 
       expect(result[0].targetAmount).toStrictEqual({
         usd: '1',
@@ -5465,12 +5630,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].targetAmount).toStrictEqual({
         usd: '1.23',
@@ -5482,12 +5648,13 @@ describe('Relay Quotes Utils', () => {
       successfulFetchMock.mockRejectedValue(new Error('Fetch error'));
 
       await expect(
-        getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        }),
+        getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow('Fetch error');
     });
 
@@ -5500,20 +5667,29 @@ describe('Relay Quotes Utils', () => {
       });
 
       await expect(
-        getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        }),
+        getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow(`Source token fiat rate not found`);
     });
 
     it('requests exact input for Hyperliquid deposits without embedded transactions', async () => {
-      const arbitrumToHyperliquidRequest: QuoteRequest = {
-        ...QUOTE_REQUEST_MOCK,
-        targetChainId: CHAIN_ID_ARBITRUM,
-        targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+      const arbitrumToHyperliquidTransactionData: Partial<TransactionData> = {
+        ...TRANSACTION_DATA_MOCK,
+        sourceAmounts: [
+          { ...SOURCE_AMOUNT_MOCK, targetTokenAddress: ARBITRUM_USDC_ADDRESS },
+        ],
+        tokens: [
+          {
+            ...REQUIRED_TOKEN_MOCK,
+            address: ARBITRUM_USDC_ADDRESS,
+            chainId: CHAIN_ID_ARBITRUM,
+          },
+        ],
       };
 
       successfulFetchMock.mockResolvedValue({
@@ -5521,15 +5697,16 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [arbitrumToHyperliquidRequest],
-        transaction: {
-          ...PERPS_DEPOSIT_TRANSACTION_MOCK,
-          type: TransactionType.perpsDeposit,
-        },
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...PERPS_DEPOSIT_TRANSACTION_MOCK,
+            type: TransactionType.perpsDeposit,
+          },
+          transactionData: arbitrumToHyperliquidTransactionData,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -5543,13 +5720,32 @@ describe('Relay Quotes Utils', () => {
           tradeType: 'EXACT_INPUT',
         }),
       );
+      expect(result[0].request).toStrictEqual({
+        ...QUOTE_REQUEST_MOCK,
+        atomic: undefined,
+        isMaxAmount: false,
+        paymentOverride: undefined,
+        recipient: FROM_MOCK,
+        refundTo: undefined,
+        targetAmountMinimum: '12300',
+        targetChainId: CHAIN_ID_HYPERCORE,
+        targetTokenAddress: '0x00000000000000000000000000000000',
+      });
     });
 
     it('requests exact output for Hyperliquid deposit-and-order flows', async () => {
-      const arbitrumToHyperliquidRequest: QuoteRequest = {
-        ...QUOTE_REQUEST_MOCK,
-        targetChainId: CHAIN_ID_ARBITRUM,
-        targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+      const arbitrumToHyperliquidTransactionData: Partial<TransactionData> = {
+        ...TRANSACTION_DATA_MOCK,
+        sourceAmounts: [
+          { ...SOURCE_AMOUNT_MOCK, targetTokenAddress: ARBITRUM_USDC_ADDRESS },
+        ],
+        tokens: [
+          {
+            ...REQUIRED_TOKEN_MOCK,
+            address: ARBITRUM_USDC_ADDRESS,
+            chainId: CHAIN_ID_ARBITRUM,
+          },
+        ],
       };
 
       successfulFetchMock.mockResolvedValue({
@@ -5557,15 +5753,16 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [arbitrumToHyperliquidRequest],
-        transaction: {
-          ...PERPS_DEPOSIT_TRANSACTION_MOCK,
-          type: TransactionType.perpsDepositAndOrder,
-        },
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...PERPS_DEPOSIT_TRANSACTION_MOCK,
+            type: TransactionType.perpsDepositAndOrder,
+          },
+          transactionData: arbitrumToHyperliquidTransactionData,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -5580,10 +5777,18 @@ describe('Relay Quotes Utils', () => {
     });
 
     it('requests exact output for batched Predict deposit-and-order flows', async () => {
-      const predictDepositAndOrderRequest: QuoteRequest = {
-        ...QUOTE_REQUEST_MOCK,
-        targetChainId: CHAIN_ID_ARBITRUM,
-        targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+      const predictDepositAndOrderTransactionData: Partial<TransactionData> = {
+        ...TRANSACTION_DATA_MOCK,
+        sourceAmounts: [
+          { ...SOURCE_AMOUNT_MOCK, targetTokenAddress: ARBITRUM_USDC_ADDRESS },
+        ],
+        tokens: [
+          {
+            ...REQUIRED_TOKEN_MOCK,
+            address: ARBITRUM_USDC_ADDRESS,
+            chainId: CHAIN_ID_ARBITRUM,
+          },
+        ],
       };
 
       successfulFetchMock.mockResolvedValue({
@@ -5591,18 +5796,19 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [predictDepositAndOrderRequest],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          nestedTransactions: [
-            { type: TransactionType.predictDepositAndOrder },
-          ],
-          type: TransactionType.batch,
-        },
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            nestedTransactions: [
+              { type: TransactionType.predictDepositAndOrder },
+            ],
+            type: TransactionType.batch,
+          },
+          transactionData: predictDepositAndOrderTransactionData,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -5622,15 +5828,16 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          type: TransactionType.predictDeposit,
-        },
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            type: TransactionType.predictDeposit,
+          },
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -5650,12 +5857,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -5670,10 +5878,18 @@ describe('Relay Quotes Utils', () => {
     });
 
     it('does not convert to Hyperliquid deposit when parent transaction is not a Perps deposit', async () => {
-      const arbitrumUsdcRequest: QuoteRequest = {
-        ...QUOTE_REQUEST_MOCK,
-        targetChainId: CHAIN_ID_ARBITRUM,
-        targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+      const arbitrumUsdcTransactionData: Partial<TransactionData> = {
+        ...TRANSACTION_DATA_MOCK,
+        sourceAmounts: [
+          { ...SOURCE_AMOUNT_MOCK, targetTokenAddress: ARBITRUM_USDC_ADDRESS },
+        ],
+        tokens: [
+          {
+            ...REQUIRED_TOKEN_MOCK,
+            address: ARBITRUM_USDC_ADDRESS,
+            chainId: CHAIN_ID_ARBITRUM,
+          },
+        ],
       };
 
       successfulFetchMock.mockResolvedValue({
@@ -5681,12 +5897,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [arbitrumUsdcRequest],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: arbitrumUsdcTransactionData,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -5701,12 +5918,18 @@ describe('Relay Quotes Utils', () => {
     });
 
     it('does not convert to Hyperliquid deposit for post-quote requests targeting Arbitrum USDC', async () => {
-      const postQuoteRequest: QuoteRequest = {
-        ...QUOTE_REQUEST_MOCK,
-        isPostQuote: true,
-        targetAmountMinimum: '0',
-        targetChainId: CHAIN_ID_ARBITRUM,
-        targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+      const postQuoteTransactionData: Partial<TransactionData> = {
+        ...POST_QUOTE_TRANSACTION_DATA_MOCK,
+        paymentToken: {
+          ...DESTINATION_TOKEN_MOCK,
+          assetId: buildCaipAssetType(CHAIN_ID_ARBITRUM, ARBITRUM_USDC_ADDRESS),
+        },
+        sourceAmounts: [
+          {
+            ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+            targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+          },
+        ],
       };
 
       successfulFetchMock.mockResolvedValue({
@@ -5714,12 +5937,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [postQuoteRequest],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: postQuoteTransactionData,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -5736,12 +5960,15 @@ describe('Relay Quotes Utils', () => {
 
       isEIP7702ChainMock.mockReturnValue(true);
 
-      const polygonToHyperliquidRequest: QuoteRequest = {
-        ...QUOTE_REQUEST_MOCK,
-        sourceAssetId: buildCaipAssetType(
-          CHAIN_ID_POLYGON,
-          '0x0000000000000000000000000000000000001010',
-        ),
+      const polygonToHyperliquidTransactionData: Partial<TransactionData> = {
+        ...TRANSACTION_DATA_MOCK,
+        paymentToken: {
+          ...PAYMENT_TOKEN_MOCK,
+          assetId: buildCaipAssetType(
+            CHAIN_ID_POLYGON,
+            '0x0000000000000000000000000000000000001010',
+          ),
+        },
       };
 
       successfulFetchMock.mockResolvedValue({
@@ -5749,12 +5976,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [polygonToHyperliquidRequest],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: polygonToHyperliquidTransactionData,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -5768,10 +5996,21 @@ describe('Relay Quotes Utils', () => {
     });
 
     it('updates request if target is polygon native', async () => {
-      const polygonTargetRequest: QuoteRequest = {
-        ...QUOTE_REQUEST_MOCK,
-        targetChainId: CHAIN_ID_POLYGON,
-        targetTokenAddress: '0x0000000000000000000000000000000000001010',
+      const polygonTargetTransactionData: Partial<TransactionData> = {
+        ...TRANSACTION_DATA_MOCK,
+        sourceAmounts: [
+          {
+            ...SOURCE_AMOUNT_MOCK,
+            targetTokenAddress: '0x0000000000000000000000000000000000001010',
+          },
+        ],
+        tokens: [
+          {
+            ...REQUIRED_TOKEN_MOCK,
+            address: '0x0000000000000000000000000000000000001010',
+            chainId: CHAIN_ID_POLYGON,
+          },
+        ],
       };
 
       successfulFetchMock.mockResolvedValue({
@@ -5779,12 +6018,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [polygonTargetRequest],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: polygonTargetTransactionData,
+        }),
+      );
 
       const body = JSON.parse(
         successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -5811,12 +6051,13 @@ describe('Relay Quotes Utils', () => {
         simulationFails: undefined,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(estimateGasMock).toHaveBeenCalledWith(
         {
@@ -5844,12 +6085,13 @@ describe('Relay Quotes Utils', () => {
 
       estimateGasMock.mockRejectedValue(new Error('Estimation failed'));
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(calculateGasCostMock).toHaveBeenCalledWith(
         expect.objectContaining({ gas: 900000 }),
@@ -5872,12 +6114,13 @@ describe('Relay Quotes Utils', () => {
         },
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(calculateGasCostMock).toHaveBeenCalledWith(
         expect.objectContaining({ gas: 900000 }),
@@ -5905,12 +6148,13 @@ describe('Relay Quotes Utils', () => {
         gasLimits: [50000, 50000],
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(estimateGasBatchMock).toHaveBeenCalledWith({
         chainId: '0x1',
@@ -5955,12 +6199,13 @@ describe('Relay Quotes Utils', () => {
         gasLimits: [30000, 50000],
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(estimateGasBatchMock).toHaveBeenCalledTimes(1);
       expect(estimateGasMock).not.toHaveBeenCalled();
@@ -5990,12 +6235,13 @@ describe('Relay Quotes Utils', () => {
       );
 
       await expect(
-        getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        }),
+        getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow('Batch estimation failed');
     });
 
@@ -6005,12 +6251,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].original.metamask).toStrictEqual({
         gasLimits: [21000],
@@ -6028,12 +6275,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => quoteMock,
       });
 
-      await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(estimateGasMock).toHaveBeenCalledWith(
         expect.objectContaining({ value: '0x0' }),
@@ -6053,12 +6301,13 @@ describe('Relay Quotes Utils', () => {
       });
 
       await expect(
-        getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        }),
+        getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow(Error);
     });
 
@@ -6077,12 +6326,13 @@ describe('Relay Quotes Utils', () => {
       });
 
       await expect(
-        getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        }),
+        getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow(Error);
     });
 
@@ -6091,6 +6341,12 @@ describe('Relay Quotes Utils', () => {
         '0x2222222222222222222222222222222222222222' as Hex;
       const POLYMARKET_REQUEST: QuoteRequest = {
         ...QUOTE_REQUEST_MOCK,
+        isPolymarketDepositWallet: true,
+        isPostQuote: true,
+      };
+
+      const POLYMARKET_TRANSACTION_DATA: Partial<TransactionData> = {
+        ...POST_QUOTE_TRANSACTION_DATA_MOCK,
         isPolymarketDepositWallet: true,
       };
 
@@ -6104,12 +6360,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [POLYMARKET_REQUEST],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: POLYMARKET_TRANSACTION_DATA,
+          }),
+        );
 
         const body = JSON.parse(
           successfulFetchMock.mock.calls[0][1]?.body as string,
@@ -6120,6 +6377,17 @@ describe('Relay Quotes Utils', () => {
         expect(body.refundTo).toBe(DEPOSIT_WALLET_MOCK);
         expect(body.useDepositAddress).toBe(true);
         expect(body.strict).toBe(true);
+        expect(result[0].request).toStrictEqual({
+          ...POLYMARKET_REQUEST,
+          accountOverride: undefined,
+          atomic: undefined,
+          isHyperliquidSource: undefined,
+          isMaxAmount: false,
+          paymentOverride: undefined,
+          recipient: FROM_MOCK,
+          refundTo: undefined,
+          targetAmountMinimum: '0',
+        });
       });
 
       it('zeroes source network fees (gasless)', async () => {
@@ -6132,13 +6400,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => QUOTE_MOCK,
         });
 
-        const result = await getRelayQuotes({
-          accountSupports7702: true,
-          from: FROM_MOCK,
-          messenger,
-          requests: [POLYMARKET_REQUEST],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        const result = await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: POLYMARKET_TRANSACTION_DATA,
+          }),
+        );
 
         const zeroAmount = { fiat: '0', human: '0', raw: '0', usd: '0' };
 
@@ -6165,12 +6433,13 @@ describe('Relay Quotes Utils', () => {
 
         getGasBufferMock.mockReturnValue(1.5);
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(calculateGasCostMock).toHaveBeenCalledWith(
           expect.objectContaining({ gas: 75000 }),
@@ -6201,12 +6470,13 @@ describe('Relay Quotes Utils', () => {
 
         getGasBufferMock.mockReturnValue(1.5);
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(calculateGasCostMock).toHaveBeenCalledWith(
           expect.objectContaining({ gas: 120000 }),
@@ -6238,12 +6508,13 @@ describe('Relay Quotes Utils', () => {
 
         getGasBufferMock.mockReturnValue(1.5);
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(calculateGasCostMock).toHaveBeenCalledWith(
           expect.objectContaining({ gas: 70000 }),
@@ -6275,12 +6546,13 @@ describe('Relay Quotes Utils', () => {
 
         getGasBufferMock.mockReturnValue(1.5);
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(calculateGasCostMock).toHaveBeenCalledWith(
           expect.objectContaining({ gas: 90000 }),
@@ -6311,12 +6583,13 @@ describe('Relay Quotes Utils', () => {
 
         getGasBufferMock.mockReturnValue(1.5);
 
-        await getRelayQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        });
+        await getRelayQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        );
 
         expect(calculateGasCostMock).toHaveBeenCalledWith(
           expect.objectContaining({ gas: 105000 }),
@@ -6338,6 +6611,25 @@ describe('Relay Quotes Utils', () => {
       targetAmountMinimum: '0',
       targetChainId: CHAIN_ID_ARBITRUM,
       targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+    };
+
+    const HYPERLIQUID_TRANSACTION_DATA_MOCK: Partial<TransactionData> = {
+      ...POST_QUOTE_TRANSACTION_DATA_MOCK,
+      isHyperliquidSource: true,
+      paymentToken: {
+        ...DESTINATION_TOKEN_MOCK,
+        assetId: buildCaipAssetType(CHAIN_ID_ARBITRUM, ARBITRUM_USDC_ADDRESS),
+      },
+      sourceAmounts: [
+        {
+          ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+          sourceAmountRaw: '4800000',
+          sourceBalanceRaw: '4800000',
+          sourceChainId: CHAIN_ID_HYPERCORE,
+          sourceTokenAddress: '0x00000000000000000000000000000000',
+          targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+        },
+      ],
     };
 
     const HYPERLIQUID_QUOTE_MOCK = {
@@ -6363,7 +6655,7 @@ describe('Relay Quotes Utils', () => {
     } as unknown as RelayQuote;
 
     const PERPS_WITHDRAW_TRANSACTION_MOCK = {
-      txParams: {},
+      txParams: { from: FROM_MOCK },
       type: TransactionType.perpsWithdraw,
     } as TransactionMeta;
 
@@ -6403,12 +6695,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => HYPERLIQUID_QUOTE_MOCK,
         });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [HYPERLIQUID_REQUEST_MOCK],
-        transaction: PERPS_WITHDRAW_TRANSACTION_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PERPS_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: HYPERLIQUID_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const relayBody = JSON.parse(
         successfulFetchMock.mock.calls[1][1]?.body as string,
@@ -6417,6 +6710,18 @@ describe('Relay Quotes Utils', () => {
       // $4.80 (480000000 after the 8-decimal shift) - $1.00 (100000000).
       expect(relayBody.amount).toBe('380000000');
       expect(result[0].fees.provider.usd).toBe('1.08');
+      expect(result[0].request).toStrictEqual({
+        ...HYPERLIQUID_REQUEST_MOCK,
+        accountOverride: undefined,
+        atomic: undefined,
+        hyperliquidActivationFeeUsd: '1',
+        isMaxAmount: false,
+        isPolymarketDepositWallet: undefined,
+        paymentOverride: undefined,
+        recipient: FROM_MOCK,
+        refundTo: undefined,
+        sourceTokenAmount: '380000000',
+      });
     });
 
     it('does not reserve the fee when the account is activated', async () => {
@@ -6440,12 +6745,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => HYPERLIQUID_QUOTE_MOCK,
         });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [HYPERLIQUID_REQUEST_MOCK],
-        transaction: PERPS_WITHDRAW_TRANSACTION_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PERPS_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: HYPERLIQUID_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const relayBody = JSON.parse(
         successfulFetchMock.mock.calls[1][1]?.body as string,
@@ -6461,12 +6767,13 @@ describe('Relay Quotes Utils', () => {
         json: async () => HYPERLIQUID_QUOTE_MOCK,
       });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [HYPERLIQUID_REQUEST_MOCK],
-        transaction: PERPS_WITHDRAW_TRANSACTION_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PERPS_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: HYPERLIQUID_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       // Only the relay quote fetch is made; no HyperLiquid info call.
       expect(successfulFetchMock).toHaveBeenCalledTimes(1);
@@ -6514,12 +6821,13 @@ describe('Relay Quotes Utils', () => {
           json: async () => subsidizedQuote,
         });
 
-      const result = await getRelayQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [HYPERLIQUID_REQUEST_MOCK],
-        transaction: PERPS_WITHDRAW_TRANSACTION_MOCK,
-      });
+      const result = await getRelayQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PERPS_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: HYPERLIQUID_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       // The relay provider fee is subsidized to zero, but the $1 activation fee
       // (withheld from the source send) is still surfaced.

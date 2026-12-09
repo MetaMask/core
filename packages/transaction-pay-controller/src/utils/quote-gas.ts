@@ -7,9 +7,9 @@ import type { Hex } from '@metamask/utils';
 import { createModuleLogger } from '@metamask/utils';
 import { BigNumber } from 'bignumber.js';
 
+import type { PaymentOverride } from '../constants.js';
 import type { TransactionPayControllerMessenger } from '../index.js';
 import { projectLogger } from '../logger.js';
-import type { QuoteRequest } from '../types.js';
 import { getFeatureFlags, getGasBuffer } from './feature-flags.js';
 import { estimateGasLimit } from './gas.js';
 
@@ -99,28 +99,38 @@ export async function estimateQuoteGasLimits({
  * prepended transactions are added instead.
  *
  * @param options - Options bag.
+ * @param options.from - Account sending the quote.
  * @param options.fromOverride - Address to estimate from instead of each
  * transaction's own `from`, such as the Predict Safe holding the source token.
+ * @param options.isPostQuote - Whether this is a post-quote flow.
  * @param options.messenger - Controller messenger.
- * @param options.request - Quote request.
+ * @param options.paymentOverride - Payment override of the quote, if any.
  * @param options.transaction - Original transaction metadata.
  * @param options.transactions - Quote transactions to estimate.
  * @returns Source gas, with separate limits in submission order.
  */
 export async function estimateSourceGas({
+  from,
   fromOverride,
+  isPostQuote,
   messenger,
-  request,
+  paymentOverride,
   transaction,
   transactions,
 }: {
+  from: Hex;
   fromOverride?: Hex;
+  isPostQuote?: boolean;
   messenger: TransactionPayControllerMessenger;
-  request: QuoteRequest;
+  paymentOverride?: PaymentOverride;
   transaction: TransactionMeta;
   transactions: QuoteGasTransaction[];
 }): Promise<SourceGas> {
-  const originalTransaction = getOriginalTransactionGas(request, transaction);
+  const originalTransaction = getOriginalTransactionGas(
+    from,
+    isPostQuote,
+    transaction,
+  );
 
   const allTransactions = (
     originalTransaction ? [originalTransaction, ...transactions] : transactions
@@ -144,7 +154,9 @@ export async function estimateSourceGas({
     totalGasLimit: result.totalGasLimit,
   };
 
-  return originalTransaction ? gas : addPrependedGas(gas, request, transaction);
+  return originalTransaction
+    ? gas
+    : addPrependedGas(gas, { isPostQuote, paymentOverride, transaction });
 }
 
 /**
@@ -153,21 +165,28 @@ export async function estimateSourceGas({
  * submitted alongside the quote transactions.
  *
  * @param options - Options bag.
- * @param options.request - Quote request.
+ * @param options.from - Account sending the quote.
+ * @param options.isPostQuote - Whether this is a post-quote flow.
  * @param options.transaction - Original transaction metadata.
  * @param options.transactions - Quote transactions.
  * @returns The source-chain transactions in submission order.
  */
 export function getSourceTransactions({
-  request,
+  from,
+  isPostQuote,
   transaction,
   transactions,
 }: {
-  request: QuoteRequest;
+  from: Hex;
+  isPostQuote?: boolean;
   transaction: TransactionMeta;
   transactions: QuoteGasTransaction[];
 }): QuoteGasTransaction[] {
-  const originalTransaction = getOriginalTransactionGas(request, transaction);
+  const originalTransaction = getOriginalTransactionGas(
+    from,
+    isPostQuote,
+    transaction,
+  );
 
   return originalTransaction
     ? [originalTransaction, ...transactions]
@@ -353,13 +372,14 @@ function parseGasLimit(gas?: number | string): number | undefined {
 }
 
 function getOriginalTransactionGas(
-  request: QuoteRequest,
+  from: Hex,
+  isPostQuote: boolean | undefined,
   transaction: TransactionMeta,
 ): QuoteGasTransaction | undefined {
   const { txParams } = transaction;
   const to = txParams.to as Hex | undefined;
 
-  if (!request.isPostQuote || !to || hasAccountOverride(request, transaction)) {
+  if (!isPostQuote || !to || hasAccountOverride(from, transaction)) {
     return undefined;
   }
 
@@ -377,18 +397,23 @@ function getOriginalTransactionGas(
 
 function addPrependedGas(
   gas: SourceGas,
-  request: QuoteRequest,
-  transaction: TransactionMeta,
+  {
+    isPostQuote,
+    paymentOverride,
+    transaction,
+  }: {
+    isPostQuote?: boolean;
+    paymentOverride?: PaymentOverride;
+    transaction: TransactionMeta;
+  },
 ): SourceGas {
-  const originalGas = request.isPostQuote
-    ? getOriginalGas(transaction)
-    : undefined;
+  const originalGas = isPostQuote ? getOriginalGas(transaction) : undefined;
 
   const withOriginal = originalGas
     ? prependGas(gas, new BigNumber(originalGas).toNumber())
     : gas;
 
-  return request.paymentOverride
+  return paymentOverride
     ? prependGas(withOriginal, PAYMENT_OVERRIDE_GAS)
     : withOriginal;
 }
@@ -419,12 +444,8 @@ function getOriginalGas(transaction: TransactionMeta): string | undefined {
   );
 }
 
-function hasAccountOverride(
-  request: QuoteRequest,
-  transaction: TransactionMeta,
-): boolean {
+function hasAccountOverride(from: Hex, transaction: TransactionMeta): boolean {
   return (
-    request.from.toLowerCase() !==
-    (transaction.txParams.from as Hex).toLowerCase()
+    from.toLowerCase() !== (transaction.txParams.from as Hex).toLowerCase()
   );
 }

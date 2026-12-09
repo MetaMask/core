@@ -15,8 +15,12 @@ import {
   isServerEnabled,
 } from '../../utils/feature-flags.js';
 import { getMaxAmountRefreshInterval } from '../../utils/max-quote.js';
-import { isEvmQuoteRequest } from '../../utils/token.js';
-import { isLighterSourceRequest } from './lighter.js';
+import {
+  getQuoteSourceAmount,
+  getQuoteSourceAssetId,
+} from '../../utils/quote-request.js';
+import { isEvmSourceAsset } from '../../utils/token.js';
+import { isLighterAsset } from './lighter.js';
 import { getServerQuotes } from './server-quotes.js';
 import { resumeServerQuote } from './server-resume.js';
 import { submitServerQuotes } from './server-submit.js';
@@ -38,13 +42,7 @@ export class ServerStrategy implements PayStrategy<ServerQuote> {
       return false;
     }
 
-    if (
-      !request.requests.every(
-        (quoteRequest) =>
-          isEvmQuoteRequest(quoteRequest) ||
-          isLighterSourceRequest(quoteRequest),
-      )
-    ) {
+    if (!hasSupportedSource(request)) {
       return false;
     }
 
@@ -52,7 +50,7 @@ export class ServerStrategy implements PayStrategy<ServerQuote> {
       enabledTransactionTypes: getServerEnabledTransactionTypes(
         request.messenger,
       ),
-      requests: request.requests,
+      request,
       transaction: request.transaction,
     });
 
@@ -117,4 +115,22 @@ export class ServerStrategy implements PayStrategy<ServerQuote> {
       throw new Error(`Server resume: ${message}`);
     }
   }
+}
+
+/**
+ * Whether the server strategy can quote the source asset, which is an EVM
+ * asset or a Lighter balance. True if there is nothing to quote, as
+ * `getQuotes` then returns no quotes.
+ *
+ * @param request - Strategy quote request.
+ * @returns Whether the source is supported.
+ */
+function hasSupportedSource(request: PayStrategyGetQuotesRequest): boolean {
+  if (!getQuoteSourceAmount(request)) {
+    return true;
+  }
+
+  const sourceAssetId = getQuoteSourceAssetId(request);
+
+  return isEvmSourceAsset(sourceAssetId) || isLighterAsset(sourceAssetId);
 }

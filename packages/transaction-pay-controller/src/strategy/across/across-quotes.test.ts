@@ -1,5 +1,10 @@
 import { Interface } from '@ethersproject/abi';
+import type {
+  AccountsControllerGetStateAction,
+  AccountsControllerState,
+} from '@metamask/accounts-controller';
 import { successfulFetch } from '@metamask/controller-utils';
+import type { KeyringControllerGetStateAction } from '@metamask/keyring-controller';
 import {
   TransactionType,
   generateEIP7702BatchTransaction,
@@ -17,12 +22,25 @@ import { getDefaultRemoteFeatureFlagControllerState } from '../../../../remote-f
 import { getMessengerMock } from '../../../tests/messenger-mock.js';
 import { mockModuleExcept } from '../../../tests/mock-module-except.js';
 import {
+  buildStrategyRequest,
+  STRATEGY_REQUEST_PAYMENT_TOKEN_MOCK,
+  STRATEGY_REQUEST_REQUIRED_TOKEN_MOCK,
+  STRATEGY_REQUEST_SOURCE_AMOUNT_MOCK,
+} from '../../../tests/strategy-request.js';
+import {
   ARBITRUM_USDC_ADDRESS,
   CHAIN_ID_ARBITRUM,
   CHAIN_ID_HYPERCORE,
   TransactionPayStrategy,
 } from '../../constants.js';
-import type { QuoteRequest } from '../../types.js';
+import type {
+  QuoteRequest,
+  TransactionData,
+  TransactionPaymentToken,
+  TransactionPayRequiredToken,
+  TransactionPaySourceAmount,
+} from '../../types.js';
+import { accountSupports7702 } from '../../utils/account.js';
 import {
   getGasBuffer,
   getSlippage,
@@ -36,10 +54,18 @@ import { ACROSS_HYPERCORE_USDC_PERPS_ADDRESS } from './perps.js';
 import * as acrossTransactions from './transactions.js';
 import type { AcrossSwapApprovalResponse } from './types.js';
 
+vi.mock(import('../../utils/account.js'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  accountSupports7702: vi.fn(),
+}));
 vi.mock(import('../../utils/token.js'), async (importOriginal) =>
   mockModuleExcept(await importOriginal(), [
     'buildCaipAssetType',
+    'getEvmAsset',
+    'getEvmPaymentToken',
     'getEvmQuoteSource',
+    'getPostQuoteDestinationToken',
+    'isNonEvmPaymentToken',
   ]),
 );
 vi.mock(import('../../utils/gas.js'), async (importOriginal) => ({
@@ -85,6 +111,50 @@ const QUOTE_REQUEST_MOCK: QuoteRequest = {
   targetAmountMinimum: '123',
   targetChainId: '0x2',
   targetTokenAddress: '0xdef',
+};
+
+const PAYMENT_TOKEN_MOCK: TransactionPaymentToken = {
+  ...STRATEGY_REQUEST_PAYMENT_TOKEN_MOCK,
+  assetId: 'eip155:1/erc20:0xabc',
+  balanceRaw: '10000000000000000000',
+};
+
+const REQUIRED_TOKEN_MOCK: TransactionPayRequiredToken = {
+  ...STRATEGY_REQUEST_REQUIRED_TOKEN_MOCK,
+  address: '0xdef',
+  amountRaw: '123',
+  chainId: '0x2',
+};
+
+const SOURCE_AMOUNT_MOCK: TransactionPaySourceAmount = {
+  ...STRATEGY_REQUEST_SOURCE_AMOUNT_MOCK,
+  sourceAmountRaw: '1000000000000000000',
+  targetTokenAddress: REQUIRED_TOKEN_MOCK.address,
+};
+
+const TRANSACTION_DATA_MOCK: Partial<TransactionData> = {
+  paymentToken: PAYMENT_TOKEN_MOCK,
+  sourceAmounts: [SOURCE_AMOUNT_MOCK],
+  tokens: [REQUIRED_TOKEN_MOCK],
+};
+
+const DESTINATION_TOKEN_MOCK: TransactionPaymentToken = {
+  ...STRATEGY_REQUEST_PAYMENT_TOKEN_MOCK,
+  assetId: 'eip155:2/erc20:0xdef',
+};
+
+const POST_QUOTE_SOURCE_AMOUNT_MOCK: TransactionPaySourceAmount = {
+  ...SOURCE_AMOUNT_MOCK,
+  sourceBalanceRaw: '10000000000000000000',
+  sourceChainId: SOURCE_CHAIN_ID_MOCK,
+  sourceTokenAddress: SOURCE_TOKEN_ADDRESS_MOCK,
+};
+
+const POST_QUOTE_TRANSACTION_DATA_MOCK: Partial<TransactionData> = {
+  isPostQuote: true,
+  paymentToken: DESTINATION_TOKEN_MOCK,
+  sourceAmounts: [POST_QUOTE_SOURCE_AMOUNT_MOCK],
+  tokens: [],
 };
 
 const QUOTE_MOCK: AcrossSwapApprovalResponse = {
@@ -187,6 +257,7 @@ function getRequestBody(): { actions: unknown[] } {
 }
 
 describe('Across Quotes', () => {
+  const accountSupports7702Mock = vi.mocked(accountSupports7702);
   const successfulFetchMock = vi.mocked(successfulFetch);
   const getTokenFiatRateMock = vi.mocked(getTokenFiatRate);
   const getGasBufferMock = vi.mocked(getGasBuffer);
@@ -201,7 +272,9 @@ describe('Across Quotes', () => {
     estimateGasMock,
     estimateGasBatchMock,
     findNetworkClientIdByChainIdMock,
+    getAccountsControllerStateMock: accountsControllerStateMock,
     getGasFeeTokensMock,
+    getKeyringControllerStateMock: keyringControllerStateMock,
     getRemoteFeatureFlagControllerStateMock,
   } = getMessengerMock();
 
@@ -210,6 +283,14 @@ describe('Across Quotes', () => {
   const gasFeeTokensMock = getGasFeeTokensMock as MockedFunction<
     TransactionControllerGetGasFeeTokensAction['handler']
   >;
+  const getAccountsControllerStateMock =
+    accountsControllerStateMock as MockedFunction<
+      AccountsControllerGetStateAction['handler']
+    >;
+  const getKeyringControllerStateMock =
+    keyringControllerStateMock as MockedFunction<
+      KeyringControllerGetStateAction['handler']
+    >;
 
   const GAS_FEE_TOKEN_MOCK: GasFeeToken = {
     amount: '0x64',
@@ -226,6 +307,13 @@ describe('Across Quotes', () => {
 
   beforeEach(() => {
     vi.resetAllMocks();
+
+    accountSupports7702Mock.mockReturnValue(true);
+
+    getKeyringControllerStateMock.mockReturnValue({
+      isUnlocked: true,
+      keyrings: [],
+    });
 
     getRemoteFeatureFlagControllerStateMock.mockReturnValue({
       ...getDefaultRemoteFeatureFlagControllerState(),
@@ -278,12 +366,13 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result).toHaveLength(1);
       expect(result[0].strategy).toBe(TransactionPayStrategy.Across);
@@ -291,35 +380,74 @@ describe('Across Quotes', () => {
       expect(result[0].fees.provider.usd).toBe('1.23');
     });
 
-    it('filters out requests with zero target amount', async () => {
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
+    it('returns the quote request derived from the strategy request', async () => {
+      successfulFetchMock.mockResolvedValue({
+        json: async () => QUOTE_MOCK,
+      } as Response);
+
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
+
+      expect(result[0].request).toStrictEqual({
+        ...QUOTE_REQUEST_MOCK,
+        atomic: undefined,
+        isMaxAmount: false,
+        paymentOverride: undefined,
+        refundTo: undefined,
+      });
+    });
+
+    it('returns no quotes when there is no source amount', async () => {
+      const request = buildStrategyRequest({
         messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '0',
-          },
-        ],
         transaction: TRANSACTION_META_MOCK,
+        transactionData: TRANSACTION_DATA_MOCK,
+      });
+
+      const result = await getAcrossQuotes({
+        ...request,
+        transactionData: { ...request.transactionData, sourceAmounts: [] },
       });
 
       expect(result).toStrictEqual([]);
       expect(successfulFetchMock).not.toHaveBeenCalled();
     });
 
-    it('filters out non-max requests with missing target amount', async () => {
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
+    it('checks 7702 support for the account sending the quote', async () => {
+      successfulFetchMock.mockResolvedValue({
+        json: async () => QUOTE_MOCK,
+      } as Response);
+
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
+
+      expect(accountSupports7702Mock).toHaveBeenCalledWith(
         messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: undefined,
-          } as unknown as QuoteRequest,
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+        QUOTE_REQUEST_MOCK.from,
+      );
+    });
+
+    it('filters out requests with zero target amount', async () => {
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: {
+            ...TRANSACTION_DATA_MOCK,
+            tokens: [{ ...REQUIRED_TOKEN_MOCK, amountRaw: '0' }],
+          },
+        }),
+      );
 
       expect(result).toStrictEqual([]);
       expect(successfulFetchMock).not.toHaveBeenCalled();
@@ -329,12 +457,13 @@ describe('Across Quotes', () => {
       successfulFetchMock.mockRejectedValue(new Error('Network error'));
 
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        }),
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow(/Failed to fetch Across quotes/u);
     });
 
@@ -343,12 +472,13 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: { ...TRANSACTION_DATA_MOCK, isMaxAmount: true },
+        }),
+      );
 
       expect(result[0].isInputBased).toBe(true);
 
@@ -366,26 +496,21 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
-            refundTo,
-            targetAmountMinimum: '0',
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+            txParams: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
+              authorizationList: [{ address: '0xabc' }],
+              data: '0x12345678',
+              to: '0x000000000000000000000000000000000000dEaD',
+            },
           },
-        ],
-        transaction: {
-          ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-          txParams: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
-            authorizationList: [{ address: '0xabc' }],
-            data: '0x12345678',
-            to: '0x000000000000000000000000000000000000dEaD',
-          },
-        },
-      });
+          transactionData: { ...POST_QUOTE_TRANSACTION_DATA_MOCK, refundTo },
+        }),
+      );
 
       const [url] = successfulFetchMock.mock.calls[0];
       const params = new URL(url as string).searchParams;
@@ -400,7 +525,7 @@ describe('Across Quotes', () => {
       ['no account override', undefined, FROM_MOCK],
       [
         'an account override',
-        '0xaa00000000000000000000000000000000000002',
+        'override-account-id',
         '0xaa00000000000000000000000000000000000002',
       ],
     ])(
@@ -412,21 +537,32 @@ describe('Across Quotes', () => {
           json: async () => QUOTE_MOCK,
         } as Response);
 
-        await getAcrossQuotes({
-          accountSupports7702: false,
-          from: FROM_MOCK,
-          messenger,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
-              accountOverride: accountOverride as Hex | undefined,
-              isPostQuote: true,
-              refundTo,
-              targetAmountMinimum: '0',
+        accountSupports7702Mock.mockReturnValue(false);
+
+        getAccountsControllerStateMock.mockReturnValue({
+          accountIdByAddress: {},
+          internalAccounts: {
+            accounts: {
+              'override-account-id': {
+                address: '0xaa00000000000000000000000000000000000002',
+                scopes: ['eip155:0'],
+              },
             },
-          ],
-          transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-        });
+            selectedAccount: 'override-account-id',
+          },
+        } as unknown as AccountsControllerState);
+
+        await getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
+            transactionData: {
+              ...POST_QUOTE_TRANSACTION_DATA_MOCK,
+              refundTo,
+              accountOverride,
+            },
+          }),
+        );
 
         const [url] = successfulFetchMock.mock.calls[0];
         const params = new URL(url as string).searchParams;
@@ -442,25 +578,20 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
-            targetAmountMinimum: '0',
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+            txParams: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
+              gas: '0x0',
+              to: '0x000000000000000000000000000000000000dEaD',
+            },
           },
-        ],
-        transaction: {
-          ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-          txParams: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
-            gas: '0x0',
-            to: '0x000000000000000000000000000000000000dEaD',
-          },
-        },
-      });
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].original.metamask.gasLimits).toStrictEqual([
         {
@@ -488,25 +619,20 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
-            targetAmountMinimum: '0',
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+            txParams: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
+              gas: '0x5208',
+              to: '0x000000000000000000000000000000000000dEaD',
+            },
           },
-        ],
-        transaction: {
-          ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-          txParams: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
-            gas: '0x5208',
-            to: '0x000000000000000000000000000000000000dEaD',
-          },
-        },
-      });
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].original.metamask.gasLimits).toStrictEqual([
         {
@@ -573,27 +699,26 @@ describe('Across Quotes', () => {
           }),
         } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+            txParams: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
+              gas: '0x5208',
+              to: '0x000000000000000000000000000000000000dEaD',
+            },
+          },
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo,
-            sourceBalanceRaw: '0',
-            targetAmountMinimum: '0',
+            sourceAmounts: [
+              { ...POST_QUOTE_SOURCE_AMOUNT_MOCK, sourceBalanceRaw: '0' },
+            ],
           },
-        ],
-        transaction: {
-          ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-          txParams: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
-            gas: '0x5208',
-            to: '0x000000000000000000000000000000000000dEaD',
-          },
-        },
-      });
+        }),
+      );
 
       expect(result[0].original.metamask.gasLimits).toStrictEqual([
         {
@@ -660,28 +785,23 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
-            targetAmountMinimum: '0',
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+            chainId: '0x1',
+            txParams: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
+              gas: '0x5208',
+              maxFeePerGas: '0x5',
+              maxPriorityFeePerGas: '0x1',
+              to: '0x000000000000000000000000000000000000dEaD',
+            },
           },
-        ],
-        transaction: {
-          ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-          chainId: '0x1',
-          txParams: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
-            gas: '0x5208',
-            maxFeePerGas: '0x5',
-            maxPriorityFeePerGas: '0x1',
-            to: '0x000000000000000000000000000000000000dEaD',
-          },
-        },
-      });
+          transactionData: POST_QUOTE_TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].fees.sourceNetwork.estimate.raw).toBe('100');
       expect(result[0].fees.sourceNetwork.max.raw).toBe('1000');
@@ -724,12 +844,13 @@ describe('Across Quotes', () => {
           }),
         } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: { ...TRANSACTION_DATA_MOCK, isMaxAmount: true },
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(2);
 
@@ -768,28 +889,30 @@ describe('Across Quotes', () => {
           }),
         } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+            txParams: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
+              gas: '0x5208',
+              to: '0x000000000000000000000000000000000000dEaD',
+            },
+          },
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo,
-            sourceBalanceRaw: '0',
-            sourceTokenAmount: '1000',
-            targetAmountMinimum: '0',
+            sourceAmounts: [
+              {
+                ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+                sourceAmountRaw: '1000',
+                sourceBalanceRaw: '0',
+              },
+            ],
           },
-        ],
-        transaction: {
-          ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-          txParams: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
-            gas: '0x5208',
-            to: '0x000000000000000000000000000000000000dEaD',
-          },
-        },
-      });
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(2);
       expect(getGasFeeTokensMock).toHaveBeenCalledWith(
@@ -839,29 +962,30 @@ describe('Across Quotes', () => {
           }),
         } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        from: FROM_MOCK,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+            txParams: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
+              gas: '0x5208',
+              to: originalTo,
+            },
+          },
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo,
-            sourceBalanceRaw: '0',
-            sourceTokenAmount: '1000',
-            targetAmountMinimum: '0',
+            sourceAmounts: [
+              {
+                ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+                sourceAmountRaw: '1000',
+                sourceBalanceRaw: '0',
+              },
+            ],
           },
-        ],
-        transaction: {
-          ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-          txParams: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
-            gas: '0x5208',
-            to: originalTo,
-          },
-        },
-      });
+        }),
+      );
 
       const batch = generateEIP7702BatchTransaction(FROM_MOCK, [
         { data: '0x', to: originalTo, value: '0x0' },
@@ -901,28 +1025,30 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
-              isPostQuote: true,
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+              txParams: {
+                ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
+                gas: '0x5208',
+                to: '0x000000000000000000000000000000000000dEaD',
+              },
+            },
+            transactionData: {
+              ...POST_QUOTE_TRANSACTION_DATA_MOCK,
               refundTo,
-              sourceBalanceRaw: '0',
-              sourceTokenAmount: '100',
-              targetAmountMinimum: '0',
+              sourceAmounts: [
+                {
+                  ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+                  sourceAmountRaw: '100',
+                  sourceBalanceRaw: '0',
+                },
+              ],
             },
-          ],
-          transaction: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-            txParams: {
-              ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
-              gas: '0x5208',
-              to: '0x000000000000000000000000000000000000dEaD',
-            },
-          },
-        }),
+          }),
+        ),
       ).rejects.toThrow(/cannot cover source gas fee token/u);
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(1);
@@ -948,27 +1074,26 @@ describe('Across Quotes', () => {
           }),
         } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+            txParams: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
+              gas: '0x5208',
+              to: '0x000000000000000000000000000000000000dEaD',
+            },
+          },
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo,
-            sourceTokenAmount: '1000',
-            targetAmountMinimum: '0',
+            sourceAmounts: [
+              { ...POST_QUOTE_SOURCE_AMOUNT_MOCK, sourceAmountRaw: '1000' },
+            ],
           },
-        ],
-        transaction: {
-          ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-          txParams: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
-            gas: '0x5208',
-            to: '0x000000000000000000000000000000000000dEaD',
-          },
-        },
-      });
+        }),
+      );
 
       expect(getGasFeeTokensMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1012,27 +1137,26 @@ describe('Across Quotes', () => {
         } as Response);
 
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
-              isPostQuote: true,
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+              txParams: {
+                ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
+                gas: '0x5208',
+                to: '0x000000000000000000000000000000000000dEaD',
+              },
+            },
+            transactionData: {
+              ...POST_QUOTE_TRANSACTION_DATA_MOCK,
               refundTo,
-              sourceTokenAmount: '1000',
-              targetAmountMinimum: '0',
+              sourceAmounts: [
+                { ...POST_QUOTE_SOURCE_AMOUNT_MOCK, sourceAmountRaw: '1000' },
+              ],
             },
-          ],
-          transaction: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-            txParams: {
-              ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
-              gas: '0x5208',
-              to: '0x000000000000000000000000000000000000dEaD',
-            },
-          },
-        }),
+          }),
+        ),
       ).rejects.toThrow(/lost source gas fee token eligibility/u);
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(2);
@@ -1072,27 +1196,26 @@ describe('Across Quotes', () => {
         } as Response);
 
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
-              isPostQuote: true,
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+              txParams: {
+                ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
+                gas: '0x5208',
+                to: '0x000000000000000000000000000000000000dEaD',
+              },
+            },
+            transactionData: {
+              ...POST_QUOTE_TRANSACTION_DATA_MOCK,
               refundTo,
-              sourceTokenAmount: '1000',
-              targetAmountMinimum: '0',
+              sourceAmounts: [
+                { ...POST_QUOTE_SOURCE_AMOUNT_MOCK, sourceAmountRaw: '1000' },
+              ],
             },
-          ],
-          transaction: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-            txParams: {
-              ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
-              gas: '0x5208',
-              to: '0x000000000000000000000000000000000000dEaD',
-            },
-          },
-        }),
+          }),
+        ),
       ).rejects.toThrow(/exceeds source amount/u);
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(2);
@@ -1108,27 +1231,28 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: false,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
+      accountSupports7702Mock.mockReturnValue(false);
+
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+            txParams: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
+              gas: '0x5208',
+              to: '0x000000000000000000000000000000000000dEaD',
+            },
+          },
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo,
-            sourceTokenAmount: '100',
-            targetAmountMinimum: '0',
+            sourceAmounts: [
+              { ...POST_QUOTE_SOURCE_AMOUNT_MOCK, sourceAmountRaw: '100' },
+            ],
           },
-        ],
-        transaction: {
-          ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-          txParams: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
-            gas: '0x5208',
-            to: '0x000000000000000000000000000000000000dEaD',
-          },
-        },
-      });
+        }),
+      );
 
       expect(getGasFeeTokensMock).not.toHaveBeenCalled();
       expect(result[0].fees.isSourceGasFeeToken).toBeUndefined();
@@ -1161,27 +1285,29 @@ describe('Across Quotes', () => {
           }),
         } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+            txParams: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
+              gas: '0x5208',
+              to: '0x000000000000000000000000000000000000dEaD',
+            },
+          },
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo,
-            sourceTokenAmount: '10000000000000000000',
-            targetAmountMinimum: '0',
+            sourceAmounts: [
+              {
+                ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+                sourceAmountRaw: '10000000000000000000',
+              },
+            ],
           },
-        ],
-        transaction: {
-          ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-          txParams: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
-            gas: '0x5208',
-            to: '0x000000000000000000000000000000000000dEaD',
-          },
-        },
-      });
+        }),
+      );
 
       expect(getGasFeeTokensMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1224,27 +1350,29 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+            txParams: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
+              gas: '0x5208',
+              to: '0x000000000000000000000000000000000000dEaD',
+            },
+          },
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo,
-            sourceTokenAmount: '10000000000000000000',
-            targetAmountMinimum: '0',
+            sourceAmounts: [
+              {
+                ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+                sourceAmountRaw: '10000000000000000000',
+              },
+            ],
           },
-        ],
-        transaction: {
-          ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-          txParams: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
-            gas: '0x5208',
-            to: '0x000000000000000000000000000000000000dEaD',
-          },
-        },
-      });
+        }),
+      );
 
       expect(result[0].fees.isSourceGasFeeToken).toBeUndefined();
       expect(result[0].fees.sourceNetwork.max.raw).toBe('3450000000000000000');
@@ -1280,27 +1408,29 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
+            txParams: {
+              ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
+              gas: '0x5208',
+              to: '0x000000000000000000000000000000000000dEaD',
+            },
+          },
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo,
-            sourceTokenAmount: '10000000000000000000',
-            targetAmountMinimum: '0',
+            sourceAmounts: [
+              {
+                ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+                sourceAmountRaw: '10000000000000000000',
+              },
+            ],
           },
-        ],
-        transaction: {
-          ...PREDICT_WITHDRAW_TRANSACTION_MOCK,
-          txParams: {
-            ...PREDICT_WITHDRAW_TRANSACTION_MOCK.txParams,
-            gas: '0x5208',
-            to: '0x000000000000000000000000000000000000dEaD',
-          },
-        },
-      });
+        }),
+      );
 
       expect(result[0].fees.isSourceGasFeeToken).toBeUndefined();
       expect(result[0].fees.sourceNetwork.max.raw).toBe('3450000000000000000');
@@ -1313,18 +1443,13 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
-            refundTo,
-            targetAmountMinimum: '0',
-          },
-        ],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: { ...POST_QUOTE_TRANSACTION_DATA_MOCK, refundTo },
+        }),
+      );
 
       expect(estimateGasMock).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -1365,20 +1490,23 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            isPostQuote: true,
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
+          transactionData: {
+            ...POST_QUOTE_TRANSACTION_DATA_MOCK,
             refundTo,
-            sourceBalanceRaw: '100',
-            sourceTokenAmount: '1000',
-            targetAmountMinimum: '0',
+            sourceAmounts: [
+              {
+                ...POST_QUOTE_SOURCE_AMOUNT_MOCK,
+                sourceAmountRaw: '1000',
+                sourceBalanceRaw: '100',
+              },
+            ],
           },
-        ],
-        transaction: PREDICT_WITHDRAW_TRANSACTION_MOCK,
-      });
+        }),
+      );
 
       expect(estimateGasBatchMock).toHaveBeenCalledTimes(1);
       expect(estimateGasBatchMock).toHaveBeenCalledWith({
@@ -1445,11 +1573,13 @@ describe('Across Quotes', () => {
           }),
         } as Response);
 
-      const result = await getAcrossQuotes({
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: { ...TRANSACTION_DATA_MOCK, isMaxAmount: true },
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(2);
       expect(result[0].sourceAmount.raw).toBe(QUOTE_MOCK.inputAmount);
@@ -1464,17 +1594,17 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: {
+            ...TRANSACTION_DATA_MOCK,
             isMaxAmount: true,
-            sourceTokenAmount: '100',
+            sourceAmounts: [{ ...SOURCE_AMOUNT_MOCK, sourceAmountRaw: '100' }],
           },
-        ],
-        transaction: TRANSACTION_META_MOCK,
-      });
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(1);
       expect(result[0].sourceAmount.raw).toBe(QUOTE_MOCK.inputAmount);
@@ -1499,11 +1629,13 @@ describe('Across Quotes', () => {
           }),
         } as Response);
 
-      const result = await getAcrossQuotes({
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: { ...TRANSACTION_DATA_MOCK, isMaxAmount: true },
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(2);
       expect(result[0].sourceAmount.raw).toBe(QUOTE_MOCK.inputAmount);
@@ -1521,11 +1653,13 @@ describe('Across Quotes', () => {
         } as Response)
         .mockRejectedValueOnce(new Error('Phase 2 quote failed'));
 
-      const result = await getAcrossQuotes({
-        messenger,
-        requests: [{ ...QUOTE_REQUEST_MOCK, isMaxAmount: true }],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: { ...TRANSACTION_DATA_MOCK, isMaxAmount: true },
+        }),
+      );
 
       expect(successfulFetchMock).toHaveBeenCalledTimes(2);
       expect(result[0].sourceAmount.raw).toBe(QUOTE_MOCK.inputAmount);
@@ -1539,13 +1673,14 @@ describe('Across Quotes', () => {
 
       const controller = new AbortController();
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        signal: controller.signal,
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          signal: controller.signal,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [, options] = successfulFetchMock.mock.calls[0];
 
@@ -1557,12 +1692,13 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [url] = successfulFetchMock.mock.calls[0];
       const params = new URL(url as string).searchParams;
@@ -1578,12 +1714,13 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [url] = successfulFetchMock.mock.calls[0];
       const params = new URL(url as string).searchParams;
@@ -1615,12 +1752,13 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [url] = successfulFetchMock.mock.calls[0];
       const params = new URL(url as string).searchParams;
@@ -1635,12 +1773,13 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [, options] = successfulFetchMock.mock.calls[0];
       const body = getRequestBody();
@@ -1660,26 +1799,36 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [
-          {
-            ...QUOTE_REQUEST_MOCK,
-            targetAmountMinimum: '1000000',
-            targetChainId: CHAIN_ID_ARBITRUM,
-            targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            txParams: {
+              from: FROM_MOCK,
+              to: ARBITRUM_USDC_ADDRESS,
+              data: buildTransferData(HYPERLIQUID_BRIDGE_ADDRESS, 1),
+            },
           },
-        ],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          txParams: {
-            from: FROM_MOCK,
-            to: ARBITRUM_USDC_ADDRESS,
-            data: buildTransferData(HYPERLIQUID_BRIDGE_ADDRESS, 1),
+          transactionData: {
+            ...TRANSACTION_DATA_MOCK,
+            sourceAmounts: [
+              {
+                ...SOURCE_AMOUNT_MOCK,
+                targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+              },
+            ],
+            tokens: [
+              {
+                ...REQUIRED_TOKEN_MOCK,
+                address: ARBITRUM_USDC_ADDRESS,
+                amountRaw: '1000000',
+                chainId: CHAIN_ID_ARBITRUM,
+              },
+            ],
           },
-        },
-      });
+        }),
+      );
 
       const [url] = successfulFetchMock.mock.calls[0];
       const params = new URL(url as string).searchParams;
@@ -1709,27 +1858,36 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          from: FROM_MOCK,
-          messenger,
-          requests: [
-            {
-              ...QUOTE_REQUEST_MOCK,
-              targetAmountMinimum: '1000000',
-              targetChainId: CHAIN_ID_ARBITRUM,
-              targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...TRANSACTION_META_MOCK,
+              txParams: {
+                from: FROM_MOCK,
+                to: ARBITRUM_USDC_ADDRESS,
+                data: buildTransferData(HYPERLIQUID_BRIDGE_ADDRESS, 1),
+              },
             },
-          ],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            txParams: {
-              from: FROM_MOCK,
-              to: ARBITRUM_USDC_ADDRESS,
-              data: buildTransferData(HYPERLIQUID_BRIDGE_ADDRESS, 1),
+            transactionData: {
+              ...TRANSACTION_DATA_MOCK,
+              sourceAmounts: [
+                {
+                  ...SOURCE_AMOUNT_MOCK,
+                  targetTokenAddress: ARBITRUM_USDC_ADDRESS,
+                },
+              ],
+              tokens: [
+                {
+                  ...REQUIRED_TOKEN_MOCK,
+                  address: ARBITRUM_USDC_ADDRESS,
+                  amountRaw: '1000000',
+                  chainId: CHAIN_ID_ARBITRUM,
+                },
+              ],
             },
-          },
-        }),
+          }),
+        ),
       ).rejects.toThrow(
         'Unexpected Across USDC-PERPS decimals - Expected: 6 | Received: 8',
       );
@@ -1742,18 +1900,19 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          txParams: {
-            from: FROM_MOCK,
-            data: transferData,
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            txParams: {
+              from: FROM_MOCK,
+              data: transferData,
+            },
           },
-        },
-      });
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [url] = successfulFetchMock.mock.calls[0];
       const params = new URL(url as string).searchParams;
@@ -1769,15 +1928,16 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          nestedTransactions: [{ data: transferData }],
-        },
-      });
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            nestedTransactions: [{ data: transferData }],
+          },
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [url] = successfulFetchMock.mock.calls[0];
       const params = new URL(url as string).searchParams;
@@ -1793,19 +1953,20 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          type: TransactionType.predictDeposit,
-          txParams: {
-            from: FROM_MOCK,
-            data: transferData,
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            type: TransactionType.predictDeposit,
+            txParams: {
+              from: FROM_MOCK,
+              data: transferData,
+            },
           },
-        },
-      });
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [url] = successfulFetchMock.mock.calls[0];
       const params = new URL(url as string).searchParams;
@@ -1821,16 +1982,17 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          type: TransactionType.predictDeposit,
-          nestedTransactions: [{ data: transferData }],
-        },
-      });
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            type: TransactionType.predictDeposit,
+            nestedTransactions: [{ data: transferData }],
+          },
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [url] = successfulFetchMock.mock.calls[0];
       const params = new URL(url as string).searchParams;
@@ -1848,19 +2010,20 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          nestedTransactions: [
-            { to: FACTORY_ADDRESS, data: createProxyData },
-            { to: SAFE_ADDRESS, data: execTransactionData },
-            { to: QUOTE_REQUEST_MOCK.targetTokenAddress, data: transferData },
-          ],
-        },
-      });
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            nestedTransactions: [
+              { to: FACTORY_ADDRESS, data: createProxyData },
+              { to: SAFE_ADDRESS, data: execTransactionData },
+              { to: QUOTE_REQUEST_MOCK.targetTokenAddress, data: transferData },
+            ],
+          },
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [url] = successfulFetchMock.mock.calls[0];
       const params = new URL(url as string).searchParams;
@@ -1952,18 +2115,19 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          nestedTransactions: [
-            { to: FACTORY_ADDRESS, data: createProxyData },
-            { data: transferData },
-          ],
-        },
-      });
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            nestedTransactions: [
+              { to: FACTORY_ADDRESS, data: createProxyData },
+              { data: transferData },
+            ],
+          },
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const body = getRequestBody();
       const [url] = successfulFetchMock.mock.calls[0];
@@ -1990,24 +2154,25 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          nestedTransactions: [
-            {
-              to: QUOTE_REQUEST_MOCK.targetTokenAddress,
-              data: firstTransferData,
-            },
-            {
-              to: QUOTE_REQUEST_MOCK.targetTokenAddress,
-              data: secondTransferData,
-            },
-          ],
-        },
-      });
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            nestedTransactions: [
+              {
+                to: QUOTE_REQUEST_MOCK.targetTokenAddress,
+                data: firstTransferData,
+              },
+              {
+                to: QUOTE_REQUEST_MOCK.targetTokenAddress,
+                data: secondTransferData,
+              },
+            ],
+          },
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [url] = successfulFetchMock.mock.calls[0];
       const params = new URL(url as string).searchParams;
@@ -2041,12 +2206,13 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [url] = successfulFetchMock.mock.calls[0];
       const params = new URL(url as string).searchParams;
@@ -2062,19 +2228,20 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          txParams: {
-            from: FROM_MOCK,
-            to: FACTORY_ADDRESS,
-            data: createProxyData,
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            txParams: {
+              from: FROM_MOCK,
+              to: FACTORY_ADDRESS,
+              data: createProxyData,
+            },
           },
-        },
-      });
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [url] = successfulFetchMock.mock.calls[0];
       const params = new URL(url as string).searchParams;
@@ -2115,20 +2282,21 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            nestedTransactions: [
-              {
-                to: FACTORY_ADDRESS,
-                data: '0xdeadbeef',
-              },
-            ],
-          },
-        }),
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...TRANSACTION_META_MOCK,
+              nestedTransactions: [
+                {
+                  to: FACTORY_ADDRESS,
+                  data: '0xdeadbeef',
+                },
+              ],
+            },
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow(/Destination selector: 0xdeadbeef/u);
     });
 
@@ -2140,15 +2308,16 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            nestedTransactions: [{ data: createProxyData }],
-          },
-        }),
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...TRANSACTION_META_MOCK,
+              nestedTransactions: [{ data: createProxyData }],
+            },
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow(/Across only supports direct token transfers/u);
     });
 
@@ -2160,50 +2329,53 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            nestedTransactions: [{ data: execTransactionData }],
-          },
-        }),
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...TRANSACTION_META_MOCK,
+              nestedTransactions: [{ data: execTransactionData }],
+            },
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow(/Across only supports direct token transfers/u);
     });
 
     it('throws when destination flow is not transfer-style', async () => {
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            txParams: {
-              from: FROM_MOCK,
-              data: '0xabc',
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...TRANSACTION_META_MOCK,
+              txParams: {
+                from: FROM_MOCK,
+                data: '0xabc',
+              },
             },
-          },
-        }),
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow(/Across only supports direct token transfers/u);
     });
 
     it('throws when txParams include authorization list', async () => {
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            txParams: {
-              from: FROM_MOCK,
-              data: '0xabc',
-              authorizationList: [{ address: '0xabc' }],
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...TRANSACTION_META_MOCK,
+              txParams: {
+                from: FROM_MOCK,
+                data: '0xabc',
+                authorizationList: [{ address: '0xabc' }],
+              },
             },
-          },
-        }),
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow(/Across does not support type-4\/EIP-7702/u);
 
       expect(successfulFetchMock).not.toHaveBeenCalled();
@@ -2218,12 +2390,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(parseFloat(result[0].dust.usd)).toBeGreaterThan(0);
     });
@@ -2239,12 +2412,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].fees.provider.usd).toBe('0.5');
       expect(result[0].fees.provider.fiat).toBe('1');
@@ -2261,12 +2435,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].fees.provider.usd).toBe('1.9996');
       expect(result[0].fees.provider.fiat).toBe('3.9992');
@@ -2285,12 +2460,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].fees.provider.usd).toBe('0');
       expect(result[0].fees.provider.fiat).toBe('0');
@@ -2309,23 +2485,24 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].fees.provider.usd).toBe('0');
       expect(result[0].fees.provider.fiat).toBe('0');
     });
 
-    it('falls back to zero minimum output when quote and request minimums are missing', async () => {
-      const request = {
-        ...QUOTE_REQUEST_MOCK,
+    it('uses a zero minimum output when the quote minimum is missing and the request has no minimum', async () => {
+      const requestTransactionData: Partial<TransactionData> = {
+        ...TRANSACTION_DATA_MOCK,
         isMaxAmount: true,
-        targetAmountMinimum: undefined,
-      } as unknown as QuoteRequest;
+        tokens: [{ ...REQUIRED_TOKEN_MOCK, amountRaw: '0' }],
+      };
 
       successfulFetchMock.mockResolvedValue({
         json: async () => ({
@@ -2334,12 +2511,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [request],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: requestTransactionData,
+        }),
+      );
 
       expect(result[0].dust.usd).toBe('0.0004');
     });
@@ -2352,12 +2530,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].estimatedDuration).toBe(0);
     });
@@ -2372,12 +2551,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].fees.targetNetwork.usd).toBe('0');
     });
@@ -2390,12 +2570,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].sourceAmount.raw).toBe('0');
     });
@@ -2425,12 +2606,13 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result).toHaveLength(1);
       expect(calculateGasCostMock).toHaveBeenNthCalledWith(
@@ -2457,11 +2639,13 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(getGasFeeTokensMock).toHaveBeenCalledWith({
         chainId: SOURCE_CHAIN_ID_MOCK,
@@ -2499,11 +2683,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].fees.isSourceGasFeeToken).toBe(true);
       expect(result[0].original.metamask.requiresAuthorizationList).toBe(true);
@@ -2531,11 +2717,13 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(getGasFeeTokensMock).not.toHaveBeenCalled();
       expect(result[0].fees.isSourceGasFeeToken).toBeUndefined();
@@ -2556,11 +2744,13 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(getGasFeeTokensMock).toHaveBeenCalledTimes(1);
       expect(result[0].fees.isSourceGasFeeToken).toBeUndefined();
@@ -2592,12 +2782,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(calculateGasCostMock).toHaveBeenCalledTimes(6);
       expect(calculateGasCostMock).toHaveBeenCalledWith(
@@ -2655,12 +2846,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(estimateGasBatchMock).toHaveBeenCalledWith({
         chainId: '0x1',
@@ -2726,12 +2918,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].original.metamask.is7702).toBe(true);
       expect(
@@ -2759,12 +2952,15 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: false,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      accountSupports7702Mock.mockReturnValue(false);
+
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].original.metamask.is7702).toBe(false);
       expect(result[0].original.metamask.gasLimits).toHaveLength(2);
@@ -2798,12 +2994,13 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        }),
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow(
         'Failed to fetch Across quotes: Error: Across combined batch gas estimate missing',
       );
@@ -2831,12 +3028,13 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        }),
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow(
         'Failed to fetch Across quotes: Error: Batch estimation failed',
       );
@@ -2856,12 +3054,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(estimateGasMock).not.toHaveBeenCalled();
       expect(result[0].original.metamask.gasLimits).toStrictEqual([
@@ -2889,12 +3088,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(estimateGasMock).toHaveBeenCalledTimes(1);
       expect(result[0].original.metamask.gasLimits).toStrictEqual([
@@ -2957,12 +3157,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(calculateGasCostMock).toHaveBeenNthCalledWith(
         1,
@@ -2992,12 +3193,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].original.metamask.gasLimits).toStrictEqual([
         {
@@ -3034,12 +3236,13 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result).toHaveLength(1);
     });
@@ -3057,12 +3260,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].targetAmount.raw).toBe('150');
       expect(result[0].dust.usd).toBe('0');
@@ -3083,12 +3287,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].fees.provider.usd).toBe('0.5');
       expect(result[0].fees.provider.fiat).toBe('1');
@@ -3103,24 +3308,25 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result[0].targetAmount.raw).toBe(
         QUOTE_REQUEST_MOCK.targetAmountMinimum,
       );
     });
 
-    it('handles missing target amount minimum for max amount requests', async () => {
-      const request = {
-        ...QUOTE_REQUEST_MOCK,
+    it('handles a zero target amount minimum for max amount requests', async () => {
+      const requestTransactionData: Partial<TransactionData> = {
+        ...TRANSACTION_DATA_MOCK,
         isMaxAmount: true,
-        targetAmountMinimum: undefined,
-      } as unknown as QuoteRequest;
+        tokens: [{ ...REQUIRED_TOKEN_MOCK, amountRaw: '0' }],
+      };
 
       successfulFetchMock.mockResolvedValue({
         json: async () => ({
@@ -3130,12 +3336,13 @@ describe('Across Quotes', () => {
         }),
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [request],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: requestTransactionData,
+        }),
+      );
 
       expect(result[0].targetAmount.raw).toBe('0');
     });
@@ -3145,12 +3352,13 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [url] = successfulFetchMock.mock.calls[0];
       const params = new URL(url as string).searchParams;
@@ -3166,19 +3374,20 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            nestedTransactions: [{ data: transferData }, { data: '0xbeef' }],
-            txParams: {
-              from: FROM_MOCK,
-              data: '0xabc',
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...TRANSACTION_META_MOCK,
+              nestedTransactions: [{ data: transferData }, { data: '0xbeef' }],
+              txParams: {
+                from: FROM_MOCK,
+                data: '0xabc',
+              },
             },
-          },
-        }),
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow(/Across only supports direct token transfers/u);
     });
 
@@ -3188,19 +3397,20 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            nestedTransactions: [{ to: '0xabc' }],
-            txParams: {
-              from: FROM_MOCK,
-              data: '0xdeadbeef',
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...TRANSACTION_META_MOCK,
+              nestedTransactions: [{ to: '0xabc' }],
+              txParams: {
+                from: FROM_MOCK,
+                data: '0xdeadbeef',
+              },
             },
-          },
-        }),
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow(/Destination selector: 0xdeadbeef/u);
     });
 
@@ -3211,12 +3421,13 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [url] = successfulFetchMock.mock.calls[0];
       const params = new URL(url as string).searchParams;
@@ -3232,12 +3443,13 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: TRANSACTION_META_MOCK,
-        }),
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: TRANSACTION_META_MOCK,
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow(/Failed to fetch Across quotes/u);
     });
 
@@ -3253,12 +3465,13 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      const result = await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: TRANSACTION_META_MOCK,
-      });
+      const result = await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: TRANSACTION_META_MOCK,
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       expect(result).toHaveLength(1);
     });
@@ -3271,19 +3484,20 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            nestedTransactions: [{ data: '0xother' }, { data: transferData }],
-            txParams: {
-              from: FROM_MOCK,
-              data: '0xnonTransferData',
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...TRANSACTION_META_MOCK,
+              nestedTransactions: [{ data: '0xother' }, { data: transferData }],
+              txParams: {
+                from: FROM_MOCK,
+                data: '0xnonTransferData',
+              },
             },
-          },
-        }),
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow(/Across only supports direct token transfers/u);
     });
 
@@ -3294,19 +3508,20 @@ describe('Across Quotes', () => {
         json: async () => QUOTE_MOCK,
       } as Response);
 
-      await getAcrossQuotes({
-        accountSupports7702: true,
-        messenger,
-        requests: [QUOTE_REQUEST_MOCK],
-        transaction: {
-          ...TRANSACTION_META_MOCK,
-          nestedTransactions: [{ to: '0xabc' }, { data: transferData }],
-          txParams: {
-            from: FROM_MOCK,
-            data: '0xnonTransferData',
+      await getAcrossQuotes(
+        buildStrategyRequest({
+          messenger,
+          transaction: {
+            ...TRANSACTION_META_MOCK,
+            nestedTransactions: [{ to: '0xabc' }, { data: transferData }],
+            txParams: {
+              from: FROM_MOCK,
+              data: '0xnonTransferData',
+            },
           },
-        },
-      });
+          transactionData: TRANSACTION_DATA_MOCK,
+        }),
+      );
 
       const [url] = successfulFetchMock.mock.calls[0];
       const params = new URL(url as string).searchParams;
@@ -3320,22 +3535,23 @@ describe('Across Quotes', () => {
       } as Response);
 
       await expect(
-        getAcrossQuotes({
-          accountSupports7702: true,
-          messenger,
-          requests: [QUOTE_REQUEST_MOCK],
-          transaction: {
-            ...TRANSACTION_META_MOCK,
-            nestedTransactions: [
-              { data: '0xdeadbeef' },
-              { data: '0xcafebabe' },
-            ],
-            txParams: {
-              from: FROM_MOCK,
-              data: undefined,
+        getAcrossQuotes(
+          buildStrategyRequest({
+            messenger,
+            transaction: {
+              ...TRANSACTION_META_MOCK,
+              nestedTransactions: [
+                { data: '0xdeadbeef' },
+                { data: '0xcafebabe' },
+              ],
+              txParams: {
+                from: FROM_MOCK,
+                data: undefined,
+              },
             },
-          },
-        }),
+            transactionData: TRANSACTION_DATA_MOCK,
+          }),
+        ),
       ).rejects.toThrow(/Destination selector: 0xdeadbeef/u);
     });
   });

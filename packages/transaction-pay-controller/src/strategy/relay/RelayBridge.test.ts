@@ -2,7 +2,10 @@ import type { TransactionMeta } from '@metamask/transaction-controller';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { TransactionPayControllerMessenger } from '../../index.js';
-import type { TransactionPayQuote } from '../../types.js';
+import type {
+  PayStrategyGetQuotesRequest,
+  TransactionPayQuote,
+} from '../../types.js';
 import { getRelayQuotes } from './relay-quotes.js';
 import { submitRelayQuotes } from './relay-submit.js';
 import { RelayStrategy } from './RelayStrategy.js';
@@ -26,11 +29,9 @@ describe('RelayStrategy', () => {
 
   describe('getQuotes', () => {
     it('returns result from util', async () => {
-      const result = new RelayStrategy().getQuotes({
-        messenger: {} as TransactionPayControllerMessenger,
-        requests: [],
-        transaction: {} as TransactionMeta,
-      });
+      const result = new RelayStrategy().getQuotes(
+        {} as PayStrategyGetQuotesRequest,
+      );
 
       expect(await result).toStrictEqual([QUOTE_MOCK]);
     });
