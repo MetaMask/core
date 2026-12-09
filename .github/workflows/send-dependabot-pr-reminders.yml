@@ -1,4 +1,4 @@
-name: Remind Dependabot PRs
+name: Send Dependabot PR Reminders
 
 # Posts a weekly Slack message of the open Dependabot PRs, grouped by owning team.
 on:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   remind:
-    name: Remind Dependabot PRs
+    name: Send Dependabot PR Reminders
     if: github.repository == 'MetaMask/core'
     runs-on: ubuntu-latest
     environment: default-branch
@@ -22,8 +22,8 @@ jobs:
       statuses: read
       id-token: write
     steps:
-      - name: Remind Dependabot PRs
-        uses: MetaMask/github-tools/.github/actions/remind-dependabot-prs@v1
+      - name: Send Dependabot PR reminders
+        uses: MetaMask/github-tools/.github/actions/send-dependabot-pr-reminders@v1
         with:
           github-token: ${{ github.token }}
           token-exchange-url: ${{ vars.TOKEN_EXCHANGE_URL }}
