@@ -93,6 +93,28 @@ export function getCloseReason(code: number): string {
 }
 
 /**
+ * Thrown by `subscribe` when the gateway answered the subscribe request and
+ * did not open the channels: it listed them as `failed`, or its response had
+ * no subscription id.
+ *
+ * Every other `subscribe` rejection means the request did not complete (the
+ * socket was not connected, it closed, the request timed out, or the send
+ * failed), so the gateway never refused anything and the subscribe can be
+ * tried again on the next connect.
+ */
+export class SubscriptionRefusedError extends Error {
+  /** Channels the gateway listed as failed. Empty for a malformed response. */
+  readonly failed: readonly string[];
+
+  constructor(message: string, failed: readonly string[]) {
+    super(message);
+    // `name` stays 'Error' so `String(error)` reads as it did before this
+    // class existed. Consumers publish that string.
+    this.failed = failed;
+  }
+}
+
+/**
  * WebSocket connection states
  */
 export enum WebSocketState {
@@ -264,9 +286,16 @@ export type SharedChannelSubscription = {
   /** The channel this hold is for. */
   channel: string;
   /**
-   * Resolves once the channel is open on the server. Rejects when it could
-   * not be opened, in which case the hold is dropped and the callback is
-   * removed. The rejection is already handled, so it is safe to ignore.
+   * Settles once, the first time the fate of the hold is known:
+   * - Resolves when the channel is first open on the server.
+   * - Stays pending while the hold is deferred, that is while the channel
+   * is wanted but the socket could not open it yet. Do not block on it.
+   * - Rejects with a `SubscriptionRefusedError` when the gateway refuses the
+   * channel before it was ever open. The hold is then dropped.
+   * - Rejects when the hold is released, or the service destroyed, before
+   * the channel opened.
+   *
+   * The rejection is already handled, so it is safe to ignore.
    */
   ready: Promise<void>;
   /**
@@ -283,8 +312,15 @@ export type SharedChannelSubscription = {
 type ChannelListener = {
   /** Called for each notification that arrives on the channel. */
   callback: (notification: ServerNotificationMessage) => void;
-  /** Called when the channel could not be restored after a reconnect. */
+  /** Called when the gateway refuses to restore the channel after a reconnect. */
   onError?: (error: string) => void;
+  /**
+   * Settles the `ready` promise of a `subscribeShared` hold. Present until
+   * `ready` settles.
+   */
+  pendingReady?: { resolve: () => void; reject: (error: Error) => void };
+  /** Releases a `subscribeShared` hold. */
+  release?: () => Promise<void>;
 };
 
 /**
@@ -976,13 +1012,24 @@ export class BackendWebSocketService {
    * period reuses the open subscription.
    * - After a reconnect, including one caused by `forceReconnection`, every
    * channel that still has a holder is opened again.
+   * - A hold stays wanted until it is released, even when the channel could
+   * not be opened yet: the socket was not connected (wallet locked, signed
+   * out, connecting), or the subscribe was interrupted by a disconnect or a
+   * forced reconnection. Such a hold is deferred and the channel is opened on
+   * the next connect.
    * - A hold can be released before `ready` settles. The release then waits
    * for the subscribe in flight, so the channel is closed on the server and
-   * not left open with no holder.
+   * not left open with no holder. A deferred hold that is released is not
+   * opened on the next connect.
    *
-   * A channel that could not be opened is not held: `ready` rejects and
-   * nothing is retried. This includes a subscribe made while the socket cannot
-   * connect, and one interrupted by a disconnect.
+   * A gateway refusal is different from a deferral and is never retried in a
+   * loop. The gateway answered the subscribe request and did not open the
+   * channel, for example because of a per-session limit:
+   * - A hold that was never open is dropped and `ready` rejects with a
+   * `SubscriptionRefusedError`.
+   * - A hold that was open before and is refused after a reconnect is kept.
+   * `onError` is called, and the channel is tried once more on each later
+   * reconnect.
    *
    * Do not hold a channel here that another consumer opens with `subscribe`.
    * The registry would reuse and later close that consumer's subscription.
@@ -993,9 +1040,12 @@ export class BackendWebSocketService {
    * 'account-activity.v1') for tracing and monitoring. The holder that opens
    * the channel sets it.
    * @param options.callback - Handler for notifications on the channel
-   * @param options.onError - Called when the channel could not be opened again
-   * after a reconnect. The hold is kept and tried again on the next reconnect.
+   * @param options.onError - Called when the gateway refuses to open a channel
+   * again after a reconnect, for a hold that was open before. The hold is kept
+   * and tried again on the next reconnect. Not called when the restore merely
+   * did not complete; that is retried on the next connect without a report.
    * @returns The hold, with a `ready` promise and an `unsubscribe` function.
+   * See `SharedChannelSubscription` for when `ready` settles.
    */
   subscribeShared(options: {
     channel: string;
@@ -1004,45 +1054,53 @@ export class BackendWebSocketService {
     onError?: (error: string) => void;
   }): SharedChannelSubscription {
     const { channel, channelType, callback, onError } = options;
-
-    const removeListener = this.#addChannelListener(channel, {
-      callback,
-      onError,
-    });
     const manager = this.#getSharedChannelManager();
 
-    const ready = manager
-      .acquire(channel, { channelType })
-      .catch((error: unknown) => {
-        removeListener();
-        throw error;
-      });
+    const listener: ChannelListener = { callback, onError };
+    const ready = new Promise<void>((resolve, reject) => {
+      listener.pendingReady = { resolve, reject };
+    });
     // The caller may never look at `ready`. Mark the rejection as handled so
     // it does not surface as an unhandled rejection.
     ready.catch(() => undefined);
+    const removeListener = this.#addChannelListener(channel, listener);
+
+    // Whether this hold has a reference in the manager to give back. A
+    // deferred hold has one: the manager opens the channel on the next connect
+    // and `onChannelOpen` settles `ready` then.
+    const referenceHeld = manager.acquire(channel, { channelType }).then(
+      (result) => {
+        if (result === 'open') {
+          this.#settleReady(listener);
+        }
+        return true;
+      },
+      (error: Error) => {
+        removeListener();
+        this.#settleReady(listener, error);
+        return false;
+      },
+    );
 
     let released: Promise<void> | undefined;
     const release = async (): Promise<void> => {
       removeListener();
+      this.#settleReady(
+        listener,
+        new Error(`Hold on ${channel} was released before the channel opened`),
+      );
       // Wait for the subscribe in flight before giving the reference back, so
       // a subscribe that completes after this release is still closed.
-      const acquired = await ready.then(
-        () => true,
-        () => false,
-      );
-      if (acquired) {
+      if (await referenceHeld) {
         await manager.unsubscribe(channel);
       }
     };
-
-    return {
-      channel,
-      ready,
-      unsubscribe: (): Promise<void> => {
-        released ??= release();
-        return released;
-      },
+    listener.release = (): Promise<void> => {
+      released ??= release();
+      return released;
     };
+
+    return { channel, ready, unsubscribe: listener.release };
   }
 
   /**
@@ -1051,6 +1109,14 @@ export class BackendWebSocketService {
    */
   destroy(): void {
     this.#sharedChannelManager?.destroy();
+    for (const listeners of this.#channelListeners.values()) {
+      for (const listener of listeners) {
+        this.#settleReady(
+          listener,
+          new Error('BackendWebSocketService was destroyed'),
+        );
+      }
+    }
     this.#channelListeners.clear();
 
     this.#unsubscribeBasicFunctionality?.();
@@ -1141,16 +1207,22 @@ export class BackendWebSocketService {
     const succeeded = subscriptionResponse?.succeeded ?? [];
     const failed = subscriptionResponse?.failed ?? [];
 
+    // From here on the gateway has answered, so a failure is a refusal and
+    // not a request that did not complete.
     if (succeeded.length === 0) {
-      throw new Error(
+      throw new SubscriptionRefusedError(
         failed.length > 0
           ? `Request failed: ${failed.join(', ')}`
           : 'Invalid subscription response: missing subscription ID',
+        failed,
       );
     }
 
     if (!subscriptionResponse?.subscriptionId) {
-      throw new Error('Invalid subscription response: missing subscription ID');
+      throw new SubscriptionRefusedError(
+        'Invalid subscription response: missing subscription ID',
+        failed,
+      );
     }
 
     const { subscriptionId } = subscriptionResponse;
@@ -1324,13 +1396,33 @@ export class BackendWebSocketService {
   }
 
   /**
+   * Settle the `ready` promise of a `subscribeShared` hold, once.
+   *
+   * @param listener - The hold's registry entry.
+   * @param error - Rejects `ready` with this error. Resolves it when omitted.
+   */
+  #settleReady(listener: ChannelListener, error?: Error): void {
+    const pending = listener.pendingReady;
+    if (!pending) {
+      return;
+    }
+    listener.pendingReady = undefined;
+
+    if (error === undefined) {
+      pending.resolve();
+      return;
+    }
+    pending.reject(error);
+  }
+
+  /**
    * Get the manager behind `subscribeShared`, creating it on first use.
    *
    * It is one `ChannelSubscriptionManager` for every consumer, driven through
    * this service's own messenger actions. It keeps the reference counts, the
-   * grace period, the unsubscribe retries and the resubscribe on reconnect.
-   * Notifications do not go through it: `#notifyChannelListeners` delivers
-   * them by channel name.
+   * grace period, the unsubscribe retries, the channels that could not be
+   * opened yet and the resubscribe on reconnect. Notifications do not go
+   * through it: `#notifyChannelListeners` delivers them by channel name.
    *
    * @returns The shared manager.
    */
@@ -1341,10 +1433,31 @@ export class BackendWebSocketService {
       channelType: SERVICE_NAME,
       logPrefix: 'Shared',
       flushOtherChannelsOnSubscribe: false,
+      keepUnopenedChannels: true,
       onMessage: (): void => undefined,
-      onResubscribeError: (channel, error): void => {
+      onChannelOpen: (channel): void => {
         for (const listener of this.#channelListeners.get(channel) ?? []) {
-          listener.onError?.(error);
+          this.#settleReady(listener);
+        }
+      },
+      onResubscribeError: (channel, error, { refused, cause }): void => {
+        if (!refused) {
+          // The request did not complete. The hold stays deferred and the
+          // next connect tries again.
+          return;
+        }
+        for (const listener of [
+          ...(this.#channelListeners.get(channel) ?? []),
+        ]) {
+          if (listener.pendingReady && listener.release) {
+            // Never open: a refusal ends the hold, like a refusal of the
+            // first subscribe does.
+            this.#settleReady(listener, cause as Error);
+            // eslint-disable-next-line no-void
+            void listener.release();
+          } else {
+            listener.onError?.(error);
+          }
         }
       },
     });

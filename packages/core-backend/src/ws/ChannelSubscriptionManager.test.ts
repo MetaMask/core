@@ -9,7 +9,10 @@ import type {
   BackendWebSocketServiceConnectionStateChangedEvent,
   ServerNotificationMessage,
 } from './BackendWebSocketService.js';
-import { WebSocketState } from './BackendWebSocketService.js';
+import {
+  SubscriptionRefusedError,
+  WebSocketState,
+} from './BackendWebSocketService.js';
 import { ChannelSubscriptionManager } from './ChannelSubscriptionManager.js';
 import type { ChannelSubscriptionManagerOptions } from './ChannelSubscriptionManager.js';
 
@@ -242,8 +245,10 @@ describe('ChannelSubscriptionManager', () => {
     it('resolves once the WebSocket subscription is created', async () => {
       const { manager, mocks, options } = getManager();
 
-      await manager.acquire(CHANNEL);
+      expect(await manager.acquire(CHANNEL)).toBe('open');
+      expect(await manager.acquire(CHANNEL)).toBe('open');
 
+      expect(mocks.subscribe).toHaveBeenCalledTimes(1);
       expect(mocks.subscribe).toHaveBeenCalledWith({
         channels: [CHANNEL],
         channelType: CHANNEL_TYPE,
@@ -334,6 +339,89 @@ describe('ChannelSubscriptionManager', () => {
         channelType: 'other.v1',
         callback: expect.any(Function),
       });
+    });
+  });
+
+  describe('keepUnopenedChannels', () => {
+    it('tracks a channel whose subscribe did not complete and opens it on the next connect', async () => {
+      const onChannelOpen = vi.fn();
+      const { manager, mocks, options, rootMessenger } = getManager({
+        keepUnopenedChannels: true,
+        onChannelOpen,
+      });
+      mocks.subscribe.mockRejectedValueOnce(
+        new Error('WebSocket is disconnected'),
+      );
+
+      expect(await manager.acquire(CHANNEL)).toBe('deferred');
+      expect(options.onSubscriptionError).not.toHaveBeenCalled();
+
+      rootMessenger.publish('BackendWebSocketService:connectionStateChanged', {
+        ...BASE_CONNECTION_INFO,
+        state: WebSocketState.CONNECTED,
+      });
+      await completeAsyncOperations();
+
+      expect(mocks.subscribe).toHaveBeenCalledTimes(2);
+      expect(onChannelOpen).toHaveBeenCalledWith(CHANNEL);
+    });
+
+    it('reports whether a channel that is already tracked is open', async () => {
+      const { manager, mocks } = getManager({ keepUnopenedChannels: true });
+      mocks.subscribe.mockRejectedValueOnce(
+        new Error('WebSocket is disconnected'),
+      );
+      await manager.acquire(CHANNEL);
+
+      expect(await manager.acquire(CHANNEL)).toBe('deferred');
+
+      mocks.channelHasSubscription.mockReturnValue(true);
+
+      expect(await manager.acquire(CHANNEL)).toBe('open');
+      expect(mocks.subscribe).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects and does not track a channel the gateway refuses', async () => {
+      const { manager, mocks, options, rootMessenger } = getManager({
+        keepUnopenedChannels: true,
+      });
+      mocks.subscribe.mockRejectedValueOnce(
+        new SubscriptionRefusedError('Request failed', [CHANNEL]),
+      );
+
+      await expect(manager.acquire(CHANNEL)).rejects.toThrow('Request failed');
+      expect(options.onSubscriptionError).toHaveBeenCalledWith(
+        CHANNEL,
+        'Error: Request failed',
+        'subscribe',
+      );
+
+      rootMessenger.publish('BackendWebSocketService:connectionStateChanged', {
+        ...BASE_CONNECTION_INFO,
+        state: WebSocketState.CONNECTED,
+      });
+      await completeAsyncOperations();
+
+      expect(mocks.subscribe).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not open a deferred channel that was released before the next connect', async () => {
+      const { manager, mocks, rootMessenger } = getManager({
+        keepUnopenedChannels: true,
+      });
+      mocks.subscribe.mockRejectedValueOnce(
+        new Error('WebSocket is disconnected'),
+      );
+      await manager.acquire(CHANNEL);
+      await manager.unsubscribe(CHANNEL);
+
+      rootMessenger.publish('BackendWebSocketService:connectionStateChanged', {
+        ...BASE_CONNECTION_INFO,
+        state: WebSocketState.CONNECTED,
+      });
+      await completeAsyncOperations();
+
+      expect(mocks.subscribe).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -444,8 +532,51 @@ describe('ChannelSubscriptionManager', () => {
       expect(onResubscribeError).toHaveBeenCalledWith(
         CHANNEL,
         'Error: gateway refused',
+        { refused: false, cause: new Error('gateway refused') },
       );
       expect(options.onSubscriptionError).not.toHaveBeenCalled();
+    });
+
+    it('marks a gateway refusal in onResubscribeError', async () => {
+      const onResubscribeError = vi.fn();
+      const { manager, mocks, rootMessenger } = getManager({
+        onResubscribeError,
+      });
+      await manager.subscribe(CHANNEL);
+      const refusal = new SubscriptionRefusedError('Request failed', [CHANNEL]);
+      mocks.subscribe.mockRejectedValueOnce(refusal);
+
+      rootMessenger.publish('BackendWebSocketService:connectionStateChanged', {
+        ...BASE_CONNECTION_INFO,
+        state: WebSocketState.CONNECTED,
+      });
+      await completeAsyncOperations();
+
+      expect(onResubscribeError).toHaveBeenCalledWith(
+        CHANNEL,
+        'Error: Request failed',
+        { refused: true, cause: refusal },
+      );
+    });
+
+    it('invokes onChannelOpen for each tracked channel that is open after a reconnect', async () => {
+      const onChannelOpen = vi.fn();
+      const { manager, mocks, rootMessenger } = getManager({ onChannelOpen });
+      await manager.subscribe(CHANNEL);
+      await manager.subscribe(OTHER_CHANNEL);
+      mocks.channelHasSubscription.mockImplementation(
+        (channel: string) => channel === OTHER_CHANNEL,
+      );
+
+      rootMessenger.publish('BackendWebSocketService:connectionStateChanged', {
+        ...BASE_CONNECTION_INFO,
+        state: WebSocketState.CONNECTED,
+      });
+      await completeAsyncOperations();
+
+      expect(onChannelOpen).toHaveBeenCalledTimes(2);
+      expect(onChannelOpen).toHaveBeenNthCalledWith(1, CHANNEL);
+      expect(onChannelOpen).toHaveBeenNthCalledWith(2, OTHER_CHANNEL);
     });
 
     it('invokes onConnectionStateChange for every state change', async () => {

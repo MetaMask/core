@@ -11,15 +11,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add a shared subscription registry to `BackendWebSocketService`, as the `subscribeShared` and `addChannelListener` methods and the `BackendWebSocketService:subscribeShared` and `BackendWebSocketService:addChannelListener` actions ([#NNNNN](https://github.com/MetaMask/core/pull/NNNNN))
   - `subscribeShared({ channel, channelType, callback, onError })` returns a `SharedChannelSubscription` (`{ channel, ready, unsubscribe }`). Holders of the same channel share one server subscription, and each has its own callback. The channel is closed on the server after the last holder releases it and a 3 second grace period passes.
-  - Channels that still have a holder are opened again after a reconnect, including one caused by `forceReconnection`. A channel that cannot be restored is reported to `onError` and tried again on the next reconnect.
-  - A hold can be released before `ready` settles. The channel is then closed on the server once the subscribe in flight completes.
-  - `ready` rejects, and the hold is dropped, when the channel cannot be opened.
+  - Channels that still have a holder are opened again after a reconnect, including one caused by `forceReconnection`.
+  - A hold stays wanted until it is released, even when the channel could not be opened yet: the socket was not connected, or the subscribe was interrupted by a disconnect or a forced reconnection. The hold is deferred and the channel is opened on the next connect.
+  - A gateway refusal is not retried in a loop. A hold that was never open is dropped and `ready` rejects with a `SubscriptionRefusedError`. A hold that was open before and is refused after a reconnect is kept, reported to `onError`, and tried once more on each later reconnect.
+  - `ready` resolves when the channel is first open, stays pending while the hold is deferred, and rejects on a refusal or when the hold is released before the channel opened.
+  - A hold can be released before `ready` settles. The channel is then closed on the server once the subscribe in flight completes, and a deferred hold that is released is not opened on the next connect.
   - `addChannelListener({ channelName, callback })` registers a callback without a server subscription and returns a function that removes it. Unlike `addChannelCallback`, a channel can have any number of listeners. Use it for channels that deliver without a subscription of their own, such as `market-stats.v1` batches.
   - The existing `subscribe`, `unsubscribeChannels`, `addChannelCallback` and `removeChannelCallback` are unchanged, and existing consumers are not migrated.
 - Export the `SharedChannelSubscription` type ([#NNNNN](https://github.com/MetaMask/core/pull/NNNNN))
-- Add `ChannelSubscriptionManager.acquire`, which behaves like `subscribe` but rejects when the subscription cannot be created, and takes an optional `channelType` for the channel ([#NNNNN](https://github.com/MetaMask/core/pull/NNNNN))
-- Add the `onResubscribeError` and `flushOtherChannelsOnSubscribe` options to `ChannelSubscriptionManager` ([#NNNNN](https://github.com/MetaMask/core/pull/NNNNN))
-  - `onResubscribeError` is called when a channel cannot be restored after a reconnect.
+- Add and export `SubscriptionRefusedError` ([#NNNNN](https://github.com/MetaMask/core/pull/NNNNN))
+  - `BackendWebSocketService.subscribe` rejects with it when the gateway answers the subscribe request without opening the channels. It is an `Error` with the same message and `name` as before, plus a `failed` list. Any other `subscribe` rejection means the request did not complete.
+- Add `ChannelSubscriptionManager.acquire`, which behaves like `subscribe` but rejects when the subscription cannot be created, resolves with `'open'` or `'deferred'`, and takes an optional `channelType` for the channel ([#NNNNN](https://github.com/MetaMask/core/pull/NNNNN))
+- Add the `onResubscribeError`, `onChannelOpen`, `keepUnopenedChannels` and `flushOtherChannelsOnSubscribe` options to `ChannelSubscriptionManager` ([#NNNNN](https://github.com/MetaMask/core/pull/NNNNN))
+  - `onResubscribeError` is called when a channel cannot be opened after a reconnect, and says whether the gateway refused it.
+  - `onChannelOpen` is called for each tracked channel that is open after a reconnect.
+  - `keepUnopenedChannels` defaults to `false`, the existing behaviour. Set it to `true` so that a channel whose subscribe did not complete stays tracked and is opened on the next connect. A gateway refusal still rejects.
   - `flushOtherChannelsOnSubscribe` defaults to `true`, the existing behaviour. Set it to `false` so that opening a channel does not close the other channels that are in their grace period.
 
 ### Changed

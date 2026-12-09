@@ -26,7 +26,10 @@ import type {
   BackendWebSocketServiceConnectionStateChangedEvent,
   ServerNotificationMessage,
 } from './BackendWebSocketService.js';
-import { WebSocketState } from './BackendWebSocketService.js';
+import {
+  SubscriptionRefusedError,
+  WebSocketState,
+} from './BackendWebSocketService.js';
 
 // =============================================================================
 // Constants
@@ -118,11 +121,33 @@ export type ChannelSubscriptionManagerOptions = {
   /** Prefix used in log lines (defaults to the channel type). */
   logPrefix?: string;
   /**
-   * Called when a channel that is still wanted could not be restored after a
+   * Called when a channel that is still wanted could not be opened after a
    * reconnect. The channel stays tracked and is tried again on the next
    * reconnect.
+   *
+   * `context.refused` is true when the gateway answered the subscribe request
+   * and did not open the channel (a `SubscriptionRefusedError`), and false
+   * when the request did not complete, for example because the socket closed
+   * again. `context.cause` is the original error.
    */
-  onResubscribeError?: (channel: string, error: string) => void;
+  onResubscribeError?: (
+    channel: string,
+    error: string,
+    context: { refused: boolean; cause: unknown },
+  ) => void;
+  /**
+   * Called when a tracked channel is found open, or opened, on the server
+   * after a reconnect.
+   */
+  onChannelOpen?: (channel: string) => void;
+  /**
+   * Whether a channel stays tracked when its first subscribe did not complete
+   * (default: false). When true, a subscribe that fails for any reason other
+   * than a gateway refusal (a `SubscriptionRefusedError`) keeps its reference,
+   * `acquire` resolves with `'deferred'`, and the channel is opened on the
+   * next connect. A gateway refusal still rejects and is not tracked.
+   */
+  keepUnopenedChannels?: boolean;
   /**
    * Whether opening a new channel first closes the other channels that are
    * waiting out their grace period (default: true). A manager that is shared
@@ -159,6 +184,8 @@ export class ChannelSubscriptionManager {
 
   readonly #flushOtherChannelsOnSubscribe: boolean;
 
+  readonly #keepUnopenedChannels: boolean;
+
   readonly #log: (message: string, data?: Record<string, unknown>) => void;
 
   readonly #unsubRetryPolicy: ReturnType<typeof retry>;
@@ -170,6 +197,7 @@ export class ChannelSubscriptionManager {
     this.#gracePeriodMs = options.gracePeriodMs ?? DEFAULT_GRACE_PERIOD_MS;
     this.#flushOtherChannelsOnSubscribe =
       options.flushOtherChannelsOnSubscribe ?? true;
+    this.#keepUnopenedChannels = options.keepUnopenedChannels ?? false;
 
     const retryDelays = options.unsubRetryDelaysMs ?? [
       ...DEFAULT_UNSUB_RETRY_DELAYS_MS,
@@ -239,25 +267,29 @@ export class ChannelSubscriptionManager {
   }
 
   /**
-   * Same as {@link ChannelSubscriptionManager.subscribe}, but rejects when the
-   * subscription could not be established, so the caller knows whether it
-   * holds a reference. A caller that gets a rejection holds nothing and must
-   * not call `unsubscribe` for it.
+   * Same as {@link ChannelSubscriptionManager.subscribe}, but tells the caller
+   * whether it holds a reference.
+   *
+   * A caller that gets a rejection holds nothing and must not call
+   * `unsubscribe` for it. A caller that gets a result holds a reference and
+   * gives it back with `unsubscribe`.
    *
    * @param channel - The fully-qualified channel name.
    * @param options - Per-channel options.
    * @param options.channelType - Channel type to open this channel with.
    * Defaults to the manager's `channelType`. Only used by the call that opens
    * the channel on the server.
-   * @returns A promise that resolves once the subscription is established.
+   * @returns `'open'` once the subscription is established. `'deferred'`, only
+   * with `keepUnopenedChannels`, when the channel is tracked but not open on
+   * the server yet; it is opened on the next connect.
    */
   async acquire(
     channel: string,
     options: { channelType?: string } = {},
-  ): Promise<void> {
+  ): Promise<'open' | 'deferred'> {
     const releaseLock = await this.#mutex.acquire();
     try {
-      await this.#subscribeInner(
+      return await this.#subscribeInner(
         channel,
         options.channelType ?? this.#channelType,
       );
@@ -266,7 +298,10 @@ export class ChannelSubscriptionManager {
     }
   }
 
-  async #subscribeInner(channel: string, channelType: string): Promise<void> {
+  async #subscribeInner(
+    channel: string,
+    channelType: string,
+  ): Promise<'open' | 'deferred'> {
     const entry = this.#channels.get(channel);
 
     if (entry?.retryAbort) {
@@ -284,7 +319,7 @@ export class ChannelSubscriptionManager {
         this.#log('Cancelled unsubscribe retry — reusing WS subscription', {
           channel,
         });
-        return;
+        return 'open';
       }
       // WS subscription was lost — fall through to recreate it.
     } else if (entry?.gracePeriodTimer) {
@@ -306,13 +341,22 @@ export class ChannelSubscriptionManager {
           channel,
           refCount: entry.refCount,
         });
-        return;
+        return 'open';
       }
       // WS subscription was lost (e.g. after disconnect/reconnect) — fall
       // through to recreate it. refCount is bumped only after success below.
     } else if (entry && entry.refCount > 0) {
       entry.refCount += 1;
-      return;
+      if (!this.#keepUnopenedChannels) {
+        return 'open';
+      }
+      // The channel may be tracked without being open on the server yet.
+      return this.#messenger.call(
+        'BackendWebSocketService:channelHasSubscription',
+        channel,
+      )
+        ? 'open'
+        : 'deferred';
     }
 
     await this.#flushOtherChannels(channel);
@@ -333,7 +377,7 @@ export class ChannelSubscriptionManager {
           },
         );
         this.#channels.set(channel, { refCount: 1, channelType });
-        return;
+        return 'open';
       }
 
       await this.#messenger.call('BackendWebSocketService:subscribe', {
@@ -348,7 +392,22 @@ export class ChannelSubscriptionManager {
       this.#log('Subscribe succeeded — new WS subscription created', {
         channel,
       });
+      return 'open';
     } catch (error) {
+      if (
+        this.#keepUnopenedChannels &&
+        !(error instanceof SubscriptionRefusedError)
+      ) {
+        // The request did not complete, so the gateway did not refuse the
+        // channel. Keep the reference; the next connect opens it.
+        this.#log('Subscription deferred until the next connect', {
+          channel,
+          error,
+        });
+        this.#channels.set(channel, { refCount: 1, channelType });
+        return 'deferred';
+      }
+
       this.#log('Subscription failed', { channel, error });
       this.#channels.delete(channel);
       this.#options.onSubscriptionError?.(channel, String(error), 'subscribe');
@@ -581,6 +640,7 @@ export class ChannelSubscriptionManager {
                 channel,
               },
             );
+            this.#options.onChannelOpen?.(channel);
             continue;
           }
 
@@ -592,12 +652,16 @@ export class ChannelSubscriptionManager {
             },
           });
           this.#log('Resubscription succeeded', { channel });
+          this.#options.onChannelOpen?.(channel);
         } catch (error) {
           this.#log('Resubscription failed for channel', {
             channel,
             error,
           });
-          this.#options.onResubscribeError?.(channel, String(error));
+          this.#options.onResubscribeError?.(channel, String(error), {
+            refused: error instanceof SubscriptionRefusedError,
+            cause: error,
+          });
         }
       }
     } finally {

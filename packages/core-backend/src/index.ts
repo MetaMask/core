@@ -7,6 +7,7 @@
 export {
   BackendWebSocketService,
   getCloseReason,
+  SubscriptionRefusedError,
   WebSocketState,
   WebSocketEventType,
 } from './ws/BackendWebSocketService.js';

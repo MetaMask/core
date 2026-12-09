@@ -244,13 +244,24 @@ export type BackendWebSocketServiceAddChannelListenerAction = {
  * period reuses the open subscription.
  * - After a reconnect, including one caused by `forceReconnection`, every
  * channel that still has a holder is opened again.
+ * - A hold stays wanted until it is released, even when the channel could
+ * not be opened yet: the socket was not connected (wallet locked, signed
+ * out, connecting), or the subscribe was interrupted by a disconnect or a
+ * forced reconnection. Such a hold is deferred and the channel is opened on
+ * the next connect.
  * - A hold can be released before `ready` settles. The release then waits
  * for the subscribe in flight, so the channel is closed on the server and
- * not left open with no holder.
+ * not left open with no holder. A deferred hold that is released is not
+ * opened on the next connect.
  *
- * A channel that could not be opened is not held: `ready` rejects and
- * nothing is retried. This includes a subscribe made while the socket cannot
- * connect, and one interrupted by a disconnect.
+ * A gateway refusal is different from a deferral and is never retried in a
+ * loop. The gateway answered the subscribe request and did not open the
+ * channel, for example because of a per-session limit:
+ * - A hold that was never open is dropped and `ready` rejects with a
+ * `SubscriptionRefusedError`.
+ * - A hold that was open before and is refused after a reconnect is kept.
+ * `onError` is called, and the channel is tried once more on each later
+ * reconnect.
  *
  * Do not hold a channel here that another consumer opens with `subscribe`.
  * The registry would reuse and later close that consumer's subscription.
@@ -261,9 +272,12 @@ export type BackendWebSocketServiceAddChannelListenerAction = {
  * 'account-activity.v1') for tracing and monitoring. The holder that opens
  * the channel sets it.
  * @param options.callback - Handler for notifications on the channel
- * @param options.onError - Called when the channel could not be opened again
- * after a reconnect. The hold is kept and tried again on the next reconnect.
+ * @param options.onError - Called when the gateway refuses to open a channel
+ * again after a reconnect, for a hold that was open before. The hold is kept
+ * and tried again on the next reconnect. Not called when the restore merely
+ * did not complete; that is retried on the next connect without a report.
  * @returns The hold, with a `ready` promise and an `unsubscribe` function.
+ * See `SharedChannelSubscription` for when `ready` settles.
  */
 export type BackendWebSocketServiceSubscribeSharedAction = {
   type: `BackendWebSocketService:subscribeShared`;
