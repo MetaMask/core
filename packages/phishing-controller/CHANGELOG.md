@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add optional `flow` parameter to `scanAddress` and optional `address_alert_response_flagged_by` to `AddressScanResult` ([#12015](https://github.com/MetaMask/core/pull/12015))
+  - `flow` is sent with the client platform in the `x-request-source` header so the Security Alerts API can attribute address scans by flow.
+  - `address_alert_response_flagged_by` carries opaque attribution codes returned by the Security Alerts API. It is preserved in the address scan cache, defaults to `[]` when the API does not return it, and is omitted on `ErrorResult`.
+
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.3.0` to `^74.9.0` ([#11732](https://github.com/MetaMask/core/pull/11732), [#11761](https://github.com/MetaMask/core/pull/11761), [#11784](https://github.com/MetaMask/core/pull/11784), [#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840), [#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
