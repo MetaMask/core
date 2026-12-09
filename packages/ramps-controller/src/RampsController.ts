@@ -253,6 +253,9 @@ export const RAMPS_CONTROLLER_REQUIRED_SERVICE_ACTIONS = [
   'NeoBankService:getWalletRegistrationStatus',
   'NeoBankService:registerSelfHostedWallet',
   'NeoBankService:getCustomerAbilities',
+  'NeoBankService:getVbaMigrationStatus',
+  'NeoBankService:getVbaMigrationOwnershipMessage',
+  'NeoBankService:submitVbaMigration',
 ] as const satisfies readonly (
   | RampsServiceActions['type']
   | TransakServiceActions['type']
@@ -923,6 +926,36 @@ export type RampsControllerState = {
    * returns to it on the next token it offers. Not persisted.
    */
   userSelectedProviderId: string | null;
+  /**
+   * VBA migration records keyed by migrationId. Each record tracks the
+   * migration progress: `not_started`, `submitting`, `processing`,
+   * `completed`, `not_required`, or `blocked`. Never stores the ownership
+   * message or signature. Persisted so the migrator resumes after restart.
+   */
+  vbaMigrations: Record<string, VbaMigrationRecord>;
+};
+
+/**
+ * Persisted state for one VBA migration.
+ */
+export type VbaMigrationRecord = {
+  status:
+    | 'not_started'
+    | 'submitting'
+    | 'processing'
+    | 'completed'
+    | 'not_required'
+    | 'blocked';
+  /**
+   * Set BEFORE the submit request goes out. Marks "outcome unknown" so a
+   * retry queries status first rather than signing again.
+   */
+  submitAttemptedAt?: number;
+  lastCheckedAt: number;
+  /**
+   * Bounded code with no PII, for Sentry reporting.
+   */
+  blockedReason?: string;
 };
 
 /**
@@ -1019,6 +1052,12 @@ const rampsControllerMetadata = {
     includeInStateLogs: true,
     usedInUi: true,
   },
+  vbaMigrations: {
+    persist: true,
+    includeInDebugSnapshot: false,
+    includeInStateLogs: false,
+    usedInUi: false,
+  },
 } satisfies StateMetadata<RampsControllerState>;
 
 /**
@@ -1086,6 +1125,7 @@ export function getDefaultRampsControllerState(): RampsControllerState {
     vbaCustomerAbilities: null,
     providerAutoSelected: false,
     userSelectedProviderId: null,
+    vbaMigrations: {},
   };
 }
 
@@ -1497,6 +1537,10 @@ const MESSENGER_EXPOSED_METHODS = [
   'refreshAutoramps',
   'refreshAutorampTransactions',
   'refreshCustomerAbilities',
+  'getVbaMigrationStatus',
+  'getVbaMigrationOwnershipMessage',
+  'submitVbaMigration',
+  'retryVbaMigration',
   'startOrderPolling',
   'stopOrderPolling',
   'getBuyWidgetData',
@@ -4961,6 +5005,196 @@ export class RampsController extends BaseController<
         (autoramp) => autoramp.id === result.account.id,
       ) ?? result.account
     );
+  }
+
+  // === VBA MIGRATION METHODS ===
+
+  /**
+   * Gets the status of a VBA migration. Queries the neobank-proxy and updates
+   * persisted state.
+   *
+   * @param params - Migration parameters.
+   * @param params.migrationId - Deterministic migration id.
+   * @param params.previousAddress - Legacy Money Account address.
+   * @param params.currentAddress - MPC Money Account address.
+   * @returns Migration status from the proxy.
+   */
+  async getVbaMigrationStatus(params: {
+    migrationId: string;
+    previousAddress: string;
+    currentAddress: string;
+  }): Promise<{
+    migrationId: string;
+    status:
+      | 'not_required'
+      | 'awaiting_signature'
+      | 'processing'
+      | 'completed'
+      | 'blocked';
+    reason?: string;
+    autoramps?: {
+      id: string;
+      recipient: 'previous' | 'current';
+      moonpayStatus: string;
+    }[];
+    walletRegistered?: boolean;
+    retryAfterMs?: number;
+  }> {
+    this.#assertNetworkAccessAllowed();
+    const proxyStatus = await this.messenger.call(
+      'NeoBankService:getVbaMigrationStatus',
+      params,
+    );
+
+    // Update persisted state
+    this.update((state) => {
+      const record = state.vbaMigrations[params.migrationId] ?? {
+        status: 'not_started',
+        lastCheckedAt: Date.now(),
+      };
+
+      if (proxyStatus.status === 'completed') {
+        record.status = 'completed';
+      } else if (proxyStatus.status === 'not_required') {
+        record.status = 'not_required';
+      } else if (proxyStatus.status === 'blocked') {
+        record.status = 'blocked';
+        record.blockedReason =
+          (proxyStatus.reason as string | undefined) ?? 'unknown';
+      } else if (proxyStatus.status === 'processing') {
+        record.status = 'processing';
+      }
+      record.lastCheckedAt = Date.now();
+      state.vbaMigrations[params.migrationId] = record;
+    });
+
+    return proxyStatus;
+  }
+
+  /**
+   * Gets the ownership message for VBA migration.
+   *
+   * @param params - Migration parameters.
+   * @param params.migrationId - Deterministic migration id.
+   * @param params.previousAddress - Legacy Money Account address.
+   * @param params.currentAddress - MPC Money Account address.
+   * @returns The ownership message to sign.
+   */
+  async getVbaMigrationOwnershipMessage(params: {
+    migrationId: string;
+    previousAddress: string;
+    currentAddress: string;
+  }): Promise<{
+    migrationId: string;
+    address: string;
+    message: string;
+    signedOn: string;
+  }> {
+    this.#assertNetworkAccessAllowed();
+    return await this.messenger.call(
+      'NeoBankService:getVbaMigrationOwnershipMessage',
+      params,
+    );
+  }
+
+  /**
+   * Submits a VBA migration with ownership proof. Marks `submitAttemptedAt`
+   * BEFORE the request goes out, so a timeout/unknown outcome triggers a
+   * status query before the next signature.
+   *
+   * @param params - Migration submission parameters.
+   * @param params.migrationId - Deterministic migration id.
+   * @param params.previousAddress - Legacy Money Account address.
+   * @param params.currentAddress - MPC Money Account address.
+   * @param params.ownershipProof - Signed ownership proof.
+   * @returns Migration status after submission.
+   */
+  async submitVbaMigration(params: {
+    migrationId: string;
+    previousAddress: string;
+    currentAddress: string;
+    ownershipProof: {
+      message: string;
+      signature: string;
+    };
+  }): Promise<{
+    migrationId: string;
+    status:
+      | 'not_required'
+      | 'awaiting_signature'
+      | 'processing'
+      | 'completed'
+      | 'blocked';
+    reason?: string;
+    autoramps?: {
+      id: string;
+      recipient: 'previous' | 'current';
+      moonpayStatus: string;
+    }[];
+  }> {
+    this.#assertNetworkAccessAllowed();
+
+    // Mark submission attempted BEFORE the request
+    this.update((state) => {
+      const record = state.vbaMigrations[params.migrationId] ?? {
+        status: 'submitting',
+        lastCheckedAt: Date.now(),
+      };
+      record.submitAttemptedAt = Date.now();
+      record.status = 'submitting';
+      state.vbaMigrations[params.migrationId] = record;
+    });
+
+    try {
+      const result = await this.messenger.call(
+        'NeoBankService:submitVbaMigration',
+        params,
+      );
+
+      // Update state with result
+      this.update((state) => {
+        const record = state.vbaMigrations[params.migrationId];
+        if (result.status === 'completed') {
+          record.status = 'completed';
+        } else if (result.status === 'processing') {
+          record.status = 'processing';
+        } else if (result.status === 'blocked') {
+          record.status = 'blocked';
+          record.blockedReason =
+            (result.reason as string | undefined) ?? 'unknown';
+        }
+        record.lastCheckedAt = Date.now();
+      });
+
+      return result;
+    } catch (error) {
+      // On error, keep submitAttemptedAt so the next run queries status first
+      this.update((state) => {
+        const record = state.vbaMigrations[params.migrationId];
+        record.status = 'processing';
+        record.lastCheckedAt = Date.now();
+      });
+      throw error;
+    }
+  }
+
+  /**
+   * Optional manual retry action for a blocked VBA migration. Clears the
+   * blocked status while keeping the same migrationId, so the migrator can
+   * try again.
+   *
+   * @param migrationId - The migration id to retry.
+   */
+  retryVbaMigration(migrationId: string): void {
+    this.update((state) => {
+      const record = state.vbaMigrations[migrationId];
+      if (record?.status === 'blocked') {
+        record.status = 'not_started';
+        delete record.blockedReason;
+        delete record.submitAttemptedAt;
+        record.lastCheckedAt = Date.now();
+      }
+    });
   }
 
   /**

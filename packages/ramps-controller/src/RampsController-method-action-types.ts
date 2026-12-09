@@ -603,6 +603,64 @@ export type RampsControllerRefreshAutorampTransactionsAction = {
 };
 
 /**
+ * Gets the status of a VBA migration. Queries the neobank-proxy and updates
+ * persisted state.
+ *
+ * @param params - Migration parameters.
+ * @param params.migrationId - Deterministic migration id.
+ * @param params.previousAddress - Legacy Money Account address.
+ * @param params.currentAddress - MPC Money Account address.
+ * @returns Migration status from the proxy.
+ */
+export type RampsControllerGetVbaMigrationStatusAction = {
+  type: `RampsController:getVbaMigrationStatus`;
+  handler: RampsController['getVbaMigrationStatus'];
+};
+
+/**
+ * Gets the ownership message for VBA migration.
+ *
+ * @param params - Migration parameters.
+ * @param params.migrationId - Deterministic migration id.
+ * @param params.previousAddress - Legacy Money Account address.
+ * @param params.currentAddress - MPC Money Account address.
+ * @returns The ownership message to sign.
+ */
+export type RampsControllerGetVbaMigrationOwnershipMessageAction = {
+  type: `RampsController:getVbaMigrationOwnershipMessage`;
+  handler: RampsController['getVbaMigrationOwnershipMessage'];
+};
+
+/**
+ * Submits a VBA migration with ownership proof. Marks `submitAttemptedAt`
+ * BEFORE the request goes out, so a timeout/unknown outcome triggers a
+ * status query before the next signature.
+ *
+ * @param params - Migration submission parameters.
+ * @param params.migrationId - Deterministic migration id.
+ * @param params.previousAddress - Legacy Money Account address.
+ * @param params.currentAddress - MPC Money Account address.
+ * @param params.ownershipProof - Signed ownership proof.
+ * @returns Migration status after submission.
+ */
+export type RampsControllerSubmitVbaMigrationAction = {
+  type: `RampsController:submitVbaMigration`;
+  handler: RampsController['submitVbaMigration'];
+};
+
+/**
+ * Optional manual retry action for a blocked VBA migration. Clears the
+ * blocked status while keeping the same migrationId, so the migrator can
+ * try again.
+ *
+ * @param migrationId - The migration id to retry.
+ */
+export type RampsControllerRetryVbaMigrationAction = {
+  type: `RampsController:retryVbaMigration`;
+  handler: RampsController['retryVbaMigration'];
+};
+
+/**
  * Starts polling all pending V2 orders at a fixed interval.
  * Each poll cycle iterates orders with non-terminal statuses,
  * respects pollingSecondsMinimum and backoff from error count.
@@ -1086,6 +1144,10 @@ export type RampsControllerMethodActions =
   | RampsControllerRefreshCustomerAbilitiesAction
   | RampsControllerRefreshAutorampsAction
   | RampsControllerRefreshAutorampTransactionsAction
+  | RampsControllerGetVbaMigrationStatusAction
+  | RampsControllerGetVbaMigrationOwnershipMessageAction
+  | RampsControllerSubmitVbaMigrationAction
+  | RampsControllerRetryVbaMigrationAction
   | RampsControllerStartOrderPollingAction
   | RampsControllerStopOrderPollingAction
   | RampsControllerGetBuyWidgetDataAction
