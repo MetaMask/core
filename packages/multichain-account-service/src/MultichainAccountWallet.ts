@@ -504,7 +504,7 @@ export class MultichainAccountWallet<
     const group = this.#accountGroups.get(groupIndex);
 
     if (group) {
-      return group.withState(groupStatus, async () => {
+      return await group.withState(groupStatus, async () => {
         // NOTE: This will publish an update event automatically.
         group.update(groupState);
 
@@ -523,7 +523,7 @@ export class MultichainAccountWallet<
 
     this.#accountGroups.set(groupIndex, newGroup);
 
-    return newGroup.withState(groupStatus, async () => {
+    return await newGroup.withState(groupStatus, async () => {
       newGroup.init(groupState);
 
       this.#log(`Group created: [${newGroup.id}]`);

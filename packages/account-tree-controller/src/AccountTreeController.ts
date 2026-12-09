@@ -1,10 +1,7 @@
-import {
-  AccountGroupType,
-  AccountWalletType,
-  select,
-} from '@metamask/account-api';
+import { AccountWalletType, select } from '@metamask/account-api';
 import type {
   AccountGroupId,
+  AccountGroupType,
   AccountWalletId,
   AccountSelector,
   MultichainAccountGroupId,
