@@ -1,6 +1,11 @@
 import {
+  BaseDataService,
+  DataServiceActions,
+  DataServiceEvents,
   DataServiceGranularCacheUpdatedEvent,
   DataServiceGranularCacheUpdatedPayload,
+  DataServicePollingLeaseActions,
+  POLLING_LEASE_GRACE_PERIOD,
 } from '@metamask/base-data-service';
 import {
   MOCK_ANY_NAMESPACE,
@@ -14,6 +19,7 @@ import {
   inMilliseconds,
 } from '@metamask/utils';
 import {
+  focusManager,
   hashKey,
   InfiniteData,
   InfiniteQueryObserver,
@@ -22,6 +28,7 @@ import {
   QueryClient,
   QueryClientConfig,
   QueryObserver,
+  QueryObserverOptions,
 } from '@tanstack/query-core';
 import assert from 'assert';
 import type nock from 'nock';
@@ -47,7 +54,10 @@ import {
   StorageServiceSetItemAction,
   StorageServiceRemoveItemAction,
 } from '../../storage-service/src/StorageService-method-action-types.js';
-import { createUIQueryClient } from './createUIQueryClient.js';
+import {
+  createUIQueryClient,
+  POLLING_INTERVAL_META_KEY,
+} from './createUIQueryClient.js';
 
 const DATA_SERVICES = ['ExampleDataService'] as const;
 
@@ -1123,5 +1133,661 @@ describe('createUIQueryClient', () => {
 
     expect(callSpy).not.toHaveBeenCalled();
     expect(subscribeSpy).not.toHaveBeenCalled();
+  });
+});
+
+const counterServiceName = 'CounterDataService';
+
+const getCountQueryKey = ['CounterDataService:getCount', 'a'];
+
+type CounterMessenger = Messenger<
+  typeof counterServiceName,
+  | DataServiceActions<typeof counterServiceName>
+  | DataServicePollingLeaseActions<typeof counterServiceName>
+  | {
+      type: `${typeof counterServiceName}:getCount`;
+      handler: CounterDataService['getCount'];
+    }
+  | {
+      type: `${typeof counterServiceName}:getDoubleCount`;
+      handler: CounterDataService['getDoubleCount'];
+    },
+  DataServiceEvents<typeof counterServiceName>
+>;
+
+/**
+ * A data service whose only query returns how many times it has been fetched
+ * from its source, so that tests can tell fetches apart.
+ */
+class CounterDataService extends BaseDataService<
+  typeof counterServiceName,
+  CounterMessenger
+> {
+  /**
+   * The number of times each counter has been fetched from its source.
+   */
+  readonly fetchCounts = new Map<string, number>();
+
+  constructor(messenger: CounterMessenger) {
+    super({ name: counterServiceName, messenger });
+
+    messenger.registerActionHandler(
+      `${counterServiceName}:getCount`,
+      this.getCount.bind(this),
+    );
+    messenger.registerActionHandler(
+      `${counterServiceName}:getDoubleCount`,
+      this.getDoubleCount.bind(this),
+    );
+  }
+
+  async getCount(id: string): Promise<number> {
+    return await this.fetchQuery({
+      queryKey: [`${this.name}:getCount`, id],
+      queryFn: async () => {
+        const fetchCount = (this.fetchCounts.get(id) ?? 0) + 1;
+        this.fetchCounts.set(id, fetchCount);
+        return fetchCount;
+      },
+      // Long enough that only polling can explain a refetch.
+      staleTime: inMilliseconds(1, Duration.Day),
+    });
+  }
+
+  /**
+   * A method that derives its result from another query, and so has no query
+   * of its own in the cache of the service.
+   *
+   * @param id - The ID of the counter.
+   * @returns Twice the count.
+   */
+  async getDoubleCount(id: string): Promise<number> {
+    return (await this.getCount(id)) * 2;
+  }
+}
+
+type CounterMessengerAdapter = Parameters<
+  typeof createUIQueryClient<[typeof counterServiceName]>
+>[1];
+
+/**
+ * Create a CounterDataService along with a stand-in for the connection between
+ * a UI and the background that the service runs in.
+ *
+ * @returns The service, a function for creating a UI query client connected to
+ * it, and functions for simulating failures of the connection and the service.
+ */
+function createPollingClients(): {
+  getService: () => CounterDataService;
+  createClient: () => {
+    client: QueryClient;
+    getCalls: (action: string) => unknown[][];
+    disappear: () => void;
+  };
+  restartService: () => void;
+  removeLeaseSupport: () => void;
+} {
+  const createService = (): {
+    service: CounterDataService;
+    messenger: CounterMessenger;
+  } => {
+    const messenger: CounterMessenger = new Messenger({
+      namespace: counterServiceName,
+    });
+    return { service: new CounterDataService(messenger), messenger };
+  };
+
+  let current = createService();
+  let hasLeaseSupport = true;
+  // The stand-in connection subscribes again after the service restarts.
+  const subscriptions = new Set<
+    Parameters<CounterMessengerAdapter['subscribe']>
+  >();
+
+  return {
+    getService: () => current.service,
+    createClient: () => {
+      let isConnected = true;
+      const calls: [string, ...unknown[]][] = [];
+      const adapter: CounterMessengerAdapter = {
+        call: (actionType, ...params) => {
+          if (!isConnected) {
+            // A UI that has gone away sends nothing more.
+            return new Promise(() => undefined);
+          }
+
+          calls.push([actionType, ...params]);
+
+          if (!hasLeaseSupport && actionType.endsWith('PollingLease')) {
+            throw new Error(
+              `A handler for ${actionType} has not been registered`,
+            );
+          }
+
+          // @ts-expect-error TypeScript cannot unify template literals with
+          // strings.
+          return current.messenger.call(actionType, ...params);
+        },
+        subscribe: (eventType, handler) => {
+          subscriptions.add([eventType, handler]);
+          current.messenger.subscribe(eventType, handler);
+        },
+        unsubscribe: (eventType, handler) => {
+          current.messenger.unsubscribe(eventType, handler);
+        },
+      };
+
+      return {
+        client: createUIQueryClient([counterServiceName], adapter),
+        getCalls: (action) =>
+          calls
+            .filter(([actionType]) => actionType.endsWith(`:${action}`))
+            .map(([, ...params]) => params),
+        disappear: () => {
+          isConnected = false;
+        },
+      };
+    },
+    restartService: () => {
+      current.service.destroy();
+      current = createService();
+      for (const subscription of subscriptions) {
+        current.messenger.subscribe(...subscription);
+      }
+    },
+    removeLeaseSupport: () => {
+      hasLeaseSupport = false;
+    },
+  };
+}
+
+/**
+ * Create an observer that asks for a counter to be polled, in the way that
+ * `useQuery` from this package does when given a `refetchInterval`.
+ *
+ * @param client - The UI query client.
+ * @param interval - The polling interval in milliseconds.
+ * @param options - Additional options for the observer.
+ * @returns The observer.
+ */
+function createPollingObserver(
+  client: QueryClient,
+  interval: number,
+  options: Partial<QueryObserverOptions> = {},
+): QueryObserver {
+  const observerOptions: QueryObserverOptions = {
+    queryKey: getCountQueryKey,
+    staleTime: 0,
+    retry: false,
+    meta: { [POLLING_INTERVAL_META_KEY]: interval },
+    ...options,
+  };
+  return new QueryObserver(client, observerOptions);
+}
+
+describe('createUIQueryClient polling', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toNotFake: ['nextTick', 'setImmediate'] });
+  });
+
+  afterEach(() => {
+    focusManager.setFocused(undefined);
+    vi.useRealTimers();
+  });
+
+  it('has the data service poll a query while it is observed with a polling interval, and receives the polled data through cache updates', async () => {
+    const { getService, createClient } = createPollingClients();
+    const { client, getCalls } = createClient();
+    const observer = createPollingObserver(client, 10_000);
+
+    const unsubscribe = observer.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(observer.getCurrentResult().data).toBe(1);
+    expect(getCalls('acquirePollingLease')).toStrictEqual([
+      [getCountQueryKey, { holderId: expect.any(String), interval: 10_000 }],
+    ]);
+
+    // `getCount` has a `staleTime` of 1 day, so only polling in the data
+    // service refetches it.
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(2);
+    expect(observer.getCurrentResult().data).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(4);
+    expect(observer.getCurrentResult().data).toBe(4);
+    // The UI fetched the query when the observer was added and has not had to
+    // since, because the polled data arrived through `:cacheUpdated`.
+    expect(getCalls('getCount')).toHaveLength(1);
+    // The lease was renewed once per interval.
+    expect(getCalls('acquirePollingLease')).toHaveLength(4);
+
+    unsubscribe();
+    getService().destroy();
+  });
+
+  it('releases the lease when the last observer with a polling interval is removed, which stops the polling', async () => {
+    const initialTimerCount = vi.getTimerCount();
+    const { getService, createClient } = createPollingClients();
+    const { client, getCalls } = createClient();
+    const observer = createPollingObserver(client, 10_000);
+    const unsubscribe = observer.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(2);
+
+    unsubscribe();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(getCalls('releasePollingLease')).toStrictEqual([
+      [getCountQueryKey, expect.any(String)],
+    ]);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(2);
+    expect(getCalls('acquirePollingLease')).toHaveLength(2);
+
+    client.clear();
+
+    expect(vi.getTimerCount()).toBe(initialTimerCount);
+  });
+
+  it('shares one polling loop between observers in different UI clients, until the last one is removed', async () => {
+    const { getService, createClient } = createPollingClients();
+    const uiA = createClient();
+    const uiB = createClient();
+    const observerA = createPollingObserver(uiA.client, 10_000);
+    const observerB = createPollingObserver(uiB.client, 10_000);
+    const unsubscribeA = observerA.subscribe(() => undefined);
+    const unsubscribeB = observerB.subscribe(() => undefined);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    // One fetch for both when they were added, and one poll for both.
+    expect(getService().fetchCounts.get('a')).toBe(2);
+    expect(observerA.getCurrentResult().data).toBe(2);
+    expect(observerB.getCurrentResult().data).toBe(2);
+    expect(uiA.getCalls('acquirePollingLease')[0][1]).not.toStrictEqual(
+      uiB.getCalls('acquirePollingLease')[0][1],
+    );
+
+    unsubscribeA();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(3);
+    expect(observerB.getCurrentResult().data).toBe(3);
+
+    unsubscribeB();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(3);
+
+    getService().destroy();
+  });
+
+  it('holds one lease for several observers of a query in the same UI client, at the smallest interval among them', async () => {
+    const { getService, createClient } = createPollingClients();
+    const { client, getCalls } = createClient();
+    const slowObserver = createPollingObserver(client, 30_000);
+    const fastObserver = createPollingObserver(client, 10_000);
+    const unsubscribeSlow = slowObserver.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(2);
+
+    const unsubscribeFast = fastObserver.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(5);
+
+    unsubscribeFast();
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(6);
+    expect(
+      getCalls('acquirePollingLease').map(([, options]) => options),
+    ).toStrictEqual([
+      // The slow observer is added, and its lease renewed once.
+      { holderId: expect.any(String), interval: 30_000 },
+      { holderId: expect.any(String), interval: 30_000 },
+      // The fast observer is added, and the lease renewed three times.
+      { holderId: expect.any(String), interval: 10_000 },
+      { holderId: expect.any(String), interval: 10_000 },
+      { holderId: expect.any(String), interval: 10_000 },
+      { holderId: expect.any(String), interval: 10_000 },
+      // The fast observer is removed, and the lease renewed once.
+      { holderId: expect.any(String), interval: 30_000 },
+      { holderId: expect.any(String), interval: 30_000 },
+    ]);
+    expect(getCalls('releasePollingLease')).toHaveLength(0);
+
+    unsubscribeSlow();
+    getService().destroy();
+  });
+
+  it('follows changes to the polling interval of an observer', async () => {
+    const { getService, createClient } = createPollingClients();
+    const { client, getCalls } = createClient();
+    const observer = createPollingObserver(client, 30_000);
+    const unsubscribe = observer.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+
+    observer.setOptions({
+      ...observer.options,
+      meta: { [POLLING_INTERVAL_META_KEY]: 10_000 },
+    });
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(2);
+
+    observer.setOptions({ ...observer.options, meta: {} });
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(2);
+    expect(getCalls('releasePollingLease')).toHaveLength(1);
+
+    unsubscribe();
+    getService().destroy();
+  });
+
+  it.each([
+    ['is disabled', { enabled: false }],
+    ['is disabled by a function', { enabled: (): boolean => false }],
+    ['has no polling interval', { meta: undefined }],
+    [
+      'has a polling interval of 0',
+      { meta: { [POLLING_INTERVAL_META_KEY]: 0 } },
+    ],
+    [
+      'has an infinite polling interval',
+      { meta: { [POLLING_INTERVAL_META_KEY]: Number.POSITIVE_INFINITY } },
+    ],
+    [
+      'has a polling interval that is not a number',
+      { meta: { [POLLING_INTERVAL_META_KEY]: '10000' } },
+    ],
+  ])(
+    'does not ask for polling for an observer that %s',
+    async (_description, options) => {
+      const initialTimerCount = vi.getTimerCount();
+      const { getService, createClient } = createPollingClients();
+      const { client, getCalls } = createClient();
+      const observer = createPollingObserver(client, 10_000, options);
+
+      const unsubscribe = observer.subscribe(() => undefined);
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(getCalls('acquirePollingLease')).toHaveLength(0);
+      expect([undefined, 1]).toContain(getService().fetchCounts.get('a'));
+
+      unsubscribe();
+      getService().destroy();
+      client.clear();
+
+      expect(vi.getTimerCount()).toBe(initialTimerCount);
+    },
+  );
+
+  it('asks for polling for an observer that is enabled by a function', async () => {
+    const { getService, createClient } = createPollingClients();
+    const { client } = createClient();
+    const observer = createPollingObserver(client, 10_000, {
+      enabled: (): boolean => true,
+    });
+
+    const unsubscribe = observer.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(2);
+
+    unsubscribe();
+    getService().destroy();
+  });
+
+  it('lets the lease expire, which stops the polling, when the UI goes away without releasing it', async () => {
+    const initialTimerCount = vi.getTimerCount();
+    const { getService, createClient } = createPollingClients();
+    const { client, getCalls, disappear } = createClient();
+    const observer = createPollingObserver(client, 10_000);
+    observer.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(2);
+
+    // For example, the extension popup is closed: the observer is never
+    // removed, and nothing more reaches the data service.
+    disappear();
+    await vi.advanceTimersByTimeAsync(20_000 + POLLING_LEASE_GRACE_PERIOD);
+
+    // The lease was last renewed at 10 seconds, so the data service polled at
+    // 20 and 30 seconds before it expired.
+    expect(getService().fetchCounts.get('a')).toBe(4);
+
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(4);
+    expect(getCalls('releasePollingLease')).toHaveLength(0);
+
+    client.clear();
+
+    expect(vi.getTimerCount()).toBe(initialTimerCount);
+  });
+
+  it('keeps the polling going for a UI client that is still there when another one goes away', async () => {
+    const { getService, createClient } = createPollingClients();
+    const closedUI = createClient();
+    const openUI = createClient();
+    createPollingObserver(closedUI.client, 10_000).subscribe(() => undefined);
+    const unsubscribe = createPollingObserver(openUI.client, 30_000).subscribe(
+      () => undefined,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+
+    closedUI.disappear();
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    // Polled every 10 seconds until the lease of the closed UI expired after
+    // 25 seconds, then every 30 seconds for the open UI: at 10, 20, 55, 85 and
+    // 115 seconds.
+    expect(getService().fetchCounts.get('a')).toBe(6);
+
+    unsubscribe();
+    closedUI.client.clear();
+    getService().destroy();
+  });
+
+  it('releases the lease when the query is removed from the UI client while it is observed', async () => {
+    const initialTimerCount = vi.getTimerCount();
+    const { getService, createClient } = createPollingClients();
+    const { client, getCalls } = createClient();
+    createPollingObserver(client, 10_000).subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+
+    client.clear();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(getCalls('releasePollingLease')).toHaveLength(1);
+    expect(getService().fetchCounts.get('a')).toBe(1);
+    expect(vi.getTimerCount()).toBe(initialTimerCount);
+  });
+
+  it('gets the data service polling again after the data service restarts', async () => {
+    const { getService, createClient, restartService } = createPollingClients();
+    const { client, getCalls } = createClient();
+    const observer = createPollingObserver(client, 10_000);
+    const unsubscribe = observer.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(2);
+
+    // For example, the extension's service worker is restarted while the UI
+    // stays open. The new data service knows nothing of the lease.
+    restartService();
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    // The renewal found that the data service was not polling the query, so
+    // the UI fetched it, which told the data service how to.
+    expect(getCalls('getCount')).toHaveLength(2);
+    expect(getService().fetchCounts.get('a')).toBe(1);
+
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(3);
+    expect(getCalls('getCount')).toHaveLength(2);
+
+    unsubscribe();
+    getService().destroy();
+  });
+
+  it('refetches from the UI once per interval if the data service does not support polling leases', async () => {
+    const { getService, createClient, removeLeaseSupport } =
+      createPollingClients();
+    removeLeaseSupport();
+    const { client, getCalls } = createClient();
+    const observer = createPollingObserver(client, 10_000);
+    const unsubscribe = observer.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(getCalls('getCount')).toHaveLength(1);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    // This is what `refetchInterval` did before polling leases: each tick asks
+    // the data service, which answers from its cache until `staleTime` lapses.
+    expect(getCalls('getCount')).toHaveLength(4);
+    expect(getService().fetchCounts.get('a')).toBe(1);
+
+    unsubscribe();
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(getCalls('getCount')).toHaveLength(4);
+
+    getService().destroy();
+  });
+
+  it('refetches from the UI once per interval if the query key names a method that has no query of its own in the data service', async () => {
+    const { getService, createClient } = createPollingClients();
+    const { client, getCalls } = createClient();
+    const observer = createPollingObserver(client, 10_000, {
+      queryKey: ['CounterDataService:getDoubleCount', 'a'],
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(observer.getCurrentResult().data).toBe(2);
+    expect(getCalls('getDoubleCount')).toHaveLength(4);
+    expect(getService().fetchCounts.get('a')).toBe(1);
+
+    unsubscribe();
+    getService().destroy();
+  });
+
+  it('does not refetch from the UI if the observer is removed before the data service has answered', async () => {
+    const { getService, createClient, removeLeaseSupport } =
+      createPollingClients();
+    removeLeaseSupport();
+    const { client, getCalls } = createClient();
+    const observer = createPollingObserver(client, 10_000, {
+      refetchOnMount: false,
+    });
+    client.setQueryData(getCountQueryKey, 0);
+
+    observer.subscribe(() => undefined)();
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(getCalls('acquirePollingLease')).toHaveLength(1);
+    expect(getCalls('getCount')).toHaveLength(0);
+
+    getService().destroy();
+  });
+
+  it('stops renewing the lease while the UI is not focused, and picks polling back up once it is focused again', async () => {
+    const { getService, createClient } = createPollingClients();
+    const { client, getCalls } = createClient();
+    const observer = createPollingObserver(client, 10_000, {
+      refetchOnWindowFocus: false,
+    });
+    const unsubscribe = observer.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    focusManager.setFocused(false);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    // The lease was last renewed at 10 seconds, so the data service polled at
+    // 20 and 30 seconds before it expired.
+    expect(getCalls('acquirePollingLease')).toHaveLength(2);
+    expect(getService().fetchCounts.get('a')).toBe(4);
+
+    focusManager.setFocused(true);
+    await vi.advanceTimersByTimeAsync(20_000);
+
+    expect(getCalls('acquirePollingLease')).toHaveLength(4);
+    expect(getService().fetchCounts.get('a')).toBe(5);
+
+    unsubscribe();
+    getService().destroy();
+  });
+
+  it('keeps renewing the lease while the UI is not focused if an observer asks for polling in the background', async () => {
+    const { getService, createClient } = createPollingClients();
+    const { client } = createClient();
+    const observer = createPollingObserver(client, 10_000);
+    const unsubscribe = observer.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(0);
+    focusManager.setFocused(false);
+
+    observer.setOptions({
+      ...observer.options,
+      refetchIntervalInBackground: true,
+    });
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(getService().fetchCounts.get('a')).toBe(7);
+
+    unsubscribe();
+    getService().destroy();
+  });
+
+  it('carries on if the lease cannot be released', async () => {
+    const { getService, createClient, removeLeaseSupport } =
+      createPollingClients();
+    const { client, getCalls } = createClient();
+    const unsubscribe = createPollingObserver(client, 10_000).subscribe(
+      () => undefined,
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    removeLeaseSupport();
+
+    unsubscribe();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(getCalls('releasePollingLease')).toHaveLength(1);
+
+    getService().destroy();
+  });
+
+  it('ignores polling intervals on queries that do not belong to a data service', async () => {
+    const initialTimerCount = vi.getTimerCount();
+    const { getService, createClient } = createPollingClients();
+    const { client, getCalls } = createClient();
+    const observer = createPollingObserver(client, 10_000, {
+      queryKey: ['OtherService:getCount', 'a'],
+      queryFn: async () => 1,
+    });
+
+    const unsubscribe = observer.subscribe(() => undefined);
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    expect(getCalls('acquirePollingLease')).toHaveLength(0);
+
+    unsubscribe();
+    getService().destroy();
+    client.clear();
+
+    expect(vi.getTimerCount()).toBe(initialTimerCount);
   });
 });

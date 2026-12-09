@@ -22,9 +22,12 @@ import {
   UseMutationResult,
 } from '@tanstack/react-query';
 
-// This is referenced in JSDoc below.
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-import { createUIQueryClient } from './createUIQueryClient.js';
+import {
+  // This is referenced in JSDoc below.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  createUIQueryClient,
+  POLLING_INTERVAL_META_KEY,
+} from './createUIQueryClient.js';
 
 const DATA_SERVICE_QUERY_DEFAULTS = {
   staleTime: 0,
@@ -37,6 +40,18 @@ const DATA_SERVICE_MUTATION_DEFAULTS = {
 
 /**
  * Consume a query from a data service.
+ *
+ * If `refetchInterval` is a number, the query is kept fresh by the data service
+ * instead of by a timer in the UI: for as long as a component using this hook
+ * with that option is mounted (and enabled), the {@link createUIQueryClient|UI query client}
+ * asks the data service to poll the query at that interval, and the polled
+ * data arrives through the data service's cache updates. If several components
+ * or background callers poll the same query, the data service polls it once,
+ * at the smallest interval among them. As with TanStack Query, polling pauses
+ * while the UI is not focused unless `refetchIntervalInBackground` is set.
+ *
+ * A `refetchInterval` given as a function is passed to TanStack Query
+ * unchanged, and so still refetches from the UI.
  *
  * @param options - The query options. Keep in mind that `staleTime` and `queryFn` are not supported
  * when querying data services.
@@ -58,7 +73,20 @@ export function useQuery<
       | NonUndefinedGuard<TQueryFnData>;
   },
 ): UseQueryResult<TData, TError> {
-  return useQueryFromTanStack({ ...DATA_SERVICE_QUERY_DEFAULTS, ...options });
+  const { refetchInterval, meta } = options;
+
+  if (typeof refetchInterval !== 'number') {
+    return useQueryFromTanStack({ ...DATA_SERVICE_QUERY_DEFAULTS, ...options });
+  }
+
+  return useQueryFromTanStack({
+    ...DATA_SERVICE_QUERY_DEFAULTS,
+    ...options,
+    // The UI query client turns the interval into polling in the data service,
+    // so TanStack Query's own timer is turned off to avoid polling twice.
+    refetchInterval: false,
+    meta: { ...meta, [POLLING_INTERVAL_META_KEY]: refetchInterval },
+  });
 }
 
 /**

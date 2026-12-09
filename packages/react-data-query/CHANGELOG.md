@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `useQuery` now has the data service poll the query when `refetchInterval` is a number, instead of refetching from the UI on a timer ([#12046](https://github.com/MetaMask/core/pull/12046))
+  - While at least one component using `useQuery` with a numeric `refetchInterval` is mounted and enabled, the query client returned by `createUIQueryClient` holds a polling lease on the query by calling the data service's `acquirePollingLease` action once per interval, and releases it with `releasePollingLease` when the last such component unmounts. The data service refetches the query on every interval regardless of its `staleTime`, and the result arrives through `:cacheUpdated`.
+  - Previously each tick called the data service method, which answered from its cache until `staleTime` lapsed, so the effective interval was the larger of `refetchInterval` and the data service's `staleTime`.
+  - If the data service does not support polling leases (it uses a version of `@metamask/base-data-service` without them), or the query key names a method that does not call `fetchQuery` with that same key, the query client refetches the query through the data service once per interval, as before.
+  - A `refetchInterval` given as a function, and `refetchInterval` on `useInfiniteQuery`, are passed to TanStack Query unchanged.
+
 - Bump `@metamask/utils` from `^11.12.0` to `^12.1.0` ([#10192](https://github.com/MetaMask/core/pull/10192), [#11107](https://github.com/MetaMask/core/pull/11107), [#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
 - Add `uuid` `^11.1.1` as a dependency ([#9324](https://github.com/MetaMask/core/pull/9324))
 - Bump `@tanstack/query-core` and `@tanstack/react-query` from `^5.62.16` to `^5.89.0` ([#9324](https://github.com/MetaMask/core/pull/9324))

@@ -39,11 +39,17 @@ import {
   TRANSACTIONS_PAGE_2_CURSOR,
   TRANSACTIONS_PAGE_3_CURSOR,
 } from '../tests/mocks.js';
-import { BaseDataService, STORAGE_SERVICE_KEY } from './BaseDataService.js';
+import {
+  BaseDataService,
+  POLLING_LEASE_GRACE_PERIOD,
+  STORAGE_SERVICE_KEY,
+} from './BaseDataService.js';
 import type {
   DataServiceActions,
   DataServiceEvents,
+  DataServicePollingLeaseActions,
   PollingHandle,
+  QueryKey,
 } from './BaseDataService.js';
 
 const TEST_ADDRESS = '0x4bbeEB066eD09B7AEd07bF39EEe0460DFa261520';
@@ -66,7 +72,8 @@ const pollingServiceName = 'PollingDataService';
 
 type PollingMessenger = Messenger<
   typeof pollingServiceName,
-  DataServiceActions<typeof pollingServiceName>,
+  | DataServiceActions<typeof pollingServiceName>
+  | DataServicePollingLeaseActions<typeof pollingServiceName>,
   DataServiceEvents<typeof pollingServiceName>
 >;
 
@@ -113,7 +120,9 @@ class PollingDataService extends BaseDataService<
   }
 }
 
-const POLLING_QUERY_HASH = hashKey([`${pollingServiceName}:getValue`, 'a']);
+const POLLING_QUERY_KEY: QueryKey = [`${pollingServiceName}:getValue`, 'a'];
+
+const POLLING_QUERY_HASH = hashKey(POLLING_QUERY_KEY);
 
 /**
  * Extra time to advance the fake timers by so that the retries of a failed
@@ -1005,6 +1014,452 @@ describe('BaseDataService', () => {
       handle.stop();
       service.destroy();
     });
+  });
+
+  describe('polling leases', () => {
+    it('holds a lease without fetching until the query is fetched through the service, then polls it regardless of `staleTime`', async () => {
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+
+      expect(
+        service.acquirePollingLease(POLLING_QUERY_KEY, {
+          holderId: 'ui-1',
+          interval: 10_000,
+        }),
+      ).toStrictEqual({ polling: false });
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(queryFn).not.toHaveBeenCalled();
+
+      // The method named by the query key supplies the query definition.
+      expect(await service.getValue(queryFn)).toBe(1);
+      expect(queryFn).toHaveBeenCalledTimes(1);
+      expect(
+        service.acquirePollingLease(POLLING_QUERY_KEY, {
+          holderId: 'ui-1',
+          interval: 10_000,
+        }),
+      ).toStrictEqual({ polling: true });
+
+      // The interval is shorter than the default `staleTime` of 1 minute.
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+
+      service.destroy();
+    });
+
+    it('learns the query definition from a fetch that is answered from the cache', async () => {
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+      await service.getValue(queryFn);
+      service.acquirePollingLease(POLLING_QUERY_KEY, {
+        holderId: 'ui-1',
+        interval: 10_000,
+      });
+
+      await service.getValue(queryFn);
+
+      expect(queryFn).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+
+      service.destroy();
+    });
+
+    it('emits `:cacheUpdated` events with the data fetched by a leased poll', async () => {
+      const messenger = createPollingMessenger();
+      const service = new PollingDataService(messenger);
+      const publishedStates = recordPublishedQueryStates(messenger);
+      const queryFn = vi.fn().mockResolvedValueOnce(1).mockResolvedValueOnce(2);
+      service.acquirePollingLease(POLLING_QUERY_KEY, {
+        holderId: 'ui-1',
+        interval: 10_000,
+      });
+      await service.getValue(queryFn);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(
+        publishedStates.filter(isSettledSuccess).map((state) => state.data),
+      ).toStrictEqual([1, 2]);
+
+      service.destroy();
+    });
+
+    it('shares one polling loop between holders, until the last one releases its lease', async () => {
+      const initialTimerCount = vi.getTimerCount();
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+      service.acquirePollingLease(POLLING_QUERY_KEY, {
+        holderId: 'ui-1',
+        interval: 10_000,
+      });
+      service.acquirePollingLease(POLLING_QUERY_KEY, {
+        holderId: 'ui-2',
+        interval: 10_000,
+      });
+      await service.getValue(queryFn);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+
+      service.releasePollingLease(POLLING_QUERY_KEY, 'ui-1');
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(3);
+
+      service.releasePollingLease(POLLING_QUERY_KEY, 'ui-2');
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(3);
+      expect(vi.getTimerCount()).toBe(initialTimerCount);
+    });
+
+    it('keeps one lease per holder and query, however many times it is acquired', async () => {
+      const initialTimerCount = vi.getTimerCount();
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+      service.acquirePollingLease(POLLING_QUERY_KEY, {
+        holderId: 'ui-1',
+        interval: 10_000,
+      });
+      service.acquirePollingLease(POLLING_QUERY_KEY, {
+        holderId: 'ui-1',
+        interval: 10_000,
+      });
+      await service.getValue(queryFn);
+
+      service.releasePollingLease(POLLING_QUERY_KEY, 'ui-1');
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(1);
+      expect(vi.getTimerCount()).toBe(initialTimerCount);
+    });
+
+    it('stops polling when a lease expires because its holder stopped renewing it', async () => {
+      const initialTimerCount = vi.getTimerCount();
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+      service.acquirePollingLease(POLLING_QUERY_KEY, {
+        holderId: 'ui-1',
+        interval: 10_000,
+      });
+      await service.getValue(queryFn);
+
+      // The lease lasts for two intervals plus the grace period.
+      await vi.advanceTimersByTimeAsync(
+        20_000 + POLLING_LEASE_GRACE_PERIOD - 1,
+      );
+
+      expect(queryFn).toHaveBeenCalledTimes(3);
+      expect(vi.getTimerCount()).toBeGreaterThan(initialTimerCount);
+
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(vi.getTimerCount()).toBe(initialTimerCount);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(3);
+    });
+
+    it('keeps polling for as long as the lease is renewed', async () => {
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+      service.acquirePollingLease(POLLING_QUERY_KEY, {
+        holderId: 'ui-1',
+        interval: 10_000,
+      });
+      await service.getValue(queryFn);
+
+      for (let renewal = 0; renewal < 6; renewal++) {
+        await vi.advanceTimersByTimeAsync(10_000);
+        service.acquirePollingLease(POLLING_QUERY_KEY, {
+          holderId: 'ui-1',
+          interval: 10_000,
+        });
+      }
+
+      expect(queryFn).toHaveBeenCalledTimes(7);
+
+      service.destroy();
+    });
+
+    it('expires the lease of one holder without affecting another holder of the same query', async () => {
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+      service.acquirePollingLease(POLLING_QUERY_KEY, {
+        holderId: 'closed-ui',
+        interval: 10_000,
+      });
+      await service.getValue(queryFn);
+
+      for (let renewal = 0; renewal < 6; renewal++) {
+        service.acquirePollingLease(POLLING_QUERY_KEY, {
+          holderId: 'open-ui',
+          interval: 30_000,
+        });
+        await vi.advanceTimersByTimeAsync(30_000);
+      }
+
+      // Polled every 10 seconds until the first lease expired after 25
+      // seconds, then every 30 seconds for the second lease: at 10, 20, 55,
+      // 85, 115, 145 and 175 seconds.
+      expect(queryFn).toHaveBeenCalledTimes(8);
+
+      service.destroy();
+    });
+
+    it('changes the interval of a lease that is acquired again with a different interval, keeping the query definition', async () => {
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+      service.acquirePollingLease(POLLING_QUERY_KEY, {
+        holderId: 'ui-1',
+        interval: 30_000,
+      });
+      await service.getValue(queryFn);
+
+      expect(
+        service.acquirePollingLease(POLLING_QUERY_KEY, {
+          holderId: 'ui-1',
+          interval: 10_000,
+        }),
+      ).toStrictEqual({ polling: true });
+
+      await vi.advanceTimersByTimeAsync(20_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(3);
+
+      // The lease now lasts for two of the new intervals plus the grace
+      // period.
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(3);
+
+      service.destroy();
+    });
+
+    it('shares the polling loop with `startPolling` callers, at the smallest interval currently requested', async () => {
+      const initialTimerCount = vi.getTimerCount();
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+
+      const backgroundHandle = service.pollValue(queryFn, 30_000);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(queryFn).toHaveBeenCalledTimes(1);
+      expect(
+        service.acquirePollingLease(POLLING_QUERY_KEY, {
+          holderId: 'ui-1',
+          interval: 10_000,
+        }),
+      ).toStrictEqual({ polling: true });
+
+      await vi.advanceTimersByTimeAsync(20_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(3);
+
+      // Once the lease expires, the loop goes back to the interval of the
+      // remaining caller.
+      await vi.advanceTimersByTimeAsync(POLLING_LEASE_GRACE_PERIOD);
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(4);
+
+      backgroundHandle.stop();
+
+      expect(vi.getTimerCount()).toBe(initialTimerCount);
+    });
+
+    it('keeps polling for a lease after the `startPolling` callers of the same query have stopped', async () => {
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+      const backgroundHandle = service.pollValue(queryFn, 10_000);
+      await vi.advanceTimersByTimeAsync(0);
+      service.acquirePollingLease(POLLING_QUERY_KEY, {
+        holderId: 'ui-1',
+        interval: 10_000,
+      });
+
+      backgroundHandle.stop();
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+
+      service.destroy();
+    });
+
+    it('fetches when `startPolling` is called for a query that is leased but has not been fetched yet', async () => {
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+      service.acquirePollingLease(POLLING_QUERY_KEY, {
+        holderId: 'ui-1',
+        interval: 10_000,
+      });
+
+      const backgroundHandle = service.pollValue(queryFn, 30_000);
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(queryFn).toHaveBeenCalledTimes(1);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+
+      backgroundHandle.stop();
+      service.destroy();
+    });
+
+    it('polls leased queries independently', async () => {
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFnA = vi.fn().mockResolvedValue(1);
+      const queryFnB = vi.fn().mockResolvedValue(2);
+      service.acquirePollingLease([`${pollingServiceName}:getValue`, 'a'], {
+        holderId: 'ui-1',
+        interval: 10_000,
+      });
+      service.acquirePollingLease([`${pollingServiceName}:getValue`, 'b'], {
+        holderId: 'ui-1',
+        interval: 10_000,
+      });
+      await service.getValue(queryFnA, 'a');
+      await service.getValue(queryFnB, 'b');
+
+      service.releasePollingLease(
+        [`${pollingServiceName}:getValue`, 'a'],
+        'ui-1',
+      );
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(queryFnA).toHaveBeenCalledTimes(1);
+      expect(queryFnB).toHaveBeenCalledTimes(2);
+
+      service.destroy();
+    });
+
+    it('acquires and releases leases through the messenger', async () => {
+      const initialTimerCount = vi.getTimerCount();
+      const messenger = createPollingMessenger();
+      const service = new PollingDataService(messenger);
+      const queryFn = vi.fn().mockResolvedValue(1);
+
+      expect(
+        messenger.call(
+          `${pollingServiceName}:acquirePollingLease`,
+          POLLING_QUERY_KEY,
+          { holderId: 'ui-1', interval: 10_000 },
+        ),
+      ).toStrictEqual({ polling: false });
+
+      await service.getValue(queryFn);
+      await vi.advanceTimersByTimeAsync(10_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+
+      messenger.call(
+        `${pollingServiceName}:releasePollingLease`,
+        POLLING_QUERY_KEY,
+        'ui-1',
+      );
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(2);
+      expect(vi.getTimerCount()).toBe(initialTimerCount);
+    });
+
+    it('ignores the release of a lease that does not exist', () => {
+      const initialTimerCount = vi.getTimerCount();
+      const service = new PollingDataService(createPollingMessenger());
+
+      expect(() =>
+        service.releasePollingLease(POLLING_QUERY_KEY, 'ui-1'),
+      ).not.toThrow();
+      expect(vi.getTimerCount()).toBe(initialTimerCount);
+    });
+
+    it('stops all leased polling when destroyed', async () => {
+      const initialTimerCount = vi.getTimerCount();
+      const service = new PollingDataService(createPollingMessenger());
+      const queryFn = vi.fn().mockResolvedValue(1);
+      service.acquirePollingLease(POLLING_QUERY_KEY, {
+        holderId: 'ui-1',
+        interval: 10_000,
+      });
+      await service.getValue(queryFn);
+
+      service.destroy();
+
+      expect(vi.getTimerCount()).toBe(initialTimerCount);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(queryFn).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      ['is not an array', 'PollingDataService:getValue'],
+      ['is empty', []],
+      ['does not start with a string', [1, 'a']],
+      ['names an action of another service', ['OtherService:getValue', 'a']],
+    ])('throws if the query key %s', (_description, queryKey) => {
+      const initialTimerCount = vi.getTimerCount();
+      const service = new PollingDataService(createPollingMessenger());
+
+      expect(() =>
+        service.acquirePollingLease(queryKey as unknown as QueryKey, {
+          holderId: 'ui-1',
+          interval: 10_000,
+        }),
+      ).toThrow(
+        'Polling leases must be for a query key that starts with an action of PollingDataService.',
+      );
+      expect(vi.getTimerCount()).toBe(initialTimerCount);
+    });
+
+    it.each(['', undefined, 1])('throws if the holder ID is %s', (holderId) => {
+      const initialTimerCount = vi.getTimerCount();
+      const service = new PollingDataService(createPollingMessenger());
+
+      expect(() =>
+        service.acquirePollingLease(POLLING_QUERY_KEY, {
+          holderId: holderId as string,
+          interval: 10_000,
+        }),
+      ).toThrow('Polling lease holder ID must be a non-empty string.');
+      expect(vi.getTimerCount()).toBe(initialTimerCount);
+    });
+
+    it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY, '10000'])(
+      'throws if the interval is %s, leaving an existing lease as it was',
+      async (interval) => {
+        const service = new PollingDataService(createPollingMessenger());
+        const queryFn = vi.fn().mockResolvedValue(1);
+        service.acquirePollingLease(POLLING_QUERY_KEY, {
+          holderId: 'ui-1',
+          interval: 10_000,
+        });
+        await service.getValue(queryFn);
+
+        expect(() =>
+          service.acquirePollingLease(POLLING_QUERY_KEY, {
+            holderId: 'ui-1',
+            interval: interval as number,
+          }),
+        ).toThrow(
+          `Polling interval must be a positive, finite number of milliseconds, but received: ${interval}.`,
+        );
+
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(queryFn).toHaveBeenCalledTimes(2);
+
+        service.destroy();
+      },
+    );
   });
 
   describe('validation', () => {

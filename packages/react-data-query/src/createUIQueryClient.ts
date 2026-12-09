@@ -1,11 +1,14 @@
 import type {
   DataServiceGranularCacheUpdatedEvent,
   DataServiceGranularCacheUpdatedPayload,
+  PollingLeaseOptions,
 } from '@metamask/base-data-service';
-import { Json, assert } from '@metamask/utils';
+import { Json, assert, isObject } from '@metamask/utils';
 import {
+  focusManager,
   hashKey,
   hydrate,
+  QueryCacheNotifyEvent,
   QueryClient,
   InvalidateQueryFilters,
   InvalidateOptions,
@@ -29,6 +32,39 @@ const log = createModuleLogger(projectLogger, 'createUIQueryClient');
 type DataServiceGranularCacheUpdatedHandler = (
   payload: DataServiceGranularCacheUpdatedPayload,
 ) => void;
+
+/**
+ * The key in the `meta` of a query observer's options that holds the interval,
+ * in milliseconds, at which the observer wants the data service to poll the
+ * query. The `useQuery` hook in this package sets it from `refetchInterval`.
+ */
+export const POLLING_INTERVAL_META_KEY = 'dataServicePollingInterval';
+
+/**
+ * A query as the query cache reports it in its events.
+ */
+type ObservedQuery = QueryCacheNotifyEvent['query'];
+
+/**
+ * The polling that the observers of a query in the UI are asking a data service
+ * for.
+ */
+type PollingDemand = {
+  readonly service: string;
+  readonly queryKey: QueryKey;
+  /**
+   * The smallest interval requested by an observer, in milliseconds.
+   */
+  readonly interval: number;
+  /**
+   * Whether any observer wants polling to continue while the UI is not focused.
+   */
+  continuesInBackground: boolean;
+  /**
+   * The timer that renews the polling lease once per interval.
+   */
+  timer?: ReturnType<typeof setInterval>;
+};
 
 /**
  * A narrower subset of the `Messenger` type, tailored to the messenger
@@ -72,6 +108,8 @@ type MessengerAdapter<DataServiceName extends string> = {
  *
  * This returns a wrapped version of TanStack Query's QueryClient interface. Note that while some methods such as `invalidateQueries` have support for data services, some such as `setQueryData` do not.
  *
+ * While a data service query is observed through this package's `useQuery` with a numeric `refetchInterval`, the client asks the data service to poll the query in the background by holding a polling lease (see `BaseDataService.acquirePollingLease`), which it renews once per interval and releases when the last such observer is removed. Polled data arrives through the `:cacheUpdated:${hash}` event. On any renewal where the data service reports that it is not polling the query (or does not support polling leases), the client refetches the query through the data service itself.
+ *
  * @param dataServices - A list of data services.
  * @param messenger - A messenger-like object with the following constraints: 1) the messenger must support the `call`, `subscribe` and `unsubscribe` methods; 2) all action handler arguments and event payloads must be JSON-compatible; 3) the messenger must minimally support actions that are scoped to the designated data services and must minimally support the `:cacheUpdated:${hash}` event scoped to the designated data services.
  * @param config - Optional query client configuration options.
@@ -92,6 +130,14 @@ export function createUIQueryClient<DataServiceNames extends readonly string[]>(
   // observer count publicly, so we count observers ourselves and only tear down
   // the messenger subscription once the last observer for a key is removed.
   const mutationObserverCounts = new Map<string, number>();
+
+  // Identifies this client to data services as the holder of its polling
+  // leases, so that two UI clients polling the same query hold separate leases.
+  const pollingLeaseHolderId = uuidV4();
+
+  // The polling this client is currently asking data services for, keyed by
+  // query hash.
+  const pollingDemands = new Map<string, PollingDemand>();
 
   /**
    * Check whether a name is one of the provided data service names.
@@ -216,6 +262,160 @@ export function createUIQueryClient<DataServiceNames extends readonly string[]>(
     },
   });
 
+  /**
+   * Work out what polling the observers of a query are asking for.
+   *
+   * @param query - The query.
+   * @returns The smallest interval requested by an enabled observer and whether
+   * any of those observers wants polling to continue while the UI is not
+   * focused, or null if no enabled observer is asking for polling.
+   */
+  function getRequestedPolling(
+    query: ObservedQuery,
+  ): Pick<PollingDemand, 'interval' | 'continuesInBackground'> | null {
+    let interval = Number.POSITIVE_INFINITY;
+    let continuesInBackground = false;
+
+    for (const observer of query.observers) {
+      const { enabled, meta, refetchIntervalInBackground } = observer.options;
+      const requestedInterval = meta?.[POLLING_INTERVAL_META_KEY];
+      const isEnabled =
+        (typeof enabled === 'function' ? enabled(query) : enabled) !== false;
+
+      if (
+        isEnabled &&
+        typeof requestedInterval === 'number' &&
+        Number.isFinite(requestedInterval) &&
+        requestedInterval > 0
+      ) {
+        interval = Math.min(interval, requestedInterval);
+        continuesInBackground ||= refetchIntervalInBackground === true;
+      }
+    }
+
+    return interval === Number.POSITIVE_INFINITY
+      ? null
+      : { interval, continuesInBackground };
+  }
+
+  /**
+   * Acquire or renew the polling lease for a query, so that the data service
+   * keeps polling it. If the data service is not polling the query, refetch the
+   * query through the data service instead, as an observer with a
+   * `refetchInterval` would. (That fetch is also what lets the data service
+   * learn the definition of the query and start polling it.)
+   *
+   * Does nothing while the UI is not focused, unless an observer has set
+   * `refetchIntervalInBackground`; the lease is then left to expire.
+   *
+   * @param hash - The hash of the query.
+   * @param demand - The polling to ask for.
+   */
+  async function renewPollingLease(
+    hash: string,
+    demand: PollingDemand,
+  ): Promise<void> {
+    if (!demand.continuesInBackground && !focusManager.isFocused()) {
+      return;
+    }
+
+    const { service, queryKey, interval } = demand;
+    const options: PollingLeaseOptions = {
+      holderId: pollingLeaseHolderId,
+      interval,
+    };
+    let isPolledByService = false;
+
+    try {
+      // The data service is called before anything is awaited, so that a lease
+      // acquired because an observer was added reaches the data service ahead
+      // of that observer's first fetch, which the data service learns the
+      // definition of the query from. Calling it inside an async function
+      // means that this function still yields before going on, even if the
+      // messenger throws.
+      const status = await (async (): Promise<unknown> =>
+        messenger.call(`${service}:acquirePollingLease`, queryKey, options))();
+      isPolledByService = isObject(status) && status.polling === true;
+    } catch (error) {
+      log(`Could not acquire polling lease from ${service}`, queryKey, error);
+    }
+
+    if (!isPolledByService && pollingDemands.get(hash) === demand) {
+      await client.refetchQueries(
+        { queryKey, exact: true, type: 'active' },
+        { cancelRefetch: false },
+      );
+    }
+  }
+
+  /**
+   * Bring the polling this client asks a data service for in line with what the
+   * observers of a query currently request: acquire a lease if polling is
+   * newly requested or the smallest requested interval changed, and release it
+   * if polling is no longer requested.
+   *
+   * @param service - The data service the query belongs to.
+   * @param query - The query.
+   * @param requestedPolling - The polling requested for the query, or null if
+   * there is none.
+   */
+  function syncPollingDemand(
+    service: string,
+    query: ObservedQuery,
+    requestedPolling: ReturnType<typeof getRequestedPolling>,
+  ): void {
+    const hash = query.queryHash;
+    const currentDemand = pollingDemands.get(hash);
+
+    if (requestedPolling?.interval === currentDemand?.interval) {
+      if (currentDemand && requestedPolling) {
+        currentDemand.continuesInBackground =
+          requestedPolling.continuesInBackground;
+      }
+      return;
+    }
+
+    clearInterval(currentDemand?.timer);
+
+    if (!requestedPolling) {
+      pollingDemands.delete(hash);
+      // The lease expires by itself if this does not get through.
+      Promise.resolve()
+        .then(() =>
+          messenger.call(
+            `${service}:releasePollingLease`,
+            query.queryKey,
+            pollingLeaseHolderId,
+          ),
+        )
+        .catch((error) =>
+          log(
+            `Could not release polling lease from ${service}`,
+            query.queryKey,
+            error,
+          ),
+        );
+      return;
+    }
+
+    const demand: PollingDemand = {
+      service,
+      // The query cache reports queries with their type parameters erased.
+      queryKey: query.queryKey as QueryKey,
+      ...requestedPolling,
+    };
+    const renew = (): void => {
+      renewPollingLease(hash, demand).catch(
+        // `renewPollingLease` handles the failures it can have.
+        // istanbul ignore next
+        (error) => log('Could not renew polling lease', query.queryKey, error),
+      );
+    };
+    demand.timer = setInterval(renew, demand.interval);
+    pollingDemands.set(hash, demand);
+    renew();
+  }
+
   const queryCache = client.getQueryCache();
   queryCache.subscribe((event) => {
     const { query } = event;
@@ -228,6 +428,18 @@ export function createUIQueryClient<DataServiceNames extends readonly string[]>(
 
     if (!service) {
       return;
+    }
+
+    if (
+      event.type === 'observerAdded' ||
+      event.type === 'observerRemoved' ||
+      event.type === 'observerOptionsUpdated'
+    ) {
+      syncPollingDemand(service, query, getRequestedPolling(query));
+    } else if (event.type === 'removed') {
+      // A query can be removed while it is still observed, for example by
+      // `QueryClient.clear`, in which case no observer is reported as removed.
+      syncPollingDemand(service, query, null);
     }
 
     if (

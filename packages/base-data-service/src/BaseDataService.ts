@@ -111,6 +111,34 @@ export type DataServiceInvalidateQueriesAction<ServiceName extends string> = {
 export type DataServiceActions<ServiceName extends string> =
   DataServiceInvalidateQueriesAction<ServiceName>;
 
+export type DataServiceAcquirePollingLeaseAction<ServiceName extends string> = {
+  type: `${ServiceName}:acquirePollingLease`;
+  handler: BaseDataService<
+    ServiceName,
+    BaseMessenger<ServiceName>
+  >['acquirePollingLease'];
+};
+
+export type DataServiceReleasePollingLeaseAction<ServiceName extends string> = {
+  type: `${ServiceName}:releasePollingLease`;
+  handler: BaseDataService<
+    ServiceName,
+    BaseMessenger<ServiceName>
+  >['releasePollingLease'];
+};
+
+/**
+ * The actions that every data service registers so that a caller which cannot
+ * hold a `PollingHandle`, such as a UI query client in another process, can
+ * keep a query polled.
+ *
+ * These are registered by `BaseDataService` whether or not the messenger type
+ * of the service lists them, so they are kept apart from `DataServiceActions`.
+ */
+export type DataServicePollingLeaseActions<ServiceName extends string> =
+  | DataServiceAcquirePollingLeaseAction<ServiceName>
+  | DataServiceReleasePollingLeaseAction<ServiceName>;
+
 type DataServiceAllowedActions =
   | StorageServiceGetItemAction
   | StorageServiceSetItemAction
@@ -194,6 +222,34 @@ export type PollingHandle = {
 };
 
 /**
+ * Options for leasing the polling of a query.
+ */
+export type PollingLeaseOptions = {
+  /**
+   * Identifies the caller holding the lease, for example one UI query client.
+   * A holder has at most one lease per query.
+   */
+  holderId: string;
+  /**
+   * How often to refetch the query, in milliseconds. This also sets how long
+   * the lease lasts; see `acquirePollingLease`.
+   */
+  interval: number;
+};
+
+/**
+ * What a data service reports when a polling lease is acquired or renewed.
+ */
+export type PollingLeaseStatus = {
+  /**
+   * Whether the service is polling the query. This is `false` while the
+   * service has not seen the definition of the query, which it learns when the
+   * query is fetched through the service.
+   */
+  polling: boolean;
+};
+
+/**
  * The polling loop for a single query, shared by every caller polling it.
  */
 type PollingLoop = {
@@ -202,15 +258,48 @@ type PollingLoop = {
    */
   readonly requestedIntervals: Map<PollingHandle, number>;
   /**
-   * Refetch the query, ignoring `staleTime`.
+   * Refetch the query, ignoring `staleTime`. Does nothing while the definition
+   * of the query is unknown.
    */
   readonly refetch: () => void;
+  /**
+   * Fetches the query, ignoring `staleTime`, using the definition it was last
+   * fetched with. Unset until the query is fetched through the service while
+   * this loop exists.
+   */
+  fetchFresh?: () => void;
   /**
    * The interval the timer is currently running at.
    */
   interval?: number;
   timer?: ReturnType<typeof setInterval>;
 };
+
+/**
+ * A lease on the polling of a query, held by a caller that cannot hold a
+ * `PollingHandle`.
+ */
+type PollingLease = {
+  readonly handle: PollingHandle;
+  readonly loop: PollingLoop;
+  readonly interval: number;
+  /**
+   * The timer that releases the lease unless it is renewed first.
+   */
+  expiryTimer?: ReturnType<typeof setTimeout>;
+};
+
+/**
+ * How long past two polling intervals a polling lease lasts, in milliseconds.
+ * A holder renews its lease once per interval, so a lease survives one missed
+ * renewal plus this allowance for late timers and slow transports.
+ */
+export const POLLING_LEASE_GRACE_PERIOD = inMilliseconds(5, Duration.Second);
+
+/**
+ * The longest delay that `setTimeout` supports, in milliseconds.
+ */
+const MAX_TIMER_DELAY = 2 ** 31 - 1;
 
 export class BaseDataService<
   ServiceName extends string,
@@ -247,6 +336,12 @@ export class BaseDataService<
    * The running polling loops, keyed by query hash.
    */
   readonly #pollingLoops = new Map<string, PollingLoop>();
+
+  /**
+   * The polling leases that have not been released or expired, keyed by holder
+   * and query hash.
+   */
+  readonly #pollingLeases = new Map<string, PollingLease>();
 
   constructor({
     name,
@@ -359,6 +454,28 @@ export class BaseDataService<
       `${this.name}:invalidateQueries`,
       this.invalidateQueries.bind(this),
     );
+    // The polling lease actions are registered whether or not the messenger
+    // type of the service lists them, so that every data service supports
+    // them. Each needs its own narrowly-typed messenger for the same reason as
+    // above.
+    (
+      messenger as unknown as Messenger<
+        ServiceName,
+        DataServiceAcquirePollingLeaseAction<ServiceName>
+      >
+    ).registerActionHandler(
+      `${this.name}:acquirePollingLease`,
+      this.acquirePollingLease.bind(this),
+    );
+    (
+      messenger as unknown as Messenger<
+        ServiceName,
+        DataServiceReleasePollingLeaseAction<ServiceName>
+      >
+    ).registerActionHandler(
+      `${this.name}:releasePollingLease`,
+      this.releasePollingLease.bind(this),
+    );
   }
 
   /**
@@ -392,6 +509,29 @@ export class BaseDataService<
     queryFn: QueryFunction<TQueryFnData, TQueryKey>;
     responseStruct?: TDataStruct;
   }): Promise<TData> {
+    const loop =
+      this.#pollingLoops.size > 0
+        ? this.#pollingLoops.get(this.#hashQueryKey(options.queryKey))
+        : undefined;
+
+    // A polling loop refetches its query with the definition the query was
+    // first fetched with while the loop existed. This is how a loop started
+    // from a query key alone (see `acquirePollingLease`) learns what to fetch.
+    if (loop && !loop.fetchFresh) {
+      loop.fetchFresh = (): void => {
+        // The outcome is recorded in the query cache either way, and the next
+        // interval fetches again, so a failure needs no handling here.
+        this.fetchQuery({
+          ...options,
+          queryFn,
+          responseStruct,
+          staleTime: 0,
+        }).catch((error) =>
+          log('Polling fetch failed', options.queryKey, error),
+        );
+      };
+    }
+
     return this.#queryClient.fetchQuery({
       ...options,
       queryFn: async (context) => {
@@ -413,9 +553,10 @@ export class BaseDataService<
    * the cache and does not stop the polling.
    *
    * Polling is reference counted per query: callers polling the same query key
-   * share one loop, which uses the query definition of the first caller, runs
-   * at the smallest interval currently requested and stops when the last
-   * handle is stopped. `destroy` stops all polling.
+   * (through this method or through `acquirePollingLease`) share one loop,
+   * which uses the query definition of the first caller, runs at the smallest
+   * interval currently requested and stops when the last handle is stopped and
+   * the last lease has ended. `destroy` stops all polling.
    *
    * @param options - The options defining the query, as taken by `fetchQuery`.
    * @param pollingOptions - The options for polling.
@@ -445,46 +586,108 @@ export class BaseDataService<
     },
     { interval }: PollingOptions,
   ): PollingHandle {
-    if (!Number.isFinite(interval) || interval <= 0) {
-      throw new Error(
-        `Polling interval must be a positive, finite number of milliseconds, but received: ${interval}.`,
+    const { loop, handle } = this.#joinPollingLoop(
+      this.#hashQueryKey(options.queryKey),
+      interval,
+    );
+
+    if (!loop.fetchFresh) {
+      // This is the first caller to define the query for this loop. Fetching
+      // it records the definition on the loop (see `fetchQuery`). The outcome
+      // is recorded in the query cache either way, and the next interval
+      // fetches again, so a failure needs no handling here.
+      this.fetchQuery(options).catch((error) =>
+        log('Polling fetch failed', options.queryKey, error),
       );
-    }
-
-    const { queryHash } = this.#queryClient.defaultQueryOptions({
-      queryKey: options.queryKey,
-    });
-    const existingLoop = this.#pollingLoops.get(queryHash);
-
-    const poll = (fetchOptions: typeof options): void => {
-      // The outcome is recorded in the query cache either way, and the next
-      // interval fetches again, so a failure needs no handling here.
-      this.fetchQuery(fetchOptions).catch((error) =>
-        log('Polling fetch failed', queryHash, error),
-      );
-    };
-
-    const loop: PollingLoop = existingLoop ?? {
-      requestedIntervals: new Map(),
-      refetch: () => poll({ ...options, staleTime: 0 }),
-    };
-    this.#pollingLoops.set(queryHash, loop);
-
-    const handle: PollingHandle = {
-      stop: () => {
-        if (loop.requestedIntervals.delete(handle)) {
-          this.#schedulePolling(queryHash, loop);
-        }
-      },
-    };
-    loop.requestedIntervals.set(handle, interval);
-    this.#schedulePolling(queryHash, loop);
-
-    if (!existingLoop) {
-      poll(options);
     }
 
     return handle;
+  }
+
+  /**
+   * Keep a query polled on behalf of a caller that cannot hold a
+   * `PollingHandle`, such as a UI query client in another process, for a
+   * limited time.
+   *
+   * The caller names the query by its key alone. The service polls it with the
+   * definition (query function, response struct and other options) that the
+   * query is fetched with through the service, so the method that the query
+   * key names needs no extra code to be polled. Until the query has been
+   * fetched that way the lease is held but nothing is fetched, and `polling`
+   * is `false` in the result; the caller is expected to fetch the query
+   * through the service as usual, which is what starts the polling.
+   *
+   * A lease shares the polling loop of its query with every other lease and
+   * with every `startPolling` handle for the same query, and counts toward the
+   * smallest-interval rule in the same way.
+   *
+   * A lease lasts for two intervals plus `POLLING_LEASE_GRACE_PERIOD`. Calling
+   * this again with the same `holderId` and query key renews it (and changes
+   * its interval, if a different one is given), so a holder that renews once
+   * per interval keeps the query polled, and the lease of a holder that
+   * disappears without calling `releasePollingLease` expires by itself.
+   *
+   * @param queryKey - The key of the query to poll. It must name an action of
+   * this service.
+   * @param options - The options for the lease.
+   * @param options.holderId - Identifies the caller holding the lease.
+   * @param options.interval - How often to refetch the query, in milliseconds.
+   * @returns Whether the service is polling the query.
+   * @throws If the query key does not belong to this service, if the holder ID
+   * is not a non-empty string, or if the interval is not a positive, finite
+   * number.
+   */
+  acquirePollingLease(
+    queryKey: QueryKey,
+    { holderId, interval }: PollingLeaseOptions,
+  ): PollingLeaseStatus {
+    if (
+      !Array.isArray(queryKey) ||
+      typeof queryKey[0] !== 'string' ||
+      !queryKey[0].startsWith(`${this.name}:`)
+    ) {
+      throw new Error(
+        `Polling leases must be for a query key that starts with an action of ${this.name}.`,
+      );
+    }
+
+    if (typeof holderId !== 'string' || holderId.length === 0) {
+      throw new Error('Polling lease holder ID must be a non-empty string.');
+    }
+
+    const queryHash = this.#hashQueryKey(queryKey);
+    const leaseKey = this.#getPollingLeaseKey(holderId, queryHash);
+    const existingLease = this.#pollingLeases.get(leaseKey);
+    let lease = existingLease;
+
+    if (lease?.interval !== interval) {
+      // Join at the new interval before leaving at the old one, so that the
+      // loop (and the query definition it holds) survives the change.
+      lease = { ...this.#joinPollingLoop(queryHash, interval), interval };
+      existingLease?.handle.stop();
+      this.#pollingLeases.set(leaseKey, lease);
+    }
+
+    clearTimeout(existingLease?.expiryTimer);
+    lease.expiryTimer = setTimeout(
+      () => this.#releasePollingLease(leaseKey),
+      Math.min(2 * interval + POLLING_LEASE_GRACE_PERIOD, MAX_TIMER_DELAY),
+    );
+
+    return { polling: lease.loop.fetchFresh !== undefined };
+  }
+
+  /**
+   * Release a polling lease before it expires. Does nothing if the holder has
+   * no lease for the query.
+   *
+   * @param queryKey - The key of the query the lease is for.
+   * @param holderId - Identifies the caller holding the lease.
+   */
+  releasePollingLease(queryKey: QueryKey, holderId: string): void {
+    this.#releasePollingLease(
+      this.#getPollingLeaseKey(holderId, this.#hashQueryKey(queryKey)),
+    );
   }
 
   /**
@@ -703,6 +906,10 @@ export class BaseDataService<
    * by any subclasses to clean up any additional connections or events.
    */
   destroy(): void {
+    for (const lease of this.#pollingLeases.values()) {
+      clearTimeout(lease.expiryTimer);
+    }
+    this.#pollingLeases.clear();
     for (const loop of this.#pollingLoops.values()) {
       // Emptying the loop turns any handle still held by a caller into a no-op.
       loop.requestedIntervals.clear();
@@ -722,6 +929,84 @@ export class BaseDataService<
     this.#queryClient.clear();
     this.messenger.clearSubscriptions();
     this.messenger.clearActions();
+  }
+
+  /**
+   * Hash a query key in the same way as the query cache.
+   *
+   * @param queryKey - The query key.
+   * @returns The hash of the query key.
+   */
+  #hashQueryKey(queryKey: QueryKey): string {
+    return this.#queryClient.defaultQueryOptions({ queryKey }).queryHash;
+  }
+
+  /**
+   * Add a caller to the polling loop of a query, creating the loop if this is
+   * the first caller.
+   *
+   * @param queryHash - The hash of the query to poll.
+   * @param interval - How often the caller wants the query refetched, in
+   * milliseconds.
+   * @returns The loop, and a handle for removing the caller from it.
+   * @throws If the interval is not a positive, finite number.
+   */
+  #joinPollingLoop(
+    queryHash: string,
+    interval: number,
+  ): { loop: PollingLoop; handle: PollingHandle } {
+    if (!Number.isFinite(interval) || interval <= 0) {
+      throw new Error(
+        `Polling interval must be a positive, finite number of milliseconds, but received: ${interval}.`,
+      );
+    }
+
+    const loop: PollingLoop = this.#pollingLoops.get(queryHash) ?? {
+      requestedIntervals: new Map(),
+      refetch: () => loop.fetchFresh?.(),
+    };
+    this.#pollingLoops.set(queryHash, loop);
+
+    const handle: PollingHandle = {
+      stop: () => {
+        if (loop.requestedIntervals.delete(handle)) {
+          this.#schedulePolling(queryHash, loop);
+        }
+      },
+    };
+    loop.requestedIntervals.set(handle, interval);
+    this.#schedulePolling(queryHash, loop);
+
+    return { loop, handle };
+  }
+
+  /**
+   * Get the key under which the polling lease of a holder for a query is
+   * stored.
+   *
+   * @param holderId - Identifies the caller holding the lease.
+   * @param queryHash - The hash of the query the lease is for.
+   * @returns The key.
+   */
+  #getPollingLeaseKey(holderId: string, queryHash: string): string {
+    return JSON.stringify([holderId, queryHash]);
+  }
+
+  /**
+   * End a polling lease, if it still exists.
+   *
+   * @param leaseKey - The key the lease is stored under.
+   */
+  #releasePollingLease(leaseKey: string): void {
+    const lease = this.#pollingLeases.get(leaseKey);
+
+    if (!lease) {
+      return;
+    }
+
+    clearTimeout(lease.expiryTimer);
+    lease.handle.stop();
+    this.#pollingLeases.delete(leaseKey);
   }
 
   /**
