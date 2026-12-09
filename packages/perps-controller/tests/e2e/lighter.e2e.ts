@@ -46,7 +46,14 @@ import type {
   PerpsAccountSigner,
   PerpsPlatformDependencies,
 } from '../../src/types/index.js';
-import type { LighterSignerBridge } from '../../src/types/lighter-types.js';
+import type {
+  LighterEditableOrder,
+  LighterSignerBridge,
+} from '../../src/types/lighter-types.js';
+import {
+  cancelExactOrder,
+  isActiveLighterOrderStatus,
+} from './lighter/exactOrderCleanup.js';
 import { createNodeWasmBridge } from './lighter/nodeWasmBridge.js';
 
 // lighter-python's public dummy testnet key (examples/system_setup.py) —
@@ -1234,22 +1241,34 @@ async function phaseEditOrder(result: PhaseResult): Promise<void> {
   let clientOrderId: string | undefined;
   let venueOrderId: string | null = null;
   let authToken: string | undefined;
-  const resolveVenueOrderId = async (): Promise<string | null> => {
+  // Lossless exact-order read: the account-wide open-order read rejects
+  // venue IDs beyond the safe-integer range.
+  const readOwnOrder = async (): Promise<LighterEditableOrder | undefined> => {
     if (!clientOrderId || !authToken) {
-      return null;
+      return undefined;
     }
     const { orders } = await client.getEditableOrders(
       ACCOUNT_INDEX,
       authToken,
       [clientOrderId],
     );
-    const row = orders.find(
+    return orders.find(
       (order) => String(order.clientOrderIndex) === clientOrderId,
     );
+  };
+  const resolveVenueOrderId = async (): Promise<string | null> => {
+    const row = await readOwnOrder();
     return row ? String(row.orderIndex) : null;
   };
-  const isOpen = async (orderId: string): Promise<boolean> =>
-    (await provider.getOpenOrders()).some((order) => order.orderId === orderId);
+  const restsAt = (
+    row: LighterEditableOrder | undefined,
+    orderId: string,
+    price: number,
+  ): boolean =>
+    row !== undefined &&
+    String(row.orderIndex) === orderId &&
+    isActiveLighterOrderStatus(row.status) &&
+    Math.abs(parseFloat(row.price) - price) < 0.01 * price;
 
   try {
     try {
@@ -1288,14 +1307,8 @@ async function phaseEditOrder(result: PhaseResult): Promise<void> {
       result.editOrder = { clientOrderId, venueOrderId: restingOrderId };
       await poll(
         'resting order visible',
-        async () => await provider.getOpenOrders(),
-        (orders) =>
-          orders.some(
-            (order) =>
-              order.orderId === restingOrderId &&
-              Math.abs(parseFloat(order.price) - restingPrice) <
-                0.01 * restingPrice,
-          ),
+        readOwnOrder,
+        (row) => restsAt(row, restingOrderId, restingPrice),
         45_000,
       );
 
@@ -1319,14 +1332,8 @@ async function phaseEditOrder(result: PhaseResult): Promise<void> {
       // Native modify keeps the venue order id.
       await poll(
         'order shows the edited price',
-        async () => await provider.getOpenOrders(),
-        (orders) =>
-          orders.some(
-            (order) =>
-              order.orderId === restingOrderId &&
-              Math.abs(parseFloat(order.price) - editedPrice) <
-                0.01 * editedPrice,
-          ),
+        readOwnOrder,
+        (row) => restsAt(row, restingOrderId, editedPrice),
         45_000,
       );
       check(result, 'edited price visible on the same venue order', true);
@@ -1335,25 +1342,27 @@ async function phaseEditOrder(result: PhaseResult): Promise<void> {
       venueOrderId ??= await resolveVenueOrderId().catch(() => null);
       if (venueOrderId) {
         const orderId = venueOrderId;
-        if (await isOpen(orderId)) {
-          const canceled = await provider.cancelOrder({
-            orderId,
-            symbol: MARKET,
-          });
+        const cleanup = await cancelExactOrder(
+          async () => (await readOwnOrder())?.status,
+          async () => await provider.cancelOrder({ orderId, symbol: MARKET }),
+        );
+        result.editCleanup = cleanup;
+        if (cleanup.canceled) {
           check(
             result,
             'cleanup cancel succeeds',
-            canceled.success,
-            canceled.error,
+            cleanup.canceled.success,
+            cleanup.canceled.error,
           );
         }
-        await poll(
-          'edited order absent from open orders',
-          async () => await isOpen(orderId),
-          (open) => !open,
+        const final = await poll(
+          'edited order no longer active',
+          readOwnOrder,
+          (row) => row !== undefined && !isActiveLighterOrderStatus(row.status),
           45_000,
         );
-        check(result, 'edited order absent from open orders', true);
+        result.editFinalStatus = final?.status;
+        check(result, 'edited order no longer active (exact read)', true);
       } else if (clientOrderId) {
         check(result, 'placed order resolved for cleanup', false);
       }
