@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Route `fetchHistoricalCandles` by `providerId` and support it in `AggregatedPerpsProvider`, so historical candles load in multi-provider mode. ([#PR_NUMBER](https://github.com/MetaMask/core/pull/PR_NUMBER))
 - Use the live Lighter mainnet and testnet explorers for account links. ([#11986](https://github.com/MetaMask/core/pull/11986))
 - Reject invalid account scopes on direct Lighter history reads, even in best-effort mode. Lighter funding also rejects inverted time ranges and pages that are not ordered newest first. ([#11986](https://github.com/MetaMask/core/pull/11986))
 - Public batch cancellation includes active HyperLiquid Chase handles even when no child is visible in the venue's open orders. ([#11887](https://github.com/MetaMask/core/pull/11887))
