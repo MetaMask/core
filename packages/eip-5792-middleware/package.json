@@ -62,7 +62,7 @@
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
-    "@metamask/keyring-controller": "^28.2.2",
+    "@metamask/keyring-controller": "^28.3.0",
     "@metamask/rpc-errors": "^7.0.3",
     "@typescript/native": "npm:typescript@^7.0.2",
     "klona": "^2.0.6",
