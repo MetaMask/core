@@ -5,16 +5,16 @@ import type {
   BindingMigrator,
   BindingMigratorStatus,
 } from '@metamask/money-account-utils';
+import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
 import type { Hex } from '@metamask/utils';
 
-import type { KeyringControllerSignPersonalMessageAction } from './RampsController.js';
 import type {
   RampsControllerGetStateAction,
   RampsControllerGetVbaMigrationOwnershipMessageAction,
   RampsControllerGetVbaMigrationStatusAction,
   RampsControllerSubmitVbaMigrationAction,
 } from './RampsController-method-action-types.js';
-import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
+import type { KeyringControllerSignPersonalMessageAction } from './RampsController.js';
 
 export const VBA_BINDING_MIGRATOR_ID = 'vba';
 
@@ -136,7 +136,10 @@ async function reconcile(
 
   // If a submission was attempted and status is still awaiting_signature,
   // the previous outcome was unknown. Wait before trying again.
-  if (record?.submitAttemptedAt && proxyStatus.status === 'awaiting_signature') {
+  if (
+    record?.submitAttemptedAt &&
+    proxyStatus.status === 'awaiting_signature'
+  ) {
     // A previous submission is in-flight or outcome unknown; don't sign again yet
     return { status: 'pending', reason: 'submission_in_flight' };
   }

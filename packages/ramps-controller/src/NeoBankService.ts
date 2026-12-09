@@ -1402,7 +1402,12 @@ export class NeoBankService extends BaseDataService<
     currentAddress: string;
   }): Promise<{
     migrationId: string;
-    status: 'not_required' | 'awaiting_signature' | 'processing' | 'completed' | 'blocked';
+    status:
+      | 'not_required'
+      | 'awaiting_signature'
+      | 'processing'
+      | 'completed'
+      | 'blocked';
     reason?: string;
     autoramps?: Array<{
       id: string;
@@ -1418,13 +1423,10 @@ export class NeoBankService extends BaseDataService<
       staleTime: 0,
       gcTime: 0,
       queryFn: async () =>
-        this.#getJson(
-          `v1/vba-migrations/${encodeURIComponent(migrationId)}`,
-          {
-            previousAddress,
-            currentAddress,
-          },
-        ),
+        this.#getJson(`v1/vba-migrations/${encodeURIComponent(migrationId)}`, {
+          previousAddress,
+          currentAddress,
+        }),
     });
   }
 
@@ -1485,7 +1487,12 @@ export class NeoBankService extends BaseDataService<
     };
   }): Promise<{
     migrationId: string;
-    status: 'not_required' | 'awaiting_signature' | 'processing' | 'completed' | 'blocked';
+    status:
+      | 'not_required'
+      | 'awaiting_signature'
+      | 'processing'
+      | 'completed'
+      | 'blocked';
     reason?: string;
     autoramps?: Array<{
       id: string;
@@ -1493,7 +1500,8 @@ export class NeoBankService extends BaseDataService<
       moonpayStatus: string;
     }>;
   }> {
-    const { migrationId, previousAddress, currentAddress, ownershipProof } = params;
+    const { migrationId, previousAddress, currentAddress, ownershipProof } =
+      params;
     const idempotencyKey = `vba-migration:${migrationId}`;
     return this.executeMutation({
       mutationKey: [`${this.name}:submitVbaMigration`, migrationId],

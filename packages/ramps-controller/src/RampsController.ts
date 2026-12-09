@@ -939,7 +939,13 @@ export type RampsControllerState = {
  * Persisted state for one VBA migration.
  */
 export type VbaMigrationRecord = {
-  status: 'not_started' | 'submitting' | 'processing' | 'completed' | 'not_required' | 'blocked';
+  status:
+    | 'not_started'
+    | 'submitting'
+    | 'processing'
+    | 'completed'
+    | 'not_required'
+    | 'blocked';
   /**
    * Set BEFORE the submit request goes out. Marks "outcome unknown" so a
    * retry queries status first rather than signing again.
@@ -5019,7 +5025,12 @@ export class RampsController extends BaseController<
     currentAddress: string;
   }): Promise<{
     migrationId: string;
-    status: 'not_required' | 'awaiting_signature' | 'processing' | 'completed' | 'blocked';
+    status:
+      | 'not_required'
+      | 'awaiting_signature'
+      | 'processing'
+      | 'completed'
+      | 'blocked';
     reason?: string;
     autoramps?: Array<{
       id: string;
@@ -5041,7 +5052,7 @@ export class RampsController extends BaseController<
         status: 'not_started',
         lastCheckedAt: Date.now(),
       };
-      
+
       if (proxyStatus.status === 'completed') {
         record.status = 'completed';
       } else if (proxyStatus.status === 'not_required') {
@@ -5107,7 +5118,12 @@ export class RampsController extends BaseController<
     };
   }): Promise<{
     migrationId: string;
-    status: 'not_required' | 'awaiting_signature' | 'processing' | 'completed' | 'blocked';
+    status:
+      | 'not_required'
+      | 'awaiting_signature'
+      | 'processing'
+      | 'completed'
+      | 'blocked';
     reason?: string;
     autoramps?: Array<{
       id: string;

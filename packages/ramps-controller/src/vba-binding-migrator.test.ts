@@ -4,17 +4,16 @@ import type { BindingMigrationContext } from '@metamask/money-account-utils';
 import type { Hex } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { VbaMigrationRecord } from './RampsController.js';
+import { getDefaultRampsControllerState } from './RampsController.js';
+import type { RampsControllerState } from './RampsController.js';
 import {
   createVbaBindingMigrator,
   VBA_BINDING_MIGRATOR_ID,
 } from './vba-binding-migrator.js';
 import type { VbaBindingMigratorMessenger } from './vba-binding-migrator.js';
-import type { VbaMigrationRecord } from './RampsController.js';
-import { getDefaultRampsControllerState } from './RampsController.js';
-import type { RampsControllerState } from './RampsController.js';
 
-const MONEY_ACCOUNT_ADDRESS: Hex =
-  '0x00000000000000000000000000000000000000AA';
+const MONEY_ACCOUNT_ADDRESS: Hex = '0x00000000000000000000000000000000000000AA';
 
 const MPC_ADDRESS: Hex = '0x00000000000000000000000000000000000000BB';
 
@@ -52,7 +51,7 @@ function buildMessenger(): {
   updateState: (updates: Partial<RampsControllerState>) => void;
 } {
   const state = getDefaultRampsControllerState();
-  
+
   const mockActions = {
     getState: vi.fn<() => RampsControllerState>(() => state),
     getVbaMigrationStatus: vi.fn(),
@@ -318,7 +317,7 @@ describe('createVbaBindingMigrator', () => {
 
     it('resumes migration when kill switch turns back on', async () => {
       const { messenger, mockActions } = buildMessenger();
-      
+
       // First run: kill switch off
       mockActions.getFeatureFlagState.mockReturnValue({
         rampsVbaMigration: { enabled: false },
@@ -457,7 +456,9 @@ describe('createVbaBindingMigrator', () => {
       migrator.getStatus(CONTEXT);
 
       expect(mockActions.getVbaMigrationStatus).not.toHaveBeenCalled();
-      expect(mockActions.getVbaMigrationOwnershipMessage).not.toHaveBeenCalled();
+      expect(
+        mockActions.getVbaMigrationOwnershipMessage,
+      ).not.toHaveBeenCalled();
       expect(mockActions.submitVbaMigration).not.toHaveBeenCalled();
     });
   });
