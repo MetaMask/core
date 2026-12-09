@@ -1226,7 +1226,8 @@ async function phaseEditOrder(result: PhaseResult): Promise<void> {
   const priceDecimals = meta.supportedPriceDecimals;
   const restingPrice = Number((lastPrice * 0.6).toFixed(priceDecimals));
   const editedPrice = Number((lastPrice * 0.55).toFixed(priceDecimals));
-  const size = computeLighterMinOrderSize(meta, restingPrice);
+  // Size for the lower edited price so both prices meet the venue minimum.
+  const size = computeLighterMinOrderSize(meta, editedPrice);
 
   const placed = await provider.placeOrder({
     symbol: MARKET,
@@ -1260,40 +1261,45 @@ async function phaseEditOrder(result: PhaseResult): Promise<void> {
     return;
   }
 
-  const edited = await provider.editOrder({
-    orderId,
-    newOrder: {
-      symbol: MARKET,
-      isBuy: true,
-      size: String(size),
-      orderType: 'limit',
-      price: String(editedPrice),
-    },
-  });
-  check(result, 'editOrder succeeds', Boolean(edited.success), edited.error);
-
   let editedOrderId: string | null = null;
-  await poll(
-    'order shows the edited price',
-    async () => await provider.getOpenOrders(),
-    (orders) =>
-      orders.some((order) => {
-        if (
-          order.symbol === MARKET &&
-          Math.abs(parseFloat(order.price) - editedPrice) < 0.01 * editedPrice
-        ) {
-          editedOrderId = order.orderId;
-          return true;
-        }
-        return false;
-      }),
-    45_000,
-  );
-  check(result, 'edited price visible in open orders', editedOrderId !== null);
+  try {
+    const edited = await provider.editOrder({
+      orderId,
+      newOrder: {
+        symbol: MARKET,
+        isBuy: true,
+        size: String(size),
+        orderType: 'limit',
+        price: String(editedPrice),
+      },
+    });
+    check(result, 'editOrder succeeds', Boolean(edited.success), edited.error);
 
-  if (editedOrderId) {
+    await poll(
+      'order shows the edited price',
+      async () => await provider.getOpenOrders(),
+      (orders) =>
+        orders.some((order) => {
+          if (
+            order.symbol === MARKET &&
+            Math.abs(parseFloat(order.price) - editedPrice) < 0.01 * editedPrice
+          ) {
+            editedOrderId = order.orderId;
+            return true;
+          }
+          return false;
+        }),
+      45_000,
+    );
+    check(
+      result,
+      'edited price visible in open orders',
+      editedOrderId !== null,
+    );
+  } finally {
+    // A failed edit leaves the original order resting; cancel whichever exists.
     const canceled = await provider.cancelOrder({
-      orderId: editedOrderId,
+      orderId: editedOrderId ?? orderId,
       symbol: MARKET,
     });
     check(result, 'cleanup cancel succeeds', canceled.success, canceled.error);
