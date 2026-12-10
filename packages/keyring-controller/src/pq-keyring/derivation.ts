@@ -1,8 +1,8 @@
 import { deriveErc8499KeySeed } from '../erc-8499.js';
 import type { PQKeyPair, PQSignatureAlgorithm } from './algorithm.js';
 
-/** Length of the seed of every key type defined here. */
-const SEED_LENGTH = 32;
+/** Default length of the key generation seed. */
+const DEFAULT_SEED_LENGTH = 32;
 
 /** Definer prefix of the key types defined here, as ERC-8499 requires. */
 const KEY_TYPE_DEFINER = 'metamask.io';
@@ -46,6 +46,11 @@ export async function derivePQKeyPair(
   keyType: string,
 ): Promise<PQKeyPair> {
   return await algorithm.keygen(
-    deriveErc8499KeySeed({ account, keyType, length: SEED_LENGTH, root }),
+    deriveErc8499KeySeed({
+      account,
+      keyType,
+      length: algorithm.seedLength ?? DEFAULT_SEED_LENGTH,
+      root,
+    }),
   );
 }

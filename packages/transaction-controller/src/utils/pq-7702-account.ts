@@ -21,7 +21,8 @@ export const PQ_7702_ACCOUNT_CONFIG = {
    */
   authenticatorAddresses: {
     'ML-DSA-44 Keyring': '0x644fAd4B11768342CDa03a9aE42CeF49e3a4bd5F',
-    'leanSPHINCS Keyring': '0x345aAf9D8b1c9b747865B12C33ae7f011039E5DB',
+    'leanSPHINCS Keyring': '0x918df38365496d7f930650869494eDC5594771b7',
+    'SLH-DSA-SHA2-128s Keyring': '0x3e0829019E87dEE11C77d4622bCA9a9DccBaE49c',
   } as Record<string, Hex>,
 
   /**
@@ -49,7 +50,7 @@ export const PQ_7702_ACCOUNT_CONFIG = {
   } as Record<Hex, Hex>,
 
   /** Gas limits of the VERIFY frame (mempool cap is 100k execution). */
-  verifyFrameGas: { execution: 90_000, state: 0 },
+  verifyFrameGas: { execution: 130_000, state: 0 },
 };
 
 /**

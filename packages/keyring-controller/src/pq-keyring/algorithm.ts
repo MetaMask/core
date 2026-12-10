@@ -1,9 +1,9 @@
 /** Post-quantum signature algorithm used by the keyring. */
 export type PQSignatureAlgorithm = {
   /**
-   * Generate a key pair deterministically from a 32-byte seed.
+   * Generate a key pair deterministically from a seed.
    *
-   * @param seed - 32-byte seed.
+   * @param seed - Seed of {@link PQSignatureAlgorithm.seedLength} bytes.
    * @returns Key pair.
    */
   keygen: (seed: Uint8Array) => PQKeyPair | Promise<PQKeyPair>;
@@ -16,6 +16,9 @@ export type PQSignatureAlgorithm = {
 
   /** Algorithm name, e.g. `ML-DSA-44`, identifying it across controllers. */
   name: string;
+
+  /** Length of the key generation seed in bytes. Defaults to 32. */
+  seedLength?: number;
 
   /**
    * Sign a message.

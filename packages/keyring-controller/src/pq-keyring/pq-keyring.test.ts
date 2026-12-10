@@ -1,23 +1,29 @@
 import { hexToBytes } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import { ml_dsa44 as mlDsa44 } from '@noble/post-quantum/ml-dsa.js';
-import { readFile } from 'node:fs/promises';
+import { slh_dsa_sha2_128s as slhDsaSha2128s } from '@noble/post-quantum/slh-dsa.js';
 import { describe, expect, it } from 'vitest';
 
 import {
   LEAN_SPHINCS_KEYRING_TYPE,
   LeanSPHINCSKeyring,
+  leanSphincsVerify,
 } from '../lean-sphincs-keyring/index.js';
 import {
   ML_DSA_44_KEYRING_TYPE,
   MLDSA44Keyring,
 } from '../ml-dsa-44-keyring/index.js';
+import {
+  SLH_DSA_KEYRING_TYPE,
+  SLHDSAKeyring,
+} from '../slh-dsa-keyring/index.js';
 import { getPQAccountAddress } from './account-address.js';
 import type { PQSignatureAlgorithm } from './algorithm.js';
 import { PQKeyring } from './pq-keyring.js';
 
-const LEAN_SPHINCS_AUTHENTICATOR = '0x345aAf9D8b1c9b747865B12C33ae7f011039E5DB';
+const LEAN_SPHINCS_AUTHENTICATOR = '0x918df38365496d7f930650869494eDC5594771b7';
 const ML_DSA_44_AUTHENTICATOR = '0x644fAd4B11768342CDa03a9aE42CeF49e3a4bd5F';
+const SLH_DSA_AUTHENTICATOR = '0x3e0829019E87dEE11C77d4622bCA9a9DccBaE49c';
 
 const ADDRESS_MOCK = '0x00000000000000000000000000000000000000aa';
 
@@ -64,17 +70,6 @@ const SEED_ALGORITHM_MOCK: PQSignatureAlgorithm = {
 };
 
 /**
- * Load the leanSPHINCS WebAssembly module fixture.
- *
- * @returns Module bytes.
- */
-async function loadWasm(): Promise<Buffer> {
-  return await readFile(
-    new URL('../../tests/fixtures/lean-sphincs.wasm', import.meta.url),
-  );
-}
-
-/**
  * Add the mock root to a keyring, then deserialize it.
  *
  * @param keyring - Keyring.
@@ -116,9 +111,9 @@ describe('PQKeyring', () => {
     expect(MLDSA44Keyring.type).toBe(ML_DSA_44_KEYRING_TYPE);
     expect(new MLDSA44Keyring().type).toBe(ML_DSA_44_KEYRING_TYPE);
     expect(LeanSPHINCSKeyring.type).toBe(LEAN_SPHINCS_KEYRING_TYPE);
-    expect(new LeanSPHINCSKeyring({ loadWasm }).type).toBe(
-      LEAN_SPHINCS_KEYRING_TYPE,
-    );
+    expect(new LeanSPHINCSKeyring().type).toBe(LEAN_SPHINCS_KEYRING_TYPE);
+    expect(SLHDSAKeyring.type).toBe(SLH_DSA_KEYRING_TYPE);
+    expect(new SLHDSAKeyring().type).toBe(SLH_DSA_KEYRING_TYPE);
   });
 
   it('derives the same accounts from the same root', async () => {
@@ -170,7 +165,7 @@ describe('PQKeyring', () => {
 
   it('uses independent keys per algorithm', async () => {
     const mlDsa = await createKeyring();
-    const leanSPHINCS = await withRoot(new LeanSPHINCSKeyring({ loadWasm }));
+    const leanSPHINCS = await withRoot(new LeanSPHINCSKeyring());
 
     const [mlDsaAddress] = await mlDsa.addAccounts(1);
     const [leanSPHINCSAddress] = await leanSPHINCS.addAccounts(1);
@@ -179,7 +174,7 @@ describe('PQKeyring', () => {
   });
 
   it('signs with leanSPHINCS', async () => {
-    const keyring = await withRoot(new LeanSPHINCSKeyring({ loadWasm }));
+    const keyring = await withRoot(new LeanSPHINCSKeyring());
     const [address] = await keyring.addAccounts(1);
     const publicKey = await keyring.getFramePublicKey(address);
 
@@ -188,11 +183,36 @@ describe('PQKeyring', () => {
       HASH_MOCK,
     );
 
-    expect(hexToBytes(publicKey)).toHaveLength(32);
-    expect(hexToBytes(signature)).toHaveLength(7740);
+    const message = new Uint8Array(36);
+    message.set(hexToBytes(HASH_MOCK));
+
+    expect(hexToBytes(publicKey)).toHaveLength(36);
+    expect(
+      leanSphincsVerify(hexToBytes(publicKey), message, hexToBytes(signature)),
+    ).toBe(true);
     expect(getPQAccountAddress(publicKey, LEAN_SPHINCS_AUTHENTICATOR)).toBe(
       address,
     );
+  });
+
+  it('signs with SLH-DSA-SHA2-128s', async () => {
+    const keyring = await withRoot(new SLHDSAKeyring());
+    const [address] = await keyring.addAccounts(1);
+    const publicKey = await keyring.getFramePublicKey(address);
+
+    const signature = await keyring.signFrameTransactionHash(
+      address,
+      HASH_MOCK,
+    );
+
+    expect(
+      slhDsaSha2128s.verify(
+        hexToBytes(signature),
+        hexToBytes(HASH_MOCK),
+        hexToBytes(publicKey),
+      ),
+    ).toBe(true);
+    expect(getPQAccountAddress(publicKey, SLH_DSA_AUTHENTICATOR)).toBe(address);
   });
 
   it('signs for linked accounts with independent keys', async () => {

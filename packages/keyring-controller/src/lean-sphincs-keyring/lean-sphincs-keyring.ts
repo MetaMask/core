@@ -1,24 +1,19 @@
 import { PQKeyring } from '../pq-keyring/index.js';
-import { createLeanSPHINCSAlgorithm } from './lean-sphincs-algorithm.js';
+import { LEAN_SPHINCS } from './lean-sphincs-algorithm.js';
 
 /** leanSPHINCS keyring type. */
 export const LEAN_SPHINCS_KEYRING_TYPE = 'leanSPHINCS Keyring';
 
 /** EIP-8130 Keystore authenticator of leanSPHINCS keys. */
-const LEAN_SPHINCS_AUTHENTICATOR = '0x345aAf9D8b1c9b747865B12C33ae7f011039E5DB';
+const LEAN_SPHINCS_AUTHENTICATOR = '0x918df38365496d7f930650869494eDC5594771b7';
 
 /** Post-quantum keyring using leanSPHINCS. */
 export class LeanSPHINCSKeyring extends PQKeyring {
   static type = LEAN_SPHINCS_KEYRING_TYPE;
 
-  constructor({
-    loadWasm,
-  }: {
-    /** Load the leanSPHINCS WebAssembly module or its bytes. */
-    loadWasm: () => Promise<BufferSource | WebAssembly.Module>;
-  }) {
+  constructor() {
     super({
-      algorithm: createLeanSPHINCSAlgorithm(loadWasm),
+      algorithm: LEAN_SPHINCS,
       authenticator: LEAN_SPHINCS_AUTHENTICATOR,
       type: LEAN_SPHINCS_KEYRING_TYPE,
     });

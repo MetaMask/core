@@ -16,11 +16,11 @@ import {
 
 const FROM_MOCK = '0x1234567890123456789012345678901234567890';
 const KEYSTORE_MOCK = '0x813012Bd8D971928475235BBac6F0488c4A100AC';
-const LEAN_SPHINCS_AUTHENTICATOR = '0x345aAf9D8b1c9b747865B12C33ae7f011039E5DB';
+const LEAN_SPHINCS_AUTHENTICATOR = '0x918df38365496d7f930650869494eDC5594771b7';
 const LEAN_SPHINCS_KEYRING_TYPE = 'leanSPHINCS Keyring';
 const ML_DSA_44_KEYRING_TYPE = 'ML-DSA-44 Keyring';
 const DIGEST_MOCK =
-  '0xe738cde7c98dd1c17b48f324db183dd2bf82ee4f28e69eaecb92136b86f3a7b3';
+  '0x500488282385fbbd2d40e253626ba62ff4ac70e72f120e71a6f3592975b2f8fb';
 const SIGNATURE_MOCK: Hex = `0x${'ab'.repeat(65)}`;
 
 describe('PQ EIP-7702 account utils', () => {
@@ -34,7 +34,7 @@ describe('PQ EIP-7702 account utils', () => {
     ).toStrictEqual([
       {
         data: '0x634b01e8',
-        gasLimit: 90_000,
+        gasLimit: 130_000,
         flags: FrameFlags.ApproveExecutionAndPayment,
         mode: FrameMode.Verify,
         stateGasLimit: 0,
@@ -100,7 +100,7 @@ describe('PQ EIP-7702 account utils', () => {
   });
 
   it('gets the Keystore changes digest', () => {
-    // Computed by the canonical Keystore's `_changesDigest`.
+    // The canonical Keystore's `_changesDigest`, as the upgrade flow verifies on-chain.
     expect(
       getPQ7702KeyRegistrationHash({
         account: FROM_MOCK,

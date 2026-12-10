@@ -68,6 +68,9 @@ export function keyringTypeToName(keyringType: string): string {
     case 'leanSPHINCS Keyring': {
       return 'leanSPHINCS';
     }
+    case 'SLH-DSA-SHA2-128s Keyring': {
+      return 'SLH-DSA';
+    }
     default: {
       throw new Error(`Unknown keyring ${keyringType}`);
     }

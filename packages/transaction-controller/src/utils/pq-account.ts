@@ -30,7 +30,8 @@ export const PQ_ACCOUNT_CONFIG = {
    */
   verifyFrameGas: {
     'ML-DSA-44 Keyring': 32_000,
-    'leanSPHINCS Keyring': 50_000,
+    'leanSPHINCS Keyring': 120_000,
+    'SLH-DSA-SHA2-128s Keyring': 60_000,
   } as Record<string, number>,
 
   /** State gas limit of the deploy frame. */
@@ -41,7 +42,7 @@ export const PQ_ACCOUNT_CONFIG = {
 };
 
 /** Mempool cap of the validation prefix execution gas, with signatures. */
-const MAX_VERIFY_GAS = 150_000;
+const MAX_VERIFY_GAS = 200_000;
 
 /** Execution gas charged per ARBITRARY signature entry. */
 const SIGNATURE_GAS = 100;

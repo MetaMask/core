@@ -1,0 +1,39 @@
+import { slh_dsa_sha2_128s as slhDsaSha2128s } from '@noble/post-quantum/slh-dsa.js';
+
+import type { PQSignatureAlgorithm } from '../pq-keyring/index.js';
+import { PQKeyring } from '../pq-keyring/index.js';
+
+/** SLH-DSA-SHA2-128s keyring type. */
+export const SLH_DSA_KEYRING_TYPE = 'SLH-DSA-SHA2-128s Keyring';
+
+/** SLH-DSA-SHA2-128s algorithm name. */
+export const SLH_DSA_NAME = 'SLH-DSA-SHA2-128s';
+
+/** EIP-8130 Keystore authenticator of SLH-DSA-SHA2-128s keys. */
+const SLH_DSA_AUTHENTICATOR = '0x3e0829019E87dEE11C77d4622bCA9a9DccBaE49c';
+
+/**
+ * SLH-DSA-SHA2-128s (NIST FIPS 205, security category 1, small signatures):
+ * pure SLH-DSA with an empty context. Its key generation seed is SK.seed,
+ * SK.prf and PK.seed, 16 bytes each.
+ */
+export const SLH_DSA_SHA2_128S: PQSignatureAlgorithm = {
+  keygen: (seed) => slhDsaSha2128s.keygen(seed),
+  keyType: SLH_DSA_NAME,
+  name: SLH_DSA_NAME,
+  seedLength: 48,
+  sign: (message, secretKey) => slhDsaSha2128s.sign(message, secretKey),
+};
+
+/** Post-quantum keyring using SLH-DSA-SHA2-128s. */
+export class SLHDSAKeyring extends PQKeyring {
+  static type = SLH_DSA_KEYRING_TYPE;
+
+  constructor() {
+    super({
+      algorithm: SLH_DSA_SHA2_128S,
+      authenticator: SLH_DSA_AUTHENTICATOR,
+      type: SLH_DSA_KEYRING_TYPE,
+    });
+  }
+}

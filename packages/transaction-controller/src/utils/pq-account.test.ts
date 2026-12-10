@@ -39,13 +39,13 @@ describe('PQ account utils', () => {
     });
 
     expect(deployFrame).toMatchObject({
-      gasLimit: 150_000 - 100 - 50_000,
+      gasLimit: 200_000 - 100 - 120_000,
       mode: FrameMode.Default,
       stateGasLimit: 500_000,
       target: KEYSTORE_MOCK,
     });
     expect(deployFrame.data).toMatch(/^0x28ecd68b/u);
-    expect(verifyFrame.gasLimit).toBe(50_000);
+    expect(verifyFrame.gasLimit).toBe(120_000);
   });
 
   it('encodes the key as the only admin actor with its authenticator', () => {

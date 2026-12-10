@@ -63,6 +63,9 @@ export function getAccountWalletNameFromKeyringType(
     case 'leanSPHINCS Keyring': {
       return 'Post-Quantum (leanSPHINCS)';
     }
+    case 'SLH-DSA-SHA2-128s Keyring': {
+      return 'Post-Quantum (SLH-DSA)';
+    }
     // ------------------------------------------------------------------------
     default: {
       return 'Unknown';
@@ -123,6 +126,9 @@ export function getAccountGroupPrefixFromKeyringType(
     }
     case 'leanSPHINCS Keyring': {
       return 'leanSPHINCS Account';
+    }
+    case 'SLH-DSA-SHA2-128s Keyring': {
+      return 'SLH-DSA Account';
     }
     default: {
       return 'Unknown Account';

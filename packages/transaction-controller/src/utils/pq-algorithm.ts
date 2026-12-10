@@ -12,6 +12,7 @@ import { SignatureScheme } from './frame.js';
 const PQ_ALGORITHM_IDS_BY_KEYRING_TYPE: Record<string, number> = {
   'ML-DSA-44 Keyring': 1,
   'leanSPHINCS Keyring': 2,
+  'SLH-DSA-SHA2-128s Keyring': 3,
 };
 
 /**
