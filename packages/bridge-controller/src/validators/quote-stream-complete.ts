@@ -22,6 +22,8 @@ export enum QuoteStreamCompleteReason {
   RWA_GEO_RESTRICTED = 'RWA_GEO_RESTRICTED',
   RWA_NATIVE_TOKEN_UNSUPPORTED = 'RWA_NATIVE_TOKEN_UNSUPPORTED',
   RWA_MARKET_UNAVAILABLE = 'RWA_MARKET_UNAVAILABLE',
+  /* same-asset Monad mUSD operation */
+  MONEY_ACCOUNT_OPERATION = 'MONEY_ACCOUNT_OPERATION',
 }
 
 export const QuoteStreamCompleteSchema = type({
