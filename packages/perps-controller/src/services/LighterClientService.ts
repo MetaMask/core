@@ -10,9 +10,11 @@
  * - GET  /api/v1/orderBookDetails     market stats
  * - GET  /api/v1/account              account (+positions) by index
  * - GET  /api/v1/accountsByL1Address  account discovery
+ * - GET  /api/v1/accountLimits        account tier + fee rates (auth token header)
  * - GET  /api/v1/apikeys              registered venue keys
  * - GET  /api/v1/nextNonce            per-key nonce
  * - GET  /api/v1/accountActiveOrders  open orders (auth token header)
+ * - POST /api/v1/changeAccountTier    account tier move (auth token header)
  * - POST /api/v1/sendTx               submit signed L2 transaction
  */
 
@@ -76,6 +78,8 @@ import type {
   LighterTransferHistoryResponse,
   LighterWithdrawHistoryResponse,
 } from '../types/lighter-types.js';
+import { getLighterChangeAccountTierValue } from '../utils/lighterAccountTier.js';
+import type { PerpsAccountTier } from '../utils/lighterAccountTier.js';
 import { parseLighterLosslessJson } from '../utils/lighterLosslessJson.js';
 
 /**
@@ -435,6 +439,10 @@ const ResponseStructs = {
     currentMakerFeeTick: optional(NonNegativeIntegerStruct),
     currentTakerFeeTick: optional(NonNegativeIntegerStruct),
   }),
+  // The tier change's success payload is not documented beyond the base
+  // envelope; the request contract is `code` (200 = accepted), which
+  // `#request` enforces for every response. Extra fields are ignored.
+  changeAccountTier: BaseResponseStruct,
   apiKeys: type({
     ...BaseResponseStruct.schema,
     apiKeys: array(
@@ -634,10 +642,14 @@ export function convertKeysToCamelCase(
 export class LighterApiError extends Error {
   readonly code: number | undefined;
 
-  constructor(message: string, code?: number) {
+  /** The HTTP status of the response that carried the error, when any. */
+  readonly httpStatus: number | undefined;
+
+  constructor(message: string, code?: number, httpStatus?: number) {
     super(message);
     this.name = 'LighterApiError';
     this.code = code;
+    this.httpStatus = httpStatus;
   }
 }
 
@@ -888,6 +900,57 @@ export class LighterClientService {
       `/api/v1/accountLimits?account_index=${accountIndex}`,
       ResponseStructs.accountLimits,
       { authorization: authToken },
+    );
+  }
+
+  /**
+   * Move an account to another tier (`POST /api/v1/changeAccountTier`),
+   * form-encoded and authenticated with the account's own auth token.
+   *
+   * The endpoint also moves accounts DOWN, so the requested tier must carry
+   * a venue-confirmed `new_tier` value (see
+   * `getLighterChangeAccountTierValue`): a tier without one — Standard,
+   * Plus, Premium, an unknown classification — is refused locally and never
+   * dispatched. The auth token travels only in the request header; it is
+   * never logged.
+   *
+   * @param accountIndex - The Lighter account index.
+   * @param authToken - Auth token minted by the signer (`_createAuthToken`).
+   * @param newTier - The internal tier to request.
+   * @returns Resolves when the venue accepted the change.
+   */
+  async changeAccountTier(
+    accountIndex: number,
+    authToken: string,
+    newTier: PerpsAccountTier,
+  ): Promise<void> {
+    if (!Number.isSafeInteger(accountIndex) || accountIndex < 0) {
+      throw new Error('Invalid Lighter account index');
+    }
+    if (authToken.trim() === '') {
+      throw new Error('Missing Lighter account auth token');
+    }
+    const apiTier = getLighterChangeAccountTierValue(newTier);
+    if (apiTier === undefined) {
+      throw new Error(
+        `No confirmed Lighter new_tier value for ${newTier}; refusing to change the account tier`,
+      );
+    }
+    const body = new URLSearchParams({
+      account_index: String(accountIndex),
+      new_tier: apiTier,
+    });
+    await this.#request(
+      '/api/v1/changeAccountTier',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/x-www-form-urlencoded',
+          authorization: authToken,
+        },
+        body: body.toString(),
+      },
+      ResponseStructs.changeAccountTier,
     );
   }
 
@@ -1498,6 +1561,7 @@ export class LighterClientService {
           throw new LighterApiError(
             `Lighter API error (HTTP ${response.status})`,
             response.status,
+            response.status,
           );
         }
         throw parseError;
@@ -1506,11 +1570,14 @@ export class LighterClientService {
       assert(payload, BaseResponseStruct);
 
       // Lighter returns HTTP 200 with an application-level error code, and
-      // 4xx/5xx with `{code, message}` bodies — treat both uniformly.
+      // 4xx/5xx with `{code, message}` bodies — treat both uniformly. The
+      // HTTP status is carried separately: an application code says nothing
+      // about the transport class the status does.
       if (!response.ok || payload.code !== 200) {
         throw new LighterApiError(
           payload.message ?? `Lighter API error (HTTP ${response.status})`,
           payload.code ?? response.status,
+          response.status,
         );
       }
       try {
