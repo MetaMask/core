@@ -4,6 +4,7 @@ import type {
   AccountGroupType,
   AccountWalletId,
   AccountSelector,
+  Bip44Account,
   MultichainAccountGroupId,
   MultichainAccountWalletId,
 } from '@metamask/account-api';
@@ -12,10 +13,13 @@ import type { AccountId } from '@metamask/accounts-controller';
 import type { StateMetadata } from '@metamask/base-controller';
 import { BaseController } from '@metamask/base-controller';
 import type { TraceCallback } from '@metamask/controller-utils';
-import type { EntropySourceId } from '@metamask/keyring-api';
+import type { EntropySourceId, KeyringAccount } from '@metamask/keyring-api';
 import { isEvmAccountType } from '@metamask/keyring-api';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
-import type { MultichainAccountGroupStatus } from '@metamask/multichain-account-service';
+import type {
+  MultichainAccountGroupStatus,
+  MultichainAccountWallet,
+} from '@metamask/multichain-account-service';
 import { assert, isCaipChainId } from '@metamask/utils';
 import type { CaipChainId } from '@metamask/utils';
 
@@ -1697,6 +1701,21 @@ export class AccountTreeController extends BaseController<
   }
 
   /**
+   * Finds the multichain account wallet matching an entropy source, or
+   * `undefined` when the service has no record for it yet.
+   *
+   * @param entropySource - The entropy source ID of the wallet.
+   * @returns The matching wallet, or `undefined` if not found.
+   */
+  #getMultichainAccountWallet(
+    entropySource: string,
+  ): MultichainAccountWallet<Bip44Account<KeyringAccount>> | undefined {
+    return this.messenger
+      .call('MultichainAccountService:getMultichainAccountWallets')
+      .find((wallet) => wallet.entropySource === entropySource);
+  }
+
+  /**
    * Gets the multichain account wallet's current status from the service.
    * Falls back to `'uninitialized'` when the service has no record for the
    * wallet yet (e.g. the service hasn't finished its own `init` call).
@@ -1707,14 +1726,9 @@ export class AccountTreeController extends BaseController<
   #getMultichainAccountWalletStatus(
     entropySource: string,
   ): MultichainAccountWalletStatus {
-    try {
-      return this.messenger.call(
-        'MultichainAccountService:getMultichainAccountWallet',
-        { entropySource },
-      ).status;
-    } catch {
-      return 'uninitialized';
-    }
+    return (
+      this.#getMultichainAccountWallet(entropySource)?.status ?? 'uninitialized'
+    );
   }
 
   /**
@@ -1731,14 +1745,11 @@ export class AccountTreeController extends BaseController<
     entropySource: string,
     groupIndex: number,
   ): MultichainAccountGroupStatus {
-    try {
-      return this.messenger.call(
-        'MultichainAccountService:getMultichainAccountGroup',
-        { entropySource, groupIndex },
-      ).status;
-    } catch {
-      return 'uninitialized';
-    }
+    return (
+      this.#getMultichainAccountWallet(
+        entropySource,
+      )?.getMultichainAccountGroup(groupIndex)?.status ?? 'uninitialized'
+    );
   }
 
   /**

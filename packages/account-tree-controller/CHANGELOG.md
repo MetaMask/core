@@ -10,10 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **BREAKING:** Expose `status` on `AccountGroupMultichainAccountObject` ([#9104](https://github.com/MetaMask/core/pull/9104))
-  - The controller now requires the new event `MultichainAccountService:groupStatusChange`.
-  - The field reflects `MultichainAccountGroupStatus` and is kept in sync via the new `MultichainAccountService:groupStatusChange` event subscription.
+  - The field reflects `MultichainAccountGroupStatus` and is kept in sync via `MultichainAccountService:groupStatusChange`.
 
 ### Changed
+
+- **BREAKING:** Require `MultichainAccountService:getMultichainAccountWallets` action and `MultichainAccountService:groupStatusChange` event on the controller messenger ([#9104](https://github.com/MetaMask/core/pull/9104))
+  - Consumers must delegate `MultichainAccountService:getMultichainAccountWallets` and `MultichainAccountService:groupStatusChange` to `AccountTreeController`'s messenger.
 
 - Bump `@metamask/utils` from `^12.0.0` to `^12.1.0` ([#11107](https://github.com/MetaMask/core/pull/11107), [#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@metamask/accounts-controller` from `^40.1.0` to `^40.2.2` ([#11390](https://github.com/MetaMask/core/pull/11390), [#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))

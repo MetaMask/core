@@ -28,8 +28,7 @@ import type {
   MultichainAccountServiceCreateMultichainAccountGroupAction,
   MultichainAccountServiceCreateMultichainAccountGroupsAction,
   MultichainAccountServiceCreateMultichainAccountWalletAction,
-  MultichainAccountServiceGetMultichainAccountGroupAction,
-  MultichainAccountServiceGetMultichainAccountWalletAction,
+  MultichainAccountServiceGetMultichainAccountWalletsAction,
   MultichainAccountServiceGroupStatusChangeEvent,
   MultichainAccountServiceRemoveMultichainAccountWalletAction,
   MultichainAccountServiceWalletStatusChangeEvent,
@@ -111,8 +110,7 @@ export type AllowedActions =
   | AuthenticationController.AuthenticationControllerGetSessionProfileAction
   | MultichainAccountServiceCreateMultichainAccountGroupAction
   | MultichainAccountServiceCreateMultichainAccountGroupsAction
-  | MultichainAccountServiceGetMultichainAccountGroupAction
-  | MultichainAccountServiceGetMultichainAccountWalletAction
+  | MultichainAccountServiceGetMultichainAccountWalletsAction
   | MultichainAccountServiceCreateMultichainAccountWalletAction
   | MultichainAccountServiceRemoveMultichainAccountWalletAction
   | KeyringControllerWithControllerAction

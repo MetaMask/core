@@ -332,8 +332,7 @@ function setup({
     };
     // eslint-disable-next-line @typescript-eslint/naming-convention
     MultichainAccountService: {
-      getMultichainAccountGroup: Mock;
-      getMultichainAccountWallet: Mock;
+      getMultichainAccountWallets: Mock;
       removeMultichainAccountWallet: Mock;
     };
     // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -368,14 +367,17 @@ function setup({
     },
     MultichainAccountService: {
       removeMultichainAccountWallet: vi.fn().mockResolvedValue(undefined),
-      // Default: service has no record yet. The query helpers catch the throw and
-      // fall back to 'uninitialized'. Individual tests can override via mockReturnValue.
-      getMultichainAccountGroup: vi.fn().mockImplementation(() => {
-        throw new Error('Group not found');
-      }),
-      // Default: service is initialized and wallet is ready (the common case).
-      // Individual tests can override via mockReturnValue to test other statuses.
-      getMultichainAccountWallet: vi.fn().mockReturnValue({ status: 'ready' }),
+      // Default: wallets are ready, and groups have no record yet (fall back to
+      // 'uninitialized'). Individual tests can override via mockReturnValue.
+      getMultichainAccountWallets: vi.fn().mockImplementation(() =>
+        mocks.KeyringController.keyrings
+          .filter((keyring) => keyring.type === KeyringTypes.hd)
+          .map((keyring) => ({
+            entropySource: keyring.metadata.id,
+            status: 'ready',
+            getMultichainAccountGroup: vi.fn().mockReturnValue(undefined),
+          })),
+      ),
     },
     AccountsController: {
       accounts,
@@ -403,12 +405,8 @@ function setup({
   };
 
   messenger.registerActionHandler(
-    'MultichainAccountService:getMultichainAccountGroup',
-    mocks.MultichainAccountService.getMultichainAccountGroup,
-  );
-  messenger.registerActionHandler(
-    'MultichainAccountService:getMultichainAccountWallet',
-    mocks.MultichainAccountService.getMultichainAccountWallet,
+    'MultichainAccountService:getMultichainAccountWallets',
+    mocks.MultichainAccountService.getMultichainAccountWallets,
   );
 
   if (accounts) {
@@ -1384,10 +1382,14 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      mocks.MultichainAccountService.getMultichainAccountWallet.mockReturnValue(
-        {
-          status: 'in-progress:alignment',
-        },
+      mocks.MultichainAccountService.getMultichainAccountWallets.mockReturnValue(
+        [
+          {
+            entropySource: MOCK_HD_KEYRING_1.metadata.id,
+            status: 'in-progress:alignment',
+            getMultichainAccountGroup: vi.fn().mockReturnValue(undefined),
+          },
+        ],
       );
 
       controller.init();
@@ -1404,10 +1406,8 @@ describe('AccountTreeController', () => {
         keyrings: [MOCK_HD_KEYRING_1],
       });
 
-      mocks.MultichainAccountService.getMultichainAccountWallet.mockImplementation(
-        () => {
-          throw new Error('Wallet not found');
-        },
+      mocks.MultichainAccountService.getMultichainAccountWallets.mockReturnValue(
+        [],
       );
 
       controller.init();
@@ -1425,10 +1425,8 @@ describe('AccountTreeController', () => {
           accounts: [MOCK_HD_ACCOUNT_1],
           keyrings: [MOCK_HD_KEYRING_1],
         });
-        mocks.MultichainAccountService.getMultichainAccountWallet.mockImplementation(
-          () => {
-            throw new Error('Wallet not found');
-          },
+        mocks.MultichainAccountService.getMultichainAccountWallets.mockReturnValue(
+          [],
         );
         controller.init();
         expect(
@@ -1465,9 +1463,17 @@ describe('AccountTreeController', () => {
       });
 
       // Simulate the service having already initialized and the group being aligned.
-      mocks.MultichainAccountService.getMultichainAccountGroup.mockReturnValue({
-        status: 'aligned',
-      });
+      mocks.MultichainAccountService.getMultichainAccountWallets.mockReturnValue(
+        [
+          {
+            entropySource: MOCK_HD_KEYRING_1.metadata.id,
+            status: 'ready',
+            getMultichainAccountGroup: vi
+              .fn()
+              .mockReturnValue({ status: 'aligned' }),
+          },
+        ],
+      );
 
       controller.init();
 
@@ -1483,7 +1489,7 @@ describe('AccountTreeController', () => {
         accounts: [MOCK_HD_ACCOUNT_1],
         keyrings: [MOCK_HD_KEYRING_1],
       });
-      // Default setup handler throws — fallback should apply.
+      // Default setup returns undefined for getMultichainAccountGroup — fallback should apply.
       controller.init();
 
       const groupId = MOCK_PREPOPULATED_GROUP_ID;
@@ -1491,6 +1497,20 @@ describe('AccountTreeController', () => {
       expect(
         controller.state.accountTree.wallets[walletId]?.groups[groupId],
       ).toMatchObject({ status: 'uninitialized' });
+    });
+
+    it('throws when MultichainAccountService:getMultichainAccountWallets is not registered', () => {
+      const { controller, messenger } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      messenger.unregisterActionHandler(
+        'MultichainAccountService:getMultichainAccountWallets',
+      );
+
+      expect(() => controller.init()).toThrow(
+        'A handler for MultichainAccountService:getMultichainAccountWallets has not been registered',
+      );
     });
   });
 
