@@ -28,7 +28,8 @@ export type ProcessL2BookDataParams = {
   orderBookCache: Map<string, OrderBookCacheEntry>;
   cachedPriceData: Map<string, PriceUpdate> | null;
   createPriceUpdate: (symbol: string, price: string) => PriceUpdate;
-  notifySubscribers: () => void;
+  /** Notify price subscribers of the symbols whose quote changed. */
+  notifySubscribers: (changedSymbols?: Set<string>) => void;
 };
 
 export type ProcessBboDataParams = {
@@ -37,7 +38,8 @@ export type ProcessBboDataParams = {
   orderBookCache: Map<string, OrderBookCacheEntry>;
   cachedPriceData: Map<string, PriceUpdate> | null;
   createPriceUpdate: (symbol: string, price: string) => PriceUpdate;
-  notifySubscribers: () => void;
+  /** Notify price subscribers of the symbols whose quote changed. */
+  notifySubscribers: (changedSymbols?: Set<string>) => void;
 };
 
 /**
@@ -75,27 +77,16 @@ export function processL2BookData(params: ProcessL2BookDataParams): void {
   const spread =
     bidPrice > 0 && askPrice > 0 ? (askPrice - bidPrice).toFixed(5) : undefined;
 
-  // Update order book cache
-  orderBookCache.set(symbol, {
+  updateQuote({
+    symbol,
     bestBid: bestBid?.px,
     bestAsk: bestAsk?.px,
     spread,
-    lastUpdated: Date.now(),
+    orderBookCache,
+    cachedPriceData,
+    createPriceUpdate,
+    notifySubscribers,
   });
-
-  // Update cached price data with new order book data
-  const currentCachedPrice = cachedPriceData?.get(symbol);
-  if (!currentCachedPrice) {
-    return;
-  }
-
-  const updatedPrice = createPriceUpdate(symbol, currentCachedPrice.price);
-
-  // Ensure cache exists before setting
-  if (cachedPriceData) {
-    cachedPriceData.set(symbol, updatedPrice);
-    notifySubscribers();
-  }
 }
 
 /**
@@ -130,21 +121,75 @@ export function processBboData(params: ProcessBboDataParams): void {
   const spread =
     bidPrice > 0 && askPrice > 0 ? (askPrice - bidPrice).toFixed(5) : undefined;
 
-  orderBookCache.set(symbol, {
+  updateQuote({
+    symbol,
     bestBid: bestBid?.px,
     bestAsk: bestAsk?.px,
+    spread,
+    orderBookCache,
+    cachedPriceData,
+    createPriceUpdate,
+    notifySubscribers,
+  });
+}
+
+/**
+ * Store a symbol's best bid/ask and notify that symbol's price subscribers
+ * when the quote changed.
+ *
+ * The venue resends the top of book on every tick, mostly with the same best
+ * prices. Notifying only on a change, and only for this symbol, keeps one
+ * market's book from redelivering every subscribed price on every tick.
+ *
+ * @param params - The new quote and the caches to update.
+ * @param params.symbol - Symbol the quote belongs to.
+ * @param params.bestBid - Best bid price.
+ * @param params.bestAsk - Best ask price.
+ * @param params.spread - Ask minus bid, when both sides exist.
+ * @param params.orderBookCache - Top-of-book cache to update.
+ * @param params.cachedPriceData - Price cache carrying the quote to subscribers.
+ * @param params.createPriceUpdate - Builds a price update from the caches.
+ * @param params.notifySubscribers - Notifies the changed symbols' subscribers.
+ */
+function updateQuote({
+  symbol,
+  bestBid,
+  bestAsk,
+  spread,
+  orderBookCache,
+  cachedPriceData,
+  createPriceUpdate,
+  notifySubscribers,
+}: Omit<ProcessBboDataParams, 'data'> & {
+  bestBid?: string;
+  bestAsk?: string;
+  spread?: string;
+}): void {
+  const previous = orderBookCache.get(symbol);
+  const isUnchanged =
+    previous?.bestBid === bestBid &&
+    previous?.bestAsk === bestAsk &&
+    previous?.spread === spread;
+
+  orderBookCache.set(symbol, {
+    bestBid,
+    bestAsk,
     spread,
     lastUpdated: Date.now(),
   });
 
-  const currentCachedPrice = cachedPriceData?.get(symbol);
-  if (!currentCachedPrice) {
+  if (isUnchanged) {
     return;
   }
 
-  const updatedPrice = createPriceUpdate(symbol, currentCachedPrice.price);
-  if (cachedPriceData) {
-    cachedPriceData.set(symbol, updatedPrice);
-    notifySubscribers();
+  const currentCachedPrice = cachedPriceData?.get(symbol);
+  if (!currentCachedPrice || !cachedPriceData) {
+    return;
   }
+
+  cachedPriceData.set(
+    symbol,
+    createPriceUpdate(symbol, currentCachedPrice.price),
+  );
+  notifySubscribers(new Set([symbol]));
 }

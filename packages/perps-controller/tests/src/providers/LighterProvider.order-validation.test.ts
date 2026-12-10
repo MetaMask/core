@@ -2450,6 +2450,70 @@ describe('LighterProvider', () => {
       unsubscribe();
     });
 
+    it('emits the best levels of a deep book in price order', async () => {
+      const { provider } = buildProvider({ webSocketCtor: fakeStreamCtor });
+      const bookCallback = vi.fn<(...args: [OrderBookData]) => void>();
+      const unsubscribe = provider.subscribeToOrderBook({
+        symbol: 'BTC',
+        levels: 3,
+        callback: bookCallback,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const socket =
+        StreamFakeWebSocket.instances[StreamFakeWebSocket.instances.length - 1];
+      socket.open();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      // Levels arrive unordered, as a deep venue book does.
+      const offsets = [7, 2, 9, 0, 5, 1, 8, 3, 6, 4];
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'subscribed/order_book',
+          channel: 'order_book:1',
+          order_book: {
+            nonce: 10,
+            bids: offsets.map((offset) => ({
+              price: String(90000 - offset * 10),
+              size: '1',
+            })),
+            asks: offsets.map((offset) => ({
+              price: String(90010 + offset * 10),
+              size: '1',
+            })),
+          },
+        }),
+      });
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'update/order_book',
+          channel: 'order_book:1',
+          order_book: {
+            begin_nonce: 10,
+            nonce: 11,
+            bids: [
+              { price: '90000', size: '0' },
+              { price: '90005', size: '2' },
+            ],
+            asks: [{ price: '90010', size: '0' }],
+          },
+        }),
+      });
+
+      const book =
+        bookCallback.mock.calls[bookCallback.mock.calls.length - 1][0];
+      expect(book.bids.map((level) => level.price)).toStrictEqual([
+        '90005',
+        '89990',
+        '89980',
+      ]);
+      expect(book.asks.map((level) => level.price)).toStrictEqual([
+        '90020',
+        '90030',
+        '90040',
+      ]);
+      unsubscribe();
+    });
+
     it('rejects a malformed order book frame without emitting or poisoning its cached nonce', async () => {
       const { provider } = buildProvider({ webSocketCtor: fakeStreamCtor });
       const bookCallback = vi.fn<(...args: [OrderBookData]) => void>();

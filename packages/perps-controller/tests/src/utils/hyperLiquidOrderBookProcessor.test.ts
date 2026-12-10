@@ -649,5 +649,67 @@ describe('hyperLiquidOrderBookProcessor', () => {
       expect(mockCreatePriceUpdate).not.toHaveBeenCalled();
       expect(mockNotifySubscribers).not.toHaveBeenCalled();
     });
+
+    const bboEvent = (bid: string, ask: string, size = '1.5'): BboWsEvent => ({
+      coin: 'BTC',
+      time: Date.now(),
+      bbo: [
+        { px: bid, sz: size, n: 3 },
+        { px: ask, sz: size, n: 5 },
+      ],
+    });
+
+    const bboParams = (data: BboWsEvent): ProcessBboDataParams => ({
+      symbol: 'BTC',
+      data,
+      orderBookCache: mockOrderBookCache,
+      cachedPriceData: mockCachedPriceData,
+      createPriceUpdate: mockCreatePriceUpdate,
+      notifySubscribers: mockNotifySubscribers,
+    });
+
+    it('notifies only the subscribers of the symbol whose quote changed', () => {
+      mockCachedPriceData.set('BTC', {
+        symbol: 'BTC',
+        price: '50000',
+        timestamp: Date.now(),
+        isTradable: true,
+      });
+
+      processBboData(bboParams(bboEvent('49900', '50100')));
+
+      expect(mockNotifySubscribers).toHaveBeenCalledWith(new Set(['BTC']));
+    });
+
+    it('does not notify when a tick repeats the best bid and ask', () => {
+      mockCachedPriceData.set('BTC', {
+        symbol: 'BTC',
+        price: '50000',
+        timestamp: Date.now(),
+        isTradable: true,
+      });
+
+      processBboData(bboParams(bboEvent('49900', '50100', '1.5')));
+      processBboData(bboParams(bboEvent('49900', '50100', '3.0')));
+
+      expect(mockNotifySubscribers).toHaveBeenCalledTimes(1);
+      expect(mockCreatePriceUpdate).toHaveBeenCalledTimes(1);
+      expect(mockOrderBookCache.get('BTC')?.lastUpdated).toBeGreaterThan(0);
+    });
+
+    it('notifies again when the best bid or ask moves', () => {
+      mockCachedPriceData.set('BTC', {
+        symbol: 'BTC',
+        price: '50000',
+        timestamp: Date.now(),
+        isTradable: true,
+      });
+
+      processBboData(bboParams(bboEvent('49900', '50100')));
+      processBboData(bboParams(bboEvent('49950', '50100')));
+
+      expect(mockNotifySubscribers).toHaveBeenCalledTimes(2);
+      expect(mockOrderBookCache.get('BTC')?.bestBid).toBe('49950');
+    });
   });
 });
