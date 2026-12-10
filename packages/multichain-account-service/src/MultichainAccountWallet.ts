@@ -757,7 +757,7 @@ export class MultichainAccountWallet<
     for (let i = groups.length - 1; i >= 0; i--) {
       const group = groups[i];
       const next = run;
-      run = async () => await group.withState(status, next);
+      run = async (): Promise<Return> => await group.withState(status, next);
     }
     return await run();
   }

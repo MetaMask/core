@@ -119,7 +119,7 @@ export class MultichainAccountGroup<
     this.#log('Finished initializing group state...');
 
     this.#initialized = true;
-    this.#setStatus(this.isAligned() ? 'aligned' : 'misaligned');
+    this.syncStatus();
   }
 
   /**
@@ -136,15 +136,31 @@ export class MultichainAccountGroup<
       // Auto-correct status for dynamic account changes that happen outside any
       // explicit operation (e.g. a new provider added at runtime). During an
       // operation, `withState` owns the status and its `finally` block finalizes it,
-      // so we skip the auto-update to avoid clobbering the in-progress state.
-      if (!this.#status.startsWith('in-progress:')) {
-        this.#setStatus(this.isAligned() ? 'aligned' : 'misaligned');
-      }
+      // so `syncStatus` skips the update while an in-progress state is active.
+      this.syncStatus();
 
       this.#messenger.publish(
         'MultichainAccountService:multichainAccountGroupUpdated',
         this,
       );
+    }
+  }
+
+  /**
+   * Recomputes the group's resting status from its current alignment and
+   * publishes a status-change event if the status changed.
+   *
+   * No-ops before initialization or while an `in-progress:*` operation owns
+   * the status.
+   */
+  syncStatus(): void {
+    // Needed when an external input to `isAligned()` changes without going
+    // through `update()` or `withState()`. For example, calling
+    // `setBasicFunctionality(false)` disables Snap provider wrappers so
+    // EVM-only groups become aligned, which would otherwise leave their cached
+    // status stuck at `'misaligned'`.
+    if (this.#initialized && !this.#status.startsWith('in-progress:')) {
+      this.#setStatus(this.isAligned() ? 'aligned' : 'misaligned');
     }
   }
 
@@ -196,6 +212,9 @@ export class MultichainAccountGroup<
    * @param status - The new status.
    */
   #setStatus(status: MultichainAccountGroupStatus): void {
+    if (this.#status === status) {
+      return;
+    }
     this.#status = status;
     if (this.#initialized) {
       this.#messenger.publish(

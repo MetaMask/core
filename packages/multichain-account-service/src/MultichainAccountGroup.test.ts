@@ -408,6 +408,62 @@ describe('MultichainAccountGroup', () => {
       // After withState finalizes, status should reflect isAligned()
       expect(group.status).toBe('aligned');
     });
+
+    it('recomputes status on syncStatus() and avoids duplicate events when unchanged', () => {
+      const { group, providers, messenger } = setup({
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
+      });
+      const publishSpy = vi.spyOn(messenger, 'publish');
+      expect(group.status).toBe('misaligned');
+
+      providers[1].isAligned.mockReturnValue(true);
+      group.syncStatus();
+
+      expect(group.status).toBe('aligned');
+      expect(publishSpy).toHaveBeenCalledTimes(1);
+      expect(publishSpy).toHaveBeenCalledWith(
+        'MultichainAccountService:groupStatusChange',
+        group.id,
+        'aligned',
+      );
+
+      // Calling syncStatus() again with no alignment change should not re-publish
+      group.syncStatus();
+      expect(publishSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it('ignores syncStatus() before initialization and during in-progress operations', async () => {
+      const {
+        group: uninitializedGroup,
+        providers: uninitializedProviders,
+        messenger: uninitializedMessenger,
+      } = setup({
+        initialize: false,
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
+      });
+      const uninitializedPublishSpy = vi.spyOn(
+        uninitializedMessenger,
+        'publish',
+      );
+      uninitializedProviders[1].isAligned.mockReturnValue(true);
+
+      uninitializedGroup.syncStatus();
+
+      expect(uninitializedGroup.status).toBe('uninitialized');
+      expect(uninitializedPublishSpy).not.toHaveBeenCalled();
+
+      const { group, providers } = setup({
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
+      });
+
+      await group.withState('in-progress:alignment', async () => {
+        providers[1].isAligned.mockReturnValue(true);
+        group.syncStatus();
+        expect(group.status).toBe('in-progress:alignment');
+      });
+
+      expect(group.status).toBe('aligned');
+    });
   });
 
   describe('isAligned', () => {

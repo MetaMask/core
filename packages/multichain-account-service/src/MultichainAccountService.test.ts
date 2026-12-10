@@ -1788,6 +1788,29 @@ describe('MultichainAccountService', () => {
       // This tests the simplified parameter signature
       expect(await service.setBasicFunctionality(false)).toBeUndefined();
     });
+
+    it('updates misaligned EVM-only groups to aligned and publishes groupStatusChange when disabled', async () => {
+      const { service, rootMessenger } = await setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+      });
+      const wallet = service.getMultichainAccountWallet({
+        entropySource: MOCK_HD_KEYRING_1.metadata.id,
+      });
+      const group = wallet.getMultichainAccountGroup(0);
+      expect(group?.status).toBe('misaligned');
+
+      const groupStatusChange = vi.fn();
+      rootMessenger.subscribe(
+        'MultichainAccountService:groupStatusChange',
+        groupStatusChange,
+      );
+
+      await service.setBasicFunctionality(false);
+
+      expect(group?.status).toBe('aligned');
+      expect(groupStatusChange).toHaveBeenCalledTimes(1);
+      expect(groupStatusChange).toHaveBeenCalledWith(group?.id, 'aligned');
+    });
   });
 
   describe('AccountProviderWrapper', () => {
