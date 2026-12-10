@@ -39,7 +39,6 @@ export type { EthereumUnit } from './unitsConversion.js';
 // Signed-hex variants (lenient, accept a `-0x` prefix) live in ./bigint.js.
 export {
   addHexPrefix,
-  balanceToFiat,
   balanceToFiatNumber,
   bigIntAbs,
   calculateEthFeeForMultiLayer,
@@ -53,7 +52,6 @@ export {
   formatValueToMatchTokenDecimals,
   fromTokenMinimalUnit,
   fromTokenMinimalUnitString,
-  getCurrencySymbol,
   handleWeiNumber,
   isBigInt,
   isDecimal,
@@ -66,8 +64,6 @@ export {
   localizeLargeNumber,
   MINIMUM_DISPLAY_THRESHOLD,
   normalizeToDotDecimal,
-  renderFiat,
-  renderFiatAddition,
   renderFromTokenMinimalUnit,
   renderFromWei,
   renderNumber,
@@ -84,16 +80,8 @@ export {
   toGwei,
   toHexadecimal,
   toTokenMinimalUnit,
-  weiToFiat,
   weiToFiatNumber,
-  addCurrencySymbol,
 } from './bigint.js';
-export type { FormatSubscriptNotationOptions } from './subscript-notation.js';
-export {
-  formatPriceWithSubscriptNotation,
-  formatSubscriptNotation,
-} from './subscript-notation.js';
-export type { FormatPriceWithSubscriptNotationOptions } from './subscript-notation.js';
 export type { Decimal } from './decimal.js';
 export {
   addDecimal,
