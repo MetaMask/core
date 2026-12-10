@@ -97,7 +97,7 @@ The fee TIER of a regular account is reported only by the authenticated `GET /ap
 - never gates trading on the tier: an account whose tier name is not mapped yet trades normally and reports `accountTier: 'unknown'`;
 - omits `accountTier` when the tier read is undetermined (no auth token yet, read-only session, venue outage) — absence means unknown, never a fabricated tier.
 
-While the remote `perpsLighterMetaMaskTierMoveEnabled` flag is on, the provider also MOVES an account up to the MetaMask Base tier (`POST /api/v1/changeAccountTier`, `new_tier=metamask`, the account's own auth token) right after its signer becomes ready. The move is detached best-effort work that never blocks or fails trading and onboarding:
+While Lighter is enabled for the user — the same gate that registers this provider (`PerpsController.#isLighterProviderEnabled`: the client's local `providerCredentials.lighter.enabled` override, else the version-gated remote `perpsLighterProviderEnabled` flag with a venue signer bridge) — the provider also MOVES an account up to the MetaMask Base tier (`POST /api/v1/changeAccountTier`, `new_tier=metamask`, the account's own auth token) right after its signer becomes ready. The move is detached best-effort work that never blocks or fails trading and onboarding:
 
 - only a tier classified `standard` is moved; Plus and Premium are never downgraded, an account already on a MetaMask tier is left alone, VIP is handled manually by Lighter, and an undetermined tier is postponed rather than guessed;
 - MetaMask's fee collector accounts (`LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES`, mainnet indexes 768703/768705/768706) are never moved — the skip list applies on every network, and Lighter's testnet fee collector indexes are not known yet;
@@ -105,7 +105,7 @@ While the remote `perpsLighterMetaMaskTierMoveEnabled` flag is on, the provider 
 - a failure is reported to the error logger under the `account_tier_change` action; the auth token never reaches any log;
 - after a venue acceptance the tier snapshot is force-refreshed, so `accountTier` and the fee quote pick the new tier up at once.
 
-Code: `src/providers/LighterProvider.ts` `#ensureMetaMaskTier`, `#moveToMetaMaskTier`, `#kickMetaMaskTierMove`; `src/services/LighterClientService.ts` `changeAccountTier`; `src/utils/lighterAccountTier.ts` `getLighterChangeAccountTierValue`; `src/constants/lighterConfig.ts` `LIGHTER_TIER_MOVE_CONFIG`, `LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES`.
+Code: `src/providers/LighterProvider.ts` `#isLighterEnabled`, `#ensureMetaMaskTier`, `#moveToMetaMaskTier`, `#kickMetaMaskTierMove`; `src/services/LighterClientService.ts` `changeAccountTier`; `src/utils/lighterAccountTier.ts` `getLighterChangeAccountTierValue`; `src/constants/lighterConfig.ts` `LIGHTER_TIER_MOVE_CONFIG`, `LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES`.
 
 ## Fees
 

@@ -451,6 +451,8 @@ export function buildProvider(
     sharedBridge?: MockBridgeBundle;
     /** Controller messenger (enables remote-flag reads); omitted in most suites. */
     messenger?: PerpsControllerMessenger;
+    /** Local `providerCredentials.lighter.enabled` override handed to the provider. */
+    lighterEnabled?: boolean;
     /** Idle time before the socket closes. */
     socketIdleCloseMs?: number;
   } = {},
@@ -465,6 +467,7 @@ export function buildProvider(
     apiKeyIndex = 7,
     sharedBridge,
     messenger,
+    lighterEnabled,
   } = options;
   const clientInstance = {
     getEditableOrders: vi.fn().mockResolvedValue({ code: 200, orders: [] }),
@@ -693,6 +696,7 @@ export function buildProvider(
         ? {}
         : { accountIndex: configuredAccountIndex }),
       apiKeyIndex,
+      ...(lighterEnabled ? { enabled: true } : {}),
     },
     // Tests default to the REST-polling transport; the WS suite injects a fake.
     webSocketCtor: webSocketCtor ?? null,

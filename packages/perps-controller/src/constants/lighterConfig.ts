@@ -634,16 +634,6 @@ export const LIGHTER_POST_ONLY_QUOTE_MAX_AGE_MS = 5_000;
 // ============================================================================
 
 /**
- * Remote feature flag that gates the automatic move of a Standard-tier
- * Lighter account to the MetaMask Base tier (`changeAccountTier`). Absent
- * or malformed, the flag reads as off: the move is an account-mutating
- * venue write the client only makes when the backend explicitly turns it
- * on. Boolean or version-gated, like `perpsAccessEnabled`.
- */
-export const LIGHTER_METAMASK_TIER_MOVE_FLAG =
-  'perpsLighterMetaMaskTierMoveEnabled';
-
-/**
  * Bounded policy for the automatic MetaMask tier move.
  *
  * The move is best-effort background work: it must never block or fail

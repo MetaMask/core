@@ -26,7 +26,10 @@ vi.mock(
 );
 vi.mock('../../../src/services/LighterWalletService');
 
-const FLAG_KEY = 'perpsLighterMetaMaskTierMoveEnabled';
+const FLAG_KEY = 'perpsLighterProviderEnabled';
+// The enabling flag is version-gated only — a plain boolean does not turn
+// the Lighter provider on, and the tier move mirrors that exactly.
+const ENABLED_VERSION_GATED = { enabled: true, minimumVersion: '7.0.0' };
 const TIER_MOVE_KEY = 'lighterTierMove:testnet:28';
 // The WASM bridge double mints this public key, so an apikeys endpoint
 // reporting it back makes every signer setup a cheap "matching" read.
@@ -91,11 +94,20 @@ type TierMoveHarness = {
 };
 
 /**
- * Build a provider whose remote tier-move flag is served by a real
- * messenger, so the ensure's gating path is exercised end to end.
+ * Build a provider whose enabling conditions are served by a real
+ * messenger, so the ensure's gating path is exercised end to end. The
+ * move rides the SAME gate that registers the Lighter provider: the
+ * client's local override, else the version-gated remote
+ * `perpsLighterProviderEnabled` flag with a venue signer bridge.
  *
  * @param options - Harness overrides.
- * @param options.flag - The flag value the messenger serves (undefined = absent).
+ * @param options.flag - The value the messenger serves under
+ * `perpsLighterProviderEnabled`; omit for the enabled version-gated shape,
+ * pass undefined explicitly for an absent flag.
+ * @param options.validated - What the client's version validation returns
+ * for a version-gated flag (default true).
+ * @param options.localOverride - The client's local
+ * `providerCredentials.lighter.enabled` override.
  * @param options.infrastructure - Platform dependencies override.
  * @param options.accountIndex - Venue account index the venue reports.
  * @param options.isTestnet - Network the provider targets.
@@ -104,13 +116,21 @@ type TierMoveHarness = {
 const buildTierMoveProvider = (
   options: {
     flag?: unknown;
+    validated?: boolean | undefined;
+    localOverride?: boolean;
     infrastructure?: MockInfrastructure;
     accountIndex?: number;
     isTestnet?: boolean;
   } = {},
 ): TierMoveHarness => {
   const infrastructure = options.infrastructure ?? createMockInfrastructure();
-  let flag: unknown = options.flag;
+  // A version-gated value is only "on" when the client's validation says
+  // so; the default client validates the default shape as enabled.
+  const validated = 'validated' in options ? options.validated : true;
+  (infrastructure.featureFlags.validateVersionGated as Mock).mockReturnValue(
+    validated,
+  );
+  let flag: unknown = 'flag' in options ? options.flag : ENABLED_VERSION_GATED;
   const messenger = createPartiallyDelegatedMessenger({
     'RemoteFeatureFlagController:getState': () => ({
       remoteFeatureFlags:
@@ -123,6 +143,7 @@ const buildTierMoveProvider = (
     platformDependencies: infrastructure,
     messenger,
     registeredKey: REGISTERED_KEY,
+    ...(options.localOverride ? { lighterEnabled: true } : {}),
     ...(options.isTestnet === undefined
       ? {}
       : { isTestnet: options.isTestnet }),
@@ -154,9 +175,11 @@ const runSetup = async (built: BuiltProvider): Promise<void> => {
 };
 
 describe('Lighter MetaMask tier move', () => {
-  describe('flag gating', () => {
-    it('does not run while the flag is absent (default off)', async () => {
-      const { built, infrastructure } = buildTierMoveProvider();
+  describe('enabling gate', () => {
+    it('does not run while the Lighter provider flag is absent', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({
+        flag: undefined,
+      });
       await runSetup(built);
       await tick();
       await tick();
@@ -165,7 +188,7 @@ describe('Lighter MetaMask tier move', () => {
       expect(await readRecord(infrastructure)).toBeNull();
     });
 
-    it('does not run without a messenger to read the flag from', async () => {
+    it('does not run without a messenger or a local override', async () => {
       const built = buildProvider({ registeredKey: REGISTERED_KEY });
       await runSetup(built);
       await tick();
@@ -174,11 +197,21 @@ describe('Lighter MetaMask tier move', () => {
       expect(built.clientInstance.getAccountLimits).not.toHaveBeenCalled();
     });
 
-    it('runs behind a version-gated flag only when the client validates it', async () => {
-      const infrastructure = createMockInfrastructure();
-      const { built } = buildTierMoveProvider({
-        flag: { enabled: true, minimumVersion: '7.0.0' },
-        infrastructure,
+    it('does not run on a plain boolean flag, like the registration gate', async () => {
+      // `perpsLighterProviderEnabled` only enables through its
+      // version-gated shape — the move mirrors the registration rule
+      // exactly instead of inventing a looser one.
+      const { built } = buildTierMoveProvider({ flag: true });
+      await runSetup(built);
+      await tick();
+      await tick();
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      expect(built.clientInstance.getAccountLimits).not.toHaveBeenCalled();
+    });
+
+    it('runs behind the version-gated flag only when the client validates it', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({
+        validated: undefined,
       });
       // A misconfigured or overridden validation reads as off.
       await runSetup(built);
@@ -190,6 +223,22 @@ describe('Lighter MetaMask tier move', () => {
         infrastructure.featureFlags.validateVersionGated as Mock
       ).mockReturnValue(true);
       built.fireReset();
+      await runSetup(built);
+      await waitFor(
+        () => built.clientInstance.changeAccountTier.mock.calls.length === 1,
+      );
+      expect(built.clientInstance.changeAccountTier).toHaveBeenCalledWith(
+        28,
+        'auth-token',
+        'metamask_base',
+      );
+    });
+
+    it('runs on the client local override without any remote flag', async () => {
+      const { built } = buildTierMoveProvider({
+        localOverride: true,
+        flag: undefined,
+      });
       await runSetup(built);
       await waitFor(
         () => built.clientInstance.changeAccountTier.mock.calls.length === 1,
@@ -215,14 +264,13 @@ describe('Lighter MetaMask tier move', () => {
       expect(built.clientInstance.getAccountLimits).not.toHaveBeenCalled();
     });
 
-    it('re-checks the flag when the kicked run actually executes', async () => {
-      const { built, infrastructure, setFlag } = buildTierMoveProvider({
-        flag: true,
-      });
-      // The kick is scheduled during the setup while the flag is on; the
-      // run itself executes later and must honor a flag flipped meanwhile.
+    it('re-checks the enabling gate when the kicked run actually executes', async () => {
+      const { built, infrastructure, setFlag } = buildTierMoveProvider();
+      // The kick is scheduled during the setup while Lighter is enabled;
+      // the run itself executes later and must honor a gate closed
+      // meanwhile.
       await runSetup(built);
-      setFlag(false);
+      setFlag(undefined);
       await tick();
       await tick();
       expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
@@ -233,7 +281,7 @@ describe('Lighter MetaMask tier move', () => {
 
   describe('the move', () => {
     it('moves a Standard account with its auth token and refreshes the tier', async () => {
-      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      const { built, infrastructure } = buildTierMoveProvider();
       built.clientInstance.getAccountLimits
         .mockResolvedValueOnce({
           code: 200,
@@ -265,7 +313,7 @@ describe('Lighter MetaMask tier move', () => {
     });
 
     it('moves an account only once per persisted record', async () => {
-      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      const { built, infrastructure } = buildTierMoveProvider();
       await runSetup(built);
       await waitFor(
         async () => (await readRecord(infrastructure))?.status === 'moved',
@@ -282,7 +330,7 @@ describe('Lighter MetaMask tier move', () => {
     });
 
     it('a kick while a move is in flight never starts a second concurrent run', async () => {
-      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      const { built, infrastructure } = buildTierMoveProvider();
       const gate = createDeferred<void>();
       built.clientInstance.changeAccountTier.mockImplementationOnce(
         () => gate.promise as never,
@@ -319,7 +367,7 @@ describe('Lighter MetaMask tier move', () => {
     it.each(['plus', 'premium'] as const)(
       'never downgrades a %s account',
       async (tier) => {
-        const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+        const { built, infrastructure } = buildTierMoveProvider();
         built.clientInstance.getAccountLimits.mockResolvedValue({
           code: 200,
           userTier: tier,
@@ -342,7 +390,7 @@ describe('Lighter MetaMask tier move', () => {
     );
 
     it('skips an account already on the MetaMask tier', async () => {
-      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      const { built, infrastructure } = buildTierMoveProvider();
       built.clientInstance.getAccountLimits.mockResolvedValue({
         code: 200,
         userTier: 'metamask',
@@ -358,7 +406,7 @@ describe('Lighter MetaMask tier move', () => {
     });
 
     it('reads a malformed persisted record as absent and re-derives from the live tier', async () => {
-      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      const { built, infrastructure } = buildTierMoveProvider();
       // Unparseable.
       await infrastructure.diskCache.setItem(TIER_MOVE_KEY, 'not-json{');
       await runSetup(built);
@@ -381,7 +429,7 @@ describe('Lighter MetaMask tier move', () => {
     });
 
     it('postpones an undetermined tier instead of guessing', async () => {
-      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      const { built, infrastructure } = buildTierMoveProvider();
       built.clientInstance.getAccountLimits.mockRejectedValue(
         new Error('venue down'),
       );
@@ -401,7 +449,7 @@ describe('Lighter MetaMask tier move', () => {
     });
 
     it('postpones an unmapped tier name instead of guessing', async () => {
-      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      const { built, infrastructure } = buildTierMoveProvider();
       built.clientInstance.getAccountLimits.mockResolvedValue({
         code: 200,
         userTierName: 'weird_tier',
@@ -422,7 +470,6 @@ describe('Lighter MetaMask tier move', () => {
       'never moves fee collector account 768703 (isTestnet: %s)',
       async (isTestnet) => {
         const { built, infrastructure } = buildTierMoveProvider({
-          flag: true,
           accountIndex: 768703,
           isTestnet,
         });
@@ -440,7 +487,6 @@ describe('Lighter MetaMask tier move', () => {
 
     it('moves a regular account whose index is not on the skip list', async () => {
       const { built, infrastructure } = buildTierMoveProvider({
-        flag: true,
         accountIndex: 768704,
       });
       await runSetup(built);
@@ -455,7 +501,7 @@ describe('Lighter MetaMask tier move', () => {
 
   describe('failure handling', () => {
     it('holds a day after a venue refusal and reports it without the token', async () => {
-      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      const { built, infrastructure } = buildTierMoveProvider();
       built.clientInstance.changeAccountTier.mockRejectedValueOnce(
         new LighterApiError('tier change not permitted', 400, 400),
       );
@@ -486,7 +532,7 @@ describe('Lighter MetaMask tier move', () => {
     });
 
     it('backs off transient failures and retries after the backoff matures', async () => {
-      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      const { built, infrastructure } = buildTierMoveProvider();
       built.clientInstance.changeAccountTier.mockRejectedValueOnce(
         new Error('network unreachable'),
       );
@@ -558,7 +604,7 @@ describe('Lighter MetaMask tier move', () => {
     });
 
     it('aborts silently when the wallet switches while the move is in flight', async () => {
-      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      const { built, infrastructure } = buildTierMoveProvider();
       const gate = createDeferred<void>();
       built.clientInstance.changeAccountTier.mockImplementationOnce(
         () => gate.promise as never,
@@ -579,7 +625,7 @@ describe('Lighter MetaMask tier move', () => {
     });
 
     it('never blocks or fails trading while the move is in flight', async () => {
-      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      const { built, infrastructure } = buildTierMoveProvider();
       const gate = createDeferred<void>();
       built.clientInstance.changeAccountTier.mockImplementationOnce(
         () => gate.promise as never,
@@ -603,7 +649,7 @@ describe('Lighter MetaMask tier move', () => {
 
   describe('endpoint budget', () => {
     it('stops dispatching at the endpoint budget and waits out the window', async () => {
-      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      const { built, infrastructure } = buildTierMoveProvider();
       const gates: Deferred<void>[] = [];
       built.clientInstance.changeAccountTier.mockImplementation(() => {
         const gate = createDeferred<void>();

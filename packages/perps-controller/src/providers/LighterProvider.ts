@@ -101,7 +101,6 @@ import {
   LIGHTER_ACCOUNT_LIMITS_TTL_MS,
   LIGHTER_API_ERROR_TIER_TRADING_CAP,
   LIGHTER_FEE_TICK_SCALE,
-  LIGHTER_METAMASK_TIER_MOVE_FLAG,
   LIGHTER_TIER_MOVE_CONFIG,
   LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES,
   LIGHTER_SCALE_SETTLEMENT_WINDOW_MS,
@@ -2358,6 +2357,7 @@ export class LighterProvider implements PerpsProvider {
       options.lighterAuthConfig?.apiKeyIndex ?? LIGHTER_DEFAULT_API_KEY_INDEX;
     this.#preferredApiKeyIndex = this.#apiKeyIndex;
     this.#configuredAccountIndex = options.lighterAuthConfig?.accountIndex;
+    this.#lighterLocallyEnabled = options.lighterAuthConfig?.enabled ?? false;
 
     this.#socketIdleCloseMs =
       options.socketIdleCloseMs ?? LIGHTER_SOCKET_IDLE_CLOSE_MS;
@@ -6416,6 +6416,14 @@ export class LighterProvider implements PerpsProvider {
   /** A kick arrived while a (possibly stale) recovery was in flight. */
   #tpslRecoveryKickPending = false;
 
+  /**
+   * Whether the client turned Lighter on locally
+   * (`providerCredentials.lighter.enabled`, handed over as
+   * `lighterAuthConfig.enabled`). The local override wins over the remote
+   * flag, exactly as it does at registration.
+   */
+  readonly #lighterLocallyEnabled: boolean;
+
   /** In-flight MetaMask tier move (deduplicates concurrent kicks). */
   #tierMoveInFlight: Promise<void> | null = null;
 
@@ -6532,26 +6540,32 @@ export class LighterProvider implements PerpsProvider {
   // ============================================================================
 
   /**
-   * Whether the remote MetaMask tier move is enabled. Absent, malformed or
-   * unreachable, the flag is OFF: the move is an account-mutating venue
-   * write made only on the backend's explicit instruction.
+   * Whether Lighter is enabled for this user, by the same rule the
+   * controller applies when it registers this provider
+   * (`PerpsController.#isLighterProviderEnabled`): the client's local
+   * override wins; otherwise the remote `perpsLighterProviderEnabled` flag
+   * decides — version-gated only — but only for a session with a venue
+   * signer bridge. The tier move rides this existing gate, so it runs
+   * exactly when the Lighter provider runs.
    *
-   * @returns True when the flag is explicitly on (boolean or version-gated).
+   * @returns True when Lighter is enabled for the user.
    */
-  readonly #isMetaMaskTierMoveEnabled = (): boolean => {
-    if (this.#messenger === null) {
+  readonly #isLighterEnabled = (): boolean => {
+    if (this.#lighterLocallyEnabled) {
+      return true;
+    }
+    if (this.#signerBridge === null || this.#messenger === null) {
       return false;
     }
     try {
       const { remoteFeatureFlags } = this.#messenger.call(
         'RemoteFeatureFlagController:getState',
       );
-      const flag = remoteFeatureFlags?.[LIGHTER_METAMASK_TIER_MOVE_FLAG];
-      if (typeof flag === 'boolean') {
-        return flag;
-      }
-      if (isVersionGatedFeatureFlag(flag)) {
-        return this.#deps.featureFlags.validateVersionGated(flag) ?? false;
+      const remoteFlag = remoteFeatureFlags?.perpsLighterProviderEnabled;
+      if (isVersionGatedFeatureFlag(remoteFlag)) {
+        return (
+          this.#deps.featureFlags.validateVersionGated(remoteFlag) ?? false
+        );
       }
       return false;
     } catch {
@@ -6564,10 +6578,11 @@ export class LighterProvider implements PerpsProvider {
    * Detached, deduplicated tier move kick, wired into signer setup. The
    * move is account configuration, not trading: it must never block or
    * fail the setup that triggers it, so it runs outside the setup locks
-   * and every failure stays inside it.
+   * and every failure stays inside it. It only ever runs while Lighter is
+   * enabled for the user, the same gate that registered this provider.
    */
   readonly #kickMetaMaskTierMove = (): void => {
-    if (!this.#isMetaMaskTierMoveEnabled()) {
+    if (!this.#isLighterEnabled()) {
       return;
     }
     if (this.#tierMoveInFlight) {
@@ -6606,7 +6621,7 @@ export class LighterProvider implements PerpsProvider {
     }
     this.#tierMoveInFlight = (async (): Promise<void> => {
       try {
-        if (!this.#isMetaMaskTierMoveEnabled()) {
+        if (!this.#isLighterEnabled()) {
           return;
         }
         this.#ensureSessionBinding();
