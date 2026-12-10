@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Uncategorized
-
-- chore(deps-dev): bump node-fetch from 2.7.0 to 3.3.2 ([#11909](https://github.com/MetaMask/core/pull/11909))
-
 ### Changed
 
 - Bump `@metamask/eth-json-rpc-middleware` from `^26.0.1` to `^26.1.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
