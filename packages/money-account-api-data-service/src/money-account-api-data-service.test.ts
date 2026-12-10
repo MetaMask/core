@@ -363,6 +363,16 @@ const MOCK_VAULT_COMPOSITION_RESPONSE = {
     weighted_incentive_apr: '0.013880954703505562',
     warning: null,
   },
+  yield_breakdown: {
+    status: 'available' as const,
+    unavailable_reason: null,
+    window_start: '2026-11-25T00:00:00Z',
+    window_end: '2026-12-02T00:00:00Z',
+    headline_net_rate: '0.041234567890123456',
+    organic_net_rate: '0.041358024691357913',
+    incentives_residual_rate: '-0.000123456789012345',
+    organic_snapshots_in_window: 6,
+  },
 };
 
 const MOCK_VAULTS_RESPONSE = {
@@ -1918,6 +1928,106 @@ describe('MoneyAccountApiDataService', () => {
       expect(
         await service.fetchVaultComposition(MOCK_VAULT_ADDRESS),
       ).toStrictEqual(response);
+      service.destroy();
+    });
+
+    it('preserves an available negative incentives residual independently of incentive data status', async () => {
+      const { service } = createService(Env.DEV);
+      const response = {
+        ...MOCK_VAULT_COMPOSITION_RESPONSE,
+        incentive_data_status: 'unavailable' as const,
+        incentives_fetched_at: null,
+        incentive_unavailable_reason: 'merkl_unavailable',
+      };
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .reply(200, response);
+
+      const result = await service.fetchVaultComposition(MOCK_VAULT_ADDRESS);
+
+      expect(result.yield_breakdown.status).toBe('available');
+      expect(result.yield_breakdown.incentives_residual_rate).toBe(
+        '-0.000123456789012345',
+      );
+      expect(result.yield_breakdown.unavailable_reason).toBeNull();
+      expect(result.incentive_data_status).toBe('unavailable');
+      service.destroy();
+    });
+
+    it('preserves unavailable yield breakdown values as null', async () => {
+      const { service } = createService(Env.DEV);
+      const response = {
+        ...MOCK_VAULT_COMPOSITION_RESPONSE,
+        yield_breakdown: {
+          status: 'unavailable' as const,
+          unavailable_reason: 'insufficient_snapshots' as const,
+          window_start: null,
+          window_end: null,
+          headline_net_rate: null,
+          organic_net_rate: null,
+          incentives_residual_rate: null,
+          organic_snapshots_in_window: 3,
+        },
+      };
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .reply(200, response);
+
+      const result = await service.fetchVaultComposition(MOCK_VAULT_ADDRESS);
+
+      expect(result.yield_breakdown.status).toBe('unavailable');
+      expect(result.yield_breakdown.unavailable_reason).toBe(
+        'insufficient_snapshots',
+      );
+      expect(result.yield_breakdown.window_start).toBeNull();
+      expect(result.yield_breakdown.window_end).toBeNull();
+      expect(result.yield_breakdown.headline_net_rate).toBeNull();
+      expect(result.yield_breakdown.organic_net_rate).toBeNull();
+      expect(result.yield_breakdown.incentives_residual_rate).toBeNull();
+      service.destroy();
+    });
+
+    it('rejects a composition response without yield breakdown', async () => {
+      const { service } = createService(Env.DEV);
+      const response = Object.fromEntries(
+        Object.entries(MOCK_VAULT_COMPOSITION_RESPONSE).filter(
+          ([key]) => key !== 'yield_breakdown',
+        ),
+      );
+
+      const scope = nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .once()
+        .reply(200, response);
+
+      await expect(
+        service.fetchVaultComposition(MOCK_VAULT_ADDRESS),
+      ).rejects.toThrow(MoneyAccountApiResponseValidationError);
+      scope.done();
+      service.destroy();
+    });
+
+    it('rejects available yield breakdowns with unavailable fields', async () => {
+      const { service } = createService(Env.DEV);
+      const response = {
+        ...MOCK_VAULT_COMPOSITION_RESPONSE,
+        yield_breakdown: {
+          ...MOCK_VAULT_COMPOSITION_RESPONSE.yield_breakdown,
+          window_start: null,
+        },
+      };
+
+      const scope = nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .once()
+        .reply(200, response);
+
+      await expect(
+        service.fetchVaultComposition(MOCK_VAULT_ADDRESS),
+      ).rejects.toThrow(MoneyAccountApiResponseValidationError);
+      scope.done();
       service.destroy();
     });
 
