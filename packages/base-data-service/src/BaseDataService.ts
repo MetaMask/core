@@ -170,6 +170,48 @@ type PersistedCache = {
   timestamp: number;
 };
 
+/**
+ * Options for polling a query.
+ */
+export type PollingOptions = {
+  /**
+   * How often to refetch the query, in milliseconds. When several callers poll
+   * the same query, it is refetched at the smallest interval among them.
+   */
+  interval: number;
+};
+
+/**
+ * A handle held by a caller that is polling a query.
+ */
+export type PollingHandle = {
+  /**
+   * Release this caller's interest in the query. Polling stops once every
+   * handle for the query has been stopped. Calling this more than once has no
+   * further effect.
+   */
+  stop: () => void;
+};
+
+/**
+ * The polling loop for a single query, shared by every caller polling it.
+ */
+type PollingLoop = {
+  /**
+   * The interval requested through each handle that has not been stopped.
+   */
+  readonly requestedIntervals: Map<PollingHandle, number>;
+  /**
+   * Refetch the query, ignoring `staleTime`.
+   */
+  readonly refetch: () => void;
+  /**
+   * The interval the timer is currently running at.
+   */
+  interval?: number;
+  timer?: ReturnType<typeof setInterval>;
+};
+
 export class BaseDataService<
   ServiceName extends string,
   ServiceMessenger extends BaseMessenger<ServiceName>,
@@ -200,6 +242,11 @@ export class BaseDataService<
   readonly #debouncedPersist?: DebouncedFunc<() => void>;
 
   readonly #persistenceConfig?: PersistenceConfiguration;
+
+  /**
+   * The running polling loops, keyed by query hash.
+   */
+  readonly #pollingLoops = new Map<string, PollingLoop>();
 
   constructor({
     name,
@@ -352,6 +399,92 @@ export class BaseDataService<
         return processQueryResponse(options.queryKey, response, responseStruct);
       },
     });
+  }
+
+  /**
+   * Keep a query refreshed on an interval, until the returned handle is
+   * stopped.
+   *
+   * The query is fetched when polling starts, unless the cache already holds
+   * fresh data for it, and then refetched on every interval regardless of
+   * `staleTime`. Each fetch goes through `fetchQuery`, so it uses the service
+   * policy, validates the response and updates the cache (and therefore
+   * publishes `:cacheUpdated`) in the same way. A failed fetch is recorded in
+   * the cache and does not stop the polling.
+   *
+   * Polling is reference counted per query: callers polling the same query key
+   * share one loop, which uses the query definition of the first caller, runs
+   * at the smallest interval currently requested and stops when the last
+   * handle is stopped. `destroy` stops all polling.
+   *
+   * @param options - The options defining the query, as taken by `fetchQuery`.
+   * @param pollingOptions - The options for polling.
+   * @param pollingOptions.interval - How often to refetch the query, in
+   * milliseconds.
+   * @returns A handle for stopping the polling.
+   * @throws If the interval is not a positive, finite number.
+   */
+  protected startPolling<
+    TQueryFnData extends Json,
+    TError = DefaultError,
+    TDataStruct extends Struct<TQueryFnData> | undefined = undefined,
+    TData = TDataStruct extends Struct<infer StructType>
+      ? StructType
+      : TQueryFnData,
+    TQueryKey extends QueryKey = QueryKey,
+  >(
+    options: WithRequired<
+      OmitKeyof<
+        FetchQueryOptions<TQueryFnData, TError, TData, TQueryKey>,
+        'retry' | 'retryDelay' | 'queryFn'
+      >,
+      'queryKey'
+    > & {
+      queryFn: QueryFunction<TQueryFnData, TQueryKey>;
+      responseStruct?: TDataStruct;
+    },
+    { interval }: PollingOptions,
+  ): PollingHandle {
+    if (!Number.isFinite(interval) || interval <= 0) {
+      throw new Error(
+        `Polling interval must be a positive, finite number of milliseconds, but received: ${interval}.`,
+      );
+    }
+
+    const { queryHash } = this.#queryClient.defaultQueryOptions({
+      queryKey: options.queryKey,
+    });
+    const existingLoop = this.#pollingLoops.get(queryHash);
+
+    const poll = (fetchOptions: typeof options): void => {
+      // The outcome is recorded in the query cache either way, and the next
+      // interval fetches again, so a failure needs no handling here.
+      this.fetchQuery(fetchOptions).catch((error) =>
+        log('Polling fetch failed', queryHash, error),
+      );
+    };
+
+    const loop: PollingLoop = existingLoop ?? {
+      requestedIntervals: new Map(),
+      refetch: () => poll({ ...options, staleTime: 0 }),
+    };
+    this.#pollingLoops.set(queryHash, loop);
+
+    const handle: PollingHandle = {
+      stop: () => {
+        if (loop.requestedIntervals.delete(handle)) {
+          this.#schedulePolling(queryHash, loop);
+        }
+      },
+    };
+    loop.requestedIntervals.set(handle, interval);
+    this.#schedulePolling(queryHash, loop);
+
+    if (!existingLoop) {
+      poll(options);
+    }
+
+    return handle;
   }
 
   /**
@@ -570,6 +703,12 @@ export class BaseDataService<
    * by any subclasses to clean up any additional connections or events.
    */
   destroy(): void {
+    for (const loop of this.#pollingLoops.values()) {
+      // Emptying the loop turns any handle still held by a caller into a no-op.
+      loop.requestedIntervals.clear();
+      clearInterval(loop.timer);
+    }
+    this.#pollingLoops.clear();
     this.#debouncedPersist?.cancel();
     this.#queryCacheUnsubscribe();
     this.#mutationCacheUnsubscribe();
@@ -583,6 +722,34 @@ export class BaseDataService<
     this.#queryClient.clear();
     this.messenger.clearSubscriptions();
     this.messenger.clearActions();
+  }
+
+  /**
+   * Bring the timer of a polling loop in line with the intervals currently
+   * requested for it: stop the loop if no handle is left, or restart the timer
+   * if the smallest requested interval changed.
+   *
+   * This is the only place that starts or stops a polling timer.
+   *
+   * @param queryHash - The hash of the query being polled.
+   * @param loop - The polling loop for that query.
+   */
+  #schedulePolling(queryHash: string, loop: PollingLoop): void {
+    if (loop.requestedIntervals.size === 0) {
+      clearInterval(loop.timer);
+      this.#pollingLoops.delete(queryHash);
+      return;
+    }
+
+    const interval = Math.min(...loop.requestedIntervals.values());
+
+    if (interval === loop.interval) {
+      return;
+    }
+
+    clearInterval(loop.timer);
+    loop.interval = interval;
+    loop.timer = setInterval(loop.refetch, interval);
   }
 
   /**
