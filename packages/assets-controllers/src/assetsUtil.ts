@@ -290,6 +290,20 @@ export function isDataUri(uri: string): boolean {
 }
 
 /**
+ * Percent-decodes the payload of a non-base64 `data:` URL. Like the `data:`
+ * URL processor that `fetch` uses, a `%` that is not followed by two hex
+ * digits is kept as a literal `%` rather than treated as an error, so
+ * unencoded JSON such as `{"description":"100% on-chain"}` still decodes.
+ *
+ * @param payload - The part of the `data:` URL after the first comma.
+ * @returns The decoded payload.
+ * @throws If the decoded bytes are not valid UTF-8.
+ */
+function decodePercentEncodedDataUriPayload(payload: string): string {
+  return decodeURIComponent(payload.replace(/%(?![0-9a-f]{2})/giu, '%25'));
+}
+
+/**
  * Decodes JSON NFT metadata embedded in a `data:` URL, such as
  * `data:application/json;base64,eyJuYW1lIjoiLi4uIn0=` or
  * `data:application/json;charset=utf-8,%7B%22name%22%3A%22...%22%7D`.
@@ -311,7 +325,7 @@ export function parseJsonDataUri(uri: string): Record<string, unknown> | null {
   try {
     const json = params.includes('base64')
       ? bytesToString(base64ToBytes(payload))
-      : decodeURIComponent(payload);
+      : decodePercentEncodedDataUriPayload(payload);
     const metadata: unknown = JSON.parse(json);
     return isObject(metadata) ? metadata : null;
   } catch {
