@@ -1,0 +1,655 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
+
+import { LIGHTER_TIER_MOVE_CONFIG } from '../../../src/constants/lighterConfig.js';
+import { LighterApiError } from '../../../src/services/LighterClientService.js';
+import {
+  ACCOUNT,
+  buildProvider,
+  getLoggerErrorMock,
+} from '../../helpers/lighterProvider.js';
+import type { BuiltProvider } from '../../helpers/lighterProvider.js';
+import type { MockInfrastructure } from '../../helpers/lighterProvider.js';
+import type { Deferred } from '../../helpers/serviceMocks.js';
+import {
+  createDeferred,
+  createMockInfrastructure,
+  createPartiallyDelegatedMessenger,
+} from '../../helpers/serviceMocks.js';
+
+vi.mock(
+  import('../../../src/services/LighterClientService'),
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    LighterClientService: vi.fn(),
+  }),
+);
+vi.mock('../../../src/services/LighterWalletService');
+
+const FLAG_KEY = 'perpsLighterMetaMaskTierMoveEnabled';
+const TIER_MOVE_KEY = 'lighterTierMove:testnet:28';
+// The WASM bridge double mints this public key, so an apikeys endpoint
+// reporting it back makes every signer setup a cheap "matching" read.
+const REGISTERED_KEY = '9c'.repeat(40);
+const SWITCHED_ADDRESS = '0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+
+type TierMoveRecordLike = {
+  version: number;
+  status: string;
+  notBefore?: number;
+  attempts?: number;
+};
+
+const tick = async (): Promise<void> =>
+  await new Promise((resolve) => setTimeout(resolve, 0));
+
+/**
+ * Wait until the predicate holds, bounded across macrotask rounds.
+ *
+ * @param predicate - Completion check polled between rounds.
+ */
+const waitFor = async (
+  predicate: () => boolean | Promise<boolean>,
+): Promise<void> => {
+  for (let i = 0; i < 200; i += 1) {
+    if (await predicate()) {
+      return;
+    }
+    await tick();
+  }
+  throw new Error('condition not met within the wait budget');
+};
+
+/**
+ * Read an account's tier-move record from the test disk cache.
+ *
+ * @param infrastructure - Platform dependencies holding the disk cache.
+ * @param key - Record key.
+ * @returns The parsed record, or null when none is stored.
+ */
+const readRecord = async (
+  infrastructure: MockInfrastructure,
+  key = TIER_MOVE_KEY,
+): Promise<TierMoveRecordLike | null> => {
+  const raw = await infrastructure.diskCache.getItem(key);
+  if (raw === null) {
+    return null;
+  }
+  try {
+    return JSON.parse(raw) as TierMoveRecordLike;
+  } catch {
+    // The flow under test owns malformed-record handling; the reader only
+    // observes what it persists.
+    return null;
+  }
+};
+
+type TierMoveHarness = {
+  built: BuiltProvider;
+  infrastructure: MockInfrastructure;
+  setFlag: (value: unknown) => void;
+};
+
+/**
+ * Build a provider whose remote tier-move flag is served by a real
+ * messenger, so the ensure's gating path is exercised end to end.
+ *
+ * @param options - Harness overrides.
+ * @param options.flag - The flag value the messenger serves (undefined = absent).
+ * @param options.infrastructure - Platform dependencies override.
+ * @param options.accountIndex - Venue account index the venue reports.
+ * @param options.isTestnet - Network the provider targets.
+ * @returns The built provider, its infrastructure, and a flag setter.
+ */
+const buildTierMoveProvider = (
+  options: {
+    flag?: unknown;
+    infrastructure?: MockInfrastructure;
+    accountIndex?: number;
+    isTestnet?: boolean;
+  } = {},
+): TierMoveHarness => {
+  const infrastructure = options.infrastructure ?? createMockInfrastructure();
+  let flag: unknown = options.flag;
+  const messenger = createPartiallyDelegatedMessenger({
+    'RemoteFeatureFlagController:getState': () => ({
+      remoteFeatureFlags:
+        flag === undefined ? {} : { [FLAG_KEY]: flag as never },
+      cacheTimestamp: 0,
+    }),
+  });
+  const accountIndex = options.accountIndex ?? 28;
+  const built = buildProvider({
+    platformDependencies: infrastructure,
+    messenger,
+    registeredKey: REGISTERED_KEY,
+    ...(options.isTestnet === undefined
+      ? {}
+      : { isTestnet: options.isTestnet }),
+    ...(accountIndex === 28 ? {} : { configuredAccountIndex: accountIndex }),
+  });
+  if (accountIndex !== 28) {
+    built.clientInstance.getAccountByIndex.mockResolvedValue({
+      code: 200,
+      accounts: [{ ...ACCOUNT, index: accountIndex }],
+    });
+  }
+  return {
+    built,
+    infrastructure,
+    setFlag: (value): void => {
+      flag = value;
+    },
+  };
+};
+
+/**
+ * Drive one signer setup to completion, which is where the tier move is
+ * kicked from.
+ *
+ * @param built - Provider bundle under test.
+ */
+const runSetup = async (built: BuiltProvider): Promise<void> => {
+  await built.provider.getOrders();
+};
+
+describe('Lighter MetaMask tier move', () => {
+  describe('flag gating', () => {
+    it('does not run while the flag is absent (default off)', async () => {
+      const { built, infrastructure } = buildTierMoveProvider();
+      await runSetup(built);
+      await tick();
+      await tick();
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      expect(built.clientInstance.getAccountLimits).not.toHaveBeenCalled();
+      expect(await readRecord(infrastructure)).toBeNull();
+    });
+
+    it('does not run without a messenger to read the flag from', async () => {
+      const built = buildProvider({ registeredKey: REGISTERED_KEY });
+      await runSetup(built);
+      await tick();
+      await tick();
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      expect(built.clientInstance.getAccountLimits).not.toHaveBeenCalled();
+    });
+
+    it('runs behind a version-gated flag only when the client validates it', async () => {
+      const infrastructure = createMockInfrastructure();
+      const { built } = buildTierMoveProvider({
+        flag: { enabled: true, minimumVersion: '7.0.0' },
+        infrastructure,
+      });
+      // A misconfigured or overridden validation reads as off.
+      await runSetup(built);
+      await tick();
+      await tick();
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+
+      (
+        infrastructure.featureFlags.validateVersionGated as Mock
+      ).mockReturnValue(true);
+      built.fireReset();
+      await runSetup(built);
+      await waitFor(
+        () => built.clientInstance.changeAccountTier.mock.calls.length === 1,
+      );
+      expect(built.clientInstance.changeAccountTier).toHaveBeenCalledWith(
+        28,
+        'auth-token',
+        'metamask_base',
+      );
+    });
+
+    it('does not run when the flag controller cannot be reached', async () => {
+      // A messenger without the delegated flag action: every read throws,
+      // and a thrown flag read stays off.
+      const built = buildProvider({
+        registeredKey: REGISTERED_KEY,
+        messenger: createPartiallyDelegatedMessenger(),
+      });
+      await runSetup(built);
+      await tick();
+      await tick();
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      expect(built.clientInstance.getAccountLimits).not.toHaveBeenCalled();
+    });
+
+    it('re-checks the flag when the kicked run actually executes', async () => {
+      const { built, infrastructure, setFlag } = buildTierMoveProvider({
+        flag: true,
+      });
+      // The kick is scheduled during the setup while the flag is on; the
+      // run itself executes later and must honor a flag flipped meanwhile.
+      await runSetup(built);
+      setFlag(false);
+      await tick();
+      await tick();
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      expect(built.clientInstance.getAccountLimits).not.toHaveBeenCalled();
+      expect(await readRecord(infrastructure)).toBeNull();
+    });
+  });
+
+  describe('the move', () => {
+    it('moves a Standard account with its auth token and refreshes the tier', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      built.clientInstance.getAccountLimits
+        .mockResolvedValueOnce({
+          code: 200,
+          userTier: 'std',
+          userTierName: 'standard',
+          currentMakerFeeTick: 0,
+          currentTakerFeeTick: 0,
+        })
+        .mockResolvedValue({
+          code: 200,
+          userTier: 'metamask',
+          userTierName: 'metamask',
+          currentMakerFeeTick: 50,
+          currentTakerFeeTick: 50,
+        });
+      await runSetup(built);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'moved',
+      );
+      expect(
+        built.clientInstance.changeAccountTier,
+      ).toHaveBeenCalledExactlyOnceWith(28, 'auth-token', 'metamask_base');
+      // The pre-move tier read and the post-acceptance forced refresh.
+      expect(built.clientInstance.getAccountLimits).toHaveBeenCalledTimes(2);
+      // The refreshed snapshot reports the moved tier at once.
+      expect((await built.provider.getAccountState()).accountTier).toBe(
+        'metamask_base',
+      );
+    });
+
+    it('moves an account only once per persisted record', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      await runSetup(built);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'moved',
+      );
+      built.fireReset();
+      await runSetup(built);
+      await tick();
+      await tick();
+      expect(built.clientInstance.changeAccountTier).toHaveBeenCalledTimes(1);
+      // No second session work either: the terminal record ends the flow
+      // before the tier is read again.
+      expect(built.clientInstance.getAccountLimits).toHaveBeenCalledTimes(2);
+      expect((await readRecord(infrastructure))?.status).toBe('moved');
+    });
+
+    it('a kick while a move is in flight never starts a second concurrent run', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      const gate = createDeferred<void>();
+      built.clientInstance.changeAccountTier.mockImplementationOnce(
+        () => gate.promise as never,
+      );
+      await runSetup(built);
+      await waitFor(
+        () => built.clientInstance.changeAccountTier.mock.calls.length === 1,
+      );
+      // A second session (signer reset) kicks while the first is parked.
+      built.fireReset();
+      await runSetup(built);
+      await tick();
+      expect(built.clientInstance.changeAccountTier).toHaveBeenCalledTimes(1);
+
+      // The parked run's session is stale by now; its acceptance is
+      // abandoned silently and the remembered kick runs the move again.
+      gate.resolve(undefined);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'moved',
+      );
+      expect(built.clientInstance.changeAccountTier).toHaveBeenCalledTimes(2);
+
+      // The remembered kick is one-shot: the settled record ends any
+      // further run without another dispatch.
+      built.fireReset();
+      await runSetup(built);
+      await tick();
+      await tick();
+      expect(built.clientInstance.changeAccountTier).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('tier guards', () => {
+    it.each(['plus', 'premium'] as const)(
+      'never downgrades a %s account',
+      async (tier) => {
+        const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+        built.clientInstance.getAccountLimits.mockResolvedValue({
+          code: 200,
+          userTier: tier,
+          userTierName: tier,
+          currentMakerFeeTick: 50,
+          currentTakerFeeTick: 50,
+        });
+        await runSetup(built);
+        await waitFor(
+          async () => (await readRecord(infrastructure))?.status === 'skipped',
+        );
+        expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+        // The skip is terminal: a later session does not read the tier again.
+        built.fireReset();
+        await runSetup(built);
+        await tick();
+        await tick();
+        expect(built.clientInstance.getAccountLimits).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('skips an account already on the MetaMask tier', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      built.clientInstance.getAccountLimits.mockResolvedValue({
+        code: 200,
+        userTier: 'metamask',
+        userTierName: 'metamask',
+        currentMakerFeeTick: 50,
+        currentTakerFeeTick: 50,
+      });
+      await runSetup(built);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'skipped',
+      );
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+    });
+
+    it('reads a malformed persisted record as absent and re-derives from the live tier', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      // Unparseable.
+      await infrastructure.diskCache.setItem(TIER_MOVE_KEY, 'not-json{');
+      await runSetup(built);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'moved',
+      );
+      expect(built.clientInstance.changeAccountTier).toHaveBeenCalledTimes(1);
+
+      // Parseable but not a record this flow wrote.
+      await infrastructure.diskCache.setItem(
+        TIER_MOVE_KEY,
+        JSON.stringify({ version: 2, status: 'moved' }),
+      );
+      built.fireReset();
+      await runSetup(built);
+      await waitFor(
+        () => built.clientInstance.changeAccountTier.mock.calls.length === 2,
+      );
+      expect((await readRecord(infrastructure))?.status).toBe('moved');
+    });
+
+    it('postpones an undetermined tier instead of guessing', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      built.clientInstance.getAccountLimits.mockRejectedValue(
+        new Error('venue down'),
+      );
+      const before = Date.now();
+      await runSetup(built);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'postponed',
+      );
+      const record = await readRecord(infrastructure);
+      expect(record?.attempts).toBe(1);
+      expect(record?.notBefore).toBeGreaterThanOrEqual(
+        before + LIGHTER_TIER_MOVE_CONFIG.RetryBaseDelayMs,
+      );
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      // An undetermined tier is not a failure of the move: nothing to report.
+      expect(getLoggerErrorMock(infrastructure)).not.toHaveBeenCalled();
+    });
+
+    it('postpones an unmapped tier name instead of guessing', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      built.clientInstance.getAccountLimits.mockResolvedValue({
+        code: 200,
+        userTierName: 'weird_tier',
+        currentMakerFeeTick: 5,
+        currentTakerFeeTick: 5,
+      });
+      await runSetup(built);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'postponed',
+      );
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      expect(getLoggerErrorMock(infrastructure)).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('fee collector guard', () => {
+    it.each([true, false] as const)(
+      'never moves fee collector account 768703 (isTestnet: %s)',
+      async (isTestnet) => {
+        const { built, infrastructure } = buildTierMoveProvider({
+          flag: true,
+          accountIndex: 768703,
+          isTestnet,
+        });
+        await runSetup(built);
+        await waitFor(
+          async () =>
+            (await readRecord(infrastructure, 'lighterTierMove:testnet:768703'))
+              ?.status === 'skipped',
+        );
+        expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+        // The skip is decided before any tier read or token mint.
+        expect(built.clientInstance.getAccountLimits).not.toHaveBeenCalled();
+      },
+    );
+
+    it('moves a regular account whose index is not on the skip list', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({
+        flag: true,
+        accountIndex: 768704,
+      });
+      await runSetup(built);
+      await waitFor(
+        async () =>
+          (await readRecord(infrastructure, 'lighterTierMove:testnet:768704'))
+            ?.status === 'moved',
+      );
+      expect(built.clientInstance.changeAccountTier).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('failure handling', () => {
+    it('holds a day after a venue refusal and reports it without the token', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      built.clientInstance.changeAccountTier.mockRejectedValueOnce(
+        new LighterApiError('tier change not permitted', 400, 400),
+      );
+      const before = Date.now();
+      await runSetup(built);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'postponed',
+      );
+      const record = await readRecord(infrastructure);
+      expect(record?.attempts).toBe(1);
+      expect(record?.notBefore).toBeGreaterThanOrEqual(
+        before + LIGHTER_TIER_MOVE_CONFIG.ClientErrorHoldMs,
+      );
+      const errorLogs = getLoggerErrorMock(infrastructure).mock.calls;
+      expect(errorLogs).toHaveLength(1);
+      const [, options] = errorLogs[0] as unknown as [
+        Error,
+        {
+          tags?: Record<string, string | number>;
+          context?: { data: Record<string, unknown> };
+        },
+      ];
+      expect(options.tags?.action).toBe('account_tier_change');
+      expect(options.tags?.operation).toBe('connection_management');
+      expect(options.context?.data).toMatchObject({ accountIndex: 28 });
+      // The auth token must never reach the error report.
+      expect(JSON.stringify(errorLogs)).not.toContain('auth-token');
+    });
+
+    it('backs off transient failures and retries after the backoff matures', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      built.clientInstance.changeAccountTier.mockRejectedValueOnce(
+        new Error('network unreachable'),
+      );
+      const before = Date.now();
+      await runSetup(built);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.attempts === 1,
+      );
+      const first = await readRecord(infrastructure);
+      expect(first?.notBefore).toBeGreaterThanOrEqual(
+        before + LIGHTER_TIER_MOVE_CONFIG.RetryBaseDelayMs,
+      );
+      expect(first?.notBefore).toBeLessThanOrEqual(
+        Date.now() + LIGHTER_TIER_MOVE_CONFIG.RetryBaseDelayMs,
+      );
+      expect(getLoggerErrorMock(infrastructure)).toHaveBeenCalledTimes(1);
+
+      // A matured postpone retries; the backoff doubles per postpone.
+      await infrastructure.diskCache.setItem(
+        TIER_MOVE_KEY,
+        JSON.stringify({
+          version: 1,
+          status: 'postponed',
+          notBefore: Date.now() - 1,
+          attempts: 2,
+        }),
+      );
+      built.clientInstance.changeAccountTier.mockRejectedValueOnce(
+        new Error('network unreachable'),
+      );
+      built.fireReset();
+      const beforeRetry = Date.now();
+      await runSetup(built);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.attempts === 3,
+      );
+      const second = await readRecord(infrastructure);
+      expect(second?.notBefore).toBeGreaterThanOrEqual(
+        beforeRetry + LIGHTER_TIER_MOVE_CONFIG.RetryBaseDelayMs * 4,
+      );
+      expect(built.clientInstance.changeAccountTier).toHaveBeenCalledTimes(2);
+
+      // The growth is capped at the day-long hold: 2^11 base steps exceed
+      // it, so the postpone is the cap itself.
+      await infrastructure.diskCache.setItem(
+        TIER_MOVE_KEY,
+        JSON.stringify({
+          version: 1,
+          status: 'postponed',
+          notBefore: Date.now() - 1,
+          attempts: 11,
+        }),
+      );
+      built.clientInstance.changeAccountTier.mockRejectedValueOnce(
+        new Error('network unreachable'),
+      );
+      built.fireReset();
+      await runSetup(built);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.attempts === 12,
+      );
+      const capped = await readRecord(infrastructure);
+      expect(capped?.notBefore).toBeGreaterThanOrEqual(
+        Date.now() - 1_000 + LIGHTER_TIER_MOVE_CONFIG.RetryMaxDelayMs,
+      );
+      expect(capped?.notBefore).toBeLessThanOrEqual(
+        Date.now() + LIGHTER_TIER_MOVE_CONFIG.RetryMaxDelayMs,
+      );
+    });
+
+    it('aborts silently when the wallet switches while the move is in flight', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      const gate = createDeferred<void>();
+      built.clientInstance.changeAccountTier.mockImplementationOnce(
+        () => gate.promise as never,
+      );
+      await runSetup(built);
+      await waitFor(
+        () => built.clientInstance.changeAccountTier.mock.calls.length === 1,
+      );
+      built.getUserAddressMock.mockReturnValue(SWITCHED_ADDRESS);
+      gate.resolve(undefined);
+      await tick();
+      await tick();
+      // Nothing was recorded for the abandoned session, and nothing was
+      // reported: the wallet that moved on owns no stale outcome.
+      expect(await readRecord(infrastructure)).toBeNull();
+      expect(getLoggerErrorMock(infrastructure)).not.toHaveBeenCalled();
+      expect(built.clientInstance.getAccountLimits).toHaveBeenCalledTimes(1);
+    });
+
+    it('never blocks or fails trading while the move is in flight', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      const gate = createDeferred<void>();
+      built.clientInstance.changeAccountTier.mockImplementationOnce(
+        () => gate.promise as never,
+      );
+      // The trading read resolves while the move is parked on the venue.
+      await runSetup(built);
+      await waitFor(
+        () => built.clientInstance.changeAccountTier.mock.calls.length === 1,
+      );
+      expect(await built.provider.isReadyToTrade()).toMatchObject({
+        ready: true,
+      });
+      gate.reject(new Error('venue exploded'));
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'postponed',
+      );
+      // The failure stayed inside the ensure: postponed and reported.
+      expect(getLoggerErrorMock(infrastructure)).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('endpoint budget', () => {
+    it('stops dispatching at the endpoint budget and waits out the window', async () => {
+      const { built, infrastructure } = buildTierMoveProvider({ flag: true });
+      const gates: Deferred<void>[] = [];
+      built.clientInstance.changeAccountTier.mockImplementation(() => {
+        const gate = createDeferred<void>();
+        gates.push(gate);
+        return gate.promise as never;
+      });
+      // Each run settles its tier work before the next cycle re-arms the
+      // flow. The first run reads the tier twice (pre-check plus the
+      // forced refresh); later runs reuse the fresh snapshot for the
+      // pre-check and only refresh after the acceptance.
+      for (let dispatched = 1; dispatched <= 8; dispatched += 1) {
+        built.fireReset();
+        await runSetup(built);
+        await waitFor(
+          () =>
+            built.clientInstance.changeAccountTier.mock.calls.length ===
+            dispatched,
+        );
+        gates.at(-1)?.resolve();
+        await waitFor(
+          () =>
+            built.clientInstance.getAccountLimits.mock.calls.length ===
+            dispatched + 1,
+        );
+        await infrastructure.diskCache.removeItem(TIER_MOVE_KEY);
+      }
+
+      // The ninth attempt waits out the budget window instead of calling
+      // the endpoint a ninth time.
+      built.fireReset();
+      await runSetup(built);
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'postponed',
+      );
+      expect(built.clientInstance.changeAccountTier).toHaveBeenCalledTimes(8);
+      // The budget postpone precedes the tier read: no ninth read either.
+      expect(built.clientInstance.getAccountLimits).toHaveBeenCalledTimes(9);
+      const raw = await infrastructure.diskCache.getItem(TIER_MOVE_KEY);
+      expect(raw).not.toBeNull();
+      const record = JSON.parse(raw as string) as TierMoveRecordLike;
+      expect(record.attempts).toBe(0);
+      const waitMs = (record.notBefore as number) - Date.now();
+      expect(waitMs).toBeGreaterThan(0);
+      expect(waitMs).toBeLessThanOrEqual(
+        LIGHTER_TIER_MOVE_CONFIG.BudgetWindowMs,
+      );
+    });
+  });
+});

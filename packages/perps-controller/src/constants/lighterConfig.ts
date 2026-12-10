@@ -628,3 +628,52 @@ export const LIGHTER_CHASE_HANDLE_MAX_LENGTH = 128;
 
 /** Maximum duration of a post-only crossing-check book read. */
 export const LIGHTER_POST_ONLY_QUOTE_MAX_AGE_MS = 5_000;
+
+// ============================================================================
+// MetaMask tier move
+// ============================================================================
+
+/**
+ * Remote feature flag that gates the automatic move of a Standard-tier
+ * Lighter account to the MetaMask Base tier (`changeAccountTier`). Absent
+ * or malformed, the flag reads as off: the move is an account-mutating
+ * venue write the client only makes when the backend explicitly turns it
+ * on. Boolean or version-gated, like `perpsAccessEnabled`.
+ */
+export const LIGHTER_METAMASK_TIER_MOVE_FLAG =
+  'perpsLighterMetaMaskTierMoveEnabled';
+
+/**
+ * Bounded policy for the automatic MetaMask tier move.
+ *
+ * The move is best-effort background work: it must never block or fail
+ * trading, so every failure postpones rather than retries immediately, and
+ * the endpoint's own rate limit (~8 changeAccountTier calls per minute) is
+ * respected with a dedicated budget on top of the shared REST budget.
+ */
+export const LIGHTER_TIER_MOVE_CONFIG = {
+  /** changeAccountTier calls the endpoint's budget allows per window. */
+  MaxCallsPerWindow: 8,
+  /** Sliding window the endpoint budget is counted over. */
+  BudgetWindowMs: 60_000,
+  /** First postpone after a transient failure; doubles per postpone. */
+  RetryBaseDelayMs: 60_000,
+  /** Longest postpone; a failure this old is retried again. */
+  RetryMaxDelayMs: 24 * 60 * 60 * 1000,
+  /** Hold after a venue 4xx refusal before the next attempt. */
+  ClientErrorHoldMs: 24 * 60 * 60 * 1000,
+} as const;
+
+/**
+ * Lighter account indexes that must NEVER be moved to the MetaMask tier:
+ * MetaMask's own fee collector accounts on mainnet.
+ *
+ * These are mainnet indexes, applied on every network: skipping an account
+ * can only leave its tier untouched, never damage it, while a network
+ * mismatch must not send a fee collector up a tier. Lighter's testnet fee
+ * collector indexes are not known (none appear in this codebase's code or
+ * configuration); add them here when captured.
+ */
+export const LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES: readonly number[] = [
+  768703, 768705, 768706,
+];
