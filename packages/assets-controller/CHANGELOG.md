@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/network-enablement-controller` from `^7.1.4` to `^7.1.5` ([#11974](https://github.com/MetaMask/core/pull/11974))
 - Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
 - Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+- Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#12072](https://github.com/MetaMask/core/pull/12072))
+- Bump `@metamask/keyring-internal-api` from `^12.1.2` to `^12.2.0` ([#12072](https://github.com/MetaMask/core/pull/12072))
+- Bump `@metamask/keyring-snap-client` from `^10.0.1` to `^10.0.2` ([#12072](https://github.com/MetaMask/core/pull/12072))
 
 ### Fixed
 
