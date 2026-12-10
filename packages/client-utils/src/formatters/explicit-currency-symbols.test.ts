@@ -120,6 +120,9 @@ describe('createFormatters with userCurrency', () => {
       expected: 'US$100.00',
     },
     { locale: 'ja', userCurrency: 'USD', currency: 'EUR', expected: '€100.00' },
+    // Japanese prints the full-width `￥`, so it is swapped like a bare `¥`.
+    { locale: 'ja', userCurrency: 'CNY', currency: 'JPY', expected: 'JP¥100' },
+    { locale: 'ja', userCurrency: 'USD', currency: 'JPY', expected: 'JP¥100' },
   ])(
     'formats $currency for a $userCurrency user in $locale as $expected',
     ({ locale, userCurrency, currency, expected }) => {

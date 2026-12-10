@@ -146,9 +146,13 @@ function findOtherCurrencyDisplay(
   // `currencyDisplay: 'symbol'` keeps a locale's own explicit form: `$US` in
   // `fr`, `USD` in `es-MX`. Only a bare `$`, which is part of `US$`, is swapped.
   const symbol = readSymbol('symbol');
+  // Japanese prints the full-width `￥`, the same sign as the `¥` in `JP¥`.
+  const halfWidthSymbol = symbol.replace('￥', '¥');
   return {
     currencyDisplay: 'symbol',
-    ...(symbol !== '' && symbol !== explicit && explicit.includes(symbol)
+    ...(symbol !== '' &&
+    symbol !== explicit &&
+    explicit.includes(halfWidthSymbol)
       ? { replacement: { from: symbol, to: explicit } }
       : {}),
   };
