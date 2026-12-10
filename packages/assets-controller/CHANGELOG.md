@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Add Ripple mainnet (`xrpl:0`) native asset to `NATIVE_ASSETS` and XRPL zero-balance metadata for natives/IOUs ([#12025](https://github.com/MetaMask/core/pull/12025))
+- Add SELEMAN (`eip155:73571`) to `NATIVE_ASSETS` with `slip44:73571` ([#12087](https://github.com/MetaMask/core/pull/12087))
 
 ### Changed
 

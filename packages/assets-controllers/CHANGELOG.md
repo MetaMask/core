@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add SELEMAN (`0x11f63`, `eip155:73571/slip44:73571`) to `SPOT_PRICES_SUPPORT_INFO` so the token prices service resolves its native asset ID ([#12087](https://github.com/MetaMask/core/pull/12087))
+
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.6.0` to `^74.9.0` ([#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
