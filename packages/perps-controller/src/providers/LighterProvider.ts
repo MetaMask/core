@@ -19817,9 +19817,9 @@ export class LighterProvider implements PerpsProvider {
       const account =
         await this.#readPositionAccount(generation).catch(onUnavailable);
       this.#assertSession(generation);
-      // The Standard-account check only runs on a successful read; on a read failure the client position is used unverified, which is fine here because Cross margin does not depend on fees or account tier and liquidation is withheld without account data.
+      // The trading-account check only runs on a successful read; on a read failure the client position is used unverified, which is fine here because Cross margin does not depend on fees or account tier and liquidation is withheld without account data.
       if (account) {
-        this.#assertStandardAccount(account.accountType);
+        this.#assertTradingAccount(account.accountType);
       }
       const mode =
         leverage.type === 'cross'
