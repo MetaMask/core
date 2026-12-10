@@ -482,61 +482,45 @@ export class MultichainAccountWallet<
   }
 
   /**
-   * Create or update a multichain account group state for a given group index
-   * and group state.
-   *
-   * State application is always wrapped in a `withState` call, which
-   * transitions the group through `groupStatus` and then auto-finalizes to
-   * `'aligned'` or `'misaligned'`. The group is created on-demand if it does
-   * not yet exist, so callers do not need to assert its prior existence.
+   * Create or update a multichain account group state for a given group index and group state.
    *
    * @param groupIndex - The group's index.
    * @param groupState - The group's state to create or update the group with.
-   * @param groupStatus - The in-progress status to set on the group while
-   * applying state.
    * @returns The created or updated multichain account group.
    */
-  async #createOrUpdateMultichainAccountGroup(
+  #createOrUpdateMultichainAccountGroup(
     groupIndex: number,
     groupState: GroupState,
-    groupStatus: 'in-progress:create-accounts' | 'in-progress:alignment',
-  ): Promise<MultichainAccountGroup<Account>> {
-    const group = this.#accountGroups.get(groupIndex);
+  ): MultichainAccountGroup<Account> {
+    let group = this.#accountGroups.get(groupIndex);
 
     if (group) {
-      return await group.withState(groupStatus, async () => {
-        // NOTE: This will publish an update event automatically.
-        group.update(groupState);
+      // NOTE: This will publish an update event automatically.
+      group.update(groupState);
 
-        this.#log(`Group updated: [${group.id}]`);
-
-        return group;
+      this.#log(`Group updated: [${group.id}]`);
+    } else {
+      group = new MultichainAccountGroup({
+        wallet: this,
+        providers: this.#providers,
+        groupIndex,
+        messenger: this.#messenger,
       });
-    }
 
-    const newGroup = new MultichainAccountGroup({
-      wallet: this,
-      providers: this.#providers,
-      groupIndex,
-      messenger: this.#messenger,
-    });
+      this.#accountGroups.set(groupIndex, group);
+      group.init(groupState);
 
-    this.#accountGroups.set(groupIndex, newGroup);
-
-    return await newGroup.withState(groupStatus, async () => {
-      newGroup.init(groupState);
-
-      this.#log(`Group created: [${newGroup.id}]`);
+      this.#log(`Group created: [${group.id}]`);
 
       if (this.#initialized) {
         this.#messenger.publish(
           'MultichainAccountService:multichainAccountGroupCreated',
-          newGroup,
+          group,
         );
       }
+    }
 
-      return newGroup;
-    });
+    return group;
   }
 
   /**
@@ -695,10 +679,9 @@ export class MultichainAccountWallet<
           const groupState = groupStateByGroupIndex.get(groupIndex);
 
           if (groupState) {
-            const group = await this.#createOrUpdateMultichainAccountGroup(
+            const group = this.#createOrUpdateMultichainAccountGroup(
               groupIndex,
               groupState,
-              'in-progress:create-accounts',
             );
 
             groups.push(group);
@@ -752,6 +735,34 @@ export class MultichainAccountWallet<
   }
 
   /**
+   * Runs an async operation while holding all given groups in the specified
+   * in-progress status, finalizing each group's status afterward (including on
+   * failure).
+   *
+   * @param groups - The groups to wrap.
+   * @param status - The in-progress status to set on each group.
+   * @param operation - The async operation to run.
+   * @returns The operation's result.
+   */
+  async #withGroupsState<Return>(
+    groups: MultichainAccountGroup<Account>[],
+    status: 'in-progress:create-accounts' | 'in-progress:alignment',
+    operation: () => Promise<Return>,
+  ): Promise<Return> {
+    // `withState` is a scoped wrapper (enter -> await -> finally finalize), so
+    // to keep every group in `status` for the entire `operation`, we nest their
+    // calls around `operation` from the inside out. Iterating in reverse ensures
+    // groups enter `status` in their original index order (0, 1, ...).
+    let run = operation;
+    for (let i = groups.length - 1; i >= 0; i--) {
+      const group = groups[i];
+      const next = run;
+      run = async () => await group.withState(status, next);
+    }
+    return await run();
+  }
+
+  /**
    * Align accounts for a range of group indices (non-locking).
    *
    * Calls all providers in parallel via the batch API. Provider failures are
@@ -787,30 +798,42 @@ export class MultichainAccountWallet<
         },
       },
       async () => {
-        const { groupStateByGroupIndex, failures } =
-          await this.#buildGroupState(providers, (provider) =>
-            this.#getUnalignedSubRangesForProvider(provider, from, to),
-          );
-
-        if (failures.length) {
-          const error = failures.reduce(
-            (message, failure) => `${message}\n- ${failure}`,
-            'Unable to align some accounts. Providers threw the following errors:',
-          );
-          console.warn(error);
-          this.#log(`${WARNING_PREFIX} ${error}`);
-        }
-
+        const groupsToAlign: MultichainAccountGroup<Account>[] = [];
         for (let groupIndex = from; groupIndex <= to; groupIndex++) {
-          const groupState = groupStateByGroupIndex.get(groupIndex);
-          if (groupState) {
-            await this.#createOrUpdateMultichainAccountGroup(
-              groupIndex,
-              groupState,
-              groupStatus,
-            );
+          const group = this.#accountGroups.get(groupIndex);
+          if (
+            group &&
+            providers.some((provider) => !group.isProviderAligned(provider))
+          ) {
+            groupsToAlign.push(group);
           }
         }
+
+        await this.#withGroupsState(groupsToAlign, groupStatus, async () => {
+          const { groupStateByGroupIndex, failures } =
+            await this.#buildGroupState(providers, (provider) =>
+              this.#getUnalignedSubRangesForProvider(provider, from, to),
+            );
+
+          if (failures.length) {
+            const error = failures.reduce(
+              (message, failure) => `${message}\n- ${failure}`,
+              'Unable to align some accounts. Providers threw the following errors:',
+            );
+            console.warn(error);
+            this.#log(`${WARNING_PREFIX} ${error}`);
+          }
+
+          for (let groupIndex = from; groupIndex <= to; groupIndex++) {
+            const groupState = groupStateByGroupIndex.get(groupIndex);
+            if (groupState) {
+              this.#createOrUpdateMultichainAccountGroup(
+                groupIndex,
+                groupState,
+              );
+            }
+          }
+        });
       },
     );
   }
