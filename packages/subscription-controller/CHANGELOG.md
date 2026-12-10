@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Bump `@metamask/delegation-deployments` from `^1.4.0` to `^2.1.0` ([#12073](https://github.com/MetaMask/core/pull/12073))
+- Bump `@tanstack/query-core` from `^5.108.4` to `^5.108.6` ([#12067](https://github.com/MetaMask/core/pull/12067))
 
 ## [19.0.0]
 
