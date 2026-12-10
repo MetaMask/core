@@ -95,6 +95,7 @@ export const NATIVE_ASSETS: Readonly<Record<ChainId, Caip19AssetId>> = {
     'eip155:68414/erc20:0x0000000000000000000000000000000000000000', // MapleStory Universe - no slip44
   'eip155:73115':
     'eip155:73115/erc20:0x0000000000000000000000000000000000000000', // ICB Network - Native symbol: ICBX
+  'eip155:73571': 'eip155:73571/slip44:73571', // SELEMAN - Native symbol: SMN
   'eip155:80094':
     'eip155:80094/erc20:0x0000000000000000000000000000000000000000', // Berachain - Native symbol: Bera
   'eip155:88888':
