@@ -642,10 +642,14 @@ export function convertKeysToCamelCase(
 export class LighterApiError extends Error {
   readonly code: number | undefined;
 
-  constructor(message: string, code?: number) {
+  /** The HTTP status of the response that carried the error, when any. */
+  readonly httpStatus: number | undefined;
+
+  constructor(message: string, code?: number, httpStatus?: number) {
     super(message);
     this.name = 'LighterApiError';
     this.code = code;
+    this.httpStatus = httpStatus;
   }
 }
 
@@ -1557,6 +1561,7 @@ export class LighterClientService {
           throw new LighterApiError(
             `Lighter API error (HTTP ${response.status})`,
             response.status,
+            response.status,
           );
         }
         throw parseError;
@@ -1565,11 +1570,14 @@ export class LighterClientService {
       assert(payload, BaseResponseStruct);
 
       // Lighter returns HTTP 200 with an application-level error code, and
-      // 4xx/5xx with `{code, message}` bodies — treat both uniformly.
+      // 4xx/5xx with `{code, message}` bodies — treat both uniformly. The
+      // HTTP status is carried separately: an application code says nothing
+      // about the transport class the status does.
       if (!response.ok || payload.code !== 200) {
         throw new LighterApiError(
           payload.message ?? `Lighter API error (HTTP ${response.status})`,
           payload.code ?? response.status,
+          response.status,
         );
       }
       try {
