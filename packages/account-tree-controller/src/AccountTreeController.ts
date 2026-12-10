@@ -61,6 +61,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'getAccountsFromSelectedAccountGroup',
   'getAccountFromSelectedAccountGroup',
   'getAccountContext',
+  'getAccountContextByAddress',
   'setAccountWalletName',
   'setAccountGroupName',
   'setAccountGroupPinned',
@@ -163,6 +164,10 @@ export class AccountTreeController extends BaseController<
 > {
   readonly #accountIdToContext: Map<AccountId, AccountContext>;
 
+  readonly #addressToAccountId: Map<string, AccountId>;
+
+  readonly #accountIdToAddress: Map<AccountId, string>;
+
   readonly #groupIdToWalletId: Map<AccountGroupId, AccountWalletId>;
 
   /**
@@ -218,6 +223,10 @@ export class AccountTreeController extends BaseController<
 
     // Reverse map to allow fast node access from an account ID.
     this.#accountIdToContext = new Map();
+
+    // Index accounts by address and keep the reverse mapping for removal by ID.
+    this.#addressToAccountId = new Map();
+    this.#accountIdToAddress = new Map();
 
     // Reverse map to allow fast wallet node access from a group ID.
     this.#groupIdToWalletId = new Map();
@@ -331,6 +340,7 @@ export class AccountTreeController extends BaseController<
           let sortOrder = MAX_SORT_ORDER;
           if (account) {
             sortOrder = ACCOUNT_TYPE_TO_SORT_ORDER[account.type];
+            this.#indexAccountAddress(account);
           }
 
           this.#accountIdToContext.set(accountId, {
@@ -362,8 +372,7 @@ export class AccountTreeController extends BaseController<
     const wallets: AccountTreeControllerState['accountTree']['wallets'] = {};
 
     // Clear mappings for fresh rebuild.
-    this.#accountIdToContext.clear();
-    this.#groupIdToWalletId.clear();
+    this.#clearTreeContext();
 
     // Keep the current selected group to check if it's still part of the tree
     // after rebuilding it.
@@ -1102,6 +1111,50 @@ export class AccountTreeController extends BaseController<
   }
 
   /**
+   * Gets an account's context by its address in the account tree.
+   *
+   * @param address - Account address as stored on the account.
+   * @returns The account context if found, undefined otherwise.
+   */
+  getAccountContextByAddress(address: string): AccountContext | undefined {
+    const accountId = this.#addressToAccountId.get(address);
+    return accountId === undefined
+      ? undefined
+      : this.getAccountContext(accountId);
+  }
+
+  /**
+   * Adds an account to the address index and records its address for removal by ID.
+   *
+   * @param account - Account to index.
+   */
+  #indexAccountAddress(account: InternalAccount): void {
+    this.#addressToAccountId.set(account.address, account.id);
+    this.#accountIdToAddress.set(account.id, account.address);
+  }
+
+  /**
+   * Removes an account from the address index.
+   *
+   * @param id - ID of the removed account.
+   */
+  #unindexAccountAddress(id: AccountId): void {
+    const address = this.#accountIdToAddress.get(id);
+    if (address !== undefined) {
+      this.#addressToAccountId.delete(address);
+      this.#accountIdToAddress.delete(id);
+    }
+  }
+
+  /** Clears all in-memory reverse-lookup indexes for the tree. */
+  #clearTreeContext(): void {
+    this.#accountIdToContext.clear();
+    this.#groupIdToWalletId.clear();
+    this.#addressToAccountId.clear();
+    this.#accountIdToAddress.clear();
+  }
+
+  /**
    * Handles "AccountsController:accountsAdded" event to insert
    * new accounts into the tree in a single state update.
    *
@@ -1233,6 +1286,7 @@ export class AccountTreeController extends BaseController<
     // Clear reverse-mappings after the state update
     for (const { id } of knownAccounts) {
       this.#accountIdToContext.delete(id);
+      this.#unindexAccountAddress(id);
     }
 
     this.messenger.publish(
@@ -1433,12 +1487,13 @@ export class AccountTreeController extends BaseController<
       `[${groupId}] Add new account: { id: "${account.id}", type: "${account.type}", address: "${account.address}"`,
     );
 
-    // Update the reverse mapping for this account.
+    // Update the reverse mappings for this account.
     this.#accountIdToContext.set(account.id, {
       walletId: wallet.id,
       groupId: group.id,
       sortOrder,
     });
+    this.#indexAccountAddress(account);
 
     return { walletId: wallet.id, groupId: group.id, created };
   }
@@ -1994,8 +2049,7 @@ export class AccountTreeController extends BaseController<
 
     // Clear in-memory reverse-lookup Maps so stale data is not accessible
     // between this call and the next init().
-    this.#accountIdToContext.clear();
-    this.#groupIdToWalletId.clear();
+    this.#clearTreeContext();
 
     // Notify subscribers that the selected group has been cleared,
     // mirroring what #setSelectedAccountGroup does on normal transitions.
