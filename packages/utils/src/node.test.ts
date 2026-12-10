@@ -192,6 +192,7 @@ describe('node', () => {
         "parseDecimal",
         "readFile",
         "readJsonFile",
+        "regex",
         "remove0x",
         "renderFromTokenMinimalUnit",
         "renderFromWei",

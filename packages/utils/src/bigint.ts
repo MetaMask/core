@@ -13,7 +13,7 @@ type SignedHex = `0x${string}` | `-0x${string}`;
 /**
  * Regular expressions used by the conversion helpers in this module.
  */
-const regex = {
+export const regex = {
   decimalString: /[1-9]/u,
   fractions: /^([0-9]*[1-9]|0)(0*)/u,
   hexPrefix: /^-?0x/u,

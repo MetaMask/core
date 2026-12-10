@@ -64,6 +64,7 @@ export {
   localizeLargeNumber,
   MINIMUM_DISPLAY_THRESHOLD,
   normalizeToDotDecimal,
+  regex,
   renderFromTokenMinimalUnit,
   renderFromWei,
   renderNumber,

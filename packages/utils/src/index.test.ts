@@ -185,6 +185,7 @@ describe('index', () => {
         "parseCaipAssetType",
         "parseCaipChainId",
         "parseDecimal",
+        "regex",
         "remove0x",
         "renderFromTokenMinimalUnit",
         "renderFromWei",

@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add `bignumber.js` as a dependency of `@metamask/utils` for the fiat and rendering helpers ([#11864](https://github.com/MetaMask/core/pull/11864))
 - Add `signedHexToBigInt` and `signedBigIntToHex`, lenient hex helpers that accept a `-0x` prefix and an empty string. They are separate from the strict `hexToBigInt` and `bigIntToHex` from `@metamask/byte-utils` ([#11864](https://github.com/MetaMask/core/pull/11864))
 - Add exact decimal string helpers built on `BigInt` (`Decimal` type, `addDecimal`, `formatDecimal`, `parseDecimal`, `setDecimalPlaces`, `shiftDecimal`) for arithmetic on human-readable amounts without floats ([#11864](https://github.com/MetaMask/core/pull/11864))
+- Export `regex` (the internal regular expressions used by the BigInt and token minimal unit helpers, including `decimalString` and `trailingZero`) ([#11864](https://github.com/MetaMask/core/pull/11864))
 
 ### Changed
 
