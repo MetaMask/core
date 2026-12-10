@@ -6,7 +6,7 @@ import type {
 } from '@metamask/eth-sig-util';
 import { rpcErrors } from '@metamask/rpc-errors';
 import { isValidHexAddress } from '@metamask/utils';
-import type { Hex } from '@metamask/utils';
+import type { Hex, Json } from '@metamask/utils';
 
 type EIP712Domain = {
   verifyingContract: Hex;
@@ -37,26 +37,26 @@ type SignTypedMessageDataV3V4 = {
  * messageData if it is not changed or cannot be parsed.
  * @throws An invalid input error if `domain.verifyingContract` is invalid.
  */
-export function normalizeTypedMessage(
-  messageData: string,
+export function normalizeTypedMessage<MessageData extends Json>(
+  messageData: MessageData,
   version: SignTypedDataVersion.V3 | SignTypedDataVersion.V4,
-): string {
+): MessageData | string {
   let data;
   try {
-    data = parseTypedMessage(messageData);
+    data = parseTypedMessage(messageData as string);
   } catch {
     // Ignore normalization errors and pass the message as is
     return messageData;
   }
 
   const verifyingContract = data.domain?.verifyingContract;
-  let dataWithContract = data;
+  let dataWithHexPrefix = data;
 
   if (
     typeof verifyingContract === 'string' &&
     verifyingContract.startsWith('0X')
   ) {
-    dataWithContract = {
+    dataWithHexPrefix = {
       ...data,
       domain: {
         ...data.domain,
@@ -65,10 +65,10 @@ export function normalizeTypedMessage(
     };
   }
 
-  validateVerifyingContract(dataWithContract);
+  validateVerifyingContract(dataWithHexPrefix);
 
   const normalizedData: unknown = TypedDataUtils.normalizeTypedData(
-    dataWithContract as unknown as TypedMessage<MessageTypes>,
+    dataWithHexPrefix as unknown as TypedMessage<MessageTypes>,
     version,
   );
 
@@ -114,10 +114,10 @@ function validateVerifyingContract(data: SignTypedMessageDataV3V4): void {
 }
 
 /**
- * Normalizes the address to standard hexadecimal format
+ * Replaces the `0X` prefix of an address with `0x`.
  *
- * @param address - The address to normalize.
- * @returns The normalized address.
+ * @param address - The address with a `0X` prefix.
+ * @returns The address with a `0x` prefix.
  */
 function normalizeContractAddress(address: Hex): Hex {
   return `0x${address.slice(2)}`;

@@ -9,15 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add `createTypedDataNormalizationMiddleware`, which replaces the typed data of `eth_signTypedData_v3` and `eth_signTypedData_v4` requests with the values that are signed for it ([#12039](https://github.com/MetaMask/core/pull/12039))
+- Add `createTypedDataNormalizationMiddleware`, which replaces each value in the typed data of `eth_signTypedData_v3` and `eth_signTypedData_v4` requests with the value that is signed for it ([#12039](https://github.com/MetaMask/core/pull/12039))
   - Add it before any middleware that reads the typed data, so that the typed data that is displayed and validated is the typed data that is signed.
   - The values are normalized with `TypedDataUtils.normalizeTypedData` from `@metamask/eth-sig-util`. For example, an `address` value that is a decimal string is replaced with the hex address that is signed.
   - Typed data that is already normalized, or that cannot be parsed, is not changed.
+  - Requests with an invalid `domain.verifyingContract` are rejected with an invalid input error, as they are by `createWalletMiddleware`.
 
 ### Changed
 
-- `createWalletMiddleware` now passes normalized typed data to `processTypedMessageV3` and `processTypedMessageV4` ([#12039](https://github.com/MetaMask/core/pull/12039))
-  - The typed data is normalized as it is by `createTypedDataNormalizationMiddleware`. The signature of the normalized typed data is the same as the signature of the original typed data.
+- **BREAKING:** `createWalletMiddleware` now passes normalized typed data to `processTypedMessageV3` and `processTypedMessageV4` ([#12039](https://github.com/MetaMask/core/pull/12039))
+  - The typed data is normalized in the same way as by `createTypedDataNormalizationMiddleware`, whether or not that middleware is used. For example, an `address` value of `10` is passed as `0x000000000000000000000000000000000000000a`, a `verifyingContract` of `"cosmos"` is passed as the address that is signed for it, and a `uint256` value of `" 12 "` is passed as `"12"`.
+  - The signature of the normalized typed data is the same as the signature of the original typed data.
+  - Hooks that display, compare or forward the values that they receive must expect the normalized values.
   - `domain.verifyingContract` is validated before it is normalized, so the values that were accepted before are still accepted.
 
 ## [26.1.0]

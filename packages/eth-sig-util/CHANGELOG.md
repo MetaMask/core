@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Parse long non-hex `address` strings in V3 and V4 typed data in less time ([#12039](https://github.com/MetaMask/core/pull/12039))
+- Parse long non-hex `address` strings in V3 and V4 typed data in less time, by splitting them in halves instead of parsing them one character at a time ([#12039](https://github.com/MetaMask/core/pull/12039))
 
 ## [11.0.0]
 

@@ -474,6 +474,53 @@ describe('TypedDataUtils.normalizeTypedData', () => {
         });
       });
 
+      it('does not change a field whose name is declared more than once', () => {
+        const typedData = {
+          types: {
+            EIP712Domain: DOMAIN_TYPE,
+            Message: [
+              { name: 'data', type: 'bytes' },
+              { name: 'data', type: 'address' },
+              { name: 'other', type: 'address' },
+            ],
+          },
+          primaryType: 'Message',
+          domain: DOMAIN,
+          message: { data: 10, other: '0x0' },
+        } as unknown as TypedMessage<MessageTypes>;
+
+        const normalized = expectSameHash(typedData, version);
+
+        expect(normalized.message).toStrictEqual({
+          data: 10,
+          other: '0x0000000000000000000000000000000000000000',
+        });
+      });
+
+      it('normalizes a struct with many fields in linear time', () => {
+        const fields = Array.from({ length: 20_000 }, (_, index) => ({
+          name: `field${index}`,
+          type: 'address',
+        }));
+        const typedData = {
+          types: { EIP712Domain: DOMAIN_TYPE, Message: fields },
+          primaryType: 'Message',
+          domain: DOMAIN,
+          message: Object.fromEntries(fields.map(({ name }) => [name, '0x0'])),
+        } as unknown as TypedMessage<MessageTypes>;
+
+        const start = Date.now();
+        const normalized = TypedDataUtils.normalizeTypedData(
+          typedData,
+          version,
+        );
+
+        expect(Date.now() - start).toBeLessThan(2_000);
+        expect(normalized.message.field19999).toBe(
+          '0x0000000000000000000000000000000000000000',
+        );
+      });
+
       it('does not change keys that are not declared in the types', () => {
         const typedData = buildPermit({
           spender: '0x0',
@@ -717,7 +764,32 @@ describe('TypedDataUtils.normalizeTypedData', () => {
     ).toThrow('SignTypedDataVersion not allowed');
   });
 
-  it('encodes UTF-8 strings in bytes fields as before', () => {
+  it.each(['bytes0', 'bytes33'])(
+    'encodes negative numbers in %s fields as zero bytes',
+    (type) => {
+      expect(
+        bytesToHex(
+          TypedDataUtils.encodeData(
+            'Message',
+            { data: -1 },
+            { Message: [{ name: 'data', type }] },
+            SignTypedDataVersion.V4,
+          ),
+        ),
+      ).toBe(
+        bytesToHex(
+          TypedDataUtils.encodeData(
+            'Message',
+            { data: new Uint8Array(32) },
+            { Message: [{ name: 'data', type }] },
+            SignTypedDataVersion.V4,
+          ),
+        ),
+      );
+    },
+  );
+
+  it('encodes UTF-8 strings in bytes fields as they were encoded before normalization was added', () => {
     const typedData = buildSingleFieldMessage('bytes', 'Hello');
 
     expect(
