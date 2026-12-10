@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `KycController.recordSessionDisclaimers` now rethrows non-409 errors from `KycService:submitSessionDisclaimers` instead of swallowing them ([#12057](https://github.com/MetaMask/core/pull/12057))
+
 ## [6.0.0]
 
 ### Added

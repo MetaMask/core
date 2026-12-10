@@ -17,6 +17,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Remove `getExternalId` from `WalletRegistrationServiceOptions` and `AuthenticationController:getSessionProfile` from `NeoBankServiceMessenger`
 - Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
 
+### Fixed
+
+- Fix `RampsController.createAutoramp` infinite retry loop on HTTP 409 conflict ([#12056](https://github.com/MetaMask/core/pull/12056))
+  - When `createAutoramp` receives a 409 (conflict) response from the neobank-proxy, it now refetches the autoramp list and returns the existing matching autoramp instead of throwing an error. This prevents clients from retrying the create indefinitely.
+  - Matching is now based on recipient wallet address only, ignoring source currency. An existing BRL autoramp will now match a USD create request for the same wallet, preventing loops caused by locale/region-derived currency mismatches.
+  - When a 409 occurs but no matching autoramp is found (e.g., the conflicting autoramp was deleted or belongs to a different wallet), a descriptive error is thrown instead of looping.
+  - This fixes a production issue where Android clients repeatedly called GET `/neobank/autoramps` followed by POST `/neobank/autoramps` every ~10 seconds after a wallet reset, creating an infinite loop due to source currency mismatch (BRL from locale vs USD from bank-transfer flow).
+
 ## [31.1.0]
 
 ### Added
