@@ -15,6 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 
+### Fixed
+
+- Align `fetchInterestHistory`, `fetchApyHistory`, and `fetchVaultComposition` cache keys with their Messenger argument shapes, and use a 15-minute stale time for interest history ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+
 ## [2.6.0]
 
 ### Added

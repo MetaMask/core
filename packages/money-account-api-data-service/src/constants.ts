@@ -23,6 +23,12 @@ export const MONEY_ACCOUNT_API_URL_MAP: Record<Env, string> = {
 export const DEFAULT_STALE_TIME_MS = 30_000;
 
 /**
+ * Stale time (ms) for interest-history queries.
+ * Matches the API's `Cache-Control: max-age=900` (15 minutes).
+ */
+export const INTEREST_HISTORY_STALE_TIME_MS = 900_000;
+
+/**
  * Default stale time (ms) for rate-history queries.
  * Matches the server-side cache TTL of 5 minutes.
  */

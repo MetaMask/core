@@ -1278,7 +1278,7 @@ describe('MoneyAccountApiDataService', () => {
       service.destroy();
     });
 
-    it('caches and deduplicates requests within the stale time, keyed by chain id', async () => {
+    it('caches and deduplicates requests within the stale time, keyed by address and chain id', async () => {
       const { service } = createService(Env.DEV);
       const otherChainResponse = {
         ...MOCK_INTEREST_HISTORY_RESPONSE,
@@ -1317,6 +1317,26 @@ describe('MoneyAccountApiDataService', () => {
       expect(otherChain).toStrictEqual(otherChainResponse);
       expect(cachedOtherChain).toStrictEqual(otherChainResponse);
       expect(nock.isDone()).toBe(true);
+      service.destroy();
+    });
+
+    it('refetches after the 15-minute stale time', async () => {
+      const { service } = createService(Env.DEV);
+      const now = Date.parse('2026-12-03T12:00:00Z');
+      const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(now);
+
+      const scope = nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/positions/${MOCK_ADDRESS}/interest-history`)
+        .query({ chain_id: '143' })
+        .twice()
+        .reply(200, MOCK_INTEREST_HISTORY_RESPONSE);
+
+      await service.fetchInterestHistory(MOCK_ADDRESS, { chainId: 143 });
+      nowSpy.mockReturnValue(now + 15 * 60 * 1000 + 1);
+      await service.fetchInterestHistory(MOCK_ADDRESS, { chainId: 143 });
+
+      expect(scope.isDone()).toBe(true);
+      nowSpy.mockRestore();
       service.destroy();
     });
 
@@ -1838,7 +1858,7 @@ describe('MoneyAccountApiDataService', () => {
       service.destroy();
     });
 
-    it('caches and deduplicates requests, keyed by normalized address and chain id', async () => {
+    it('keeps separate cache entries for differently cased addresses', async () => {
       const { service } = createService(Env.DEV);
       const otherChainResponse = {
         ...MOCK_VAULT_COMPOSITION_RESPONSE,
@@ -1848,7 +1868,7 @@ describe('MoneyAccountApiDataService', () => {
       nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
         .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
         .query({})
-        .once()
+        .twice()
         .reply(200, MOCK_VAULT_COMPOSITION_RESPONSE);
       nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
         .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
@@ -2347,7 +2367,7 @@ describe('MoneyAccountApiDataService', () => {
       service.destroy();
     });
 
-    it('separates vault cache entries and deduplicates address casing', async () => {
+    it('separates vault cache entries and address casing', async () => {
       const { service } = createService(Env.DEV);
       const normalizedAddress = mixedCaseVaultAddress.toLowerCase();
       const otherResponse = {
@@ -2362,6 +2382,7 @@ describe('MoneyAccountApiDataService', () => {
       nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
         .get('/v1/vaults/apy-history')
         .query({ vault_address: normalizedAddress })
+        .twice()
         .reply(200, otherResponse);
 
       expect(
