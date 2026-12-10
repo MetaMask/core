@@ -125,10 +125,10 @@ async function handleWalletCreateSession(
     const { normalizedRequiredScopes, normalizedOptionalScopes } =
       validateAndNormalizeScopes(requiredScopes || {}, optionalScopes || {});
 
-    const getNonEvmSupportedMethods = (scope: CaipChainId) =>
+    const getNonEvmSupportedMethods = (scope: CaipChainId): string[] =>
       messenger.call('MultichainRoutingService:getSupportedMethods', scope);
 
-    const isNonEvmScopeSupported = (scope: CaipChainId) =>
+    const isNonEvmScopeSupported = (scope: CaipChainId): boolean =>
       messenger.call('MultichainRoutingService:isSupportedScope', scope);
 
     const requiredScopesWithSupportedMethodsAndNotifications =
@@ -140,7 +140,7 @@ async function handleWalletCreateSession(
         getNonEvmSupportedMethods,
       });
 
-    const networkClientExistsForChainId = (chainId: Hex) =>
+    const networkClientExistsForChainId = (chainId: Hex): boolean =>
       messenger.call(
         'NetworkController:getNetworkConfigurationByChainId',
         chainId,
