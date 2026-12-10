@@ -29,7 +29,7 @@ export function parseDecimal(value: string): Decimal | undefined {
     return undefined;
   }
 
-  const [, sign, integerPart = '', fractionPart = '', exponentPart] = match;
+  const [, sign, integerPart, fractionPart = '', exponentPart] = match;
   if (integerPart === '' && fractionPart === '') {
     return undefined;
   }
@@ -39,7 +39,7 @@ export function parseDecimal(value: string): Decimal | undefined {
     return undefined;
   }
 
-  const digits = BigInt(`${integerPart}${fractionPart}` || '0');
+  const digits = BigInt(`${integerPart}${fractionPart}`);
   const signedDigits = sign === '-' ? -digits : digits;
   const scale = fractionPart.length - exponent;
 
@@ -63,7 +63,12 @@ export function formatDecimal(value: Decimal): string {
     .toString()
     .padStart(scale + 1, '0');
   const integerPart = digits.slice(0, digits.length - scale);
-  const fractionPart = digits.slice(digits.length - scale).replace(/0+$/u, '');
+  const fractionStart = digits.length - scale;
+  let fractionEnd = digits.length;
+  while (fractionEnd > fractionStart && digits[fractionEnd - 1] === '0') {
+    fractionEnd -= 1;
+  }
+  const fractionPart = digits.slice(fractionStart, fractionEnd);
   const body =
     fractionPart === '' ? integerPart : `${integerPart}.${fractionPart}`;
 

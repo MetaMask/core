@@ -4,8 +4,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addHexPrefix,
   balanceToFiatNumber,
+  bigIntAbs,
   signedBigIntToHex,
   calculateEthFeeForMultiLayer,
+  conversionUtil,
+  convertDecimalToPercentage,
   dotAndCommaDecimalFormatter,
   fastSplit,
   fiatNumberToTokenMinimalUnit,
@@ -21,6 +24,7 @@ import {
   isNumber,
   isNumberValue,
   isNumberScientificNotationWhenString,
+  isPrefixedFormattedHexString,
   isZeroValue,
   limitToMaximumDecimalPlaces,
   localizeLargeNumber,
@@ -30,10 +34,12 @@ import {
   renderFromWei,
   renderSmallNumber,
   renderNumber,
+  renderToGwei,
   renderWei,
   safeBigIntToHex,
   safeNumberToBigInt,
   toBigInt,
+  toBigNumber,
   toDecimalString,
   toGwei,
   toHexadecimal,
@@ -1116,5 +1122,188 @@ describe('Number utils :: toTokenMinimalUnit with high decimals', () => {
     expect(toTokenMinimalUnit('1', 36)).toBe(
       BigInt('1000000000000000000000000000000000000'),
     );
+  });
+
+  it('handles negative values and leading decimal point', () => {
+    expect(toTokenMinimalUnit('-1.5', 6)).toBe(-1500000n);
+    expect(toTokenMinimalUnit('.5', 6)).toBe(500000n);
+  });
+});
+
+describe('Number utils :: toBigNumber', () => {
+  it('converts hex, dec, and BN inputs', () => {
+    expect(toBigNumber.hex('0x10').toString(10)).toBe('16');
+    expect(toBigNumber.hex('10').toString(10)).toBe('16');
+    expect(toBigNumber.dec('42').toString(10)).toBe('42');
+    expect(toBigNumber.BN(255n).toString(10)).toBe('255');
+  });
+});
+
+describe('Number utils :: renderToGwei', () => {
+  it('converts wei to gwei in render format', () => {
+    expect(renderToGwei('1000000000000000000')).toBe(1000000000);
+    expect(renderToGwei('1000000000', 'gwei')).toBe(1000000000);
+  });
+});
+
+describe('Number utils :: isPrefixedFormattedHexString', () => {
+  it('returns true for valid 0x-prefixed non-zero hex strings', () => {
+    expect(isPrefixedFormattedHexString('0x1')).toBe(true);
+    expect(isPrefixedFormattedHexString('0xabc123')).toBe(true);
+  });
+
+  it('returns false for invalid hex strings or non-strings', () => {
+    expect(isPrefixedFormattedHexString('0x0')).toBe(false);
+    expect(isPrefixedFormattedHexString('0x01')).toBe(false);
+    expect(isPrefixedFormattedHexString('abc')).toBe(false);
+    expect(isPrefixedFormattedHexString(123)).toBe(false);
+    expect(isPrefixedFormattedHexString(123n)).toBe(false);
+  });
+});
+
+describe('Number utils :: conversionUtil', () => {
+  it('converts across denominations and numeric bases', () => {
+    expect(
+      conversionUtil('1', {
+        fromNumericBase: 'dec',
+        toNumericBase: 'hex',
+        fromDenomination: 'ETH',
+        toDenomination: 'WEI',
+      }),
+    ).toBe('de0b6b3a7640000');
+
+    expect(
+      conversionUtil('1000000000', {
+        fromNumericBase: 'dec',
+        toNumericBase: 'BN',
+        fromDenomination: 'GWEI',
+        toDenomination: 'GWEI',
+      }),
+    ).toBe('3b9aca00');
+
+    expect(
+      conversionUtil('', {
+        fromNumericBase: 'dec',
+        toNumericBase: 'dec',
+        fromDenomination: 'ETH',
+        toDenomination: 'ETH',
+      }),
+    ).toBe('0');
+  });
+
+  it('applies conversionRate, invertConversionRate, and numberOfDecimals', () => {
+    expect(
+      conversionUtil('1', {
+        fromNumericBase: 'dec',
+        toNumericBase: 'dec',
+        fromDenomination: 'ETH',
+        toDenomination: 'ETH',
+        fromCurrency: 'ETH',
+        toCurrency: 'USD',
+        conversionRate: 2000,
+        numberOfDecimals: 2,
+      }),
+    ).toBe('2000');
+
+    expect(
+      conversionUtil('2000', {
+        fromNumericBase: 'dec',
+        toNumericBase: 'dec',
+        fromDenomination: 'ETH',
+        toDenomination: 'ETH',
+        fromCurrency: 'USD',
+        toCurrency: 'ETH',
+        conversionRate: 2000,
+        invertConversionRate: true,
+      }),
+    ).toBe('1');
+  });
+
+  it('throws when converting currencies without a conversionRate', () => {
+    expect(() =>
+      conversionUtil('1', {
+        fromNumericBase: 'dec',
+        toNumericBase: 'dec',
+        fromDenomination: 'ETH',
+        toDenomination: 'ETH',
+        fromCurrency: 'ETH',
+        toCurrency: 'USD',
+      }),
+    ).toThrow(
+      'Converting from ETH to USD requires a conversionRate, but one was not provided',
+    );
+  });
+});
+
+describe('Number utils :: convertDecimalToPercentage', () => {
+  it('formats valid decimals as percentages', () => {
+    expect(convertDecimalToPercentage(0.1234)).toBe('12.34%');
+    expect(convertDecimalToPercentage(1)).toBe('100.00%');
+  });
+
+  it('throws for invalid inputs', () => {
+    expect(() => convertDecimalToPercentage(NaN)).toThrow(
+      'Input must be a valid number',
+    );
+    expect(() =>
+      convertDecimalToPercentage('0.5' as unknown as number),
+    ).toThrow('Input must be a valid number');
+  });
+});
+
+describe('Number utils :: edge cases for remaining branches', () => {
+  it('covers bigIntAbs for positive and negative values', () => {
+    expect(bigIntAbs(5n)).toBe(5n);
+    expect(bigIntAbs(-5n)).toBe(5n);
+  });
+
+  it('covers weiToFiatNumber with NaN conversionRate', () => {
+    expect(weiToFiatNumber('1000000000000000000', NaN)).toBe(0);
+  });
+
+  it('covers fiatNumberToTokenMinimalUnit with numeric fiat', () => {
+    expect(fiatNumberToTokenMinimalUnit(100, 100, 1, 18)).toBe(
+      1000000000000000000n,
+    );
+  });
+
+  it('covers isDecimal and fastSplit with numeric inputs', () => {
+    expect(isDecimal(123.45)).toBe(true);
+    expect(fastSplit(123.45)).toBe('123');
+  });
+
+  it('covers toDecimalString with negative or invalid exponents', () => {
+    expect(toDecimalString('1e-5')).toBe('1e-5');
+    expect(toDecimalString('1eabc')).toBe('1eabc');
+  });
+
+  it('covers safeNumberToBigInt with bigint and empty string', () => {
+    expect(safeNumberToBigInt(42n)).toBe(42n);
+    expect(safeNumberToBigInt('')).toBe(0n);
+  });
+
+  it('covers toHexadecimal with bigint input', () => {
+    expect(toHexadecimal(255n)).toBe('ff');
+  });
+
+  it('covers calculateEthFeeForMultiLayer with default ethFee', () => {
+    expect(
+      calculateEthFeeForMultiLayer({
+        multiLayerL1FeeTotal: '0xde0b6b3a7640000',
+        ethFee: undefined as unknown as number,
+      }),
+    ).toBe('1');
+  });
+
+  it('covers isZeroValue with null, undefined, and object stringifying to 0x0', () => {
+    expect(isZeroValue(null as unknown as number)).toBe(false);
+    expect(isZeroValue(undefined as unknown as number)).toBe(false);
+    expect(isZeroValue({ toString: () => '0x0' } as unknown as string)).toBe(
+      true,
+    );
+  });
+
+  it('covers formatValueToMatchTokenDecimals with integer input', () => {
+    expect(formatValueToMatchTokenDecimals('100', 2)).toBe('100');
   });
 });

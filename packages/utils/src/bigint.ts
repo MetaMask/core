@@ -190,7 +190,7 @@ export function fromTokenMinimalUnit(
   while (fraction.length < decimals) {
     fraction = `0${fraction}`;
   }
-  fraction = fraction.match(regex.fractions)?.[1] ?? '0';
+  fraction = (fraction.match(regex.fractions) as RegExpMatchArray)[1] as string;
   const whole = (minimal / base).toString(10);
   let value = String(whole) + (fraction === '0' ? '' : '.' + fraction);
   if (negative) {
@@ -525,14 +525,19 @@ export const toDecimalString = (value: string): string => {
     return value;
   }
 
-  const [mantissa = '', rawExp = ''] = value.toLowerCase().split('e');
+  const lower = value.toLowerCase();
+  const eIndex = lower.indexOf('e');
+  const mantissa = lower.slice(0, eIndex);
+  const rawExp = lower.slice(eIndex + 1);
   const exponent = parseInt(rawExp, 10);
 
   if (isNaN(exponent) || exponent < 0) {
     return value;
   }
 
-  const [intPart = '', decPart = ''] = mantissa.split('.');
+  const dotIndex = mantissa.indexOf('.');
+  const intPart = dotIndex === -1 ? mantissa : mantissa.slice(0, dotIndex);
+  const decPart = dotIndex === -1 ? '' : mantissa.slice(dotIndex + 1);
   const digits = intPart + decPart;
   const totalShift = intPart.length + exponent;
 
@@ -553,7 +558,9 @@ export function toGwei(
   const etherStr = fromWei(value, unit);
   const negative = etherStr.startsWith('-');
   const absStr = negative ? etherStr.slice(1) : etherStr;
-  const [intPart = '0', fracPart = ''] = absStr.split('.');
+  const dotIndex = absStr.indexOf('.');
+  const intPart = dotIndex === -1 ? absStr : absStr.slice(0, dotIndex);
+  const fracPart = dotIndex === -1 ? '' : absStr.slice(dotIndex + 1);
   const paddedFrac = fracPart.padEnd(9, '0').slice(0, 9);
   const result = BigInt(intPart) * 1000000000n + BigInt(paddedFrac);
   return negative ? -result : result;
@@ -571,8 +578,7 @@ export function renderToGwei(
   unit: EthereumUnit = 'ether',
 ): number {
   const gwei = parseFloat(fromWei(value, unit)) * 1000000000;
-  const gweiFixed = Math.round(gwei);
-  return isNaN(gweiFixed) ? 0 : gweiFixed;
+  return Math.round(gwei);
 }
 
 /**
@@ -599,8 +605,9 @@ export function weiToFiatNumber(
  * @returns {string} - Number string with less or equal 18 decimals
  */
 export function handleWeiNumber(wei: string): string {
-  const [whole = '', decimalPart] = wei.split('.');
-  let fraction = decimalPart;
+  const dotIndex = wei.indexOf('.');
+  const whole = dotIndex === -1 ? wei : wei.slice(0, dotIndex);
+  let fraction = dotIndex === -1 ? undefined : wei.slice(dotIndex + 1);
   if (fraction && fraction.length > 18) {
     fraction = fraction.substring(0, 18);
   }
@@ -760,7 +767,6 @@ const converter = ({
   numberOfDecimals,
   conversionRate,
   invertConversionRate,
-  roundDown,
 }: {
   value: number | string | bigint | BigNumber;
   fromNumericBase: NumericBase;
@@ -772,15 +778,12 @@ const converter = ({
   numberOfDecimals?: number | undefined;
   conversionRate?: number | undefined;
   invertConversionRate?: boolean | undefined;
-  roundDown?: number | undefined;
 }): BigNumber | string => {
-  let convertedValue: BigNumber | string = fromNumericBase
-    ? toBigNumber[fromNumericBase](value as unknown as string)
-    : new ScopedBigNumber(value as unknown as string);
+  let convertedValue: BigNumber = toBigNumber[fromNumericBase](
+    value as unknown as string,
+  );
 
-  if (fromDenomination) {
-    convertedValue = toNormalizedDenomination[fromDenomination](convertedValue);
-  }
+  convertedValue = toNormalizedDenomination[fromDenomination](convertedValue);
 
   if (fromCurrency !== toCurrency) {
     if (conversionRate === null || conversionRate === undefined) {
@@ -795,9 +798,7 @@ const converter = ({
     convertedValue = convertedValue.times(rate);
   }
 
-  if (toDenomination) {
-    convertedValue = toSpecifiedDenomination[toDenomination](convertedValue);
-  }
+  convertedValue = toSpecifiedDenomination[toDenomination](convertedValue);
 
   if (numberOfDecimals) {
     convertedValue = convertedValue.decimalPlaces(
@@ -806,17 +807,7 @@ const converter = ({
     );
   }
 
-  if (roundDown) {
-    convertedValue = convertedValue.decimalPlaces(
-      roundDown,
-      BigNumber.ROUND_DOWN,
-    );
-  }
-
-  if (toNumericBase) {
-    convertedValue = baseChange[toNumericBase](convertedValue);
-  }
-  return convertedValue;
+  return baseChange[toNumericBase](convertedValue);
 };
 
 export const conversionUtil = (
@@ -889,7 +880,7 @@ export const calculateEthFeeForMultiLayer = ({
     toDenomination: 'ETH',
   });
   return new ScopedBigNumber(multiLayerL1FeeTotalDecEth)
-    .plus(new ScopedBigNumber(String(ethFee ?? 0)))
+    .plus(new ScopedBigNumber(String(ethFee)))
     .toString(10);
 };
 
