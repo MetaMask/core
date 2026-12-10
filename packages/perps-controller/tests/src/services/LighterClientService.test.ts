@@ -1436,6 +1436,116 @@ describe('LighterClientService', () => {
       );
     });
   });
+
+  describe('changeAccountTier', () => {
+    it('posts form-encoded account_index and new_tier with the account auth token', async () => {
+      fetchMock.mockResolvedValue(mockJsonResponse({ code: 200 }));
+      await buildService().changeAccountTier(
+        768703,
+        'auth-token',
+        'metamask_base',
+      );
+
+      const [url, init] = fetchMock.mock.calls[0] as [
+        string,
+        { method: string; headers: Record<string, string>; body: string },
+      ];
+      expect(url).toBe(
+        'https://api.testnet.lighter.xyz/api/v1/changeAccountTier',
+      );
+      expect(init.method).toBe('POST');
+      expect(init.headers).toStrictEqual({
+        'content-type': 'application/x-www-form-urlencoded',
+        authorization: 'auth-token',
+      });
+      expect(Object.fromEntries(new URLSearchParams(init.body))).toStrictEqual({
+        account_index: '768703',
+        new_tier: 'metamask',
+      });
+    });
+
+    it('accepts a bare success envelope', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({ code: 200, message: 'ok' }),
+      );
+      expect(
+        await buildService().changeAccountTier(
+          28,
+          'auth-token',
+          'metamask_base',
+        ),
+      ).toBeUndefined();
+    });
+
+    it('preserves the application code on a tier-change rejection', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse(
+          { code: 400, message: 'tier change not permitted' },
+          false,
+          400,
+        ),
+      );
+      await expect(
+        buildService().changeAccountTier(28, 'auth-token', 'metamask_base'),
+      ).rejects.toMatchObject({
+        name: 'LighterApiError',
+        code: 400,
+        message: 'tier change not permitted',
+      });
+    });
+
+    it.each([
+      'standard',
+      'plus',
+      'premium',
+      'metamask_vip',
+      'unknown',
+    ] as const)(
+      'refuses to dispatch a %p request without a confirmed new_tier value',
+      async (tier) => {
+        // The endpoint also moves accounts down: an unconfirmed value must
+        // never reach the venue.
+        await expect(
+          buildService().changeAccountTier(28, 'auth-token', tier),
+        ).rejects.toThrow('refusing to change the account tier');
+        expect(fetchMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['a negative account index', -1],
+      ['a fractional account index', 1.5],
+    ])('refuses %s before dispatch', async (_label, accountIndex) => {
+      await expect(
+        buildService().changeAccountTier(
+          accountIndex,
+          'auth-token',
+          'metamask_base',
+        ),
+      ).rejects.toThrow('Invalid Lighter account index');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses an empty auth token before dispatch', async () => {
+      await expect(
+        buildService().changeAccountTier(28, '   ', 'metamask_base'),
+      ).rejects.toThrow('Missing Lighter account auth token');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('never logs the auth token when a request fails', async () => {
+      const infrastructure = createMockInfrastructure();
+      fetchMock.mockRejectedValue(new Error('network unreachable'));
+      await expect(
+        new LighterClientService(infrastructure, {
+          isTestnet: true,
+        }).changeAccountTier(28, 'auth-token', 'metamask_base'),
+      ).rejects.toThrow('network unreachable');
+      for (const call of (infrastructure.debugLogger.log as Mock).mock.calls) {
+        expect(JSON.stringify(call)).not.toContain('auth-token');
+      }
+    });
+  });
   describe('rate limits and request budget', () => {
     const okDetails = (): ReturnType<typeof mockJsonResponse> =>
       mockJsonResponse({ code: 200, order_book_details: [] });
