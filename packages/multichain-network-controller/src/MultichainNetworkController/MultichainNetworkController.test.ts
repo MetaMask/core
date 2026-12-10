@@ -8,6 +8,8 @@ import {
   SolAccountType,
   EthScope,
   TrxAccountType,
+  XlmAccountType,
+  XrpAccountType,
 } from '@metamask/keyring-api';
 import type {
   AnyAccountType,
@@ -233,6 +235,8 @@ function setupController({
       [BtcAccountType.P2tr]:
         'bc1pxfxst7zrkw39vzh0pchq5ey0q7z6u739cudhz5vmg89wa4kyyp9qzrf5sp',
       [TrxAccountType.Eoa]: 'TYvuLYQvTZp56urTbkeM3vDqU2YipJ7eDk',
+      [XlmAccountType.Account]: `G${'A'.repeat(55)}`,
+      [XrpAccountType.Account]: 'rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh',
     };
     const mockAccountAddress = mockAccountAddressByAccountType[accountType];
 
