@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Bump `@metamask/transaction-pay-controller` from `^35.0.0` to `^35.0.1` ([#12069](https://github.com/MetaMask/core/pull/12069))
+- Bump `@metamask/money-account-utils` from `^2.2.1` to `^2.3.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
+
 ## [80.1.1]
 
 ### Changed

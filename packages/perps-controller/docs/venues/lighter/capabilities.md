@@ -93,9 +93,19 @@ Code: `src/services/MarketDataService.ts` `getMarketDataWithPrices`.
 
 The fee TIER of a regular account is reported only by the authenticated `GET /api/v1/accountLimits` (`user_tier`, `user_tier_name`, plus the account's current `current_maker_fee_tick`/`current_taker_fee_tick`). The provider resolves it once per session with a short TTL refresh (`LIGHTER_ACCOUNT_LIMITS_TTL_MS`), through the account's existing auth token, and:
 
-- exposes it as `accountTier` on `AccountState` (REST reads and stream frames) and in `getOrderCapabilities`' ready result, classified by `getLighterAccountTier` from `src/utils/lighterAccountTier.js` (`standard`, `plus`, `premium`, the staked-LIT `premium_1`..`7` levels, and the private MetaMask tiers once their reported names are confirmed — see TAT-4400);
+- exposes it as `accountTier` on `AccountState` (REST reads and stream frames) and in `getOrderCapabilities`' ready result, classified by `getLighterAccountTier` from `src/utils/lighterAccountTier.js` (`standard`, `plus`, `premium`, the staked-LIT `premium_1`..`7` levels, `metamask` as the MetaMask Base tier, and the private MetaMask VIP tier once its reported name is confirmed — see TAT-4400);
 - never gates trading on the tier: an account whose tier name is not mapped yet trades normally and reports `accountTier: 'unknown'`;
 - omits `accountTier` when the tier read is undetermined (no auth token yet, read-only session, venue outage) — absence means unknown, never a fabricated tier.
+
+While Lighter is enabled for the user — the same gate that registers this provider (`PerpsController.#isLighterProviderEnabled`: the client's local `providerCredentials.lighter.enabled` override, else the version-gated remote `perpsLighterProviderEnabled` flag with a venue signer bridge) — the provider also MOVES an account up to the MetaMask Base tier (`POST /api/v1/changeAccountTier`, `new_tier=metamask`, the account's own auth token) right after its signer becomes ready. The move is detached best-effort work that never blocks or fails trading and onboarding:
+
+- only a tier classified `standard` is moved; Plus and Premium are never downgraded, an account already on a MetaMask tier is left alone, VIP is handled manually by Lighter, and an undetermined tier is postponed rather than guessed;
+- MetaMask's fee collector accounts are never moved: `LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES` labels one collector wallet per client (Terminal, Mobile, Extension, from the Lighter partner thread with Hasan Bal, 2026-11-12 — Lighter confirmed the collectors stay on Standard), and `LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES` is their union, applied on every network, because a fee collector may connect through any client; Lighter's testnet fee collector indexes are not known yet;
+- the outcome persists per account in the disk cache (`lighterTierMove:<network>:<accountIndex>`): `moved` and `skipped` end the flow for that account, `postponed` schedules the next attempt — transient failures back off exponentially to at most a day, a venue 4xx refusal holds for a day, and the endpoint's own ~8 calls/minute budget is respected on top of the shared REST budget;
+- a failure is reported to the error logger under the `account_tier_change` action; the auth token never reaches any log;
+- after a venue acceptance the tier snapshot is force-refreshed, so `accountTier` and the fee quote pick the new tier up at once.
+
+Code: `src/providers/LighterProvider.ts` `#isLighterEnabled`, `#ensureMetaMaskTier`, `#moveToMetaMaskTier`, `#kickMetaMaskTierMove`; `src/services/LighterClientService.ts` `changeAccountTier`; `src/utils/lighterAccountTier.ts` `getLighterChangeAccountTierValue`; `src/constants/lighterConfig.ts` `LIGHTER_TIER_MOVE_CONFIG`, `LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES`.
 
 ## Fees
 

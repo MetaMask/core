@@ -101,6 +101,8 @@ import {
   LIGHTER_ACCOUNT_LIMITS_TTL_MS,
   LIGHTER_API_ERROR_TIER_TRADING_CAP,
   LIGHTER_FEE_TICK_SCALE,
+  LIGHTER_TIER_MOVE_CONFIG,
+  LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES,
   LIGHTER_SCALE_SETTLEMENT_WINDOW_MS,
   LIGHTER_SCALE_SETTLEMENT_POLL_MS,
   LIGHTER_ACCOUNT_DISCOVERY_CONFIG,
@@ -255,6 +257,7 @@ import type {
   WithdrawParams,
   WithdrawResult,
 } from '../types/index.js';
+import { isVersionGatedFeatureFlag } from '../types/index.js';
 import type {
   LighterApiOrder,
   LighterEditableOrder,
@@ -450,6 +453,63 @@ type LighterTierSnapshot = {
   takerFeeTicks: number | null;
   fetchedAt: number;
 };
+
+/**
+ * Disk record of one account's MetaMask tier move. A terminal status
+ * (`moved`, `skipped`) ends the flow for that account on every future
+ * session; `postponed` schedules the next attempt with backoff.
+ */
+type LighterTierMoveRecord = {
+  version: 1;
+  status: 'moved' | 'skipped' | 'postponed';
+  /** Epoch ms before which the next attempt may start ('postponed' only). */
+  notBefore?: number;
+  /** Postpones so far; drives the backoff growth. */
+  attempts?: number;
+};
+
+/** A record's fields without the schema version the persister stamps. */
+type LighterTierMoveRecordInput = Omit<LighterTierMoveRecord, 'version'>;
+
+/**
+ * Validate a parsed tier-move record's shape. A record that does not
+ * validate reads as absent rather than corrupting the flow's decisions.
+ *
+ * @param value - The parsed disk value.
+ * @returns True when the value is a well-formed tier-move record.
+ */
+const isLighterTierMoveRecord = (
+  value: unknown,
+): value is LighterTierMoveRecord => {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  return (
+    record.version === 1 &&
+    (record.status === 'moved' ||
+      record.status === 'skipped' ||
+      record.status === 'postponed') &&
+    (record.notBefore === undefined || typeof record.notBefore === 'number') &&
+    (record.attempts === undefined || typeof record.attempts === 'number')
+  );
+};
+
+/**
+ * Whether a failure is the venue refusing the request itself (an HTTP 4xx
+ * response): those hold for a day, because retrying a refused request
+ * sooner is how an account gets rate limited. Everything else — network
+ * failures, timeouts, server errors, and application-level codes delivered
+ * with HTTP 200 — is treated as transient.
+ *
+ * @param error - The caught failure.
+ * @returns True when the venue answered the request with a 4xx status.
+ */
+const isLighterClientErrorResponse = (error: unknown): boolean =>
+  error instanceof LighterApiError &&
+  error.httpStatus !== undefined &&
+  error.httpStatus >= 400 &&
+  error.httpStatus < 500;
 
 type LighterOrderBookState = {
   bids: Map<string, string>;
@@ -2297,6 +2357,7 @@ export class LighterProvider implements PerpsProvider {
       options.lighterAuthConfig?.apiKeyIndex ?? LIGHTER_DEFAULT_API_KEY_INDEX;
     this.#preferredApiKeyIndex = this.#apiKeyIndex;
     this.#configuredAccountIndex = options.lighterAuthConfig?.accountIndex;
+    this.#lighterLocallyEnabled = options.lighterAuthConfig?.enabled ?? false;
 
     this.#socketIdleCloseMs =
       options.socketIdleCloseMs ?? LIGHTER_SOCKET_IDLE_CLOSE_MS;
@@ -6401,6 +6462,23 @@ export class LighterProvider implements PerpsProvider {
   /** A kick arrived while a (possibly stale) recovery was in flight. */
   #tpslRecoveryKickPending = false;
 
+  /**
+   * Whether the client turned Lighter on locally
+   * (`providerCredentials.lighter.enabled`, handed over as
+   * `lighterAuthConfig.enabled`). The local override wins over the remote
+   * flag, exactly as it does at registration.
+   */
+  readonly #lighterLocallyEnabled: boolean;
+
+  /** In-flight MetaMask tier move (deduplicates concurrent kicks). */
+  #tierMoveInFlight: Promise<void> | null = null;
+
+  /** A kick arrived while a (possibly stale) tier move was in flight. */
+  #tierMoveKickPending = false;
+
+  /** changeAccountTier dispatches inside the endpoint's budget window. */
+  readonly #tierMoveDispatches: number[] = [];
+
   readonly #kickTpslRecovery = (): void => {
     if (this.#tpslRecoveryGeneration === this.#sessionGeneration) {
       return;
@@ -6501,6 +6579,404 @@ export class LighterProvider implements PerpsProvider {
       }
     })();
     await this.#tpslRecoveryInFlight;
+  };
+
+  // ============================================================================
+  // MetaMask tier move
+  // ============================================================================
+
+  /**
+   * Whether Lighter is enabled for this user, by the same rule the
+   * controller applies when it registers this provider
+   * (`PerpsController.#isLighterProviderEnabled`): the client's local
+   * override wins; otherwise the remote `perpsLighterProviderEnabled` flag
+   * decides — version-gated only — but only for a session with a venue
+   * signer bridge. The tier move rides this existing gate, so it runs
+   * exactly when the Lighter provider runs.
+   *
+   * @returns True when Lighter is enabled for the user.
+   */
+  readonly #isLighterEnabled = (): boolean => {
+    if (this.#lighterLocallyEnabled) {
+      return true;
+    }
+    if (this.#signerBridge === null || this.#messenger === null) {
+      return false;
+    }
+    try {
+      const { remoteFeatureFlags } = this.#messenger.call(
+        'RemoteFeatureFlagController:getState',
+      );
+      const remoteFlag = remoteFeatureFlags?.perpsLighterProviderEnabled;
+      if (isVersionGatedFeatureFlag(remoteFlag)) {
+        return (
+          this.#deps.featureFlags.validateVersionGated(remoteFlag) ?? false
+        );
+      }
+      return false;
+    } catch {
+      // No flag controller registered, or the read threw: stay off.
+      return false;
+    }
+  };
+
+  /**
+   * Detached, deduplicated tier move kick, wired into signer setup. The
+   * move is account configuration, not trading: it must never block or
+   * fail the setup that triggers it, so it runs outside the setup locks
+   * and every failure stays inside it. It only ever runs while Lighter is
+   * enabled for the user, the same gate that registered this provider.
+   */
+  readonly #kickMetaMaskTierMove = (): void => {
+    if (!this.#isLighterEnabled()) {
+      return;
+    }
+    if (this.#tierMoveInFlight) {
+      // A stale-session move may be finishing: remember this kick so the
+      // CURRENT session's account is not silently skipped.
+      this.#tierMoveKickPending = true;
+      return;
+    }
+    setTimeout(() => {
+      this.#ensureMetaMaskTier().catch((error) => {
+        this.#deps.debugLogger.log(
+          '[LighterProvider] MetaMask tier move failed',
+          { error: String(error) },
+        );
+      });
+    }, 0);
+  };
+
+  /**
+   * Move the bound account to the MetaMask Base tier when the venue still
+   * classifies it as Standard. Best-effort and non-blocking by contract:
+   * a fee collector account or a definitive non-Standard tier is recorded
+   * once and never revisited, every other failure postpones with backoff
+   * (a venue 4xx refusal holds for a day), and a venue acceptance is
+   * followed by a forced tier refresh so display pricing picks the new
+   * tier up at once.
+   *
+   * Concurrent kicks share the in-flight run; a kick that arrived while it
+   * was finishing is re-kicked from its finally.
+   */
+  readonly #ensureMetaMaskTier = async (): Promise<void> => {
+    const generation = this.#sessionGeneration;
+    if (this.#tierMoveInFlight) {
+      await this.#tierMoveInFlight.catch(() => undefined);
+      return;
+    }
+    const run = this.#runMetaMaskTierMove(generation);
+    // The latch cleanup must be attached OUTSIDE the run, before the first
+    // await here: a run can settle synchronously (a gate that closed, or a
+    // session that died before its first await) BEFORE the assignment
+    // below stores it, and a cleanup inside the run would then fire while
+    // the latch is still unset — leaving a settled promise latched
+    // forever, deduplicating every later kick into a no-op. Attached here,
+    // the cleanup always runs after the latch is stored, settled run or
+    // not.
+    this.#tierMoveInFlight = run.finally(() => {
+      this.#tierMoveInFlight = null;
+      if (this.#tierMoveKickPending) {
+        this.#tierMoveKickPending = false;
+        this.#kickMetaMaskTierMove();
+      }
+    });
+    await this.#tierMoveInFlight;
+  };
+
+  /**
+   * One tier-move attempt for the captured session. Resolves for every
+   * ordinary outcome (skip, postpone, successful move); rejects only when
+   * the session it was started for no longer exists, or on an unexpected
+   * internal failure — the caller owns the latch and the logging.
+   *
+   * @param generation - Session that initiated the move.
+   * @returns Resolves when the attempt settled.
+   */
+  readonly #runMetaMaskTierMove = async (generation: number): Promise<void> => {
+    if (!this.#isLighterEnabled()) {
+      return;
+    }
+    this.#ensureSessionBinding();
+    this.#assertSession(generation);
+    let accountIndex: number;
+    try {
+      accountIndex = await this.#ensureAccountIndex();
+      this.#assertSession(generation);
+    } catch (error) {
+      if (error instanceof LighterAccountNotFoundError) {
+        // No venue account yet: nothing to move, and no record to
+        // keep — the next setup after the account exists retries.
+        return;
+      }
+      throw error;
+    }
+    if (LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES.includes(accountIndex)) {
+      // A fee collector must never be moved: record the decision once
+      // so later sessions do not even read its tier.
+      await this.#persistTierMoveRecord(accountIndex, { status: 'skipped' });
+      return;
+    }
+    const record = await this.#readTierMoveRecord(accountIndex);
+    if (
+      record !== null &&
+      (record.status !== 'postponed' || (record.notBefore ?? 0) > Date.now())
+    ) {
+      // A terminal decision, or a postpone that has not matured yet.
+      return;
+    }
+    const budgetMs = this.#tierMoveBudgetRemainingMs();
+    if (budgetMs > 0) {
+      // The endpoint's budget is exhausted: wait out the window rather
+      // than the backoff clock.
+      await this.#persistTierMoveRecord(accountIndex, {
+        status: 'postponed',
+        notBefore: Date.now() + budgetMs,
+        attempts: record?.attempts ?? 0,
+      });
+      return;
+    }
+    await this.#moveToMetaMaskTier(accountIndex, generation, record);
+  };
+
+  /**
+   * Read the bound account's tier, move it to the MetaMask Base tier when
+   * it is Standard, and refresh the tier snapshot after an acceptance.
+   *
+   * @param accountIndex - Captured venue account.
+   * @param generation - Session that initiated the move.
+   * @param record - The account's prior move record, for the backoff.
+   */
+  readonly #moveToMetaMaskTier = async (
+    accountIndex: number,
+    generation: number,
+    record: LighterTierMoveRecord | null,
+  ): Promise<void> => {
+    try {
+      const { snapshot } = await this.#resolveAccountTier(
+        accountIndex,
+        generation,
+      );
+      this.#assertSession(generation);
+      if (snapshot === null || snapshot.tier === 'unknown') {
+        // An undetermined tier — a venue outage or an unmapped name — must
+        // never become a guess about which tier the account trades under.
+        await this.#postponeTierMove(
+          accountIndex,
+          false,
+          record?.attempts ?? 0,
+        );
+        return;
+      }
+      if (snapshot.tier !== 'standard') {
+        // Plus and Premium must never be downgraded, an account already on
+        // a MetaMask tier is done, and VIP is handled manually by Lighter.
+        await this.#persistTierMoveRecord(accountIndex, { status: 'skipped' });
+        return;
+      }
+      const token = await this.#getAuthToken();
+      this.#assertSession(generation);
+      this.#recordTierMoveDispatch();
+      await this.#clientService.changeAccountTier(
+        accountIndex,
+        token,
+        'metamask_base',
+      );
+      this.#assertSession(generation);
+      await this.#persistTierMoveRecord(accountIndex, { status: 'moved' });
+      // Pick the new tier up at once for display and pricing instead of
+      // waiting for the TTL or the next account read. A failure here only
+      // delays the visible tier; the move itself is persisted.
+      try {
+        await this.#resolveAccountTier(accountIndex, generation, true);
+      } catch {
+        // The session moved on after the acceptance; nothing to refresh.
+      }
+    } catch (error) {
+      if (error instanceof LighterSessionCancelledError) {
+        // The wallet moved on; the next session for that account retries.
+        throw error;
+      }
+      const held = isLighterClientErrorResponse(error);
+      await this.#postponeTierMove(
+        accountIndex,
+        held,
+        record?.attempts ?? 0,
+      ).catch(() => undefined);
+      this.#reportTierMoveFailure(error, accountIndex, held);
+    }
+  };
+
+  /**
+   * Record a postponed move: the earliest epoch ms the next attempt may
+   * start, growing exponentially for transient failures and fixed for a
+   * venue refusal.
+   *
+   * @param accountIndex - Captured venue account.
+   * @param clientError - Whether the venue refused the request with a 4xx.
+   * @param attempts - Postpones so far.
+   */
+  readonly #postponeTierMove = async (
+    accountIndex: number,
+    clientError: boolean,
+    attempts: number,
+  ): Promise<void> => {
+    const delayMs = clientError
+      ? LIGHTER_TIER_MOVE_CONFIG.ClientErrorHoldMs
+      : Math.min(
+          LIGHTER_TIER_MOVE_CONFIG.RetryMaxDelayMs,
+          LIGHTER_TIER_MOVE_CONFIG.RetryBaseDelayMs * 2 ** attempts,
+        );
+    await this.#persistTierMoveRecord(accountIndex, {
+      status: 'postponed',
+      notBefore: Date.now() + delayMs,
+      attempts: attempts + 1,
+    });
+  };
+
+  /**
+   * Report a failed move to the platform error logger under the tier
+   * change's action tag. The account's auth token is never in scope here.
+   *
+   * @param error - The failure.
+   * @param accountIndex - Captured venue account.
+   * @param held - Whether the failure held the account for a day.
+   */
+  readonly #reportTierMoveFailure = (
+    error: unknown,
+    accountIndex: number,
+    held: boolean,
+  ): void => {
+    const wrappedError = ensureError(
+      error,
+      'LighterProvider.ensureMetaMaskTier',
+    );
+    this.#deps.logger.error(
+      wrappedError,
+      this.#getErrorContext(
+        'ensureMetaMaskTier',
+        { accountIndex, held },
+        {
+          operation: PERPS_ERROR_OPERATION.ConnectionManagement,
+          action: PERPS_ERROR_ACTION.AccountTierChange,
+        },
+      ),
+    );
+  };
+
+  /**
+   * Record a changeAccountTier dispatch inside the endpoint's budget window.
+   */
+  #recordTierMoveDispatch(): void {
+    this.#pruneTierMoveDispatches();
+    this.#tierMoveDispatches.push(Date.now());
+  }
+
+  /**
+   * Milliseconds until the endpoint's budget frees a slot, 0 when one is
+   * free now.
+   *
+   * @returns The wait in milliseconds.
+   */
+  #tierMoveBudgetRemainingMs(): number {
+    this.#pruneTierMoveDispatches();
+    if (
+      this.#tierMoveDispatches.length <
+      LIGHTER_TIER_MOVE_CONFIG.MaxCallsPerWindow
+    ) {
+      return 0;
+    }
+    return Math.max(
+      0,
+      this.#tierMoveDispatches[0] +
+        LIGHTER_TIER_MOVE_CONFIG.BudgetWindowMs -
+        Date.now(),
+    );
+  }
+
+  #pruneTierMoveDispatches(): void {
+    const cutoff = Date.now() - LIGHTER_TIER_MOVE_CONFIG.BudgetWindowMs;
+    while (
+      this.#tierMoveDispatches.length > 0 &&
+      this.#tierMoveDispatches[0] <= cutoff
+    ) {
+      this.#tierMoveDispatches.shift();
+    }
+  }
+
+  /**
+   * Disk key of one account's tier-move record.
+   *
+   * @param accountIndex - Captured venue account.
+   * @returns Network- and account-scoped storage key.
+   */
+  readonly #tierMoveRecordKey = (accountIndex: number): string =>
+    `lighterTierMove:${this.#clientService.network}:${accountIndex}`;
+
+  /**
+   * Read an account's tier-move record. An unreadable or malformed record
+   * reads as absent: the flow then re-derives everything from the
+   * account's live tier, which is safe — an already-moved account
+   * classifies as a MetaMask tier and skips, a higher tier is never
+   * downgraded.
+   *
+   * @param accountIndex - Captured venue account.
+   * @returns The record, or null when none survives.
+   */
+  readonly #readTierMoveRecord = async (
+    accountIndex: number,
+  ): Promise<LighterTierMoveRecord | null> => {
+    try {
+      const raw = await this.#deps.diskCache.getItem(
+        this.#tierMoveRecordKey(accountIndex),
+      );
+      if (raw === null) {
+        return null;
+      }
+      const parsed: unknown = JSON.parse(raw);
+      if (!isLighterTierMoveRecord(parsed)) {
+        this.#deps.debugLogger.log(
+          '[LighterProvider] MetaMask tier move record malformed',
+          { key: this.#tierMoveRecordKey(accountIndex) },
+        );
+        return null;
+      }
+      return parsed;
+    } catch (error) {
+      this.#deps.debugLogger.log(
+        '[LighterProvider] MetaMask tier move record read failed',
+        { error: String(error) },
+      );
+      return null;
+    }
+  };
+
+  /**
+   * Persist an account's tier-move record. A failed write must not fail
+   * the flow: the next attempt re-derives the decision from the account's
+   * live tier.
+   *
+   * @param accountIndex - Captured venue account.
+   * @param record - The record to persist (the schema version is stamped).
+   */
+  readonly #persistTierMoveRecord = async (
+    accountIndex: number,
+    record: LighterTierMoveRecordInput,
+  ): Promise<void> => {
+    try {
+      await this.#deps.diskCache.setItem(
+        this.#tierMoveRecordKey(accountIndex),
+        JSON.stringify({
+          version: 1,
+          ...record,
+        } satisfies LighterTierMoveRecord),
+      );
+    } catch (error) {
+      this.#deps.debugLogger.log(
+        '[LighterProvider] MetaMask tier move record write failed',
+        { error: String(error) },
+      );
+    }
   };
 
   /**
@@ -8079,6 +8555,7 @@ export class LighterProvider implements PerpsProvider {
         this.#readyApiKeyIndex = apiKeyIndex;
         this.#resumeAccountChannels();
         this.#kickTpslRecovery();
+        this.#kickMetaMaskTierMove();
         return;
       }
     }
