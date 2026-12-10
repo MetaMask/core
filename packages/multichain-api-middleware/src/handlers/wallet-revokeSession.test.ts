@@ -2,6 +2,7 @@ import {
   Caip25CaveatType,
   Caip25EndowmentPermissionName,
 } from '@metamask/chain-agnostic-permission';
+import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import {
   PermissionDoesNotExistError,
   UnrecognizedSubjectError,
@@ -10,6 +11,7 @@ import { rpcErrors } from '@metamask/rpc-errors';
 import type { JsonRpcRequest } from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { WalletRevokeSessionActions } from './wallet-revokeSession.js';
 import { walletRevokeSessionHandler } from './wallet-revokeSession.js';
 
 const baseRequest: JsonRpcRequest & {
@@ -29,22 +31,46 @@ const createMockedHandler = () => {
   const revokePermissionForOrigin = vi.fn();
   const updateCaveat = vi.fn();
   const getCaveatForOrigin = vi.fn();
+
+  const messenger = new Messenger<string, WalletRevokeSessionActions>({
+    namespace: MOCK_ANY_NAMESPACE,
+  });
+
+  messenger.registerActionHandler(
+    'PermissionController:revokePermission',
+    revokePermissionForOrigin,
+  );
+
+  messenger.registerActionHandler(
+    'PermissionController:updateCaveat',
+    updateCaveat,
+  );
+
+  messenger.registerActionHandler(
+    'PermissionController:getCaveat',
+    getCaveatForOrigin,
+  );
+
   const response = {
     result: true,
     id: 1,
     jsonrpc: '2.0' as const,
   };
+
   const handler = (
     request: JsonRpcRequest & {
       origin: string;
       params: { scopes?: string[] };
     },
   ) =>
-    walletRevokeSessionHandler.implementation(request, response, next, end, {
-      revokePermissionForOrigin,
-      updateCaveat,
-      getCaveatForOrigin,
-    });
+    walletRevokeSessionHandler.implementation(
+      request,
+      response,
+      next,
+      end,
+      {},
+      messenger,
+    );
 
   return {
     next,
@@ -63,6 +89,7 @@ describe('wallet_revokeSession', () => {
 
     await handler(baseRequest);
     expect(revokePermissionForOrigin).toHaveBeenCalledWith(
+      'http://test.com',
       Caip25EndowmentPermissionName,
     );
   });
@@ -82,6 +109,7 @@ describe('wallet_revokeSession', () => {
 
     await handler(requestWithoutParams);
     expect(revokePermissionForOrigin).toHaveBeenCalledWith(
+      'http://test.com',
       Caip25EndowmentPermissionName,
     );
     expect(response.result).toBe(true);
@@ -125,6 +153,7 @@ describe('wallet_revokeSession', () => {
 
     await handler({ ...baseRequest, params: { scopes: ['eip155:1'] } });
     expect(updateCaveat).toHaveBeenCalledWith(
+      'http://test.com',
       Caip25EndowmentPermissionName,
       Caip25CaveatType,
       {
@@ -181,6 +210,7 @@ describe('wallet_revokeSession', () => {
     });
     expect(updateCaveat).not.toHaveBeenCalled();
     expect(revokePermissionForOrigin).toHaveBeenCalledWith(
+      'http://test.com',
       Caip25EndowmentPermissionName,
     );
   });

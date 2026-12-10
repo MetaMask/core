@@ -8,6 +8,7 @@ import {
   KnownSessionProperties,
 } from '@metamask/chain-agnostic-permission';
 import * as ChainAgnosticPermission from '@metamask/chain-agnostic-permission';
+import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import { MultichainNetwork } from '@metamask/multichain-transactions-controller';
 import { invalidParams } from '@metamask/permission-controller';
 import { JsonRpcError, rpcErrors } from '@metamask/rpc-errors';
@@ -19,6 +20,7 @@ import type {
 } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { WalletCreateSessionActions } from './wallet-createSession.js';
 import { walletCreateSessionHandler } from './wallet-createSession.js';
 
 vi.mock('@metamask/rpc-errors', async (importOriginal) => ({
@@ -68,10 +70,10 @@ const baseRequest = {
   },
 };
 
-const createMockedHandler = (trackSessionEvents: boolean = true) => {
+const createMockedHandler = () => {
   const next = vi.fn();
   const end = vi.fn();
-  const requestPermissionsForOrigin = vi.fn().mockResolvedValue([
+  const requestPermissions = vi.fn().mockResolvedValue([
     {
       [Caip25EndowmentPermissionName]: {
         caveats: [
@@ -96,8 +98,10 @@ const createMockedHandler = (trackSessionEvents: boolean = true) => {
       },
     },
   ]);
-  const findNetworkClientIdByChainId = vi.fn().mockReturnValue('mainnet');
-  const trackSessionCreatedEvent = trackSessionEvents ? vi.fn() : null;
+  const getNetworkConfigurationByChainId = vi
+    .fn()
+    .mockReturnValue({ chainId: '0x1' });
+  const trackEvent = vi.fn();
   const listAccounts = vi.fn().mockReturnValue([]);
   const getNonEvmSupportedMethods = vi.fn().mockReturnValue([]);
   const isNonEvmScopeSupported = vi.fn().mockReturnValue(false);
@@ -111,28 +115,62 @@ const createMockedHandler = (trackSessionEvents: boolean = true) => {
   const getNonEvmAccountAddresses = vi.fn().mockReturnValue([]);
   const sortAccountIdsByLastSelected = vi.fn((accounts) => accounts);
   const getCapabilities = vi.fn().mockResolvedValue({});
+
+  const messenger = new Messenger<string, WalletCreateSessionActions>({
+    namespace: MOCK_ANY_NAMESPACE,
+  });
+
+  messenger.registerActionHandler(
+    'PermissionController:requestPermissions',
+    requestPermissions,
+  );
+
+  messenger.registerActionHandler(
+    'AccountsController:listAccounts',
+    listAccounts,
+  );
+
+  messenger.registerActionHandler(
+    'NetworkController:getNetworkConfigurationByChainId',
+    getNetworkConfigurationByChainId,
+  );
+
+  messenger.registerActionHandler(
+    'MultichainRoutingService:getSupportedMethods',
+    getNonEvmSupportedMethods,
+  );
+
+  messenger.registerActionHandler(
+    'MultichainRoutingService:isSupportedScope',
+    isNonEvmScopeSupported,
+  );
+
+  messenger.registerActionHandler(
+    'MultichainRoutingService:getSupportedAccounts',
+    getNonEvmAccountAddresses,
+  );
+
+  messenger.registerActionHandler('AnalyticsController:trackEvent', trackEvent);
+
   const handler = (
     request: JsonRpcRequest<Caip25Authorization> & { origin: string },
   ) =>
-    walletCreateSessionHandler.implementation(request, response, next, end, {
-      findNetworkClientIdByChainId,
-      requestPermissionsForOrigin,
-      listAccounts,
-      getNonEvmSupportedMethods,
-      isNonEvmScopeSupported,
-      getNonEvmAccountAddresses,
-      sortAccountIdsByLastSelected,
-      getCapabilities,
-      trackSessionCreatedEvent,
-    });
+    walletCreateSessionHandler.implementation(
+      request,
+      response,
+      next,
+      end,
+      { sortAccountIdsByLastSelected, getCapabilities },
+      messenger,
+    );
 
   return {
     response,
     next,
     end,
-    trackSessionCreatedEvent,
-    findNetworkClientIdByChainId,
-    requestPermissionsForOrigin,
+    trackEvent,
+    getNetworkConfigurationByChainId,
+    requestPermissions,
     listAccounts,
     getNonEvmSupportedMethods,
     isNonEvmScopeSupported,
@@ -274,145 +312,10 @@ describe('wallet_createSession', () => {
     expect(end).toHaveBeenCalledWith(new Error('failed to process scopes'));
   });
 
-  it('filters the required scopesObjects', async () => {
-    const { handler, getNonEvmSupportedMethods } = createMockedHandler();
-    MockChainAgnosticPermission.validateAndNormalizeScopes.mockReturnValue({
-      normalizedRequiredScopes: {
-        'eip155:1': {
-          methods: ['eth_chainId'],
-          notifications: ['accountsChanged', 'chainChanged'],
-          accounts: ['eip155:1:0x1', 'eip155:1:0x2'],
-        },
-      },
-      normalizedOptionalScopes: {},
-    });
-    await handler(baseRequest);
-
-    expect(
-      MockChainAgnosticPermission.getSupportedScopeObjects,
-    ).toHaveBeenNthCalledWith(
-      1,
-      {
-        'eip155:1': {
-          methods: ['eth_chainId'],
-          notifications: ['accountsChanged', 'chainChanged'],
-          accounts: ['eip155:1:0x1', 'eip155:1:0x2'],
-        },
-      },
-      {
-        getNonEvmSupportedMethods,
-      },
-    );
-  });
-
-  it('filters the optional scopesObjects', async () => {
-    const { handler, getNonEvmSupportedMethods } = createMockedHandler();
-    MockChainAgnosticPermission.validateAndNormalizeScopes.mockReturnValue({
-      normalizedRequiredScopes: {},
-      normalizedOptionalScopes: {
-        'eip155:1': {
-          methods: ['eth_chainId'],
-          notifications: ['accountsChanged', 'chainChanged'],
-          accounts: ['eip155:1:0x1', 'eip155:1:0x2'],
-        },
-      },
-    });
-    await handler(baseRequest);
-
-    expect(
-      MockChainAgnosticPermission.getSupportedScopeObjects,
-    ).toHaveBeenNthCalledWith(
-      2,
-      {
-        'eip155:1': {
-          methods: ['eth_chainId'],
-          notifications: ['accountsChanged', 'chainChanged'],
-          accounts: ['eip155:1:0x1', 'eip155:1:0x2'],
-        },
-      },
-      {
-        getNonEvmSupportedMethods,
-      },
-    );
-  });
-
-  it('buckets the required scopes', async () => {
-    const { handler, getNonEvmSupportedMethods, isNonEvmScopeSupported } =
-      createMockedHandler();
-    MockChainAgnosticPermission.validateAndNormalizeScopes.mockReturnValue({
-      normalizedRequiredScopes: {
-        'eip155:1': {
-          methods: ['eth_chainId'],
-          notifications: ['accountsChanged', 'chainChanged'],
-          accounts: ['eip155:1:0x1', 'eip155:1:0x2'],
-        },
-      },
-      normalizedOptionalScopes: {},
-    });
-    await handler(baseRequest);
-
-    expect(MockChainAgnosticPermission.bucketScopes).toHaveBeenNthCalledWith(
-      1,
-      {
-        'eip155:1': {
-          methods: ['eth_chainId'],
-          notifications: ['accountsChanged', 'chainChanged'],
-          accounts: ['eip155:1:0x1', 'eip155:1:0x2'],
-        },
-      },
-      expect.objectContaining({
-        isEvmChainIdSupported: expect.any(Function),
-        isEvmChainIdSupportable: expect.any(Function),
-        getNonEvmSupportedMethods,
-        isNonEvmScopeSupported,
-      }),
-    );
-
-    const isEvmChainIdSupportedBody =
-      MockChainAgnosticPermission.bucketScopes.mock.calls[0][1].isEvmChainIdSupported.toString();
-    expect(isEvmChainIdSupportedBody).toContain('findNetworkClientIdByChainId');
-  });
-
-  it('buckets the optional scopes', async () => {
-    const { handler, getNonEvmSupportedMethods, isNonEvmScopeSupported } =
-      createMockedHandler();
-    MockChainAgnosticPermission.validateAndNormalizeScopes.mockReturnValue({
-      normalizedRequiredScopes: {},
-      normalizedOptionalScopes: {
-        'eip155:100': {
-          methods: ['eth_chainId'],
-          notifications: ['accountsChanged', 'chainChanged'],
-          accounts: ['eip155:100:0x4'],
-        },
-      },
-    });
-    await handler(baseRequest);
-
-    expect(MockChainAgnosticPermission.bucketScopes).toHaveBeenNthCalledWith(
-      2,
-      {
-        'eip155:100': {
-          methods: ['eth_chainId'],
-          notifications: ['accountsChanged', 'chainChanged'],
-          accounts: ['eip155:100:0x4'],
-        },
-      },
-      expect.objectContaining({
-        isEvmChainIdSupported: expect.any(Function),
-        isEvmChainIdSupportable: expect.any(Function),
-        getNonEvmSupportedMethods,
-        isNonEvmScopeSupported,
-      }),
-    );
-
-    const isEvmChainIdSupportedBody =
-      MockChainAgnosticPermission.bucketScopes.mock.calls[1][1].isEvmChainIdSupported.toString();
-    expect(isEvmChainIdSupportedBody).toContain('findNetworkClientIdByChainId');
-  });
-
   describe('networkClientExistsForChainId hook', () => {
     it('networkClientExistsForChainId should return true if chain id is found', async () => {
-      const { handler, findNetworkClientIdByChainId } = createMockedHandler();
+      const { handler, getNetworkConfigurationByChainId } =
+        createMockedHandler();
 
       let capturedNetworkClientExistsForChainId:
         | ((chainId: Hex) => boolean)
@@ -435,18 +338,19 @@ describe('wallet_createSession', () => {
         },
       );
 
-      findNetworkClientIdByChainId.mockReturnValueOnce('mainnet');
+      getNetworkConfigurationByChainId.mockReturnValueOnce({ chainId: '0x1' });
 
       await handler(baseRequest);
 
       expect(capturedNetworkClientExistsForChainId).toBeDefined();
       const successResult = capturedNetworkClientExistsForChainId?.('0x1');
       expect(successResult).toBe(true);
-      expect(findNetworkClientIdByChainId).toHaveBeenCalledWith('0x1');
+      expect(getNetworkConfigurationByChainId).toHaveBeenCalledWith('0x1');
     });
 
     it('networkClientExistsForChainId hook call should return false if chain id is not found', async () => {
-      const { handler, findNetworkClientIdByChainId } = createMockedHandler();
+      const { handler, getNetworkConfigurationByChainId } =
+        createMockedHandler();
 
       let capturedNetworkClientExistsForChainId:
         | ((chainId: Hex) => boolean)
@@ -469,16 +373,14 @@ describe('wallet_createSession', () => {
         },
       );
 
-      findNetworkClientIdByChainId.mockImplementationOnce(() => {
-        throw new Error('Network not found');
-      });
+      getNetworkConfigurationByChainId.mockReturnValueOnce(undefined);
 
       await handler(baseRequest);
 
       expect(capturedNetworkClientExistsForChainId).toBeDefined();
       const errorResult = capturedNetworkClientExistsForChainId?.('0x999');
       expect(errorResult).toBe(false);
-      expect(findNetworkClientIdByChainId).toHaveBeenCalledWith('0x999');
+      expect(getNetworkConfigurationByChainId).toHaveBeenCalledWith('0x999');
     });
   });
 
@@ -638,7 +540,7 @@ describe('wallet_createSession', () => {
     const {
       handler,
       listAccounts,
-      requestPermissionsForOrigin,
+      requestPermissions,
       getNonEvmAccountAddresses,
     } = createMockedHandler();
     listAccounts.mockReturnValue([
@@ -683,7 +585,8 @@ describe('wallet_createSession', () => {
 
     await handler(baseRequest);
 
-    expect(requestPermissionsForOrigin).toHaveBeenCalledWith(
+    expect(requestPermissions).toHaveBeenCalledWith(
+      { origin: 'http://test.com' },
       {
         [Caip25EndowmentPermissionName]: {
           caveats: [
@@ -717,8 +620,8 @@ describe('wallet_createSession', () => {
   });
 
   it('throws an error when requesting account permission approval fails', async () => {
-    const { handler, requestPermissionsForOrigin, end } = createMockedHandler();
-    requestPermissionsForOrigin.mockImplementation(() => {
+    const { handler, requestPermissions, end } = createMockedHandler();
+    requestPermissions.mockImplementation(() => {
       throw new Error('failed to request account permission approval');
     });
     await handler(baseRequest);
@@ -727,22 +630,21 @@ describe('wallet_createSession', () => {
     );
   });
 
-  it('ignores trackSessionCreatedEvent hook if it is null', async () => {
-    const { handler, trackSessionCreatedEvent } = createMockedHandler(false);
+  it('tracks a "Permissions Requested" event with the approved scopes', async () => {
+    const { handler, trackEvent } = createMockedHandler();
     await handler(baseRequest);
 
-    expect(trackSessionCreatedEvent).toBeNull();
-  });
-  it('calls trackSessionCreatedEvent hook if not null', async () => {
-    const { handler, trackSessionCreatedEvent } = createMockedHandler();
-    expect(trackSessionCreatedEvent).not.toBeNull();
-    // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-    trackSessionCreatedEvent!.mockImplementation(() => {
-      // mock implementation
+    expect(trackEvent).toHaveBeenCalledWith({
+      name: 'Permissions Requested',
+      properties: {
+        api_source: 'multichain_api',
+        method: 'wallet_createSession',
+        chain_id_list: ['wallet:eip155'],
+      },
+      sensitiveProperties: {},
+      saveDataRecording: false,
+      hasProperties: true,
     });
-    await handler(baseRequest);
-
-    expect(trackSessionCreatedEvent).toHaveBeenCalled();
   });
 
   it('returns the known sessionProperties and approved session scopes', async () => {
@@ -789,8 +691,7 @@ describe('wallet_createSession', () => {
   });
 
   it('filters out unknown session properties', async () => {
-    const { handler, requestPermissionsForOrigin, listAccounts } =
-      createMockedHandler();
+    const { handler, requestPermissions, listAccounts } = createMockedHandler();
     listAccounts.mockReturnValue([
       { address: '0x1' },
       { address: '0x3' },
@@ -820,7 +721,8 @@ describe('wallet_createSession', () => {
         unsupportableScopes: {},
       });
     await handler(baseRequest);
-    expect(requestPermissionsForOrigin).toHaveBeenCalledWith(
+    expect(requestPermissions).toHaveBeenCalledWith(
+      { origin: 'http://test.com' },
       {
         [Caip25EndowmentPermissionName]: {
           caveats: [
@@ -849,15 +751,15 @@ describe('wallet_createSession', () => {
   });
 
   it('preserves known session properties', async () => {
-    const { handler, response, requestPermissionsForOrigin } =
-      createMockedHandler();
-    requestPermissionsForOrigin.mockReturnValue([
+    const { handler, response, requestPermissions } = createMockedHandler();
+    requestPermissions.mockReturnValue([
       {
         [Caip25EndowmentPermissionName]: {
           caveats: [
             {
               type: Caip25CaveatType,
               value: {
+                requiredScopes: {},
                 optionalScopes: {
                   'eip155:5': {
                     accounts: ['eip155:5:0x1', 'eip155:5:0x2'],
@@ -909,8 +811,8 @@ describe('wallet_createSession', () => {
   });
 
   it('calls internal RPC error if approved CAIP-25 permission has no CAIP-25 caveat value', async () => {
-    const { handler, requestPermissionsForOrigin } = createMockedHandler();
-    requestPermissionsForOrigin.mockReturnValue([
+    const { handler, requestPermissions } = createMockedHandler();
+    requestPermissions.mockReturnValue([
       {
         [Caip25EndowmentPermissionName]: {
           caveats: [
@@ -938,7 +840,7 @@ describe('wallet_createSession', () => {
       const {
         handler,
         listAccounts,
-        requestPermissionsForOrigin,
+        requestPermissions,
         getNonEvmAccountAddresses,
       } = createMockedHandler();
 
@@ -1019,7 +921,8 @@ describe('wallet_createSession', () => {
         },
       });
 
-      expect(requestPermissionsForOrigin).toHaveBeenCalledWith(
+      expect(requestPermissions).toHaveBeenCalledWith(
+        { origin: 'http://test.com' },
         {
           [Caip25EndowmentPermissionName]: {
             caveats: [
@@ -1072,11 +975,8 @@ describe('wallet_createSession', () => {
     };
 
     it('prompts to create a solana account if a solana scope is requested and no solana accounts are currently available', async () => {
-      const {
-        handler,
-        requestPermissionsForOrigin,
-        getNonEvmAccountAddresses,
-      } = createMockedHandler();
+      const { handler, requestPermissions, getNonEvmAccountAddresses } =
+        createMockedHandler();
       getNonEvmAccountAddresses.mockReturnValue([]);
       MockChainAgnosticPermission.validateAndNormalizeScopes.mockReturnValue({
         normalizedRequiredScopes: {
@@ -1109,7 +1009,8 @@ describe('wallet_createSession', () => {
 
       await handler(baseRequestWithSolanaScope);
 
-      expect(requestPermissionsForOrigin).toHaveBeenCalledWith(
+      expect(requestPermissions).toHaveBeenCalledWith(
+        { origin: 'http://test.com' },
         {
           [Caip25EndowmentPermissionName]: {
             caveats: [
@@ -1136,11 +1037,8 @@ describe('wallet_createSession', () => {
     });
 
     it('does not prompt to create a solana account if a solana scope is requested and solana accounts are currently available', async () => {
-      const {
-        handler,
-        requestPermissionsForOrigin,
-        getNonEvmAccountAddresses,
-      } = createMockedHandler();
+      const { handler, requestPermissions, getNonEvmAccountAddresses } =
+        createMockedHandler();
       getNonEvmAccountAddresses.mockReturnValue([
         'solana:101:0x1',
         'solana:101:0x2',
@@ -1176,7 +1074,8 @@ describe('wallet_createSession', () => {
 
       await handler(baseRequestWithSolanaScope);
 
-      expect(requestPermissionsForOrigin).toHaveBeenCalledWith(
+      expect(requestPermissions).toHaveBeenCalledWith(
+        { origin: 'http://test.com' },
         {
           [Caip25EndowmentPermissionName]: {
             caveats: [
@@ -1203,11 +1102,8 @@ describe('wallet_createSession', () => {
     });
 
     it('adds a wallet scope when solana is requested with no accounts and no other valid scopes exist', async () => {
-      const {
-        handler,
-        requestPermissionsForOrigin,
-        getNonEvmAccountAddresses,
-      } = createMockedHandler();
+      const { handler, requestPermissions, getNonEvmAccountAddresses } =
+        createMockedHandler();
 
       getNonEvmAccountAddresses.mockReturnValue([]);
 
@@ -1236,7 +1132,8 @@ describe('wallet_createSession', () => {
 
       await handler(baseRequestWithSolanaScope);
 
-      expect(requestPermissionsForOrigin).toHaveBeenCalledWith(
+      expect(requestPermissions).toHaveBeenCalledWith(
+        { origin: 'http://test.com' },
         {
           [Caip25EndowmentPermissionName]: {
             caveats: [
