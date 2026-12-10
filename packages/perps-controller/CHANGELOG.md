@@ -60,6 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Notify only the ticking symbol's price subscribers on a Hyperliquid best bid and offer tick, and only when its best bid, best ask or spread changed. Each tick used to redeliver every subscribed price. ([#12061](https://github.com/MetaMask/core/pull/12061))
+- Apply Lighter order book deltas in place and select the best levels without sorting the whole book, building one book per requested depth. Busy Lighter markets no longer saturate the JS thread. ([#12061](https://github.com/MetaMask/core/pull/12061))
 - Route `fetchHistoricalCandles` by `providerId` and support it in `AggregatedPerpsProvider`, so historical candles load in multi-provider mode. ([#12032](https://github.com/MetaMask/core/pull/12032))
 - Use the live Lighter mainnet and testnet explorers for account links. ([#11986](https://github.com/MetaMask/core/pull/11986))
 - Reject invalid account scopes on direct Lighter history reads, even in best-effort mode. Lighter funding also rejects inverted time ranges and pages that are not ordered newest first. ([#11986](https://github.com/MetaMask/core/pull/11986))
