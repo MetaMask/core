@@ -205,6 +205,18 @@ describe('Snap transaction utils', () => {
         false,
       );
     });
+
+    it.each([
+      ['Lighter', 'lighter:mainnet/perps:usdc'],
+      ['Hyperliquid', 'hyperliq:mainnet/perps:usdc'],
+    ])(
+      'returns false for a %s perps balance source asset',
+      (_label, sourceAssetId) => {
+        expect(
+          isSnapQuoteRequest({ sourceAssetId: sourceAssetId as never }),
+        ).toBe(false);
+      },
+    );
   });
 
   describe('getSnapSource', () => {

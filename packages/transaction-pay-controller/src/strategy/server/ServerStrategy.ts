@@ -139,7 +139,10 @@ function isSupportedSource(request: PayStrategyGetQuotesRequest): boolean {
     );
   }
 
-  return requests.every(isEvmQuoteRequest);
+  return requests.every(
+    (quoteRequest) =>
+      isEvmQuoteRequest(quoteRequest) || isLighterSourceRequest(quoteRequest),
+  );
 }
 
 function isSolanaQuoteRequest(
