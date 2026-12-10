@@ -253,6 +253,64 @@ const recordAcceptedCreate = (params: {
 };
 
 /**
+ * The venue row for one chase child the bridge already signed, so the
+ * chase service can observe and reprice its own children. Unknown ids are
+ * simply absent, the way an unlanded child is.
+ *
+ * @param params - The state the lookup reads.
+ * @param params.calls - The bridge's signing calls.
+ * @param params.ids - Client order ids requested by the service.
+ * @returns The mocked response payload.
+ */
+const chaseChildLookup = (params: {
+  calls: { function: string; params: unknown[] }[];
+  ids: string[];
+}): { code: number; orders: Record<string, unknown>[] } => {
+  const creates = params.calls.filter(
+    (call) => call.function === '_signCreateOrder',
+  );
+  const create = creates.find(
+    (call) => String(call.params[2]) === params.ids[0],
+  );
+  if (create === undefined) {
+    return { code: 200, orders: [] };
+  }
+  const index = creates.indexOf(create);
+  const orderId = String(9001 + index);
+  const canceled = params.calls.some(
+    (call) =>
+      call.function === '_signCancelOrder' &&
+      String(call.params[2]) === orderId,
+  );
+  return {
+    code: 200,
+    orders: [
+      {
+        orderIndex: Number(orderId),
+        orderId,
+        clientOrderIndex: Number(params.ids[0]),
+        clientOrderId: params.ids[0],
+        marketIndex: 1,
+        ownerAccountIndex: ACCOUNT_INDEX,
+        initialBaseAmount: '0.0002',
+        remainingBaseAmount: '0.0002',
+        filledBaseAmount: '0',
+        filledQuoteAmount: '0',
+        price: String(Number(create.params[4]) / 10),
+        isAsk: false,
+        type: 'limit',
+        timeInForce: 'post-only',
+        reduceOnly: 0,
+        status: canceled ? 'canceled' : 'open',
+        orderExpiry: 9999999999999,
+        timestamp: 1,
+        nonce: 2075941,
+      },
+    ],
+  };
+};
+
+/**
  * Wire a mock venue that books accepted creates, so flows that confirm
  * acceptance by reading the venue see their own children.
  *
@@ -623,6 +681,120 @@ describe('LighterProvider integrator fee', () => {
             CAP_TICKS,
           ]);
         }
+      } finally {
+        await built.provider.disconnect();
+        vi.useRealTimers();
+      }
+    });
+
+    it('chase repricings keep the fee captured at placement, not a later resolution', async () => {
+      vi.useFakeTimers();
+      const built = buildFeeProvider({ chaseTestnetProbe: true });
+      // The Chase probe trades only at confirmed 1x with a flat position.
+      built.clientInstance.getAccountByIndex.mockResolvedValue({
+        code: 200,
+        accounts: [
+          {
+            ...ACCOUNT,
+            index: ACCOUNT_INDEX,
+            positions: [
+              {
+                ...ACCOUNT.positions[0],
+                position: '0',
+                positionValue: '0',
+                initialMarginFraction: '100',
+              },
+            ],
+            approvedIntegrators: [OUR_APPROVAL],
+          },
+        ],
+      });
+      await populateFeeState(built);
+      setFeeResolution(built, 9500);
+      built.clientInstance.getActiveOrders.mockResolvedValue({
+        code: 200,
+        orders: [],
+      });
+      built.clientInstance.getTrades.mockResolvedValue({
+        code: 200,
+        trades: [],
+      });
+      built.clientInstance.getOrderBookDetails.mockResolvedValue({
+        code: 200,
+        orderBookDetails: [
+          {
+            ...BTC_MARKET,
+            lastTradePrice: 90000,
+            defaultInitialMarginFraction: 100,
+            minInitialMarginFraction: 100,
+            maintenanceMarginFraction: 50,
+          },
+        ],
+      });
+      // The venue records the chase's own children so the service can
+      // observe and reprice them.
+      built.clientInstance.getOrdersByClientIds.mockImplementation(
+        async (_account: number, _token: string, ids: string[]) =>
+          chaseChildLookup({ calls: built.calls, ids }),
+      );
+      try {
+        const result = await built.provider.placeOrder({
+          symbol: 'BTC',
+          isBuy: true,
+          orderType: 'chase',
+          size: '0.0002',
+          leverage: 1,
+          chaseIntervalMs: 1000,
+          chaseMaxDurationMs: 60000,
+          chaseMaxRepricings: 1,
+          chaseMaxDistanceBps: 100,
+        });
+        expect(result.success).toBe(true);
+        const firstArgs = integratorArgs(createCalls(built).at(-1));
+        expect(firstArgs).toStrictEqual([
+          COLLECTOR_INDEX,
+          LIGHTER_INTEGRATOR_FEE_FLOORS.metamask_base.takerFeeTicks,
+          50,
+        ]);
+        // The placement's resolution window is gone by the time a
+        // repricing signs, and an unrelated concurrent order's resolution
+        // must not leak into it either.
+        built.provider.setUserFeeResolution(undefined);
+        built.clientInstance.getOrderBookOrders.mockResolvedValue({
+          code: 200,
+          totalBids: 1,
+          totalAsks: 1,
+          bids: [
+            {
+              orderIndex: 10,
+              orderId: '10',
+              ownerAccountIndex: 99,
+              initialBaseAmount: '1',
+              remainingBaseAmount: '1',
+              price: '99999.9',
+              orderExpiry: 0,
+              transactionTime: 1,
+            },
+          ],
+          asks: [
+            {
+              orderIndex: 11,
+              orderId: '11',
+              ownerAccountIndex: 99,
+              initialBaseAmount: '1',
+              remainingBaseAmount: '1',
+              price: '100001',
+              orderExpiry: 0,
+              transactionTime: 1,
+            },
+          ],
+        });
+        await vi.advanceTimersByTimeAsync(1000);
+        const creates = createCalls(built);
+        expect(creates).toHaveLength(2);
+        // The repriced child carries the SAME fee the original was priced
+        // at, captured while the placement's resolution was open.
+        expect(integratorArgs(creates[1])).toStrictEqual(firstArgs);
       } finally {
         await built.provider.disconnect();
         vi.useRealTimers();

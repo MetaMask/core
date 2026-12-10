@@ -107,6 +107,7 @@ import {
   LIGHTER_API_ERROR_MAX_APPROVED_INTEGRATORS,
   LIGHTER_API_ERROR_INTEGRATOR_ACCOUNT_TYPE_INVALID,
   LIGHTER_FEE_TICK_SCALE,
+  LIGHTER_FEE_TICKS_PER_BIP,
   LIGHTER_INTEGRATOR_DEFAULT_FEE_TICKS,
   LIGHTER_INTEGRATOR_FEE_FLOORS,
   LIGHTER_INTEGRATOR_APPROVAL_EXPIRY_MS,
@@ -621,8 +622,8 @@ const smallerTickCeiling = (
   return Math.min(first, second);
 };
 
-/** Fee ticks in one tenth of a basis point. */
-const LIGHTER_FEE_TICKS_PER_TENTH_BIP = 10;
+/** Fee ticks in one tenth of a basis point (one bip is 100 ticks). */
+const LIGHTER_FEE_TICKS_PER_TENTH_BIP = LIGHTER_FEE_TICKS_PER_BIP / 10;
 
 /**
  * Fee ticks the resolved MetaMask fee maps to on Lighter's wire.
@@ -7259,12 +7260,20 @@ export class LighterProvider implements PerpsProvider {
    * never fail because of fees.
    *
    * @param accountIndex - The bound venue account about to sign.
+   * @param discountBips - The discount the fee is priced from, in basis
+   * points off the default. Defaults to the resolution the trading service
+   * set for the operation in flight; a caller whose txs sign OUTSIDE that
+   * window — Chase repricings run from a scheduler after `placeOrder`
+   * returns — passes the discount captured while the window was open, so
+   * its children keep the fee the original order was priced at and never
+   * inherit a concurrent operation's resolution.
    * @returns The attribution to append to the tx's arguments, or null when
    * any gate fails: no collector, the collector itself, an account not on
    * a MetaMask tier, an unknown or expired approval, or unverifiable caps.
    */
   #resolveIntegratorAttribution(
     accountIndex: number,
+    discountBips: number | undefined = this.#userFeeDiscountBips,
   ): LighterIntegratorAttribution | null {
     const integratorAccountIndex = this.#integratorAccountIndex;
     if (integratorAccountIndex === null) {
@@ -7316,7 +7325,7 @@ export class LighterProvider implements PerpsProvider {
     }
     const floor = LIGHTER_INTEGRATOR_FEE_FLOORS[tierSnapshot.tier];
     const resolvedFeeTicks = lightersIntegratorFeeTicksFromDiscount(
-      this.#userFeeDiscountBips ?? 0,
+      discountBips ?? 0,
     );
     const takerFeeTicks = clampIntegratorFeeTicks({
       resolvedFeeTicks,
@@ -14853,7 +14862,22 @@ export class LighterProvider implements PerpsProvider {
     }
   }
 
-  #chaseIo(intent: LighterChaseIntent, generation: number): LighterChaseIo {
+  /**
+   * Build the provider-side chase I/O for one session.
+   *
+   * @param intent - Exact validated owned intent.
+   * @param generation - Issuing wallet/network session.
+   * @param integratorDiscountBips - The integrator fee discount captured
+   * while the placement's fee-resolution window was open, reused for every
+   * child this I/O places (repricings sign after the window closes).
+   * Callers that never place new children may omit it.
+   * @returns The chase I/O.
+   */
+  #chaseIo(
+    intent: LighterChaseIntent,
+    generation: number,
+    integratorDiscountBips?: number,
+  ): LighterChaseIo {
     const assertCurrent = (): void => {
       this.#assertSession(generation);
       if (
@@ -15051,6 +15075,7 @@ export class LighterProvider implements PerpsProvider {
             assertSigning();
             const integratorFee = this.#resolveIntegratorAttribution(
               intent.owner.accountIndex,
+              integratorDiscountBips,
             );
             const signed = await this.#getSignerBridge().execute({
               function: '_signCreateOrder',
@@ -15363,7 +15388,13 @@ export class LighterProvider implements PerpsProvider {
     Object.assign(intent, freshIntent);
     intent.owner = this.#chaseOwner(intent.owner.accountIndex);
     intent.handle = `${LIGHTER_CHASE_PREFIX}${this.#allocateClientOrderIndexes(1)[0]}`;
-    const io = this.#chaseIo(intent, generation);
+    // The fee context is cleared when placeOrder returns, and this chase's
+    // repricings sign from the scheduler after that — so the discount is
+    // captured once, while the placement's resolution window is open, and
+    // every child this chase places is priced with the fee the original
+    // order was quoted at.
+    const chaseDiscountBips = this.#userFeeDiscountBips;
+    const io = this.#chaseIo(intent, generation, chaseDiscountBips);
     try {
       const record = await this.#withNativeProbeStart(
         intent.owner,
