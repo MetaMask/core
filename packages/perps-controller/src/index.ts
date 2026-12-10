@@ -639,6 +639,7 @@ export type {
   LighterWebSocketLike,
   LighterWasmCall,
   LighterSignModifyOrderWireParams,
+  LighterIntegratorFeeWireArgs,
   LighterAuthConfig,
   LighterTransferParams,
   LighterTransferResult,

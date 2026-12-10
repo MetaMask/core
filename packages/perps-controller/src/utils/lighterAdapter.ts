@@ -386,7 +386,7 @@ export function deriveLighterFillDirection(context: {
 function parseLighterTradeFeeTicks(
   value: unknown,
   tradeId: number,
-  role: 'maker' | 'taker',
+  role: 'maker' | 'taker' | 'integrator maker' | 'integrator taker',
 ): number {
   let parsed: number | null;
   if (value === undefined) {
@@ -588,14 +588,37 @@ export function adaptFillFromLighterTrade(
     trade.tradeId,
     'taker',
   );
+  // The integrator fee is a separate charge on top of the venue's own
+  // rate, credited to the partner account the order attributed to. The
+  // side's role selects which pair applies; the same fail-closed parse
+  // applies to it, because a malformed row is malformed either way.
+  const integratorMakerFeeTicks = parseLighterTradeFeeTicks(
+    trade.integratorMakerFee,
+    trade.tradeId,
+    'integrator maker',
+  );
+  const integratorTakerFeeTicks = parseLighterTradeFeeTicks(
+    trade.integratorTakerFee,
+    trade.tradeId,
+    'integrator taker',
+  );
   const ourFeeTicks = accountIsMaker ? makerFeeTicks : takerFeeTicks;
-  const fee =
-    ourFeeTicks === 0
-      ? '0'
-      : formatLighterFillFee(
-          parseLighterTradeQuoteValue(trade, size, price, trade.tradeId),
-          ourFeeTicks,
-        );
+  const ourIntegratorFeeTicks = accountIsMaker
+    ? integratorMakerFeeTicks
+    : integratorTakerFeeTicks;
+  const hasFee = ourFeeTicks > 0 || ourIntegratorFeeTicks > 0;
+  // A zero-fee row never reads the quote value: the venue's omitted amount
+  // cannot break an otherwise valid fill.
+  const quoteValue = hasFee
+    ? parseLighterTradeQuoteValue(trade, size, price, trade.tradeId)
+    : 0;
+  const fee = hasFee
+    ? formatLighterFillFee(quoteValue, ourFeeTicks + ourIntegratorFeeTicks)
+    : '0';
+  const metamaskFee =
+    ourIntegratorFeeTicks === 0
+      ? undefined
+      : formatLighterFillFee(quoteValue, ourIntegratorFeeTicks);
   const isBuy = !accountIsAsk;
   // The account's maker/taker role selects the matching pre-trade position
   // context: a SIGNED size (positive long, negative short — captured on
@@ -664,6 +687,7 @@ export function adaptFillFromLighterTrade(
     // Lets clients apply venue-specific presentation rules (e.g. the
     // ambiguous side-only vocabulary) without guessing the source.
     providerId: 'lighter',
+    ...(metamaskFee === undefined ? {} : { metamaskFee }),
   };
 }
 
