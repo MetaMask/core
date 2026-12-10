@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { fetchConfigFromReq } from '.';
+import { fetchConfigFromReq } from './fetch-config-from-req.js';
 
 describe('fetchConfigFromReq', () => {
   it('builds the URL and params for an Infura request based on the given network, JSON-RPC request, and project ID', () => {

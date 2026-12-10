@@ -8,14 +8,14 @@ import {
   type PendingJsonRpcResponse,
 } from '@metamask/utils';
 
-import { fetchConfigFromReq } from './fetch-config-from-req';
-import { projectLogger, createModuleLogger } from './logging-utils';
+import { fetchConfigFromReq } from './fetch-config-from-req.js';
+import { projectLogger, createModuleLogger } from './logging-utils.js';
 import type {
   AbstractRpcServiceLike,
   ExtendedJsonRpcRequest,
   InfuraJsonRpcSupportedNetwork,
   RequestHeaders,
-} from './types';
+} from './types.js';
 
 /**
  * A simplified version of the `HeadersInit` type from the Fetch API.

@@ -5,8 +5,15 @@ module.exports = {
 
   overrides: [
     {
-      files: ['*.js'],
+      files: ['*.js', '*.cjs'],
       extends: ['@metamask/eslint-config-nodejs'],
+    },
+
+    {
+      files: ['*.cjs'],
+      parserOptions: {
+        sourceType: 'script',
+      },
     },
 
     {
@@ -28,7 +35,7 @@ module.exports = {
     },
   ],
 
-  ignorePatterns: ['!.eslintrc.js', '!.prettierrc.js', 'dist/'],
+  ignorePatterns: ['!.eslintrc.cjs', '!.prettierrc.cjs', 'dist/'],
 
   rules: {
     'id-denylist': 'off',

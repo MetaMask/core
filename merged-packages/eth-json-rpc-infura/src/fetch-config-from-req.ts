@@ -4,7 +4,7 @@ import type {
   ExtendedJsonRpcRequest,
   RequestHeaders,
   InfuraJsonRpcSupportedNetwork,
-} from './types';
+} from './types.js';
 
 type FetchConfig = {
   fetchUrl: string;

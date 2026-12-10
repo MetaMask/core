@@ -1,7 +1,7 @@
 import type { AbstractRpcService } from '@metamask/network-controller';
 import { describe, it, expectTypeOf } from 'vitest';
 
-import type { AbstractRpcServiceLike } from './types';
+import type { AbstractRpcServiceLike } from './types.js';
 
 describe('AbstractRpcServiceLike', () => {
   // Confirm that the `AbstractRpcServiceLike` type in this repo is compatible
