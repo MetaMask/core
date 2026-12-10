@@ -40,7 +40,7 @@
     "@metamask/eslint-config-typescript": "^12.1.0",
     "@metamask/network-controller": "^24.2.0",
     "@types/jest": "^26.0.13",
-    "@types/node": "^18.18.14",
+    "@types/node": "^22.13.14",
     "@typescript-eslint/eslint-plugin": "^5.42.1",
     "@typescript-eslint/parser": "^5.42.1",
     "eslint": "^8.27.0",
@@ -63,7 +63,7 @@
   },
   "packageManager": "yarn@4.10.3",
   "engines": {
-    "node": "^18.18 || ^20.14 || >=22"
+    "node": "^22.14.0 || ^24 || ^26"
   },
   "publishConfig": {
     "access": "public",
