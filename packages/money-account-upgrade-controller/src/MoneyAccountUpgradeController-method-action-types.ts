@@ -135,6 +135,15 @@ export type MoneyAccountUpgradeControllerGetRegistrationStatusAction = {
 };
 
 /**
+ * Removes all recorded upgrades, for example when the wallet is reset. An
+ * upgrade in flight still runs its steps, but is not recorded.
+ */
+export type MoneyAccountUpgradeControllerClearStateAction = {
+  type: `MoneyAccountUpgradeController:clearState`;
+  handler: MoneyAccountUpgradeController['clearState'];
+};
+
+/**
  * Union of all MoneyAccountUpgradeController action types.
  */
 export type MoneyAccountUpgradeControllerMethodActions =
@@ -142,4 +151,5 @@ export type MoneyAccountUpgradeControllerMethodActions =
   | MoneyAccountUpgradeControllerForceUpgradeAccountAction
   | MoneyAccountUpgradeControllerUpgradeSuccessorAccountAction
   | MoneyAccountUpgradeControllerRegisterMigrationIntentsAction
-  | MoneyAccountUpgradeControllerGetRegistrationStatusAction;
+  | MoneyAccountUpgradeControllerGetRegistrationStatusAction
+  | MoneyAccountUpgradeControllerClearStateAction;

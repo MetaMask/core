@@ -163,12 +163,11 @@ export type MoneyAccountLifecycleControllerStartMigrationAction = {
  * Clears all recorded lifecycles, address registrations, address
  * retirements, and diagnostics, for example when the wallet is reset, then
  * records in the diagnostics history that the state was cleared. Also
- * discards the
- * derived identities and any identity, registration status, or retirement
- * request in flight, so nothing from the
- * previous wallet is recorded afterwards, and the next sync fetches
- * identities again. An upgrade in flight stops without refetching
- * identities, and a migration in flight throws before its next step.
+ * discards the derived identities and any identity, registration status, or
+ * retirement request in flight, so nothing from the previous wallet is
+ * recorded afterwards, and the next sync fetches identities again. An
+ * upgrade in flight stops without refetching identities, and a migration in
+ * flight throws before its next step.
  */
 export type MoneyAccountLifecycleControllerClearStateAction = {
   type: `MoneyAccountLifecycleController:clearState`;

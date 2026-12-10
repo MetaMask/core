@@ -45,7 +45,7 @@ import type {
   RemoteFeatureFlagControllerGetStateAction,
   RemoteFeatureFlagControllerStateChangeEvent,
 } from '@metamask/remote-feature-flag-controller';
-import { getErrorMessage } from '@metamask/utils';
+import { createDeferredPromise, getErrorMessage } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 import deepEqual from 'fast-deep-equal';
 
@@ -73,6 +73,7 @@ import type {
   MoneyAccountLifecycleDiagnostics,
   MoneyAccountLifecycleLogEntry,
   MoneyAccountMigrationStage,
+  MoneyAccountMigrationUnfinishedReason,
 } from './diagnostics.js';
 import {
   MoneyAccountLifecycleError,
@@ -261,10 +262,16 @@ export type MoneyAccountLifecycleControllerHooks = {
   isEnabled: (remoteFeatureFlags: FeatureFlags) => boolean;
   /**
    * Receives every log entry, including those kept out of the diagnostics
-   * history, for example to forward them to error monitoring. Entries never
-   * contain addresses.
+   * history, and those recorded after `clearState` for work started before
+   * it, for example to forward them to error monitoring. Entries never contain
+   * addresses.
    */
   log?: (entry: MoneyAccountLifecycleLogEntry) => void;
+};
+
+type MigrationUnfinished = {
+  reason: MoneyAccountMigrationUnfinishedReason;
+  error?: unknown;
 };
 
 type AddressLookup = {
@@ -704,40 +711,55 @@ export class MoneyAccountLifecycleController extends BaseController<
     }
 
     if (this.#upgradesInFlight.size > 0) {
-      throw new MoneyAccountLifecycleError(
+      const error = new MoneyAccountLifecycleError(
         MoneyAccountLifecycleErrorCode.UpgradeInProgress,
         'A Money Account upgrade is in progress',
       );
+      this.#diagnostics.migrationRejected(error);
+      throw error;
     }
 
-    const promise = this.#runMigration().finally(() => {
-      this.#migrationInFlight = undefined;
-    });
+    // Set before the migration runs, because recording its start publishes a
+    // state change, and a subscriber calling this must join it.
+    const { promise, resolve, reject } = createDeferredPromise();
     this.#migrationInFlight = { promise, generation: this.#generation };
+    this.#runMigration()
+      .finally(() => {
+        this.#migrationInFlight = undefined;
+      })
+      .then(resolve)
+      .catch(reject);
     return await promise;
   }
 
   async #runMigration(): Promise<void> {
     this.#diagnostics.migrationStarted();
+    let unfinished: MigrationUnfinished | undefined;
     try {
-      await this.#startMigration();
+      unfinished = await this.#startMigration();
     } catch (error) {
       this.#diagnostics.migrationFailed(error);
       throw error;
     }
-    this.#diagnostics.migrationSucceeded();
+    if (unfinished) {
+      this.#diagnostics.migrationUnfinished(
+        unfinished.reason,
+        unfinished.error,
+      );
+    } else {
+      this.#diagnostics.migrationSucceeded();
+    }
   }
 
   /**
    * Clears all recorded lifecycles, address registrations, address
    * retirements, and diagnostics, for example when the wallet is reset, then
    * records in the diagnostics history that the state was cleared. Also
-   * discards the
-   * derived identities and any identity, registration status, or retirement
-   * request in flight, so nothing from the
-   * previous wallet is recorded afterwards, and the next sync fetches
-   * identities again. An upgrade in flight stops without refetching
-   * identities, and a migration in flight throws before its next step.
+   * discards the derived identities and any identity, registration status, or
+   * retirement request in flight, so nothing from the previous wallet is
+   * recorded afterwards, and the next sync fetches identities again. An
+   * upgrade in flight stops without refetching identities, and a migration in
+   * flight throws before its next step.
    */
   clearState(): void {
     const upgradeWasInFlight = this.#upgradesInFlight.size > 0;
@@ -914,9 +936,8 @@ export class MoneyAccountLifecycleController extends BaseController<
     );
   }
 
-  async #startMigration(): Promise<void> {
+  async #startMigration(): Promise<MigrationUnfinished | undefined> {
     this.#migrationGeneration = this.#generation;
-    this.#diagnostics.migrationStageStarted('checkIdentities');
     this.#assertReadyToMigrate();
 
     const moneyAccount = this.messenger.call(
@@ -938,7 +959,7 @@ export class MoneyAccountLifecycleController extends BaseController<
         moneyAccountAddress,
         lifecycle.identity,
       );
-      return;
+      return undefined;
     }
 
     if (!migration) {
@@ -988,10 +1009,10 @@ export class MoneyAccountLifecycleController extends BaseController<
     }
 
     if (!this.#hasBindingMigrators('afterDone')) {
-      return;
+      return undefined;
     }
     try {
-      await this.#finishMigration(moneyAccountAddress);
+      return await this.#finishMigration(moneyAccountAddress);
     } catch (error) {
       if (
         !(error instanceof BindingMigrationIncompleteError) &&
@@ -999,6 +1020,7 @@ export class MoneyAccountLifecycleController extends BaseController<
       ) {
         this.#reportError(error);
       }
+      return { reason: 'afterDoneFailed', error };
     }
   }
 
@@ -1009,19 +1031,23 @@ export class MoneyAccountLifecycleController extends BaseController<
    * migrators is recorded in `bindingMigrations`.
    *
    * @param moneyAccountAddress - The address of the Money Account.
+   * @returns Why the migration is unfinished, if it is.
    */
-  async #finishMigration(moneyAccountAddress: Hex): Promise<void> {
+  async #finishMigration(
+    moneyAccountAddress: Hex,
+  ): Promise<MigrationUnfinished | undefined> {
     this.#diagnostics.migrationStageStarted('waitForMigrationDone');
     const migratedIdentity =
       await this.#waitForMigrationDone(moneyAccountAddress);
-    if (!migratedIdentity) {
-      return;
+    if (typeof migratedIdentity === 'string') {
+      return { reason: migratedIdentity };
     }
 
     this.#assertReadyToMigrate();
     this.#fetchDerivedIdentities();
     await this.#waitForLatestDerivedIdentities().catch(() => undefined);
     await this.#runAfterDoneMigrators(moneyAccountAddress, migratedIdentity);
+    return undefined;
   }
 
   /**
@@ -1030,13 +1056,16 @@ export class MoneyAccountLifecycleController extends BaseController<
    * cannot extend the wait.
    *
    * @param moneyAccountAddress - The address of the Money Account.
-   * @returns The identity once it is `DONE`, or `undefined` when it is not
+   * @returns The identity once it is `DONE`, or why it is not: it is not
    * `DONE` within the time limit, its funds transfer failed, or the wallet
    * stops being ready.
    */
   async #waitForMigrationDone(
     moneyAccountAddress: Hex,
-  ): Promise<DerivedIdentity | undefined> {
+  ): Promise<
+    | DerivedIdentity
+    | Exclude<MoneyAccountMigrationUnfinishedReason, 'afterDoneFailed'>
+  > {
     let waited = 0;
     let delay = MIGRATION_DONE_FIRST_CHECK_DELAY_MS;
     while (waited < MIGRATION_DONE_TIMEOUT_MS) {
@@ -1044,7 +1073,7 @@ export class MoneyAccountLifecycleController extends BaseController<
       await sleep(wait);
       waited += wait;
       if (!this.#isCurrent(this.#migrationGeneration)) {
-        return undefined;
+        return 'walletNotReady';
       }
       try {
         const response = await this.messenger.call(
@@ -1059,14 +1088,14 @@ export class MoneyAccountLifecycleController extends BaseController<
           migration?.transfer?.status === 'FAILED' ||
           migration?.premiumTransfer?.status === 'FAILED'
         ) {
-          return undefined;
+          return 'fundsTransferFailed';
         }
       } catch (error) {
         this.#reportError(error);
       }
       delay = Math.min(delay * 2, MIGRATION_DONE_MAX_CHECK_DELAY_MS);
     }
-    return undefined;
+    return 'migrationDoneTimedOut';
   }
 
   async #runAfterDoneMigrators(
@@ -1115,14 +1144,16 @@ export class MoneyAccountLifecycleController extends BaseController<
     const context = {
       previousAddress: moneyAccountAddress.toLowerCase() as Hex,
     };
-    const migrators = [...this.#bindingMigrators.values()].filter(
-      (migrator) => migrator.checkBeforeLink !== undefined,
-    );
-    if (migrators.length > 0) {
-      this.#diagnostics.migrationStageStarted('checkBindingMigrators');
-    }
     const refusals: BindingMigrationRefusal[] = [];
-    for (const migrator of migrators) {
+    let checked = false;
+    for (const migrator of this.#bindingMigrators.values()) {
+      if (!migrator.checkBeforeLink) {
+        continue;
+      }
+      if (!checked) {
+        checked = true;
+        this.#diagnostics.migrationStageStarted('checkBindingMigrators');
+      }
       const reason = await this.#checkBindingMigratorBeforeLink(
         migrator,
         context,
@@ -1765,7 +1796,7 @@ export class MoneyAccountLifecycleController extends BaseController<
       if (this.#addressDetailsRequests.get(addressKey) !== request) {
         return;
       }
-      this.#diagnostics.addressLookupSucceeded(role);
+      this.#diagnostics.addressLookupSucceeded(role, addressKey);
 
       const isRegistered = response !== null;
       const retirement = response?.address.retirement ?? undefined;
@@ -1800,7 +1831,7 @@ export class MoneyAccountLifecycleController extends BaseController<
       }
     } catch (error) {
       if (this.#addressDetailsRequests.get(addressKey) === request) {
-        this.#diagnostics.addressLookupFailed(role, error);
+        this.#diagnostics.addressLookupFailed(role, addressKey, error);
       }
       throw error;
     } finally {

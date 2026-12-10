@@ -2565,4 +2565,49 @@ describe('MoneyAccountUpgradeController', () => {
       expect(status).toStrictEqual({ isRegistered: true });
     });
   });
+
+  describe('clearState', () => {
+    it('removes the recorded upgrades, so the next upgrade runs the steps', async () => {
+      const { controller, mocks, bootstrap } = setup();
+      await bootstrap();
+      await controller.upgradeAccount(MOCK_ACCOUNT_ADDRESS);
+      clearMockCalls(mocks);
+
+      controller.clearState();
+
+      expect(controller.state.upgradedAccounts).toStrictEqual({});
+      await controller.upgradeAccount(MOCK_ACCOUNT_ADDRESS);
+      expect(mocks.signPersonalMessage).toHaveBeenCalled();
+    });
+
+    it('does not record an upgrade that was in flight', async () => {
+      const { controller, mocks, bootstrap } = setup();
+      await bootstrap();
+      let resolveSignature: (signature: string) => void = () => undefined;
+      mocks.signPersonalMessage.mockReturnValueOnce(
+        new Promise<string>((resolve) => {
+          resolveSignature = resolve;
+        }),
+      );
+
+      const upgrade = controller.upgradeAccount(MOCK_ACCOUNT_ADDRESS);
+      await new Promise((resolve) => setImmediate(resolve));
+      controller.clearState();
+      resolveSignature('0xsignature');
+      await upgrade;
+
+      expect(mocks.signPersonalMessage).toHaveBeenCalled();
+      expect(controller.state.upgradedAccounts).toStrictEqual({});
+    });
+
+    it('is exposed through the messenger', async () => {
+      const { controller, rootMessenger, bootstrap } = setup();
+      await bootstrap();
+      await controller.upgradeAccount(MOCK_ACCOUNT_ADDRESS);
+
+      rootMessenger.call('MoneyAccountUpgradeController:clearState');
+
+      expect(controller.state.upgradedAccounts).toStrictEqual({});
+    });
+  });
 });

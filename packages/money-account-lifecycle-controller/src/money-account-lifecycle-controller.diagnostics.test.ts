@@ -17,6 +17,7 @@ import {
   SUCCESSOR_ADDRESS,
   buildBindingMigrator,
   buildLinkedIdentityResponse,
+  buildMigratedIdentityResponse,
   flushPromises,
   getLoggedTypes,
   withController,
@@ -30,6 +31,8 @@ import {
 import type { MoneyAccountLifecycleController } from './money-account-lifecycle-controller.js';
 
 const OLDEST_ADDRESS = '0x00000000000000000000000000000000000000Ee';
+
+const OTHER_PREVIOUS_ADDRESS = '0x00000000000000000000000000000000000000Ff';
 
 const ADDRESSES = [
   MONEY_ACCOUNT_ADDRESS,
@@ -57,6 +60,27 @@ function getLoggedEntries(log: {
 }): MoneyAccountLifecycleLogEntry[] {
   return log.mock.calls.map(([entry]) => entry);
 }
+
+function getLoggedStages(log: {
+  mock: { calls: [MoneyAccountLifecycleLogEntry][] };
+}): string[] {
+  return getLoggedEntries(log).flatMap((entry) =>
+    entry.type === 'migrationStageStarted' ? [entry.stage] : [],
+  );
+}
+
+function getHistoryOfType(
+  controller: MoneyAccountLifecycleController,
+  type: MoneyAccountLifecycleLogEntry['type'],
+): MoneyAccountLifecycleLogEntry[] {
+  return controller.state.diagnostics.history.filter(
+    (entry) => entry.type === type,
+  );
+}
+
+const MIGRATION_DONE_TIMEOUT_MS = 60_000;
+
+const FUNDS_TRANSFER_RETRY_DELAY_MS = 2000;
 
 describe('MoneyAccountLifecycleController diagnostics', () => {
   afterEach(() => {
@@ -123,6 +147,8 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
     });
 
     it('records when fetches start failing, and again only when the error changes', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(1_000);
       await withController(async ({ controller, mocks, init, refetch }) => {
         const unavailable = new ChompApiError(503, 'Unavailable', 'DOWN');
         mocks.getDerivedIdentities
@@ -131,15 +157,15 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
           .mockRejectedValueOnce(new Error('Network request failed'));
 
         await init();
-        const { failingSince } = controller.state.diagnostics.identitiesFetch;
+        vi.setSystemTime(2_000);
         await refetch();
 
         expect(controller.state.diagnostics.identitiesFetch).toStrictEqual({
           succeedingSince: null,
           identityCount: null,
-          failingSince: expect.any(Number),
+          failingSince: 1_000,
           lastFailure: {
-            at: expect.any(Number),
+            at: 1_000,
             error: {
               name: 'ChompApiError',
               message: 'Unavailable',
@@ -150,17 +176,69 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
           },
         });
 
+        vi.setSystemTime(3_000);
         await refetch();
 
         expect(controller.state.diagnostics.identitiesFetch).toMatchObject({
-          failingSince,
-          lastFailure: { error: { message: 'Network request failed' } },
+          failingSince: 1_000,
+          lastFailure: {
+            at: 3_000,
+            error: { message: 'Network request failed' },
+          },
         });
         expect(getLoggedTypes(mocks.log)).toStrictEqual([
           'identitiesFetchFailing',
           'identitiesFetchFailing',
         ]);
         expect(mocks.captureException).toHaveBeenCalledTimes(3);
+      });
+    });
+
+    it('records fetches that succeed again after failing, with the same identity count', async () => {
+      await withController(async ({ controller, mocks, init, refetch }) => {
+        await init();
+        mocks.getDerivedIdentities.mockRejectedValueOnce(new Error('Down'));
+        await refetch();
+
+        await refetch();
+
+        expect(
+          getLoggedTypes(mocks.log).filter((type) =>
+            type.startsWith('identitiesFetch'),
+          ),
+        ).toStrictEqual([
+          'identitiesFetchSucceeding',
+          'identitiesFetchFailing',
+          'identitiesFetchSucceeding',
+        ]);
+        expect(controller.state.diagnostics.identitiesFetch).toMatchObject({
+          succeedingSince: expect.any(Number),
+          failingSince: null,
+        });
+      });
+    });
+
+    it('records the same error again when fetches fail after succeeding in between', async () => {
+      await withController(async ({ mocks, init, refetch }) => {
+        const error = new Error('Down');
+        mocks.getDerivedIdentities
+          .mockRejectedValueOnce(error)
+          .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
+          .mockRejectedValueOnce(error);
+
+        await init();
+        await refetch();
+        await refetch();
+
+        expect(
+          getLoggedTypes(mocks.log).filter((type) =>
+            type.startsWith('identitiesFetch'),
+          ),
+        ).toStrictEqual([
+          'identitiesFetchFailing',
+          'identitiesFetchSucceeding',
+          'identitiesFetchFailing',
+        ]);
       });
     });
 
@@ -466,6 +544,54 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
       });
     });
 
+    it('records a repeated failure of one previous address once while another succeeds', async () => {
+      await withController(async ({ controller, mocks, init, refetch }) => {
+        mocks.getDerivedIdentities.mockResolvedValue({
+          identities: [
+            {
+              ...MFA_IDENTITY,
+              previousAddresses: [
+                OLDEST_ADDRESS,
+                OTHER_PREVIOUS_ADDRESS,
+                MONEY_ACCOUNT_ADDRESS,
+              ],
+            },
+          ],
+        });
+        const error = new Error('Lookup failed');
+        const lookups: Record<string, () => Promise<AddressIdentityResponse>> =
+          {
+            [MONEY_ACCOUNT_ADDRESS.toLowerCase()]: async () =>
+              buildLinkedIdentityResponse(),
+            [SUCCESSOR_ADDRESS.toLowerCase()]: async () =>
+              buildLinkedIdentityResponse(),
+            [OTHER_PREVIOUS_ADDRESS.toLowerCase()]: async () =>
+              buildLinkedIdentityResponse(),
+            [OLDEST_ADDRESS.toLowerCase()]: async () => {
+              throw error;
+            },
+          };
+        mocks.getDerivedIdentityByAddress.mockImplementation(
+          (address: string) => lookups[address.toLowerCase()](),
+        );
+
+        await init();
+        await refetch();
+        await refetch();
+
+        expect(
+          getHistoryOfType(controller, 'addressLookupFailed'),
+        ).toStrictEqual([
+          {
+            type: 'addressLookupFailed',
+            role: 'previousAddress',
+            error: expect.objectContaining({ message: 'Lookup failed' }),
+            timestamp: expect.any(Number),
+          },
+        ]);
+      });
+    });
+
     it('does not log or record a failed lookup superseded by another, but still reports it', async () => {
       await withController(async ({ controller, mocks, init, refetch }) => {
         const first = createDeferredPromise<AddressIdentityResponse | null>();
@@ -488,32 +614,47 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
       });
     });
 
-    it('records nothing for a lookup that fails after clearState, and records the next failure with the same error', async () => {
-      await withController(async ({ controller, mocks, init, refetch }) => {
-        const error = new Error('Lookup failed');
+    it('records nothing for a lookup that fails after clearState', async () => {
+      await withController(async ({ controller, mocks, init }) => {
         const first = createDeferredPromise<AddressIdentityResponse | null>();
         mocks.getDerivedIdentityByAddress.mockReturnValueOnce(first.promise);
 
         await init();
         controller.clearState();
-        first.reject(error);
+        first.reject(new Error('Lookup failed'));
         await flushPromises();
 
         expect(getHistoryTypes(controller)).toStrictEqual(['stateCleared']);
+      });
+    });
 
-        mocks.getDerivedIdentityByAddress.mockRejectedValueOnce(error);
+    it('records a lookup failure recorded before clearState again after it', async () => {
+      await withController(async ({ controller, mocks, init, refetch }) => {
+        mocks.getDerivedIdentityByAddress.mockRejectedValue(
+          new Error('Lookup failed'),
+        );
+        await init();
+
+        controller.clearState();
         await refetch();
 
-        expect(getHistoryTypes(controller)).toContain('addressLookupFailed');
+        expect(
+          getHistoryOfType(controller, 'addressLookupFailed'),
+        ).toHaveLength(1);
       });
     });
   });
 
   describe('upgradeMoneyAccount', () => {
     it('logs and records a successful upgrade', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(1_000);
       await withController(async ({ controller, mocks, init }) => {
         await init();
         mocks.log.mockClear();
+        mocks.upgradeAccount.mockImplementation(async () => {
+          vi.setSystemTime(2_500);
+        });
 
         await controller.upgradeMoneyAccount();
 
@@ -524,10 +665,15 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
         expect(mocks.log).toHaveBeenCalledWith(
           expect.objectContaining({ type: 'upgradeStarted', lifecycle: 'sfa' }),
         );
+        expect(mocks.log).toHaveBeenCalledWith({
+          type: 'upgradeSucceeded',
+          durationMs: 1_500,
+          timestamp: 2_500,
+        });
         expect(controller.state.diagnostics.upgrade).toStrictEqual({
           lastAttempt: {
-            startedAt: expect.any(Number),
-            finishedAt: expect.any(Number),
+            startedAt: 1_000,
+            finishedAt: 2_500,
             outcome: 'succeeded',
             skipReason: null,
             error: null,
@@ -569,6 +715,27 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
           consecutiveFailures: 2,
         });
         expect(getHistoryTypes(controller)).not.toContain('upgradeFailed');
+      });
+    });
+
+    it('resets the failure count once an upgrade succeeds, keeping the last failure', async () => {
+      await withController(async ({ controller, mocks, init }) => {
+        await init();
+        mocks.upgradeAccount.mockRejectedValueOnce(new Error('Failed'));
+        await expect(controller.upgradeMoneyAccount()).rejects.toThrow(
+          'Failed',
+        );
+
+        await controller.upgradeMoneyAccount();
+
+        expect(controller.state.diagnostics.upgrade).toStrictEqual({
+          lastAttempt: expect.objectContaining({ outcome: 'succeeded' }),
+          lastFailure: expect.objectContaining({
+            outcome: 'failed',
+            error: expect.objectContaining({ message: 'Failed' }),
+          }),
+          consecutiveFailures: 0,
+        });
       });
     });
 
@@ -666,6 +833,33 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
       });
     });
 
+    it('does not update the state for an upgrade skipped again for the same reason, but still logs it', async () => {
+      await withController(
+        { isUnlocked: false },
+        async ({ controller, rootMessenger, mocks }) => {
+          await controller.upgradeMoneyAccount();
+          const { lastAttempt } = controller.state.diagnostics.upgrade;
+          const stateChange = vi.fn();
+          rootMessenger.subscribe(
+            'MoneyAccountLifecycleController:stateChanged',
+            stateChange,
+          );
+
+          await controller.upgradeMoneyAccount();
+
+          expect(stateChange).not.toHaveBeenCalled();
+          expect(controller.state.diagnostics.upgrade.lastAttempt).toBe(
+            lastAttempt,
+          );
+          expect(
+            getLoggedTypes(mocks.log).filter(
+              (type) => type === 'upgradeSkipped',
+            ),
+          ).toHaveLength(2);
+        },
+      );
+    });
+
     it('records an upgrade skipped because the wallet locked while waiting for identities', async () => {
       await withController(
         async ({ controller, mocks, gates, triggerKeyringChange }) => {
@@ -743,10 +937,11 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
             timestamp: expect.any(Number),
           },
         ]);
+        expect(getLoggedTypes(mocks.log)).toContain('upgradeSucceeded');
       });
     });
 
-    it('records nothing for an upgrade skipped after clearState', async () => {
+    it('logs, but does not record, an upgrade skipped after clearState', async () => {
       await withController(async ({ controller, mocks }) => {
         const { promise, resolve } = createDeferredPromise<{
           identities: DerivedIdentity[];
@@ -759,41 +954,53 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
         await upgrade;
 
         expect(controller.state.diagnostics.upgrade.lastAttempt).toBeNull();
-        expect(getLoggedTypes(mocks.log)).not.toContain('upgradeSkipped');
+        expect(mocks.log).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'upgradeSkipped',
+            reason: 'unavailableAfterIdentitiesFetch',
+          }),
+        );
       });
     });
   });
 
   describe('startMigration', () => {
-    it('records each stage of a new migration and its success', async () => {
-      await withController(async ({ controller }) => {
+    it('logs each stage of a new migration, and records its start and success', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(1_000);
+      await withController(async ({ controller, mocks }) => {
+        mocks.registerMigrationIntents.mockImplementation(async () => {
+          vi.setSystemTime(4_000);
+        });
+
         await controller.startMigration();
 
+        expect(getLoggedStages(mocks.log)).toStrictEqual([
+          'createSuccessor',
+          'linkSuccessor',
+          'registerIntents',
+          'startFundsTransfer',
+        ]);
         expect(
           controller.state.diagnostics.history.filter(({ type }) =>
             type.startsWith('migration'),
           ),
-        ).toStrictEqual(
-          [
-            { type: 'migrationStarted' },
-            { type: 'migrationStageStarted', stage: 'checkIdentities' },
-            { type: 'migrationStageStarted', stage: 'createSuccessor' },
-            { type: 'migrationStageStarted', stage: 'linkSuccessor' },
-            { type: 'migrationStageStarted', stage: 'registerIntents' },
-            { type: 'migrationStageStarted', stage: 'startFundsTransfer' },
-            {
-              type: 'migrationSucceeded',
-              durationMs: expect.any(Number),
-              stage: 'startFundsTransfer',
-            },
-          ].map((event) => ({ ...event, timestamp: expect.any(Number) })),
-        );
+        ).toStrictEqual([
+          { type: 'migrationStarted', timestamp: 1_000 },
+          {
+            type: 'migrationSucceeded',
+            durationMs: 3_000,
+            stage: 'startFundsTransfer',
+            timestamp: 4_000,
+          },
+        ]);
         expect(controller.state.diagnostics.migration).toStrictEqual({
           lastAttempt: {
-            startedAt: expect.any(Number),
-            finishedAt: expect.any(Number),
+            startedAt: 1_000,
+            finishedAt: 4_000,
             outcome: 'succeeded',
             stage: 'startFundsTransfer',
+            unfinishedReason: null,
             error: null,
           },
           lastFailure: null,
@@ -802,40 +1009,33 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
       });
     });
 
-    it('records the stages of the binding migrators registered for it', async () => {
-      await withController(async ({ controller }) => {
+    it('logs the stages of the binding migrators registered for it, checking them once', async () => {
+      await withController(async ({ controller, mocks }) => {
         controller.registerBindingMigrator({
           ...buildBindingMigrator({ id: 'checked' }),
           checkBeforeLink: async () => ({ status: 'allowed' }),
         });
-        controller.registerBindingMigrator(
-          buildBindingMigrator({
+        controller.registerBindingMigrator({
+          ...buildBindingMigrator({
             id: 'beforeFunds',
             phase: 'beforeFundsTransfer',
           }),
-        );
+          checkBeforeLink: async () => ({ status: 'allowed' }),
+        });
 
         await controller.startMigration();
 
-        expect(
-          controller.state.diagnostics.history.filter(
-            ({ type }) => type === 'migrationStageStarted',
-          ),
-        ).toStrictEqual(
-          [
-            'checkIdentities',
-            'checkBindingMigrators',
-            'createSuccessor',
-            'linkSuccessor',
-            'runAfterLinkMigrators',
-            'registerIntents',
-            'runBeforeFundsTransferMigrators',
-            'startFundsTransfer',
-          ].map((stage) => ({
-            type: 'migrationStageStarted',
-            stage,
-            timestamp: expect.any(Number),
-          })),
+        expect(getLoggedStages(mocks.log)).toStrictEqual([
+          'checkBindingMigrators',
+          'createSuccessor',
+          'linkSuccessor',
+          'runAfterLinkMigrators',
+          'registerIntents',
+          'runBeforeFundsTransferMigrators',
+          'startFundsTransfer',
+        ]);
+        expect(getHistoryTypes(controller)).not.toContain(
+          'migrationStageStarted',
         );
       });
     });
@@ -850,15 +1050,8 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
 
           await controller.startMigration();
 
-          expect(controller.state.diagnostics.history).toContainEqual(
-            expect.objectContaining({
-              type: 'migrationStageStarted',
-              stage: 'restoreSuccessor',
-            }),
-          );
-          expect(controller.state.diagnostics.history).not.toContainEqual(
-            expect.objectContaining({ stage: 'createSuccessor' }),
-          );
+          expect(getLoggedStages(mocks.log)).toContain('restoreSuccessor');
+          expect(getLoggedStages(mocks.log)).not.toContain('createSuccessor');
         },
       );
     });
@@ -886,7 +1079,7 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
       );
     });
 
-    it('records a migration that started the funds transfer but stopped waiting for it to finish', async () => {
+    it('records a migration as unfinished when it is not done within a minute of starting the funds transfer', async () => {
       vi.useFakeTimers();
       await withController(async ({ controller }) => {
         controller.registerBindingMigrator(
@@ -894,15 +1087,198 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
         );
 
         const migration = controller.startMigration();
-        await vi.advanceTimersByTimeAsync(60_000);
+        await vi.advanceTimersByTimeAsync(MIGRATION_DONE_TIMEOUT_MS);
+        await migration;
+
+        const unfinished = {
+          startedAt: expect.any(Number),
+          finishedAt: expect.any(Number),
+          outcome: 'unfinished',
+          stage: 'waitForMigrationDone',
+          unfinishedReason: 'migrationDoneTimedOut',
+          error: null,
+        };
+        expect(controller.state.diagnostics.migration).toStrictEqual({
+          lastAttempt: unfinished,
+          lastFailure: unfinished,
+          consecutiveFailures: 1,
+        });
+        expect(
+          getHistoryOfType(controller, 'migrationUnfinished'),
+        ).toStrictEqual([
+          {
+            type: 'migrationUnfinished',
+            durationMs: expect.any(Number),
+            stage: 'waitForMigrationDone',
+            reason: 'migrationDoneTimedOut',
+            error: null,
+            timestamp: expect.any(Number),
+          },
+        ]);
+      });
+    });
+
+    it('records a migration as unfinished when its funds transfer fails', async () => {
+      vi.useFakeTimers();
+      await withController(async ({ controller, mocks }) => {
+        const response = buildLinkedIdentityResponse();
+        mocks.getDerivedIdentityByAddress.mockResolvedValue({
+          ...response,
+          identity: {
+            ...response.identity,
+            migration: {
+              ...MIGRATING_IDENTITY.migration,
+              transfer: { requestId: 'transfer-request-id', status: 'FAILED' },
+            },
+          },
+        });
+        controller.registerBindingMigrator(
+          buildBindingMigrator({ phase: 'afterDone' }),
+        );
+
+        const migration = controller.startMigration();
+        await vi.advanceTimersByTimeAsync(FUNDS_TRANSFER_RETRY_DELAY_MS);
         await migration;
 
         expect(
           controller.state.diagnostics.migration.lastAttempt,
         ).toMatchObject({
-          outcome: 'succeeded',
+          outcome: 'unfinished',
           stage: 'waitForMigrationDone',
+          unfinishedReason: 'fundsTransferFailed',
+          error: null,
         });
+      });
+    });
+
+    it('records a migration as unfinished when the wallet locks while it waits to be done', async () => {
+      vi.useFakeTimers();
+      await withController(async ({ controller, gates }) => {
+        controller.registerBindingMigrator(
+          buildBindingMigrator({ phase: 'afterDone' }),
+        );
+
+        const migration = controller.startMigration();
+        await vi.advanceTimersByTimeAsync(0);
+        gates.isUnlocked = false;
+        await vi.advanceTimersByTimeAsync(FUNDS_TRANSFER_RETRY_DELAY_MS);
+        await migration;
+
+        expect(
+          controller.state.diagnostics.migration.lastAttempt,
+        ).toMatchObject({
+          outcome: 'unfinished',
+          unfinishedReason: 'walletNotReady',
+        });
+      });
+    });
+
+    it('records a migration as unfinished, with the error, when it finished on another MPC Money Account', async () => {
+      vi.useFakeTimers();
+      await withController(async ({ controller, mocks }) => {
+        mocks.getDerivedIdentityByAddress.mockResolvedValue(
+          buildMigratedIdentityResponse(),
+        );
+        controller.registerBindingMigrator(
+          buildBindingMigrator({ phase: 'afterDone' }),
+        );
+
+        const migration = controller.startMigration();
+        await vi.advanceTimersByTimeAsync(FUNDS_TRANSFER_RETRY_DELAY_MS);
+        await migration;
+
+        expect(
+          controller.state.diagnostics.migration.lastAttempt,
+        ).toMatchObject({
+          outcome: 'unfinished',
+          stage: 'waitForMigrationDone',
+          unfinishedReason: 'afterDoneFailed',
+          error: { code: 'SUCCESSOR_MISMATCH' },
+        });
+      });
+    });
+
+    it('records a migration as unfinished when its afterDone migrators do not complete', async () => {
+      vi.useFakeTimers();
+      await withController(
+        { mpcAccountAddress: MFA_ACCOUNT_ADDRESS },
+        async ({ controller, mocks }) => {
+          mocks.getDerivedIdentityByAddress.mockResolvedValue(
+            buildMigratedIdentityResponse(),
+          );
+          const migrator = buildBindingMigrator({
+            id: 'rewards',
+            phase: 'afterDone',
+          });
+          migrator.reconcile.mockResolvedValue({
+            status: 'blocked',
+            reason: 'Needs support',
+          });
+          controller.registerBindingMigrator(migrator);
+
+          const migration = controller.startMigration();
+          await vi.advanceTimersByTimeAsync(FUNDS_TRANSFER_RETRY_DELAY_MS);
+          await migration;
+
+          expect(
+            controller.state.diagnostics.migration.lastAttempt,
+          ).toMatchObject({
+            outcome: 'unfinished',
+            stage: 'runAfterDoneMigrators',
+            unfinishedReason: 'afterDoneFailed',
+            error: {
+              code: 'BINDING_MIGRATION_INCOMPLETE',
+              message:
+                "Binding migrations did not complete in the 'afterDone' phase: rewards (blocked)",
+            },
+          });
+        },
+      );
+    });
+
+    it('records nothing for a migration that stops waiting to be done because of clearState, but still logs it', async () => {
+      vi.useFakeTimers();
+      await withController(async ({ controller, mocks }) => {
+        controller.registerBindingMigrator(
+          buildBindingMigrator({ phase: 'afterDone' }),
+        );
+
+        const migration = controller.startMigration();
+        await vi.advanceTimersByTimeAsync(0);
+        controller.clearState();
+        await vi.advanceTimersByTimeAsync(FUNDS_TRANSFER_RETRY_DELAY_MS);
+        await migration;
+
+        expect(controller.state.diagnostics.migration.lastAttempt).toBeNull();
+        expect(getHistoryTypes(controller)).toStrictEqual(['stateCleared']);
+        expect(mocks.log).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'migrationUnfinished',
+            reason: 'walletNotReady',
+          }),
+        );
+      });
+    });
+
+    it('records nothing for a funds transfer retried after clearState', async () => {
+      vi.useFakeTimers();
+      await withController(async ({ controller, mocks }) => {
+        const { promise, reject } = createDeferredPromise<never>();
+        mocks.startFundsTransfer.mockReturnValueOnce(promise);
+
+        const migration = controller
+          .startMigration()
+          .catch((error: unknown) => error);
+        await vi.advanceTimersByTimeAsync(0);
+        controller.clearState();
+        reject(
+          new ChompApiError(409, 'Incomplete', 'MIGRATION_STEPS_INCOMPLETE'),
+        );
+        await vi.advanceTimersByTimeAsync(FUNDS_TRANSFER_RETRY_DELAY_MS);
+        await migration;
+
+        expect(getHistoryTypes(controller)).toStrictEqual(['stateCleared']);
+        expect(getLoggedTypes(mocks.log)).toContain('fundsTransferRetried');
       });
     });
 
@@ -971,6 +1347,7 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
           finishedAt: expect.any(Number),
           outcome: 'failed',
           stage: 'registerIntents',
+          unfinishedReason: null,
           error: expect.objectContaining({ message: 'Intents rejected' }),
         };
         expect(controller.state.diagnostics.migration).toStrictEqual({
@@ -984,6 +1361,28 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
           stage: 'registerIntents',
           error: expect.objectContaining({ message: 'Intents rejected' }),
           timestamp: expect.any(Number),
+        });
+      });
+    });
+
+    it('resets the failure count once a migration succeeds, keeping the last failure', async () => {
+      await withController(async ({ controller, mocks }) => {
+        mocks.registerMigrationIntents.mockRejectedValueOnce(
+          new Error('Intents rejected'),
+        );
+        await expect(controller.startMigration()).rejects.toThrow(
+          'Intents rejected',
+        );
+
+        await controller.startMigration();
+
+        expect(controller.state.diagnostics.migration).toStrictEqual({
+          lastAttempt: expect.objectContaining({ outcome: 'succeeded' }),
+          lastFailure: expect.objectContaining({
+            outcome: 'failed',
+            stage: 'registerIntents',
+          }),
+          consecutiveFailures: 0,
         });
       });
     });
@@ -1041,17 +1440,57 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
         resolve();
         await Promise.all([migration, joined]);
 
-        const historyTypes = getHistoryTypes(controller);
-        expect(
-          historyTypes.filter((type) => type === 'migrationStarted'),
-        ).toHaveLength(1);
-        expect(
-          historyTypes.filter((type) => type === 'migrationSucceeded'),
-        ).toHaveLength(1);
+        expect(getHistoryOfType(controller, 'migrationStarted')).toHaveLength(
+          1,
+        );
+        expect(getHistoryOfType(controller, 'migrationSucceeded')).toHaveLength(
+          1,
+        );
       });
     });
 
-    it('rejects a migration while an upgrade is in flight with a code', async () => {
+    it('records a failed migration joined by a concurrent call once', async () => {
+      await withController(async ({ controller, mocks }) => {
+        const { promise, reject } = createDeferredPromise<void>();
+        mocks.upgradeSuccessorAccount.mockReturnValueOnce(promise);
+        const migration = controller.startMigration();
+        await flushPromises();
+
+        const joined = controller.startMigration();
+        reject(new Error('Link failed'));
+        await expect(migration).rejects.toThrow('Link failed');
+        await expect(joined).rejects.toThrow('Link failed');
+
+        expect(getHistoryOfType(controller, 'migrationFailed')).toHaveLength(1);
+        expect(controller.state.diagnostics.migration.consecutiveFailures).toBe(
+          1,
+        );
+      });
+    });
+
+    it('joins the migration when a state change subscriber starts one while it starts', async () => {
+      await withController(async ({ controller, rootMessenger, mocks }) => {
+        let joined: Promise<void> | undefined;
+        rootMessenger.subscribe(
+          'MoneyAccountLifecycleController:stateChanged',
+          () => {
+            joined ??= controller.startMigration();
+          },
+        );
+
+        await controller.startMigration();
+        await joined;
+
+        expect(joined).toBeDefined();
+        expect(mocks.createMoneyAccount).toHaveBeenCalledTimes(1);
+        expect(mocks.upgradeSuccessorAccount).toHaveBeenCalledTimes(1);
+        expect(getHistoryOfType(controller, 'migrationStarted')).toHaveLength(
+          1,
+        );
+      });
+    });
+
+    it('records a migration rejected while an upgrade is in flight', async () => {
       await withController(async ({ controller, mocks, init }) => {
         await init();
         const { promise, resolve } = createDeferredPromise<void>();
@@ -1064,6 +1503,24 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
         });
         resolve();
         await upgrade;
+
+        expect(controller.state.diagnostics.migration).toStrictEqual({
+          lastAttempt: {
+            startedAt: expect.any(Number),
+            finishedAt: expect.any(Number),
+            outcome: 'failed',
+            stage: 'checkIdentities',
+            unfinishedReason: null,
+            error: expect.objectContaining({ code: 'UPGRADE_IN_PROGRESS' }),
+          },
+          lastFailure: expect.objectContaining({ outcome: 'failed' }),
+          consecutiveFailures: 1,
+        });
+        expect(getHistoryTypes(controller)).not.toContain('migrationStarted');
+        expect(getHistoryOfType(controller, 'migrationFailed')).toStrictEqual([
+          expect.objectContaining({ durationMs: 0, stage: 'checkIdentities' }),
+        ]);
+        expect(mocks.createMoneyAccount).not.toHaveBeenCalled();
       });
     });
 
@@ -1175,25 +1632,28 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
       );
     });
 
-    it('redacts addresses from the reasons binding migrators give', async () => {
+    it('leaves out the reasons binding migrators give', async () => {
       await withController(async ({ controller, mocks }) => {
         const migrator = buildBindingMigrator({ id: 'vba' });
         migrator.reconcile.mockResolvedValue({
           status: 'pending',
-          reason: `Waiting for ${MONEY_ACCOUNT_ADDRESS}`,
+          reason: 'Waiting for jdoe@example.com',
         });
         controller.registerBindingMigrator(migrator);
 
         await expect(controller.startMigration()).rejects.toThrow(
-          MONEY_ACCOUNT_ADDRESS,
+          'jdoe@example.com',
         );
 
+        expect(JSON.stringify(getLoggedEntries(mocks.log))).not.toContain(
+          'jdoe@example.com',
+        );
         expect(mocks.log).toHaveBeenCalledWith(
           expect.objectContaining({
             type: 'migrationFailed',
             error: expect.objectContaining({
               message:
-                "Binding migrations did not complete in the 'afterLink' phase: vba (pending: Waiting for 0x[redacted])",
+                "Binding migrations did not complete in the 'afterLink' phase: vba (pending)",
             }),
           }),
         );
@@ -1238,12 +1698,13 @@ describe('MoneyAccountLifecycleController diagnostics', () => {
         }
 
         const { history } = controller.state.diagnostics;
-        expect(history).toHaveLength(MAX_DIAGNOSTICS_HISTORY_LENGTH);
-        expect(history[0]).not.toMatchObject({ type: 'lifecycleChanged' });
-        expect(history.at(-1)).toMatchObject({
-          type: 'registrationStatusChanged',
-          isRegistered: false,
-        });
+        expect(history.map(({ type }) => type)).toStrictEqual(
+          Array(MAX_DIAGNOSTICS_HISTORY_LENGTH).fill(
+            'registrationStatusChanged',
+          ),
+        );
+        expect(history[0]).toMatchObject({ isRegistered: true });
+        expect(history.at(-1)).toMatchObject({ isRegistered: false });
       });
     });
   });

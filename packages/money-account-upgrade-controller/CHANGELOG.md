@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `clearState` method, also exposed through the messenger, to remove the recorded upgrades when the wallet is reset ([#11648](https://github.com/MetaMask/core/pull/11648))
+
 ### Changed
 
 - Include `upgradedAccounts` in state logs ([#11648](https://github.com/MetaMask/core/pull/11648))

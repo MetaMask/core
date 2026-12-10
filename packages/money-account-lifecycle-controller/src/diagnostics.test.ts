@@ -1,4 +1,5 @@
 import { ChompApiError } from '@metamask/chomp-api-service';
+import { MoneyAccountUpgradeStepError } from '@metamask/money-account-upgrade-controller';
 import { describe, it, expect } from 'vitest';
 
 import {
@@ -6,6 +7,10 @@ import {
   MFA_IDENTITY,
   SFA_IDENTITY,
 } from '../tests/helpers.js';
+import {
+  BindingMigrationIncompleteError,
+  BindingMigrationRefusedError,
+} from './binding-migration.js';
 import {
   buildLifecycleChangedEvent,
   isKeptInHistory,
@@ -66,6 +71,96 @@ describe('summarizeError', () => {
     });
   });
 
+  it('takes the code and HTTP status of a failed upgrade step from its cause', () => {
+    const error = new MoneyAccountUpgradeStepError(
+      'associate-address',
+      new ChompApiError(
+        409,
+        'Open withdrawals',
+        'PREDECESSOR_HAS_OPEN_WITHDRAWALS',
+      ),
+    );
+
+    expect(summarizeError(error)).toStrictEqual({
+      name: 'MoneyAccountUpgradeStepError',
+      message:
+        'Money Account upgrade failed at step "associate-address": Open withdrawals',
+      code: 'PREDECESSOR_HAS_OPEN_WITHDRAWALS',
+      httpStatus: 409,
+      step: 'associate-address',
+    });
+  });
+
+  it('prefers the code and HTTP status of the error to those of its cause', () => {
+    const error = Object.assign(new ChompApiError(500, 'Failed', 'OUTER'), {
+      cause: new ChompApiError(409, 'Conflict', 'INNER'),
+    });
+
+    expect(summarizeError(error)).toMatchObject({
+      code: 'OUTER',
+      httpStatus: 500,
+    });
+  });
+
+  it('leaves out the reasons of binding migrations that did not complete', () => {
+    const error = new BindingMigrationIncompleteError('afterLink', [
+      {
+        migratorId: 'vba',
+        result: { status: 'pending', reason: 'Waiting for jdoe@example.com' },
+      },
+      {
+        migratorId: 'card',
+        result: { status: 'blocked', reason: 'Card 4111 frozen' },
+      },
+    ]);
+
+    expect(summarizeError(error)).toStrictEqual({
+      name: 'BindingMigrationIncompleteError',
+      message:
+        "Binding migrations did not complete in the 'afterLink' phase: vba (pending), card (blocked)",
+      code: 'BINDING_MIGRATION_INCOMPLETE',
+      httpStatus: null,
+      step: null,
+    });
+  });
+
+  it('leaves out the reasons binding migrators refused a migration', () => {
+    const error = new BindingMigrationRefusedError([
+      { migratorId: 'vba', reason: 'Open deposit for jdoe@example.com' },
+      { migratorId: 'card', reason: 'Card 4111 frozen' },
+    ]);
+
+    expect(summarizeError(error)).toMatchObject({
+      name: 'BindingMigrationRefusedError',
+      message: 'Binding migrators refused the migration: vba, card',
+      code: 'BINDING_MIGRATION_REFUSED',
+    });
+  });
+
+  it.each([
+    ['an object without a prototype', Object.create(null)],
+    [
+      'an object whose toString throws',
+      {
+        toString: (): string => {
+          throw new Error('No string');
+        },
+      },
+    ],
+    [
+      'an error whose message is not a string',
+      Object.assign(new Error(), { message: Object.create(null) }),
+    ],
+  ])('summarises %s without throwing', (_description, value) => {
+    expect(summarizeError(value)).toStrictEqual({
+      name: 'Error',
+      message: 'The error could not be summarized',
+      code: null,
+      httpStatus: null,
+      step: null,
+    });
+  });
+
   it('ignores a code, HTTP status or step of the wrong type', () => {
     const error = Object.assign(new Error('Odd'), {
       code: 42,
@@ -104,6 +199,21 @@ describe('summarizeError', () => {
     const { message } = summarizeError(new Error('a'.repeat(1000)));
 
     expect(message).toBe(`${'a'.repeat(300)}…`);
+  });
+
+  it('keeps a message of exactly the maximum length whole', () => {
+    expect(summarizeError(new Error('a'.repeat(300))).message).toBe(
+      'a'.repeat(300),
+    );
+  });
+
+  it('redacts an address before truncating, so no part of one is kept', () => {
+    const address = '0x00000000000000000000000000000000000000Aa';
+    const { message } = summarizeError(
+      new Error(`${'a'.repeat(280)}${address}`),
+    );
+
+    expect(message).toBe(`${'a'.repeat(280)}0x[redacted]`);
   });
 });
 
@@ -175,6 +285,7 @@ describe('isKeptInHistory', () => {
     'upgradeStarted',
     'upgradeSucceeded',
     'upgradeFailed',
+    'migrationStageStarted',
   ] satisfies MoneyAccountLifecycleLogEvent['type'][])(
     'keeps %s out of the history',
     (type) => {
@@ -190,9 +301,9 @@ describe('isKeptInHistory', () => {
     'registrationStatusChanged',
     'mpcMoneyAccountSetAsDefault',
     'migrationStarted',
-    'migrationStageStarted',
     'fundsTransferRetried',
     'migrationSucceeded',
+    'migrationUnfinished',
     'migrationFailed',
     'stateCleared',
     'unexpectedError',

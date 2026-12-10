@@ -13,6 +13,7 @@ import type {
   MoneyAccountLifecycleLogEntry,
   MoneyAccountLifecycleLogEvent,
   MoneyAccountMigrationStage,
+  MoneyAccountMigrationUnfinishedReason,
   MoneyAccountOperation,
   MoneyAccountOperationDiagnostics,
   MoneyAccountAddressRole,
@@ -42,12 +43,35 @@ type OperationAttempt<Operation extends MoneyAccountOperation> = Omit<
   'startedAt' | 'finishedAt'
 >;
 
+type MigrationTracking = {
+  generation: number;
+  startedAt: number;
+  stage: MoneyAccountMigrationStage;
+};
+
+type MigrationResult =
+  | { outcome: 'succeeded' }
+  | {
+      outcome: 'unfinished';
+      reason: MoneyAccountMigrationUnfinishedReason;
+      error: MoneyAccountLifecycleErrorSummary | null;
+    }
+  | { outcome: 'failed'; error: MoneyAccountLifecycleErrorSummary };
+
+function getAddressLookupKey(
+  role: MoneyAccountAddressRole,
+  address: string,
+): string {
+  return `${role}:${address.toLowerCase()}`;
+}
+
 /**
  * Records what `MoneyAccountLifecycleController` does in its diagnostics and
  * passes each log entry to the `log` hook.
  *
  * Every entry and attempt belongs to the generation that was current when the
- * work started, and nothing is recorded once `clearState` has moved on from it.
+ * work started, and nothing is recorded in the diagnostics once `clearState`
+ * has moved on from it, although the `log` hook still receives its entries.
  */
 export class DiagnosticsRecorder {
   readonly #getDiagnostics: () => MoneyAccountLifecycleDiagnostics;
@@ -63,15 +87,15 @@ export class DiagnosticsRecorder {
   readonly #reportError: (error: unknown) => void;
 
   readonly #addressLookupFailures = new Map<
-    MoneyAccountAddressRole,
+    string,
     MoneyAccountLifecycleErrorSummary
   >();
 
-  #migration: {
-    generation: number;
-    startedAt: number;
-    stage: MoneyAccountMigrationStage;
-  } = { generation: 0, startedAt: 0, stage: 'checkIdentities' };
+  #migration: MigrationTracking = {
+    generation: 0,
+    startedAt: 0,
+    stage: 'checkIdentities',
+  };
 
   constructor({
     getDiagnostics,
@@ -142,8 +166,8 @@ export class DiagnosticsRecorder {
     this.#log({ type: 'mpcMoneyAccountSetAsDefault' });
   }
 
-  addressLookupSucceeded(role: MoneyAccountAddressRole): void {
-    this.#addressLookupFailures.delete(role);
+  addressLookupSucceeded(role: MoneyAccountAddressRole, address: string): void {
+    this.#addressLookupFailures.delete(getAddressLookupKey(role, address));
   }
 
   registrationStatusChanged(
@@ -153,12 +177,17 @@ export class DiagnosticsRecorder {
     this.#log({ type: 'registrationStatusChanged', role, isRegistered });
   }
 
-  addressLookupFailed(role: MoneyAccountAddressRole, error: unknown): void {
+  addressLookupFailed(
+    role: MoneyAccountAddressRole,
+    address: string,
+    error: unknown,
+  ): void {
+    const key = getAddressLookupKey(role, address);
     const summary = summarizeError(error);
-    if (deepEqual(this.#addressLookupFailures.get(role), summary)) {
+    if (deepEqual(this.#addressLookupFailures.get(key), summary)) {
       return;
     }
-    this.#addressLookupFailures.set(role, summary);
+    this.#addressLookupFailures.set(key, summary);
     this.#log({ type: 'addressLookupFailed', role, error: summary });
   }
 
@@ -170,10 +199,14 @@ export class DiagnosticsRecorder {
 
     return {
       skipped: (reason) => {
-        if (generation !== this.#getGeneration()) {
+        this.#log({ type: 'upgradeSkipped', reason }, generation);
+        const { lastAttempt } = this.#getDiagnostics().upgrade;
+        if (
+          lastAttempt?.outcome === 'skipped' &&
+          lastAttempt.skipReason === reason
+        ) {
           return;
         }
-        this.#log({ type: 'upgradeSkipped', reason });
         finish({ outcome: 'skipped', skipReason: reason, error: null });
       },
       started: (lifecycle) => {
@@ -226,39 +259,42 @@ export class DiagnosticsRecorder {
   }
 
   migrationSucceeded(): void {
-    const { generation, startedAt, stage } = this.#migration;
-    this.#log(
-      {
-        type: 'migrationSucceeded',
-        durationMs: Date.now() - startedAt,
-        stage,
-      },
-      generation,
-    );
-    this.#recordAttempt('migration', generation, startedAt, {
-      outcome: 'succeeded',
-      stage,
-      error: null,
+    this.#finishMigration(this.#migration, { outcome: 'succeeded' });
+  }
+
+  migrationUnfinished(
+    reason: MoneyAccountMigrationUnfinishedReason,
+    error?: unknown,
+  ): void {
+    this.#finishMigration(this.#migration, {
+      outcome: 'unfinished',
+      reason,
+      error: error === undefined ? null : summarizeError(error),
     });
   }
 
   migrationFailed(error: unknown): void {
-    const { generation, startedAt, stage } = this.#migration;
-    const summary = summarizeError(error);
-    this.#log(
-      {
-        type: 'migrationFailed',
-        durationMs: Date.now() - startedAt,
-        stage,
-        error: summary,
-      },
-      generation,
-    );
-    this.#recordAttempt('migration', generation, startedAt, {
+    this.#finishMigration(this.#migration, {
       outcome: 'failed',
-      stage,
-      error: summary,
+      error: summarizeError(error),
     });
+  }
+
+  /**
+   * Records a `startMigration` call that was rejected before the migration
+   * started.
+   *
+   * @param error - The error the call was rejected with.
+   */
+  migrationRejected(error: unknown): void {
+    this.#finishMigration(
+      {
+        generation: this.#getGeneration(),
+        startedAt: Date.now(),
+        stage: 'checkIdentities',
+      },
+      { outcome: 'failed', error: summarizeError(error) },
+    );
   }
 
   stateCleared({
@@ -310,6 +346,56 @@ export class DiagnosticsRecorder {
     });
   }
 
+  #finishMigration(
+    { generation, startedAt, stage }: MigrationTracking,
+    result: MigrationResult,
+  ): void {
+    const durationMs = Date.now() - startedAt;
+    let event: MoneyAccountLifecycleLogEvent;
+    let attempt: OperationAttempt<'migration'>;
+    switch (result.outcome) {
+      case 'succeeded':
+        event = { type: 'migrationSucceeded', durationMs, stage };
+        attempt = {
+          outcome: 'succeeded',
+          stage,
+          unfinishedReason: null,
+          error: null,
+        };
+        break;
+      case 'unfinished':
+        event = {
+          type: 'migrationUnfinished',
+          durationMs,
+          stage,
+          reason: result.reason,
+          error: result.error,
+        };
+        attempt = {
+          outcome: 'unfinished',
+          stage,
+          unfinishedReason: result.reason,
+          error: result.error,
+        };
+        break;
+      default:
+        event = {
+          type: 'migrationFailed',
+          durationMs,
+          stage,
+          error: result.error,
+        };
+        attempt = {
+          outcome: 'failed',
+          stage,
+          unfinishedReason: null,
+          error: result.error,
+        };
+    }
+    this.#log(event, generation);
+    this.#recordAttempt('migration', generation, startedAt, attempt);
+  }
+
   #recordAttempt<Operation extends MoneyAccountOperation>(
     operation: Operation,
     generation: number,
@@ -324,11 +410,11 @@ export class DiagnosticsRecorder {
       const operationDiagnostics: MoneyAccountOperationDiagnostics<unknown> =
         diagnostics[operation];
       operationDiagnostics.lastAttempt = record;
-      if (record.outcome === 'failed') {
+      if (record.outcome === 'succeeded') {
+        operationDiagnostics.consecutiveFailures = 0;
+      } else if (record.outcome !== 'skipped') {
         operationDiagnostics.lastFailure = record;
         operationDiagnostics.consecutiveFailures += 1;
-      } else if (record.outcome === 'succeeded') {
-        operationDiagnostics.consecutiveFailures = 0;
       }
     });
   }

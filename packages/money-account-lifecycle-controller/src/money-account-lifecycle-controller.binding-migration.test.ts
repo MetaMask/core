@@ -24,6 +24,7 @@ import {
   buildBindingMigrator,
   buildLinkedIdentityResponse,
   buildMigratedIdentityResponse,
+  flushPromises,
   getLifecycle,
   withController,
 } from '../tests/helpers.js';
@@ -1978,6 +1979,30 @@ describe('MoneyAccountLifecycleController binding migrations', () => {
           mocks.createMoneyAccount.mock.invocationCallOrder[0],
         );
         expect(afterLink.reconcile).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('checks a migrator registered while an earlier one is being checked', async () => {
+      await withController(async ({ controller, mocks }) => {
+        const first = buildBindingMigrator({ id: 'first' });
+        const late = buildBindingMigrator({ id: 'late' });
+        const { promise, resolve } =
+          createDeferredPromise<BindingMigrationCheckResult>();
+        withCheck(first, promise);
+        const lateCheck = withCheck(
+          late,
+          Promise.resolve({ status: 'refused', reason: 'Not yet' }),
+        );
+        controller.registerBindingMigrator(first);
+
+        const migration = controller.startMigration();
+        await flushPromises();
+        controller.registerBindingMigrator(late);
+        resolve({ status: 'allowed' });
+
+        await expect(migration).rejects.toThrow(BindingMigrationRefusedError);
+        expect(lateCheck).toHaveBeenCalledTimes(1);
+        expect(mocks.createMoneyAccount).not.toHaveBeenCalled();
       });
     });
 

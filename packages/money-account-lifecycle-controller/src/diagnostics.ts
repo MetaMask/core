@@ -2,7 +2,12 @@ import type {
   DerivedIdentityStatus,
   MigrationStepState,
 } from '@metamask/chomp-api-service';
+import { isObject } from '@metamask/utils';
 
+import {
+  BindingMigrationIncompleteError,
+  BindingMigrationRefusedError,
+} from './binding-migration.js';
 import type { MoneyAccountLifecycle } from './get-money-account-lifecycle.js';
 
 /**
@@ -17,27 +22,27 @@ const HEX_VALUE_PATTERN = /0x[0-9a-f]{40,}/giu;
 
 /**
  * An error reduced to what is useful for debugging. Hex values as long as an
- * address or longer are redacted from the message.
+ * address or longer are redacted from the message, and the reasons binding
+ * migrators give are left out.
  */
 export type MoneyAccountLifecycleErrorSummary = {
   name: string;
   message: string;
-  /** The error's `code`, such as a CHOMP or lifecycle error code. */
+  /**
+   * The error's `code`, such as a CHOMP or lifecycle error code, or that of
+   * its `cause`.
+   */
   code: string | null;
-  /** The HTTP status of a failed request. */
+  /** The HTTP status of a failed request, or that of the error's `cause`. */
   httpStatus: number | null;
   /** The step of a failed `MoneyAccountUpgradeController` upgrade. */
   step: string | null;
 };
 
 /**
- * The stages of `startMigration`, in the order they run. A new migration
- * checks the binding migrators and creates its successor, while a resumed one
- * restores it. The binding migrator stages are only reached when migrators of
- * that phase are registered and the phase has not passed. Once the funds
- * transfer has started, waiting for the migration to be done and running the
- * `afterDone` migrators no longer fail the migration, so a successful attempt
- * that stopped at `waitForMigrationDone` did not run them.
+ * The stages of `startMigration`, in the order they run. The binding migrator
+ * stages are only reached when migrators of that phase are registered and the
+ * phase has not passed.
  */
 export type MoneyAccountMigrationStage =
   | 'checkIdentities'
@@ -51,6 +56,18 @@ export type MoneyAccountMigrationStage =
   | 'startFundsTransfer'
   | 'waitForMigrationDone'
   | 'runAfterDoneMigrators';
+
+/**
+ * Why a migration that started the funds transfer resolved without running
+ * its `afterDone` binding migrators to completion: the funds transfer failed,
+ * the migration was not done within a minute, the wallet stopped being ready,
+ * or waiting or running the migrators failed.
+ */
+export type MoneyAccountMigrationUnfinishedReason =
+  | 'fundsTransferFailed'
+  | 'migrationDoneTimedOut'
+  | 'walletNotReady'
+  | 'afterDoneFailed';
 
 /**
  * Why `upgradeMoneyAccount` did not upgrade. `unavailableAfterIdentitiesFetch`
@@ -81,8 +98,8 @@ export type MoneyAccountMigrationSummary = {
 
 /**
  * Something `MoneyAccountLifecycleController` did. Events never contain
- * addresses or other identifiers, so they are safe to report to error
- * monitoring.
+ * addresses: they are redacted from error messages, and the reasons binding
+ * migrators give are left out.
  */
 export type MoneyAccountLifecycleLogEvent =
   | {
@@ -129,6 +146,13 @@ export type MoneyAccountLifecycleLogEvent =
       stage: MoneyAccountMigrationStage;
     }
   | {
+      type: 'migrationUnfinished';
+      durationMs: number;
+      stage: MoneyAccountMigrationStage;
+      reason: MoneyAccountMigrationUnfinishedReason;
+      error: MoneyAccountLifecycleErrorSummary | null;
+    }
+  | {
       type: 'migrationFailed';
       durationMs: number;
       stage: MoneyAccountMigrationStage;
@@ -150,13 +174,21 @@ export type MoneyAccountLifecycleLogEntry = MoneyAccountLifecycleLogEvent & {
 };
 
 /**
- * Events that can happen whenever a screen asks for an upgrade, so they would
- * crowd everything else out of the history. Their latest outcome is kept in
- * `MoneyAccountLifecycleDiagnostics.upgrade` instead.
+ * Events that would crowd everything else out of the history: upgrades can be
+ * attempted whenever a screen asks, and each migration goes through many
+ * stages. The latest upgrade outcome, and the stage each migration reached,
+ * are kept in `MoneyAccountLifecycleDiagnostics.upgrade` and `migration`
+ * instead.
  */
 const EVENTS_KEPT_OUT_OF_HISTORY = new Set<
   MoneyAccountLifecycleLogEvent['type']
->(['upgradeSkipped', 'upgradeStarted', 'upgradeSucceeded', 'upgradeFailed']);
+>([
+  'upgradeSkipped',
+  'upgradeStarted',
+  'upgradeSucceeded',
+  'upgradeFailed',
+  'migrationStageStarted',
+]);
 
 /**
  * How fetching identities from CHOMP is going. Only changes in how it goes
@@ -193,16 +225,25 @@ export type MoneyAccountUpgradeAttempt = {
 export type MoneyAccountMigrationAttempt = {
   startedAt: number;
   finishedAt: number;
-  outcome: 'succeeded' | 'failed';
+  outcome: 'succeeded' | 'unfinished' | 'failed';
   /** The last stage the migration reached. */
   stage: MoneyAccountMigrationStage;
+  unfinishedReason: MoneyAccountMigrationUnfinishedReason | null;
   error: MoneyAccountLifecycleErrorSummary | null;
 };
 
 export type MoneyAccountOperationDiagnostics<Attempt> = {
+  /**
+   * The latest attempt. A skipped attempt is not recorded when the latest
+   * attempt was skipped for the same reason.
+   */
   lastAttempt: Attempt | null;
+  /** The latest failed or unfinished attempt. */
   lastFailure: Attempt | null;
-  /** Failures since the last success. Skipped attempts do not count. */
+  /**
+   * Failed and unfinished attempts since the last success. Skipped attempts do
+   * not count.
+   */
   consecutiveFailures: number;
 };
 
@@ -253,7 +294,8 @@ export function isKeptInHistory(event: MoneyAccountLifecycleLogEvent): boolean {
 }
 
 /**
- * Reduces an error to what is useful for debugging, without addresses.
+ * Reduces an error to what is useful for debugging, without addresses or the
+ * reasons binding migrators give. Never throws, whatever was thrown.
  *
  * @param error - The error.
  * @returns The error summary.
@@ -261,27 +303,60 @@ export function isKeptInHistory(event: MoneyAccountLifecycleLogEvent): boolean {
 export function summarizeError(
   error: unknown,
 ): MoneyAccountLifecycleErrorSummary {
-  if (!(error instanceof Error)) {
+  try {
+    if (!(error instanceof Error)) {
+      return {
+        name: 'Error',
+        message: redactMessage(String(error)),
+        code: null,
+        httpStatus: null,
+        step: null,
+      };
+    }
+
+    const { step } = error as { step?: unknown };
+    const own = getErrorFields(error);
+    const fromCause = getErrorFields(error.cause);
+    return {
+      name: String(error.name),
+      message: redactMessage(getErrorMessage(error)),
+      code: own.code ?? fromCause.code,
+      httpStatus: own.httpStatus ?? fromCause.httpStatus,
+      step: typeof step === 'string' ? step : null,
+    };
+  } catch {
     return {
       name: 'Error',
-      message: redactMessage(String(error)),
+      message: 'The error could not be summarized',
       code: null,
       httpStatus: null,
       step: null,
     };
   }
+}
 
-  const { code, httpStatus, step } = error as {
-    code?: unknown;
-    httpStatus?: unknown;
-    step?: unknown;
-  };
+function getErrorMessage(error: Error): string {
+  if (error instanceof BindingMigrationIncompleteError) {
+    return `Binding migrations did not complete in the '${error.phase}' phase: ${error.migrations
+      .map(({ migratorId, result }) => `${migratorId} (${result.status})`)
+      .join(', ')}`;
+  }
+  if (error instanceof BindingMigrationRefusedError) {
+    return `Binding migrators refused the migration: ${error.refusals
+      .map(({ migratorId }) => migratorId)
+      .join(', ')}`;
+  }
+  return String(error.message);
+}
+
+function getErrorFields(value: unknown): {
+  code: string | null;
+  httpStatus: number | null;
+} {
+  const { code, httpStatus } = isObject(value) ? value : {};
   return {
-    name: error.name,
-    message: redactMessage(error.message),
     code: typeof code === 'string' ? code : null,
     httpStatus: typeof httpStatus === 'number' ? httpStatus : null,
-    step: typeof step === 'string' ? step : null,
   };
 }
 
