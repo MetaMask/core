@@ -415,6 +415,23 @@ describe('assetsUtil', () => {
     });
 
     it.each([
+      [
+        'a literal percent sign in plain JSON',
+        { ...json, description: '100% on-chain' },
+      ],
+      [
+        'an unencoded SVG image with a percent width',
+        { ...json, image: "data:image/svg+xml;utf8,<svg width='100%'></svg>" },
+      ],
+    ])('parses %s', (_description, metadata) => {
+      expect(
+        assetsUtil.parseJsonDataUri(
+          `data:application/json;utf8,${JSON.stringify(metadata)}`,
+        ),
+      ).toStrictEqual(metadata);
+    });
+
+    it.each([
       ['a non-data URL', 'https://example.com/1.json'],
       ['a data URL without a comma', 'data:application/json;base64'],
       ['a non-JSON media type', 'data:text/csv,{}'],

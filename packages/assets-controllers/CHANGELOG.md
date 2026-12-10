@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
 - Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
 
+### Fixed
+
+- Decode plain JSON `data:` NFT token URIs that contain a literal `%` sign (for example `"100% on-chain"` or an unencoded SVG image with `width='100%'`) instead of falling back to empty metadata ([#PR_NUMBER](https://github.com/MetaMask/core/pull/PR_NUMBER))
+  - `parseJsonDataUri` now keeps a `%` that is not followed by two hex digits as a literal `%`, matching how `fetch` decodes `data:` URLs
+
 ## [113.3.6]
 
 ### Changed
