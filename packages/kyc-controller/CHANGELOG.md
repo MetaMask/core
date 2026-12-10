@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 - Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
 
+### Fixed
+
+- `VendorOnboardingController.getPartnerEmail` now mints the partner identity token through the same path as the other vendor calls, so it can return the verified email before a session exists. It records identity-sharing consent for the vendor's audience first, and still returns `undefined` when no token can be minted ([#12089](https://github.com/MetaMask/core/pull/12089))
+
 ## [3.0.0]
 
 ### Changed

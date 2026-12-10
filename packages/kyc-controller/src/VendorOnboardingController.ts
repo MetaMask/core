@@ -609,9 +609,7 @@ export class VendorOnboardingController extends BaseController<
   }): Promise<string | undefined> {
     try {
       const partnerIdentityToken = await this.#mintPartnerIdentityToken(vendor);
-      return getEmailFromPartnerIdentityToken(
-        partnerIdentityToken,
-      );
+      return getEmailFromPartnerIdentityToken(partnerIdentityToken);
     } catch {
       return undefined;
     }
