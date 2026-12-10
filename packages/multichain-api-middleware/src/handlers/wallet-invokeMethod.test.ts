@@ -1,5 +1,6 @@
 import * as chainAgnosticPermissionModule from '@metamask/chain-agnostic-permission';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
+import { MultichainNetwork } from '@metamask/multichain-transactions-controller';
 import { providerErrors, rpcErrors } from '@metamask/rpc-errors';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -424,6 +425,71 @@ describe('wallet_invokeMethod', () => {
       });
       expect(next).toHaveBeenCalled();
     });
+  });
+
+  it('authorizes non-EVM methods based on the routing service supported methods', async () => {
+    const request = createMockedRequest();
+    const {
+      handler,
+      getNonEvmSupportedMethods,
+      handleNonEvmRequestForOrigin,
+      response,
+      end,
+    } = createMockedHandler();
+    getNonEvmSupportedMethods.mockReturnValue(['signAndSendTransaction']);
+    handleNonEvmRequestForOrigin.mockResolvedValue('0x00');
+
+    vi.spyOn(
+      chainAgnosticPermissionModule,
+      'getSessionScopes',
+    ).mockImplementation((_caveatValue, hooks) => ({
+      [MultichainNetwork.Solana]: {
+        methods: hooks.getNonEvmSupportedMethods(MultichainNetwork.Solana),
+        notifications: [],
+        accounts: [],
+      },
+    }));
+
+    await handler({
+      ...request,
+      params: {
+        scope: MultichainNetwork.Solana,
+        request: { method: 'signAndSendTransaction', params: {} },
+      },
+    });
+
+    expect(response).toStrictEqual({
+      jsonrpc: '2.0',
+      id: 1,
+      result: '0x00',
+    });
+    expect(end).toHaveBeenCalledWith();
+  });
+
+  it('rejects non-EVM methods that the routing service does not support', async () => {
+    const request = createMockedRequest();
+    const { handler, getNonEvmSupportedMethods, end } = createMockedHandler();
+    getNonEvmSupportedMethods.mockReturnValue([]);
+    vi.spyOn(
+      chainAgnosticPermissionModule,
+      'getSessionScopes',
+    ).mockImplementation((_caveatValue, hooks) => ({
+      [MultichainNetwork.Solana]: {
+        methods: hooks.getNonEvmSupportedMethods(MultichainNetwork.Solana),
+        notifications: [],
+        accounts: [],
+      },
+    }));
+
+    await handler({
+      ...request,
+      params: {
+        scope: MultichainNetwork.Solana,
+        request: { method: 'signAndSendTransaction', params: {} },
+      },
+    });
+
+    expect(end).toHaveBeenCalledWith(providerErrors.unauthorized());
   });
 
   describe('non-evm scope', () => {

@@ -1,5 +1,6 @@
 import * as chainAgnosticPermissionModule from '@metamask/chain-agnostic-permission';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
+import { MultichainNetwork } from '@metamask/multichain-transactions-controller';
 import type { JsonRpcRequest } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -212,5 +213,34 @@ describe('wallet_getSession', () => {
         },
       },
     });
+  });
+
+  it('resolves non-EVM supported methods through the routing service', async () => {
+    const { handler, response, getNonEvmSupportedMethods } =
+      createMockedHandler();
+    getNonEvmSupportedMethods.mockReturnValue(['signAndSendTransaction']);
+    vi.spyOn(
+      chainAgnosticPermissionModule,
+      'getSessionScopes',
+    ).mockImplementation((_caveatValue, hooks) => ({
+      [MultichainNetwork.Solana]: {
+        methods: hooks.getNonEvmSupportedMethods(MultichainNetwork.Solana),
+        notifications: [],
+        accounts: [],
+      },
+    }));
+
+    await handler(baseRequest);
+
+    expect(response.result.sessionScopes).toStrictEqual({
+      [MultichainNetwork.Solana]: {
+        methods: ['signAndSendTransaction'],
+        notifications: [],
+        accounts: [],
+      },
+    });
+    expect(getNonEvmSupportedMethods).toHaveBeenCalledWith(
+      MultichainNetwork.Solana,
+    );
   });
 });
