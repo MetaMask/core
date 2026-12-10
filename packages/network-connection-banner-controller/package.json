@@ -55,9 +55,9 @@
     "@metamask/base-controller": "^10.1.0",
     "@metamask/client-controller": "^2.0.0",
     "@metamask/connectivity-controller": "^1.0.0",
-    "@metamask/keyring-controller": "^28.2.2",
+    "@metamask/keyring-controller": "^28.3.0",
     "@metamask/messenger": "^3.0.0",
-    "@metamask/network-controller": "^38.0.1",
+    "@metamask/network-controller": "^38.0.2",
     "@metamask/network-enablement-controller": "^7.1.5",
     "@metamask/utils": "^12.1.0",
     "reselect": "^5.3.0"

@@ -19,6 +19,7 @@ import {
   string,
   StructError,
   type,
+  unknown,
 } from '@metamask/superstruct';
 import type { Json } from '@metamask/utils';
 import { Duration, inMilliseconds } from '@metamask/utils';
@@ -39,7 +40,7 @@ import type {
   KycVendorSigning,
 } from './types.js';
 import { UKYC_JWKS_PATH } from './ukyc/constants.js';
-import { toKycStep, toKycStepStatus } from './VendorOnboardingTypes.js';
+import { toKycStepObject, toKycStepStatus } from './VendorOnboardingTypes.js';
 import type {
   KycClientContext,
   KycSignedRequest,
@@ -82,6 +83,8 @@ const MESSENGER_EXPOSED_METHODS = [
   'verifyEmailOtp',
   'sendPhoneOtp',
   'verifyPhoneOtp',
+  'sendVendorMfaOtp',
+  'verifyVendorMfaOtp',
 ] as const;
 
 /**
@@ -192,7 +195,7 @@ const VendorSigningsResponseStruct = array(VendorSigningStruct);
 /** `GET /vendors/{vendor}/step`, the only route that reports the step. */
 const StepResponseStruct = type({
   vendor: string(),
-  step: string(),
+  step: type({ id: string(), metadata: optional(unknown()) }),
   status: string(),
   sessionId: optional(nullable(string())),
   reasons: optional(array(string())),
@@ -501,6 +504,22 @@ export type ResetWrappingKeysParams = {
 // Successful well-known JWKS responses stay fresh for one day. Issuer keys
 // rotate infrequently, and session creation verifies against them more than once.
 const JWKS_CACHE_TTL_MS = inMilliseconds(1, Duration.Day);
+
+/**
+ * Reads a `Retry-After` header given in seconds. The HTTP-date form is not
+ * read, because kyc-api forwards the relay's seconds.
+ *
+ * @param value - The header value, or `null` when the response had none.
+ * @returns The seconds, or `undefined` when the header is missing or not a
+ * whole number of seconds.
+ */
+function parseRetryAfterSeconds(value: string | null): number | undefined {
+  const trimmed = value?.trim();
+  if (!trimmed || !/^\d+$/u.test(trimmed)) {
+    return undefined;
+  }
+  return Number(trimmed);
+}
 
 // === SERVICE DEFINITION ===
 
@@ -1210,7 +1229,7 @@ export class KycService extends BaseDataService<
       'vendor step',
     );
     return {
-      step: toKycStep(step),
+      step: toKycStepObject(step),
       status: toKycStepStatus(status),
       sessionId: sessionId ?? null,
       reasons: reasons ?? [],
@@ -1329,6 +1348,49 @@ export class KycService extends BaseDataService<
     return await this.#postOnboarding(params.sessionId, 'phone/verify-otp', {
       otp: params.otp,
     });
+  }
+
+  /**
+   * Asks the vendor to send an existing account's MFA code
+   * (`POST /sessions/{id}/onboarding/vendor-mfa/send-otp`). Calling it again
+   * sends a new code. An authenticator app is sent nothing.
+   *
+   * @param params - The parameters.
+   * @param params.sessionId - UKYC session id.
+   * @param params.signedRequest - Phone-signed `users/link/challenge`, with an
+   * empty body.
+   * @returns The session status. The step read afterwards says where the code
+   * went, in the `kalshi_mfa_challenge` step's `metadata`.
+   */
+  async sendVendorMfaOtp(params: {
+    sessionId: string;
+    signedRequest: KycSignedRequest;
+  }): Promise<KycSessionStatus> {
+    return await this.#postOnboarding(params.sessionId, 'vendor-mfa/send-otp', {
+      signedRequest: params.signedRequest,
+    });
+  }
+
+  /**
+   * Verifies an existing account's MFA code
+   * (`POST /sessions/{id}/onboarding/vendor-mfa/verify-otp`). The code is
+   * inside the signed body.
+   *
+   * @param params - The parameters.
+   * @param params.sessionId - UKYC session id.
+   * @param params.signedRequest - Phone-signed `users/link/verify` with the
+   * code.
+   * @returns The session status after the code is verified.
+   */
+  async verifyVendorMfaOtp(params: {
+    sessionId: string;
+    signedRequest: KycSignedRequest;
+  }): Promise<KycSessionStatus> {
+    return await this.#postOnboarding(
+      params.sessionId,
+      'vendor-mfa/verify-otp',
+      { signedRequest: params.signedRequest },
+    );
   }
 
   /**
@@ -1523,7 +1585,12 @@ export class KycService extends BaseDataService<
       if (code !== undefined && !detail.includes(code)) {
         text += `: ${code}`;
       }
-      throw new KycApiError(response.status, text, code);
+      throw new KycApiError(
+        response.status,
+        text,
+        code,
+        parseRetryAfterSeconds(response.headers.get('Retry-After')),
+      );
     }
 
     // DELETE (and similar) endpoints return 204 No Content.

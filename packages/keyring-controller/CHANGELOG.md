@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [28.3.0]
+
 ### Added
 
 - Add support for atomic keyring builders ([#11241](https://github.com/MetaMask/core/pull/11241))
@@ -21,17 +23,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BREAKING:** Bump `@ethereumjs/common` from `^4.4.0` to `^10.1.3` and `@ethereumjs/tx` from `^5.4.0` to `^10.1.3` ([#11958](https://github.com/MetaMask/core/pull/11958))
   - Transaction types (`TypedTransaction`, `TypedTxData`, etc.) now come from `@ethereumjs/tx` v10. Consumers must upgrade `@ethereumjs/tx` and `@ethereumjs/common` to v10 and migrate to its renamed API (e.g. `createTx` in place of `TransactionFactory.fromTxData`).
-- Changed `withKeyring` and `withKeyringV2` transactions to snapshot and diff only the operated keyring, instead of every keyring ([#10407](https://github.com/MetaMask/core/pull/10407)), ([#11119](https://github.com/MetaMask/core/pull/11119)), ([#11127](https://github.com/MetaMask/core/pull/11127)), ([#11139](https://github.com/MetaMask/core/pull/11139)), ([#11164](https://github.com/MetaMask/core/pull/11164))
+- Changed `withKeyring` and `withKeyringV2` transactions to snapshot and diff only the operated keyring, instead of every keyring ([#10407](https://github.com/MetaMask/core/pull/10407), [#11119](https://github.com/MetaMask/core/pull/11119), [#11127](https://github.com/MetaMask/core/pull/11127), [#11139](https://github.com/MetaMask/core/pull/11139), [#11164](https://github.com/MetaMask/core/pull/11164))
   - Untouched keyrings are no longer serialized during these operations, and keep their in-memory instances even when the operation fails.
   - Operations passed to `withKeyring` and `withKeyringV2` must only mutate the keyring they are given: changes to other keyrings (e.g. through references obtained from deprecated direct-access methods) are neither persisted nor rolled back.
-- Changed `KeyringController` rollback to restore only the keyrings affected by a failed operation, instead of re-creating every keyring ([#10407](https://github.com/MetaMask/core/pull/10407)), ([#11119](https://github.com/MetaMask/core/pull/11119)), ([#11127](https://github.com/MetaMask/core/pull/11127)), ([#11139](https://github.com/MetaMask/core/pull/11139)), ([#11164](https://github.com/MetaMask/core/pull/11164))
+- Changed `KeyringController` rollback to restore only the keyrings affected by a failed operation, instead of re-creating every keyring ([#10407](https://github.com/MetaMask/core/pull/10407), [#11119](https://github.com/MetaMask/core/pull/11119), [#11127](https://github.com/MetaMask/core/pull/11127), [#11139](https://github.com/MetaMask/core/pull/11139), [#11164](https://github.com/MetaMask/core/pull/11164))
   - Keyrings that a failed operation did not touch now keep their in-memory instances: `destroy()` is no longer invoked on them, and references previously obtained (e.g. via `getKeyringsByType` or `getKeyringForAccount`) remain valid after a rollback.
   - Unsupported keyrings are no longer re-attempted when an operation rolls back.
   - A keyring that fails to destroy during a rollback no longer aborts it: the failure is logged, the rollback completes, and the error of the failed operation is still the one thrown.
   - Recreated keyrings are checked for duplicate accounts during both scoped and whole-wallet rollback, and destroyed if validation fails.
   - Rollback does not retry destruction of a newly created keyring already removed by cleanup.
   - Instances created by a failed operation are destroyed before any keyring is recreated from its snapshot, releasing any shared resource they hold (e.g. a hardware SDK singleton) for the recreation.
-- Bump `@metamask/eth-sig-util` from `^10.0.0` to `^10.0.1` ([#11546](https://github.com/MetaMask/core/pull/11546))
+- Bump `@metamask/eth-sig-util` from `^10.0.0` to `^11.0.0` ([#11546](https://github.com/MetaMask/core/pull/11546), [#12033](https://github.com/MetaMask/core/pull/12033))
 - Bump `immer` from `^11.1.18` to `^11.2.14` ([#11645](https://github.com/MetaMask/core/pull/11645), [#11815](https://github.com/MetaMask/core/pull/11815), [#11965](https://github.com/MetaMask/core/pull/11965))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `@ethereumjs/util` from `^9.1.0` to `^10.1.3` ([#11659](https://github.com/MetaMask/core/pull/11659))
@@ -1151,7 +1153,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
     All changes listed after this point were applied to this package following the monorepo conversion.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/keyring-controller@28.2.2...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/keyring-controller@28.3.0...HEAD
+[28.3.0]: https://github.com/MetaMask/core/compare/@metamask/keyring-controller@28.2.2...@metamask/keyring-controller@28.3.0
 [28.2.2]: https://github.com/MetaMask/core/compare/@metamask/keyring-controller@28.2.1...@metamask/keyring-controller@28.2.2
 [28.2.1]: https://github.com/MetaMask/core/compare/@metamask/keyring-controller@28.2.0...@metamask/keyring-controller@28.2.1
 [28.2.0]: https://github.com/MetaMask/core/compare/@metamask/keyring-controller@28.1.0...@metamask/keyring-controller@28.2.0

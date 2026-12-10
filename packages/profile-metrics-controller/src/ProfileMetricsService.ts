@@ -57,7 +57,8 @@ const VerifiedAccountsResponseStruct = array(
 export const serviceName = 'ProfileMetricsService';
 
 /**
- * A failure from the nonce request's fetch call, not its authentication or parsing.
+ * A failure from a request's underlying fetch call (connectivity/transport),
+ * not its authentication, HTTP status, or response parsing.
  */
 export class ProfileMetricsFetchError extends Error {
   /**
@@ -519,11 +520,16 @@ export class ProfileMetricsService {
       const url = new URL(
         `${this.#baseURL}/profile/accounts?verified_only=true`,
       );
-      const response = await this.#fetch(url, {
-        method: 'GET',
-        headers: { Authorization: `Bearer ${authToken}` },
-        credentials: 'omit',
-      });
+      let response: Response;
+      try {
+        response = await this.#fetch(url, {
+          method: 'GET',
+          headers: { Authorization: `Bearer ${authToken}` },
+          credentials: 'omit',
+        });
+      } catch (cause) {
+        throw new ProfileMetricsFetchError(cause);
+      }
       if (!response.ok) {
         throw new HttpError(
           response.status,
@@ -555,26 +561,31 @@ export class ProfileMetricsService {
         data.entropySourceId ?? undefined,
       );
       const url = new URL(`${this.#baseURL}/profile/accounts`);
-      const localResponse = await this.#fetch(url, {
-        method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          metametrics_id: data.metametricsId,
-          accounts: data.accounts.map(({ accountSource, ...account }) => ({
-            ...account,
-            // Omitted rather than sent empty when unknown, per the API spec.
-            ...(accountSource ? { account_source: accountSource } : {}),
-          })),
-        }),
-        // The auth API is stateless (no cookies used)
-        // prevent marketing cookies scoped to
-        // .metamask.io from being forwarded to api which
-        // causes 431 Request Header Fields Too Large errors.
-        credentials: 'omit',
-      });
+      let localResponse: Response;
+      try {
+        localResponse = await this.#fetch(url, {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${authToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            metametrics_id: data.metametricsId,
+            accounts: data.accounts.map(({ accountSource, ...account }) => ({
+              ...account,
+              // Omitted rather than sent empty when unknown, per the API spec.
+              ...(accountSource ? { account_source: accountSource } : {}),
+            })),
+          }),
+          // The auth API is stateless (no cookies used)
+          // prevent marketing cookies scoped to
+          // .metamask.io from being forwarded to api which
+          // causes 431 Request Header Fields Too Large errors.
+          credentials: 'omit',
+        });
+      } catch (cause) {
+        throw new ProfileMetricsFetchError(cause);
+      }
       if (!localResponse.ok) {
         throw new HttpError(
           localResponse.status,

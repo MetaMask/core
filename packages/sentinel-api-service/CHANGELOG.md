@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.0]
+
+### Added
+
+- Add optional `sponsorship` field (`enabled`) to `SentinelNetwork` and `SentinelNetworkStruct` ([#11903](https://github.com/MetaMask/core/pull/11903))
+- Add optional `withExactExecutionBatchEnforcer` to `SentinelSimulationRequest['suggestFees']` to estimate EIP-7702 delegations with an `ExactExecutionBatchEnforcer` caveat ([#12035](https://github.com/MetaMask/core/pull/12035))
+
 ### Changed
 
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
@@ -102,7 +109,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial commit ([#9466](https://github.com/MetaMask/core/pull/9466))
   - Supports `getNetworks`, `simulateTransactions`, `submitRelayTransaction`, and `getSmartTransaction`
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.4.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.5.0...HEAD
+[2.5.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.4.0...@metamask/sentinel-api-service@2.5.0
 [2.4.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.3.0...@metamask/sentinel-api-service@2.4.0
 [2.3.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.2.0...@metamask/sentinel-api-service@2.3.0
 [2.2.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.1.0...@metamask/sentinel-api-service@2.2.0

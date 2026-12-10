@@ -52,7 +52,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/accounts-controller": "^40.2.1",
+    "@metamask/accounts-controller": "^40.2.2",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/core-backend": "^15.0.0",
     "@metamask/keyring-api": "^24.3.0",
@@ -69,7 +69,7 @@
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
-    "@metamask/keyring-controller": "^28.2.2",
+    "@metamask/keyring-controller": "^28.3.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "rimraf": "^6.1.4",
     "typedoc": "^0.28.20",

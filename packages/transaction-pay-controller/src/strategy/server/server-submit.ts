@@ -54,6 +54,7 @@ import {
 } from '../../utils/transaction.js';
 import { RELAY_DEPOSIT_TYPES } from '../relay/constants.js';
 import { getServerDepositData } from './deposit-step.js';
+import { isLighterTransferStep, submitLighterSteps } from './lighter.js';
 import {
   getServerStatus,
   ServerApiError,
@@ -97,6 +98,8 @@ export type ServerRequest = {
   id: string;
   /** Provider the request was submitted to. */
   provider: string;
+  /** Whether the intent has no on-chain source transaction hash to poll with. */
+  skipSourceHash?: boolean;
 };
 
 const DOMAIN_FIELD_MAP: Record<string, { name: string; type: string }> = {
@@ -310,6 +313,9 @@ async function executeSingleServerQuote(
   let serverRequest: ServerRequest = {
     id: quote.original.id,
     provider: quote.original.provider,
+    ...(quote.original.steps.some(isLighterTransferStep)
+      ? { skipSourceHash: true }
+      : {}),
   };
 
   // Persist the request before submitting so it can resume after a restart.
@@ -333,6 +339,14 @@ async function executeSingleServerQuote(
   for (const step of signatureSteps) {
     await submitSignatureStep(step, quote.request.from, messenger);
   }
+
+  // A Lighter withdrawal is a transfer signed with the Lighter API key of the
+  // account that owns the Lighter balance, which is the payer.
+  await submitLighterSteps({
+    eoa: quote.request.from,
+    messenger,
+    quote: quote.original,
+  });
 
   // Phase 2: on-chain transaction steps (if any). A deposit wallet withdraw
   // replaces them with an unwrap straight to the provider deposit address.
@@ -667,10 +681,13 @@ async function submitTransactionSteps(
   const transactionSteps = quote.original.steps.filter(isTransactionStep);
 
   if (transactionSteps.length === 0) {
-    // Signature-only quotes (all steps are signature steps, no transaction
-    // steps) have nothing to submit on-chain even when gasless is false.
-    const hasSignatureSteps = quote.original.steps.some(isSignatureStep);
-    if (!quote.original.gasless && !hasSignatureSteps) {
+    // Signature-only quotes (all steps are signature or Lighter transfer
+    // steps, no transaction steps) have nothing to submit on-chain even when
+    // gasless is false.
+    const hasOffChainSteps = quote.original.steps.some(
+      (step) => isSignatureStep(step) || isLighterTransferStep(step),
+    );
+    if (!quote.original.gasless && !hasOffChainSteps) {
       throw new Error('Server quote has no steps to submit');
     }
     return undefined;
@@ -1553,7 +1570,12 @@ export async function waitForServerCompletion(
 
     try {
       const tx = getTransaction(transactionId, messenger);
-      const hash = tx?.metamaskPay?.sourceHash ?? tx?.hash;
+      // A Lighter withdrawal has no on-chain source transaction. The hash the
+      // status endpoint reports for it is the Lighter transfer hash, which the
+      // endpoint rejects as a `hash` input, so the quote ID alone tracks it.
+      const hash = serverRequest.skipSourceHash
+        ? undefined
+        : (tx?.metamaskPay?.sourceHash ?? tx?.hash);
 
       sourceLogs ??= await getSourceLogs(hash, messenger);
 

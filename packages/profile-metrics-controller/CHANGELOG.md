@@ -9,7 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+- Bump `@metamask/transaction-controller` from `^74.8.0` to `^74.9.0` ([#12040](https://github.com/MetaMask/core/pull/12040))
+
+## [7.0.0]
+
+### Added
+
+- Add `ProfileMetricsController:syncNow` to immediately process pending accounts and retry proof reconciliation, returning sanitized queue and reconciliation outcomes ([#11978](https://github.com/MetaMask/core/pull/11978), [#11988](https://github.com/MetaMask/core/pull/11988))
+  - Defer initial enqueue and backfill completion until accounts are loaded, preserving queued accounts during preparation.
+- Expose non-persisted `profileMetricsSyncStatus` for scheduled and explicit syncs ([#11978](https://github.com/MetaMask/core/pull/11978))
+- Publish `ProfileMetricsController:proofReconciliationCompleted` with per-batch recovery counts and `ProfileMetricsController:syncQueueProcessed` with per-tick queue submission and proof counts ([#11942](https://github.com/MetaMask/core/pull/11942))
+  - Both events aggregate failures by stage, error category, optional HTTP status, and bounded namespace without account identifiers. Circuit-breaker rejections report `breakerStatus: 'open'`.
+
+### Changed
+
+- **BREAKING:** Add `KeyringController:isUnlocked` to the allowed actions for the `ProfileMetricsController` messenger so pending syncs can check lock state before execution ([#11978](https://github.com/MetaMask/core/pull/11978))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+- Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.8.0` ([#11997](https://github.com/MetaMask/core/pull/11997))
+- Bump `@metamask/accounts-controller` from `^40.2.1` to `^40.2.2` ([#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
 
 ## [6.0.0]
 
@@ -370,7 +389,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#7194](https://github.com/MetaMask/core/pull/7194), [#7196](https://github.com/MetaMask/core/pull/7196), [#7263](https://github.com/MetaMask/core/pull/7263))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/profile-metrics-controller@6.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/profile-metrics-controller@7.0.0...HEAD
+[7.0.0]: https://github.com/MetaMask/core/compare/@metamask/profile-metrics-controller@6.0.0...@metamask/profile-metrics-controller@7.0.0
 [6.0.0]: https://github.com/MetaMask/core/compare/@metamask/profile-metrics-controller@5.3.0...@metamask/profile-metrics-controller@6.0.0
 [5.3.0]: https://github.com/MetaMask/core/compare/@metamask/profile-metrics-controller@5.2.2...@metamask/profile-metrics-controller@5.3.0
 [5.2.2]: https://github.com/MetaMask/core/compare/@metamask/profile-metrics-controller@5.2.1...@metamask/profile-metrics-controller@5.2.2

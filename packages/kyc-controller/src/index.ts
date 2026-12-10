@@ -74,6 +74,8 @@ export type {
   VendorOnboardingControllerSendPhoneOtpAction,
   VendorOnboardingControllerVerifyEmailOtpAction,
   VendorOnboardingControllerVerifyPhoneOtpAction,
+  VendorOnboardingControllerSendVendorMfaOtpAction,
+  VendorOnboardingControllerVerifyVendorMfaOtpAction,
 } from './VendorOnboardingController-method-action-types.js';
 
 export { KYC_ANALYTICS_STATUSES, getKycAnalyticsStatus } from './analytics.js';
@@ -137,11 +139,13 @@ export type {
   KycServiceResetWrappingKeysAction,
   KycServiceSendEmailOtpAction,
   KycServiceSendPhoneOtpAction,
+  KycServiceSendVendorMfaOtpAction,
   KycServiceSetAuthorizationsAction,
   KycServiceSubmitSessionDisclaimersAction,
   KycServiceSubmitVendorDisclaimersAction,
   KycServiceVerifyEmailOtpAction,
   KycServiceVerifyPhoneOtpAction,
+  KycServiceVerifyVendorMfaOtpAction,
 } from './KycService-method-action-types.js';
 
 export { selectKycSessionStatus, selectKycVendor } from './selectors.js';
@@ -183,20 +187,26 @@ export type {
 export {
   KYC_KALSHI_ERROR_CODES,
   KYC_SIGNED_REQUEST_LIMITS,
+  KYC_STEP_METADATA_STRUCTS,
   KYC_STEP_STATUSES,
   KYC_STEPS,
   KYC_VENDOR_SIGN_OPERATIONS,
   KYC_VENDOR_SIGN_PATHS,
   toKycStep,
+  toKycStepObject,
   toKycStepStatus,
 } from './VendorOnboardingTypes.js';
 export type {
   KalshiRequestSigner,
   KycClientContext,
   KycKalshiErrorCode,
+  KycMfaChallengeStepMetadata,
   KycSignedRequest,
   KycStep,
   KycStepInfo,
+  KycStepMetadataById,
+  KycStepMetadataStructs,
+  KycStepObject,
   KycStepStatus,
   KycVendorSignOperation,
   KycVendorSignRequest,

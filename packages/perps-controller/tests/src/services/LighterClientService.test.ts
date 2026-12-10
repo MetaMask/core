@@ -5,6 +5,7 @@ import {
   LighterApiError,
   LighterClientService,
 } from '../../../src/services/LighterClientService.js';
+import { CAPTURED_MAINNET_50_TICK_TRADE_WIRE } from '../../fixtures/lighterMainnetSamples.js';
 import { createMockInfrastructure } from '../../helpers/serviceMocks.js';
 
 const ORDER_BOOK = {
@@ -668,6 +669,44 @@ describe('LighterClientService', () => {
       expect(response.trades[0].tradeId).toBe(VALID_TRADE_WIRE.trade_id);
     });
 
+    it('accepts a captured mainnet row whose order ids exceed the safe-integer range with their exact string forms', async () => {
+      // Recorded verbatim from GET /api/v1/trades (2026-12-09): the ask id
+      // (51228445837383122) parses to a rounded double, so the row is only
+      // validable through its paired decimal-string identities.
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          trades: [CAPTURED_MAINNET_50_TICK_TRADE_WIRE],
+        }),
+      );
+
+      const response = await buildService().getTrades(28, 'auth-token', {
+        limit: 50,
+      });
+
+      expect(response.trades).toHaveLength(1);
+      expect(response.trades[0].askIdStr).toBe('51228445837383122');
+      expect(response.trades[0].bidIdStr).toBe('51509920659134609');
+    });
+
+    it('rejects an order id beyond the safe-integer range without its exact string form', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          trades: [
+            {
+              ...CAPTURED_MAINNET_50_TICK_TRADE_WIRE,
+              ask_id_str: undefined,
+            },
+          ],
+        }),
+      );
+
+      await expect(
+        buildService().getTrades(28, 'auth-token', { limit: 50 }),
+      ).rejects.toThrow('Invalid Lighter venue data');
+    });
+
     it.each([null, 'false', 0])(
       'rejects malformed supplied maker sign flag %s',
       async (flag) => {
@@ -736,11 +775,16 @@ describe('LighterClientService', () => {
     it.each([
       ['negative size', { size: '-0.1' }],
       ['zero price', { price: '0' }],
-      ['negative position magnitude', { taker_position_size_before: '-0.1' }],
       ['missing maker role', { is_maker_ask: undefined }],
       [
         'malformed position sign context',
         { taker_position_sign_changed: 'false' },
+      ],
+      // A signed position-before is valid (live mainnet rows carry
+      // negative shorts), so only a malformed VALUE rejects here.
+      [
+        'malformed position magnitude',
+        { taker_position_size_before: '-0.1oops' },
       ],
     ])('rejects %s in a trade payload', async (_label, override) => {
       fetchMock.mockResolvedValue(
@@ -779,6 +823,42 @@ describe('LighterClientService', () => {
   });
 
   describe('financial history decoders', () => {
+    it('sends funding bounds and an encoded cursor, and decodes the next cursor', async () => {
+      fetchMock.mockResolvedValueOnce(
+        mockJsonResponse({
+          code: 200,
+          position_fundings: [],
+          next_cursor: 'following-page=',
+        }),
+      );
+
+      const result = await buildService().getPositionFundings(
+        28,
+        'auth-token',
+        {
+          limit: 100,
+          cursor: 'current+/=',
+          startTimestamp: 1796605200,
+          endTimestamp: 1796608800,
+        },
+      );
+
+      expect(result).toStrictEqual({
+        code: 200,
+        positionFundings: [],
+        nextCursor: 'following-page=',
+      });
+      const requestUrl = fetchMock.mock.calls[0][0];
+      expect(requestUrl).toContain('&start_timestamp=1796605200');
+      expect(requestUrl).toContain('&end_timestamp=1796608800');
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('&cursor=current%2B%2F%3D'),
+        expect.objectContaining({
+          headers: expect.objectContaining({ authorization: 'auth-token' }),
+        }),
+      );
+    });
+
     it('rejects malformed funding, deposit, withdrawal, and transfer amounts', async () => {
       const service = buildService();
       fetchMock.mockResolvedValueOnce(

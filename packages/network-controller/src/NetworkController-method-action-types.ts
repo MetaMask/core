@@ -136,19 +136,36 @@ export type NetworkControllerSetActiveNetworkAction = {
 };
 
 /**
- * Determines whether the network supports EIP-1559 by checking whether the
- * latest block has a `baseFeePerGas` property, then updates state
- * appropriately.
+ * Determines whether a network (either the globally selected one or the
+ * provided one) supports EIP-1559. For common networks, we already know up
+ * front whether they have support, so we can return a status right away
+ * without consulting state or making any requests; but for others, we check
+ * whether the latest block has a `baseFeePerGas` property and update state
+ * with the finding.
  *
- * @param networkClientId - The networkClientId to fetch the correct provider against which to check 1559 compatibility.
- * @returns A promise that resolves to true if the network supports EIP-1559
- * , false otherwise, or `undefined` if unable to determine the compatibility.
+ * @param networkClientId - The client ID of the network for which to check
+ * EIP-1559 compatibility.
+ * @returns `true` if EIP-1559 support is available for the network, `false`
+ * if support is unavailable, or `undefined` if support is unknown.
  */
 export type NetworkControllerGetEIP1559CompatibilityAction = {
   type: `NetworkController:getEIP1559Compatibility`;
   handler: NetworkController['getEIP1559Compatibility'];
 };
 
+/**
+ * Determines whether a network (either the globally selected one or the
+ * provided one) supports EIP-1559. For common networks, we already know up
+ * front whether they have support, so we can return a status right away
+ * without consulting state or making any requests; but for others, we check
+ * whether the latest block has a `baseFeePerGas` property and update state
+ * with the finding.
+ *
+ * @param networkClientId - The client ID of the network for which to check
+ * EIP-1559 compatibility.
+ * @returns `true` if EIP-1559 support is available for the network, `false`
+ * if support is unavailable, or `undefined` if support is unknown.
+ */
 export type NetworkControllerGet1559CompatibilityWithNetworkClientIdAction = {
   type: `NetworkController:get1559CompatibilityWithNetworkClientId`;
   handler: NetworkController['get1559CompatibilityWithNetworkClientId'];

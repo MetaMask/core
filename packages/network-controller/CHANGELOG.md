@@ -9,12 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Bump `@metamask/eth-json-rpc-middleware` from `^26.0.1` to `^26.1.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+
+## [38.0.2]
+
+### Changed
+
 - Bump `@metamask/analytics-controller` from `^4.3.1` to `^4.4.0` ([#11691](https://github.com/MetaMask/core/pull/11691))
+- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 - Bump `@metamask/eth-json-rpc-middleware` from `^26.0.0` to `^26.0.1` ([#11474](https://github.com/MetaMask/core/pull/11474))
 - Bump `@metamask/utils` from `^12.0.1` to `^12.1.0` ([#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `immer` from `^11.1.18` to `^11.2.14` ([#11645](https://github.com/MetaMask/core/pull/11645), [#11815](https://github.com/MetaMask/core/pull/11815), [#11965](https://github.com/MetaMask/core/pull/11965))
 - Bump `uuid` from `^14.0.2` to `^14.0.3` ([#11645](https://github.com/MetaMask/core/pull/11645))
-- Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
+
+### Fixed
+
+- Update `getEIP1559Compatibility` and `get1559CompatibilityWithNetworkClientId` so they always return `true` for known supporting chains without needing to query them ([#11989](https://github.com/MetaMask/core/pull/11989))
+  - This eliminates points of failure when performing other operations throughout the wallet experience.
+  - For instance, this fixes a bug where a failure to determine EIP-1559 support (due to network errors or other reasons) may cause a transaction to get submitted with a type of 0x1 and incorrect gas fees.
 
 ## [38.0.1]
 
@@ -1366,7 +1378,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
     All changes listed after this point were applied to this package following the monorepo conversion.
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/network-controller@38.0.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/network-controller@38.0.2...HEAD
+[38.0.2]: https://github.com/MetaMask/core/compare/@metamask/network-controller@38.0.1...@metamask/network-controller@38.0.2
 [38.0.1]: https://github.com/MetaMask/core/compare/@metamask/network-controller@38.0.0...@metamask/network-controller@38.0.1
 [38.0.0]: https://github.com/MetaMask/core/compare/@metamask/network-controller@37.1.1...@metamask/network-controller@38.0.0
 [37.1.1]: https://github.com/MetaMask/core/compare/@metamask/network-controller@37.1.0...@metamask/network-controller@37.1.1

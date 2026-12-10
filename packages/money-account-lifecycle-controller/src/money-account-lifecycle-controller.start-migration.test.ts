@@ -414,7 +414,7 @@ describe('MoneyAccountLifecycleController', () => {
           .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
           .mockResolvedValueOnce({ identities: [SFA_IDENTITY] })
           .mockResolvedValueOnce({ identities: [MIGRATING_IDENTITY] });
-        const error = new Error('PREMIUM_ELIGIBILITY_NOT_TRANSFERRED');
+        const error = new Error('Failed to register the migration intents');
         mocks.registerMigrationIntents.mockRejectedValueOnce(error);
 
         await expect(controller.startMigration()).rejects.toThrow(error);

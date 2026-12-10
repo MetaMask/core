@@ -8,6 +8,7 @@ import {
 } from '../../../src/constants/perpsConfig.js';
 import { PERPS_ERROR_CODES } from '../../../src/perpsErrorCodes.js';
 import { HyperLiquidProvider } from '../../../src/providers/HyperLiquidProvider.js';
+import type { HyperLiquidClientService } from '../../../src/services/HyperLiquidClientService.js';
 import { HyperLiquidSubscriptionService } from '../../../src/services/HyperLiquidSubscriptionService.js';
 import type {
   Order,
@@ -85,10 +86,12 @@ vi.mock('../../../src/services/TradingReadinessCache');
 
 describe('HyperLiquidProvider - strategy order types', () => {
   let provider: HyperLiquidProvider;
+  let mockClientService: Mocked<HyperLiquidClientService>;
   let mockSubscriptionService: Mocked<HyperLiquidSubscriptionService>;
 
   beforeEach(() => {
-    ({ provider, mockSubscriptionService } = setUpStrategyProvider());
+    ({ provider, mockClientService, mockSubscriptionService } =
+      setUpStrategyProvider());
   });
 
   describe('TWAP placement', () => {
@@ -2117,6 +2120,188 @@ describe('HyperLiquidProvider - strategy order types', () => {
       expect(result.error).toBe(
         PERPS_ERROR_CODES.ORDER_STRATEGY_HANDLE_UNKNOWN,
       );
+    });
+  });
+
+  describe('skipped leverage verification for TWAP and Scale', () => {
+    it('skips updateLeverage for TWAP when a matching live frame is active', async () => {
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+      const { exchangeClient } = useStrategyClients();
+
+      const result = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'twap',
+        twapDuration: 30,
+        leverage: 5,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+
+      expect(result).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).not.toHaveBeenCalled();
+      expect(exchangeClient.twapOrder).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back to updateLeverage before TWAP dispatch on late invalidation', async () => {
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+      const { exchangeClient } = useStrategyClients();
+      const twapPaused = createDeferred<void>();
+      const releaseTwap = createDeferred<void>();
+
+      mockClientService.getExchangeClient.mockImplementation(
+        (beforeDispatch, hooks) =>
+          ({
+            ...exchangeClient,
+            twapOrder: vi.fn(async (params: unknown): Promise<unknown> => {
+              await hooks?.beforeSign?.();
+              twapPaused.resolve();
+              await releaseTwap.promise;
+              await beforeDispatch?.();
+              const response: unknown = await exchangeClient.twapOrder(params);
+              return response;
+            }),
+          }) as never,
+      );
+
+      const twapPromise = provider.placeOrder({
+        ...baseOrder,
+        orderType: 'twap',
+        twapDuration: 30,
+        leverage: 5,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+      await twapPaused.promise;
+      expect(exchangeClient.updateLeverage).not.toHaveBeenCalled();
+
+      // Competing 10x write invalidates the skipped 5x decision before dispatch.
+      const competingResult = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'market',
+        leverage: 10,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+      expect(competingResult).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).toHaveBeenCalledTimes(1);
+      expect(exchangeClient.updateLeverage).toHaveBeenNthCalledWith(1, {
+        asset: 1,
+        isCross: true,
+        leverage: 10,
+      });
+
+      releaseTwap.resolve();
+      const twapResult = await twapPromise;
+
+      expect(twapResult).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).toHaveBeenCalledTimes(2);
+      expect(exchangeClient.updateLeverage).toHaveBeenNthCalledWith(2, {
+        asset: 1,
+        isCross: true,
+        leverage: 5,
+      });
+      expect(exchangeClient.twapOrder).toHaveBeenCalledTimes(1);
+      expect(
+        exchangeClient.updateLeverage.mock.invocationCallOrder[1],
+      ).toBeLessThan(exchangeClient.twapOrder.mock.invocationCallOrder[0]);
+    });
+
+    it('skips updateLeverage for Scale when a matching live frame is active', async () => {
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+      const { exchangeClient } = useStrategyClients();
+
+      const result = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'scale',
+        scaleMinPrice: '2000',
+        scaleMaxPrice: '3000',
+        scaleNumOrders: 3,
+        leverage: 5,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+
+      expect(result).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).not.toHaveBeenCalled();
+      expect(exchangeClient.order).toHaveBeenCalledTimes(1);
+    });
+
+    it('falls back to updateLeverage before Scale dispatch on late invalidation', async () => {
+      mockSubscriptionService.getLiveActiveAssetLeverage.mockReturnValue({
+        type: 'cross',
+        value: 5,
+      });
+      const { exchangeClient } = useStrategyClients();
+      const scalePaused = createDeferred<void>();
+      const releaseScale = createDeferred<void>();
+      const pauseFirstOrder = vi
+        .fn<() => Promise<void>>()
+        .mockImplementationOnce(async () => {
+          scalePaused.resolve();
+          await releaseScale.promise;
+        })
+        .mockResolvedValue(undefined);
+
+      mockClientService.getExchangeClient.mockImplementation(
+        (beforeDispatch, hooks) =>
+          ({
+            ...exchangeClient,
+            order: vi.fn(async (params: unknown): Promise<unknown> => {
+              await hooks?.beforeSign?.();
+              await pauseFirstOrder();
+              await beforeDispatch?.();
+              const response: unknown = await exchangeClient.order(params);
+              return response;
+            }),
+          }) as never,
+      );
+
+      const scalePromise = provider.placeOrder({
+        ...baseOrder,
+        orderType: 'scale',
+        scaleMinPrice: '2000',
+        scaleMaxPrice: '3000',
+        scaleNumOrders: 3,
+        leverage: 5,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+      await scalePaused.promise;
+      expect(exchangeClient.updateLeverage).not.toHaveBeenCalled();
+
+      // Competing 10x write invalidates the skipped 5x decision before dispatch.
+      const competingResult = await provider.placeOrder({
+        ...baseOrder,
+        orderType: 'market',
+        leverage: 10,
+        marginMode: 'cross',
+      } satisfies OrderParams);
+      expect(competingResult).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).toHaveBeenCalledTimes(1);
+      expect(exchangeClient.updateLeverage).toHaveBeenNthCalledWith(1, {
+        asset: 1,
+        isCross: true,
+        leverage: 10,
+      });
+
+      releaseScale.resolve();
+      const scaleResult = await scalePromise;
+
+      expect(scaleResult).toMatchObject({ success: true });
+      expect(exchangeClient.updateLeverage).toHaveBeenCalledTimes(2);
+      expect(exchangeClient.updateLeverage).toHaveBeenNthCalledWith(2, {
+        asset: 1,
+        isCross: true,
+        leverage: 5,
+      });
+      expect(exchangeClient.order).toHaveBeenCalledTimes(2);
+      expect(
+        exchangeClient.updateLeverage.mock.invocationCallOrder[1],
+      ).toBeLessThan(exchangeClient.order.mock.invocationCallOrder[1]);
     });
   });
 });

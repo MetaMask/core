@@ -561,6 +561,34 @@ export type LighterAccountResponse = {
 };
 
 /**
+ * The account's tier and current fee rates, from
+ * `GET /api/v1/accountLimits` (authenticated; camelized). This is the only
+ * endpoint that reports the account's fee tier — the account endpoints'
+ * `account_type` is the account kind (regular account vs. pools), not the
+ * tier. Fields the venue documents as required may still be omitted
+ * ("handle optional properties when decoding responses"); consumers must
+ * treat a missing field as unavailable, never as zero.
+ */
+export type LighterAccountLimits = {
+  /** Compact tier code, e.g. `std`. */
+  userTier?: string;
+  /** Human tier name, e.g. `standard`; `feeTiers` lists the same names. */
+  userTierName?: string;
+  /** The account's current effective maker fee, in fee ticks (1e6 = 100%). */
+  currentMakerFeeTick?: number;
+  /** The account's current effective taker fee, in fee ticks (1e6 = 100%). */
+  currentTakerFeeTick?: number;
+};
+
+/**
+ * Response of `GET /api/v1/accountLimits`.
+ */
+export type LighterAccountLimitsResponse = {
+  code: number;
+  message?: string;
+} & LighterAccountLimits;
+
+/**
  * One position inside an account payload.
  */
 export type LighterApiPosition = {
@@ -765,9 +793,24 @@ export type LighterWsTrade = {
   /** Realized pnl per side; may be omitted on opens or adds, as in REST trades. */
   askAccountPnl?: string;
   bidAccountPnl?: string;
-  /** Fees, present when nonzero; unit unproven — see LighterRestTrade. */
+  /**
+   * The side's effective fee rate in fee ticks (1e6 = 100%; 100 = 1 bp),
+   * omitted when zero. Verified against live mainnet payloads and the
+   * venue's fee formula: the USDC fee paid is
+   * `usd_amount × fee_ticks / 1e6`.
+   */
   takerFee?: number | string;
   makerFee?: number | string;
+  /** The trade's quote value in USDC, as in REST trades. */
+  usdAmount?: string;
+  /**
+   * Exact decimal-string forms of the venue order and trade identities,
+   * when the channel carries them: order ids exceed the safe-integer range
+   * on captured mainnet rows, where the numeric field is rounded.
+   */
+  tradeIdStr?: string;
+  askIdStr?: string;
+  bidIdStr?: string;
   takerPositionSizeBefore?: string;
   makerPositionSizeBefore?: string;
   /** Whether the side's position sign changed; omission is unknown. */
@@ -810,9 +853,11 @@ export type LighterRestTrade = {
   /** Realized pnl for the bid-side account, signed USDC; may be omitted on opens or adds. */
   bidAccountPnl?: string;
   /**
-   * Taker/maker fees, present when nonzero. The official model types them
-   * as StrictInt with NO documented unit or scale; until a captured
-   * nonzero payload proves one, adapters must treat these as unavailable.
+   * The side's effective fee rate in fee ticks (1e6 = 100%; 100 = 1 bp),
+   * omitted when zero. Verified against live mainnet payloads and the
+   * venue's fee formula: the USDC fee paid is
+   * `usd_amount × fee_ticks / 1e6`
+   * (https://docs.lighter.xyz/developers/integration-guides/partner-attribution).
    */
   takerFee?: number | string;
   makerFee?: number | string;
@@ -900,6 +945,7 @@ export type LighterPositionFundingsResponse = {
   code: number;
   message?: string;
   positionFundings: LighterPositionFunding[];
+  nextCursor?: string;
 };
 
 /**

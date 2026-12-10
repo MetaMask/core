@@ -404,6 +404,11 @@ export const PERPS_ERROR_COPY: Readonly<
     key: 'perps.errors.exchangeAccountNotFound',
     defaultMessage: 'Add funds to your account before placing an order',
   },
+  [PERPS_ERROR_CODES.ACCOUNT_TIER_CAP_REACHED]: {
+    key: 'perps.errors.accountTierCapReached',
+    defaultMessage:
+      "This account has reached its tier's trading limit. Existing positions can still be closed or reduced.",
+  },
   [PERPS_ERROR_CODES.EXCHANGE_MULTI_SIG_REQUIRED]: {
     key: 'perps.errors.exchangeMultiSigRequired',
     defaultMessage: 'This account needs its multi-signature signers to trade',
@@ -427,6 +432,25 @@ export const PERPS_ERROR_COPY: Readonly<
   [PERPS_ERROR_CODES.ORDERS_FAILED]: {
     key: 'perps.errors.ordersFailed',
     defaultMessage: 'Unable to load orders. Please refresh and try again.',
+  },
+  [PERPS_ERROR_CODES.HISTORY_INVALID_REQUEST]: {
+    key: 'perps.errors.historyInvalidRequest',
+    defaultMessage:
+      'Check the selected account and activity history time range.',
+  },
+  [PERPS_ERROR_CODES.HISTORY_TRUNCATED]: {
+    key: 'perps.errors.historyTruncated',
+    defaultMessage:
+      'Only part of the funding history was loaded. Select a shorter time range.',
+  },
+  [PERPS_ERROR_CODES.HISTORY_FAILED]: {
+    key: 'perps.errors.historyFailed',
+    defaultMessage:
+      'Unable to load activity history. Please refresh and try again.',
+  },
+  [PERPS_ERROR_CODES.HISTORY_UNSUPPORTED]: {
+    key: 'perps.errors.historyUnsupported',
+    defaultMessage: 'Activity history is unavailable for this account.',
   },
   [PERPS_ERROR_CODES.ORDERS_STREAM_PAUSED]: {
     key: 'perps.errors.ordersStreamPaused',
