@@ -15,6 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Callers polling the same query share one loop, which runs at the smallest interval currently requested and stops when the last handle is stopped. `destroy` stops all polling.
   - `PollingHandle` and `PollingOptions` types are also available.
 - Add support for Node.js 26 ([#10981](https://github.com/MetaMask/core/pull/10981))
+- Add protected `refreshQueries` method to `BaseDataService` so subclasses can refetch queries that are known to be out of date, e.g. in response to a WebSocket message ([#12044](https://github.com/MetaMask/core/pull/12044))
+  - Unlike `invalidateQueries`, which only marks the queries held by the data service as stale, this fetches matching queries that are already in the cache right away, regardless of `staleTime`.
+  - If a fetch for a matching query is already in flight, one more fetch runs after it settles, however many times `refreshQueries` is called in the meantime.
 
 ### Changed
 

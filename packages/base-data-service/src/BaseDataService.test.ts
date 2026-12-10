@@ -10,8 +10,14 @@ import {
   StorageServiceSetItemAction,
 } from '@metamask/storage-service';
 import { number } from '@metamask/superstruct';
+import {
+  createDeferredPromise,
+  Duration,
+  inMilliseconds,
+} from '@metamask/utils';
+import type { DeferredPromise } from '@metamask/utils';
 import { CancelledError, hashKey, QueryClient } from '@tanstack/query-core';
-import type { QueryState } from '@tanstack/query-core';
+import type { QueryFilters, QueryState } from '@tanstack/query-core';
 import { BrokenCircuitError, ConstantBackoff } from 'cockatiel';
 import nock from 'nock';
 import {
@@ -44,6 +50,7 @@ import type {
   DataServiceActions,
   DataServiceEvents,
   PollingHandle,
+  QueryKey,
 } from './BaseDataService.js';
 
 const TEST_ADDRESS = '0x4bbeEB066eD09B7AEd07bF39EEe0460DFa261520';
@@ -53,6 +60,34 @@ const MOCK_ASSETS = [
   'bip122:000000000019d6689c085ae165831e93/slip44:0',
   'eip155:1/erc20:0x6b175474e89094c44da98b954eedeac495271d0f',
 ];
+
+/**
+ * A data service whose requests are settled by the test, so that a refresh can
+ * be requested at a known point in the lifecycle of a fetch.
+ */
+class CounterDataService extends ExampleDataService {
+  /**
+   * The requests made so far, in order.
+   */
+  readonly requests: DeferredPromise<number>[] = [];
+
+  async getCounter(name: string): Promise<number> {
+    return await this.fetchQuery({
+      queryKey: [`${this.name}:getCounter`, name],
+      queryFn: async () => {
+        const request = createDeferredPromise<number>();
+        this.requests.push(request);
+        return await request.promise;
+      },
+      responseStruct: number(),
+      gcTime: inMilliseconds(5, Duration.Minute),
+    });
+  }
+
+  async refresh(filters?: QueryFilters<QueryKey>): Promise<void> {
+    await this.refreshQueries(filters);
+  }
+}
 
 type RootMessenger = Messenger<
   MockAnyNamespace,
@@ -1007,6 +1042,459 @@ describe('BaseDataService', () => {
     });
   });
 
+  it('does not refetch queries when invalidating them', async () => {
+    const service = new CounterDataService(createServiceMessenger());
+    const counter = service.getCounter('a');
+    await flushPromises();
+    service.requests[0].resolve(1);
+    await counter;
+
+    await service.invalidateQueries();
+    await flushPromises();
+
+    expect(service.requests).toHaveLength(1);
+  });
+
+  describe('refreshQueries', () => {
+    it('refetches a query that is not stale and publishes the result', async () => {
+      const messenger = createServiceMessenger();
+      const service = new CounterDataService(messenger);
+      const counter = service.getCounter('a');
+      await flushPromises();
+      service.requests[0].resolve(1);
+      await counter;
+      const publishSpy = vi.spyOn(messenger, 'publish');
+
+      const refresh = service.refresh({
+        queryKey: ['ExampleDataService:getCounter', 'a'],
+      });
+      await flushPromises();
+      service.requests[1].resolve(2);
+      await refresh;
+
+      expect(service.requests).toHaveLength(2);
+      expect(publishSpy).toHaveBeenLastCalledWith(
+        `ExampleDataService:cacheUpdated:${hashKey(['ExampleDataService:getCounter', 'a'])}`,
+        {
+          objectType: 'query',
+          type: 'updated',
+          state: {
+            mutations: [],
+            queries: [
+              expect.objectContaining({
+                state: expect.objectContaining({
+                  data: 2,
+                  fetchStatus: 'idle',
+                  status: 'success',
+                }),
+              }),
+            ],
+          },
+        },
+      );
+      expect(await service.getCounter('a')).toBe(2);
+      expect(service.requests).toHaveLength(2);
+    });
+
+    it('refetches through the same request as the original fetch', async () => {
+      const messenger = createServiceMessenger();
+      const service = new ExampleDataService(messenger);
+      await service.getAssets(MOCK_ASSETS);
+      const scope = mockAssets({
+        status: 200,
+        body: [
+          {
+            assetId: 'eip155:1/slip44:60',
+            decimals: 18,
+            name: 'Ether',
+            symbol: 'ETH',
+          },
+        ],
+      });
+
+      await service.handleAssetsChanged(MOCK_ASSETS);
+
+      expect(scope.isDone()).toBe(true);
+      expect(await service.getAssets(MOCK_ASSETS)).toStrictEqual([
+        {
+          assetId: 'eip155:1/slip44:60',
+          decimals: 18,
+          name: 'Ether',
+          symbol: 'ETH',
+        },
+      ]);
+    });
+
+    it('does not fetch queries that are not in the cache', async () => {
+      const messenger = createServiceMessenger();
+      const service = new CounterDataService(messenger);
+      const publishSpy = vi.spyOn(messenger, 'publish');
+
+      await service.refresh({
+        queryKey: ['ExampleDataService:getCounter', 'a'],
+      });
+
+      expect(service.requests).toHaveLength(0);
+      expect(publishSpy).not.toHaveBeenCalled();
+    });
+
+    it('does not fetch queries that have been garbage collected', async () => {
+      const service = new CounterDataService(createServiceMessenger());
+      const counter = service.getCounter('a');
+      await flushPromises();
+      service.requests[0].resolve(1);
+      await counter;
+      vi.advanceTimersByTime(inMilliseconds(5, Duration.Minute));
+
+      await service.refresh();
+
+      expect(service.requests).toHaveLength(1);
+    });
+
+    it('only refetches the queries that match the filters', async () => {
+      const service = new CounterDataService(createServiceMessenger());
+      const counters = Promise.all([
+        service.getCounter('a'),
+        service.getCounter('b'),
+      ]);
+      await flushPromises();
+      service.requests[0].resolve(1);
+      service.requests[1].resolve(10);
+      await counters;
+
+      const refresh = service.refresh({
+        queryKey: ['ExampleDataService:getCounter', 'b'],
+      });
+      await flushPromises();
+      service.requests[2].resolve(11);
+      await refresh;
+
+      expect(service.requests).toHaveLength(3);
+      expect(await service.getCounter('a')).toBe(1);
+      expect(await service.getCounter('b')).toBe(11);
+    });
+
+    it('refetches every query if no filters are given', async () => {
+      const service = new CounterDataService(createServiceMessenger());
+      const counters = Promise.all([
+        service.getCounter('a'),
+        service.getCounter('b'),
+      ]);
+      await flushPromises();
+      service.requests[0].resolve(1);
+      service.requests[1].resolve(10);
+      await counters;
+
+      const refresh = service.refresh();
+      await flushPromises();
+      service.requests[2].resolve(2);
+      service.requests[3].resolve(11);
+      await refresh;
+
+      expect(service.requests).toHaveLength(4);
+      expect(await service.getCounter('a')).toBe(2);
+      expect(await service.getCounter('b')).toBe(11);
+    });
+
+    it('fetches once more after an initial fetch that is in flight', async () => {
+      const service = new CounterDataService(createServiceMessenger());
+      const counter = service.getCounter('a');
+      await flushPromises();
+
+      const refresh = service.refresh();
+      await flushPromises();
+
+      expect(service.requests).toHaveLength(1);
+
+      service.requests[0].resolve(1);
+      await flushPromises();
+
+      expect(await counter).toBe(1);
+      expect(service.requests).toHaveLength(2);
+
+      service.requests[1].resolve(2);
+      await refresh;
+
+      expect(await service.getCounter('a')).toBe(2);
+      expect(service.requests).toHaveLength(2);
+    });
+
+    it('fetches once more after a refetch that is in flight, without cancelling it', async () => {
+      const service = new CounterDataService(createServiceMessenger());
+      const initialCounter = service.getCounter('a');
+      await flushPromises();
+      service.requests[0].resolve(1);
+      await initialCounter;
+      vi.advanceTimersByTime(inMilliseconds(1, Duration.Minute));
+      const staleCounter = service.getCounter('a');
+      await flushPromises();
+
+      const refresh = service.refresh();
+      await flushPromises();
+
+      expect(service.requests).toHaveLength(2);
+
+      service.requests[1].resolve(2);
+      await flushPromises();
+
+      expect(await staleCounter).toBe(2);
+      expect(service.requests).toHaveLength(3);
+
+      service.requests[2].resolve(3);
+      await refresh;
+
+      expect(await service.getCounter('a')).toBe(3);
+      expect(service.requests).toHaveLength(3);
+    });
+
+    it('fetches only once more if called several times while a fetch is in flight', async () => {
+      const service = new CounterDataService(createServiceMessenger());
+      const counter = service.getCounter('a');
+      await flushPromises();
+
+      const refreshes = Promise.all([
+        service.refresh(),
+        service.refresh(),
+        service.refresh({ queryKey: ['ExampleDataService:getCounter', 'a'] }),
+      ]);
+      await flushPromises();
+      service.requests[0].resolve(1);
+      await counter;
+      await flushPromises();
+      service.requests[1].resolve(2);
+      await refreshes;
+      await flushPromises();
+
+      expect(service.requests).toHaveLength(2);
+      expect(await service.getCounter('a')).toBe(2);
+    });
+
+    it('fetches only once if called several times while no fetch is in flight', async () => {
+      const service = new CounterDataService(createServiceMessenger());
+      const counter = service.getCounter('a');
+      await flushPromises();
+      service.requests[0].resolve(1);
+      await counter;
+
+      const refreshes = Promise.all([service.refresh(), service.refresh()]);
+      await flushPromises();
+      service.requests[1].resolve(2);
+      await refreshes;
+      await flushPromises();
+
+      expect(service.requests).toHaveLength(2);
+    });
+
+    it('fetches once more if called while its own fetch is in flight', async () => {
+      const service = new CounterDataService(createServiceMessenger());
+      const counter = service.getCounter('a');
+      await flushPromises();
+      service.requests[0].resolve(1);
+      await counter;
+      const firstRefresh = service.refresh();
+      await flushPromises();
+
+      const secondRefresh = service.refresh();
+      await flushPromises();
+
+      expect(service.requests).toHaveLength(2);
+
+      service.requests[1].resolve(2);
+      await firstRefresh;
+      await flushPromises();
+
+      expect(service.requests).toHaveLength(3);
+
+      service.requests[2].resolve(3);
+      await secondRefresh;
+
+      expect(await service.getCounter('a')).toBe(3);
+      expect(service.requests).toHaveLength(3);
+    });
+
+    it('fetches once more after a fetch that is in flight fails', async () => {
+      const service = new CounterDataService(createServiceMessenger());
+      const counter = service.getCounter('a').catch((error: unknown) => error);
+      await flushPromises();
+
+      const refresh = service.refresh();
+      // @ts-expect-error Intentionally resolving with the wrong type.
+      service.requests[0].resolve('1');
+      await flushPromises();
+
+      expect(await counter).toStrictEqual(
+        new Error(
+          'Query function for "ExampleDataService:getCounter" returned an unexpected response: Expected a number, but received: "1".',
+        ),
+      );
+      expect(service.requests).toHaveLength(2);
+
+      service.requests[1].resolve(2);
+      await refresh;
+
+      expect(await service.getCounter('a')).toBe(2);
+      expect(service.requests).toHaveLength(2);
+    });
+
+    it('does not fetch again if the query is removed while a fetch is in flight', async () => {
+      const service = new CounterDataService(createServiceMessenger());
+      const counter = service.getCounter('a').catch((error: unknown) => error);
+      await flushPromises();
+      const refresh = service.refresh();
+
+      service.destroy();
+      await refresh;
+
+      expect(await counter).toBeInstanceOf(CancelledError);
+      expect(service.requests).toHaveLength(1);
+    });
+
+    it('retries a failed refetch using the service policy', async () => {
+      const service = new CounterDataService(createServiceMessenger());
+      const counter = service.getCounter('a');
+      await flushPromises();
+      service.requests[0].resolve(1);
+      await counter;
+
+      const refresh = service.refresh();
+      await flushPromises();
+      service.requests[1].reject(new Error('Request failed.'));
+      await vi.advanceTimersByTimeAsync(0);
+      await flushPromises();
+      service.requests[2].resolve(2);
+      await refresh;
+
+      expect(service.requests).toHaveLength(3);
+      expect(await service.getCounter('a')).toBe(2);
+    });
+
+    it('resolves and keeps the existing data if the refetched response fails struct validation', async () => {
+      const messenger = createServiceMessenger();
+      const service = new CounterDataService(messenger);
+      const counter = service.getCounter('a');
+      await flushPromises();
+      service.requests[0].resolve(1);
+      await counter;
+      const publishSpy = vi.spyOn(messenger, 'publish');
+
+      const refresh = service.refresh();
+      await flushPromises();
+      // @ts-expect-error Intentionally resolving with the wrong type.
+      service.requests[1].resolve('2');
+
+      expect(await refresh).toBeUndefined();
+      expect(publishSpy).toHaveBeenLastCalledWith(
+        `ExampleDataService:cacheUpdated:${hashKey(['ExampleDataService:getCounter', 'a'])}`,
+        {
+          objectType: 'query',
+          type: 'updated',
+          state: {
+            mutations: [],
+            queries: [
+              expect.objectContaining({
+                state: expect.objectContaining({
+                  data: 1,
+                  error: new Error(
+                    'Query function for "ExampleDataService:getCounter" returned an unexpected response: Expected a number, but received: "2".',
+                  ),
+                  status: 'error',
+                }),
+              }),
+            ],
+          },
+        },
+      );
+    });
+
+    it('refetches every page of a paginated query', async () => {
+      const service = new ExampleDataService(createServiceMessenger());
+      const page1 = await service.getActivity(TEST_ADDRESS);
+      const page2 = await service.getActivity(TEST_ADDRESS, {
+        after: page1.pageInfo.endCursor,
+      });
+      const page1Scope = mockTransactionsPage1();
+      const page2Scope = mockTransactionsPage2({
+        status: 200,
+        body: { ...page2, data: [] },
+      });
+
+      await service.handleActivityChanged(TEST_ADDRESS);
+
+      expect(page1Scope.isDone()).toBe(true);
+      expect(page2Scope.isDone()).toBe(true);
+      expect(await service.getActivity(TEST_ADDRESS)).toStrictEqual(page1);
+      expect(
+        await service.getActivity(TEST_ADDRESS, {
+          after: page1.pageInfo.endCursor,
+        }),
+      ).toStrictEqual({ ...page2, data: [] });
+    });
+
+    it('marks a rehydrated query as stale instead of fetching it', async () => {
+      const queryKey = ['ExampleDataService:getAssets', MOCK_ASSETS];
+      const getItem = vi.fn().mockResolvedValue({
+        result: {
+          state: {
+            queries: [
+              {
+                queryHash: hashKey(queryKey),
+                queryKey,
+                state: {
+                  data: [],
+                  dataUpdateCount: 1,
+                  dataUpdatedAt: Date.now(),
+                  error: null,
+                  errorUpdateCount: 0,
+                  errorUpdatedAt: 0,
+                  fetchFailureCount: 0,
+                  fetchFailureReason: null,
+                  fetchMeta: null,
+                  fetchStatus: 'idle',
+                  isInvalidated: false,
+                  status: 'success',
+                },
+              },
+            ],
+            mutations: [],
+          },
+          timestamp: Date.now(),
+        },
+      });
+      const rootMessenger = createRootMessenger({
+        actionHandlers: { 'StorageService:getItem': getItem },
+      });
+      const messenger = createServiceMessenger(rootMessenger);
+      const service = new ExampleDataService(messenger);
+      service.init();
+      await messenger.waitUntil('ExampleDataService:cacheUpdated');
+      const publishSpy = vi.spyOn(messenger, 'publish');
+
+      await service.handleAssetsChanged(MOCK_ASSETS);
+
+      expect(publishSpy).toHaveBeenCalledTimes(2);
+      expect(publishSpy).toHaveBeenLastCalledWith(
+        `ExampleDataService:cacheUpdated:${hashKey(queryKey)}`,
+        {
+          objectType: 'query',
+          type: 'updated',
+          state: {
+            mutations: [],
+            queries: [
+              expect.objectContaining({
+                state: expect.objectContaining({
+                  data: [],
+                  isInvalidated: true,
+                  status: 'success',
+                }),
+              }),
+            ],
+          },
+        },
+      );
+      expect(await service.getAssets(MOCK_ASSETS)).toHaveLength(3);
+    });
+  });
+
   describe('validation', () => {
     beforeAll(() => {
       vi.useRealTimers();
@@ -1391,6 +1879,18 @@ describe('BaseDataService', () => {
     });
   });
 });
+
+/**
+ * Wait for the promise callbacks that are currently queued to run.
+ *
+ * `setImmediate` is not faked in these tests, so this works while fake timers
+ * are installed.
+ *
+ * @returns A promise that resolves once the callbacks have run.
+ */
+async function flushPromises(): Promise<void> {
+  await new Promise((resolve) => setImmediate(resolve));
+}
 
 /**
  * Create a root messenger.

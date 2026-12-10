@@ -192,6 +192,32 @@ export class ExampleDataService extends BaseDataService<
     return this.getAssets(assets);
   }
 
+  /**
+   * Refetches the given assets if they have been requested before.
+   *
+   * This is what a data service would call when it learns in the background
+   * (e.g. through a WebSocket message) that the assets have changed.
+   *
+   * @param assets - The assets that have changed.
+   */
+  async handleAssetsChanged(assets: string[]): Promise<void> {
+    await this.refreshQueries({
+      queryKey: [`${this.name}:getAssets`, assets],
+    });
+  }
+
+  /**
+   * Refetches the pages of activity that have been requested before for the
+   * given address.
+   *
+   * @param address - The address that has new activity.
+   */
+  async handleActivityChanged(address: string): Promise<void> {
+    await this.refreshQueries({
+      queryKey: [`${this.name}:getActivity`, address],
+    });
+  }
+
   async getActivity(
     address: string,
     page?: PageParam,
