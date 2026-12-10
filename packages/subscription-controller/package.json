@@ -74,7 +74,7 @@
     "@metamask/superstruct": "^3.4.1",
     "@metamask/transaction-controller": "^74.9.0",
     "@metamask/utils": "^12.1.0",
-    "@tanstack/query-core": "^5.108.4",
+    "@tanstack/query-core": "^5.108.6",
     "bignumber.js": "^9.1.2",
     "fast-deep-equal": "^3.1.3"
   },
