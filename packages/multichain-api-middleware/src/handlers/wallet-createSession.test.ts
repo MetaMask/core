@@ -647,6 +647,65 @@ describe('wallet_createSession', () => {
     });
   });
 
+  it('uses the routing service to resolve non-EVM scope support and methods', async () => {
+    const {
+      handler,
+      response,
+      getNonEvmSupportedMethods,
+      isNonEvmScopeSupported,
+      requestPermissions,
+    } = createMockedHandler();
+    getNonEvmSupportedMethods.mockReturnValue(['signAndSendTransaction']);
+    isNonEvmScopeSupported.mockReturnValue(true);
+    requestPermissions.mockImplementation(async (_subject, permissions) => [
+      permissions,
+    ]);
+
+    MockChainAgnosticPermission.getSessionScopes.mockImplementation(
+      (caveatValue, hooks) => {
+        const sessionScopes: NormalizedScopesObject = {};
+        for (const scope of Object.keys(
+          caveatValue.requiredScopes,
+        ) as (keyof NormalizedScopesObject)[]) {
+          sessionScopes[scope] = {
+            methods: hooks.getNonEvmSupportedMethods(MultichainNetwork.Solana),
+            notifications: [],
+            accounts: [],
+          };
+        }
+        return sessionScopes;
+      },
+    );
+    
+    MockChainAgnosticPermission.bucketScopes.mockImplementation(
+      (_scopes, hooks) => {
+        const supportedScopes: NormalizedScopesObject = {};
+        if (hooks.isNonEvmScopeSupported(MultichainNetwork.Solana)) {
+          supportedScopes[MultichainNetwork.Solana] = {
+            methods: [],
+            notifications: [],
+            accounts: [],
+          };
+        }
+        return {
+          supportedScopes,
+          supportableScopes: {},
+          unsupportableScopes: {},
+        };
+      },
+    );
+
+    await handler(baseRequest);
+
+    expect(response.result.sessionScopes).toStrictEqual({
+      [MultichainNetwork.Solana]: {
+        methods: ['signAndSendTransaction'],
+        notifications: [],
+        accounts: [],
+      },
+    });
+  });
+
   it('returns the known sessionProperties and approved session scopes', async () => {
     const { handler, response } = createMockedHandler();
     MockChainAgnosticPermission.getSessionScopes.mockReturnValue({
