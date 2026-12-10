@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Added destination support to the autoramp helpers: `AutorampDestination`, `getDefaultAutorampDestination`, `buildAutorampRequest`, `buildBrazilAutorampRequest`, `getAutorampDepositRailReadiness` and `isAutorampDestinationAvailable`. The default destination is USDC on Monad for EUR and mUSD on Monad for every other fiat, and `buildAutorampRequest` and `getAutorampDepositRailReadiness` take the destination as an optional third argument that overrides it ([#12051](https://github.com/MetaMask/core/pull/12051))
+
 ### Changed
 
 - **BREAKING**: Stop sending MoonPay `customer_id` and `external_id` to `neobank-proxy` from `NeoBankService`, `WalletRegistrationService`, and `RampsController`; use id-less caller routes (`GET /customers/me`, `GET /customers/me/abilities`, `GET /customers/me/microdeposits`, `GET /addresses/crypto`) and omit `customer_id` from `POST /autoramps`, `POST /addresses/crypto/selfhosted`, and `GET /autoramps` ([#12017](https://github.com/MetaMask/core/pull/12017))
@@ -14,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Remove `customerId` from `GetWalletRegistrationStatusParams`, `RegisterSelfHostedWalletParams`, `GetRegistrationStatusRequest`, `RegisterSelfHostedWalletRequest`, and `NeoBankService.getAutoramps`
   - Remove `getExternalId` from `WalletRegistrationServiceOptions` and `AuthenticationController:getSessionProfile` from `NeoBankServiceMessenger`
 - Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
+
+### Deprecated
+
+- Deprecated `buildMusdAutorampRequest`, `buildBrazilMusdAutorampRequest`, `getMusdAutorampDepositRailReadiness` and the `MusdAutorampDepositRailReadiness` type in favor of `buildAutorampRequest`, `buildBrazilAutorampRequest`, `getAutorampDepositRailReadiness` and `AutorampDepositRailReadiness`. The deprecated helpers keep mUSD for every fiat; for EUR the replacements use USDC on Monad ([#12051](https://github.com/MetaMask/core/pull/12051))
 
 ### Fixed
 
