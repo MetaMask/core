@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING:** The `wallet_createSession`, `wallet_getSession`, `wallet_invokeMethod` and `wallet_revokeSession` handlers now call controller and service actions through a `Messenger` instead of hooks ([#11888](https://github.com/MetaMask/core/pull/11888))
+  - The following hooks are no longer used and should be removed from `createMethodMiddleware`: `getCaveatForOrigin`, `findNetworkClientIdByChainId`, `getSelectedNetworkClientId`, `getNonEvmSupportedMethods`, `isNonEvmScopeSupported`, `getNonEvmAccountAddresses`, `handleNonEvmRequestForOrigin`, `listAccounts`, `requestPermissionsForOrigin`, `revokePermissionForOrigin`, `trackSessionCreatedEvent` and `updateCaveat`.
+  - The messenger must allow access to the following actions: `AccountsController:listAccounts`, `AnalyticsController:trackEvent`, `NetworkController:findNetworkClientIdByChainId`, `NetworkController:getNetworkConfigurationByChainId`, `NetworkController:getState`, `PermissionController:getCaveat`, `PermissionController:requestPermissions`, `PermissionController:revokePermission`, `PermissionController:updateCaveat`, `MultichainRoutingService:getSupportedAccounts`, `MultichainRoutingService:getSupportedMethods`, `MultichainRoutingService:handleRequest` and `MultichainRoutingService:isSupportedScope`.
+
 ## [5.2.0]
 
 ### Added
