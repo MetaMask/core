@@ -26,6 +26,7 @@ describe('createPerpsErrorContext', () => {
       UpdateMargin: 'update_margin',
       FlipPosition: 'flip_position',
       AccountTierChange: 'account_tier_change',
+      IntegratorApproval: 'integrator_approval',
     });
   });
 

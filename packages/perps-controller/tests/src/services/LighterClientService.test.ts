@@ -1546,6 +1546,120 @@ describe('LighterClientService', () => {
       }
     });
   });
+  describe('getSystemConfig', () => {
+    it('reads the integrator fee caps from the public endpoint', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          liquidity_pool_index: 281474976710654,
+          max_integrator_spot_taker_fee: 10000,
+          max_integrator_spot_maker_fee: 10000,
+          max_integrator_perps_taker_fee: 1000,
+          max_integrator_perps_maker_fee: 1000,
+        }),
+      );
+      const config = await buildService().getSystemConfig();
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://api.testnet.lighter.xyz/api/v1/systemConfig',
+        expect.objectContaining({ method: 'GET' }),
+      );
+      expect(config.maxIntegratorPerpsTakerFee).toBe(1000);
+      expect(config.maxIntegratorPerpsMakerFee).toBe(1000);
+      expect(config.maxIntegratorSpotTakerFee).toBe(10000);
+      expect(config.maxIntegratorSpotMakerFee).toBe(10000);
+    });
+
+    it('treats absent caps as unavailable rather than zero', async () => {
+      fetchMock.mockResolvedValue(mockJsonResponse({ code: 200 }));
+      const config = await buildService().getSystemConfig();
+      expect(config.maxIntegratorPerpsTakerFee).toBeUndefined();
+      expect(config.maxIntegratorPerpsMakerFee).toBeUndefined();
+    });
+
+    it('rejects a malformed caps payload instead of parsing it loosely', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          max_integrator_perps_taker_fee: '1000',
+        }),
+      );
+      await expect(buildService().getSystemConfig()).rejects.toThrow(
+        'Invalid Lighter venue data',
+      );
+    });
+  });
+  describe('approved integrators on the account read', () => {
+    it('validates and passes through the account approval rows', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          total: 1,
+          accounts: [
+            {
+              code: 0,
+              account_type: 0,
+              index: 28,
+              l1_address: '0xabc',
+              cancel_all_time: 0,
+              total_order_count: 0,
+              pending_order_count: 0,
+              status: 1,
+              collateral: '10',
+              available_balance: '10',
+              approved_integrators: [
+                {
+                  account_index: 768706,
+                  name: 'MetaMask',
+                  max_perps_taker_fee: 1000,
+                  max_perps_maker_fee: 1000,
+                  max_spot_taker_fee: 0,
+                  max_spot_maker_fee: 0,
+                  approval_expiry: 4102444800000,
+                },
+              ],
+            },
+          ],
+        }),
+      );
+      const response = await buildService().getAccountByIndex(28);
+      const integrators = response.accounts[0]?.approvedIntegrators;
+      expect(integrators).toHaveLength(1);
+      expect(integrators?.[0]).toMatchObject({
+        accountIndex: 768706,
+        name: 'MetaMask',
+        maxPerpsTakerFee: 1000,
+        maxPerpsMakerFee: 1000,
+        approvalExpiry: 4102444800000,
+      });
+    });
+
+    it('rejects a malformed approval row as venue-data corruption', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          total: 1,
+          accounts: [
+            {
+              code: 0,
+              account_type: 0,
+              index: 28,
+              l1_address: '0xabc',
+              cancel_all_time: 0,
+              total_order_count: 0,
+              pending_order_count: 0,
+              status: 1,
+              collateral: '10',
+              available_balance: '10',
+              approved_integrators: [{ account_index: 'oops' }],
+            },
+          ],
+        }),
+      );
+      await expect(buildService().getAccountByIndex(28)).rejects.toThrow(
+        'Invalid Lighter venue data',
+      );
+    });
+  });
   describe('rate limits and request budget', () => {
     const okDetails = (): ReturnType<typeof mockJsonResponse> =>
       mockJsonResponse({ code: 200, order_book_details: [] });
