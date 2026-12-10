@@ -6619,63 +6619,78 @@ export class LighterProvider implements PerpsProvider {
       await this.#tierMoveInFlight.catch(() => undefined);
       return;
     }
-    this.#tierMoveInFlight = (async (): Promise<void> => {
-      try {
-        if (!this.#isLighterEnabled()) {
-          return;
-        }
-        this.#ensureSessionBinding();
-        this.#assertSession(generation);
-        let accountIndex: number;
-        try {
-          accountIndex = await this.#ensureAccountIndex();
-          this.#assertSession(generation);
-        } catch (error) {
-          if (error instanceof LighterAccountNotFoundError) {
-            // No venue account yet: nothing to move, and no record to
-            // keep — the next setup after the account exists retries.
-            return;
-          }
-          throw error;
-        }
-        if (LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES.includes(accountIndex)) {
-          // A fee collector must never be moved: record the decision once
-          // so later sessions do not even read its tier.
-          await this.#persistTierMoveRecord(accountIndex, {
-            status: 'skipped',
-          });
-          return;
-        }
-        const record = await this.#readTierMoveRecord(accountIndex);
-        if (
-          record !== null &&
-          (record.status !== 'postponed' ||
-            (record.notBefore ?? 0) > Date.now())
-        ) {
-          // A terminal decision, or a postpone that has not matured yet.
-          return;
-        }
-        const budgetMs = this.#tierMoveBudgetRemainingMs();
-        if (budgetMs > 0) {
-          // The endpoint's budget is exhausted: wait out the window rather
-          // than the backoff clock.
-          await this.#persistTierMoveRecord(accountIndex, {
-            status: 'postponed',
-            notBefore: Date.now() + budgetMs,
-            attempts: record?.attempts ?? 0,
-          });
-          return;
-        }
-        await this.#moveToMetaMaskTier(accountIndex, generation, record);
-      } finally {
-        this.#tierMoveInFlight = null;
-        if (this.#tierMoveKickPending) {
-          this.#tierMoveKickPending = false;
-          this.#kickMetaMaskTierMove();
-        }
+    const run = this.#runMetaMaskTierMove(generation);
+    // The latch cleanup must be attached OUTSIDE the run, before the first
+    // await here: a run can settle synchronously (a gate that closed, or a
+    // session that died before its first await) BEFORE the assignment
+    // below stores it, and a cleanup inside the run would then fire while
+    // the latch is still unset — leaving a settled promise latched
+    // forever, deduplicating every later kick into a no-op. Attached here,
+    // the cleanup always runs after the latch is stored, settled run or
+    // not.
+    this.#tierMoveInFlight = run.finally(() => {
+      this.#tierMoveInFlight = null;
+      if (this.#tierMoveKickPending) {
+        this.#tierMoveKickPending = false;
+        this.#kickMetaMaskTierMove();
       }
-    })();
+    });
     await this.#tierMoveInFlight;
+  };
+
+  /**
+   * One tier-move attempt for the captured session. Resolves for every
+   * ordinary outcome (skip, postpone, successful move); rejects only when
+   * the session it was started for no longer exists, or on an unexpected
+   * internal failure — the caller owns the latch and the logging.
+   *
+   * @param generation - Session that initiated the move.
+   * @returns Resolves when the attempt settled.
+   */
+  readonly #runMetaMaskTierMove = async (generation: number): Promise<void> => {
+    if (!this.#isLighterEnabled()) {
+      return;
+    }
+    this.#ensureSessionBinding();
+    this.#assertSession(generation);
+    let accountIndex: number;
+    try {
+      accountIndex = await this.#ensureAccountIndex();
+      this.#assertSession(generation);
+    } catch (error) {
+      if (error instanceof LighterAccountNotFoundError) {
+        // No venue account yet: nothing to move, and no record to
+        // keep — the next setup after the account exists retries.
+        return;
+      }
+      throw error;
+    }
+    if (LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES.includes(accountIndex)) {
+      // A fee collector must never be moved: record the decision once
+      // so later sessions do not even read its tier.
+      await this.#persistTierMoveRecord(accountIndex, { status: 'skipped' });
+      return;
+    }
+    const record = await this.#readTierMoveRecord(accountIndex);
+    if (
+      record !== null &&
+      (record.status !== 'postponed' || (record.notBefore ?? 0) > Date.now())
+    ) {
+      // A terminal decision, or a postpone that has not matured yet.
+      return;
+    }
+    const budgetMs = this.#tierMoveBudgetRemainingMs();
+    if (budgetMs > 0) {
+      // The endpoint's budget is exhausted: wait out the window rather
+      // than the backoff clock.
+      await this.#persistTierMoveRecord(accountIndex, {
+        status: 'postponed',
+        notBefore: Date.now() + budgetMs,
+        attempts: record?.attempts ?? 0,
+      });
+      return;
+    }
+    await this.#moveToMetaMaskTier(accountIndex, generation, record);
   };
 
   /**

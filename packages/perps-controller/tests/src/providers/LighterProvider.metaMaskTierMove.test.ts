@@ -265,7 +265,7 @@ describe('Lighter MetaMask tier move', () => {
       expect(built.clientInstance.getAccountLimits).not.toHaveBeenCalled();
     });
 
-    it('re-checks the enabling gate when the kicked run actually executes', async () => {
+    it('re-checks the enabling gate when the kicked run actually executes, and recovers the flow', async () => {
       const { built, infrastructure, setFlag } = buildTierMoveProvider();
       // The kick is scheduled during the setup while Lighter is enabled;
       // the run itself executes later and must honor a gate closed
@@ -277,6 +277,49 @@ describe('Lighter MetaMask tier move', () => {
       expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
       expect(built.clientInstance.getAccountLimits).not.toHaveBeenCalled();
       expect(await readRecord(infrastructure)).toBeNull();
+
+      // A run that exits before its first await settles before the
+      // in-flight latch is stored; the latch must not hold that settled
+      // promise forever, or every later kick would dedupe into a no-op.
+      setFlag(ENABLED_VERSION_GATED);
+      built.fireReset();
+      await runSetup(built);
+      await waitFor(
+        () => built.clientInstance.changeAccountTier.mock.calls.length === 1,
+      );
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'moved',
+      );
+    });
+
+    it('does not latch the flow shut when a run exits before its first await on a dead session', async () => {
+      const { built, infrastructure } = buildTierMoveProvider();
+      const gate = createDeferred<void>();
+      built.clientInstance.changeAccountTier.mockImplementationOnce(
+        () => gate.promise as never,
+      );
+      await runSetup(built);
+      await waitFor(
+        () => built.clientInstance.changeAccountTier.mock.calls.length === 1,
+      );
+      // The run is parked; a wallet switch makes its continuation exit on
+      // the session assert. The flow must stay usable afterwards.
+      built.getUserAddressMock.mockReturnValue(SWITCHED_ADDRESS);
+      gate.resolve(undefined);
+      await tick();
+      await tick();
+      expect(await readRecord(infrastructure)).toBeNull();
+
+      // Back to the original wallet: the move must run again.
+      built.getUserAddressMock.mockReturnValue(ACCOUNT.l1Address);
+      built.fireReset();
+      await runSetup(built);
+      await waitFor(
+        () => built.clientInstance.changeAccountTier.mock.calls.length === 2,
+      );
+      await waitFor(
+        async () => (await readRecord(infrastructure))?.status === 'moved',
+      );
     });
   });
 
