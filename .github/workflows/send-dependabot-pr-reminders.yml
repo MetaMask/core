@@ -25,7 +25,6 @@ jobs:
       - name: Send Dependabot PR reminders
         uses: MetaMask/github-tools/.github/actions/send-dependabot-pr-reminders@v1
         with:
-          github-token: ${{ github.token }}
           token-exchange-url: ${{ vars.TOKEN_EXCHANGE_URL }}
           slack-webhook-url: ${{ secrets.DEPENDENCY_UPDATES_SLACK_WEBHOOK_URL }}
           maintainer-team: core-platform
