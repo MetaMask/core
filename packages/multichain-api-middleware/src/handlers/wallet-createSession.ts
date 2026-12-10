@@ -1,4 +1,5 @@
 import type { AccountsControllerListAccountsAction } from '@metamask/accounts-controller';
+import type { AnalyticsControllerTrackEventAction } from '@metamask/analytics-controller';
 import {
   Caip25CaveatType,
   Caip25EndowmentPermissionName,
@@ -11,6 +12,7 @@ import {
   isKnownSessionPropertyValue,
   getCaipAccountIdsFromScopesObjects,
   getAllScopesFromScopesObjects,
+  getAllScopesFromCaip25CaveatValue,
   setNonSCACaipAccountIdsInCaip25CaveatValue,
   isNamespaceInScopesObject,
 } from '@metamask/chain-agnostic-permission';
@@ -57,14 +59,11 @@ import type {
 const SOLANA_CAIP_CHAIN_ID = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
 
 export type WalletCreateSessionHooks = SortAccountIdsByLastSelectedHook &
-  GetCapabilitiesHook & {
-    trackSessionCreatedEvent:
-      | ((approvedCaip25CaveatValue: Caip25CaveatValue) => void)
-      | null;
-  };
+  GetCapabilitiesHook;
 
 export type WalletCreateSessionActions =
   | AccountsControllerListAccountsAction
+  | AnalyticsControllerTrackEventAction
   | NetworkControllerGetNetworkConfigurationByChainIdAction
   | PermissionControllerRequestPermissionsAction
   | MultichainRoutingServiceGetSupportedMethodsAction
@@ -96,7 +95,6 @@ type Result = {
  * @param hooks - The hooks object.
  * @param hooks.sortAccountIdsByLastSelected - A function that accepts an array of CaipAccountId and returns an array of CaipAccountId sorted by last selected.
  * @param hooks.getCapabilities - A function that returns the capabilities for a given address.
- * @param hooks.trackSessionCreatedEvent - An optional hook for platform specific logic to run.
  * @param messenger - The messenger.
  * @returns A promise with wallet_createSession handler
  */
@@ -296,7 +294,19 @@ async function handleWalletCreateSession(
       },
     );
 
-    hooks.trackSessionCreatedEvent?.(approvedCaip25CaveatValue);
+    messenger.call('AnalyticsController:trackEvent', {
+      name: 'Permissions Requested',
+      properties: {
+        api_source: 'multichain_api',
+        method: 'wallet_createSession',
+        chain_id_list: getAllScopesFromCaip25CaveatValue(
+          approvedCaip25CaveatValue,
+        ),
+      },
+      sensitiveProperties: {},
+      saveDataRecording: false,
+      hasProperties: true,
+    });
 
     res.result = {
       sessionScopes,
@@ -321,10 +331,10 @@ export const walletCreateSessionHandler = {
   hookNames: {
     sortAccountIdsByLastSelected: true,
     getCapabilities: true,
-    trackSessionCreatedEvent: true,
   },
   actionNames: [
     'AccountsController:listAccounts',
+    'AnalyticsController:trackEvent',
     'NetworkController:getNetworkConfigurationByChainId',
     'PermissionController:requestPermissions',
     'MultichainRoutingService:getSupportedMethods',

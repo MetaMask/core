@@ -7459,6 +7459,7 @@ __metadata:
   resolution: "@metamask/multichain-api-middleware@workspace:packages/multichain-api-middleware"
   dependencies:
     "@metamask/accounts-controller": "npm:^40.2.2"
+    "@metamask/analytics-controller": "npm:^4.4.0"
     "@metamask/api-specs": "npm:^0.15.0"
     "@metamask/auto-changelog": "npm:^7.1.0"
     "@metamask/chain-agnostic-permission": "npm:^3.1.0"

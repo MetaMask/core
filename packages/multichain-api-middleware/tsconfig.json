@@ -9,6 +9,9 @@
       "path": "../accounts-controller"
     },
     {
+      "path": "../analytics-controller"
+    },
+    {
       "path": "../chain-agnostic-permission"
     },
     {
