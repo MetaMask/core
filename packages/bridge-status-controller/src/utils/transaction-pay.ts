@@ -1,5 +1,4 @@
 import { formatAddressToAssetId } from '@metamask/bridge-controller';
-import { PaymentOverride } from '@metamask/transaction-pay-controller';
 import type { TransactionConfig } from '@metamask/transaction-pay-controller';
 
 import type { BridgeStatusControllerMessenger } from '../types.js';

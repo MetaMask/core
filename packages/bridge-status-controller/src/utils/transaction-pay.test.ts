@@ -1,5 +1,4 @@
 import { CHAIN_IDS } from '@metamask/transaction-controller';
-import { PaymentOverride } from '@metamask/transaction-pay-controller';
 import type {
   TransactionConfig,
   UpdatePaymentTokenRequest,
