@@ -17,6 +17,14 @@ module.exports = {
     {
       files: ['*.test.ts'],
       extends: ['@metamask/eslint-config-jest'],
+      settings: {
+        // Jest is no longer installed, so the version can't be detected.
+        jest: { version: 29 },
+      },
+      rules: {
+        // Test functions are imported from `vitest`.
+        '@typescript-eslint/no-shadow': ['error', { builtinGlobals: false }],
+      },
     },
   ],
 

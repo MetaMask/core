@@ -1,5 +1,6 @@
 import { JsonRpcEngine } from '@metamask/json-rpc-engine';
 import type { Json, JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
+import { describe, expect, it, vi } from 'vitest';
 
 import { createInfuraMiddleware } from '.';
 import type { AbstractRpcServiceLike } from './types';
@@ -7,7 +8,7 @@ import type { AbstractRpcServiceLike } from './types';
 describe('createInfuraMiddleware (given an RPC service)', () => {
   it('calls the RPC service with the correct request headers and body when no `source` option given', async () => {
     const rpcService = buildRpcService();
-    const requestSpy = jest.spyOn(rpcService, 'request');
+    const requestSpy = vi.spyOn(rpcService, 'request');
     const middleware = createInfuraMiddleware({
       rpcService,
     });
@@ -36,7 +37,7 @@ describe('createInfuraMiddleware (given an RPC service)', () => {
 
   it('includes the `origin` from the given request in the request headers under the given `source`', async () => {
     const rpcService = buildRpcService();
-    const requestSpy = jest.spyOn(rpcService, 'request');
+    const requestSpy = vi.spyOn(rpcService, 'request');
     const middleware = createInfuraMiddleware({
       rpcService,
       options: {
@@ -74,7 +75,7 @@ describe('createInfuraMiddleware (given an RPC service)', () => {
 
   it('includes provided extra request headers in the request, not allowing Infura-Source to be overwritten', async () => {
     const rpcService = buildRpcService();
-    const requestSpy = jest.spyOn(rpcService, 'request');
+    const requestSpy = vi.spyOn(rpcService, 'request');
     const middleware = createInfuraMiddleware({
       rpcService,
       options: {
@@ -120,7 +121,7 @@ describe('createInfuraMiddleware (given an RPC service)', () => {
   describe('if the response from the service does not contain an `error` field', () => {
     it('returns a successful JSON-RPC response containing the value of the `result` field', async () => {
       const rpcService = buildRpcService();
-      jest.spyOn(rpcService, 'request').mockResolvedValue({
+      vi.spyOn(rpcService, 'request').mockResolvedValue({
         id: 1,
         jsonrpc: '2.0',
         result: 'the result',
@@ -150,7 +151,7 @@ describe('createInfuraMiddleware (given an RPC service)', () => {
   describe('if the response from the service contains an `error` field with a standard JSON-RPC error object', () => {
     it('returns an unsuccessful JSON-RPC response containing the error', async () => {
       const rpcService = buildRpcService();
-      jest.spyOn(rpcService, 'request').mockResolvedValue({
+      vi.spyOn(rpcService, 'request').mockResolvedValue({
         id: 1,
         jsonrpc: '2.0',
         error: {
@@ -185,7 +186,7 @@ describe('createInfuraMiddleware (given an RPC service)', () => {
   describe('if the response from the service contains an `error` field with a non-standard JSON-RPC error object', () => {
     it('returns an unsuccessful JSON-RPC response containing the error, wrapped in an "internal" error (but preserving the original message)', async () => {
       const rpcService = buildRpcService();
-      jest.spyOn(rpcService, 'request').mockResolvedValue({
+      vi.spyOn(rpcService, 'request').mockResolvedValue({
         id: 1,
         jsonrpc: '2.0',
         error: {
@@ -240,7 +241,7 @@ describe('createInfuraMiddleware (given an RPC service)', () => {
   describe('if the request to the service throws', () => {
     it('returns an unsuccessful JSON-RPC response containing the error', async () => {
       const rpcService = buildRpcService();
-      jest.spyOn(rpcService, 'request').mockRejectedValue(new Error('oops'));
+      vi.spyOn(rpcService, 'request').mockRejectedValue(new Error('oops'));
       const middleware = createInfuraMiddleware({
         rpcService,
       });
