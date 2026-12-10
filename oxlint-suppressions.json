@@ -5090,11 +5090,6 @@
       "count": 2
     }
   },
-  "packages/perps-controller/src/services/TerminalMarketService.ts": {
-    "typescript/return-await": {
-      "count": 1
-    }
-  },
   "packages/perps-controller/src/services/TradingService.ts": {
     "typescript/return-await": {
       "count": 5

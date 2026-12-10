@@ -2219,7 +2219,7 @@ export class PerpsController extends BaseController<
         (infrastructure.terminalApi?.marketDataUrl ||
         infrastructure.terminalApiUrl ||
         infrastructure.terminalApi?.globalSnapshotUrl
-          ? new TerminalMarketService(infrastructure)
+          ? new TerminalMarketService(infrastructure, messenger)
           : undefined),
     });
     this.#accountService = new AccountService(infrastructure, messenger);
