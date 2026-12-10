@@ -36,7 +36,10 @@ export type WalletRevokeSessionActions =
   | PermissionControllerUpdateCaveatAction
   | PermissionControllerRevokePermissionAction;
 
-type WalletRevokeSessionMessenger = Messenger<string, WalletRevokeSessionActions>;
+type WalletRevokeSessionMessenger = Messenger<
+  string,
+  WalletRevokeSessionActions
+>;
 
 type WalletRevokeSessionParams = { scopes?: string[] };
 

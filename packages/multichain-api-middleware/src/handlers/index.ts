@@ -9,9 +9,7 @@ import { walletInvokeMethodHandler } from './wallet-invokeMethod.js';
 import { walletRevokeSessionHandler } from './wallet-revokeSession.js';
 
 export type MethodHandlerHooks = UnionToIntersection<
-  | WalletCreateSessionHooks
-  | WalletGetSessionHooks
-  | WalletInvokeMethodHooks
+  WalletCreateSessionHooks | WalletGetSessionHooks | WalletInvokeMethodHooks
 >;
 
 const MethodNames = {
