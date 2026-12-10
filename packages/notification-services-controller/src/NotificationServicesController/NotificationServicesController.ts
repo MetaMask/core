@@ -342,6 +342,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'updateMetamaskNotificationsList',
   'sendPerpPlaceOrderNotification',
   'updateNotificationPreferences',
+  'resetState',
 ] as const;
 
 export type NotificationServicesControllerGetStateAction =
@@ -603,6 +604,15 @@ export class NotificationServicesController extends BaseController<
           }
           // eslint-disable-next-line @typescript-eslint/no-floating-promises
           fetchOnPush();
+        },
+      );
+
+      this.messenger.subscribe(
+        'NotificationServicesPushController:stateChange',
+        (pushState): void => {
+          if (!pushState.isPushEnabled || !pushState.fcmToken) {
+            this.#pushNotifications.isSetup = false;
+          }
         },
       );
     },
@@ -1185,11 +1195,9 @@ export class NotificationServicesController extends BaseController<
         // Link this device to every address it holds. Clients request OS
         // permission separately, and wallet activity stays gated by the
         // Trigger API subscriptions above.
-        this.#registerPushNotifications(
+        await this.#registerPushNotifications(
           accounts.map((address) => address.toLowerCase()),
-        ).catch(() => {
-          // Do Nothing
-        });
+        );
       }
 
       // Update the state of the controller
@@ -1267,6 +1275,18 @@ export class NotificationServicesController extends BaseController<
 
     // Finish Updating State
     this.#setIsUpdatingMetamaskNotifications(false);
+  }
+
+  /**
+   * Resets notification and push controller state and internal initialization
+   * latches (for example on wallet reset) without making network requests.
+   */
+  public resetState(): void {
+    this.messenger.call('NotificationServicesPushController:resetState');
+    this.#pushNotifications.isSetup = false;
+    this.#accounts.isNotificationAccountsSetup = false;
+    this.#preferencesWrittenSinceRefresh = false;
+    this.update(() => ({ ...defaultState }));
   }
 
   /**

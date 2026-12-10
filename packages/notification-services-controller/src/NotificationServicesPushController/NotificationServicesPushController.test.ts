@@ -5,7 +5,10 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Mock, MockInstance } from 'vitest';
 
 import { buildPushPlatformNotificationsControllerMessenger } from './__fixtures__/mockMessenger.js';
-import { NotificationServicesPushController } from './NotificationServicesPushController.js';
+import {
+  defaultState as pushDefaultState,
+  NotificationServicesPushController,
+} from './NotificationServicesPushController.js';
 import type {
   ControllerConfig,
   NotificationServicesPushControllerMessenger,
@@ -170,6 +173,18 @@ describe('NotificationServicesPushController', () => {
       expect(controller.state.isUpdatingFCMToken).toBe(false);
     });
 
+    it('should not update reg token if push service returns null', async () => {
+      const mocks = arrangeServicesMocks('');
+      mocks.activatePushNotificationsMock.mockResolvedValue(null);
+      const { controller, messenger } = arrangeMockMessenger();
+      mockAuthBearerTokenCall(messenger);
+
+      await controller.enablePushNotifications(MOCK_ADDRESSES);
+      expect(controller.state.fcmToken).toBe('');
+      expect(controller.state.isPushEnabled).toBe(false);
+      expect(controller.state.isUpdatingFCMToken).toBe(false);
+    });
+
     it('should not update reg token if push service fails', async () => {
       const mocks = arrangeServicesMocks();
       const { controller, messenger, initialState } = arrangeMockMessenger();
@@ -180,6 +195,7 @@ describe('NotificationServicesPushController', () => {
 
       await controller.enablePushNotifications(MOCK_ADDRESSES);
       expect(controller.state.fcmToken).toBe(initialState.fcmToken);
+      expect(controller.state.isPushEnabled).toBe(false);
       expect(controller.state.isUpdatingFCMToken).toBe(false);
     });
   });
@@ -464,6 +480,53 @@ describe('NotificationServicesPushController', () => {
     });
   });
 
+  describe('resetState', () => {
+    it('resets controller state to defaults without calling deactivation endpoints', () => {
+      const mocks = arrangeServicesMocks();
+      const { controller } = arrangeMockMessenger({
+        state: {
+          fcmToken: MOCK_FCM_TOKEN,
+          isPushEnabled: true,
+          isUpdatingFCMToken: true,
+        },
+      });
+
+      controller.resetState();
+
+      expect(controller.state).toStrictEqual({
+        fcmToken: '',
+        isPushEnabled: false,
+        isUpdatingFCMToken: false,
+      });
+      expect(mocks.deactivatePushNotificationsMock).not.toHaveBeenCalled();
+      expect(mocks.deleteLinksAPIMock).not.toHaveBeenCalled();
+    });
+
+    it('unsubscribes an active push listener once', async () => {
+      const mockUnsubscribe = vi.fn();
+      const mockSubscribe = vi.fn().mockReturnValue(mockUnsubscribe);
+      const { controller } = arrangeMockMessenger({
+        pushService: {
+          createRegToken: vi.fn(),
+          deleteRegToken: vi.fn(),
+          subscribeToPushNotifications: mockSubscribe,
+        },
+        state: {
+          fcmToken: MOCK_FCM_TOKEN,
+          isPushEnabled: true,
+          isUpdatingFCMToken: false,
+        },
+      });
+
+      await controller.subscribeToPushNotifications();
+
+      controller.resetState();
+      controller.resetState();
+
+      expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('metadata', () => {
     it('includes expected state in debug snapshots', () => {
       const { controller } = arrangeMockMessenger();
@@ -477,7 +540,7 @@ describe('NotificationServicesPushController', () => {
       ).toMatchInlineSnapshot(`
         {
           "fcmToken": "",
-          "isPushEnabled": true,
+          "isPushEnabled": false,
           "isUpdatingFCMToken": false,
         }
       `);
@@ -494,7 +557,7 @@ describe('NotificationServicesPushController', () => {
         ),
       ).toMatchInlineSnapshot(`
         {
-          "isPushEnabled": true,
+          "isPushEnabled": false,
         }
       `);
     });
@@ -511,7 +574,7 @@ describe('NotificationServicesPushController', () => {
       ).toMatchInlineSnapshot(`
         {
           "fcmToken": "",
-          "isPushEnabled": true,
+          "isPushEnabled": false,
         }
       `);
     });
@@ -528,7 +591,7 @@ describe('NotificationServicesPushController', () => {
       ).toMatchInlineSnapshot(`
         {
           "fcmToken": "",
-          "isPushEnabled": true,
+          "isPushEnabled": false,
           "isUpdatingFCMToken": false,
         }
       `);
@@ -566,12 +629,7 @@ function arrangeMockMessenger(
     ...configOverride,
   };
 
-  const defaultState = {
-    fcmToken: '',
-    isPushEnabled: true,
-    isUpdatingFCMToken: false,
-  };
-  const state = { ...defaultState, ...stateOverride };
+  const state = { ...pushDefaultState, ...stateOverride };
 
   const messenger = buildPushPlatformNotificationsControllerMessenger();
   const controller = new NotificationServicesPushController({
