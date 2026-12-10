@@ -659,16 +659,13 @@ describe('hyperLiquidOrderBookProcessor', () => {
       ],
     });
 
-    const bboParams = (
-      data: BboWsEvent,
-      scopeToChangedQuote?: boolean,
-    ): ProcessBboDataParams => ({
+    const bboBase = (data: BboWsEvent) => ({
       symbol: 'BTC',
       data,
       orderBookCache: mockOrderBookCache,
       cachedPriceData: mockCachedPriceData,
       // Publishes the cached book quote with the price, as the service does.
-      createPriceUpdate: (symbol, price) => ({
+      createPriceUpdate: (symbol: string, price: string) => ({
         symbol,
         price,
         timestamp: Date.now(),
@@ -677,9 +674,19 @@ describe('hyperLiquidOrderBookProcessor', () => {
         bestAsk: mockOrderBookCache.get(symbol)?.bestAsk,
         spread: mockOrderBookCache.get(symbol)?.spread,
       }),
-      notifySubscribers: mockNotifySubscribers,
-      ...(scopeToChangedQuote !== undefined && { scopeToChangedQuote }),
     });
+
+    const bboParams = (
+      data: BboWsEvent,
+      scopeToChangedQuote?: boolean,
+    ): ProcessBboDataParams =>
+      scopeToChangedQuote
+        ? {
+            ...bboBase(data),
+            scopeToChangedQuote: true,
+            notifySubscribers: mockNotifySubscribers,
+          }
+        : { ...bboBase(data), notifySubscribers: mockNotifySubscribers };
 
     const seedPrice = (): void => {
       mockCachedPriceData.set('BTC', {
@@ -742,6 +749,25 @@ describe('hyperLiquidOrderBookProcessor', () => {
 
       expect(mockNotifySubscribers).toHaveBeenCalledTimes(2);
       expect(mockOrderBookCache.get('BTC')?.bestBid).toBe('49950');
+    });
+
+    it('keeps the no-argument callback type for callers that do not opt in', () => {
+      seedPrice();
+      // An existing callback whose optional parameter is not a symbol set.
+      const notifyLater = vi.fn((_delayMs = 0): void => undefined);
+
+      processBboData({
+        ...bboBase(bboEvent('49900', '50100')),
+        notifySubscribers: notifyLater,
+      });
+
+      expect(notifyLater).toHaveBeenCalledWith();
+      processBboData({
+        ...bboBase(bboEvent('49900', '50100')),
+        scopeToChangedQuote: true,
+        // @ts-expect-error -- a scoped caller receives the changed symbols.
+        notifySubscribers: (delayMs: number): void => undefined,
+      });
     });
   });
 });
