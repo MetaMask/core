@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/subscription-controller` from `^16.0.0` to `^16.0.1` ([#11800](https://github.com/MetaMask/core/pull/11800))
 - Remove `@metamask/subscription-controller` dependency ([#11814](https://github.com/MetaMask/core/pull/11814))
 - Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+- Bump `@metamask/chomp-api-service` from `^7.1.0` to `^8.0.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
+- Bump `@metamask/money-account-upgrade-controller` from `^7.0.0` to `^8.0.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
+- Bump `@metamask/money-account-utils` from `^2.2.1` to `^2.3.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
 
 ### Fixed
 
