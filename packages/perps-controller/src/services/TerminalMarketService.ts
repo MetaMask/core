@@ -19,10 +19,7 @@ import {
   HYPERLIQUID_VENUE_MARGIN_MODES,
   isUnrestrictedMarginMode,
 } from '../constants/hyperLiquidConfig.js';
-import {
-  PERPS_CONSTANTS,
-  TERMINAL_API_CONFIG,
-} from '../constants/perpsConfig.js';
+import { PERPS_CONSTANTS } from '../constants/perpsConfig.js';
 import { buildMarketNumericValues } from '../internal/marketNumericValues.js';
 import type {
   MarketInfo,
@@ -33,6 +30,7 @@ import type {
   TerminalAssetMetadata,
 } from '../types/index.js';
 import { MarketCategory } from '../types/index.js';
+import type { PerpsControllerMessengerBase } from '../types/messenger.js';
 import { ensureError } from '../utils/errorUtils.js';
 import { formatChange } from '../utils/marketDataTransform.js';
 import {
@@ -43,7 +41,6 @@ import {
 const VALID_MARKET_TYPES = new Set<string>(Object.values(MarketCategory));
 const GLOBAL_SNAPSHOT_SCHEMA_VERSION = 4;
 const GLOBAL_SNAPSHOT_CONSUMER_MAX_AGE_MS = 30_000;
-const GLOBAL_SNAPSHOT_MAX_PAYLOAD_BYTES = 1_048_576;
 const GLOBAL_SNAPSHOT_PERCENT_TOLERANCE = 0.01;
 const GLOBAL_SNAPSHOT_MAX_FUTURE_CLOCK_SKEW_MS = 5_000;
 const MINIMUM_EPOCH_MILLISECONDS = Date.UTC(2000, 0, 1);
@@ -153,25 +150,19 @@ const TerminalPerpetualItemStruct = type({
 
 type TerminalPerpetualItem = Infer<typeof TerminalPerpetualItemStruct>;
 
-type CacheEntry = {
-  markets: MarketInfo[];
-  metadata: Map<string, TerminalAssetMetadata>;
-  timestamp: number;
-};
-
 /**
  * TerminalMarketService
  *
- * Fetches structured market metadata from the MetaMask Terminal API.
- * Caches responses for {@link TERMINAL_API_CONFIG.CacheTtlMs} to avoid
- * redundant network calls across polling cycles.
+ * Maps structured market metadata from the MetaMask Terminal API. The
+ * requests, their caching and their timeouts belong to `TerminalApiService`,
+ * which this service calls through the messenger.
  *
  * Instance-based service with constructor injection of platform dependencies.
  */
 export class TerminalMarketService {
   readonly #deps: PerpsPlatformDependencies;
 
-  #cache: CacheEntry | null = null;
+  readonly #messenger: PerpsControllerMessengerBase;
 
   readonly #globalSnapshotCache = new Map<string, PerpsGlobalSnapshotResult>();
 
@@ -182,13 +173,21 @@ export class TerminalMarketService {
 
   #globalSnapshotGeneration = 0;
 
-  constructor(deps: PerpsPlatformDependencies) {
+  /**
+   * @param deps - Platform dependencies.
+   * @param messenger - Messenger that can call `TerminalApiService`.
+   */
+  constructor(
+    deps: PerpsPlatformDependencies,
+    messenger: PerpsControllerMessengerBase,
+  ) {
     this.#deps = deps;
+    this.#messenger = messenger;
   }
 
   /**
-   * Fetch markets from the Terminal API.
-   * Returns cached data when available and within TTL.
+   * Fetch markets from the Terminal API. `TerminalApiService` caches the
+   * response, so repeated calls within the TTL do not hit the network.
    *
    * @returns Object with mapped MarketInfo array and per-symbol metadata.
    */
@@ -196,57 +195,21 @@ export class TerminalMarketService {
     markets: MarketInfo[];
     metadata: Map<string, TerminalAssetMetadata>;
   }> {
-    if (
-      this.#cache &&
-      Date.now() - this.#cache.timestamp < TERMINAL_API_CONFIG.CacheTtlMs
-    ) {
-      return {
-        markets: this.#cache.markets,
-        metadata: this.#cache.metadata,
-      };
-    }
-
     const marketDataUrl =
       this.#deps.terminalApi?.marketDataUrl ?? this.#deps.terminalApiUrl;
     if (!marketDataUrl) {
       throw new Error('Terminal API market-data URL not configured');
     }
 
-    const url = marketDataUrl;
-    const controller = new AbortController();
-    const timeoutId = setTimeout(
-      () => controller.abort(new Error('Terminal API fetch timed out')),
-      TERMINAL_API_CONFIG.FetchTimeoutMs,
+    const body = await this.#messenger.call(
+      'TerminalApiService:fetchMarkets',
+      marketDataUrl,
     );
-
-    let response: Response;
-    try {
-      response = await fetch(url, {
-        method: 'GET',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-      });
-    } finally {
-      clearTimeout(timeoutId);
-    }
-
-    if (!response.ok) {
-      throw new Error(
-        `Terminal API returned ${String(response.status)}: ${response.statusText}`,
-      );
-    }
-
-    const body: unknown = await response.json();
-
-    if (!Array.isArray(body)) {
-      throw new Error(`Terminal API returned non-array body: ${typeof body}`);
-    }
 
     const items = this.#validateItems(body);
     const markets = this.#mapToMarketInfo(items);
     const metadata = this.#extractMetadata(items);
 
-    this.#cache = { markets, metadata, timestamp: Date.now() };
     return { markets, metadata };
   }
 
@@ -292,15 +255,17 @@ export class TerminalMarketService {
     }
 
     const generation = this.#globalSnapshotGeneration;
-    const pending = this.#fetchAndValidateGlobalSnapshot(identity, url).then(
-      (result) => {
-        if (this.#globalSnapshotGeneration !== generation) {
-          return result;
-        }
-        this.#globalSnapshotCache.set(cacheKey, result);
+    const pending = this.#fetchAndValidateGlobalSnapshot(
+      identity,
+      url,
+      generation,
+    ).then((result) => {
+      if (this.#globalSnapshotGeneration !== generation) {
         return result;
-      },
-    );
+      }
+      this.#globalSnapshotCache.set(cacheKey, result);
+      return result;
+    });
     this.#globalSnapshotInFlight.set(cacheKey, pending);
     try {
       return this.#cloneGlobalSnapshotResult(await pending);
@@ -314,55 +279,17 @@ export class TerminalMarketService {
   async #fetchAndValidateGlobalSnapshot(
     identity: PerpsGlobalSnapshotRequest,
     url: string,
+    generation: number,
   ): Promise<PerpsGlobalSnapshotResult> {
-    const controller = new AbortController();
-    const timeoutId = setTimeout(
-      () => controller.abort(new Error('Terminal global snapshot timed out')),
-      TERMINAL_API_CONFIG.FetchTimeoutMs,
+    const body = await this.#messenger.call(
+      'TerminalApiService:fetchGlobalSnapshot',
+      url,
+      generation,
     );
-
-    try {
-      const response = await fetch(url, {
-        method: 'GET',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-      });
-
-      if (!response.ok) {
-        throw new Error(
-          `Terminal global snapshot returned ${String(response.status)}: ${response.statusText}`,
-        );
-      }
-
-      const declaredLength = response.headers?.get('content-length');
-      if (
-        declaredLength !== null &&
-        declaredLength !== undefined &&
-        /^\d+$/u.test(declaredLength) &&
-        Number(declaredLength) > GLOBAL_SNAPSHOT_MAX_PAYLOAD_BYTES
-      ) {
-        throw new Error('Terminal global snapshot payload exceeds 1 MiB');
-      }
-      // React Native fetch does not consistently expose a streaming reader.
-      // Reject declared oversize bodies before allocation, then enforce the same
-      // byte cap after text() for servers that omit Content-Length.
-      const text = await response.text();
-      if (stringToBytes(text).byteLength > GLOBAL_SNAPSHOT_MAX_PAYLOAD_BYTES) {
-        throw new Error('Terminal global snapshot payload exceeds 1 MiB');
-      }
-      let body: unknown;
-      try {
-        body = JSON.parse(text) as unknown;
-      } catch {
-        throw new Error('Terminal global snapshot returned invalid JSON');
-      }
-      if (!is(body, GlobalSnapshotStruct)) {
-        throw new Error('Terminal global snapshot failed schema validation');
-      }
-      return this.#validateAndMapGlobalSnapshot(body, identity, Date.now());
-    } finally {
-      clearTimeout(timeoutId);
+    if (!is(body, GlobalSnapshotStruct)) {
+      throw new Error('Terminal global snapshot failed schema validation');
     }
+    return await this.#validateAndMapGlobalSnapshot(body, identity, Date.now());
   }
 
   async #validateAndMapGlobalSnapshot(
@@ -863,10 +790,12 @@ export class TerminalMarketService {
    * Invalidate the internal cache so the next fetch hits the network.
    */
   clearCache(): void {
-    this.#cache = null;
     this.#globalSnapshotGeneration += 1;
     this.#globalSnapshotCache.clear();
     this.#globalSnapshotInFlight.clear();
+    this.#messenger
+      .call('TerminalApiService:invalidateQueries')
+      .catch((error: unknown) => this.logError(error, 'clearCache'));
   }
 
   /**

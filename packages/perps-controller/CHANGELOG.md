@@ -18,6 +18,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Lighter fill rows' integrator fee ticks (`integrator_taker_fee` / `integrator_maker_fee` and their collector indexes) are parsed fail-closed: the fill's `fee` now includes the integrator charge, and the integrator portion is surfaced on the new optional `OrderFill.metamaskFee` field.
   - Venue integrator refusals surface as structured codes — `INTEGRATOR_APPROVAL_REQUIRED` (21149), `INTEGRATOR_APPROVAL_SLOTS_FULL` (21145) and `INTEGRATOR_FEE_REJECTED` (21150 / 21152 / 21520) — with client copy; a refusal invalidates the cached tier and approval state (a forced re-read prices the next order), the failed order is never blindly retried with the fee, and approval failures report to the error logger under the new `integrator_approval` action.
   - Add `LighterClientService.getSystemConfig`: the venue's integrator fee caps, which size approvals and bound the signed fees.
+- Add `TerminalApiService`, a `BaseDataService` that fetches the Terminal API market list and global market snapshot over HTTP ([#PR](https://github.com/MetaMask/core/pull/PR))
+  - It exposes `TerminalApiService:fetchMarkets` and `TerminalApiService:fetchGlobalSnapshot` through the messenger, and the market list is cached for the existing 5 minute TTL.
+  - Add `TerminalApiServiceInvalidateQueriesAction`, `TerminalApiServiceCacheUpdatedEvent` and `TerminalApiServiceGranularCacheUpdatedEvent`, also part of the new `TerminalApiServiceActions` and `TerminalApiServiceEvents` unions.
+
+### Changed
+
+- **BREAKING:** Send the Terminal API market list and global snapshot requests of `PerpsController` through `TerminalApiService` ([#PR](https://github.com/MetaMask/core/pull/PR))
+  - `PerpsControllerAllowedActions` now includes `TerminalApiService:fetchMarkets`, `TerminalApiService:fetchGlobalSnapshot` and `TerminalApiService:invalidateQueries`, so the messenger passed to `PerpsController` must delegate them.
+  - Clients that configure `terminalApi` or `terminalApiUrl` and do not supply their own `infrastructure.terminalMarketService` must create a `TerminalApiService` with a messenger and `fetch`, and delegate its actions to the `PerpsController` messenger.
+  - Terminal API requests now share the service's circuit breaker and are not retried unless the client passes `policyOptions.maxRetries`, so a slow Terminal API still lets the market data fall back to the provider within one 10 second timeout.
+  - Requests for the same market list or snapshot made at the same time now share one request, and a snapshot request that was already in flight when the cache was cleared is not shared with later requests.
 
 ## [29.0.0]
 

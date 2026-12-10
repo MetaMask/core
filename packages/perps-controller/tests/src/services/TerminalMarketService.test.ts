@@ -1,3 +1,9 @@
+import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
+import type {
+  MessengerActions,
+  MessengerEvents,
+  MockAnyNamespace,
+} from '@metamask/messenger';
 import { is } from '@metamask/superstruct';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Mocked } from 'vitest';
@@ -5,11 +11,14 @@ import type { Mocked } from 'vitest';
 import { TERMINAL_API_CONFIG } from '../../../src/constants/perpsConfig.js';
 import { groupMarketsByMarketKey } from '../../../src/index.js';
 import { MarketDataService } from '../../../src/services/MarketDataService.js';
+import { TerminalApiService } from '../../../src/services/TerminalApiService.js';
+import type { TerminalApiServiceMessenger } from '../../../src/services/TerminalApiService.js';
 import {
   GlobalSnapshotMarketStruct,
   TerminalMarketService,
 } from '../../../src/services/TerminalMarketService.js';
 import type { PerpsPlatformDependencies } from '../../../src/types/index.js';
+import type { PerpsControllerMessengerBase } from '../../../src/types/messenger.js';
 import { getPerpsWatchlistReferences } from '../../../src/utils/marketUtils.js';
 import { createMockHyperLiquidProvider } from '../../helpers/providerMocks.js';
 import { createMockInfrastructure } from '../../helpers/serviceMocks.js';
@@ -81,6 +90,31 @@ const okJsonResponse = (body: unknown): Response =>
     text: () => Promise.resolve(JSON.stringify(body)),
   }) as Response;
 
+/**
+ * Builds a messenger that reaches a real `TerminalApiService`, so the tests
+ * exercise the real request, cache and timeout path through `globalThis.fetch`.
+ *
+ * @returns The messenger to hand to `TerminalMarketService`.
+ */
+const createTerminalMessenger = (): PerpsControllerMessengerBase => {
+  const rootMessenger = new Messenger<
+    MockAnyNamespace,
+    MessengerActions<TerminalApiServiceMessenger>,
+    MessengerEvents<TerminalApiServiceMessenger>
+  >({ namespace: MOCK_ANY_NAMESPACE });
+  const serviceMessenger = new Messenger({
+    namespace: 'TerminalApiService',
+    parent: rootMessenger,
+  }) as unknown as TerminalApiServiceMessenger;
+  // eslint-disable-next-line no-new
+  new TerminalApiService({
+    messenger: serviceMessenger,
+    fetch: async (...args): Promise<Response> =>
+      await globalThis.fetch(...args),
+  });
+  return rootMessenger as unknown as PerpsControllerMessengerBase;
+};
+
 describe('TerminalMarketService', () => {
   let mockDeps: Mocked<PerpsPlatformDependencies>;
   let service: TerminalMarketService;
@@ -121,7 +155,7 @@ describe('TerminalMarketService', () => {
 
   beforeEach(() => {
     mockDeps = createMockInfrastructure();
-    service = new TerminalMarketService(mockDeps);
+    service = new TerminalMarketService(mockDeps, createTerminalMessenger());
     vi.clearAllMocks();
   });
 
@@ -1052,10 +1086,11 @@ describe('TerminalMarketService', () => {
       });
       await Promise.resolve();
 
-      vi.advanceTimersByTime(TERMINAL_API_CONFIG.FetchTimeoutMs);
+      const settled = pending.catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(TERMINAL_API_CONFIG.FetchTimeoutMs);
 
-      await expect(pending).rejects.toThrow(
-        'Terminal global snapshot timed out',
+      expect(await settled).toStrictEqual(
+        new Error('Terminal global snapshot timed out'),
       );
       vi.useRealTimers();
     });
@@ -1989,8 +2024,8 @@ describe('TerminalMarketService', () => {
       const second = await service.fetchMarkets();
 
       expect(fetchSpy).toHaveBeenCalledTimes(1);
-      expect(second.markets).toBe(first.markets);
-      expect(second.metadata).toBe(first.metadata);
+      expect(second.markets).toStrictEqual(first.markets);
+      expect(second.metadata).toStrictEqual(first.metadata);
     });
 
     it('fetches again after cache is cleared', async () => {

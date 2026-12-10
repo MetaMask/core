@@ -30,6 +30,12 @@ import type {
 import type { SubscriptionControllerGetBenefitsAction } from '@metamask/subscription-controller';
 import type { TransactionControllerAddTransactionAction } from '@metamask/transaction-controller';
 
+import type {
+  TerminalApiServiceFetchGlobalSnapshotAction,
+  TerminalApiServiceFetchMarketsAction,
+} from '../services/TerminalApiService-method-action-types.js';
+import type { TerminalApiServiceInvalidateQueriesAction } from '../services/TerminalApiService.js';
+
 /**
  * Optional action exposed by clients that own subscription address
  * registration. It is structural because older SubscriptionController
@@ -65,7 +71,10 @@ export type PerpsControllerAllowedActions =
   | AccountTreeControllerGetAccountsFromSelectedAccountGroupAction
   | AuthenticationController.AuthenticationControllerGetBearerTokenAction
   | AuthenticatedUserStorageServiceGetNotificationPreferencesAction
-  | AuthenticatedUserStorageServicePutNotificationPreferencesAction;
+  | AuthenticatedUserStorageServicePutNotificationPreferencesAction
+  | TerminalApiServiceFetchMarketsAction
+  | TerminalApiServiceFetchGlobalSnapshotAction
+  | TerminalApiServiceInvalidateQueriesAction;
 
 /**
  * Events from other controllers that PerpsController is allowed to subscribe to.

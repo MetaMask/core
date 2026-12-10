@@ -1068,5 +1068,24 @@ export type {
   StreamRebindOptions,
 } from './services/StreamChannelManager.js';
 
+export {
+  TerminalApiService,
+  terminalApiServiceName,
+  TERMINAL_GLOBAL_SNAPSHOT_MAX_PAYLOAD_BYTES,
+} from './services/TerminalApiService.js';
+export type {
+  TerminalApiServiceActions,
+  TerminalApiServiceCacheUpdatedEvent,
+  TerminalApiServiceEvents,
+  TerminalApiServiceGranularCacheUpdatedEvent,
+  TerminalApiServiceInvalidateQueriesAction,
+  TerminalApiServiceMessenger,
+  TerminalApiServiceOptions,
+} from './services/TerminalApiService.js';
+export type {
+  TerminalApiServiceFetchGlobalSnapshotAction,
+  TerminalApiServiceFetchMarketsAction,
+} from './services/TerminalApiService-method-action-types.js';
+
 // Removed with Live Market Prices component:
 // - usePerpsPrices
