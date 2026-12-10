@@ -1,4 +1,5 @@
 import type { DelegationResponse } from '@metamask/authenticated-user-storage';
+import { deriveStateFromMetadata } from '@metamask/base-controller';
 import type {
   AddressIdentityResponse,
   ChompApiServiceVerifyDelegationAction,
@@ -613,6 +614,25 @@ describe('MoneyAccountUpgradeController', () => {
       expect(
         controller.state.upgradedAccounts[MOCK_ACCOUNT_ADDRESS],
       ).toStrictEqual(status);
+    });
+  });
+
+  describe('metadata', () => {
+    it('includes the upgraded accounts in state logs', () => {
+      const status = { configFingerprint: 'fingerprint', completedAt: 123 };
+      const { controller } = setup({
+        state: { upgradedAccounts: { [MOCK_ACCOUNT_ADDRESS]: status } },
+      });
+
+      expect(
+        deriveStateFromMetadata(
+          controller.state,
+          controller.metadata,
+          'includeInStateLogs',
+        ),
+      ).toStrictEqual({
+        upgradedAccounts: { [MOCK_ACCOUNT_ADDRESS]: status },
+      });
     });
   });
 
@@ -2543,6 +2563,51 @@ describe('MoneyAccountUpgradeController', () => {
       );
 
       expect(status).toStrictEqual({ isRegistered: true });
+    });
+  });
+
+  describe('clearState', () => {
+    it('removes the recorded upgrades, so the next upgrade runs the steps', async () => {
+      const { controller, mocks, bootstrap } = setup();
+      await bootstrap();
+      await controller.upgradeAccount(MOCK_ACCOUNT_ADDRESS);
+      clearMockCalls(mocks);
+
+      controller.clearState();
+
+      expect(controller.state.upgradedAccounts).toStrictEqual({});
+      await controller.upgradeAccount(MOCK_ACCOUNT_ADDRESS);
+      expect(mocks.signPersonalMessage).toHaveBeenCalled();
+    });
+
+    it('does not record an upgrade that was in flight', async () => {
+      const { controller, mocks, bootstrap } = setup();
+      await bootstrap();
+      let resolveSignature: (signature: string) => void = () => undefined;
+      mocks.signPersonalMessage.mockReturnValueOnce(
+        new Promise<string>((resolve) => {
+          resolveSignature = resolve;
+        }),
+      );
+
+      const upgrade = controller.upgradeAccount(MOCK_ACCOUNT_ADDRESS);
+      await new Promise((resolve) => setImmediate(resolve));
+      controller.clearState();
+      resolveSignature('0xsignature');
+      await upgrade;
+
+      expect(mocks.signPersonalMessage).toHaveBeenCalled();
+      expect(controller.state.upgradedAccounts).toStrictEqual({});
+    });
+
+    it('is exposed through the messenger', async () => {
+      const { controller, rootMessenger, bootstrap } = setup();
+      await bootstrap();
+      await controller.upgradeAccount(MOCK_ACCOUNT_ADDRESS);
+
+      rootMessenger.call('MoneyAccountUpgradeController:clearState');
+
+      expect(controller.state.upgradedAccounts).toStrictEqual({});
     });
   });
 });

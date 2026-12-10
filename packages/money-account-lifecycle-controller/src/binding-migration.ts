@@ -15,6 +15,10 @@ import {
 import type { Hex, Json } from '@metamask/utils';
 import { keccak_256 as keccak256 } from '@noble/hashes/sha3';
 
+import {
+  MoneyAccountLifecycleError,
+  MoneyAccountLifecycleErrorCode,
+} from './errors.js';
 import type { MoneyAccountLifecycle } from './get-money-account-lifecycle.js';
 
 export const BINDING_MIGRATION_PHASES: readonly BindingMigrationPhase[] = [
@@ -63,7 +67,7 @@ export type IncompleteBindingMigration = {
  * Thrown by `startMigration` when a binding migrator of a phase returns
  * `pending` or `blocked`, or throws. Every migrator of the phase has run.
  */
-export class BindingMigrationIncompleteError extends Error {
+export class BindingMigrationIncompleteError extends MoneyAccountLifecycleError {
   readonly phase: BindingMigrationPhase;
 
   readonly migrations: IncompleteBindingMigration[];
@@ -73,6 +77,7 @@ export class BindingMigrationIncompleteError extends Error {
     migrations: IncompleteBindingMigration[],
   ) {
     super(
+      MoneyAccountLifecycleErrorCode.BindingMigrationIncomplete,
       `Binding migrations did not complete in the '${phase}' phase: ${migrations
         .map(
           ({ migratorId, result }) =>
@@ -96,11 +101,12 @@ export type BindingMigrationRefusal = {
  * refuses a migration, before anything is created or linked. Every
  * migrator has been checked.
  */
-export class BindingMigrationRefusedError extends Error {
+export class BindingMigrationRefusedError extends MoneyAccountLifecycleError {
   readonly refusals: BindingMigrationRefusal[];
 
   constructor(refusals: BindingMigrationRefusal[]) {
     super(
+      MoneyAccountLifecycleErrorCode.BindingMigrationRefused,
       `Binding migrators refused the migration: ${refusals
         .map(({ migratorId, reason }) => `${migratorId} (${reason})`)
         .join(', ')}`,

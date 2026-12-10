@@ -104,7 +104,7 @@ export type MoneyAccountUpgradeControllerState = {
 const moneyAccountUpgradeControllerMetadata = {
   upgradedAccounts: {
     includeInDebugSnapshot: false,
-    includeInStateLogs: false,
+    includeInStateLogs: true,
     persist: true,
     usedInUi: false,
   },
@@ -142,6 +142,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'upgradeSuccessorAccount',
   'registerMigrationIntents',
   'getRegistrationStatus',
+  'clearState',
 ] as const;
 
 export type MoneyAccountUpgradeControllerGetStateAction =
@@ -297,6 +298,8 @@ export class MoneyAccountUpgradeController extends BaseController<
   #armedVaultConfig?: BootstrapVaultConfig;
 
   #missingConfigReported = false;
+
+  #generation = 0;
 
   readonly #steps: Step[] = [
     associateAddressStep,
@@ -806,6 +809,15 @@ export class MoneyAccountUpgradeController extends BaseController<
   }
 
   /**
+   * Removes all recorded upgrades, for example when the wallet is reset. An
+   * upgrade in flight still runs its steps, but is not recorded.
+   */
+  clearState(): void {
+    this.#generation += 1;
+    this.update(() => getDefaultMoneyAccountUpgradeControllerState());
+  }
+
+  /**
    * Waits for the bootstrap chain to settle and returns the armed config.
    *
    * @returns The armed upgrade config.
@@ -829,7 +841,8 @@ export class MoneyAccountUpgradeController extends BaseController<
   }
 
   /**
-   * Runs the upgrade steps for `address` and records the completed upgrade.
+   * Runs the upgrade steps for `address` and records the completed upgrade,
+   * unless the state was cleared meanwhile.
    *
    * @param address - The Money Account address.
    * @param config - The armed config to run against.
@@ -841,10 +854,14 @@ export class MoneyAccountUpgradeController extends BaseController<
     config: UpgradeConfig & { chainId: Hex },
     migration: MigrationAddresses = {},
   ): Promise<void> {
+    const generation = this.#generation;
     for (const step of this.#steps) {
       await this.#runStep(step, address, config, migration);
     }
 
+    if (generation !== this.#generation) {
+      return;
+    }
     this.update((state) => {
       state.upgradedAccounts[address.toLowerCase() as Hex] = {
         configFingerprint: computeConfigFingerprint(config),

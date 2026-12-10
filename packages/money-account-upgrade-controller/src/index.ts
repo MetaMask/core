@@ -27,4 +27,5 @@ export type {
   MoneyAccountUpgradeControllerUpgradeSuccessorAccountAction,
   MoneyAccountUpgradeControllerRegisterMigrationIntentsAction,
   MoneyAccountUpgradeControllerGetRegistrationStatusAction,
+  MoneyAccountUpgradeControllerClearStateAction,
 } from './MoneyAccountUpgradeController-method-action-types.js';
