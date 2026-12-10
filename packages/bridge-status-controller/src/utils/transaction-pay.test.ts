@@ -51,7 +51,7 @@ const setup = (): {
 };
 
 describe('setTransactionConfigForMmPay', () => {
-  it('sets dest-wallet override and money-account refundTo on deposit', () => {
+  it('sets refundTo on deposit', () => {
     const { messenger, configs } = setup();
     setTransactionConfigForMmPay(
       messenger,
@@ -61,7 +61,6 @@ describe('setTransactionConfigForMmPay', () => {
     );
     expect(configs).toStrictEqual([
       {
-        paymentOverride: PaymentOverride.MoneyAccount,
         accountOverride: undefined,
         refundTo: REFUND_TO,
       },

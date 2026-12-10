@@ -19,7 +19,6 @@ export const setTransactionConfigForMmPay = (
         config.isPostQuote = true;
       }
       if (operation === Operation.DEPOSIT) {
-        config.paymentOverride = PaymentOverride.MoneyAccount;
         config.accountOverride = undefined;
       }
       config.refundTo = moneyAccount.address; // failed fill returns here
