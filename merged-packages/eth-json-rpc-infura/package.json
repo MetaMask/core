@@ -2,11 +2,14 @@
   "name": "@metamask/eth-json-rpc-infura",
   "version": "10.3.0",
   "description": "json-rpc-engine middleware for Infura's endpoints",
+  "license": "ISC",
   "repository": {
     "type": "git",
     "url": "https://github.com/MetaMask/eth-json-rpc-infura.git"
   },
-  "license": "ISC",
+  "files": [
+    "dist/"
+  ],
   "type": "module",
   "exports": {
     ".": {
@@ -15,20 +18,21 @@
     },
     "./package.json": "./package.json"
   },
-  "files": [
-    "dist/"
-  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "scripts": {
     "build": "tsc --project tsconfig.build.json",
     "build:clean": "rimraf dist && yarn build",
-    "lint": "yarn lint:eslint && yarn lint:misc --check",
-    "lint:changelog": "auto-changelog validate",
-    "lint:eslint": "eslint . --cache --ext js,cjs,ts",
-    "lint:fix": "yarn lint:eslint --fix && yarn lint:misc --write",
-    "lint:misc": "prettier '**/*.json' '**/*.md' '!CHANGELOG.md' '**/*.yml' '!.yarnrc.yml' --ignore-path .gitignore --no-error-on-unmatched-pattern",
+    "lint": "yarn lint:oxlint && yarn lint:misc --check",
+    "lint:changelog": "auto-changelog validate --formatter oxfmt",
+    "lint:fix": "yarn lint:oxlint --fix && yarn lint:misc --write && yarn lint:changelog --fix",
+    "lint:misc": "oxfmt --ignore-path .gitignore",
     "prepublishOnly": "yarn build:clean && yarn lint && yarn test",
     "test": "vitest",
-    "test:watch": "vitest --watch"
+    "test:watch": "vitest --watch",
+    "lint:oxlint": "oxlint ."
   },
   "dependencies": {
     "@metamask/json-rpc-engine": "^11.0.0",
@@ -37,40 +41,29 @@
   },
   "devDependencies": {
     "@lavamoat/allow-scripts": "^2.3.1",
-    "@metamask/auto-changelog": "^2.6.0",
-    "@metamask/eslint-config": "^12.2.0",
-    "@metamask/eslint-config-jest": "^12.1.0",
-    "@metamask/eslint-config-nodejs": "^12.1.0",
-    "@metamask/eslint-config-typescript": "^12.1.0",
+    "@metamask/auto-changelog": "^7.1.0",
     "@metamask/network-controller": "37.0.0",
+    "@metamask/oxlint-config": "^0.2.0",
+    "@metamask/oxlint-config-commonjs": "^0.2.0",
+    "@metamask/oxlint-config-nodejs": "^0.2.0",
+    "@metamask/oxlint-config-typescript": "^0.2.0",
+    "@metamask/oxlint-config-vitest": "^0.2.0",
     "@types/node": "^22.13.14",
-    "@typescript-eslint/eslint-plugin": "^5.42.1",
-    "@typescript-eslint/parser": "^5.42.1",
+    "@typescript/native": "npm:typescript@^7.0.2",
     "@vitest/coverage-istanbul": "^5.1.2",
-    "eslint": "^8.27.0",
-    "eslint-config-prettier": "^8.5.0",
-    "eslint-import-resolver-typescript": "^2.7.0",
-    "eslint-plugin-import": "2.26.0",
-    "eslint-plugin-jest": "^27.1.5",
-    "eslint-plugin-jsdoc": "43.0.7",
-    "eslint-plugin-n": "^15.7.0",
-    "eslint-plugin-prettier": "^4.2.1",
-    "eslint-plugin-promise": "^6.1.1",
-    "prettier": "^2.7.1",
-    "prettier-plugin-packagejson": "^2.2.17",
+    "eslint-plugin-n": "^18.6.0",
+    "oxfmt": "^0.72.0",
+    "oxlint": "^1.85.0",
+    "oxlint-tsgolint": "^7.0.2002",
     "rimraf": "^3.0.2",
     "typescript": "~5.9.3",
     "vite": "^8.4.1",
     "vitest": "^5.1.2"
   },
-  "packageManager": "yarn@4.10.3",
   "engines": {
     "node": "^22.14.0 || ^24 || ^26"
   },
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org/"
-  },
+  "packageManager": "yarn@4.10.3",
   "lavamoat": {
     "allowScripts": {
       "@lavamoat/preinstall-always-fail": false,

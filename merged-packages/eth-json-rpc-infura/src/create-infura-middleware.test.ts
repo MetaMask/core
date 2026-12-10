@@ -1,5 +1,10 @@
 import { JsonRpcEngine } from '@metamask/json-rpc-engine';
-import type { Json, JsonRpcParams, JsonRpcRequest } from '@metamask/utils';
+import type {
+  Json,
+  JsonRpcParams,
+  JsonRpcRequest,
+  JsonRpcResponse,
+} from '@metamask/utils';
 import { describe, expect, it, vi } from 'vitest';
 
 import { createInfuraMiddleware } from './create-infura-middleware.js';
@@ -47,16 +52,16 @@ describe('createInfuraMiddleware (given an RPC service)', () => {
 
     const engine = new JsonRpcEngine();
     engine.push(middleware);
-    // @ts-expect-error This isn't a "proper" request as it includes `origin`,
-    // but that's intentional.
-    // eslint-disable-next-line @typescript-eslint/await-thenable
-    await engine.handle({
+    const request = {
       id: 1,
-      jsonrpc: '2.0',
+      jsonrpc: '2.0' as const,
       method: 'eth_chainId',
       params: [],
-      origin: 'somedapp.com',
-    });
+    };
+    // @ts-expect-error This isn't a "proper" request as it includes `origin`,
+    // but that's intentional.
+    // oxlint-disable-next-line typescript/await-thenable
+    await engine.handle({ ...request, origin: 'somedapp.com' });
 
     expect(requestSpy).toHaveBeenCalledWith(
       {
@@ -90,16 +95,16 @@ describe('createInfuraMiddleware (given an RPC service)', () => {
 
     const engine = new JsonRpcEngine();
     engine.push(middleware);
-    // @ts-expect-error This isn't a "proper" request as it includes `origin`,
-    // but that's intentional.
-    // eslint-disable-next-line @typescript-eslint/await-thenable
-    await engine.handle({
+    const request = {
       id: 1,
-      jsonrpc: '2.0',
+      jsonrpc: '2.0' as const,
       method: 'eth_chainId',
       params: [],
-      origin: 'somedapp.com',
-    });
+    };
+    // @ts-expect-error This isn't a "proper" request as it includes `origin`,
+    // but that's intentional.
+    // oxlint-disable-next-line typescript/await-thenable
+    await engine.handle({ ...request, origin: 'somedapp.com' });
 
     expect(requestSpy).toHaveBeenCalledWith(
       {
@@ -263,7 +268,7 @@ describe('createInfuraMiddleware (given an RPC service)', () => {
           data: {
             cause: {
               message: 'oops',
-              stack: expect.stringContaining('Error: oops'),
+              stack: expect.stringContaining('Error: oops') as string,
             },
           },
         },
@@ -274,20 +279,27 @@ describe('createInfuraMiddleware (given an RPC service)', () => {
 
 describe('createInfuraMiddleware (given an RPC endpoint)', () => {
   it('throws when an empty set of options is given', () => {
-    expect(() => createInfuraMiddleware({} as any)).toThrow(
-      /Invalid value for 'projectId'/u,
-    );
+    expect(() =>
+      // @ts-expect-error Intentionally passing invalid options.
+      createInfuraMiddleware({}),
+    ).toThrow(/Invalid value for 'projectId'/u);
   });
 
   it('throws when the projectId is null', () => {
-    expect(() => createInfuraMiddleware({ projectId: null } as any)).toThrow(
-      /Invalid value for 'projectId'/u,
-    );
+    expect(() =>
+      createInfuraMiddleware({
+        // @ts-expect-error Intentionally passing invalid options.
+        projectId: null,
+      }),
+    ).toThrow(/Invalid value for 'projectId'/u);
   });
 
   it('throws when the projectId is undefined', () => {
     expect(() =>
-      createInfuraMiddleware({ projectId: undefined } as any),
+      createInfuraMiddleware({
+        // @ts-expect-error Intentionally passing invalid options.
+        projectId: undefined,
+      }),
     ).toThrow(/Invalid value for 'projectId'/u);
   });
 
@@ -298,26 +310,32 @@ describe('createInfuraMiddleware (given an RPC endpoint)', () => {
   });
 
   it('throws when the projectId is not a string', () => {
-    expect(() => createInfuraMiddleware({ projectId: 42 } as any)).toThrow(
-      /Invalid value for 'projectId'/u,
-    );
+    expect(() =>
+      createInfuraMiddleware({
+        // @ts-expect-error Intentionally passing invalid options.
+        projectId: 42,
+      }),
+    ).toThrow(/Invalid value for 'projectId'/u);
   });
 
   it('throws when headers is null', () => {
     expect(() =>
-      createInfuraMiddleware({ projectId: 'foo', headers: null } as any),
+      // @ts-expect-error Intentionally passing invalid options.
+      createInfuraMiddleware({ projectId: 'foo', headers: null }),
     ).toThrow(/Invalid value for 'headers'/u);
   });
 
   it('throws when headers is an empty string', () => {
     expect(() =>
-      createInfuraMiddleware({ projectId: 'foo', headers: '' } as any),
+      // @ts-expect-error Intentionally passing invalid options.
+      createInfuraMiddleware({ projectId: 'foo', headers: '' }),
     ).toThrow(/Invalid value for 'headers'/u);
   });
 
   it('throws when headers is not an object', () => {
     expect(() =>
-      createInfuraMiddleware({ projectId: 'foo', headers: 42 } as any),
+      // @ts-expect-error Intentionally passing invalid options.
+      createInfuraMiddleware({ projectId: 'foo', headers: 42 }),
     ).toThrow(/Invalid value for 'headers'/u);
   });
 });
@@ -331,7 +349,7 @@ function buildRpcService(): AbstractRpcServiceLike {
     async request<Params extends JsonRpcParams, Result extends Json>(
       jsonRpcRequest: JsonRpcRequest<Params>,
       _fetchOptions?: RequestInit,
-    ) {
+    ): Promise<JsonRpcResponse<Result | null>> {
       return {
         id: jsonRpcRequest.id,
         jsonrpc: jsonRpcRequest.jsonrpc,
