@@ -1961,7 +1961,7 @@ describe('submitServerQuotes', () => {
     it('polls the status without a source hash', async () => {
       getTransactionMock.mockReturnValue({
         ...TRANSACTION_META_MOCK,
-        metamaskPay: { sourceHash: 'a'.repeat(80) as Hex },
+        metamaskPay: { sourceHash: 'a'.repeat(80) },
       });
 
       await submitServerQuotes(buildLighterRequest());

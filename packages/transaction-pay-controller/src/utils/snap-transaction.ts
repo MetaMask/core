@@ -17,7 +17,7 @@ import type {
   TransactionPayControllerMessenger,
 } from '../types.js';
 import type { AssetAccount } from './account.js';
-import { getAssetInfo, getEvmAsset } from './token.js';
+import { getAssetInfo, getEvmAsset, isPerpsBalanceAsset } from './token.js';
 
 /**
  * How long to wait for the account Snap to report a broadcast transaction
@@ -60,14 +60,19 @@ type SnapFeeResponse = {
 /**
  * Check if the source asset of a quote request is on a non-EVM chain, so it is
  * signed and broadcast by the account Snap rather than `TransactionController`.
+ * A perps balance, such as the Lighter balance, is not on a chain and is not
+ * a Snap source.
  *
  * @param request - Quote request to check.
- * @returns True if the source asset is not on an EVM chain.
+ * @returns True if the source asset is on a non-EVM chain.
  */
 export function isSnapQuoteRequest(
   request: Pick<QuoteRequest, 'sourceAssetId'>,
 ): boolean {
-  return !getEvmAsset(request.sourceAssetId);
+  return (
+    !getEvmAsset(request.sourceAssetId) &&
+    !isPerpsBalanceAsset(request.sourceAssetId)
+  );
 }
 
 /**

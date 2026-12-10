@@ -394,6 +394,18 @@ async function buildServerQuoteRequest(
     executionAccount,
   );
 
+  // Lighter takes the account index as the recipient, not an address.
+  const recipient =
+    lighter?.recipient ??
+    (await resolveQuoteRecipient({
+      messenger,
+      request: {
+        ...normalizedRequest,
+        recipient: override?.recipient ?? tokenTransferRecipient,
+      },
+      transaction,
+    }));
+
   const body: ServerQuoteRequestDraft = {
     ...buildServerQuoteSource(
       normalizedRequest,
@@ -556,6 +568,23 @@ function buildServerQuoteSource(
     return {
       refundTo: sender,
       sender,
+      sourceAsset: request.sourceAssetId,
+      supportsGasless: false,
+    };
+  }
+
+  // A Lighter balance is not an EVM token, so it has no source chain or token
+  // address. Its sender is the Lighter account index, set by the caller.
+  if (isLighterSourceRequest(request)) {
+    return {
+      sender: request.from,
+      slippage: Math.round(
+        getSlippage(
+          messenger,
+          request.targetChainId,
+          request.targetTokenAddress,
+        ) * 10000,
+      ),
       sourceAsset: request.sourceAssetId,
       supportsGasless: false,
     };
@@ -906,12 +935,6 @@ async function normalizeQuote(
     transaction,
   });
 
-  const sourceFiatRate = getSourceFiatRate(messenger, quoteRequest);
-
-  const usdToFiatRate = sourceFiatRate
-    ? new BigNumber(sourceFiatRate.fiatRate).dividedBy(sourceFiatRate.usdRate)
-    : new BigNumber(1);
-
   const targetFiatRate = getTokenFiatRate(
     messenger,
     quoteRequest.targetTokenAddress,
@@ -1071,7 +1094,10 @@ async function getSourceNetworkCost({
       gasless: gasless || transactionSteps.length === 0,
       messenger,
       quoteRequest,
-      sender: body.sender as Hex,
+      // A Lighter account index is not an address, and only matters for gas
+      // estimation of the transaction steps, which a Lighter withdrawal has
+      // none of.
+      sender: isStrictHexString(body.sender) ? body.sender : quoteRequest.from,
       steps: transactionSteps,
       transaction,
     }),
@@ -1259,10 +1285,34 @@ function getServerMaxQuoteDetails({
   };
 }
 
+/**
+ * Get the fiat rate of the source of a quote request.
+ *
+ * A Lighter balance is USDC, priced 1:1 with USD, so its rate is the USD to
+ * fiat rate, which any priced token gives, such as the target token. A
+ * non-EVM source is priced by its CAIP-19 asset type.
+ *
+ * @param messenger - Controller messenger.
+ * @param quoteRequest - Quote request.
+ * @param targetFiatRate - Fiat rate of the target token, if priced.
+ * @returns The fiat rate of the source, or undefined if it is not priced.
+ */
 function getSourceFiatRate(
   messenger: TransactionPayControllerMessenger,
   quoteRequest: QuoteRequest,
+  targetFiatRate: FiatRates | undefined,
 ): FiatRates | undefined {
+  if (isLighterSourceRequest(quoteRequest)) {
+    return (
+      targetFiatRate && {
+        fiatRate: new BigNumber(targetFiatRate.fiatRate)
+          .dividedBy(targetFiatRate.usdRate)
+          .toString(10),
+        usdRate: '1',
+      }
+    );
+  }
+
   if (isSnapQuoteRequest(quoteRequest)) {
     return getAssetFiatRate(messenger, quoteRequest.sourceAssetId);
   }

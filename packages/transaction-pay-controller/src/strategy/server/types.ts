@@ -55,10 +55,26 @@ export type ServerSnapTransactionStep = {
   transaction: string;
 };
 
+/**
+ * A transfer between Lighter accounts, signed with the Lighter API key and
+ * sent to Lighter. It is how funds are withdrawn from Lighter.
+ */
+export type ServerLighterTransferStep = {
+  amount: number;
+  assetIndex: number;
+  fromRouteType: number;
+  memo: Hex;
+  toAccountIndex: number;
+  toRouteType: number;
+  type: 'lighterTransfer';
+  usdcFee: number;
+};
+
 export type ServerStep =
-  | ServerTransactionStep
+  | ServerLighterTransferStep
   | ServerSignatureStep
-  | ServerSnapTransactionStep;
+  | ServerSnapTransactionStep
+  | ServerTransactionStep;
 
 /** A call to include in the quote request (for delegation flows). */
 export type ServerCall = {
@@ -88,7 +104,10 @@ export type ServerQuoteRequest = {
   amount: string;
   tradeType: TradeType;
 
-  /** Sender address on the source chain, such as a base58 Solana address. */
+  /**
+   * Sender on the source chain, such as a base58 Solana address, or the index
+   * of the Lighter account to withdraw from.
+   */
   sender: string;
 
   /** Address of the recipient, or another identifier such as a Lighter account index. */
