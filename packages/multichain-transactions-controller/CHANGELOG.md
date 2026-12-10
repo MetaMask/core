@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Scan fungible `token:` assets via `PhishingController:bulkScanTokens` on initial fetch, live updates, and persisted state hydration
+
 ### Changed
 
+- **BREAKING:** The controller's messenger type now requires the `PhishingController:bulkScanTokens` action from `@metamask/phishing-controller`, so consumers must allow and delegate this action to the controller's messenger
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
 - Bump `immer` from `^11.2.10` to `^11.2.13` ([#11815](https://github.com/MetaMask/core/pull/11815))
 

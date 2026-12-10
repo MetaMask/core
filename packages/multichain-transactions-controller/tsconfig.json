@@ -17,6 +17,9 @@
       "path": "../messenger"
     },
     {
+      "path": "../phishing-controller"
+    },
+    {
       "path": "../polling-controller"
     },
     {

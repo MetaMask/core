@@ -22,10 +22,16 @@ import type { KeyringControllerGetStateAction } from '@metamask/keyring-controll
 import type { InternalAccount } from '@metamask/keyring-internal-api';
 import { KeyringClient } from '@metamask/keyring-snap-client';
 import type { Messenger } from '@metamask/messenger';
+import type { PhishingControllerBulkScanTokensAction } from '@metamask/phishing-controller';
 import type { SnapControllerHandleRequestAction } from '@metamask/snaps-controllers';
 import type { SnapId } from '@metamask/snaps-sdk';
 import { HandlerType } from '@metamask/snaps-utils';
-import { isCaipChainId } from '@metamask/utils';
+import {
+  isCaipAssetType,
+  isCaipChainId,
+  parseCaipAssetType,
+  hasProperty,
+} from '@metamask/utils';
 import type { CaipChainId, Json, JsonRpcRequest } from '@metamask/utils';
 import type { Draft } from 'immer';
 
@@ -34,6 +40,66 @@ import type { MultichainTransactionsControllerMethodActions } from './Multichain
 const controllerName = 'MultichainTransactionsController';
 
 const MESSENGER_EXPOSED_METHODS = ['updateTransactionsForAccount'] as const;
+
+/** Max tokens per `PhishingController:bulkScanTokens` request. */
+const BULK_SCAN_BATCH_SIZE = 100;
+
+/**
+ * Extracts unique fungible `token:` asset references from transactions,
+ * grouped by CAIP-2 chain namespace (e.g. `solana`).
+ *
+ * @param transactions - The transactions to inspect.
+ * @returns Map of chain namespace to unique token addresses.
+ */
+export function extractTokensByChain(
+  transactions: Transaction[],
+): Map<string, string[]> {
+  const tokensByChain = new Map<string, Set<string>>();
+
+  const collectFromMovements = (
+    movements: (
+      | Transaction['from'][number]
+      | NonNullable<Transaction['fees']>[number]
+    )[],
+  ): void => {
+    for (const movement of movements) {
+      const asset = movement?.asset;
+
+      if (!asset || !hasProperty(asset, 'fungible') || !asset.fungible) {
+        continue;
+      }
+
+      if (!isCaipAssetType(asset.type)) {
+        continue;
+      }
+
+      const parsed = parseCaipAssetType(asset.type);
+      if (parsed.assetNamespace !== 'token') {
+        continue;
+      }
+
+      const chainNamespace = parsed.chain.namespace;
+
+      const chainTokens =
+        tokensByChain.get(chainNamespace) ?? new Set<string>();
+      chainTokens.add(parsed.assetReference);
+      tokensByChain.set(chainNamespace, chainTokens);
+    }
+  };
+
+  for (const transaction of transactions) {
+    collectFromMovements(transaction.from ?? []);
+    collectFromMovements(transaction.to ?? []);
+    collectFromMovements(transaction.fees ?? []);
+  }
+
+  return new Map(
+    [...tokensByChain].map(([chain, tokens]): [string, string[]] => [
+      chain,
+      [...tokens],
+    ]),
+  );
+}
 
 /**
  * PaginationOptions
@@ -144,6 +210,7 @@ export type MultichainTransactionsControllerMessenger = Messenger<
 type AllowedActions =
   | AccountsControllerListMultichainAccountsAction
   | KeyringControllerGetStateAction
+  | PhishingControllerBulkScanTokensAction
   | SnapControllerHandleRequestAction;
 
 /**
@@ -211,6 +278,16 @@ export class MultichainTransactionsController extends BaseController<
       MESSENGER_EXPOSED_METHODS,
     );
 
+    const persistedTransactions = Object.values(
+      this.state?.nonEvmTransactions ?? {},
+    )
+      .flatMap((chains) => Object.values(chains ?? {}))
+      .flatMap((entry) => entry?.transactions ?? []);
+
+    this.#scanTransactionTokens(persistedTransactions).catch((error) => {
+      console.error('Failed to scan transaction tokens:', error);
+    });
+
     // Fetch initial transactions for all non-EVM accounts
     for (const account of this.#listAccounts()) {
       this.updateTransactionsForAccount(account.id).catch((error) => {
@@ -231,8 +308,16 @@ export class MultichainTransactionsController extends BaseController<
     );
     this.messenger.subscribe(
       'AccountsController:accountTransactionsUpdated',
-      (transactionsUpdate: AccountTransactionsUpdatedEventPayload) =>
-        this.#handleOnAccountTransactionsUpdated(transactionsUpdate),
+      (transactionsUpdate: AccountTransactionsUpdatedEventPayload) => {
+        this.#handleOnAccountTransactionsUpdated(transactionsUpdate).catch(
+          (error) => {
+            console.error(
+              'Failed to handle account transaction update:',
+              error,
+            );
+          },
+        );
+      },
     );
     this.messenger.subscribe(
       'AccountActivityService:transactionUpdated',
@@ -328,6 +413,8 @@ export class MultichainTransactionsController extends BaseController<
             },
           }),
         );
+
+        await this.#scanTransactionTokens(response.data);
 
         this.update((state: Draft<MultichainTransactionsControllerState>) => {
           if (!state.nonEvmTransactions[account.id]) {
@@ -485,9 +572,9 @@ export class MultichainTransactionsController extends BaseController<
    *
    * @param transactionsUpdate - The transaction update event containing new transactions.
    */
-  #handleOnAccountTransactionsUpdated(
+  async #handleOnAccountTransactionsUpdated(
     transactionsUpdate: AccountTransactionsUpdatedEventPayload,
-  ): void {
+  ): Promise<void> {
     const updatedTransactions: Record<
       string,
       Record<CaipChainId, Transaction[]>
@@ -543,6 +630,8 @@ export class MultichainTransactionsController extends BaseController<
       },
     );
 
+    await this.#scanTransactionTokens(transactionsToPublish);
+
     this.update((state) => {
       Object.entries(updatedTransactions).forEach(([accountId, chainsData]) => {
         if (!state.nonEvmTransactions[accountId]) {
@@ -563,6 +652,47 @@ export class MultichainTransactionsController extends BaseController<
     transactionsToPublish.forEach((tx) => {
       this.#publishTransactionUpdateEvent(tx);
     });
+  }
+
+  /**
+   * Scans fungible `token:` assets referenced by the given transactions via
+   * `PhishingController:bulkScanTokens` in batches of {@link BULK_SCAN_BATCH_SIZE}.
+   * Errors are logged and never rethrown so transaction processing fails open.
+   *
+   * @param transactions - The transactions whose token assets should be scanned.
+   */
+  async #scanTransactionTokens(transactions: Transaction[]): Promise<void> {
+    try {
+      const tokensByChain = extractTokensByChain(transactions);
+      if (tokensByChain.size === 0) {
+        return;
+      }
+
+      const scanPromises: Promise<unknown>[] = [];
+
+      for (const [chainId, tokens] of tokensByChain.entries()) {
+        for (let i = 0; i < tokens.length; i += BULK_SCAN_BATCH_SIZE) {
+          const batch = tokens.slice(i, i + BULK_SCAN_BATCH_SIZE);
+          scanPromises.push(
+            Promise.resolve().then(() =>
+              this.messenger.call('PhishingController:bulkScanTokens', {
+                chainId,
+                tokens: batch,
+              }),
+            ),
+          );
+        }
+      }
+
+      const results = await Promise.allSettled(scanPromises);
+      for (const result of results) {
+        if (result.status === 'rejected') {
+          console.error('Failed to scan transaction tokens:', result.reason);
+        }
+      }
+    } catch (error) {
+      console.error('Failed to scan transaction tokens:', error);
+    }
   }
 
   /**

@@ -30,6 +30,7 @@ import type { Mock } from 'vitest';
 import { MultichainNetwork } from './constants.js';
 import {
   MultichainTransactionsController,
+  extractTokensByChain,
   getDefaultMultichainTransactionsControllerState,
 } from './MultichainTransactionsController.js';
 import type {
@@ -177,6 +178,7 @@ const setupController = ({
   mockSnapHandleRequest: Mock;
   mockListMultichainAccounts: Mock;
   mockGetKeyringState: Mock;
+  mockBulkScanTokens: Mock;
 } => {
   const rootMessenger = getRootMessenger();
 
@@ -195,6 +197,7 @@ const setupController = ({
       'SnapController:handleRequest',
       'AccountsController:listMultichainAccounts',
       'KeyringController:getState',
+      'PhishingController:bulkScanTokens',
     ],
     events: [
       'AccountsController:accountAdded',
@@ -228,6 +231,12 @@ const setupController = ({
     mockGetKeyringState,
   );
 
+  const mockBulkScanTokens = vi.fn().mockResolvedValue({});
+  rootMessenger.registerActionHandler(
+    'PhishingController:bulkScanTokens',
+    mockBulkScanTokens,
+  );
+
   const controller = new MultichainTransactionsController({
     messenger: multichainTransactionsControllerMessenger,
     state,
@@ -240,6 +249,7 @@ const setupController = ({
     mockSnapHandleRequest,
     mockListMultichainAccounts,
     mockGetKeyringState,
+    mockBulkScanTokens,
   };
 };
 
@@ -251,10 +261,9 @@ const setupController = ({
  * @returns A promise that resolves when all pending promises are completed.
  */
 async function waitForAllPromises(): Promise<void> {
-  // Wait for next tick to flush all pending promises. It's requires since
-  // we are testing some asynchronous execution flows that are started by
-  // synchronous calls.
-  await new Promise(process.nextTick);
+  // `setImmediate` runs after the microtask queue, so an awaited token scan
+  // started by a synchronous publish has settled before this resolves.
+  await new Promise((resolve) => setImmediate(resolve));
 }
 
 /**
@@ -280,6 +289,7 @@ const setupPendingTransaction = async (): Promise<
       [mockBtcAccount.id]: [pendingTransaction],
     },
   });
+  await waitForAllPromises();
   return { ...setup, pendingTransaction };
 };
 
@@ -1335,6 +1345,336 @@ describe('MultichainTransactionsController', () => {
           "nonEvmTransactions": {},
         }
       `);
+    });
+  });
+
+  describe('token scanning', () => {
+    const SOLANA_MAINNET_CHAIN = MultichainNetwork.Solana;
+    const MINT_A = 'EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v';
+    const MINT_B = 'Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB';
+    const MINT_FEE = 'So11111111111111111111111111111111111111112';
+
+    const createSolanaTokenTransaction = (
+      id: string,
+      mints: string[],
+    ): Transaction => ({
+      id,
+      account: mockSolAccount.id,
+      chain: SOLANA_MAINNET_CHAIN,
+      type: 'receive' as const,
+      status: 'confirmed' as const,
+      timestamp: Date.now(),
+      from: [],
+      to: mints.map((mint) => ({
+        address: mockSolAccount.address,
+        asset: {
+          unit: 'TOKEN',
+          type: `${SOLANA_MAINNET_CHAIN}/token:${mint}` as CaipAssetType,
+          amount: '1',
+          fungible: true as const,
+        },
+      })),
+      fees: [],
+      events: [{ status: 'confirmed' as const, timestamp: Date.now() }],
+    });
+
+    it('extractTokensByChain dedupes by chain namespace and skips slip44 and non-fungible assets', () => {
+      const tx1: Transaction = {
+        id: 'tx-1',
+        account: mockSolAccount.id,
+        chain: SOLANA_MAINNET_CHAIN,
+        type: 'swap' as const,
+        status: 'confirmed' as const,
+        timestamp: Date.now(),
+        from: [
+          {
+            address: mockSolAccount.address,
+            asset: {
+              unit: 'USDC',
+              type: `${SOLANA_MAINNET_CHAIN}/token:${MINT_A}` as CaipAssetType,
+              amount: '10',
+              fungible: true as const,
+            },
+          },
+          {
+            address: mockSolAccount.address,
+            asset: {
+              unit: 'SOL',
+              type: `${SOLANA_MAINNET_CHAIN}/slip44:501` as CaipAssetType,
+              amount: '1',
+              fungible: true as const,
+            },
+          },
+          {
+            address: mockSolAccount.address,
+            asset: null,
+          },
+        ],
+        to: [
+          {
+            address: mockSolAccount.address,
+            asset: {
+              unit: 'USDC',
+              type: `${SOLANA_MAINNET_CHAIN}/token:${MINT_A}` as CaipAssetType,
+              amount: '10',
+              fungible: true as const,
+            },
+          },
+          {
+            address: mockSolAccount.address,
+            asset: {
+              unit: 'USDT',
+              type: `${SOLANA_MAINNET_CHAIN}/token:${MINT_B}` as CaipAssetType,
+              amount: '5',
+              fungible: true as const,
+            },
+          },
+          {
+            address: mockSolAccount.address,
+            asset: {
+              type: `${SOLANA_MAINNET_CHAIN}/token:NonFungibleMint` as CaipAssetType,
+              fungible: false as const,
+            } as unknown as NonNullable<Transaction['to'][number]['asset']>,
+          },
+        ],
+        fees: [
+          {
+            type: 'base' as const,
+            asset: {
+              unit: 'WSOL',
+              type: `${SOLANA_MAINNET_CHAIN}/token:${MINT_FEE}` as CaipAssetType,
+              amount: '0.001',
+              fungible: true as const,
+            },
+          },
+          {
+            type: 'base' as const,
+            asset: {
+              unit: 'SOL',
+              type: `${SOLANA_MAINNET_CHAIN}/slip44:501` as CaipAssetType,
+              amount: '0.000005',
+              fungible: true as const,
+            },
+          },
+        ],
+        events: [{ status: 'confirmed' as const, timestamp: Date.now() }],
+      };
+
+      const tx2: Transaction = {
+        ...createSolanaTokenTransaction('tx-2', [MINT_B]),
+        chain: 'tron:728126428',
+        to: [
+          {
+            address: 'TAddress',
+            asset: {
+              unit: 'USDT',
+              type: 'tron:728126428/token:TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t',
+              amount: '100',
+              fungible: true as const,
+            },
+          },
+        ],
+      };
+
+      const result = extractTokensByChain([tx1, tx2]);
+
+      expect(result).toStrictEqual(
+        new Map([
+          ['solana', [MINT_A, MINT_B, MINT_FEE]],
+          ['tron', ['TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t']],
+        ]),
+      );
+    });
+
+    it('scans tokens from persisted transactions on initialization', async () => {
+      const persistedTx = createSolanaTokenTransaction('persisted-1', [
+        MINT_A,
+        MINT_B,
+      ]);
+
+      const { mockBulkScanTokens } = setupController({
+        state: {
+          nonEvmTransactions: {
+            [mockSolAccount.id]: {
+              [SOLANA_MAINNET_CHAIN]: {
+                transactions: [persistedTx],
+                next: null,
+                lastUpdated: Date.now(),
+              },
+            },
+          },
+        },
+        mocks: {
+          listMultichainAccounts: [],
+        },
+      });
+
+      await waitForAllPromises();
+
+      expect(mockBulkScanTokens).toHaveBeenCalledTimes(1);
+      expect(mockBulkScanTokens).toHaveBeenCalledWith({
+        chainId: 'solana',
+        tokens: [MINT_A, MINT_B],
+      });
+    });
+
+    it('scans tokens from transactions fetched by updateTransactionsForAccount', async () => {
+      const fetchedTx = createSolanaTokenTransaction('fetched-1', [MINT_A]);
+
+      const { controller, mockBulkScanTokens, mockSnapHandleRequest } =
+        setupController({
+          mocks: {
+            listMultichainAccounts: [mockSolAccount],
+            handleRequestReturnValue: {
+              data: [],
+              next: null,
+            },
+          },
+        });
+      await waitForAllPromises();
+      mockBulkScanTokens.mockClear();
+
+      mockSnapHandleRequest.mockResolvedValueOnce({
+        data: [fetchedTx],
+        next: null,
+      });
+
+      await controller.updateTransactionsForAccount(mockSolAccount.id);
+      await waitForAllPromises();
+
+      expect(mockBulkScanTokens).toHaveBeenCalledTimes(1);
+      expect(mockBulkScanTokens).toHaveBeenCalledWith({
+        chainId: 'solana',
+        tokens: [MINT_A],
+      });
+    });
+
+    it('scans tokens from AccountsController:accountTransactionsUpdated events', async () => {
+      const updatedTx = createSolanaTokenTransaction('updated-1', [MINT_B]);
+
+      const { rootMessenger, mockBulkScanTokens } = setupController({
+        mocks: {
+          listMultichainAccounts: [],
+        },
+      });
+
+      rootMessenger.publish('AccountsController:accountTransactionsUpdated', {
+        transactions: {
+          [mockSolAccount.id]: [updatedTx],
+        },
+      });
+
+      await waitForAllPromises();
+
+      expect(mockBulkScanTokens).toHaveBeenCalledTimes(1);
+      expect(mockBulkScanTokens).toHaveBeenCalledWith({
+        chainId: 'solana',
+        tokens: [MINT_B],
+      });
+    });
+
+    it('batches more than 100 tokens into chunks of 100 plus remainder', async () => {
+      const mints = Array.from({ length: 125 }, (_, index) => `Mint${index}`);
+      const largeTx = createSolanaTokenTransaction('large-1', mints);
+
+      const { rootMessenger, mockBulkScanTokens } = setupController({
+        mocks: {
+          listMultichainAccounts: [],
+        },
+      });
+
+      rootMessenger.publish('AccountsController:accountTransactionsUpdated', {
+        transactions: {
+          [mockSolAccount.id]: [largeTx],
+        },
+      });
+
+      await waitForAllPromises();
+
+      expect(mockBulkScanTokens).toHaveBeenCalledTimes(2);
+      expect(mockBulkScanTokens).toHaveBeenNthCalledWith(1, {
+        chainId: 'solana',
+        tokens: mints.slice(0, 100),
+      });
+      expect(mockBulkScanTokens).toHaveBeenNthCalledWith(2, {
+        chainId: 'solana',
+        tokens: mints.slice(100),
+      });
+    });
+
+    it('fails open and still stores transactions when bulkScanTokens rejects', async () => {
+      const consoleErrorSpy = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      const tx = createSolanaTokenTransaction('fail-open-1', [MINT_A]);
+
+      const { controller, rootMessenger, mockBulkScanTokens } = setupController(
+        {
+          mocks: {
+            listMultichainAccounts: [],
+          },
+        },
+      );
+      mockBulkScanTokens.mockRejectedValueOnce(new Error('Scan API down'));
+
+      rootMessenger.publish('AccountsController:accountTransactionsUpdated', {
+        transactions: {
+          [mockSolAccount.id]: [tx],
+        },
+      });
+
+      await waitForAllPromises();
+
+      expect(
+        controller.state.nonEvmTransactions[mockSolAccount.id][
+          SOLANA_MAINNET_CHAIN
+        ].transactions,
+      ).toStrictEqual([tx]);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        'Failed to scan transaction tokens:',
+        expect.any(Error),
+      );
+
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('completes token scan before storing transactions in state', async () => {
+      let resolveScan!: () => void;
+      const scanPromise = new Promise<Record<string, never>>((resolve) => {
+        resolveScan = (): void => resolve({});
+      });
+      const tx = createSolanaTokenTransaction('ordered-1', [MINT_A]);
+
+      const { controller, rootMessenger, mockBulkScanTokens } = setupController(
+        {
+          mocks: {
+            listMultichainAccounts: [],
+          },
+        },
+      );
+      mockBulkScanTokens.mockReturnValueOnce(scanPromise);
+
+      rootMessenger.publish('AccountsController:accountTransactionsUpdated', {
+        transactions: {
+          [mockSolAccount.id]: [tx],
+        },
+      });
+
+      await waitForAllPromises();
+
+      // Transaction is not stored while the scan is still in flight.
+      expect(
+        controller.state.nonEvmTransactions[mockSolAccount.id],
+      ).toBeUndefined();
+
+      resolveScan();
+      await waitForAllPromises();
+
+      expect(
+        controller.state.nonEvmTransactions[mockSolAccount.id][
+          SOLANA_MAINNET_CHAIN
+        ].transactions,
+      ).toStrictEqual([tx]);
     });
   });
 });
