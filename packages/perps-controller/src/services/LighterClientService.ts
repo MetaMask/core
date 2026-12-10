@@ -11,6 +11,7 @@
  * - GET  /api/v1/account              account (+positions) by index
  * - GET  /api/v1/accountsByL1Address  account discovery
  * - GET  /api/v1/accountLimits        account tier + fee rates (auth token header)
+ * - GET  /api/v1/systemConfig         venue-wide config (integrator fee caps)
  * - GET  /api/v1/apikeys              registered venue keys
  * - GET  /api/v1/nextNonce            per-key nonce
  * - GET  /api/v1/accountActiveOrders  open orders (auth token header)
@@ -60,6 +61,7 @@ import type {
   LighterApiKeysResponse,
   LighterNetwork,
   LighterNextNonceResponse,
+  LighterSystemConfig,
   LighterTxLookupResponse,
   LighterOrderBookMeta,
   LighterOrderBookOrdersResponse,
@@ -171,6 +173,15 @@ const PositionStruct = type({
   liquidationPrice: NonNegativeDecimalStringStruct,
   marginMode: optional(SafeIntegerStruct),
 });
+const ApprovedIntegratorStruct = type({
+  accountIndex: NonNegativeIntegerStruct,
+  name: optional(string()),
+  maxPerpsTakerFee: optional(NonNegativeIntegerStruct),
+  maxPerpsMakerFee: optional(NonNegativeIntegerStruct),
+  maxSpotTakerFee: optional(NonNegativeIntegerStruct),
+  maxSpotMakerFee: optional(NonNegativeIntegerStruct),
+  approvalExpiry: optional(NonNegativeIntegerStruct),
+});
 const AccountStruct = type({
   code: SafeIntegerStruct,
   accountType: SafeIntegerStruct,
@@ -183,6 +194,9 @@ const AccountStruct = type({
   collateral: NonNegativeDecimalStringStruct,
   availableBalance: NonNegativeDecimalStringStruct,
   positions: optional(array(PositionStruct)),
+  // Integrators the account approved. The venue omits the field until one
+  // is approved; fee attribution consumers treat absence as none.
+  approvedIntegrators: optional(array(ApprovedIntegratorStruct)),
 });
 // The address-discovery endpoint is an identity lookup, not a financial read:
 // live responses can carry sparse balance fields (for example an empty
@@ -443,6 +457,16 @@ const ResponseStructs = {
   // envelope; the request contract is `code` (200 = accepted), which
   // `#request` enforces for every response. Extra fields are ignored.
   changeAccountTier: BaseResponseStruct,
+  // Platform configuration the integrator fee reads its caps from. The
+  // caps are required venue behavior ("handle optional properties when
+  // decoding responses"), so absence is unavailable, never zero.
+  systemConfig: type({
+    ...BaseResponseStruct.schema,
+    maxIntegratorPerpsTakerFee: optional(NonNegativeIntegerStruct),
+    maxIntegratorPerpsMakerFee: optional(NonNegativeIntegerStruct),
+    maxIntegratorSpotTakerFee: optional(NonNegativeIntegerStruct),
+    maxIntegratorSpotMakerFee: optional(NonNegativeIntegerStruct),
+  }),
   apiKeys: type({
     ...BaseResponseStruct.schema,
     apiKeys: array(
@@ -951,6 +975,21 @@ export class LighterClientService {
         body: body.toString(),
       },
       ResponseStructs.changeAccountTier,
+    );
+  }
+
+  /**
+   * Read venue-wide configuration (`GET /api/v1/systemConfig`, public).
+   * The integrator fee caps live here; they bound what an
+   * `ApproveIntegrator` approval may request and what any order may
+   * charge.
+   *
+   * @returns System config payload.
+   */
+  async getSystemConfig(): Promise<LighterSystemConfig> {
+    return await this.#get<LighterSystemConfig>(
+      '/api/v1/systemConfig',
+      ResponseStructs.systemConfig,
     );
   }
 

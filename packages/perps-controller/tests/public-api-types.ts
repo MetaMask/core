@@ -374,6 +374,12 @@ export type NativeEditConsumerContracts = [
         price: number,
         triggerPrice: number,
         nonce: number,
+        // Optional trailing integrator attribution: the partner account the
+        // fee accrues to and the per-side fee ticks, appended by the pinned
+        // signer only when a fee is charged.
+        integratorAccountIndex?: number,
+        integratorTakerFee?: number,
+        integratorMakerFee?: number,
       ]
     >
   >,
