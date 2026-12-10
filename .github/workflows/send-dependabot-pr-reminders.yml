@@ -5,13 +5,12 @@ on:
     - cron: '0 14 * * 1' # Every Monday at 14:00 UTC
   workflow_dispatch:
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   remind:
     name: Send Dependabot PR Reminders
-    if: github.repository == 'MetaMask/core'
+    if: ${{ !github.event.repository.fork }}
     runs-on: ubuntu-latest
     environment: default-branch
     permissions:
