@@ -216,9 +216,9 @@ describe('lighterConfig', () => {
       expect(
         lighterPolicy.LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES,
       ).toStrictEqual(expect.arrayContaining(indexes));
-      expect(
-        lighterPolicy.LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES,
-      ).toHaveLength(indexes.length);
+      expect(lighterPolicy.LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES).toHaveLength(
+        indexes.length,
+      );
       // One wallet per client: no duplicates, no client left out.
       expect(new Set(indexes).size).toBe(indexes.length);
     });
