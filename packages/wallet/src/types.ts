@@ -28,12 +28,14 @@ import type { SubscriptionControllerInstanceOptions } from './initialization/ins
 import type { SubscriptionServiceInstanceOptions } from './initialization/instances/subscription-service/types.js';
 import type { TransactionControllerInstanceOptions } from './initialization/instances/transaction-controller/types.js';
 import type { AnyInitializationConfiguration } from './initialization/types.js';
+import type { RpcOptions } from './json-rpc/types.js';
 
 export type WalletOptions = {
   messenger?: RootMessenger<DefaultActions, DefaultEvents>;
   state?: Record<string, Record<string, Json> | undefined>;
   initializationConfigurations?: AnyInitializationConfiguration[];
   instanceOptions: InstanceSpecificOptions;
+  rpcOptions?: RpcOptions;
 };
 
 export type InstanceSpecificOptions = {

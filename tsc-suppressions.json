@@ -1148,9 +1148,6 @@
     },
     "TS2740": {
       "count": 1
-    },
-    "TS2741": {
-      "count": 1
     }
   },
   "packages/wallet/src/initialization/instances/claims-controller/claims-controller.test.ts": {

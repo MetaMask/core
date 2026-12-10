@@ -33,6 +33,12 @@
       "path": "../base-controller/tsconfig.build.json"
     },
     {
+      "path": "../chain-agnostic-permission/tsconfig.build.json"
+    },
+    {
+      "path": "../json-rpc-engine/tsconfig.build.json"
+    },
+    {
       "path": "../connectivity-controller/tsconfig.build.json"
     },
     {
@@ -97,6 +103,12 @@
     },
     {
       "path": "../core-backend/tsconfig.build.json"
+    },
+    {
+      "path": "../json-rpc-middleware-stream/tsconfig.build.json"
+    },
+    {
+      "path": "../multichain-api-middleware/tsconfig.build.json"
     }
   ],
   "include": ["../../types", "./src"]

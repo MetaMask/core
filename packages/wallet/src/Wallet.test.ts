@@ -11,6 +11,7 @@ import {
 import { CONNECTIVITY_STATUSES } from '@metamask/connectivity-controller';
 import { LoggingController, LogType } from '@metamask/logging-controller';
 import { Messenger } from '@metamask/messenger';
+import ObjectMultiplex from '@metamask/object-multiplex';
 import {
   PermissionController,
   SubjectMetadataController,
@@ -22,75 +23,21 @@ import {
   ShieldController,
 } from '@metamask/shield-controller';
 import { SignatureController } from '@metamask/signature-controller';
-import { InMemoryStorageAdapter } from '@metamask/storage-service';
 import { Json } from '@metamask/utils';
+import { pipeline } from 'readable-stream';
 import { describe, expect, it, vi } from 'vitest';
 
 import MockEncryptor from '../../keyring-controller/tests/mocks/mockEncryptor.js';
+import {
+  createStreamPair,
+  getInstanceOptions,
+  setupWallet,
+  TEST_PASSWORD,
+  TEST_SRP,
+} from '../tests/test-utils.js';
 import * as initializationModule from './initialization/initialization.js';
-import { AlwaysOnlineAdapter } from './initialization/instances/connectivity-controller/always-online-adapter.js';
-import type { WalletOptions } from './types.js';
 import { importSecretRecoveryPhrase } from './utilities.js';
 import { Wallet } from './Wallet.js';
-
-const TEST_SRP = 'test test test test test test test test test test test ball';
-const TEST_PASSWORD = 'testpass';
-
-const REMOTE_FEATURE_FLAG_OPTIONS = {
-  clientConfigApiService: {
-    fetchRemoteFeatureFlags: async (): Promise<{
-      remoteFeatureFlags: Record<string, boolean>;
-      cacheTimestamp: number;
-    }> => ({ remoteFeatureFlags: {}, cacheTimestamp: Date.now() }),
-  },
-};
-
-const TEST_ANALYTICS_ID = '11111111-1111-4111-8111-111111111111';
-
-function getInstanceOptions(): WalletOptions['instanceOptions'] {
-  return {
-    analyticsController: {
-      platformAdapter: {
-        track: vi.fn(),
-        identify: vi.fn(),
-        view: vi.fn(),
-        onSetupCompleted: vi.fn(),
-      },
-      analyticsId: TEST_ANALYTICS_ID,
-    },
-    connectivityController: {
-      connectivityAdapter: new AlwaysOnlineAdapter(),
-    },
-    gasFeeController: {
-      clientId: 'test',
-    },
-    networkController: {
-      infuraProjectId: 'fake-infura-project-id',
-    },
-    selectedNetworkController: {
-      domainProxyMap: new Map(),
-    },
-    storageService: {
-      storage: new InMemoryStorageAdapter(),
-    },
-    remoteFeatureFlagController: REMOTE_FEATURE_FLAG_OPTIONS,
-    claimsService: { baseUrl: 'https://claims.test' },
-    shieldApiService: { baseUrl: 'https://shield.test' },
-    subscriptionService: { baseUrl: 'https://subscription.test' },
-  };
-}
-
-async function setupWallet(
-  instanceOptions: Partial<WalletOptions['instanceOptions']> = {},
-): Promise<Wallet> {
-  const wallet = new Wallet({
-    instanceOptions: { ...getInstanceOptions(), ...instanceOptions },
-  });
-
-  await importSecretRecoveryPhrase(wallet, TEST_PASSWORD, TEST_SRP);
-
-  return wallet;
-}
 
 describe('Wallet', () => {
   it('exposes state', async () => {
@@ -271,6 +218,138 @@ describe('Wallet', () => {
           'Validation of "NetworkController" state failed. Not throwing because strict mode is not enabled. The reported error is: At path: selectedNetworkClientId -- Expected a string, but received: undefined',
       }),
     );
+  });
+
+  describe('connectProviderRpc', () => {
+    it('responds to JSON-RPC requests sent over the EIP-1193 API', async () => {
+      const wallet = await setupWallet();
+      await wallet.init();
+
+      const [clientStream, walletStream] = createStreamPair();
+
+      wallet.connectProviderRpc({
+        origin: 'https://example.com',
+        stream: walletStream,
+        subjectType: SubjectType.Website,
+      });
+
+      const clientMux = new ObjectMultiplex();
+      pipeline(clientStream, clientMux, clientStream, () => undefined);
+      const providerChannel = clientMux.createStream('metamask-provider');
+
+      const response = new Promise((resolve) => {
+        providerChannel.once('data', resolve);
+      });
+
+      providerChannel.write({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'eth_chainId',
+        params: [],
+      });
+
+      expect(await response).toStrictEqual({
+        jsonrpc: '2.0',
+        id: 1,
+        result: expect.stringMatching(/^0x[0-9a-f]+$/u),
+      });
+    });
+
+    it('creates a session and responds to JSON-RPC requests sent over the CAIP API', async () => {
+      const wallet = await setupWallet();
+      await wallet.init();
+
+      const origin = 'https://example.com';
+      const [clientStream, walletStream] = createStreamPair();
+
+      wallet.connectProviderRpc({
+        origin,
+        stream: walletStream,
+        subjectType: SubjectType.Website,
+      });
+
+      // Approve the permission request as soon as it is created.
+      wallet.messenger.subscribe(
+        'ApprovalController:stateChange',
+        // oxlint-disable-next-line typescript/no-misused-promises
+        async (state) => {
+          for (const { id, requestData } of Object.values(
+            state.pendingApprovals,
+          )) {
+            await wallet.messenger.call(
+              'ApprovalController:acceptRequest',
+              id,
+              {
+                metadata: requestData?.metadata,
+                permissions: requestData?.permissions,
+              },
+            );
+          }
+        },
+      );
+
+      const clientMux = new ObjectMultiplex();
+      pipeline(clientStream, clientMux, clientStream, () => undefined);
+      const providerChannel = clientMux.createStream(
+        'metamask-multichain-provider',
+      );
+
+      const createSessionResponse = new Promise((resolve) => {
+        providerChannel.once('data', resolve);
+      });
+
+      providerChannel.write({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'wallet_createSession',
+        params: {
+          optionalScopes: {
+            'eip155:1': {
+              methods: ['eth_chainId'],
+              notifications: [],
+            },
+          },
+        },
+      });
+
+      expect(await createSessionResponse).toStrictEqual({
+        jsonrpc: '2.0',
+        id: 1,
+        result: {
+          sessionProperties: expect.any(Object),
+          sessionScopes: {
+            'eip155:1': expect.objectContaining({
+              methods: expect.arrayContaining(['eth_chainId']),
+            }),
+          },
+        },
+      });
+      expect(
+        wallet.messenger.call('PermissionController:hasPermissions', origin),
+      ).toBe(true);
+
+      const invokeMethodResponse = new Promise((resolve) => {
+        providerChannel.once('data', resolve);
+      });
+
+      providerChannel.write({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'wallet_invokeMethod',
+        params: {
+          scope: 'eip155:1',
+          request: {
+            method: 'eth_chainId',
+          },
+        },
+      });
+
+      expect(await invokeMethodResponse).toStrictEqual({
+        jsonrpc: '2.0',
+        id: 2,
+        result: expect.stringMatching(/^0x[0-9a-f]+$/u),
+      });
+    });
   });
 
   describe('AccountsController', () => {
