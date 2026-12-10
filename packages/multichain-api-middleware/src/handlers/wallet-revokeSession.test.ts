@@ -68,7 +68,7 @@ const createMockedHandler = () => {
       response,
       next,
       end,
-      {},
+      undefined as never,
       messenger,
     );
 

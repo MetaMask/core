@@ -148,7 +148,7 @@ async function handleWalletRevokeSession(
   response: PendingJsonRpcResponse<Json>,
   _next: JsonRpcEngineNextCallback,
   end: JsonRpcEngineEndCallback,
-  _hooks: Record<string, never>,
+  _hooks: never,
   messenger: WalletRevokeSessionMessenger,
 ) {
   try {
