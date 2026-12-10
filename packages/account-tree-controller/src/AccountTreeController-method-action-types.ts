@@ -143,8 +143,9 @@ export type AccountTreeControllerGetAccountContextAction = {
 
 /**
  * Gets an account's context by its address in the account tree.
+ * EVM addresses are matched case-insensitively.
  *
- * @param address - Account address as stored on the account.
+ * @param address - Account address.
  * @returns The account context if found, undefined otherwise.
  */
 export type AccountTreeControllerGetAccountContextByAddressAction = {

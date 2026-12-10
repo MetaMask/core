@@ -1475,6 +1475,20 @@ describe('AccountTreeController', () => {
   });
 
   describe('getAccountContextByAddress', () => {
+    it('resolves a checksummed EVM address against a lowercase account address', () => {
+      const address = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
+      const account = { ...MOCK_HD_ACCOUNT_1, address: address.toLowerCase() };
+      const { controller } = setup({
+        accounts: [account],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      controller.init();
+
+      const context = controller.getAccountContext(account.id);
+      expect(context).toBeDefined();
+      expect(controller.getAccountContextByAddress(address)).toBe(context);
+    });
+
     it('looks up an address through the messenger without querying AccountsController', () => {
       const { controller, messenger, mocks } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],

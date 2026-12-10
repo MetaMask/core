@@ -14,7 +14,7 @@ import type { TraceCallback } from '@metamask/controller-utils';
 import type { EntropySourceId } from '@metamask/keyring-api';
 import { isEvmAccountType } from '@metamask/keyring-api';
 import type { InternalAccount } from '@metamask/keyring-internal-api';
-import { assert, isCaipChainId } from '@metamask/utils';
+import { assert, isCaipChainId, isHexChecksumAddress } from '@metamask/utils';
 import type { CaipChainId } from '@metamask/utils';
 
 import type { BackupAndSyncEmitAnalyticsEventParams } from './backup-and-sync/analytics/index.js';
@@ -1112,12 +1112,15 @@ export class AccountTreeController extends BaseController<
 
   /**
    * Gets an account's context by its address in the account tree.
+   * EVM addresses are matched case-insensitively.
    *
-   * @param address - Account address as stored on the account.
+   * @param address - Account address.
    * @returns The account context if found, undefined otherwise.
    */
   getAccountContextByAddress(address: string): AccountContext | undefined {
-    const accountId = this.#addressToAccountId.get(address);
+    const accountId = this.#addressToAccountId.get(
+      this.#getAddressKey(address),
+    );
     return accountId === undefined
       ? undefined
       : this.getAccountContext(accountId);
@@ -1129,8 +1132,20 @@ export class AccountTreeController extends BaseController<
    * @param account - Account to index.
    */
   #indexAccountAddress(account: InternalAccount): void {
-    this.#addressToAccountId.set(account.address, account.id);
-    this.#accountIdToAddress.set(account.id, account.address);
+    const address = this.#getAddressKey(account.address);
+    this.#addressToAccountId.set(address, account.id);
+    this.#accountIdToAddress.set(account.id, address);
+  }
+
+  /**
+   * Normalizes EVM addresses without changing case-sensitive addresses.
+   *
+   * @param address - Account address.
+   * @returns The address key used by the index.
+   */
+  #getAddressKey(address: string): string {
+    // isHexChecksumAddress accepts any casing of the hex digits after 0x.
+    return isHexChecksumAddress(address) ? address.toLowerCase() : address;
   }
 
   /**
