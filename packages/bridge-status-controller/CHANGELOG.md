@@ -7,22 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
+### Added
 
-- Bump `@metamask/transaction-pay-controller` from `^35.0.0` to `^35.0.2` ([#12069](https://github.com/MetaMask/core/pull/12069), [#12080](https://github.com/MetaMask/core/pull/12080))
-- Bump `@metamask/money-account-utils` from `^2.2.1` to `^2.3.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
-
-## [80.1.1]
-
-### Changed
-
-- Bump `@metamask/transaction-pay-controller` from `^34.1.0` to `^35.0.0` ([#12060](https://github.com/MetaMask/core/pull/12060))
+- Add XRPL swap and bridge submission using the Bridge API's `trade.txHex` payload and both asset IDs required by the Snap. Poll the Bridge API for settlement, including for same-chain swaps. ([#12026](https://github.com/MetaMask/core/pull/12026))
 
 ## [80.1.0]
 
 ### Added
 
-- Add XRPL swap and bridge submission using the Bridge API's `trade.txHex` payload and both asset IDs required by the Snap. Poll the Bridge API for settlement, including for same-chain swaps. ([#12026](https://github.com/MetaMask/core/pull/12026)) ([#12026](https://github.com/MetaMask/core/pull/12026))
 - Export existing history entry matcher utils: `getMatchingHistoryEntryForTxMeta`, `getMatchingHistoryEntryForApprovalTxMeta`, `getMatchingHistoryEntryForDepositTxMeta`, `getMatchingHistoryEntryForWithdrawTxMeta` ([#11923](https://github.com/MetaMask/core/pull/11923))
 
 ### Changed
@@ -1877,8 +1869,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#5317](https://github.com/MetaMask/core/pull/5317))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.1.1...HEAD
-[80.1.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.1.0...@metamask/bridge-status-controller@80.1.1
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.1.0...HEAD
 [80.1.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.0.1...@metamask/bridge-status-controller@80.1.0
 [80.0.1]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@80.0.0...@metamask/bridge-status-controller@80.0.1
 [80.0.0]: https://github.com/MetaMask/core/compare/@metamask/bridge-status-controller@79.0.3...@metamask/bridge-status-controller@80.0.0

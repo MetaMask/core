@@ -3550,7 +3550,7 @@ describe('BridgeStatusController', () => {
       );
     });
 
-    it('polls an XRPL swap using the Snap transaction hash without completing at broadcast', async () => {
+    it('settles an XRPL swap by polling the Snap transaction hash, not through a Snap event', async () => {
       const sourceAsset = getNativeAssetForChainId(ChainId.XRPL);
       const destAssetId = 'xrpl:0/token:USD.rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh';
       const txHex = '120000abCD';
@@ -3566,7 +3566,10 @@ describe('BridgeStatusController', () => {
         .mockResolvedValue({ status: StatusTypes.COMPLETE, srcChain });
 
       await withController(
-        { mockMessengerCall, options: { fetchFn } },
+        {
+          mockMessengerCall,
+          options: { fetchFn, isQuoteStatusManagerEnabled: () => true },
+        },
         async ({
           controller,
           rootMessenger,
@@ -3579,6 +3582,7 @@ describe('BridgeStatusController', () => {
               quoteResponses: [
                 {
                   ...mockQuoteResponse,
+                  quoteId: 'xrpl-quote-id',
                   trade: { txHex },
                   quote: {
                     ...mockQuoteResponse.quote,
@@ -3591,6 +3595,7 @@ describe('BridgeStatusController', () => {
                   },
                 },
               ],
+              inputPrimaryDenomination: 'token_amount',
               isStxEnabled: false,
             },
           );
@@ -3628,8 +3633,39 @@ describe('BridgeStatusController', () => {
             expect.anything(),
           );
 
-          await controller._executePoll({ bridgeTxMetaId: transactionId });
+          expect(
+            controller.state.txHistory[transactionId].reportedSubmittedTxHash,
+          ).toBe(transactionId);
+          const reportFinalisedSpy = vi.spyOn(
+            QuoteStatusManager.prototype,
+            'reportFinalised',
+          );
+          try {
+            rootMessenger.publish(
+              'MultichainTransactionsController:transactionConfirmed',
+              { id: transactionId } as never,
+            );
+            expect(reportFinalisedSpy).not.toHaveBeenCalled();
 
+            await controller._executePoll({ bridgeTxMetaId: transactionId });
+
+            expect(reportFinalisedSpy).toHaveBeenCalledExactlyOnceWith(
+              transactionId,
+              true,
+              ChainId.XRPL,
+              transactionId,
+            );
+          } finally {
+            reportFinalisedSpy.mockRestore();
+          }
+
+          expect(mockMessengerCall).toHaveBeenCalledWith(
+            'BridgeController:trackUnifiedSwapBridgeEvent',
+            UnifiedSwapBridgeEventName.Completed,
+            expect.objectContaining({
+              input_primary_denomination: 'token_amount',
+            }),
+          );
           expect(fetchFn).toHaveBeenCalledWith(
             expect.stringContaining(`srcTxHash=${transactionId}&`),
             expect.anything(),
