@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Add optional `address` parameter to `GetExchangeAccountStatusParams` so `getExchangeAccountStatus` and `LighterProvider` can check registration for a specific account instead of the active session account. ([#TBD](https://github.com/MetaMask/core/pull/TBD))
 - Add `LighterClientService.changeAccountTier`: move an account to another tier with `POST /api/v1/changeAccountTier`, form-encoded and authenticated with the account's own auth token. The request tier must carry a venue-confirmed `new_tier` value (the MetaMask Base tier's value is `metamask`); tiers without one are refused locally. The tier mapping now classifies the venue's `metamask` tier value as `metamask_base`. ([#12063](https://github.com/MetaMask/core/pull/12063))
 
 - Add optional `providerId` attribution to aggregated funding and ledger updates, and expose the attribution on `UserHistoryItem`. ([#11986](https://github.com/MetaMask/core/pull/11986))

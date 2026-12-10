@@ -2897,6 +2897,12 @@ export class LighterProvider implements PerpsProvider {
       );
       return response.accounts[0];
     }
+    return await this.#lookupMasterAccountByL1Address(address);
+  }
+
+  async #lookupMasterAccountByL1Address(
+    address: string,
+  ): Promise<LighterAccountSummary | undefined> {
     try {
       const { subAccounts } =
         await this.#clientService.getAccountsByL1Address(address);
@@ -2925,12 +2931,15 @@ export class LighterProvider implements PerpsProvider {
   }
 
   /**
-   * @param params - Lighter provider route.
+   * @param params - Lighter provider route and optional account address.
    * @returns Registration status and the registered wallet's master index.
    */
   async getExchangeAccountStatus(
     params: GetExchangeAccountStatusParams,
   ): Promise<ExchangeAccountStatus> {
+    if (params.address !== undefined) {
+      return await this.#getExchangeAccountStatusForAddress(params.address);
+    }
     this.#ensureSessionBinding();
     const generation = this.#sessionGeneration;
     let accountIndex: number | null;
@@ -2952,6 +2961,34 @@ export class LighterProvider implements PerpsProvider {
       : { registered: true, accountIndex };
   }
 
+  async #getExchangeAccountStatusForAddress(
+    address: string,
+  ): Promise<ExchangeAccountStatus> {
+    const targetAddress = address.trim();
+    if (targetAddress.length === 0) {
+      throw new Error(
+        'Exchange account status lookup requires a non-empty address',
+      );
+    }
+    if (this.#isDisconnected) {
+      throw new LighterSessionCancelledError(
+        'the Lighter provider was disconnected',
+      );
+    }
+    const master = await this.#lookupMasterAccountByL1Address(targetAddress);
+    if (this.#isDisconnected) {
+      throw new LighterSessionCancelledError(
+        'the Lighter provider was disconnected',
+      );
+    }
+    if (master === undefined) {
+      return { registered: false };
+    }
+    this.#assertTradingAccount(master.accountType);
+    this.#assertAccountOwnership(master, targetAddress.toLowerCase());
+    return { registered: true, accountIndex: master.index };
+  }
+
   /**
    * Account index notify-perps watches for this wallet: the master (lowest)
    * account, the one the provider always trades with.
@@ -2965,10 +3002,12 @@ export class LighterProvider implements PerpsProvider {
   /**
    * Verify venue identity before caching it or recording recovery authority.
    *
-   * @param account - Venue account returned for the bound wallet.
+   * @param account - Venue account returned for the wallet.
+   * @param expectedAddress - Lowercased explicit owner address, or omit to check the bound session wallet.
    */
   #assertAccountOwnership(
     account: LighterAccountSummary | undefined,
+    expectedAddress?: string,
   ): asserts account is LighterAccountSummary {
     if (
       account === undefined ||
@@ -2980,6 +3019,7 @@ export class LighterProvider implements PerpsProvider {
       );
     }
     if (
+      expectedAddress === undefined &&
       this.#configuredAccountIndex !== undefined &&
       account.index !== this.#configuredAccountIndex
     ) {
@@ -2987,9 +3027,12 @@ export class LighterProvider implements PerpsProvider {
         `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} account index does not match the configured account`,
       );
     }
-    if (account.l1Address.toLowerCase() !== this.#boundAddress) {
+    const ownerAddress = expectedAddress ?? this.#boundAddress;
+    if (account.l1Address.toLowerCase() !== ownerAddress) {
       throw new Error(
-        `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} account is not owned by the selected wallet address`,
+        `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} account is not owned by the ${
+          expectedAddress === undefined ? 'selected wallet' : 'requested'
+        } address`,
       );
     }
   }

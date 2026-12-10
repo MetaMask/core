@@ -667,7 +667,7 @@ export class AggregatedPerpsProvider implements PerpsProvider {
   }
 
   /**
-   * @param params - Explicit venue to check, independent of the default route.
+   * @param params - Explicit venue and optional account address to check, independent of the default route.
    * @returns The venue's registration status.
    */
   async getExchangeAccountStatus(

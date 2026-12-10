@@ -3886,10 +3886,14 @@ export type GetAccountSupportParams = {
   providerId?: PerpsProviderType;
 };
 
-/** Selects the venue whose registration should be checked. */
-export type GetExchangeAccountStatusParams = { providerId: PerpsProviderType };
+/** Selects the venue and optional account address whose registration should be checked. */
+export type GetExchangeAccountStatusParams = {
+  /** Account address to check; defaults to the active session account. */
+  address?: string;
+  providerId: PerpsProviderType;
+};
 
-/** The selected wallet's venue registration and, when applicable, master index. */
+/** A wallet's venue registration and, when applicable, master index. */
 export type ExchangeAccountStatus =
   | { registered: true; accountIndex?: number }
   | { registered: false };
@@ -3935,7 +3939,8 @@ export type PerpsProvider = {
   ): Promise<PerpsAccountSupport>;
 
   /**
-   * Check the selected wallet’s venue registration once, without signing.
+   * Check a wallet’s venue registration once, without signing.
+   * Defaults to the active session account when `params.address` is omitted.
    * Omit this hook for venues with no registration step.
    */
   getExchangeAccountStatus?(
