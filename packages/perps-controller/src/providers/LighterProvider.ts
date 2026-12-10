@@ -2937,10 +2937,19 @@ export class LighterProvider implements PerpsProvider {
   async getExchangeAccountStatus(
     params: GetExchangeAccountStatusParams,
   ): Promise<ExchangeAccountStatus> {
-    if (params.address !== undefined) {
-      return await this.#getExchangeAccountStatusForAddress(params.address);
+    const targetAddress = params.address?.trim();
+    if (targetAddress === '') {
+      throw new Error(
+        'Exchange account status lookup requires a non-empty address',
+      );
     }
     this.#ensureSessionBinding();
+    if (
+      targetAddress !== undefined &&
+      targetAddress.toLowerCase() !== this.#boundAddress
+    ) {
+      return await this.#getExchangeAccountStatusForAddress(targetAddress);
+    }
     const generation = this.#sessionGeneration;
     let accountIndex: number | null;
     try {
@@ -2964,18 +2973,12 @@ export class LighterProvider implements PerpsProvider {
   async #getExchangeAccountStatusForAddress(
     address: string,
   ): Promise<ExchangeAccountStatus> {
-    const targetAddress = address.trim();
-    if (targetAddress.length === 0) {
-      throw new Error(
-        'Exchange account status lookup requires a non-empty address',
-      );
-    }
     if (this.#isDisconnected) {
       throw new LighterSessionCancelledError(
         'the Lighter provider was disconnected',
       );
     }
-    const master = await this.#lookupMasterAccountByL1Address(targetAddress);
+    const master = await this.#lookupMasterAccountByL1Address(address);
     if (this.#isDisconnected) {
       throw new LighterSessionCancelledError(
         'the Lighter provider was disconnected',
@@ -2985,7 +2988,7 @@ export class LighterProvider implements PerpsProvider {
       return { registered: false };
     }
     this.#assertTradingAccount(master.accountType);
-    this.#assertAccountOwnership(master, targetAddress.toLowerCase());
+    this.#assertAccountOwnership(master, address.toLowerCase());
     return { registered: true, accountIndex: master.index };
   }
 

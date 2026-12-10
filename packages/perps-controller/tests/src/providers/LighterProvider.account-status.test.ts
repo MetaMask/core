@@ -571,6 +571,64 @@ describe('Lighter exchange account status', () => {
     await provider.disconnect();
   });
 
+  it('uses the session cache when an explicit address matches the bound account case-insensitively', async () => {
+    const { provider, clientInstance } = streamProvider();
+    clientInstance.getAccountsByL1Address.mockResolvedValueOnce({
+      subAccounts: [ACCOUNT],
+    });
+
+    expect(
+      await provider.getExchangeAccountStatus({
+        ...route,
+        address: ACCOUNT.l1Address.toLowerCase(),
+      }),
+    ).toStrictEqual({
+      registered: true,
+      accountIndex: ACCOUNT.index,
+    });
+    expect(
+      await provider.getExchangeAccountStatus({
+        ...route,
+        address: `0x${ACCOUNT.l1Address.slice(2).toUpperCase()}`,
+      }),
+    ).toStrictEqual({
+      registered: true,
+      accountIndex: ACCOUNT.index,
+    });
+    expect(await provider.getExchangeAccountStatus(route)).toStrictEqual({
+      registered: true,
+      accountIndex: ACCOUNT.index,
+    });
+    expect(clientInstance.getAccountsByL1Address).toHaveBeenCalledTimes(1);
+  });
+
+  it('honors configuredAccountIndex and caches when an explicit address matches the bound account case-insensitively', async () => {
+    const { provider, clientInstance } = buildProvider();
+
+    expect(
+      await provider.getExchangeAccountStatus({
+        ...route,
+        address: ACCOUNT.l1Address.toLowerCase(),
+      }),
+    ).toStrictEqual({
+      registered: true,
+      accountIndex: ACCOUNT.index,
+    });
+    expect(
+      await provider.getExchangeAccountStatus({
+        ...route,
+        address: ACCOUNT.l1Address,
+      }),
+    ).toStrictEqual({
+      registered: true,
+      accountIndex: ACCOUNT.index,
+    });
+    expect(clientInstance.getAccountByIndex).toHaveBeenCalledExactlyOnceWith(
+      ACCOUNT.index,
+    );
+    expect(clientInstance.getAccountsByL1Address).not.toHaveBeenCalled();
+  });
+
   it('ignores configuredAccountIndex and active account switches for an explicit address', async () => {
     const explicitAddress = '0xAbCdEf1234567890AbCdEf1234567890AbCdEf12';
     const pending = createDeferred<
