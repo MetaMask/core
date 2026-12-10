@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Align `fetchInterestHistory`, `fetchApyHistory`, and `fetchVaultComposition` cache keys with their Messenger argument shapes, and use a 15-minute stale time for interest history ([#12088](https://github.com/MetaMask/core/pull/12088))
+- Allow vault composition yield breakdowns to preserve unrecognized `unavailable_reason` values returned by the API ([#12088](https://github.com/MetaMask/core/pull/12088))
 
 ## [2.6.0]
 

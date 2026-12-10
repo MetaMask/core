@@ -365,12 +365,12 @@ const VaultCompositionReconciliationStruct = type({
   warning: nullable(string()),
 });
 
-const VaultCompositionYieldBreakdownUnavailableReasonStruct = enums([
-  'missing_boundary_rate',
-  'insufficient_snapshots',
-  'non_positive_headline',
-  'breakdown_error',
-]);
+const VaultCompositionYieldBreakdownUnavailableReasonStruct = openString<
+  | 'missing_boundary_rate'
+  | 'insufficient_snapshots'
+  | 'non_positive_headline'
+  | 'breakdown_error'
+>('vault composition yield breakdown unavailable reason');
 
 export const VaultCompositionYieldBreakdownStruct = union([
   type({

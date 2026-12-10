@@ -2009,6 +2009,32 @@ describe('MoneyAccountApiDataService', () => {
       service.destroy();
     });
 
+    it('accepts unknown yield breakdown unavailable reasons', async () => {
+      const { service } = createService(Env.DEV);
+      const response = {
+        ...MOCK_VAULT_COMPOSITION_RESPONSE,
+        yield_breakdown: {
+          status: 'unavailable' as const,
+          unavailable_reason: 'future_reason_from_server',
+          window_start: null,
+          window_end: null,
+          headline_net_rate: null,
+          organic_net_rate: null,
+          incentives_residual_rate: null,
+          organic_snapshots_in_window: 3,
+        },
+      };
+
+      nock(MONEY_ACCOUNT_API_URL_MAP[Env.DEV])
+        .get(`/v1/vaults/${MOCK_VAULT_ADDRESS}/composition`)
+        .reply(200, response);
+
+      const result = await service.fetchVaultComposition(MOCK_VAULT_ADDRESS);
+
+      expect(result).toStrictEqual(response);
+      service.destroy();
+    });
+
     it('rejects a composition response without yield breakdown', async () => {
       const { service } = createService(Env.DEV);
       const response = Object.fromEntries(
