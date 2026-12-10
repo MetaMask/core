@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add XRPL account type (`xrpl:account`) to `ACCOUNT_TYPE_TO_SORT_ORDER` ([#12058](https://github.com/MetaMask/core/pull/12058))
+
 ### Changed
 
 - Bump `@metamask/utils` from `^12.0.0` to `^12.1.0` ([#11107](https://github.com/MetaMask/core/pull/11107), [#11474](https://github.com/MetaMask/core/pull/11474), [#11796](https://github.com/MetaMask/core/pull/11796))
