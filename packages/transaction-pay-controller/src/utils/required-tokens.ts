@@ -15,11 +15,10 @@ import {
   computeTokenAmounts,
   getAssetFiatRate,
   getAssetInfo,
-  getEvmAsset,
   getTokenBalance,
   getTokenFiatRate,
   getTokenInfo,
-  isPerpsBalanceAsset,
+  isNonEvmAsset,
 } from './token.js';
 
 const log = createModuleLogger(projectLogger, 'required-tokens');
@@ -235,23 +234,6 @@ function getRequiredTokenData(
     info: getTokenInfo(messenger, tokenAddress, chainId),
     tokenBalance: getTokenBalance(messenger, from, chainId, tokenAddress),
   };
-}
-
-/**
- * Check if a declared asset is a non-EVM asset in `AssetsController`, such as
- * a Solana token, rather than a perps balance.
- *
- * @param assetId - CAIP-19 asset type, if any.
- * @returns Whether the asset is a non-EVM asset.
- */
-function isNonEvmAsset(
-  assetId: CaipAssetType | undefined,
-): assetId is CaipAssetType {
-  if (!assetId || getEvmAsset(assetId)) {
-    return false;
-  }
-
-  return !isPerpsBalanceAsset(assetId);
 }
 
 /**

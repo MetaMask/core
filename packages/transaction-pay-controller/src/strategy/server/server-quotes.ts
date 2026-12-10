@@ -54,8 +54,8 @@ import { resolveQuoteRecipient } from '../../utils/quote-recipient.js';
 import {
   buildCaipAssetType,
   getEvmQuoteSource,
-  getEvmAsset,
   getTokenFiatRate,
+  isNonEvmAsset,
   isPerpsBalanceAsset,
 } from '../../utils/token.js';
 import { getQuotePricing, TradeType } from '../../utils/trade-type.js';
@@ -606,15 +606,9 @@ function getNonEvmTargetAssetId(
 ): CaipAssetType | undefined {
   const { targetAssetIdOverride } = request;
 
-  if (
-    !targetAssetIdOverride ||
-    getEvmAsset(targetAssetIdOverride) ||
-    isPerpsBalanceAsset(targetAssetIdOverride)
-  ) {
-    return undefined;
-  }
-
-  return targetAssetIdOverride;
+  return isNonEvmAsset(targetAssetIdOverride)
+    ? targetAssetIdOverride
+    : undefined;
 }
 
 /**

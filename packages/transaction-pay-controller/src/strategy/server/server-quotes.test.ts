@@ -82,6 +82,7 @@ vi.mock(import('../../utils/token.js'), async (importOriginal) =>
     'getEvmAsset',
     'getEvmQuoteSource',
     'isHyperliquidAsset',
+    'isNonEvmAsset',
     'isPerpsBalanceAsset',
   ]),
 );
