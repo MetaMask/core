@@ -804,35 +804,49 @@ export const LIGHTER_API_ERROR_INTEGRATOR_FEE_EXCEEDS_SYSTEM = 21152;
 export const LIGHTER_API_ERROR_INTEGRATOR_FREE_TIER = 21520;
 
 /**
- * How many orders one account's integrator-fee placement record retains.
- * The record exists so a native edit re-signs the SAME attribution the
- * order was created with; the venue's order rows do not expose
- * integrator fields, so once an entry is evicted an edit of that order
- * falls back to the fee-free signature the venue itself would apply.
+ * How many orders one account's integrator-fee placement record retains,
+ * newest last. The record exists so a native edit re-signs the SAME
+ * attribution the order was created with; the venue's order rows do not
+ * expose integrator fields, so once an entry is evicted an edit of that
+ * order falls back to the fee-free signature the venue itself would apply.
  */
 export const LIGHTER_INTEGRATOR_FEE_RECORD_LIMIT = 64;
 
 /**
- * Validate a parsed integrator-fee placement record's per-order entry.
+ * One order's integrator attribution, as recorded at placement so a later
+ * native edit re-signs the SAME attribution. Fee ticks may be zero: a side
+ * the resolver waived (or floored to nothing) still carries the collector
+ * attribution the order was signed with.
+ */
+export type LighterIntegratorFeeEntry = {
+  /** The order's client identity. */
+  clientOrderIndex: string;
+  integratorAccountIndex: number;
+  takerFeeTicks: number;
+  makerFeeTicks: number;
+};
+
+/**
+ * Validate a parsed integrator-fee placement record's entry.
  *
  * @param value - The parsed entry.
  * @returns Whether the entry is well-formed.
  */
-export function isLighterIntegratorFeeEntry(value: unknown): value is {
-  integratorAccountIndex: number;
-  takerFeeTicks: number;
-  makerFeeTicks: number;
-} {
+export function isLighterIntegratorFeeEntry(
+  value: unknown,
+): value is LighterIntegratorFeeEntry {
   if (typeof value !== 'object' || value === null) {
     return false;
   }
   const entry = value as Record<string, unknown>;
   return (
+    typeof entry.clientOrderIndex === 'string' &&
+    /^\d+$/u.test(entry.clientOrderIndex) &&
     Number.isSafeInteger(entry.integratorAccountIndex) &&
     (entry.integratorAccountIndex as number) > 0 &&
     Number.isSafeInteger(entry.takerFeeTicks) &&
-    (entry.takerFeeTicks as number) > 0 &&
+    (entry.takerFeeTicks as number) >= 0 &&
     Number.isSafeInteger(entry.makerFeeTicks) &&
-    (entry.makerFeeTicks as number) > 0
+    (entry.makerFeeTicks as number) >= 0
   );
 }

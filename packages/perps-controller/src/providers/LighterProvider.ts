@@ -126,6 +126,7 @@ import {
   isLighterOrderSizeDecimals,
   toLighterInteger,
 } from '../constants/lighterConfig.js';
+import type { LighterIntegratorFeeEntry } from '../constants/lighterConfig.js';
 import {
   createHistoryReadError,
   createTpslLegReplaceUnsupportedError,
@@ -568,18 +569,13 @@ type LighterIntegratorCaps = {
  * Durable per-order record of the integrator attribution an order was
  * signed with, so a native edit re-signs the SAME attribution instead of
  * silently re-pricing or stripping the order's fee. One document per
- * account holds a bounded map of client order ids.
+ * account holds an ordered list of entries — insertion order is placement
+ * order, so eviction drops the OLDEST orders (a keyed map would order
+ * integer-like ids numerically instead).
  */
 type LighterIntegratorFeeRecord = {
   version: 1;
-  orders: Record<
-    string,
-    {
-      integratorAccountIndex: number;
-      takerFeeTicks: number;
-      makerFeeTicks: number;
-    }
-  >;
+  orders: LighterIntegratorFeeEntry[];
 };
 
 /**
@@ -701,21 +697,10 @@ const parseLighterIntegratorFeeRecord = (
       return null;
     }
     const doc = parsed as Record<string, unknown>;
-    if (
-      doc.version !== 1 ||
-      typeof doc.orders !== 'object' ||
-      doc.orders === null
-    ) {
+    if (doc.version !== 1 || !Array.isArray(doc.orders)) {
       return null;
     }
-    const orders: LighterIntegratorFeeRecord['orders'] = {};
-    for (const [clientOrderIndex, entry] of Object.entries(
-      doc.orders as Record<string, unknown>,
-    )) {
-      if (isLighterIntegratorFeeEntry(entry)) {
-        orders[clientOrderIndex] = entry;
-      }
-    }
+    const orders = doc.orders.filter(isLighterIntegratorFeeEntry);
     return { version: 1, orders };
   } catch {
     return null;
@@ -7395,35 +7380,29 @@ export class LighterProvider implements PerpsProvider {
     const key = this.#integratorFeeRecordKey(accountIndex);
     try {
       const raw = await this.#deps.diskCache.getItem(key);
-      let doc: LighterIntegratorFeeRecord =
-        raw === null
-          ? { version: 1, orders: {} }
-          : (parseLighterIntegratorFeeRecord(raw) ?? {
-              version: 1,
-              orders: {},
-            });
-      doc = {
-        version: 1,
-        orders: {
-          ...doc.orders,
-          [String(clientOrderIndex)]: {
-            integratorAccountIndex: attribution.integratorAccountIndex,
-            takerFeeTicks: attribution.takerFeeTicks,
-            makerFeeTicks: attribution.makerFeeTicks,
-          },
-        },
+      const parsed = raw === null ? null : parseLighterIntegratorFeeRecord(raw);
+      const previousOrders = parsed?.orders ?? [];
+      const entry: LighterIntegratorFeeEntry = {
+        clientOrderIndex: String(clientOrderIndex),
+        integratorAccountIndex: attribution.integratorAccountIndex,
+        takerFeeTicks: attribution.takerFeeTicks,
+        makerFeeTicks: attribution.makerFeeTicks,
       };
-      // Newest wins: eviction keeps the document bounded.
-      const ids = Object.keys(doc.orders);
-      if (ids.length > LIGHTER_INTEGRATOR_FEE_RECORD_LIMIT) {
-        for (const stale of ids.slice(
-          0,
-          ids.length - LIGHTER_INTEGRATOR_FEE_RECORD_LIMIT,
-        )) {
-          delete doc.orders[stale];
-        }
-      }
-      await this.#deps.diskCache.setItem(key, JSON.stringify(doc));
+      // One entry per order (a re-signed id replaces its earlier entry),
+      // newest last; the oldest fall off the front of the bounded list.
+      const orders = previousOrders
+        .filter(
+          (candidate) => candidate.clientOrderIndex !== entry.clientOrderIndex,
+        )
+        .concat(entry)
+        .slice(-LIGHTER_INTEGRATOR_FEE_RECORD_LIMIT);
+      await this.#deps.diskCache.setItem(
+        key,
+        JSON.stringify({
+          version: 1,
+          orders,
+        } satisfies LighterIntegratorFeeRecord),
+      );
     } catch (error) {
       this.#deps.debugLogger.log(
         '[LighterProvider] integrator fee record write failed',
@@ -7451,8 +7430,10 @@ export class LighterProvider implements PerpsProvider {
         return null;
       }
       const doc = parseLighterIntegratorFeeRecord(raw);
-      const entry = doc?.orders[String(clientOrderIndex)];
-      if (!entry || !isLighterIntegratorFeeEntry(entry)) {
+      const entry = doc?.orders.find(
+        (candidate) => candidate.clientOrderIndex === String(clientOrderIndex),
+      );
+      if (!entry) {
         return null;
       }
       return {
@@ -10085,8 +10066,19 @@ export class LighterProvider implements PerpsProvider {
           throw error;
         }
         identity?.onDispatch?.();
-        const response: LighterSendTxResponse =
-          await this.#clientService.sendTx(txType, txInfo);
+        let response: LighterSendTxResponse;
+        try {
+          response = await this.#clientService.sendTx(txType, txInfo);
+        } catch (dispatchError) {
+          // A venue integrator refusal is the ONE coded failure that names
+          // this client's own fee state (tier or approval), so it invalidates
+          // that state for every signing site — batch, protection, probe and
+          // placement alike — before the caller sees the error.
+          if (this.#integratorFeeErrorCode(dispatchError) !== undefined) {
+            this.#onIntegratorFeeRefusal(dispatchError);
+          }
+          throw dispatchError;
+        }
         if (identity?.requireExecution) {
           // Transport acceptance cannot retire additive collateral intent.
           // Keep its durable record until its exact transaction executes.
@@ -10276,9 +10268,14 @@ export class LighterProvider implements PerpsProvider {
         entries.map((entry) => entry.kind),
         infos,
       );
-    } catch {
+    } catch (dispatchError) {
       // Even a coded HTTP 400 can mask a queued prefix. Only reconciliation
-      // may release these nonces; do not submit another chunk.
+      // may release these nonces; do not submit another chunk. A venue
+      // integrator refusal still names this client's own fee state, so it
+      // invalidates that state before the ambiguity protocol takes over.
+      if (this.#integratorFeeErrorCode(dispatchError) !== undefined) {
+        this.#onIntegratorFeeRefusal(dispatchError);
+      }
       return 0;
     }
     // A short array confirms only its prefix. An overlong response has no
@@ -14469,9 +14466,6 @@ export class LighterProvider implements PerpsProvider {
         ? `PARTIAL STATE: leverage for ${params.symbol} was already updated to ${String(params.leverage)}x before the order failed. `
         : '';
       const integratorErrorCode = this.#integratorFeeErrorCode(caughtError);
-      if (integratorErrorCode !== undefined) {
-        this.#onIntegratorFeeRefusal(caughtError);
-      }
       const failureResult: OrderResult = {
         success: false,
         error: `${partialPrefix}${wrappedError.message}`,
@@ -16210,6 +16204,11 @@ export class LighterProvider implements PerpsProvider {
       | typeof PERPS_ERROR_CODES.BATCH_CANCEL_FAILED
       | typeof PERPS_ERROR_CODES.BATCH_CLOSE_FAILED,
   ): string {
+    const integratorCode = this.#integratorFeeErrorCode(error);
+    if (integratorCode !== undefined) {
+      this.#onIntegratorFeeRefusal(error);
+      return integratorCode;
+    }
     const { message } = ensureError(error);
     if (isPerpsErrorCode(message)) {
       return message;
@@ -16965,9 +16964,6 @@ export class LighterProvider implements PerpsProvider {
           // or transport failures, or mutate a cancelled issuing session.
           if (journal) {
             const integratorErrorCode = this.#integratorFeeErrorCode(error);
-            if (integratorErrorCode !== undefined) {
-              this.#onIntegratorFeeRefusal(error);
-            }
             return {
               ...lighterNativeEditResult(journal, params.newOrder),
               success: false,
@@ -19568,10 +19564,14 @@ export class LighterProvider implements PerpsProvider {
           ...this.#getErrorContext('updatePositionTPSL'),
         },
       );
+      const integratorErrorCode = this.#integratorFeeErrorCode(error);
       return {
         success: false,
         error: wrappedError.message,
         ...(positionProtection ? { positionProtection } : {}),
+        ...(integratorErrorCode && {
+          errorCode: integratorErrorCode,
+        }),
       };
     }
   };

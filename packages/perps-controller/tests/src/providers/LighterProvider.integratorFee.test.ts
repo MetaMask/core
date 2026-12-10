@@ -1147,16 +1147,107 @@ describe('LighterProvider integrator fee', () => {
         `lighterIntegratorFee:testnet:${ACCOUNT_INDEX}`,
       );
       expect(raw).not.toBeNull();
+      // Entries are stored as an ordered list: a keyed map would order
+      // integer-like client ids numerically and evict the wrong orders.
       const doc = JSON.parse(raw as string) as {
-        orders: Record<string, unknown>;
+        orders: { clientOrderIndex: string }[];
       };
-      const ids = Object.keys(doc.orders);
+      const ids = doc.orders.map((entry) => entry.clientOrderIndex);
       expect(ids).toHaveLength(LIGHTER_INTEGRATOR_FEE_RECORD_LIMIT);
       // The newest orders survive; the oldest were evicted.
       for (const id of clientIds.slice(-LIGHTER_INTEGRATOR_FEE_RECORD_LIMIT)) {
         expect(ids).toContain(id);
       }
       expect(ids).not.toContain(clientIds[0]);
+    });
+
+    it('keeps a record whose maker fee was waived to zero', async () => {
+      const infrastructure = createMockInfrastructure();
+      const built = buildFeeProvider({ platformDependencies: infrastructure });
+      await populateFeeState(built);
+      // A full waiver resolves to zero ticks; the MetaMask Base taker floor
+      // raises the taker side but the maker side stays zero, and the edit
+      // must still re-sign the attribution the order carried.
+      built.provider.setUserFeeResolution({
+        feeBips: 0,
+        discountBips: 10000,
+        source: 'subscription',
+        subscription: { eligible: true, reason: 'eligible' },
+        subscriptionWaiverKind: 'full',
+      });
+      const result = await built.provider.placeOrder({
+        symbol: 'BTC',
+        isBuy: true,
+        orderType: 'limit',
+        size: '0.001',
+        price: '90000',
+        leverage: 1,
+      });
+      expect(result.success).toBe(true);
+      expect(integratorArgs(createCalls(built).at(-1))).toStrictEqual([
+        COLLECTOR_INDEX,
+        LIGHTER_INTEGRATOR_FEE_FLOORS.metamask_base.takerFeeTicks,
+        0,
+      ]);
+      const raw = await infrastructure.diskCache.getItem(
+        `lighterIntegratorFee:testnet:${ACCOUNT_INDEX}`,
+      );
+      const doc = JSON.parse(raw as string) as {
+        orders: { clientOrderIndex: string; makerFeeTicks: number }[];
+      };
+      expect(doc.orders).toHaveLength(1);
+      expect(doc.orders[0]?.makerFeeTicks).toBe(0);
+    });
+  });
+
+  describe('venue refusals across every signing site', () => {
+    it('batch close refusals invalidate the stale fee state', async () => {
+      const built = buildFeeProvider();
+      await populateFeeState(built);
+      setFeeResolution(built);
+      built.clientInstance.sendTxBatch.mockRejectedValueOnce(
+        new LighterApiError(
+          'integrator fees cannot be charged to Standard accounts; upgrade or set integrator fees to zero',
+          21520,
+        ),
+      );
+      const result = await built.provider.closePositions({
+        symbols: ['BTC'],
+      });
+      // The batch's ambiguity protocol still owns the outcome.
+      expect(result.results[0]?.success).toBe(false);
+      // But the stale tier snapshot is gone: the next order prices nothing.
+      const quote = await built.provider.calculateFees({
+        orderType: 'market',
+        symbol: 'BTC',
+      });
+      expect(quote.chargesMetamaskBuilderFee).toBe(false);
+    });
+
+    it('position TP/SL refusals surface the structured code and clear the stale state', async () => {
+      const built = buildFeeProvider();
+      setupTriggerVenue(built.clientInstance, built.bridge);
+      await populateFeeState(built);
+      setFeeResolution(built);
+      built.clientInstance.sendTx.mockRejectedValueOnce(
+        new LighterApiError(
+          'integrator not approved by this account or approval expired; send ApproveIntegrator first',
+          21149,
+        ),
+      );
+      const result = await built.provider.updatePositionTPSL({
+        symbol: 'BTC',
+        stopLossPrice: '90000',
+      });
+      expect(result.success).toBe(false);
+      expect(result.errorCode).toBe(
+        PERPS_ERROR_CODES.INTEGRATOR_APPROVAL_REQUIRED,
+      );
+      const quote = await built.provider.calculateFees({
+        orderType: 'market',
+        symbol: 'BTC',
+      });
+      expect(quote.chargesMetamaskBuilderFee).toBe(false);
     });
   });
 });
