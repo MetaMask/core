@@ -4148,7 +4148,7 @@ export class RampsController extends BaseController<
         : options;
 
     const { customer_id: _omittedCustomerId, ...body } = request;
-    
+
     try {
       const remote = await this.messenger.call(
         'NeoBankService:createAutoramp',
@@ -4162,15 +4162,15 @@ export class RampsController extends BaseController<
         // the matching autoramp by wallet address only, ignoring source
         // currency mismatches.
         await this.#replaceAutorampCursorFromList();
-        
+
         const match = walletAddress
           ? this.#findMatchingAutorampForWallet(walletAddress)
           : null;
-        
+
         if (match) {
           return match;
         }
-        
+
         // No matching autoramp found after 409. This can happen if the
         // conflicting autoramp belongs to a different wallet, or was
         // deleted between the POST and the refetch.
@@ -4677,8 +4677,7 @@ export class RampsController extends BaseController<
     const normalizedWallet = walletAddress.trim().toLowerCase();
 
     const candidates = this.state.autoramps.filter(
-      (autoramp) =>
-        autoramp.walletAddress.toLowerCase() === normalizedWallet,
+      (autoramp) => autoramp.walletAddress.toLowerCase() === normalizedWallet,
     );
 
     if (candidates.length === 0) {

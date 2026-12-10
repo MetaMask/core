@@ -10839,17 +10839,15 @@ describe('RampsController', () => {
           'NeoBankService:getCustomer',
           async () => ({ id: 'cust-99' }),
         );
-        
+
         const createAutoramp = vi
           .fn()
-          .mockRejectedValue(
-            new HttpError(409, 'Autoramp already exists'),
-          );
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
         rootMessenger.registerActionHandler(
           'NeoBankService:createAutoramp',
           createAutoramp,
         );
-        
+
         const getAutoramps = vi.fn().mockResolvedValue([
           {
             id: 'ar-existing',
@@ -10880,17 +10878,15 @@ describe('RampsController', () => {
           'NeoBankService:getCustomer',
           async () => ({ id: 'cust-99' }),
         );
-        
+
         const createAutoramp = vi
           .fn()
-          .mockRejectedValue(
-            new HttpError(409, 'Autoramp already exists'),
-          );
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
         rootMessenger.registerActionHandler(
           'NeoBankService:createAutoramp',
           createAutoramp,
         );
-        
+
         // Existing autoramp is BRL, but we're trying to create USD
         const getAutoramps = vi.fn().mockResolvedValue([
           {
@@ -10922,17 +10918,15 @@ describe('RampsController', () => {
           'NeoBankService:getCustomer',
           async () => ({ id: 'cust-99' }),
         );
-        
+
         const createAutoramp = vi
           .fn()
-          .mockRejectedValue(
-            new HttpError(409, 'Autoramp already exists'),
-          );
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
         rootMessenger.registerActionHandler(
           'NeoBankService:createAutoramp',
           createAutoramp,
         );
-        
+
         // List returns no autoramps
         const getAutoramps = vi.fn().mockResolvedValue([]);
         rootMessenger.registerActionHandler(
@@ -10954,17 +10948,15 @@ describe('RampsController', () => {
           'NeoBankService:getCustomer',
           async () => ({ id: 'cust-99' }),
         );
-        
+
         const createAutoramp = vi
           .fn()
-          .mockRejectedValue(
-            new HttpError(409, 'Autoramp already exists'),
-          );
+          .mockRejectedValue(new HttpError(409, 'Autoramp already exists'));
         rootMessenger.registerActionHandler(
           'NeoBankService:createAutoramp',
           createAutoramp,
         );
-        
+
         const getAutoramps = vi.fn().mockResolvedValue([
           {
             id: 'ar-cancelled',
@@ -10991,7 +10983,6 @@ describe('RampsController', () => {
         expect(created.id).toBe('ar-approved');
       });
     });
-
 
     it('skips failed refreshes when refreshing all autoramps', async () => {
       await withController(async ({ controller, rootMessenger }) => {
