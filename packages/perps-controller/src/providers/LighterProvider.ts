@@ -98,6 +98,11 @@ import {
   LIGHTER_USDC_ASSET_INDEX,
   LIGHTER_DATA_INTEGRITY_PREFIX,
   LIGHTER_MARGIN_METADATA_TTL_MS,
+  LIGHTER_ACCOUNT_LIMITS_TTL_MS,
+  LIGHTER_API_ERROR_TIER_TRADING_CAP,
+  LIGHTER_FEE_TICK_SCALE,
+  LIGHTER_TIER_MOVE_CONFIG,
+  LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES,
   LIGHTER_SCALE_SETTLEMENT_WINDOW_MS,
   LIGHTER_SCALE_SETTLEMENT_POLL_MS,
   LIGHTER_ACCOUNT_DISCOVERY_CONFIG,
@@ -114,6 +119,7 @@ import {
 import { createAvailableToTradeUnavailableError } from '../internal/availableToTrade.js';
 import type { PerpsControllerMessenger } from '../PerpsController.js';
 import { isPerpsErrorCode, PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
+import type { PerpsErrorCode } from '../perpsErrorCodes.js';
 import { hasErrorInCauseChain } from '../services/causeChain.js';
 import {
   LighterChaseService,
@@ -251,6 +257,7 @@ import type {
   WithdrawParams,
   WithdrawResult,
 } from '../types/index.js';
+import { isVersionGatedFeatureFlag } from '../types/index.js';
 import type {
   LighterApiOrder,
   LighterEditableOrder,
@@ -304,6 +311,12 @@ import type {
   PerpsLoggerOptions,
 } from '../utils/errorContext.js';
 import { ensureError, isKeyringLockedError } from '../utils/errorUtils.js';
+import {
+  LIGHTER_ACCOUNT_KIND,
+  getLighterAccountTier,
+  isLighterTradingAccountKind,
+} from '../utils/lighterAccountTier.js';
+import type { LighterAccountTier } from '../utils/lighterAccountTier.js';
 import {
   adaptAccountStateFromLighter,
   adaptAccountStateFromLighterUserStats,
@@ -427,6 +440,76 @@ type LighterMarginMetadata = {
   maintenance?: number;
   lastTradePrice?: number;
 };
+
+/**
+ * The bound account's tier and current fee rates, from the authenticated
+ * `accountLimits` read. The fee ticks are the venue's effective rates for
+ * the account's tier — the same unit the fill rows carry — and `null` means
+ * the response omitted the field, never a zero rate.
+ */
+type LighterTierSnapshot = {
+  tier: LighterAccountTier;
+  makerFeeTicks: number | null;
+  takerFeeTicks: number | null;
+  fetchedAt: number;
+};
+
+/**
+ * Disk record of one account's MetaMask tier move. A terminal status
+ * (`moved`, `skipped`) ends the flow for that account on every future
+ * session; `postponed` schedules the next attempt with backoff.
+ */
+type LighterTierMoveRecord = {
+  version: 1;
+  status: 'moved' | 'skipped' | 'postponed';
+  /** Epoch ms before which the next attempt may start ('postponed' only). */
+  notBefore?: number;
+  /** Postpones so far; drives the backoff growth. */
+  attempts?: number;
+};
+
+/** A record's fields without the schema version the persister stamps. */
+type LighterTierMoveRecordInput = Omit<LighterTierMoveRecord, 'version'>;
+
+/**
+ * Validate a parsed tier-move record's shape. A record that does not
+ * validate reads as absent rather than corrupting the flow's decisions.
+ *
+ * @param value - The parsed disk value.
+ * @returns True when the value is a well-formed tier-move record.
+ */
+const isLighterTierMoveRecord = (
+  value: unknown,
+): value is LighterTierMoveRecord => {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  return (
+    record.version === 1 &&
+    (record.status === 'moved' ||
+      record.status === 'skipped' ||
+      record.status === 'postponed') &&
+    (record.notBefore === undefined || typeof record.notBefore === 'number') &&
+    (record.attempts === undefined || typeof record.attempts === 'number')
+  );
+};
+
+/**
+ * Whether a failure is the venue refusing the request itself (an HTTP 4xx
+ * response): those hold for a day, because retrying a refused request
+ * sooner is how an account gets rate limited. Everything else — network
+ * failures, timeouts, server errors, and application-level codes delivered
+ * with HTTP 200 — is treated as transient.
+ *
+ * @param error - The caught failure.
+ * @returns True when the venue answered the request with a 4xx status.
+ */
+const isLighterClientErrorResponse = (error: unknown): boolean =>
+  error instanceof LighterApiError &&
+  error.httpStatus !== undefined &&
+  error.httpStatus >= 400 &&
+  error.httpStatus < 500;
 
 type LighterOrderBookState = {
   bids: Map<string, string>;
@@ -2038,6 +2121,14 @@ export class LighterProvider implements PerpsProvider {
   /** Resolved Lighter account index (after ensureAccount()). */
   #accountIndex: number | null = null;
 
+  /**
+   * The bound account's tier and current fee rates, from the authenticated
+   * `accountLimits` read, cached for the session and refreshed on a short
+   * TTL. `null` until the first resolution succeeds; a failed refresh keeps
+   * serving the last resolved snapshot rather than flapping to absent.
+   */
+  #tierSnapshot: LighterTierSnapshot | null = null;
+
   /** L1 address the current venue session (index/signer/auth) is bound to. */
   #boundAddress: string | null = null;
 
@@ -2266,6 +2357,7 @@ export class LighterProvider implements PerpsProvider {
       options.lighterAuthConfig?.apiKeyIndex ?? LIGHTER_DEFAULT_API_KEY_INDEX;
     this.#preferredApiKeyIndex = this.#apiKeyIndex;
     this.#configuredAccountIndex = options.lighterAuthConfig?.accountIndex;
+    this.#lighterLocallyEnabled = options.lighterAuthConfig?.enabled ?? false;
 
     this.#socketIdleCloseMs =
       options.socketIdleCloseMs ?? LIGHTER_SOCKET_IDLE_CLOSE_MS;
@@ -2737,6 +2829,7 @@ export class LighterProvider implements PerpsProvider {
     this.#interruptChase();
     this.#sessionGeneration += 1;
     this.#accountIndex = null;
+    this.#tierSnapshot = null;
     this.#apiKeyIndex = this.#preferredApiKeyIndex;
     this.#signerReadyPromise = null;
     this.#readyApiKeyIndex = null;
@@ -2851,7 +2944,7 @@ export class LighterProvider implements PerpsProvider {
       }
       throw new LighterAccountNotFoundError(address);
     }
-    this.#assertStandardAccount(master?.accountType);
+    this.#assertTradingAccount(master?.accountType);
     this.#assertAccountOwnership(master);
     return this.#recordAccountIndex(master.index);
   };
@@ -3037,9 +3130,10 @@ export class LighterProvider implements PerpsProvider {
   };
 
   /**
-   * Resolve inventory independently of fee/trading capability. Expected absence
-   * and known Premium accounts retain local obligations without venue mutation.
-   * Ownership, malformed metadata, transport and storage failures still reject.
+   * Resolve inventory independently of the account's kind when only local
+   * records can speak. Expected absence and pool-kind accounts retain local
+   * obligations without venue mutation. Ownership, malformed metadata,
+   * transport and storage failures still reject.
    *
    * @param generation - Issuing wallet session.
    * @returns Inventory accounts and whether current venue reconciliation is supported.
@@ -3108,53 +3202,82 @@ export class LighterProvider implements PerpsProvider {
       return absent();
     }
     this.#assertAccountOwnership(account);
-    if (account.accountType !== 0 && account.accountType !== 1) {
+    // Kind guard, not a tier check: `account_type` is the account kind.
+    // Regular accounts (kind 0) reconcile their dispatch journals; public
+    // pools (kind 1) are listed for visibility only. Any other kind is a
+    // pooled account class this client does not act for.
+    if (
+      account.accountType !== LIGHTER_ACCOUNT_KIND.regular &&
+      account.accountType !== LIGHTER_ACCOUNT_KIND.publicPool
+    ) {
       throw new Error(
-        `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} recovery account type could not be verified`,
+        `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} recovery account is not a verifiable account kind (${String(account.accountType)})`,
       );
     }
-    if (account.accountType === 0) {
+    if (account.accountType === LIGHTER_ACCOUNT_KIND.regular) {
       this.#recordAccountIndex(account.index);
     }
     return {
       accounts: [account.index],
-      canReconcile: account.accountType === 0,
+      // Pools are listed for visibility but never reconciled: MetaMask has
+      // no dispatch journal for an account it cannot trade with.
+      canReconcile: account.accountType === LIGHTER_ACCOUNT_KIND.regular,
     };
   };
 
   /**
-   * Capability gate: only Standard (0-fee) Lighter accounts are supported.
-   * Premium accounts pay nonzero maker/taker fees whose wire unit is
-   * unverified — serving their history would show financially false zero
-   * fees, so the whole account-bound surface refuses instead.
+   * Account-kind guard: only a regular trading account (kind 0) is an
+   * account MetaMask can act for. `account_type` is the account KIND, not
+   * the fee tier — public pools (1), staking pools (2) and the LLP pool (3)
+   * hold other users' funds under an operator's authority, and kinds beyond
+   * the known ones are unverified. The account's fee tier is a separate
+   * dimension, read from `accountLimits` (see `#resolveAccountTier`).
    *
-   * @param accountType - Venue account type code (0 = Standard).
+   * @param accountType - Venue `account_type` code (0 = regular account).
    */
-  readonly #assertStandardAccount = (accountType: number | undefined): void => {
-    // Fail closed: only a PROVEN Standard (type 0) account passes. A
-    // missing account/type is not evidence of Standard.
+  readonly #assertTradingAccount = (accountType: number | undefined): void => {
+    // Fail closed: only a PROVEN regular account passes. A missing
+    // account/type is not evidence of one.
     if (accountType === undefined) {
       throw new Error(
-        `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} account type could not be verified (account not found); refusing to assume a Standard account`,
+        `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} account kind could not be verified (account not found); refusing to assume a regular trading account`,
       );
     }
-    if (accountType !== 0) {
+    if (!isLighterTradingAccountKind(accountType)) {
       throw new Error(
-        `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} Premium accounts are not supported yet: their fee semantics are unverified and history would be financially incorrect`,
+        `${LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX} account is not a regular trading account (kind ${String(accountType)}); refusing to act on a pooled account`,
       );
     }
   };
 
   /**
-   * Whether an error is an explicit capability gate (unsupported account
-   * tier / unverified fee semantics). These must SURFACE to callers —
-   * swallowing them into empty state would present false data.
+   * Whether an error is an explicit capability gate (an account class this
+   * client cannot act for). These must SURFACE to callers — swallowing them
+   * into empty state would present false data.
    *
    * @param error - Caught error.
    * @returns True for capability-gate errors.
    */
   readonly #isUnsupportedCapabilityError = (error: unknown): boolean =>
     String(error).includes(LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX);
+
+  /**
+   * Structured code for a venue refusal that names a tier condition, found
+   * anywhere in the cause chain (the transport wraps venue codes in
+   * `LighterApiError` deeper in the flow).
+   *
+   * @param error - Caught failure.
+   * @returns The client-facing code, or undefined for anything else.
+   */
+  readonly #tierErrorCode = (error: unknown): PerpsErrorCode | undefined =>
+    hasErrorInCauseChain(
+      error,
+      (current) =>
+        current instanceof LighterApiError &&
+        current.code === LIGHTER_API_ERROR_TIER_TRADING_CAP,
+    )
+      ? PERPS_ERROR_CODES.ACCOUNT_TIER_CAP_REACHED
+      : undefined;
 
   readonly #isDataIntegrityError = (error: unknown): boolean =>
     String(error).includes(LIGHTER_DATA_INTEGRITY_PREFIX);
@@ -4106,7 +4229,7 @@ export class LighterProvider implements PerpsProvider {
    * nonce reconciliation, quarantine clearing or financial retry occurs.
    * Unresolved raw entries are reported separately as unknown with
    * acknowledgeable:false, including current-session in-flight submissions.
-   * Local-only absent or Premium inventories also refuse acknowledgment.
+   * Local-only absent or pool-kind inventories also refuse acknowledgment.
    * Listing is read-only and starts no background reconciliation. A later
    * fenced financial action re-checks authoritative state before any dispatch.
    *
@@ -6293,6 +6416,23 @@ export class LighterProvider implements PerpsProvider {
   /** A kick arrived while a (possibly stale) recovery was in flight. */
   #tpslRecoveryKickPending = false;
 
+  /**
+   * Whether the client turned Lighter on locally
+   * (`providerCredentials.lighter.enabled`, handed over as
+   * `lighterAuthConfig.enabled`). The local override wins over the remote
+   * flag, exactly as it does at registration.
+   */
+  readonly #lighterLocallyEnabled: boolean;
+
+  /** In-flight MetaMask tier move (deduplicates concurrent kicks). */
+  #tierMoveInFlight: Promise<void> | null = null;
+
+  /** A kick arrived while a (possibly stale) tier move was in flight. */
+  #tierMoveKickPending = false;
+
+  /** changeAccountTier dispatches inside the endpoint's budget window. */
+  readonly #tierMoveDispatches: number[] = [];
+
   readonly #kickTpslRecovery = (): void => {
     if (this.#tpslRecoveryGeneration === this.#sessionGeneration) {
       return;
@@ -6393,6 +6533,404 @@ export class LighterProvider implements PerpsProvider {
       }
     })();
     await this.#tpslRecoveryInFlight;
+  };
+
+  // ============================================================================
+  // MetaMask tier move
+  // ============================================================================
+
+  /**
+   * Whether Lighter is enabled for this user, by the same rule the
+   * controller applies when it registers this provider
+   * (`PerpsController.#isLighterProviderEnabled`): the client's local
+   * override wins; otherwise the remote `perpsLighterProviderEnabled` flag
+   * decides — version-gated only — but only for a session with a venue
+   * signer bridge. The tier move rides this existing gate, so it runs
+   * exactly when the Lighter provider runs.
+   *
+   * @returns True when Lighter is enabled for the user.
+   */
+  readonly #isLighterEnabled = (): boolean => {
+    if (this.#lighterLocallyEnabled) {
+      return true;
+    }
+    if (this.#signerBridge === null || this.#messenger === null) {
+      return false;
+    }
+    try {
+      const { remoteFeatureFlags } = this.#messenger.call(
+        'RemoteFeatureFlagController:getState',
+      );
+      const remoteFlag = remoteFeatureFlags?.perpsLighterProviderEnabled;
+      if (isVersionGatedFeatureFlag(remoteFlag)) {
+        return (
+          this.#deps.featureFlags.validateVersionGated(remoteFlag) ?? false
+        );
+      }
+      return false;
+    } catch {
+      // No flag controller registered, or the read threw: stay off.
+      return false;
+    }
+  };
+
+  /**
+   * Detached, deduplicated tier move kick, wired into signer setup. The
+   * move is account configuration, not trading: it must never block or
+   * fail the setup that triggers it, so it runs outside the setup locks
+   * and every failure stays inside it. It only ever runs while Lighter is
+   * enabled for the user, the same gate that registered this provider.
+   */
+  readonly #kickMetaMaskTierMove = (): void => {
+    if (!this.#isLighterEnabled()) {
+      return;
+    }
+    if (this.#tierMoveInFlight) {
+      // A stale-session move may be finishing: remember this kick so the
+      // CURRENT session's account is not silently skipped.
+      this.#tierMoveKickPending = true;
+      return;
+    }
+    setTimeout(() => {
+      this.#ensureMetaMaskTier().catch((error) => {
+        this.#deps.debugLogger.log(
+          '[LighterProvider] MetaMask tier move failed',
+          { error: String(error) },
+        );
+      });
+    }, 0);
+  };
+
+  /**
+   * Move the bound account to the MetaMask Base tier when the venue still
+   * classifies it as Standard. Best-effort and non-blocking by contract:
+   * a fee collector account or a definitive non-Standard tier is recorded
+   * once and never revisited, every other failure postpones with backoff
+   * (a venue 4xx refusal holds for a day), and a venue acceptance is
+   * followed by a forced tier refresh so display pricing picks the new
+   * tier up at once.
+   *
+   * Concurrent kicks share the in-flight run; a kick that arrived while it
+   * was finishing is re-kicked from its finally.
+   */
+  readonly #ensureMetaMaskTier = async (): Promise<void> => {
+    const generation = this.#sessionGeneration;
+    if (this.#tierMoveInFlight) {
+      await this.#tierMoveInFlight.catch(() => undefined);
+      return;
+    }
+    const run = this.#runMetaMaskTierMove(generation);
+    // The latch cleanup must be attached OUTSIDE the run, before the first
+    // await here: a run can settle synchronously (a gate that closed, or a
+    // session that died before its first await) BEFORE the assignment
+    // below stores it, and a cleanup inside the run would then fire while
+    // the latch is still unset — leaving a settled promise latched
+    // forever, deduplicating every later kick into a no-op. Attached here,
+    // the cleanup always runs after the latch is stored, settled run or
+    // not.
+    this.#tierMoveInFlight = run.finally(() => {
+      this.#tierMoveInFlight = null;
+      if (this.#tierMoveKickPending) {
+        this.#tierMoveKickPending = false;
+        this.#kickMetaMaskTierMove();
+      }
+    });
+    await this.#tierMoveInFlight;
+  };
+
+  /**
+   * One tier-move attempt for the captured session. Resolves for every
+   * ordinary outcome (skip, postpone, successful move); rejects only when
+   * the session it was started for no longer exists, or on an unexpected
+   * internal failure — the caller owns the latch and the logging.
+   *
+   * @param generation - Session that initiated the move.
+   * @returns Resolves when the attempt settled.
+   */
+  readonly #runMetaMaskTierMove = async (generation: number): Promise<void> => {
+    if (!this.#isLighterEnabled()) {
+      return;
+    }
+    this.#ensureSessionBinding();
+    this.#assertSession(generation);
+    let accountIndex: number;
+    try {
+      accountIndex = await this.#ensureAccountIndex();
+      this.#assertSession(generation);
+    } catch (error) {
+      if (error instanceof LighterAccountNotFoundError) {
+        // No venue account yet: nothing to move, and no record to
+        // keep — the next setup after the account exists retries.
+        return;
+      }
+      throw error;
+    }
+    if (LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES.includes(accountIndex)) {
+      // A fee collector must never be moved: record the decision once
+      // so later sessions do not even read its tier.
+      await this.#persistTierMoveRecord(accountIndex, { status: 'skipped' });
+      return;
+    }
+    const record = await this.#readTierMoveRecord(accountIndex);
+    if (
+      record !== null &&
+      (record.status !== 'postponed' || (record.notBefore ?? 0) > Date.now())
+    ) {
+      // A terminal decision, or a postpone that has not matured yet.
+      return;
+    }
+    const budgetMs = this.#tierMoveBudgetRemainingMs();
+    if (budgetMs > 0) {
+      // The endpoint's budget is exhausted: wait out the window rather
+      // than the backoff clock.
+      await this.#persistTierMoveRecord(accountIndex, {
+        status: 'postponed',
+        notBefore: Date.now() + budgetMs,
+        attempts: record?.attempts ?? 0,
+      });
+      return;
+    }
+    await this.#moveToMetaMaskTier(accountIndex, generation, record);
+  };
+
+  /**
+   * Read the bound account's tier, move it to the MetaMask Base tier when
+   * it is Standard, and refresh the tier snapshot after an acceptance.
+   *
+   * @param accountIndex - Captured venue account.
+   * @param generation - Session that initiated the move.
+   * @param record - The account's prior move record, for the backoff.
+   */
+  readonly #moveToMetaMaskTier = async (
+    accountIndex: number,
+    generation: number,
+    record: LighterTierMoveRecord | null,
+  ): Promise<void> => {
+    try {
+      const { snapshot } = await this.#resolveAccountTier(
+        accountIndex,
+        generation,
+      );
+      this.#assertSession(generation);
+      if (snapshot === null || snapshot.tier === 'unknown') {
+        // An undetermined tier — a venue outage or an unmapped name — must
+        // never become a guess about which tier the account trades under.
+        await this.#postponeTierMove(
+          accountIndex,
+          false,
+          record?.attempts ?? 0,
+        );
+        return;
+      }
+      if (snapshot.tier !== 'standard') {
+        // Plus and Premium must never be downgraded, an account already on
+        // a MetaMask tier is done, and VIP is handled manually by Lighter.
+        await this.#persistTierMoveRecord(accountIndex, { status: 'skipped' });
+        return;
+      }
+      const token = await this.#getAuthToken();
+      this.#assertSession(generation);
+      this.#recordTierMoveDispatch();
+      await this.#clientService.changeAccountTier(
+        accountIndex,
+        token,
+        'metamask_base',
+      );
+      this.#assertSession(generation);
+      await this.#persistTierMoveRecord(accountIndex, { status: 'moved' });
+      // Pick the new tier up at once for display and pricing instead of
+      // waiting for the TTL or the next account read. A failure here only
+      // delays the visible tier; the move itself is persisted.
+      try {
+        await this.#resolveAccountTier(accountIndex, generation, true);
+      } catch {
+        // The session moved on after the acceptance; nothing to refresh.
+      }
+    } catch (error) {
+      if (error instanceof LighterSessionCancelledError) {
+        // The wallet moved on; the next session for that account retries.
+        throw error;
+      }
+      const held = isLighterClientErrorResponse(error);
+      await this.#postponeTierMove(
+        accountIndex,
+        held,
+        record?.attempts ?? 0,
+      ).catch(() => undefined);
+      this.#reportTierMoveFailure(error, accountIndex, held);
+    }
+  };
+
+  /**
+   * Record a postponed move: the earliest epoch ms the next attempt may
+   * start, growing exponentially for transient failures and fixed for a
+   * venue refusal.
+   *
+   * @param accountIndex - Captured venue account.
+   * @param clientError - Whether the venue refused the request with a 4xx.
+   * @param attempts - Postpones so far.
+   */
+  readonly #postponeTierMove = async (
+    accountIndex: number,
+    clientError: boolean,
+    attempts: number,
+  ): Promise<void> => {
+    const delayMs = clientError
+      ? LIGHTER_TIER_MOVE_CONFIG.ClientErrorHoldMs
+      : Math.min(
+          LIGHTER_TIER_MOVE_CONFIG.RetryMaxDelayMs,
+          LIGHTER_TIER_MOVE_CONFIG.RetryBaseDelayMs * 2 ** attempts,
+        );
+    await this.#persistTierMoveRecord(accountIndex, {
+      status: 'postponed',
+      notBefore: Date.now() + delayMs,
+      attempts: attempts + 1,
+    });
+  };
+
+  /**
+   * Report a failed move to the platform error logger under the tier
+   * change's action tag. The account's auth token is never in scope here.
+   *
+   * @param error - The failure.
+   * @param accountIndex - Captured venue account.
+   * @param held - Whether the failure held the account for a day.
+   */
+  readonly #reportTierMoveFailure = (
+    error: unknown,
+    accountIndex: number,
+    held: boolean,
+  ): void => {
+    const wrappedError = ensureError(
+      error,
+      'LighterProvider.ensureMetaMaskTier',
+    );
+    this.#deps.logger.error(
+      wrappedError,
+      this.#getErrorContext(
+        'ensureMetaMaskTier',
+        { accountIndex, held },
+        {
+          operation: PERPS_ERROR_OPERATION.ConnectionManagement,
+          action: PERPS_ERROR_ACTION.AccountTierChange,
+        },
+      ),
+    );
+  };
+
+  /**
+   * Record a changeAccountTier dispatch inside the endpoint's budget window.
+   */
+  #recordTierMoveDispatch(): void {
+    this.#pruneTierMoveDispatches();
+    this.#tierMoveDispatches.push(Date.now());
+  }
+
+  /**
+   * Milliseconds until the endpoint's budget frees a slot, 0 when one is
+   * free now.
+   *
+   * @returns The wait in milliseconds.
+   */
+  #tierMoveBudgetRemainingMs(): number {
+    this.#pruneTierMoveDispatches();
+    if (
+      this.#tierMoveDispatches.length <
+      LIGHTER_TIER_MOVE_CONFIG.MaxCallsPerWindow
+    ) {
+      return 0;
+    }
+    return Math.max(
+      0,
+      this.#tierMoveDispatches[0] +
+        LIGHTER_TIER_MOVE_CONFIG.BudgetWindowMs -
+        Date.now(),
+    );
+  }
+
+  #pruneTierMoveDispatches(): void {
+    const cutoff = Date.now() - LIGHTER_TIER_MOVE_CONFIG.BudgetWindowMs;
+    while (
+      this.#tierMoveDispatches.length > 0 &&
+      this.#tierMoveDispatches[0] <= cutoff
+    ) {
+      this.#tierMoveDispatches.shift();
+    }
+  }
+
+  /**
+   * Disk key of one account's tier-move record.
+   *
+   * @param accountIndex - Captured venue account.
+   * @returns Network- and account-scoped storage key.
+   */
+  readonly #tierMoveRecordKey = (accountIndex: number): string =>
+    `lighterTierMove:${this.#clientService.network}:${accountIndex}`;
+
+  /**
+   * Read an account's tier-move record. An unreadable or malformed record
+   * reads as absent: the flow then re-derives everything from the
+   * account's live tier, which is safe — an already-moved account
+   * classifies as a MetaMask tier and skips, a higher tier is never
+   * downgraded.
+   *
+   * @param accountIndex - Captured venue account.
+   * @returns The record, or null when none survives.
+   */
+  readonly #readTierMoveRecord = async (
+    accountIndex: number,
+  ): Promise<LighterTierMoveRecord | null> => {
+    try {
+      const raw = await this.#deps.diskCache.getItem(
+        this.#tierMoveRecordKey(accountIndex),
+      );
+      if (raw === null) {
+        return null;
+      }
+      const parsed: unknown = JSON.parse(raw);
+      if (!isLighterTierMoveRecord(parsed)) {
+        this.#deps.debugLogger.log(
+          '[LighterProvider] MetaMask tier move record malformed',
+          { key: this.#tierMoveRecordKey(accountIndex) },
+        );
+        return null;
+      }
+      return parsed;
+    } catch (error) {
+      this.#deps.debugLogger.log(
+        '[LighterProvider] MetaMask tier move record read failed',
+        { error: String(error) },
+      );
+      return null;
+    }
+  };
+
+  /**
+   * Persist an account's tier-move record. A failed write must not fail
+   * the flow: the next attempt re-derives the decision from the account's
+   * live tier.
+   *
+   * @param accountIndex - Captured venue account.
+   * @param record - The record to persist (the schema version is stamped).
+   */
+  readonly #persistTierMoveRecord = async (
+    accountIndex: number,
+    record: LighterTierMoveRecordInput,
+  ): Promise<void> => {
+    try {
+      await this.#deps.diskCache.setItem(
+        this.#tierMoveRecordKey(accountIndex),
+        JSON.stringify({
+          version: 1,
+          ...record,
+        } satisfies LighterTierMoveRecord),
+      );
+    } catch (error) {
+      this.#deps.debugLogger.log(
+        '[LighterProvider] MetaMask tier move record write failed',
+        { error: String(error) },
+      );
+    }
   };
 
   /**
@@ -7551,6 +8089,7 @@ export class LighterProvider implements PerpsProvider {
     this.#sessionGeneration += 1;
     this.#boundAddress = null;
     this.#accountIndex = null;
+    this.#tierSnapshot = null;
     this.#apiKeyIndex = this.#preferredApiKeyIndex;
     this.#signerReadyPromise = null;
     this.#readyApiKeyIndex = null;
@@ -7970,6 +8509,7 @@ export class LighterProvider implements PerpsProvider {
         this.#readyApiKeyIndex = apiKeyIndex;
         this.#resumeAccountChannels();
         this.#kickTpslRecovery();
+        this.#kickMetaMaskTierMove();
         return;
       }
     }
@@ -8976,6 +9516,12 @@ export class LighterProvider implements PerpsProvider {
       ),
       supportedMarginModes: Object.freeze(['cross', 'isolated'] as const),
       supportedTriggerOrderTypes: Object.freeze([...TRIGGER_ORDER_TYPES]),
+      // The account's tier from the session's cached `accountLimits`
+      // snapshot, when one has resolved. Capabilities stay market-scoped:
+      // they never resolve the account (a missing account would turn every
+      // read into a lookup), so a wallet whose tier was not yet read simply
+      // omits the field.
+      ...(this.#tierSnapshot && { accountTier: this.#tierSnapshot.tier }),
       ...this.#getMarketPrecisionAndLimits(market),
       attachedTpslGroupLimit: LIGHTER_ATTACHED_TPSL_GROUP_LIMIT,
       attachedTpsl: Object.freeze({
@@ -10892,6 +11438,71 @@ export class LighterProvider implements PerpsProvider {
   }
 
   /**
+   * Resolve the bound account's tier and current fee rates from the
+   * authenticated `accountLimits` read, cached for the session and
+   * refreshed on a short TTL. The tier is display/quote enrichment: a failed
+   * read (locked signer, read-only session, venue outage) never blocks the
+   * caller, and the last resolved snapshot stays current for display until a
+   * later read refreshes it.
+   *
+   * @param accountIndex - The bound account index.
+   * @param generation - Session that initiated the read.
+   * @param force - Skip the cache and read the venue again (the quote's
+   * `skipCache` contract: the account's rates can change under it, e.g.
+   * after a fill or a backend tier move).
+   * @returns The last known snapshot and whether it is fresh enough to
+   * price with: `fresh` is true only for a snapshot read within the TTL or
+   * just now, and false when the refresh failed and only an older snapshot
+   * (or none) remains.
+   */
+  readonly #resolveAccountTier = async (
+    accountIndex: number,
+    generation: number,
+    force = false,
+  ): Promise<{ snapshot: LighterTierSnapshot | null; fresh: boolean }> => {
+    const cached = this.#tierSnapshot;
+    if (
+      !force &&
+      cached &&
+      Date.now() - cached.fetchedAt < LIGHTER_ACCOUNT_LIMITS_TTL_MS
+    ) {
+      return { snapshot: cached, fresh: true };
+    }
+    try {
+      const token = await this.#getAuthToken();
+      const limits = await this.#clientService.getAccountLimits(
+        accountIndex,
+        token,
+      );
+      if (generation !== this.#sessionGeneration) {
+        // The session rebound while this read ran; the rebinder owns the
+        // cache now and this answer must not survive it.
+        return { snapshot: null, fresh: false };
+      }
+      // The venue writes the tier two ways; the human name is the one
+      // `feeTiers` also lists, with the compact code as the fallback.
+      const reportedName =
+        limits.userTierName !== undefined && limits.userTierName.trim() !== ''
+          ? limits.userTierName
+          : limits.userTier;
+      const snapshot: LighterTierSnapshot = {
+        tier: getLighterAccountTier(reportedName),
+        makerFeeTicks: limits.currentMakerFeeTick ?? null,
+        takerFeeTicks: limits.currentTakerFeeTick ?? null,
+        fetchedAt: Date.now(),
+      };
+      this.#tierSnapshot = snapshot;
+      return { snapshot, fresh: true };
+    } catch (error) {
+      this.#assertSession(generation);
+      this.#deps.debugLogger.log('[LighterProvider] account tier read failed', {
+        error: ensureError(error, 'LighterProvider.resolveAccountTier').message,
+      });
+      return { snapshot: cached, fresh: false };
+    }
+  };
+
+  /**
    * Error for a failed read. A read the wallet's account switch cancelled is
    * stale (`PROVIDER_LIFECYCLE_STALE`): its data belonged to the previous
    * account. Any other failure gets `code`. The cause is attached.
@@ -10984,10 +11595,19 @@ export class LighterProvider implements PerpsProvider {
         account,
         accountState,
       );
+      // The tier rides on the same read when its `accountLimits` source is
+      // already reachable: this read never sets up a signer for enrichment,
+      // so a session without a minted auth token simply omits the tier.
+      const tier = this.#authToken
+        ? await this.#resolveAccountTier(accountIndex, generation)
+        : { snapshot: null, fresh: false };
       this.#assertSession(generation);
       return {
         ...accountState,
         exchangeAccountStatus: { registered: true, accountIndex },
+        // A stale snapshot is still the account's last known tier: display
+        // only, and never a fee quote.
+        ...(tier.snapshot && { accountTier: tier.snapshot.tier }),
         ...(crossMarginSummary && { crossMarginSummary }),
       };
     } catch (caughtError) {
@@ -12770,6 +13390,9 @@ export class LighterProvider implements PerpsProvider {
       const failureResult: OrderResult = {
         success: false,
         error: `${partialPrefix}${wrappedError.message}`,
+        ...(this.#tierErrorCode(caughtError) && {
+          errorCode: this.#tierErrorCode(caughtError),
+        }),
         ...(attachedGroup && attachedGroupPersisted
           ? { attachedOrderGroup: toAttachedOrderGroup(attachedGroup) }
           : {}),
@@ -13091,7 +13714,7 @@ export class LighterProvider implements PerpsProvider {
     }
     const account = response.accounts[0];
     this.#assertAccountOwnership(account);
-    this.#assertStandardAccount(account.accountType);
+    this.#assertTradingAccount(account.accountType);
     const rows = (account.positions ?? []).filter(
       (position) => position.marketId === intent.marketId,
     );
@@ -14213,7 +14836,7 @@ export class LighterProvider implements PerpsProvider {
     }
     const account = response.accounts[0];
     this.#assertAccountOwnership(account);
-    this.#assertStandardAccount(account.accountType);
+    this.#assertTradingAccount(account.accountType);
     const positions = (account.positions ?? []).filter(
       (position) => position.marketId === market.marketId,
     );
@@ -14730,7 +15353,13 @@ export class LighterProvider implements PerpsProvider {
         error: String(wrappedError),
         ...this.#getErrorContext('cancelOrder', { symbol: params.symbol }),
       });
-      return { success: false, error: wrappedError.message };
+      return {
+        success: false,
+        error: wrappedError.message,
+        ...(this.#tierErrorCode(caughtError) && {
+          errorCode: this.#tierErrorCode(caughtError),
+        }),
+      };
     }
   }
 
@@ -15207,6 +15836,9 @@ export class LighterProvider implements PerpsProvider {
             return {
               ...lighterNativeEditResult(journal, params.newOrder),
               success: false,
+              ...(this.#tierErrorCode(error) && {
+                errorCode: this.#tierErrorCode(error),
+              }),
             };
           }
           throw new Error('Lighter native edit could not dispatch');
@@ -19515,18 +20147,42 @@ export class LighterProvider implements PerpsProvider {
   async calculateFees(
     params: FeeCalculationParams,
   ): Promise<FeeCalculationResult> {
-    // The market metadata's zero fee is only true for Standard accounts —
-    // resolve and gate the account tier first so a Premium account can
-    // never be quoted a false zero (throws for Premium/unverified).
-    await this.#ensureAccountIndex();
-    // Sourced from the venue's own per-market metadata rather than assumed:
-    // Lighter standard accounts currently report 0 maker/taker fees.
-    const markets = await this.#ensureMarkets();
-    const market = markets.get(params.symbol);
-    const feeRate = parseFloat(
-      (params.isMaker ? market?.makerFee : market?.takerFee) ?? '0',
+    const generation = this.#sessionGeneration;
+    // Resolving the account also records the tier read the quote needs.
+    const accountIndex = await this.#readAccountIndex(generation);
+    const { snapshot, fresh } = await this.#resolveAccountTier(
+      accountIndex,
+      generation,
+      params.skipCache === true,
     );
+    // The quote is per-account: a wallet switch during the reads above
+    // must never price the new account with the previous account's tier.
+    this.#assertSession(generation);
     const amount = parseFloat(params.amount ?? '0');
+    // The venue fee for THIS account's tier: the authenticated
+    // `accountLimits` read reports the account's current effective fee
+    // ticks (1e6 = 100%), which is what its fills will carry — the market
+    // metadata instead reports the default (Standard) rate and would quote
+    // a false zero for every fee-bearing tier.
+    //
+    // Only a fresh rate is quotable: a failed forced refresh (`skipCache`)
+    // or a snapshot past the TTL could still carry the ticks of a tier the
+    // account has left — most visibly Standard's zero — so the quote fails
+    // rather than pricing a possibly false zero.
+    if (!snapshot || !fresh) {
+      throw new Error(
+        `Lighter fee quote unavailable: the account's tier limits (accountLimits) could not be read, so no fee rate can be quoted without risking a false zero`,
+      );
+    }
+    const feeTicks = params.isMaker
+      ? snapshot.makerFeeTicks
+      : snapshot.takerFeeTicks;
+    if (feeTicks === null || feeTicks === undefined) {
+      throw new Error(
+        `Lighter fee quote unavailable: the account's tier limits (accountLimits) could not be read, so no fee rate can be quoted without risking a false zero`,
+      );
+    }
+    const feeRate = feeTicks / LIGHTER_FEE_TICK_SCALE;
     return {
       feeRate,
       feeAmount: Number.isFinite(amount) ? amount * feeRate : 0,
@@ -20614,6 +21270,9 @@ export class LighterProvider implements PerpsProvider {
           registered: true,
           accountIndex: this.#accountIndex,
         },
+        // The `user_stats` frame carries no tier; the session's cached
+        // `accountLimits` snapshot does. Absent until one resolves.
+        ...(this.#tierSnapshot && { accountTier: this.#tierSnapshot.tier }),
       };
       this.#lastStreamAccount = accountState;
       for (const subscriber of this.#accountSubscribers) {
@@ -21028,8 +21687,9 @@ export class LighterProvider implements PerpsProvider {
           String(trade.marketId);
         // One adapter serves REST history and the live stream so pnl,
         // fees, and direction vocabulary can never diverge between them.
-        // A capability-refused fill (unverified nonzero fee) must never be
-        // rendered with a false zero fee, nor crash the event handler.
+        // A malformed venue row (bad identity, fee or position context)
+        // must never render as a fabricated fill, nor crash the event
+        // handler.
         try {
           fills.push(
             adaptFillFromLighterTrade(trade, symbol, this.#accountIndex ?? -1),

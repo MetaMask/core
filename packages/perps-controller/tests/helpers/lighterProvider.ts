@@ -6,6 +6,7 @@ import {
   InitializationState,
   PerpsController,
 } from '../../src/PerpsController.js';
+import type { PerpsControllerMessenger } from '../../src/PerpsController.js';
 import { LighterProvider } from '../../src/providers/LighterProvider.js';
 import {
   LighterApiError,
@@ -385,6 +386,8 @@ export type MockClientInstance = {
   cancelHeldRequests: Mock;
   getAccountsByL1Address: Mock;
   getAccountByIndex: Mock;
+  getAccountLimits: Mock;
+  changeAccountTier: Mock;
   getApiKeys: Mock;
   getNextNonce: Mock;
   getActiveOrders: Mock;
@@ -424,6 +427,7 @@ export type BuiltProvider = {
  * @param options.platformDependencies - Shared platform deps (e.g. durable diskCache across simulated lifetimes).
  * @param options.apiKeyIndex - API key slot (nonce namespace); defaults to 7.
  * @param options.sharedBridge - Share ANOTHER provider's bridge OBJECT (singleton-client model).
+ * @param options.messenger - Controller messenger (enables remote-flag reads); omitted in most suites.
  * @returns Provider and its collaborators.
  */
 export function buildProvider(
@@ -445,6 +449,10 @@ export function buildProvider(
     apiKeyIndex?: number;
     /** Share ANOTHER provider's bridge OBJECT (singleton-client model). */
     sharedBridge?: MockBridgeBundle;
+    /** Controller messenger (enables remote-flag reads); omitted in most suites. */
+    messenger?: PerpsControllerMessenger;
+    /** Local `providerCredentials.lighter.enabled` override handed to the provider. */
+    lighterEnabled?: boolean;
     /** Idle time before the socket closes. */
     socketIdleCloseMs?: number;
   } = {},
@@ -458,6 +466,8 @@ export function buildProvider(
     platformDependencies = createMockInfrastructure(),
     apiKeyIndex = 7,
     sharedBridge,
+    messenger,
+    lighterEnabled,
   } = options;
   const clientInstance = {
     getEditableOrders: vi.fn().mockResolvedValue({ code: 200, orders: [] }),
@@ -530,6 +540,16 @@ export function buildProvider(
     getAccountByIndex: vi
       .fn()
       .mockResolvedValue({ code: 200, accounts: [ACCOUNT] }),
+    // Standard-account tier snapshot: zero maker/taker fee ticks, the
+    // venue's own accountLimits values for the default tier.
+    getAccountLimits: vi.fn().mockResolvedValue({
+      code: 200,
+      userTier: 'std',
+      userTierName: 'standard',
+      currentMakerFeeTick: 0,
+      currentTakerFeeTick: 0,
+    }),
+    changeAccountTier: vi.fn().mockResolvedValue(undefined),
     getApiKeys: vi.fn().mockResolvedValue({
       code: 200,
       apiKeys: registeredKey
@@ -670,11 +690,13 @@ export function buildProvider(
     chaseTestnetProbe: options.chaseTestnetProbe,
     isTestnet,
     platformDependencies,
+    ...(messenger === undefined ? {} : { messenger }),
     lighterAuthConfig: {
       ...(configuredAccountIndex === null
         ? {}
         : { accountIndex: configuredAccountIndex }),
       apiKeyIndex,
+      ...(lighterEnabled ? { enabled: true } : {}),
     },
     // Tests default to the REST-polling transport; the WS suite injects a fake.
     webSocketCtor: webSocketCtor ?? null,

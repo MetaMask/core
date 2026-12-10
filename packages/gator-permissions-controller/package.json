@@ -55,14 +55,14 @@
     "@metamask/7715-permission-types": "^1.0.0",
     "@metamask/abi-utils": "^3.0.0",
     "@metamask/base-controller": "^10.1.0",
-    "@metamask/delegation-core": "^2.2.1",
+    "@metamask/delegation-core": "^3.0.0",
     "@metamask/delegation-deployments": "^1.4.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/network-controller": "^38.0.2",
     "@metamask/snaps-controllers": "^19.0.1",
     "@metamask/snaps-sdk": "^11.2.0",
     "@metamask/snaps-utils": "^12.1.2",
-    "@metamask/transaction-controller": "^74.8.0",
+    "@metamask/transaction-controller": "^74.9.0",
     "@metamask/utils": "^12.1.0"
   },
   "devDependencies": {

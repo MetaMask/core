@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.2.0]
+
 ### Added
 
 - Add `createSessionCapabilitiesCache` to cache the `getCapabilities` results that hydrate `sessionProperties.eip155Capabilities`, with a `waitOnCold` option to choose whether a cold cache waits for the first computation ([#11885](https://github.com/MetaMask/core/pull/11885))
@@ -14,7 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The `getCapabilities` hook now receives the permitted EVM `chainIds` alongside `address` ([#11885](https://github.com/MetaMask/core/pull/11885))
+- Add `@metamask/eip-5792-middleware` as a dependency ([#11885](https://github.com/MetaMask/core/pull/11885), [#12050](https://github.com/MetaMask/core/pull/12050))
 - Bump `@metamask/accounts-controller` from `^40.2.0` to `^40.2.2` ([#11936](https://github.com/MetaMask/core/pull/11936), [#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/chain-agnostic-permission` from `^3.0.1` to `^3.1.0` ([#12050](https://github.com/MetaMask/core/pull/12050))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 - Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
 
@@ -364,7 +368,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.3...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.2.0...HEAD
+[5.2.0]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.3...@metamask/multichain-api-middleware@5.2.0
 [5.1.3]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.2...@metamask/multichain-api-middleware@5.1.3
 [5.1.2]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.1...@metamask/multichain-api-middleware@5.1.2
 [5.1.1]: https://github.com/MetaMask/core/compare/@metamask/multichain-api-middleware@5.1.0...@metamask/multichain-api-middleware@5.1.1

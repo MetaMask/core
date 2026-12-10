@@ -62,8 +62,9 @@ export type AutorampAccount = {
  *
  * Mirrors the MoonPay `POST /api/autoramps` body that
  * {@link NeoBankService.createAutoramp} forwards opaquely, minus `customer_id`:
- * `RampsController.createAutoramp` injects the vendor customer id resolved from
- * Profile Sync, so callers never supply (or need to know) it.
+ * `RampsController.createAutoramp` still resolves the vendor customer id for its
+ * idempotency key, but drops `customer_id` from the body, and neobank-proxy
+ * takes the customer from the id-less caller route.
  */
 export type CreateAutorampRequest = Record<string, unknown>;
 
@@ -121,7 +122,9 @@ export function getDefaultAutorampDestination(
 /**
  * Standing fiat → destination autoramp for a Money Account on Monad.
  *
- * `customer_id` is omitted; {@link RampsController.createAutoramp} injects it.
+ * `customer_id` is not set: neobank-proxy takes the customer from the caller
+ * route, and {@link RampsController.createAutoramp} drops the field from the
+ * body.
  * The fiat code is required: this helper does not default to BRL.
  *
  * The body does not set `source_is_third_party`: neobank-proxy overwrites it
@@ -171,7 +174,7 @@ export function buildMusdAutorampRequest(
 /**
  * Standing BRL → mUSD autoramp for a Money Account on Monad.
  *
- * `customer_id` is omitted; {@link RampsController.createAutoramp} injects it.
+ * `customer_id` is not set; see {@link buildAutorampRequest}.
  *
  * @param walletAddress - Money Account address that receives mUSD.
  * @returns MoonPay `POST /autoramps` market body.

@@ -39,6 +39,10 @@ export const SocialServiceErrorMessage = {
     'SocialService: Position returned invalid response',
   FETCH_FEED_FAILED: 'SocialService: Feed request failed',
   FETCH_FEED_INVALID_RESPONSE: 'SocialService: Feed returned invalid response',
+  FETCH_FEED_ITEM_BY_COMMENT_ID_FAILED:
+    'SocialService: Feed item request failed',
+  FETCH_FEED_ITEM_BY_COMMENT_ID_INVALID_RESPONSE:
+    'SocialService: Feed item returned invalid response',
   FETCH_TRADER_FEED_FAILED: 'SocialService: Trader feed request failed',
   FETCH_TRADER_FEED_INVALID_RESPONSE:
     'SocialService: Trader feed returned invalid response',

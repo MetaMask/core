@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.0.0]
+
+### Added
+
+- Add `SocialService.fetchFeedItemByCommentId` and its messenger action to fetch a single feed item by author comment ID, preserving the HTTP status when the post is unavailable ([#11984](https://github.com/MetaMask/core/pull/11984))
+
 ### Changed
 
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
@@ -486,7 +492,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `unfollowTrader` — unfollows traders and removes addresses from state
     - `updateFollowing` — fetches following list and replaces addresses in state
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.24.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@4.0.0...HEAD
+[4.0.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.24.1...@metamask/social-controllers@4.0.0
 [3.24.1]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.24.0...@metamask/social-controllers@3.24.1
 [3.24.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.23.0...@metamask/social-controllers@3.24.0
 [3.23.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.22.0...@metamask/social-controllers@3.23.0

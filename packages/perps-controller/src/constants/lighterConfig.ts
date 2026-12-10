@@ -264,6 +264,12 @@ export const LIGHTER_PRICE_POLLING_INTERVAL_MS = 5000;
 /**
  * Standard-account REST budget: Lighter allows 60 requests per minute per IP
  * and per L1 address, and answers 429 or 405 above it.
+ *
+ * TODO: This is the Standard tier's client-side budget, not the account
+ * tier's. Higher tiers carry much larger server-side buckets (the MetaMask
+ * tiers own a dedicated sendTx bucket; Plus allows 4,000 sendTx and 24,000
+ * read-only weighted requests per minute). Size this budget from the
+ * resolved account tier; the budget is owned elsewhere.
  */
 export const LIGHTER_REST_REQUESTS_PER_MINUTE = 60;
 
@@ -510,9 +516,33 @@ export const LIGHTER_MARGIN_MODE_CROSS = 0;
 export const LIGHTER_MARGIN_MODE_ISOLATED = 1;
 
 /**
- * Marker prefix for capability-gate errors (unsupported account tier /
- * unverified fee semantics). Callers use it to surface these explicitly
- * instead of degrading them into empty state.
+ * Scale of Lighter fee ticks: the unit every venue fee rate is expressed in
+ * (`taker_fee`/`maker_fee` on trade rows, `current_*_fee_tick` on
+ * `accountLimits`, `*_fee_ticks` on `feeTiers`). `1e6` ticks are 100%, so
+ * `100` ticks are one basis point, and the fee charged on a perpetual fill
+ * is `trade_quote_value × fee_value / 1e6` USDC
+ * (https://docs.lighter.xyz/developers/integration-guides/partner-attribution).
+ */
+export const LIGHTER_FEE_TICK_SCALE = 1_000_000;
+
+/**
+ * Venue API error code refusing an order because the account's tier has hit
+ * its trading cap (`AppErrEncouragePremium`): Standard accounts can only
+ * close or reduce positions past it.
+ */
+export const LIGHTER_API_ERROR_TIER_TRADING_CAP = 52002;
+
+/**
+ * TTL for the cached `accountLimits` read that carries the account's tier
+ * and current fee ticks. Short, so a backend tier move is picked up within
+ * a minute of the next account read or fee quote.
+ */
+export const LIGHTER_ACCOUNT_LIMITS_TTL_MS = 60_000;
+
+/**
+ * Marker prefix for capability-gate errors (accounts this client cannot act
+ * for — pool kinds and unverifiable account rows). Callers use it to
+ * surface these explicitly instead of degrading them into empty state.
  */
 export const LIGHTER_UNSUPPORTED_CAPABILITY_PREFIX =
   'Unsupported Lighter capability:';
@@ -543,6 +573,32 @@ export const LIGHTER_NATIVE_PROBE_PAGE_LIMIT = 100;
 export const LIGHTER_NATIVE_PROBE_PAGE_SIZE = 100;
 export const LIGHTER_CLIENT_ORDER_LOOKUP_LIMIT = 20;
 
+/**
+ * Whether a venue order identity (the ask or bid id of a trade row) is
+ * usable exactly. Order ids are unsigned integers that captured mainnet
+ * rows carry beyond the safe-integer range, where a JSON number is rounded;
+ * the paired decimal-string form (`ask_id_str`) is then the only exact
+ * form. A safe numeric id must agree with its string form when the venue
+ * supplies one.
+ *
+ * @param value - The numeric id from the trade row.
+ * @param idStr - The paired decimal-string id, when the row carries one.
+ * @returns Whether the identity is exact.
+ */
+export function isLighterVenueOrderId(
+  value: number,
+  idStr: string | undefined,
+): boolean {
+  if (Number.isSafeInteger(value) && value >= 0) {
+    return idStr === undefined || idStr === String(value);
+  }
+  return (
+    typeof idStr === 'string' &&
+    /^\d+$/u.test(idStr) &&
+    BigInt(idStr) <= BigInt(LIGHTER_MAX_ORDER_ID)
+  );
+}
+
 /** Shared bounded testnet native-probe notional ceiling, in USD. */
 export const LIGHTER_NATIVE_PROBE_MAX_NOTIONAL = 20;
 
@@ -572,3 +628,60 @@ export const LIGHTER_CHASE_HANDLE_MAX_LENGTH = 128;
 
 /** Maximum duration of a post-only crossing-check book read. */
 export const LIGHTER_POST_ONLY_QUOTE_MAX_AGE_MS = 5_000;
+
+// ============================================================================
+// MetaMask tier move
+// ============================================================================
+
+/**
+ * Bounded policy for the automatic MetaMask tier move.
+ *
+ * The move is best-effort background work: it must never block or fail
+ * trading, so every failure postpones rather than retries immediately, and
+ * the endpoint's own rate limit (~8 changeAccountTier calls per minute) is
+ * respected with a dedicated budget on top of the shared REST budget.
+ */
+export const LIGHTER_TIER_MOVE_CONFIG = {
+  /** changeAccountTier calls the endpoint's budget allows per window. */
+  MaxCallsPerWindow: 8,
+  /** Sliding window the endpoint budget is counted over. */
+  BudgetWindowMs: 60_000,
+  /** First postpone after a transient failure; doubles per postpone. */
+  RetryBaseDelayMs: 60_000,
+  /** Longest postpone; a failure this old is retried again. */
+  RetryMaxDelayMs: 24 * 60 * 60 * 1000,
+  /** Hold after a venue 4xx refusal before the next attempt. */
+  ClientErrorHoldMs: 24 * 60 * 60 * 1000,
+} as const;
+
+/**
+ * MetaMask's per-client Lighter fee collector wallets, keyed by the client
+ * each belongs to. Source of truth: the Lighter partner thread with Hasan
+ * Bal (Dylan Butler's message, 2026-11-12); Lighter confirmed the fee
+ * collectors stay on the Standard tier:
+ *
+ * - terminal:  `0x29999016d65885315c8dd28e094a2c2011313660` (index 768703)
+ * - mobile:    `0x8b5a9b25cb3ffbda3c03c7ef6e93d2ffb96413ff` (index 768706)
+ * - extension: `0xe0b7373f12ba62cd696469126c9b8be22714d583` (index 768705)
+ *
+ * These are mainnet indexes, applied on every network: skipping an account
+ * can only leave its tier untouched, never damage it, while a network
+ * mismatch must not send a fee collector up a tier. The GUARD is the union
+ * of every client's collector, not the running client's entry — a fee
+ * collector wallet may connect through any client (e.g. someone opening
+ * the mobile fee wallet in Terminal), so per-repo injection would weaken
+ * it. Per-client builder-fee configuration, if ever needed, can be passed
+ * down separately; this skip list must stay the union.
+ */
+export const LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES = {
+  terminal: 768703,
+  mobile: 768706,
+  extension: 768705,
+} as const;
+
+/**
+ * Lighter account indexes that must NEVER be moved to the MetaMask tier:
+ * the union of every client's fee collector above.
+ */
+export const LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES: readonly number[] =
+  Object.values(LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES);

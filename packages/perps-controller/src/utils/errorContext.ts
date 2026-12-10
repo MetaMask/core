@@ -22,6 +22,7 @@ export const PERPS_ERROR_ACTION = {
   PositionTpslUpdate: 'position_tpsl_update',
   UpdateMargin: 'update_margin',
   FlipPosition: 'flip_position',
+  AccountTierChange: 'account_tier_change',
 } as const;
 
 export type PerpsErrorAction =

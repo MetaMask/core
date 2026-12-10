@@ -12,6 +12,7 @@ import type {
   UserStorageControllerPerformSetStorageAction,
 } from '@metamask/profile-sync-controller/user-storage';
 import { stringToBytes } from '@metamask/utils';
+import type { Json } from '@metamask/utils';
 
 import { KycApiError } from './KycApiError.js';
 import type { KycServiceMethodActions } from './KycService-method-action-types.js';
@@ -164,11 +165,30 @@ export type VendorOnboardingControllerState = {
   vendors: Partial<Record<OnboardingVendor, OnboardingVendorState>>;
 };
 
+/**
+ * `vendors` without any step `metadata`. Step metadata can be personal data,
+ * such as where the `kalshi_mfa_challenge` code went, so it is neither
+ * persisted nor logged: after a restart the next step read brings it back.
+ *
+ * @param vendors - The `vendors` state.
+ * @returns The same state with each step reduced to its `id`.
+ */
+function withoutStepMetadata(
+  vendors: VendorOnboardingControllerState['vendors'],
+): Json {
+  return Object.fromEntries(
+    Object.entries(vendors).map(([vendor, entry]) => [
+      vendor,
+      entry.step ? { ...entry, step: { id: entry.step.id } } : entry,
+    ]),
+  );
+}
+
 const vendorOnboardingControllerMetadata = {
   vendors: {
-    includeInStateLogs: true,
-    persist: true,
-    includeInDebugSnapshot: true,
+    includeInStateLogs: withoutStepMetadata,
+    persist: withoutStepMetadata,
+    includeInDebugSnapshot: withoutStepMetadata,
     usedInUi: true,
   },
 } satisfies StateMetadata<VendorOnboardingControllerState>;
@@ -197,6 +217,8 @@ const MESSENGER_EXPOSED_METHODS = [
   'verifyPhoneOtp',
   'verifyEmailOtp',
   'sendEmailOtp',
+  'sendVendorMfaOtp',
+  'verifyVendorMfaOtp',
   'reset',
 ] as const;
 
@@ -948,6 +970,80 @@ export class VendorOnboardingController extends BaseController<
   }
 
   /**
+   * Asks Kalshi to send the existing account's MFA code, on
+   * `kalshi_mfa_challenge`. Kalshi picks where it goes. Call it again to
+   * resend: each call signs a new `users/link/challenge`. Nothing here limits
+   * how often it is called; the relay answers a send within 30 seconds of
+   * the last one with `429 vendor_rate_limited`.
+   *
+   * @param params - The parameters.
+   * @param params.vendor - The vendor. Only `kalshi` has this step.
+   * @returns The step once the code is sent. On `kalshi_mfa_challenge` its
+   * `metadata` says where the code went, when kyc-api reports it. This
+   * resolves whenever the send itself succeeded. If the step read after the
+   * send fails, the error goes to the messenger's `captureException` and this
+   * returns the last known `kalshi_mfa_challenge` step, which has no
+   * `metadata` when no earlier read brought it. Call {@link refreshStep} to
+   * retry the read.
+   */
+  async sendVendorMfaOtp(params: {
+    vendor: OnboardingVendor;
+  }): Promise<KycStepObject> {
+    const { vendor } = params;
+    this.#requireVendorMfaStep(vendor);
+    const sessionId = await this.#getSessionId(vendor);
+    // A signature lasts 60 seconds, so this is the last thing before the
+    // call that carries it.
+    const [signedRequest] = await this.#signKalshiRequests([
+      { operation: 'users/link/challenge' },
+    ]);
+    await this.messenger.call('KycService:sendVendorMfaOtp', {
+      sessionId,
+      signedRequest,
+    });
+    try {
+      const { step } = await this.#readStepInfo(vendor, { supersede: true });
+      return step;
+    } catch (error) {
+      this.#reportVendorMfaReadFailure(error);
+      const known = this.state.vendors[vendor]?.step;
+      return known?.id === 'kalshi_mfa_challenge'
+        ? known
+        : { id: 'kalshi_mfa_challenge' };
+    }
+  }
+
+  /**
+   * Verifies the existing Kalshi account's MFA code, on
+   * `kalshi_mfa_challenge`. A wrong or expired code fails with
+   * `otp_incorrect` and the step stays where it is.
+   *
+   * @param params - The parameters.
+   * @param params.vendor - The vendor. Only `kalshi` has this step.
+   * @param params.code - The code from the user.
+   * @returns The next step.
+   */
+  async verifyVendorMfaOtp(params: {
+    vendor: OnboardingVendor;
+    code: string;
+  }): Promise<KycStepObject> {
+    const { vendor } = params;
+    this.#requireVendorMfaStep(vendor);
+    const sessionId = await this.#getSessionId(vendor);
+    // A signature lasts 60 seconds, so this is the last thing before the
+    // call that carries it.
+    const [signedRequest] = await this.#signKalshiRequests([
+      { operation: 'users/link/verify', code: params.code },
+    ]);
+    await this.messenger.call('KycService:verifyVendorMfaOtp', {
+      sessionId,
+      signedRequest,
+    });
+    const { step } = await this.#readStepInfo(vendor, { supersede: true });
+    return step;
+  }
+
+  /**
    * Forgets what the phone saved, for one vendor or all of them. kyc-api
    * keeps the session and what it holds, so the next refresh brings that
    * step back. What only the phone knew is gone: MFA done before a session,
@@ -1165,6 +1261,39 @@ export class VendorOnboardingController extends BaseController<
     })();
     this.#readStepPromises[vendor] = read;
     return await read;
+  }
+
+  /**
+   * Reports that the step read after a vendor MFA code was sent failed, so
+   * the send can still resolve. Reporting is best effort: it never throws.
+   *
+   * @param error - The error the step read failed with.
+   */
+  #reportVendorMfaReadFailure(error: unknown): void {
+    try {
+      this.messenger.captureException?.(
+        new Error(
+          'VendorOnboardingController: the vendor MFA code was sent, but reading the step afterwards failed.',
+          { cause: error },
+        ),
+      );
+    } catch {
+      // A failing reporter must not turn a successful send into a rejection.
+    }
+  }
+
+  /**
+   * Refuses the vendor MFA calls for a vendor without that step. Only
+   * Kalshi's relay asks an existing account for its own MFA code.
+   *
+   * @param vendor - The vendor.
+   */
+  #requireVendorMfaStep(vendor: OnboardingVendor): void {
+    if (vendor !== 'kalshi') {
+      throw new Error(
+        `VendorOnboardingController: ${vendor} has no vendor MFA step.`,
+      );
+    }
   }
 
   #write(

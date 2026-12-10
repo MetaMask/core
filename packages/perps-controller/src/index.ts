@@ -643,6 +643,10 @@ export type {
   LighterTransferParams,
   LighterTransferResult,
 } from './types/lighter-types.js';
+export type {
+  PerpsAccountTier,
+  LighterAccountTier,
+} from './utils/lighterAccountTier.js';
 export {
   PERPS_CONSTANTS,
   WITHDRAWAL_CONSTANTS,

@@ -4,6 +4,8 @@ import { describe, expect, it } from 'vitest';
 import {
   KYC_STEP_STATUSES,
   KYC_STEPS,
+  KYC_VENDOR_SIGN_OPERATIONS,
+  KYC_VENDOR_SIGN_PATHS,
   toKycStep,
   toKycStepObject,
   toKycStepStatus,
@@ -30,6 +32,26 @@ describe('toKycStep', () => {
     'verify_email',
   ])('does not accept the old step name %s', (step) => {
     expect(toKycStep(step)).toBe('error');
+  });
+});
+
+describe('KYC_VENDOR_SIGN_PATHS', () => {
+  it('signs every Kalshi operation on its isv route', () => {
+    expect(
+      Object.fromEntries(
+        KYC_VENDOR_SIGN_OPERATIONS.map((operation) => [
+          operation,
+          KYC_VENDOR_SIGN_PATHS[operation],
+        ]),
+      ),
+    ).toMatchInlineSnapshot(`
+      {
+        "enrollment/intents": "/trade-api/v2/isv/enrollment/intents",
+        "users/link": "/trade-api/v2/isv/users/link",
+        "users/link/challenge": "/trade-api/v2/isv/users/link/challenge",
+        "users/link/verify": "/trade-api/v2/isv/users/link/verify",
+      }
+    `);
   });
 });
 
