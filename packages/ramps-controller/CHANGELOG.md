@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [32.0.0]
+
 ### Added
 
 - Added destination support to the autoramp helpers: `AutorampDestination`, `getDefaultAutorampDestination`, `buildAutorampRequest`, `buildBrazilAutorampRequest`, `getAutorampDepositRailReadiness` and `isAutorampDestinationAvailable`. The default destination is USDC on Monad for EUR and mUSD on Monad for every other fiat, and `buildAutorampRequest` and `getAutorampDepositRailReadiness` take the destination as an optional third argument that overrides it ([#12051](https://github.com/MetaMask/core/pull/12051))
@@ -941,7 +943,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Add `OnRampService` for interacting with the OnRamp API
   - Add geolocation detection via IP address lookup
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@32.0.0...HEAD
+[32.0.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.1.0...@metamask/ramps-controller@32.0.0
 [31.1.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.0.1...@metamask/ramps-controller@31.1.0
 [31.0.1]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.0.0...@metamask/ramps-controller@31.0.1
 [31.0.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@30.1.0...@metamask/ramps-controller@31.0.0
