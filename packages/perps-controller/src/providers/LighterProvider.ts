@@ -3004,10 +3004,9 @@ export class LighterProvider implements PerpsProvider {
         'Exchange account status lookup requires a non-empty address',
       );
     }
-    this.#ensureSessionBinding();
     if (
       targetAddress !== undefined &&
-      targetAddress.toLowerCase() !== this.#boundAddress
+      !this.#isSessionAccountAddress(targetAddress.toLowerCase())
     ) {
       return await this.#getExchangeAccountStatusForAddress(targetAddress);
     }
@@ -3029,6 +3028,22 @@ export class LighterProvider implements PerpsProvider {
     return accountIndex === null
       ? { registered: false }
       : { registered: true, accountIndex };
+  }
+
+  #isSessionAccountAddress(normalizedAddress: string): boolean {
+    if (
+      this.#boundAddress !== null &&
+      normalizedAddress !== this.#boundAddress
+    ) {
+      return false;
+    }
+    try {
+      return (
+        normalizedAddress === this.#walletService.getUserAddress().toLowerCase()
+      );
+    } catch {
+      return false;
+    }
   }
 
   async #getExchangeAccountStatusForAddress(

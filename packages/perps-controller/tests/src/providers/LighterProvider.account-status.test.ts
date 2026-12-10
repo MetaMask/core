@@ -571,6 +571,76 @@ describe('Lighter exchange account status', () => {
     await provider.disconnect();
   });
 
+  it('leaves session binding, streams, and cached accountIndex untouched on different-address lookup when wallet switches or getUserAddress throws', async () => {
+    const explicitAddress = '0xAbCdEf1234567890AbCdEf1234567890AbCdEf12';
+    const switchedAddress = '0x9999999999999999999999999999999999999999';
+    const explicitMaster = {
+      ...ACCOUNT,
+      index: 77,
+      l1Address: explicitAddress.toLowerCase(),
+    };
+    const accountCallback = vi.fn();
+    const { provider, clientInstance, getUserAddressMock } = streamProvider();
+    clientInstance.getAccountsByL1Address
+      .mockResolvedValueOnce({ subAccounts: [ACCOUNT] })
+      .mockResolvedValueOnce({ subAccounts: [explicitMaster] })
+      .mockResolvedValueOnce({ subAccounts: [explicitMaster] });
+
+    provider.subscribeToAccount({ callback: accountCallback });
+    await tick();
+    const [socket] = StreamFakeWebSocket.instances;
+    const closeSpy = vi.spyOn(socket, 'close');
+    socket.open();
+    expect(await provider.getExchangeAccountStatus(route)).toStrictEqual({
+      registered: true,
+      accountIndex: ACCOUNT.index,
+    });
+    accountCallback.mockClear();
+
+    getUserAddressMock.mockReturnValue(switchedAddress);
+    expect(
+      await provider.getExchangeAccountStatus({
+        ...route,
+        address: explicitAddress,
+      }),
+    ).toStrictEqual({
+      registered: true,
+      accountIndex: 77,
+    });
+    expect(accountCallback).not.toHaveBeenCalled();
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(StreamFakeWebSocket.instances).toHaveLength(1);
+    expect(socket.readyState).toBe(1);
+
+    getUserAddressMock.mockImplementation(() => {
+      throw new Error('no wallet');
+    });
+    expect(
+      await provider.getExchangeAccountStatus({
+        ...route,
+        address: explicitAddress,
+      }),
+    ).toStrictEqual({
+      registered: true,
+      accountIndex: 77,
+    });
+    expect(accountCallback).not.toHaveBeenCalled();
+    expect(closeSpy).not.toHaveBeenCalled();
+    expect(StreamFakeWebSocket.instances).toHaveLength(1);
+    expect(socket.readyState).toBe(1);
+
+    getUserAddressMock.mockReturnValue(ACCOUNT.l1Address);
+    expect(await provider.getExchangeAccountStatus(route)).toStrictEqual({
+      registered: true,
+      accountIndex: ACCOUNT.index,
+    });
+    expect(clientInstance.getAccountsByL1Address).toHaveBeenCalledTimes(3);
+    expect(clientInstance.getAccountsByL1Address).not.toHaveBeenCalledWith(
+      switchedAddress,
+    );
+    await provider.disconnect();
+  });
+
   it('uses the session cache when an explicit address matches the bound account case-insensitively', async () => {
     const { provider, clientInstance } = streamProvider();
     clientInstance.getAccountsByL1Address.mockResolvedValueOnce({
