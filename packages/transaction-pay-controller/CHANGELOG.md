@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [35.1.0]
+
+### Changed
+
+- Bump `@metamask/ramps-controller` from `^31.1.0` to `^32.0.0` ([#PRNUM](https://github.com/MetaMask/core/pull/PRNUM))
+
 ## [35.0.1]
 
 ### Changed
@@ -2128,7 +2134,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#6820](https://github.com/MetaMask/core/pull/6820))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.0.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.1.0...HEAD
+[35.1.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.0.1...@metamask/transaction-pay-controller@35.1.0
 [35.0.1]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.0.0...@metamask/transaction-pay-controller@35.0.1
 [35.0.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@34.1.0...@metamask/transaction-pay-controller@35.0.0
 [34.1.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@34.0.0...@metamask/transaction-pay-controller@34.1.0
