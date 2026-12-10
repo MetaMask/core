@@ -9,9 +9,7 @@ import { normalizeTypedMessage } from './utils/normalize.js';
  * typed data for each method.
  */
 const TYPED_DATA_VERSIONS = {
-  // eslint-disable-next-line @typescript-eslint/naming-convention
   eth_signTypedData_v3: SignTypedDataVersion.V3,
-  // eslint-disable-next-line @typescript-eslint/naming-convention
   eth_signTypedData_v4: SignTypedDataVersion.V4,
 } as const;
 
@@ -19,8 +17,8 @@ const TYPED_DATA_VERSIONS = {
  * Creates a JSON-RPC middleware that normalizes the typed data of
  * `eth_signTypedData_v3` and `eth_signTypedData_v4` requests.
  *
- * The typed data is replaced with the values that are signed for it, as
- * returned by `TypedDataUtils.normalizeTypedData` from
+ * Each value of the typed data is replaced with the value that is signed for
+ * it, as returned by `TypedDataUtils.normalizeTypedData` from
  * `@metamask/eth-sig-util`. For example, an `address` value that is a decimal
  * string is replaced with the hex address that is signed. The signature of the
  * normalized request is the same as the signature of the original request.
@@ -52,10 +50,7 @@ export function createTypedDataNormalizationMiddleware(): JsonRpcMiddleware<
     const version =
       TYPED_DATA_VERSIONS[request.method as keyof typeof TYPED_DATA_VERSIONS];
     const [address, typedData, ...rest] = request.params;
-    const normalizedTypedData = normalizeTypedMessage(
-      typedData as string,
-      version,
-    );
+    const normalizedTypedData = normalizeTypedMessage(typedData, version);
 
     if (normalizedTypedData === typedData) {
       return await next();

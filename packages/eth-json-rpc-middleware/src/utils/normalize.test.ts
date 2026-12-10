@@ -173,15 +173,24 @@ describe('normalizeTypedMessage', () => {
     });
   });
 
-  it('should normalize values of an object', () => {
+  it('should return the same object if nothing is normalized', () => {
+    expect(
+      normalizeTypedMessage(MESSAGE_DATA_MOCK, SignTypedDataVersion.V4),
+    ).toBe(MESSAGE_DATA_MOCK);
+  });
+
+  it('should normalize values of an object to a JSON string', () => {
+    const normalizedMessageData = normalizeTypedMessage(
+      {
+        ...MESSAGE_DATA_MOCK,
+        message: { ...MESSAGE_DATA_MOCK.message, nonce: ' 0' },
+      },
+      SignTypedDataVersion.V4,
+    );
+
+    expect(typeof normalizedMessageData).toBe('string');
     const normalizedData: TypedMessage<MessageTypes> = JSON.parse(
-      normalizeTypedMessage(
-        {
-          ...MESSAGE_DATA_MOCK,
-          message: { ...MESSAGE_DATA_MOCK.message, nonce: ' 0' },
-        } as unknown as string,
-        SignTypedDataVersion.V4,
-      ),
+      normalizedMessageData as string,
     );
 
     expect(normalizedData.message.nonce).toBe('0');

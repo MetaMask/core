@@ -396,8 +396,8 @@ export function createWalletMiddleware({
       undefined,
       context,
     );
-    const version = 'V3';
-    const message = normalizeTypedMessage(params[1], SignTypedDataVersion.V3);
+    const version = SignTypedDataVersion.V3;
+    const message = normalizeTypedMessage(params[1], version);
     validatePrimaryType(message);
     validateTypedDataForPrototypePollution(message);
     const msgParams: TypedMessageParams = {
@@ -440,8 +440,8 @@ export function createWalletMiddleware({
       undefined,
       context,
     );
-    const version = 'V4';
-    const message = normalizeTypedMessage(params[1], SignTypedDataVersion.V4);
+    const version = SignTypedDataVersion.V4;
+    const message = normalizeTypedMessage(params[1], version);
     validateTypedMessageKeys(message);
     validatePrimaryType(message);
     validateTypedDataForPrototypePollution(message);

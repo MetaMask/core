@@ -190,8 +190,18 @@ function parseNumber(type: string, value: string | number | bigint): bigint {
  * @returns Whether the value is accepted for the type.
  */
 function isInSignedIntegerRange(value: bigint, length: number): boolean {
-  const maxValue = BigInt(2) ** BigInt(length) - BigInt(1);
+  const maxValue = getMaxIntegerValue(length);
   return value >= -maxValue && value <= maxValue;
+}
+
+/**
+ * Get the maximum value of an unsigned integer with the given bit length.
+ *
+ * @param length - The bit length of the type.
+ * @returns The maximum value.
+ */
+function getMaxIntegerValue(length: number): bigint {
+  return BigInt(2) ** BigInt(length) - BigInt(1);
 }
 
 /**
@@ -252,10 +262,10 @@ function reallyStrangeAddressToBytes(address: string): Uint8Array {
 }
 
 /**
- * The number of characters below which {@link reallyStrangeAddressToBigInt}
- * parses a string one character at a time.
+ * The maximum number of characters that {@link reallyStrangeAddressToBigInt}
+ * parses one character at a time. Longer strings are split in halves.
  */
-const REALLY_STRANGE_ADDRESS_CHUNK_LENGTH = 256;
+const REALLY_STRANGE_ADDRESS_MAX_CHUNK_LENGTH = 256;
 
 /**
  * Parse (part of) an address string to a `bigint`, as described in
@@ -275,7 +285,7 @@ function reallyStrangeAddressToBigInt(
   start: number,
   end: number,
 ): bigint {
-  if (end - start > REALLY_STRANGE_ADDRESS_CHUNK_LENGTH) {
+  if (end - start > REALLY_STRANGE_ADDRESS_MAX_CHUNK_LENGTH) {
     const middle = Math.floor((start + end) / 2);
     return (
       reallyStrangeAddressToBigInt(address, start, middle) *
@@ -459,11 +469,13 @@ function coerceInteger(type: string, value: unknown): unknown {
     return value;
   }
 
+  // Negative values are encoded as `int256`, so they must also fit in
+  // `int256`, even though `isInSignedIntegerRange` accepts larger values for
+  // `int256` fields.
   const isInRange = signed
     ? isInSignedIntegerRange(integerValue, length) &&
       integerValue >= -(BigInt(2) ** BigInt(255))
-    : integerValue >= BigInt(0) &&
-      integerValue <= BigInt(2) ** BigInt(length) - BigInt(1);
+    : integerValue >= BigInt(0) && integerValue <= getMaxIntegerValue(length);
 
   return isInRange ? integerValue.toString(10) : value;
 }
@@ -662,6 +674,10 @@ function encodeCoercedField(
 
   if (type.startsWith('bytes') && type !== 'bytes' && !type.includes('[')) {
     if (typeof value === 'number') {
+      if (value < 0) {
+        return ['bytes32', new Uint8Array(32)];
+      }
+
       return ['bytes32', bigIntToBytes(BigInt(value))];
     } else if (isStrictHexString(value)) {
       return ['bytes32', hexToBytes(value)];
@@ -986,7 +1002,13 @@ function normalizeStruct(
     return data;
   }
 
-  let normalizedData = data;
+  const declarationCounts = new Map<unknown, number>();
+  for (const field of fields) {
+    const name: unknown = isPlainObject(field) ? field.name : undefined;
+    declarationCounts.set(name, (declarationCounts.get(name) ?? 0) + 1);
+  }
+
+  let normalizedData: Record<PropertyKey, unknown> | undefined;
 
   for (const field of fields) {
     if (!isPlainObject(field) || typeof field.type !== 'string') {
@@ -994,6 +1016,13 @@ function normalizeStruct(
     }
 
     const { name, type: fieldType } = field;
+
+    // A value that is declared more than once is encoded once for each
+    // declaration, possibly with different types, so it is not changed.
+    if (declarationCounts.get(name) !== 1) {
+      continue;
+    }
+
     const value = hasProperty(data, name) ? data[name] : undefined;
 
     if (value === undefined) {
@@ -1003,11 +1032,12 @@ function normalizeStruct(
     const normalizedValue = normalizeField(types, fieldType, value, version);
 
     if (normalizedValue !== value) {
-      normalizedData = { ...normalizedData, [name]: normalizedValue };
+      normalizedData ??= { ...data };
+      normalizedData[name] = normalizedValue;
     }
   }
 
-  return normalizedData;
+  return normalizedData ?? data;
 }
 
 /**
@@ -1024,19 +1054,23 @@ function normalizeStruct(
  *
  * Only values that are not in a canonical format are changed:
  *
- * - `address`: values other than `0x`-prefixed, 20-byte hex strings are
- * converted to the lowercase `0x`-prefixed, 20-byte hex string that is signed.
+ * - `address`: values other than `0x`-prefixed, 40-digit hex strings are
+ * converted to the `0x`-prefixed, 20-byte hex string that is signed. A `0X`
+ * prefix is replaced with `0x`, and the case of the digits is kept. Other
+ * values are converted to lowercase.
  * - `intN` and `uintN`: values other than safe integer numbers, decimal strings
  * without leading zeros, and `0x`-prefixed hex strings of at most 32 bytes are
  * converted to a decimal string.
- * - `bytesN` and `bytes`: numbers and odd-length hex strings are converted to
- * an even-length, `0x`-prefixed hex string.
+ * - `bytesN` and `bytes`: numbers, odd-length hex strings, and hex strings with
+ * a `0X` prefix are converted to an even-length, lowercase, `0x`-prefixed hex
+ * string.
  * - `string`: `null` is converted to an empty string.
  *
  * Values that cannot be encoded are not changed, so the encoder still throws
  * for them. Numbers in `string` fields are not changed either: they are encoded
  * as bytes rather than as text, and there is no string with the same encoding.
- * Fields and keys that are not declared in `types` are not changed.
+ * Fields and keys that are not declared in `types` are not changed, and
+ * neither are fields whose name is declared more than once in the same type.
  *
  * The typed message is not modified. If no value is changed, the same object is
  * returned.
