@@ -59,7 +59,7 @@
     "@metamask/eth-hd-keyring": "^16.0.0",
     "@metamask/eth-sig-util": "^11.0.0",
     "@metamask/eth-simple-keyring": "^13.0.3",
-    "@metamask/keyring-api": "^24.3.0",
+    "@metamask/keyring-api": "^24.4.0",
     "@metamask/keyring-internal-api": "^12.1.2",
     "@metamask/keyring-sdk": "^4.3.0",
     "@metamask/messenger": "^3.0.0",

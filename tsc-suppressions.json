@@ -462,11 +462,6 @@
       "count": 1
     }
   },
-  "packages/multichain-network-controller/src/MultichainNetworkController/MultichainNetworkController.test.ts": {
-    "TS2741": {
-      "count": 1
-    }
-  },
   "packages/network-connection-banner-controller/src/NetworkConnectionBannerController.test.ts": {
     "TS2322": {
       "count": 1
