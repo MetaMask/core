@@ -1,0 +1,28 @@
+name: Send Dependabot PR Reminders
+
+on:
+  schedule:
+    - cron: '0 14 * * 1' # Every Monday at 14:00 UTC
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  remind:
+    name: Send Dependabot PR Reminders
+    if: ${{ !github.event.repository.fork }}
+    runs-on: ubuntu-latest
+    environment: default-branch
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+      statuses: read
+      id-token: write
+    steps:
+      - name: Send Dependabot PR reminders
+        uses: MetaMask/github-tools/.github/actions/send-dependabot-pr-reminders@v1
+        with:
+          token-exchange-url: ${{ vars.TOKEN_EXCHANGE_URL }}
+          slack-webhook-url: ${{ secrets.DEPENDENCY_UPDATES_SLACK_WEBHOOK_URL }}
+          maintainer-team: core-platform
