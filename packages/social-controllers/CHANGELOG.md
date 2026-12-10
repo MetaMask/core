@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BREAKING:** Remove all runtime validation of data received from the Social backend over HTTP (`SocialService`) and WebSocket (`SocialRealtimeService`) ([#11667](https://github.com/MetaMask/core/pull/11667))
   - `SocialService` methods now return parsed JSON responses directly without schema validation or item filtering.
-  - `SocialRealtimeService` and `parseRealtimeFeedItem` no longer validate WebSocket event envelopes or payloads; raw hydrated positions are still normalized into `FeedItem`.
+  - `SocialRealtimeService` no longer validates WebSocket event payloads; raw hydrated positions are still normalized into `FeedItem`.
+  - `SocialRealtimeService` still checks the event envelope's `kind` and drops an event whose payload cannot be normalized, so a single malformed message neither reaches listeners nor discards the rest of its batch.
 
 ### Removed
 

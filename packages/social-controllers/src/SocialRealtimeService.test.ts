@@ -272,6 +272,44 @@ describe('SocialRealtimeService', () => {
     );
   });
 
+  it('drops a malformed item without dropping the rest of its batch', async () => {
+    const { call, service } = createService();
+    const listener = vi.fn();
+    service.addListener(listener);
+
+    await service.setActive(true);
+    getFeedCallback(call)({
+      channel: SOCIAL_FEED_CHANNELS.trending,
+      data: [
+        // A hydrated card whose `metadata` is missing everything the mapping
+        // reads, so normalizing it throws.
+        { ...event, eventId: 'event-malformed', data: { metadata: {} } },
+        event,
+      ],
+    });
+
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith(event, 'trending');
+  });
+
+  it.each([
+    ['a non-object entry', null],
+    ['an entry of another kind', { ...event, kind: 'feed-item-removed' }],
+    ['an entry with no payload', { ...event, data: null }],
+  ])('ignores %s', async (_description, entry) => {
+    const { call, service } = createService();
+    const listener = vi.fn();
+    service.addListener(listener);
+
+    await service.setActive(true);
+    getFeedCallback(call)({
+      channel: SOCIAL_FEED_CHANNELS.trending,
+      data: entry,
+    });
+
+    expect(listener).not.toHaveBeenCalled();
+  });
+
   it('ignores notifications for other channels', async () => {
     const { call, service } = createService();
     const listener = vi.fn();
