@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add required `yield_breakdown` support to `VaultCompositionResponse`, including status-discriminated availability, nullable unavailable values, signed decimal residual rates, and the exported `VaultCompositionYieldBreakdown` type ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+- Add required `yield_breakdown` support to `VaultCompositionResponse`, including status-discriminated availability, nullable unavailable values, signed decimal residual rates, and the exported `VaultCompositionYieldBreakdown` type ([#12088](https://github.com/MetaMask/core/pull/12088))
 
 ### Changed
 
@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Align `fetchInterestHistory`, `fetchApyHistory`, and `fetchVaultComposition` cache keys with their Messenger argument shapes, and use a 15-minute stale time for interest history ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+- Align `fetchInterestHistory`, `fetchApyHistory`, and `fetchVaultComposition` cache keys with their Messenger argument shapes, and use a 15-minute stale time for interest history ([#12088](https://github.com/MetaMask/core/pull/12088))
 
 ## [2.6.0]
 
