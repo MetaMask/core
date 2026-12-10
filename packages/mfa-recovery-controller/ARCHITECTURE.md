@@ -42,7 +42,7 @@ flowchart LR
 | `#keptRecoverySecret`    | In-memory recovery secret of the pending `register` / `updateRecoverySecret`, if any |
 
 `id` identifies the replica in mutations and receipts; `authAudience` identifies
-the approval audience. Cubist uses `id: "cubist"` and an `authAudience` matching
+the approval audience. `authAudience` must match the escrow's
 `AUTH_CONTROLLER_AUDIENCE`.
 
 Identifier types pick the auth mode from a trusted table, not a client flag:
@@ -64,7 +64,7 @@ pending payload plus, for `register` and `updateRecoverySecret`, the secret as
 escrow gets `{ pkE, ciphertext }` wrapped to its own `wrapPublicKey` with a
 fresh ephemeral key. Reads bind the client's ephemeral `pkE` into the
 `getSecret` request hash, and the escrow wraps its response to `pkE`. On the
-Cubist wire, byte fields are 0x-prefixed hex, and the hash of a request
+escrow wire, byte fields are 0x-prefixed hex, and the hash of a request
 matches the hash computed over its hex-encoded form.
 
 Public surface (all exposed as messenger actions): `register`,
@@ -255,7 +255,7 @@ Versioning:
   mismatch.
 - Mutation `audiences` is the configured replica-id list, in that order, or
   the lagging subset for a repair. Each escrow requires its own id exactly
-  once (a cubist-only deploy is `["cubist"]`).
+  once (a single-escrow deploy is a one-element list).
 - An escrow with no record reports version `0`. New mutations require every
   escrow at the same version (`replica_lagging`).
 - That check runs before the lease, so another device may write first. Each
@@ -289,30 +289,6 @@ authorizing pending gets a fresh token then replicates; writing pending
 retries only escrows that do not already have a stored receipt. Updates and
 mutations adding SIWE wallets re-run identifier auth (a new key-bound token and PoP) for those escrows on
 every attempt, so the identifier provider must be able to authenticate again.
-
-## Cubist integration
-
-The controller does not call CubeSigner, the registration API, or
-`KeyringController`. A Cubist deploy injects one `CubistEscrowProvider`.
-The caller proves OIDC, calls
-`ensure-user`, opens the session, and constructs the provider with the
-authenticated `CubeSignerClient` and the pinned wrap and receipt public keys
-before `register`.
-
-`CubistEscrowProvider` sends every command with `policyInvoke` on the C2F
-(default `cubist_secret_escrow`, version `latest`) as `{ cmd, ...fields }`:
-`ping` (`isAvailable`), `generateChallenge`, `getIdentifiers`,
-`getMutationReceipt`, `getSecret`, and `applyMutation`. `generateChallenge`,
-`getIdentifiers`, and `getMutationReceipt` take the operation's
-`authControllerToken`; the escrow keys the challenge to its profile. Escrow
-JSON is parsed from C2F stdout. A policy `Deny` on `applyMutation` becomes
-`MutationRejectedError`; any other failure is
-`escrow_request_failed` / `escrow_response_invalid`. `verifyReceipt` checks
-the mutation id, request hash, escrow id, `version === newVersion`,
-`receiptKeyId` (SHA-256 of the pinned receipt key), and the Ed25519 signature
-locally.
-
-For a single-escrow walkthrough, see [Cubist test sequence](CUBIST_TEST_SEQUENCE.md).
 
 ## Read sequence (`getRecoverySecret`)
 

@@ -895,6 +895,9 @@ function getInstanceOptions(): WalletOptions['instanceOptions'] {
       },
       analyticsId: '11111111-1111-4111-8111-111111111111',
     },
+    claimsService: {
+      baseUrl: 'https://claims.test',
+    },
     configRegistryApiService: {
       env: ConfigRegistryApiEnv.DEV,
     },
@@ -918,8 +921,14 @@ function getInstanceOptions(): WalletOptions['instanceOptions'] {
     selectedNetworkController: {
       domainProxyMap: new Map(),
     },
+    shieldApiService: {
+      baseUrl: 'https://shield.test',
+    },
     storageService: {
       storage: new InMemoryStorageAdapter(),
+    },
+    subscriptionService: {
+      baseUrl: 'https://subscription.test',
     },
   };
 }

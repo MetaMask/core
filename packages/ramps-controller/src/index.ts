@@ -373,7 +373,7 @@ export type {
   NeoBankServiceCreateAutorampAction,
   NeoBankServiceGetAutorampQuoteForAutorampAction,
   NeoBankServiceAttachAutorampQuoteAction,
-  NeoBankServiceGetCustomerByExternalIdAction,
+  NeoBankServiceGetCustomerAction,
   NeoBankServiceGetMoonpayCustomerIdAction,
   NeoBankServiceGetMicrodepositsAction,
   NeoBankServiceGetCustomerAbilitiesAction,

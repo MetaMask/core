@@ -57,7 +57,7 @@ export type WalletOptions = {
 export type InstanceSpecificOptions = {
   analyticsController: AnalyticsControllerInstanceOptions;
   approvalController?: ApprovalControllerInstanceOptions;
-  claimsService?: ClaimsServiceInstanceOptions;
+  claimsService: ClaimsServiceInstanceOptions;
   configRegistryApiService: ConfigRegistryApiServiceInstanceOptions;
   configRegistryController?: ConfigRegistryControllerInstanceOptions;
   connectivityController: ConnectivityControllerInstanceOptions;
@@ -68,14 +68,14 @@ export type InstanceSpecificOptions = {
   remoteFeatureFlagController: RemoteFeatureFlagControllerInstanceOptions;
   signatureController?: SignatureControllerInstanceOptions;
   storageService: StorageServiceInstanceOptions;
-  subscriptionService?: SubscriptionServiceInstanceOptions;
+  subscriptionService: SubscriptionServiceInstanceOptions;
   subscriptionController?: SubscriptionControllerInstanceOptions;
   transactionController?: TransactionControllerInstanceOptions;
   passkeyController?: PasskeyControllerInstanceOptions;
   permissionController?: PermissionControllerInstanceOptions;
   seedlessOnboardingController?: SeedlessOnboardingControllerInstanceOptions;
   selectedNetworkController: SelectedNetworkControllerInstanceOptions;
-  shieldApiService?: ShieldApiServiceInstanceOptions;
+  shieldApiService: ShieldApiServiceInstanceOptions;
   shieldController?: ShieldControllerInstanceOptions;
   accountTrackerController?: AccountTrackerControllerInstanceOptions;
   assetsContractController?: AssetsContractControllerInstanceOptions;
