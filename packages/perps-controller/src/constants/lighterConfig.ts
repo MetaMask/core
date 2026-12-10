@@ -655,15 +655,33 @@ export const LIGHTER_TIER_MOVE_CONFIG = {
 } as const;
 
 /**
- * Lighter account indexes that must NEVER be moved to the MetaMask tier:
- * MetaMask's own fee collector accounts on mainnet.
+ * MetaMask's per-client Lighter fee collector wallets, keyed by the client
+ * each belongs to. Source of truth: the Lighter partner thread with Hasan
+ * Bal (Dylan Butler's message, 2026-11-12); Lighter confirmed the fee
+ * collectors stay on the Standard tier:
+ *
+ * - terminal:  `0x29999016d65885315c8dd28e094a2c2011313660` (index 768703)
+ * - mobile:    `0x8b5a9b25cb3ffbda3c03c7ef6e93d2ffb96413ff` (index 768706)
+ * - extension: `0xe0b7373f12ba62cd696469126c9b8be22714d583` (index 768705)
  *
  * These are mainnet indexes, applied on every network: skipping an account
  * can only leave its tier untouched, never damage it, while a network
- * mismatch must not send a fee collector up a tier. Lighter's testnet fee
- * collector indexes are not known (none appear in this codebase's code or
- * configuration); add them here when captured.
+ * mismatch must not send a fee collector up a tier. The GUARD is the union
+ * of every client's collector, not the running client's entry — a fee
+ * collector wallet may connect through any client (e.g. someone opening
+ * the mobile fee wallet in Terminal), so per-repo injection would weaken
+ * it. Per-client builder-fee configuration, if ever needed, can be passed
+ * down separately; this skip list must stay the union.
  */
-export const LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES: readonly number[] = [
-  768703, 768705, 768706,
-];
+export const LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES = {
+  terminal: 768703,
+  mobile: 768706,
+  extension: 768705,
+} as const;
+
+/**
+ * Lighter account indexes that must NEVER be moved to the MetaMask tier:
+ * the union of every client's fee collector above.
+ */
+export const LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES: readonly number[] =
+  Object.values(LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES);

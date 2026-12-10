@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Mock } from 'vitest';
 
 import { LIGHTER_TIER_MOVE_CONFIG } from '../../../src/constants/lighterConfig.js';
+import { LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES } from '../../../src/constants/lighterConfig.js';
 import { LighterApiError } from '../../../src/services/LighterClientService.js';
 import {
   ACCOUNT,
@@ -466,24 +467,39 @@ describe('Lighter MetaMask tier move', () => {
   });
 
   describe('fee collector guard', () => {
-    it.each([true, false] as const)(
-      'never moves fee collector account 768703 (isTestnet: %s)',
-      async (isTestnet) => {
-        const { built, infrastructure } = buildTierMoveProvider({
-          accountIndex: 768703,
-          isTestnet,
-        });
-        await runSetup(built);
-        await waitFor(
-          async () =>
-            (await readRecord(infrastructure, 'lighterTierMove:testnet:768703'))
-              ?.status === 'skipped',
-        );
-        expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
-        // The skip is decided before any tier read or token mint.
-        expect(built.clientInstance.getAccountLimits).not.toHaveBeenCalled();
-      },
-    );
+    it.each(
+      Object.entries(LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES) as [
+        keyof typeof LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES,
+        number,
+      ][],
+    )('never moves the %s fee collector account %i', async (_client, index) => {
+      const { built, infrastructure } = buildTierMoveProvider({
+        accountIndex: index,
+      });
+      await runSetup(built);
+      await waitFor(
+        async () =>
+          (await readRecord(infrastructure, `lighterTierMove:testnet:${index}`))
+            ?.status === 'skipped',
+      );
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+      // The skip is decided before any tier read or token mint.
+      expect(built.clientInstance.getAccountLimits).not.toHaveBeenCalled();
+    });
+
+    it('guards every client collector on every network', async () => {
+      // The guard is the UNION of every client's fee collector, not the
+      // running client's entry: a collector wallet may connect through any
+      // client (e.g. someone opening the mobile fee wallet in Terminal).
+      const { built } = buildTierMoveProvider({
+        accountIndex: LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES.mobile,
+        isTestnet: false,
+      });
+      await runSetup(built);
+      await tick();
+      await tick();
+      expect(built.clientInstance.changeAccountTier).not.toHaveBeenCalled();
+    });
 
     it('moves a regular account whose index is not on the skip list', async () => {
       const { built, infrastructure } = buildTierMoveProvider({

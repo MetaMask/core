@@ -192,4 +192,35 @@ describe('lighterConfig', () => {
       );
     });
   });
+
+  describe('fee collector account indexes', () => {
+    it('labels one fee collector wallet per client', () => {
+      // Source of truth: the Lighter partner thread with Hasan Bal
+      // (Dylan Butler's message, 2026-11-12); Lighter confirmed the fee
+      // collectors stay on the Standard tier.
+      expect(lighterPolicy.LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES).toStrictEqual(
+        {
+          terminal: 768703,
+          mobile: 768706,
+          extension: 768705,
+        },
+      );
+    });
+
+    it('derives the tier-move skip list from the union of every client', () => {
+      const indexes = Object.values(
+        lighterPolicy.LIGHTER_FEE_COLLECTOR_ACCOUNT_INDEXES,
+      );
+      // The guard protects a fee collector connecting through ANY client,
+      // not just its own — so the skip list must carry every entry.
+      expect(
+        lighterPolicy.LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES,
+      ).toStrictEqual(expect.arrayContaining(indexes));
+      expect(
+        lighterPolicy.LIGHTER_TIER_MOVE_SKIP_ACCOUNT_INDEXES,
+      ).toHaveLength(indexes.length);
+      // One wallet per client: no duplicates, no client left out.
+      expect(new Set(indexes).size).toBe(indexes.length);
+    });
+  });
 });
