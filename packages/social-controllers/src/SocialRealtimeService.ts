@@ -5,6 +5,7 @@ import type {
   WebSocketSubscription,
 } from '@metamask/core-backend';
 
+import { realtimeLog } from './logger.js';
 import { parseRealtimeFeedItem } from './realtime-feed-item.js';
 import type { RealtimeFeedEventData } from './realtime-feed-item.js';
 
@@ -62,18 +63,59 @@ const scopeForChannel = (
     ([, value]) => value === channel,
   )?.[0] as SocialFeedRealtimeScope | undefined) ?? undefined;
 
-const parseSocialFeedEvent = (data: unknown): SocialFeedEvent => {
-  const event = data as SocialFeedEvent;
-  return {
-    ...event,
-    data: parseRealtimeFeedItem(event.data),
-  };
+/**
+ * Narrows a notification entry to a feed-item envelope.
+ *
+ * The payload itself is not validated — that is what this service deliberately
+ * stopped doing. This is only the envelope discriminator: two `typeof` checks
+ * and one string comparison, so it costs nothing per message, and it keeps a
+ * future event `kind` on this channel from reaching listeners typed as a feed
+ * item.
+ *
+ * @param value - One entry of a server notification's `data`.
+ * @returns True when the entry is a feed-item event carrying an object payload.
+ */
+const isSocialFeedEvent = (value: unknown): value is SocialFeedEvent => {
+  if (typeof value !== 'object' || value === null) {
+    return false;
+  }
+
+  const { kind, data } = value as { kind?: unknown; data?: unknown };
+  return kind === 'feed-item' && typeof data === 'object' && data !== null;
+};
+
+/**
+ * Maps one notification entry to a feed event, or drops it.
+ *
+ * `parseRealtimeFeedItem` reads a raw hydrated position without checking its
+ * shape, so a payload the backend mis-sends throws here rather than rejecting
+ * cleanly. Catching keeps one bad item from discarding the rest of its batch
+ * and from escaping into the WebSocket message handler, which swallows errors
+ * without a trace.
+ *
+ * @param value - One entry of a server notification's `data`.
+ * @returns The feed event, or `undefined` when the entry cannot be used.
+ */
+const parseSocialFeedEvent = (value: unknown): SocialFeedEvent | undefined => {
+  if (!isSocialFeedEvent(value)) {
+    return undefined;
+  }
+
+  try {
+    return {
+      ...value,
+      data: parseRealtimeFeedItem(value.data),
+    };
+  } catch (error) {
+    realtimeLog('Dropped a malformed Social feed event', error);
+    return undefined;
+  }
 };
 
 const parseSocialFeedEvents = (data: unknown): SocialFeedEvent[] => {
   const entries = Array.isArray(data) ? data : [data];
 
-  return entries.map((entry) => parseSocialFeedEvent(entry));
+  return entries.flatMap((entry) => parseSocialFeedEvent(entry) ?? []);
 };
 
 /**

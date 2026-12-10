@@ -186,6 +186,8 @@ const toTrade = (trade: RawTrade): Trade => ({
   comments: toTradeComments(trade.comments),
 });
 
+// A hydrated card nests its position under `metadata`; a normalized `FeedItem`
+// has no such field, so this one property tells the two payload shapes apart.
 const isRawHydratedPosition = (value: unknown): value is RawHydratedPosition =>
   typeof value === 'object' &&
   value !== null &&
@@ -193,6 +195,16 @@ const isRawHydratedPosition = (value: unknown): value is RawHydratedPosition =>
   typeof value.metadata === 'object' &&
   value.metadata !== null;
 
+/**
+ * Maps a raw hydrated position from the socket onto a `FeedItem`.
+ *
+ * The payload is trusted: fields are read without checking their shape, so a
+ * card the backend mis-sends throws here rather than rejecting cleanly.
+ * Callers handing it unvalidated server data are expected to catch.
+ *
+ * @param value - A raw hydrated position as the Social backend publishes it.
+ * @returns The feed item the rest of the client consumes.
+ */
 export const normalizeRealtimeFeedItem = (value: unknown): FeedItem => {
   const raw = value as RawHydratedPosition;
   const stats = raw.metadata.positionStats;
@@ -241,6 +253,16 @@ export const normalizeRealtimeFeedItem = (value: unknown): FeedItem => {
   };
 };
 
+/**
+ * Maps a socket payload onto a `FeedItem`.
+ *
+ * A raw hydrated position is normalized; a payload the server already sent in
+ * `FeedItem` shape is passed through unchanged. Neither branch validates, so a
+ * malformed hydrated position throws.
+ *
+ * @param value - The `data` field of a Social feed event.
+ * @returns The feed item the rest of the client consumes.
+ */
 export const parseRealtimeFeedItem = (value: unknown): RealtimeFeedEventData =>
   isRawHydratedPosition(value)
     ? normalizeRealtimeFeedItem(value)
