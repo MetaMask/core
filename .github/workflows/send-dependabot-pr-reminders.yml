@@ -1,6 +1,5 @@
 name: Send Dependabot PR Reminders
 
-# Posts a weekly Slack message of the open Dependabot PRs, grouped by owning team.
 on:
   schedule:
     - cron: '0 14 * * 1'
