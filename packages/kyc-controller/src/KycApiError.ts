@@ -12,16 +12,31 @@ export class KycApiError extends HttpError {
   readonly code?: string;
 
   /**
+   * Seconds to wait before trying again, from the response's `Retry-After`
+   * header when it held a number of seconds. Set on a `429
+   * vendor_rate_limited` when kyc-api forwards the relay's header.
+   */
+  readonly retryAfterSeconds?: number;
+
+  /**
    * Constructs a new {@link KycApiError}.
    *
    * @param status - The HTTP response status.
    * @param message - The error message.
    * @param code - The error code from the response body, when it had one.
+   * @param retryAfterSeconds - Seconds from the `Retry-After` header, when
+   * the response had one.
    */
-  constructor(status: number, message: string, code?: string) {
+  constructor(
+    status: number,
+    message: string,
+    code?: string,
+    retryAfterSeconds?: number,
+  ) {
     super(status, message);
     this.name = 'KycApiError';
     this.code = code;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 

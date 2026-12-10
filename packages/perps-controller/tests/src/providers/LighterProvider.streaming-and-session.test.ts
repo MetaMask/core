@@ -2477,8 +2477,10 @@ describe('LighterProvider', () => {
     });
   });
 
-  describe('account-type gate', () => {
-    it('refuses Premium (nonzero-fee) accounts across the account surface', async () => {
+  describe('account-kind gate', () => {
+    // `account_type` is the account KIND, not the fee tier: kind 1 is a
+    // public pool, which holds other users' funds under an operator.
+    it('refuses pool accounts across the account surface', async () => {
       const { provider, clientInstance } = buildProvider({
         configuredAccountIndex: null,
       });
@@ -2488,13 +2490,15 @@ describe('LighterProvider', () => {
         subAccounts: [{ ...ACCOUNT, accountType: 1 }],
       });
       // Capability gates SURFACE: no plausible empty state that hides why.
-      await expect(provider.getAccountState()).rejects.toThrow('Premium');
+      await expect(provider.getAccountState()).rejects.toThrow(
+        'not a regular trading account',
+      );
       const ready = await provider.isReadyToTrade();
       expect(ready.ready).toBe(false);
-      expect(ready.error).toContain('Premium');
+      expect(ready.error).toContain('not a regular trading account');
     });
 
-    it('verifies a configured account index is Standard before using it', async () => {
+    it('verifies a configured account index is a regular account before using it', async () => {
       const { provider, clientInstance } = buildProvider();
       clientInstance.getAccountByIndex.mockResolvedValue({
         code: 200,
@@ -2502,10 +2506,10 @@ describe('LighterProvider', () => {
       });
       const ready = await provider.isReadyToTrade();
       expect(ready.ready).toBe(false);
-      expect(ready.error).toContain('Premium');
+      expect(ready.error).toContain('not a regular trading account');
     });
 
-    it('fails closed when the account type cannot be verified', async () => {
+    it('fails closed when the account kind cannot be verified', async () => {
       const { provider, clientInstance } = buildProvider();
       clientInstance.getAccountByIndex.mockResolvedValue({
         code: 200,
@@ -2516,7 +2520,7 @@ describe('LighterProvider', () => {
       expect(ready.error).toContain('could not be verified');
     });
 
-    it('gates calculateFees for non-Standard accounts', async () => {
+    it('refuses fee quotes for pool accounts', async () => {
       const { provider, clientInstance } = buildProvider();
       clientInstance.getAccountByIndex.mockResolvedValue({
         code: 200,
@@ -2528,7 +2532,7 @@ describe('LighterProvider', () => {
           symbol: 'BTC',
           amount: '100',
         }),
-      ).rejects.toThrow('Premium');
+      ).rejects.toThrow('not a regular trading account');
     });
   });
 

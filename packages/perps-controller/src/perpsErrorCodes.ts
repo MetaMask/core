@@ -122,6 +122,9 @@ export const PERPS_ERROR_CODES = {
   // server-side on the first USDC credit). Actionable: the user must fund the
   // account before any order can be placed.
   EXCHANGE_ACCOUNT_NOT_FOUND: 'EXCHANGE_ACCOUNT_NOT_FOUND',
+  // The venue refused the action because the account's tier has hit its
+  // trading cap (Lighter 52002): closes and reductions still work.
+  ACCOUNT_TIER_CAP_REACHED: 'ACCOUNT_TIER_CAP_REACHED',
   // HyperLiquid exchange rejects agent-signed writes for multi-sig accounts
   // without a multi-sig wrapper, or when the action nonce is stale/reused.
   EXCHANGE_MULTI_SIG_REQUIRED: 'EXCHANGE_MULTI_SIG_REQUIRED',
