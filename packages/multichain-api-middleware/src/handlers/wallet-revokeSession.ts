@@ -4,7 +4,6 @@ import {
   Caip25EndowmentPermissionName,
   getCaipAccountIdsFromCaip25CaveatValue,
 } from '@metamask/chain-agnostic-permission';
-import type { Caip25CaveatValue } from '@metamask/chain-agnostic-permission';
 import type {
   JsonRpcEngineEndCallback,
   JsonRpcEngineNextCallback,
