@@ -4109,7 +4109,7 @@
   },
   "packages/multichain-account-service/src/MultichainAccountService.test.ts": {
     "typescript/consistent-type-imports": {
-      "count": 6
+      "count": 7
     },
     "typescript/no-unsafe-return": {
       "count": 1
@@ -7961,6 +7961,26 @@
   },
   "yarn.config.cjs": {
     "import/unambiguous": {
+      "count": 1
+    }
+  },
+  "packages/multichain-account-service/src/providers/XrpAccountProvider.test.ts": {
+    "typescript/consistent-type-imports": {
+      "count": 1
+    },
+    "typescript/no-unsafe-argument": {
+      "count": 2
+    },
+    "typescript/no-unsafe-call": {
+      "count": 1
+    },
+    "typescript/no-unsafe-member-access": {
+      "count": 5
+    },
+    "typescript/no-unsafe-return": {
+      "count": 2
+    },
+    "typescript/return-await": {
       "count": 1
     }
   }
