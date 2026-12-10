@@ -22,6 +22,7 @@ import type { SeedlessOnboardingControllerInstanceOptions } from './initializati
 import type { SelectedNetworkControllerInstanceOptions } from './initialization/instances/selected-network-controller/types.js';
 import type { ShieldApiServiceInstanceOptions } from './initialization/instances/shield-api-service/types.js';
 import type { ShieldControllerInstanceOptions } from './initialization/instances/shield-controller/types.js';
+import type { SignatureControllerInstanceOptions } from './initialization/instances/signature-controller/types.js';
 import type { StorageServiceInstanceOptions } from './initialization/instances/storage-service/types.js';
 import type { SubscriptionControllerInstanceOptions } from './initialization/instances/subscription-controller/types.js';
 import type { SubscriptionServiceInstanceOptions } from './initialization/instances/subscription-service/types.js';
@@ -38,7 +39,7 @@ export type WalletOptions = {
 export type InstanceSpecificOptions = {
   analyticsController: AnalyticsControllerInstanceOptions;
   approvalController?: ApprovalControllerInstanceOptions;
-  claimsService?: ClaimsServiceInstanceOptions;
+  claimsService: ClaimsServiceInstanceOptions;
   configRegistryApiService: ConfigRegistryApiServiceInstanceOptions;
   configRegistryController?: ConfigRegistryControllerInstanceOptions;
   connectivityController: ConnectivityControllerInstanceOptions;
@@ -47,14 +48,15 @@ export type InstanceSpecificOptions = {
   keyringController?: KeyringControllerInstanceOptions;
   networkController: NetworkControllerInstanceOptions;
   remoteFeatureFlagController: RemoteFeatureFlagControllerInstanceOptions;
+  signatureController?: SignatureControllerInstanceOptions;
   storageService: StorageServiceInstanceOptions;
-  subscriptionService?: SubscriptionServiceInstanceOptions;
+  subscriptionService: SubscriptionServiceInstanceOptions;
   subscriptionController?: SubscriptionControllerInstanceOptions;
   transactionController?: TransactionControllerInstanceOptions;
   passkeyController?: PasskeyControllerInstanceOptions;
   permissionController?: PermissionControllerInstanceOptions;
   seedlessOnboardingController?: SeedlessOnboardingControllerInstanceOptions;
   selectedNetworkController: SelectedNetworkControllerInstanceOptions;
-  shieldApiService?: ShieldApiServiceInstanceOptions;
+  shieldApiService: ShieldApiServiceInstanceOptions;
   shieldController?: ShieldControllerInstanceOptions;
 };

@@ -5,6 +5,7 @@ import {
   LighterApiError,
   LighterClientService,
 } from '../../../src/services/LighterClientService.js';
+import { CAPTURED_MAINNET_50_TICK_TRADE_WIRE } from '../../fixtures/lighterMainnetSamples.js';
 import { createMockInfrastructure } from '../../helpers/serviceMocks.js';
 
 const ORDER_BOOK = {
@@ -209,7 +210,7 @@ describe('LighterClientService', () => {
   describe('network resolution', () => {
     it('uses the testnet base URL in testnet mode', () => {
       expect(buildService(true).baseUrl).toBe(
-        'https://testnet.zklighter.elliot.ai',
+        'https://api.testnet.lighter.xyz',
       );
       expect(buildService(true).network).toBe('testnet');
     });
@@ -236,7 +237,7 @@ describe('LighterClientService', () => {
       expect(second).toStrictEqual([ORDER_BOOK]);
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(fetchMock).toHaveBeenCalledWith(
-        'https://testnet.zklighter.elliot.ai/api/v1/orderBooks',
+        'https://api.testnet.lighter.xyz/api/v1/orderBooks',
         expect.objectContaining({ method: 'GET' }),
       );
     });
@@ -362,7 +363,7 @@ describe('LighterClientService', () => {
         nonce: 42,
       });
       expect(fetchMock).toHaveBeenCalledWith(
-        'https://testnet.zklighter.elliot.ai/api/v1/tx?by=hash&value=aabbccdd',
+        'https://api.testnet.lighter.xyz/api/v1/tx?by=hash&value=aabbccdd',
         expect.objectContaining({ method: 'GET' }),
       );
     });
@@ -413,7 +414,7 @@ describe('LighterClientService', () => {
       const service = buildService();
       await service.getInactiveOrders(28, 'auth-token', 100, 'abc/def', 2);
       expect(fetchMock).toHaveBeenCalledWith(
-        'https://testnet.zklighter.elliot.ai/api/v1/accountInactiveOrders?account_index=28&limit=100&cursor=abc%2Fdef&market_id=2',
+        'https://api.testnet.lighter.xyz/api/v1/accountInactiveOrders?account_index=28&limit=100&cursor=abc%2Fdef&market_id=2',
         expect.objectContaining({ method: 'GET' }),
       );
     });
@@ -538,7 +539,7 @@ describe('LighterClientService', () => {
       fetchMock.mockResolvedValue(mockJsonResponse({ code: 200, orders: [] }));
       await buildService().getOrdersByClientIds(28, 'auth-token', ['12', '34']);
       expect(fetchMock).toHaveBeenCalledWith(
-        'https://testnet.zklighter.elliot.ai/api/v1/accountOrders?account_index=28&client_order_indexes=12%2C34',
+        'https://api.testnet.lighter.xyz/api/v1/accountOrders?account_index=28&client_order_indexes=12%2C34',
         expect.objectContaining({ headers: { authorization: 'auth-token' } }),
       );
     });
@@ -668,6 +669,44 @@ describe('LighterClientService', () => {
       expect(response.trades[0].tradeId).toBe(VALID_TRADE_WIRE.trade_id);
     });
 
+    it('accepts a captured mainnet row whose order ids exceed the safe-integer range with their exact string forms', async () => {
+      // Recorded verbatim from GET /api/v1/trades (2026-12-09): the ask id
+      // (51228445837383122) parses to a rounded double, so the row is only
+      // validable through its paired decimal-string identities.
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          trades: [CAPTURED_MAINNET_50_TICK_TRADE_WIRE],
+        }),
+      );
+
+      const response = await buildService().getTrades(28, 'auth-token', {
+        limit: 50,
+      });
+
+      expect(response.trades).toHaveLength(1);
+      expect(response.trades[0].askIdStr).toBe('51228445837383122');
+      expect(response.trades[0].bidIdStr).toBe('51509920659134609');
+    });
+
+    it('rejects an order id beyond the safe-integer range without its exact string form', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          trades: [
+            {
+              ...CAPTURED_MAINNET_50_TICK_TRADE_WIRE,
+              ask_id_str: undefined,
+            },
+          ],
+        }),
+      );
+
+      await expect(
+        buildService().getTrades(28, 'auth-token', { limit: 50 }),
+      ).rejects.toThrow('Invalid Lighter venue data');
+    });
+
     it.each([null, 'false', 0])(
       'rejects malformed supplied maker sign flag %s',
       async (flag) => {
@@ -736,11 +775,16 @@ describe('LighterClientService', () => {
     it.each([
       ['negative size', { size: '-0.1' }],
       ['zero price', { price: '0' }],
-      ['negative position magnitude', { taker_position_size_before: '-0.1' }],
       ['missing maker role', { is_maker_ask: undefined }],
       [
         'malformed position sign context',
         { taker_position_sign_changed: 'false' },
+      ],
+      // A signed position-before is valid (live mainnet rows carry
+      // negative shorts), so only a malformed VALUE rejects here.
+      [
+        'malformed position magnitude',
+        { taker_position_size_before: '-0.1oops' },
       ],
     ])('rejects %s in a trade payload', async (_label, override) => {
       fetchMock.mockResolvedValue(
@@ -779,6 +823,42 @@ describe('LighterClientService', () => {
   });
 
   describe('financial history decoders', () => {
+    it('sends funding bounds and an encoded cursor, and decodes the next cursor', async () => {
+      fetchMock.mockResolvedValueOnce(
+        mockJsonResponse({
+          code: 200,
+          position_fundings: [],
+          next_cursor: 'following-page=',
+        }),
+      );
+
+      const result = await buildService().getPositionFundings(
+        28,
+        'auth-token',
+        {
+          limit: 100,
+          cursor: 'current+/=',
+          startTimestamp: 1796605200,
+          endTimestamp: 1796608800,
+        },
+      );
+
+      expect(result).toStrictEqual({
+        code: 200,
+        positionFundings: [],
+        nextCursor: 'following-page=',
+      });
+      const requestUrl = fetchMock.mock.calls[0][0];
+      expect(requestUrl).toContain('&start_timestamp=1796605200');
+      expect(requestUrl).toContain('&end_timestamp=1796608800');
+      expect(fetchMock).toHaveBeenCalledWith(
+        expect.stringContaining('&cursor=current%2B%2F%3D'),
+        expect.objectContaining({
+          headers: expect.objectContaining({ authorization: 'auth-token' }),
+        }),
+      );
+    });
+
     it('rejects malformed funding, deposit, withdrawal, and transfer amounts', async () => {
       const service = buildService();
       fetchMock.mockResolvedValueOnce(
@@ -1278,6 +1358,64 @@ describe('LighterClientService', () => {
     });
   });
 
+  describe('sendTxBatch', () => {
+    it('posts parallel form-encoded arrays without altering signed payloads', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({ code: 200, tx_hash: ['a', 'b'] }),
+      );
+      const infos = ['{"sig":"+&="}', '{"Nonce":43}'];
+      expect(await buildService().sendTxBatch([14, 15], infos)).toStrictEqual([
+        'a',
+        'b',
+      ]);
+      const [url, init] = fetchMock.mock.calls[0] as [
+        string,
+        { method: string; headers: Record<string, string>; body: string },
+      ];
+      expect(url).toBe('https://api.testnet.lighter.xyz/api/v1/sendTxBatch');
+      expect(init.method).toBe('POST');
+      expect(init.headers['content-type']).toBe(
+        'application/x-www-form-urlencoded',
+      );
+      expect(Object.fromEntries(new URLSearchParams(init.body))).toStrictEqual({
+        tx_types: '[14,15]',
+        tx_infos: JSON.stringify(infos),
+      });
+    });
+
+    it.each([
+      {},
+      { code: 200 },
+      { code: 200, tx_hash: 'one' },
+      { code: 200, tx_hash: [4] },
+      { code: 400, message: 'rejected' },
+    ])('rejects invalid success body %j', async (payload) => {
+      fetchMock.mockResolvedValue(mockJsonResponse(payload));
+      await expect(buildService().sendTxBatch([14], ['{}'])).rejects.toThrow(
+        LighterApiError,
+      );
+    });
+
+    it('rejects unpaired types and payloads before dispatch', async () => {
+      await expect(buildService().sendTxBatch([14], [])).rejects.toThrow(
+        'equal lengths',
+      );
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('preserves the application code on a batch HTTP rejection', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({ code: 21100, message: 'Bad nonce' }, false, 400),
+      );
+      await expect(
+        buildService().sendTxBatch([14], ['{}']),
+      ).rejects.toMatchObject({
+        code: 21100,
+        message: 'Bad nonce',
+      });
+    });
+  });
+
   describe('sendTx', () => {
     it('posts form-encoded tx_type and tx_info', async () => {
       fetchMock.mockResolvedValue(
@@ -1288,7 +1426,7 @@ describe('LighterClientService', () => {
 
       expect(result.txHash).toBe('0xhash');
       const [url, init] = fetchMock.mock.calls[0];
-      expect(url).toBe('https://testnet.zklighter.elliot.ai/api/v1/sendTx');
+      expect(url).toBe('https://api.testnet.lighter.xyz/api/v1/sendTx');
       expect(init.method).toBe('POST');
       expect(init.headers).toStrictEqual({
         'content-type': 'application/x-www-form-urlencoded',
@@ -1296,6 +1434,116 @@ describe('LighterClientService', () => {
       expect(init.body).toBe(
         `tx_type=14&tx_info=${encodeURIComponent('{"foo":1}').replace(/%20/gu, '+')}`,
       );
+    });
+  });
+
+  describe('changeAccountTier', () => {
+    it('posts form-encoded account_index and new_tier with the account auth token', async () => {
+      fetchMock.mockResolvedValue(mockJsonResponse({ code: 200 }));
+      await buildService().changeAccountTier(
+        768703,
+        'auth-token',
+        'metamask_base',
+      );
+
+      const [url, init] = fetchMock.mock.calls[0] as [
+        string,
+        { method: string; headers: Record<string, string>; body: string },
+      ];
+      expect(url).toBe(
+        'https://api.testnet.lighter.xyz/api/v1/changeAccountTier',
+      );
+      expect(init.method).toBe('POST');
+      expect(init.headers).toStrictEqual({
+        'content-type': 'application/x-www-form-urlencoded',
+        authorization: 'auth-token',
+      });
+      expect(Object.fromEntries(new URLSearchParams(init.body))).toStrictEqual({
+        account_index: '768703',
+        new_tier: 'metamask',
+      });
+    });
+
+    it('accepts a bare success envelope', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({ code: 200, message: 'ok' }),
+      );
+      expect(
+        await buildService().changeAccountTier(
+          28,
+          'auth-token',
+          'metamask_base',
+        ),
+      ).toBeUndefined();
+    });
+
+    it('preserves the application code on a tier-change rejection', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse(
+          { code: 400, message: 'tier change not permitted' },
+          false,
+          400,
+        ),
+      );
+      await expect(
+        buildService().changeAccountTier(28, 'auth-token', 'metamask_base'),
+      ).rejects.toMatchObject({
+        name: 'LighterApiError',
+        code: 400,
+        message: 'tier change not permitted',
+      });
+    });
+
+    it.each([
+      'standard',
+      'plus',
+      'premium',
+      'metamask_vip',
+      'unknown',
+    ] as const)(
+      'refuses to dispatch a %p request without a confirmed new_tier value',
+      async (tier) => {
+        // The endpoint also moves accounts down: an unconfirmed value must
+        // never reach the venue.
+        await expect(
+          buildService().changeAccountTier(28, 'auth-token', tier),
+        ).rejects.toThrow('refusing to change the account tier');
+        expect(fetchMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['a negative account index', -1],
+      ['a fractional account index', 1.5],
+    ])('refuses %s before dispatch', async (_label, accountIndex) => {
+      await expect(
+        buildService().changeAccountTier(
+          accountIndex,
+          'auth-token',
+          'metamask_base',
+        ),
+      ).rejects.toThrow('Invalid Lighter account index');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses an empty auth token before dispatch', async () => {
+      await expect(
+        buildService().changeAccountTier(28, '   ', 'metamask_base'),
+      ).rejects.toThrow('Missing Lighter account auth token');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('never logs the auth token when a request fails', async () => {
+      const infrastructure = createMockInfrastructure();
+      fetchMock.mockRejectedValue(new Error('network unreachable'));
+      await expect(
+        new LighterClientService(infrastructure, {
+          isTestnet: true,
+        }).changeAccountTier(28, 'auth-token', 'metamask_base'),
+      ).rejects.toThrow('network unreachable');
+      for (const call of (infrastructure.debugLogger.log as Mock).mock.calls) {
+        expect(JSON.stringify(call)).not.toContain('auth-token');
+      }
     });
   });
   describe('rate limits and request budget', () => {

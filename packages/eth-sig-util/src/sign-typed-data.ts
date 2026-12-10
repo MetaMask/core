@@ -1,4 +1,4 @@
-import { ecsign, publicToAddress } from '@ethereumjs/util';
+import { publicToAddress } from '@ethereumjs/util';
 import { encode, encodePacked } from '@metamask/abi-utils';
 import {
   getArrayType,
@@ -23,6 +23,7 @@ import { keccak256 } from 'ethereum-cryptography/keccak';
 
 import {
   concatSig,
+  ecsign,
   isNullish,
   legacyToBytes,
   recoverPublicKey,
@@ -300,7 +301,7 @@ function encodeField(
     } else if (isStrictHexString(value)) {
       return ['address', add0x(value)];
     } else if (typeof value === 'string') {
-      return ['address', reallyStrangeAddressToBytes(value).subarray(0, 20)];
+      return ['address', reallyStrangeAddressToBytes(value)];
     }
   }
 

@@ -16,10 +16,9 @@ export const SocialServiceErrorMessage = {
   FOLLOW_FAILED: 'SocialService: Follow request failed',
   UNFOLLOW_FAILED: 'SocialService: Unfollow request failed',
   FETCH_POSITION_BY_ID_FAILED: 'SocialService: Position request failed',
-  LEADERBOARD_OPT_OUT_FAILED:
-    'SocialService: Leaderboard opt-out request failed',
-  LEADERBOARD_OPT_IN_FAILED: 'SocialService: Leaderboard opt-in request failed',
   FETCH_FEED_FAILED: 'SocialService: Feed request failed',
+  FETCH_FEED_ITEM_BY_COMMENT_ID_FAILED:
+    'SocialService: Feed item request failed',
   FETCH_TRADER_FEED_FAILED: 'SocialService: Trader feed request failed',
   FETCH_TOKEN_FEED_FAILED: 'SocialService: Token feed request failed',
   REACT_TO_COMMENT_FAILED: 'SocialService: Comment reaction request failed',
@@ -39,6 +38,8 @@ export const SocialServiceErrorMessage = {
   FETCH_MODERATION_STATUS_FAILED:
     'SocialService: Moderation status request failed',
   FETCH_QUOTE_TOKENS_FAILED: 'SocialService: Quote tokens request failed',
+  FETCH_SUPPORTED_NETWORKS_FAILED:
+    'SocialService: Supported networks request failed',
   FETCH_TRENDING_GIFS_FAILED: 'SocialService: Trending GIFs request failed',
   FETCH_SEARCH_GIFS_FAILED: 'SocialService: GIF search request failed',
 } as const;

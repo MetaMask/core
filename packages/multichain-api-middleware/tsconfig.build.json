@@ -25,6 +25,9 @@
       "path": "../controller-utils/tsconfig.build.json"
     },
     {
+      "path": "../eip-5792-middleware/tsconfig.build.json"
+    },
+    {
       "path": "../multichain-transactions-controller/tsconfig.build.json"
     },
     {

@@ -76,6 +76,17 @@ export type SubscriptionServiceStartSubscriptionWithCryptoAction = {
 };
 
 /**
+ * Replaces a subscription's crypto payment method.
+ *
+ * @param request - The replace payment method request.
+ * @returns The updated subscription.
+ */
+export type SubscriptionServiceReplacePaymentMethodAction = {
+  type: `SubscriptionService:replacePaymentMethod`;
+  handler: SubscriptionService['replacePaymentMethod'];
+};
+
+/**
  * Updates a subscription's card payment method.
  *
  * @param request - The update payment method request.
@@ -94,6 +105,32 @@ export type SubscriptionServiceUpdatePaymentMethodCardAction = {
 export type SubscriptionServiceUpdatePaymentMethodCryptoAction = {
   type: `SubscriptionService:updatePaymentMethodCrypto`;
   handler: SubscriptionService['updatePaymentMethodCrypto'];
+};
+
+/**
+ * Pays a running subscription's last invoice with its stored crypto payment
+ * method.
+ *
+ * @param params - The pay last invoice request.
+ * @param params.subscriptionId - The subscription ID.
+ * @returns The updated subscription.
+ */
+export type SubscriptionServicePayLastInvoiceAction = {
+  type: `SubscriptionService:payLastInvoice`;
+  handler: SubscriptionService['payLastInvoice'];
+};
+
+/**
+ * Verifies a paused subscription's stored crypto payment method, which
+ * charges it and resumes the subscription.
+ *
+ * @param params - The verify payment method request.
+ * @param params.subscriptionId - The subscription ID.
+ * @returns The updated subscription.
+ */
+export type SubscriptionServiceVerifyPaymentMethodAction = {
+  type: `SubscriptionService:verifyPaymentMethod`;
+  handler: SubscriptionService['verifyPaymentMethod'];
 };
 
 /**
@@ -185,8 +222,11 @@ export type SubscriptionServiceMethodActions =
   | SubscriptionServiceUnCancelSubscriptionAction
   | SubscriptionServiceStartSubscriptionWithCardAction
   | SubscriptionServiceStartSubscriptionWithCryptoAction
+  | SubscriptionServiceReplacePaymentMethodAction
   | SubscriptionServiceUpdatePaymentMethodCardAction
   | SubscriptionServiceUpdatePaymentMethodCryptoAction
+  | SubscriptionServicePayLastInvoiceAction
+  | SubscriptionServiceVerifyPaymentMethodAction
   | SubscriptionServiceGetSubscriptionsEligibilitiesAction
   | SubscriptionServiceSubmitUserEventAction
   | SubscriptionServiceAssignUserToCohortAction

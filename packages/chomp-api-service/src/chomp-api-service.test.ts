@@ -816,7 +816,7 @@ describe('ChompApiService', () => {
     it('throws a ChompApiError carrying the CHOMP error code', async () => {
       nock(BASE_URL).post('/v2/intent').reply(409, {
         statusCode: 409,
-        code: 'PREMIUM_ELIGIBILITY_NOT_TRANSFERRED',
+        code: 'ACCOUNT_MONITORING_RETIRED',
       });
       const { service } = createService();
 
@@ -827,7 +827,7 @@ describe('ChompApiService', () => {
       expect(error).toBeInstanceOf(ChompApiError);
       expect(error).toMatchObject({
         httpStatus: 409,
-        code: 'PREMIUM_ELIGIBILITY_NOT_TRANSFERRED',
+        code: 'ACCOUNT_MONITORING_RETIRED',
         message: "POST /v2/intent failed with status '409'",
       });
     });
@@ -1241,7 +1241,10 @@ describe('ChompApiService', () => {
         from: ADDRESS_B,
         to: ADDRESS_C,
         steps: [
-          { step: 'SUCCESSOR_DEPOSIT_INTENT', completed: true },
+          { step: 'SUCCESSOR_STANDARD_DEPOSIT_INTENT', completed: true },
+          { step: 'SUCCESSOR_STANDARD_WITHDRAWAL_INTENT', completed: true },
+          { step: 'SUCCESSOR_PREMIUM_DEPOSIT_INTENT', completed: false },
+          { step: 'SUCCESSOR_PREMIUM_WITHDRAWAL_INTENT', completed: false },
           { step: 'ROOT_DELEGATION', completed: false },
           { step: 'FUNDS_TRANSFERRED', completed: false },
         ],
@@ -1445,6 +1448,7 @@ describe('ChompApiService', () => {
         role: 'CURRENT',
         predecessor: ADDRESS_A,
         successor: ADDRESS_C,
+        retirement: null,
       },
     };
 
@@ -1494,6 +1498,7 @@ describe('ChompApiService', () => {
           role: 'PENDING_SUCCESSOR',
           predecessor: ADDRESS_B,
           successor: null,
+          retirement: null,
         },
       };
       nock(BASE_URL)
@@ -1516,6 +1521,7 @@ describe('ChompApiService', () => {
             role: 'CURRENT',
             predecessor: checksumLike(ADDRESS_A),
             successor: checksumLike(ADDRESS_C),
+            retirement: null,
           },
         });
       const { service } = createService();
@@ -1559,6 +1565,107 @@ describe('ChompApiService', () => {
 
       expect(first).toBeNull();
       expect(second).toStrictEqual(addressIdentity);
+    });
+
+    describe('retirement', () => {
+      const predecessorIdentity = {
+        ...addressIdentity,
+        address: {
+          address: ADDRESS_A,
+          role: 'PREVIOUS',
+          predecessor: null,
+          successor: ADDRESS_B,
+          retirement: {
+            state: 'SCHEDULED',
+            migratedAt: '2026-12-02T11:54:35.682Z',
+            retiresAt: '2027-03-02T11:54:35.682Z',
+            retiredAt: null,
+            restoredAt: null,
+          },
+        },
+      };
+
+      it.each(['SCHEDULED', 'RETIRED', 'RESTORED'])(
+        'returns the %s retirement of a predecessor',
+        async (state) => {
+          const response = {
+            ...predecessorIdentity,
+            address: {
+              ...predecessorIdentity.address,
+              retirement: { ...predecessorIdentity.address.retirement, state },
+            },
+          };
+          nock(BASE_URL)
+            .get(`/v1/money-account/identities/address/${ADDRESS_A}`)
+            .reply(200, response);
+          const { service } = createService();
+
+          expect(
+            await service.getDerivedIdentityByAddress(ADDRESS_A),
+          ).toStrictEqual(response);
+        },
+      );
+
+      it('parses a missing retirement as null', async () => {
+        const { retirement: _retirement, ...addressWithoutRetirement } =
+          predecessorIdentity.address;
+        nock(BASE_URL)
+          .get(`/v1/money-account/identities/address/${ADDRESS_A}`)
+          .reply(200, {
+            ...predecessorIdentity,
+            address: addressWithoutRetirement,
+          });
+        const { service } = createService();
+
+        expect(
+          await service.getDerivedIdentityByAddress(ADDRESS_A),
+        ).toStrictEqual({
+          ...predecessorIdentity,
+          address: { ...addressWithoutRetirement, retirement: null },
+        });
+      });
+
+      it('parses a retirement in a state this client does not know as null', async () => {
+        nock(BASE_URL)
+          .get(`/v1/money-account/identities/address/${ADDRESS_A}`)
+          .reply(200, {
+            ...predecessorIdentity,
+            address: {
+              ...predecessorIdentity.address,
+              retirement: {
+                ...predecessorIdentity.address.retirement,
+                state: 'SOME_FUTURE_STATE',
+              },
+            },
+          });
+        const { service } = createService();
+
+        expect(
+          await service.getDerivedIdentityByAddress(ADDRESS_A),
+        ).toStrictEqual({
+          ...predecessorIdentity,
+          address: { ...predecessorIdentity.address, retirement: null },
+        });
+      });
+
+      it('throws on a retirement without retiresAt', async () => {
+        const { retiresAt: _retiresAt, ...retirementWithoutRetiresAt } =
+          predecessorIdentity.address.retirement;
+        nock(BASE_URL)
+          .get(`/v1/money-account/identities/address/${ADDRESS_A}`)
+          .reply(200, {
+            ...predecessorIdentity,
+            address: {
+              ...predecessorIdentity.address,
+              retirement: retirementWithoutRetiresAt,
+            },
+          });
+        const { service } = createService();
+
+        await expect(
+          service.getDerivedIdentityByAddress(ADDRESS_A),
+        ).rejects.toThrow('At path: address.retirement.retiresAt');
+      });
     });
 
     it('throws on non-OK status', async () => {

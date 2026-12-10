@@ -9,10 +9,19 @@ import type {
   TVWidgetEvent,
 } from '../../core/types.js';
 import {
+  onLegendCrosshairDismissed,
+  renderLegendFromEntityValues,
+} from '../../features/indicators/legend.js';
+import {
   _resetCrosshairForTests,
   attachCrosshairListener,
   attachTapDismiss,
 } from '../crosshair.js';
+
+vi.mock('../../features/indicators/legend.js', () => ({
+  onLegendCrosshairDismissed: vi.fn(),
+  renderLegendFromEntityValues: vi.fn(),
+}));
 
 type MockBridge = {
   postMessage: Mock<(...args: [string]) => void>;
@@ -204,5 +213,84 @@ describe('attachTapDismiss', () => {
     emit({ time: 0, price: 1 });
     const last = bridge.postMessage.mock.calls.at(-1)?.[0];
     expect(last).toContain('"data":null');
+  });
+});
+
+describe('crosshair → legend overlay', () => {
+  beforeEach(() => {
+    _resetStateForTests();
+    _resetCrosshairForTests();
+    vi.mocked(renderLegendFromEntityValues).mockClear();
+    vi.mocked(onLegendCrosshairDismissed).mockClear();
+    installRNBridge();
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(
+      (frameCallback: FrameRequestCallback) => {
+        frameCallback(0);
+        return 1;
+      },
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  });
+
+  const entityValues = {
+    'sid-rsi': {
+      isHovered: false,
+      title: 'RSI',
+      values: [{ title: 'Plot', value: '42.00' }],
+    },
+  };
+
+  it('feeds entityValues to the legend overlay on crosshair move', () => {
+    setOhlcvData([{ time: 0, open: 1, high: 1, low: 1, close: 1 }]);
+    const { chart, emit } = makeChart();
+    attachCrosshairListener(chart);
+    emit({ time: 1_700_000_000, price: 1, entityValues });
+    expect(renderLegendFromEntityValues).toHaveBeenCalledWith(entityValues);
+  });
+
+  it('coalesces multiple moves into one legend render per frame', () => {
+    const queuedFrames: FrameRequestCallback[] = [];
+    vi.mocked(window.requestAnimationFrame).mockImplementation(
+      (frameCallback: FrameRequestCallback) => {
+        queuedFrames.push(frameCallback);
+        return queuedFrames.length;
+      },
+    );
+    setOhlcvData([{ time: 0, open: 1, high: 1, low: 1, close: 1 }]);
+    const { chart, emit } = makeChart();
+    attachCrosshairListener(chart);
+    emit({ time: 1, price: 1, entityValues });
+    emit({ time: 2, price: 1, entityValues });
+    emit({ time: 3, price: 1, entityValues });
+    expect(queuedFrames).toHaveLength(1);
+    queuedFrames[0](0);
+    expect(renderLegendFromEntityValues).toHaveBeenCalledTimes(1);
+    expect(renderLegendFromEntityValues).toHaveBeenCalledWith(entityValues);
+  });
+
+  it('reverts the legend when the crosshair leaves the chart', () => {
+    const { chart, emit } = makeChart();
+    attachCrosshairListener(chart);
+    emit({ time: undefined, price: undefined });
+    expect(onLegendCrosshairDismissed).toHaveBeenCalled();
+  });
+
+  it('reverts the legend on tap-dismiss', () => {
+    vi.useFakeTimers();
+    setOhlcvData([{ time: 0, open: 1, high: 1, low: 1, close: 1 }]);
+    const { chart, emit } = makeChart();
+    const { widget, fire } = makeWidget();
+    attachCrosshairListener(chart);
+    attachTapDismiss(widget);
+    emit({ time: 0, price: 1, entityValues });
+    vi.advanceTimersByTime(600);
+    fire('mouse_down');
+    fire('mouse_up');
+    vi.advanceTimersByTime(60);
+    expect(onLegendCrosshairDismissed).toHaveBeenCalled();
   });
 });

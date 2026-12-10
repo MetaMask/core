@@ -150,6 +150,19 @@ export type SocialServiceFetchFeedAction = {
 };
 
 /**
+ * Fetches one feed item by its author comment UUID using the viewer's bearer
+ * token. Throws an HTTP 404 error when the post is unavailable to the viewer.
+ *
+ * @param options - Options bag.
+ * @param options.commentId - The post's `authorComment.uid`.
+ * @returns The feed item, including the viewer's reaction when present.
+ */
+export type SocialServiceFetchFeedItemByCommentIdAction = {
+  type: `SocialService:fetchFeedItemByCommentId`;
+  handler: SocialService['fetchFeedItemByCommentId'];
+};
+
+/**
  * Fetches a page of one trader's activity as feed items.
  *
  * Calls `GET ${baseUrl}/traders/${addressOrId}/feed`. Unlike {@link fetchFeed},
@@ -186,9 +199,7 @@ export type SocialServiceFetchTraderFeedAction = {
  * `scope` or `chains`. Omit `status` to include both open and recently
  * closed positions.
  *
- * The route is public, but the Authorization header is still sent so the
- * social-api can hydrate `authorComment.engagement.userReaction` for the
- * signed-in viewer.
+ * The route is public and does not hydrate viewer-specific reactions.
  *
  * Cursor pagination supports infinite scroll: pass `pagination.olderCursor`
  * from a prior response back as `olderThan` to load older items, and
@@ -376,22 +387,6 @@ export type SocialServiceUnfollowAction = {
 };
 
 /**
- * Opts the current user out of the PnL leaderboard.
- */
-export type SocialServiceOptOutOfLeaderboardAction = {
-  type: `SocialService:optOutOfLeaderboard`;
-  handler: SocialService['optOutOfLeaderboard'];
-};
-
-/**
- * Opts the current user back into the PnL leaderboard.
- */
-export type SocialServiceOptInToLeaderboardAction = {
-  type: `SocialService:optInToLeaderboard`;
-  handler: SocialService['optInToLeaderboard'];
-};
-
-/**
  * Asks the social-api to refresh its cached copy of the current user's
  * notification preferences.
  *
@@ -506,6 +501,18 @@ export type SocialServiceFetchQuoteTokensAction = {
 };
 
 /**
+ * Fetches the networks social-api supports.
+ *
+ * Calls `GET ${baseUrl}/supportedNetworks`.
+ *
+ * @returns CAIP-2 chain ids, split into fully and partially supported.
+ */
+export type SocialServiceFetchSupportedNetworksAction = {
+  type: `SocialService:fetchSupportedNetworks`;
+  handler: SocialService['fetchSupportedNetworks'];
+};
+
+/**
  * Fetches a page of trending GIFs through the social-api GIF proxy.
  *
  * Calls `GET ${baseUrl}/gifs/trending`. Query parameters are forwarded
@@ -546,6 +553,7 @@ export type SocialServiceMethodActions =
   | SocialServiceFetchTraderFollowingAction
   | SocialServiceFetchPositionByIdAction
   | SocialServiceFetchFeedAction
+  | SocialServiceFetchFeedItemByCommentIdAction
   | SocialServiceFetchTraderFeedAction
   | SocialServiceFetchTokenFeedAction
   | SocialServiceReactToCommentAction
@@ -558,8 +566,6 @@ export type SocialServiceMethodActions =
   | SocialServiceFetchMyFollowersAction
   | SocialServiceFollowAction
   | SocialServiceUnfollowAction
-  | SocialServiceOptOutOfLeaderboardAction
-  | SocialServiceOptInToLeaderboardAction
   | SocialServiceRefreshNotificationPreferencesCacheAction
   | SocialServiceBlockAction
   | SocialServiceUnblockProfileAction
@@ -567,5 +573,6 @@ export type SocialServiceMethodActions =
   | SocialServiceFetchBlockedContentAction
   | SocialServiceFetchModerationStatusAction
   | SocialServiceFetchQuoteTokensAction
+  | SocialServiceFetchSupportedNetworksAction
   | SocialServiceFetchTrendingGifsAction
   | SocialServiceSearchGifsAction;

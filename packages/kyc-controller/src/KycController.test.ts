@@ -21,6 +21,7 @@ import {
   KycController,
 } from './KycController.js';
 import type { KycControllerMessenger } from './KycController.js';
+import { traceLogger } from './logger.js';
 import type { KycSumSubLauncher } from './providers/sumsub.js';
 import { KYC_CURRENT_STEPS } from './types.js';
 import type {
@@ -79,6 +80,7 @@ const MOCK_SESSION_DISCLAIMERS: KycSessionDisclaimers = {
       consented: false,
     },
   ],
+  kycConsumer: [],
   credentialReusabilityConsentGiven: false,
 };
 
@@ -1414,6 +1416,61 @@ describe('KycController', () => {
         },
       );
     });
+
+    it('rethrows non-409 errors without persisting accepted records', async () => {
+      await withController(
+        { options: { state: { sessionStatus: sessionStatus('pending') } } },
+        async ({ controller, handlers }) => {
+          handlers.submitSessionDisclaimers.mockRejectedValueOnce(
+            Object.assign(new Error('Internal Server Error'), {
+              httpStatus: 500,
+            }),
+          );
+
+          await expect(
+            controller.recordSessionDisclaimers({
+              providerDisclaimersAccepted: MOCK_SUMSUB_DISCLAIMERS_ACCEPTED,
+              idosDisclaimersAccepted: MOCK_IDOS_DISCLAIMERS_ACCEPTED,
+              credentialReusabilityConsentGiven: true,
+            }),
+          ).rejects.toThrow('Internal Server Error');
+
+          expect(
+            handlers.fetchSessionDisclaimersBySessionId,
+          ).toHaveBeenCalledTimes(1);
+          expect(
+            controller.state.providerDisclaimersAccepted.sumsub,
+          ).toBeNull();
+          expect(controller.state.idosDisclaimersAccepted).toBeNull();
+          expect(controller.state.credentialReusabilityConsentGiven).toBeNull();
+        },
+      );
+    });
+
+    it('ignores 409 conflict errors and persists accepted records', async () => {
+      await withController(
+        { options: { state: { sessionStatus: sessionStatus('pending') } } },
+        async ({ controller, handlers }) => {
+          handlers.submitSessionDisclaimers.mockRejectedValueOnce(
+            Object.assign(new Error('Conflict'), { httpStatus: 409 }),
+          );
+
+          await controller.recordSessionDisclaimers({
+            providerDisclaimersAccepted: MOCK_SUMSUB_DISCLAIMERS_ACCEPTED,
+            idosDisclaimersAccepted: MOCK_IDOS_DISCLAIMERS_ACCEPTED,
+            credentialReusabilityConsentGiven: true,
+          });
+
+          expect(
+            controller.state.providerDisclaimersAccepted.sumsub,
+          ).toStrictEqual(MOCK_SUMSUB_DISCLAIMERS_ACCEPTED);
+          expect(controller.state.idosDisclaimersAccepted).toStrictEqual(
+            MOCK_IDOS_DISCLAIMERS_ACCEPTED,
+          );
+          expect(controller.state.credentialReusabilityConsentGiven).toBe(true);
+        },
+      );
+    });
   });
 
   describe('hasCompletedSessionDisclaimers', () => {
@@ -1929,6 +1986,165 @@ describe('KycController', () => {
         expect(launcher.launch).not.toHaveBeenCalled();
         expect(controller.state.providerFlowStatus).toBe('failed');
       });
+    });
+
+    it.each([
+      ['submitted', 'Completed'],
+      ['abandoned', 'Incomplete'],
+      ['failed', 'Failed'],
+    ] as const)(
+      'records one %s span for the launch',
+      async (result, status) => {
+        const trace = vi.fn();
+        await withController(
+          {
+            options: {
+              state: { sessionStatus: sessionStatus('pending') },
+              trace,
+            },
+          },
+          async ({ controller, launcher }) => {
+            launcher.launch.mockResolvedValue({ status });
+
+            expect(await controller.launchProviderFlow({})).toBe(result);
+            expect(trace).toHaveBeenCalledTimes(1);
+            const [request, fn] = trace.mock.calls[0] as [
+              {
+                name: string;
+                op: string;
+                startTime: number;
+                tags: Record<string, string>;
+              },
+              () => void,
+            ];
+            expect(request).toMatchObject({
+              name: 'KYC Provider Flow',
+              op: 'kyc.operation',
+              tags: { feature: 'kyc', provider: 'sumsub', result },
+            });
+            expect(request.startTime).toBeLessThanOrEqual(Date.now());
+            expect(fn()).toBeUndefined();
+          },
+        );
+      },
+    );
+
+    it('records a failed span when the SDK is unavailable', async () => {
+      const trace = vi.fn();
+      await withController(
+        {
+          options: {
+            state: { sessionStatus: sessionStatus('pending') },
+            trace,
+          },
+        },
+        async ({ controller, launcher }) => {
+          launcher.isAvailable.mockReturnValue(false);
+
+          expect(await controller.launchProviderFlow({})).toBe('failed');
+          expect(trace).toHaveBeenCalledWith(
+            expect.objectContaining({
+              name: 'KYC Provider Flow',
+              tags: { feature: 'kyc', provider: 'sumsub', result: 'failed' },
+            }),
+            expect.any(Function),
+          );
+        },
+      );
+    });
+
+    it('records a failed span when there is no session', async () => {
+      const trace = vi.fn();
+      await withController({ options: { trace } }, async ({ controller }) => {
+        expect(await controller.launchProviderFlow({})).toBe('failed');
+        expect(trace).toHaveBeenCalledWith(
+          expect.objectContaining({
+            tags: { feature: 'kyc', provider: 'sumsub', result: 'failed' },
+          }),
+          expect.any(Function),
+        );
+      });
+    });
+
+    it('keeps the launch outcome and polling when trace throws', async () => {
+      const trace = vi.fn(() => {
+        throw new Error('sentry down');
+      });
+      const messages: unknown[] = [];
+      const originalLog = traceLogger.log;
+      const wasEnabled = traceLogger.enabled;
+      traceLogger.enabled = true;
+      traceLogger.log = (...args: unknown[]): void => {
+        messages.push(args);
+      };
+
+      try {
+        await withController(
+          {
+            options: {
+              state: { sessionStatus: sessionStatus('pending') },
+              trace,
+            },
+          },
+          async ({ controller, handlers, launcher }) => {
+            launcher.launch.mockResolvedValue({ status: 'Completed' });
+            handlers.getSessionStatus.mockRejectedValue(
+              new Error('unavailable'),
+            );
+
+            expect(await controller.launchProviderFlow({})).toBe('submitted');
+            expect(controller.state.providerFlowStatus).toBe('submitted');
+            expect(handlers.getSessionStatus).toHaveBeenCalled();
+            expect(messages.flat()).toStrictEqual(
+              expect.arrayContaining([
+                expect.stringContaining('Failed to emit trace'),
+              ]),
+            );
+          },
+        );
+      } finally {
+        traceLogger.log = originalLog;
+        traceLogger.enabled = wasEnabled;
+      }
+    });
+
+    it('logs a rejected trace promise and keeps the launch outcome', async () => {
+      const trace = vi.fn(async () => {
+        throw new Error('async sentry down');
+      });
+      const messages: unknown[] = [];
+      const originalLog = traceLogger.log;
+      const wasEnabled = traceLogger.enabled;
+      traceLogger.enabled = true;
+      traceLogger.log = (...args: unknown[]): void => {
+        messages.push(args);
+      };
+
+      try {
+        await withController(
+          {
+            options: {
+              state: { sessionStatus: sessionStatus('pending') },
+              trace,
+            },
+          },
+          async ({ controller, launcher }) => {
+            launcher.launch.mockResolvedValue({ status: 'Incomplete' });
+
+            expect(await controller.launchProviderFlow({})).toBe('abandoned');
+            await flushPromises();
+            expect(controller.state.providerFlowStatus).toBe('abandoned');
+            expect(messages.flat()).toStrictEqual(
+              expect.arrayContaining([
+                expect.stringContaining('Failed to emit trace'),
+              ]),
+            );
+          },
+        );
+      } finally {
+        traceLogger.log = originalLog;
+        traceLogger.enabled = wasEnabled;
+      }
     });
 
     it('records failure when the provider launcher throws', async () => {
@@ -3053,7 +3269,7 @@ function withController<ReturnValue>(
     sessionServerPublicKeyX: 'spk-x',
     nonce: 'n',
   });
-  mockWrapEncryptionKey.mockReturnValue({
+  mockWrapEncryptionKey.mockResolvedValue({
     data: 'enc',
     nonce: 'nonce',
   });

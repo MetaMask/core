@@ -1,7 +1,7 @@
 import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
 import { TransactionType } from '@metamask/transaction-controller';
 import type { TransactionMeta } from '@metamask/transaction-controller';
-import type { Hex } from '@metamask/utils';
+import type { Hex, Json } from '@metamask/utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MockedFunction } from 'vitest';
 
@@ -30,12 +30,16 @@ import {
   getFiatOrderPollTimeoutMs,
   DEFAULT_RELAY_EXECUTE_URL,
   getDirectMoneyMusdEnabled,
+  getServerBaseUrl,
+  getServerEnabledTransactionTypes,
   getServerPollingInterval,
-  getServerPollingTimeout,
   getFiatVaultDisabled,
   getRelayOriginGasOverhead,
   getRelayPollingInterval,
   getRelayPollingTimeout,
+  isResumeEnabled,
+  getResumeTimeoutMs,
+  DEFAULT_RESUME_TIMEOUT_MS,
   getStablecoins,
   isChainExcludedFromInfura,
   isEIP7702Chain,
@@ -43,6 +47,7 @@ import {
   isRelayExecuteEnabled,
   isAtomicMaxEnabled,
   isRelayValidationEnabled,
+  isServerEnabled,
   isServerGaslessEnabled,
   isServerValidationEnabled,
   getFeatureFlags,
@@ -648,12 +653,8 @@ describe('Feature Flags Utils', () => {
       getRemoteFeatureFlagControllerStateMock.mockReturnValue({
         ...getDefaultRemoteFeatureFlagControllerState(),
         remoteFeatureFlags: {
-          confirmations_pay_extended: {
-            payStrategies: {
-              server: {
-                gaslessEnabled: true,
-              },
-            },
+          confirmations_pay_server: {
+            gaslessEnabled: true,
           },
         },
       });
@@ -665,12 +666,8 @@ describe('Feature Flags Utils', () => {
       getRemoteFeatureFlagControllerStateMock.mockReturnValue({
         ...getDefaultRemoteFeatureFlagControllerState(),
         remoteFeatureFlags: {
-          confirmations_pay_extended: {
-            payStrategies: {
-              server: {
-                gaslessEnabled: false,
-              },
-            },
+          confirmations_pay_server: {
+            gaslessEnabled: false,
           },
         },
       });
@@ -688,11 +685,7 @@ describe('Feature Flags Utils', () => {
       getRemoteFeatureFlagControllerStateMock.mockReturnValue({
         ...getDefaultRemoteFeatureFlagControllerState(),
         remoteFeatureFlags: {
-          confirmations_pay_extended: {
-            payStrategies: {
-              server: { validationEnabled: { default: true } },
-            },
-          },
+          confirmations_pay_server: { validationEnabled: { default: true } },
         },
       });
 
@@ -718,15 +711,11 @@ describe('Feature Flags Utils', () => {
       getRemoteFeatureFlagControllerStateMock.mockReturnValue({
         ...getDefaultRemoteFeatureFlagControllerState(),
         remoteFeatureFlags: {
-          confirmations_pay_extended: {
-            payStrategies: {
-              server: {
-                validationEnabled: {
-                  default: false,
-                  transactionTypes: {
-                    [TransactionType.perpsDeposit]: true,
-                  },
-                },
+          confirmations_pay_server: {
+            validationEnabled: {
+              default: false,
+              transactionTypes: {
+                [TransactionType.perpsDeposit]: true,
               },
             },
           },
@@ -1254,19 +1243,43 @@ describe('Feature Flags Utils', () => {
     });
   });
 
-  describe('getPayStrategiesConfig - server', () => {
-    it('returns defaults when server config is missing', () => {
-      const config = getPayStrategiesConfig(messenger);
-
-      expect(config.server).toStrictEqual({
-        enabled: false,
-        enabledTransactionTypes: [],
-        baseUrl: DEFAULT_SERVER_BASE_URL,
-        pollingInterval: 2000,
-        pollingTimeout: undefined,
-      });
+  describe('isServerEnabled', () => {
+    it('returns false when the flag is missing', () => {
+      expect(isServerEnabled(messenger)).toBe(false);
     });
 
+    it('returns value from the flag', () => {
+      getRemoteFeatureFlagControllerStateMock.mockReturnValue({
+        ...getDefaultRemoteFeatureFlagControllerState(),
+        remoteFeatureFlags: {
+          confirmations_pay_server: { enabled: true },
+        },
+      });
+
+      expect(isServerEnabled(messenger)).toBe(true);
+    });
+
+    it('ignores server config in confirmations_pay_extended', () => {
+      getRemoteFeatureFlagControllerStateMock.mockReturnValue({
+        ...getDefaultRemoteFeatureFlagControllerState(),
+        remoteFeatureFlags: {
+          confirmations_pay_extended: {
+            payStrategies: {
+              server: {
+                enabled: true,
+                enabledTransactionTypes: ['perpsDeposit'],
+              },
+            },
+          },
+        },
+      });
+
+      expect(isServerEnabled(messenger)).toBe(false);
+      expect(getServerEnabledTransactionTypes(messenger)).toStrictEqual([]);
+    });
+  });
+
+  describe('getServerEnabledTransactionTypes', () => {
     it.each([
       ['the flag is absent', undefined, []],
       ['the flag is not an array', 'perpsDeposit', []],
@@ -1291,54 +1304,31 @@ describe('Feature Flags Utils', () => {
         getRemoteFeatureFlagControllerStateMock.mockReturnValue({
           ...getDefaultRemoteFeatureFlagControllerState(),
           remoteFeatureFlags: {
-            confirmations_pay_extended: {
-              payStrategies: {
-                server: { enabledTransactionTypes },
-              },
-            },
+            confirmations_pay_server: { enabledTransactionTypes },
           },
         });
 
-        expect(
-          getPayStrategiesConfig(messenger).server.enabledTransactionTypes,
-        ).toStrictEqual(expected);
+        expect(getServerEnabledTransactionTypes(messenger)).toStrictEqual(
+          expected,
+        );
       },
     );
+  });
 
-    it('returns enabled: true when the flag enables server', () => {
-      getRemoteFeatureFlagControllerStateMock.mockReturnValue({
-        ...getDefaultRemoteFeatureFlagControllerState(),
-        remoteFeatureFlags: {
-          confirmations_pay_extended: {
-            payStrategies: {
-              server: {
-                enabled: true,
-              },
-            },
-          },
-        },
-      });
-
-      expect(getPayStrategiesConfig(messenger).server.enabled).toBe(true);
+  describe('getServerBaseUrl', () => {
+    it('returns default when the flag is missing', () => {
+      expect(getServerBaseUrl(messenger)).toBe(DEFAULT_SERVER_BASE_URL);
     });
 
-    it('returns custom baseUrl when set by the feature flag', () => {
+    it('returns value from the flag', () => {
       getRemoteFeatureFlagControllerStateMock.mockReturnValue({
         ...getDefaultRemoteFeatureFlagControllerState(),
         remoteFeatureFlags: {
-          confirmations_pay_extended: {
-            payStrategies: {
-              server: {
-                baseUrl: 'https://server.test',
-              },
-            },
-          },
+          confirmations_pay_server: { baseUrl: 'https://server.test' },
         },
       });
 
-      const { server } = getPayStrategiesConfig(messenger);
-
-      expect(server.baseUrl).toBe('https://server.test');
+      expect(getServerBaseUrl(messenger)).toBe('https://server.test');
     });
   });
 
@@ -1409,40 +1399,13 @@ describe('Feature Flags Utils', () => {
       getRemoteFeatureFlagControllerStateMock.mockReturnValue({
         ...getDefaultRemoteFeatureFlagControllerState(),
         remoteFeatureFlags: {
-          confirmations_pay_extended: {
-            payStrategies: {
-              server: {
-                pollingInterval: 7500,
-              },
-            },
+          confirmations_pay_server: {
+            pollingInterval: 7500,
           },
         },
       });
 
       expect(getServerPollingInterval(messenger)).toBe(7500);
-    });
-  });
-
-  describe('getServerPollingTimeout', () => {
-    it('returns undefined when no feature flag is set', () => {
-      expect(getServerPollingTimeout(messenger)).toBeUndefined();
-    });
-
-    it('returns the configured polling timeout when set', () => {
-      getRemoteFeatureFlagControllerStateMock.mockReturnValue({
-        ...getDefaultRemoteFeatureFlagControllerState(),
-        remoteFeatureFlags: {
-          confirmations_pay_extended: {
-            payStrategies: {
-              server: {
-                pollingTimeout: 45000,
-              },
-            },
-          },
-        },
-      });
-
-      expect(getServerPollingTimeout(messenger)).toBe(45000);
     });
   });
 
@@ -1869,17 +1832,17 @@ describe('Feature Flags Utils', () => {
       expect(getStrategyOrder(messenger)).toStrictEqual([]);
     });
 
-    it('filters Server out of the strategy order when payStrategies.server is disabled', () => {
+    it('filters Server out of the strategy order when confirmations_pay_server is disabled', () => {
       getRemoteFeatureFlagControllerStateMock.mockReturnValue({
         ...getDefaultRemoteFeatureFlagControllerState(),
         remoteFeatureFlags: {
           confirmations_pay: {
             payStrategies: {
               relay: { enabled: true },
-              server: { enabled: false },
             },
             strategyOrder: ['server', 'relay'],
           },
+          confirmations_pay_server: { enabled: false },
         },
       });
 
@@ -1888,7 +1851,7 @@ describe('Feature Flags Utils', () => {
       ]);
     });
 
-    it('includes Server in the strategy order when payStrategies.server is enabled', () => {
+    it('includes Server in the strategy order when confirmations_pay_server is enabled', () => {
       getRemoteFeatureFlagControllerStateMock.mockReturnValue({
         ...getDefaultRemoteFeatureFlagControllerState(),
         remoteFeatureFlags: {
@@ -1898,11 +1861,7 @@ describe('Feature Flags Utils', () => {
             },
             strategyOrder: ['server', 'relay'],
           },
-          confirmations_pay_extended: {
-            payStrategies: {
-              server: { enabled: true },
-            },
-          },
+          confirmations_pay_server: { enabled: true },
         },
       });
 
@@ -2121,6 +2080,147 @@ describe('Feature Flags Utils', () => {
       const result = getFiatEnabledTypes(messenger);
 
       expect(result).toStrictEqual(customTypes);
+    });
+  });
+
+  describe('getResumeTimeoutMs', () => {
+    function mockResumeFlags(resume: Json): void {
+      getRemoteFeatureFlagControllerStateMock.mockReturnValue({
+        ...getDefaultRemoteFeatureFlagControllerState(),
+        remoteFeatureFlags: {
+          confirmations_pay_extended: { resume },
+        },
+      });
+    }
+
+    it('returns the default when the flag is absent', () => {
+      expect(getResumeTimeoutMs(messenger, TransactionPayStrategy.Fiat)).toBe(
+        DEFAULT_RESUME_TIMEOUT_MS,
+      );
+    });
+
+    it('returns the strategy timeout when set', () => {
+      mockResumeFlags({
+        [TransactionPayStrategy.Fiat]: { default: true, timeout: 20000 },
+      });
+
+      expect(getResumeTimeoutMs(messenger, TransactionPayStrategy.Fiat)).toBe(
+        20000,
+      );
+    });
+
+    it('returns the default when only another strategy sets a timeout', () => {
+      mockResumeFlags({
+        [TransactionPayStrategy.Fiat]: { timeout: 20000 },
+        [TransactionPayStrategy.Relay]: { default: true },
+      });
+
+      expect(getResumeTimeoutMs(messenger, TransactionPayStrategy.Relay)).toBe(
+        DEFAULT_RESUME_TIMEOUT_MS,
+      );
+    });
+
+    it('returns the default when the timeout is not a positive number', () => {
+      mockResumeFlags({ [TransactionPayStrategy.Fiat]: { timeout: 0 } });
+
+      expect(getResumeTimeoutMs(messenger, TransactionPayStrategy.Fiat)).toBe(
+        DEFAULT_RESUME_TIMEOUT_MS,
+      );
+    });
+  });
+
+  describe('isResumeEnabled', () => {
+    function mockResumeFlags(resume: Json): void {
+      getRemoteFeatureFlagControllerStateMock.mockReturnValue({
+        ...getDefaultRemoteFeatureFlagControllerState(),
+        remoteFeatureFlags: {
+          confirmations_pay_extended: { resume },
+        },
+      });
+    }
+
+    it('returns false when the flag is absent', () => {
+      expect(
+        isResumeEnabled(
+          messenger,
+          TransactionPayStrategy.Fiat,
+          TransactionType.moneyAccountDeposit,
+        ),
+      ).toBe(false);
+    });
+
+    it('returns false when the strategy is not configured', () => {
+      mockResumeFlags({ [TransactionPayStrategy.Fiat]: { default: true } });
+
+      expect(
+        isResumeEnabled(
+          messenger,
+          TransactionPayStrategy.Relay,
+          TransactionType.moneyAccountDeposit,
+        ),
+      ).toBe(false);
+    });
+
+    it('returns the strategy default when the type has no override', () => {
+      mockResumeFlags({ [TransactionPayStrategy.Fiat]: { default: true } });
+
+      expect(
+        isResumeEnabled(
+          messenger,
+          TransactionPayStrategy.Fiat,
+          TransactionType.moneyAccountDeposit,
+        ),
+      ).toBe(true);
+    });
+
+    it('returns true when a type override enables it over a false default', () => {
+      mockResumeFlags({
+        [TransactionPayStrategy.Fiat]: {
+          default: false,
+          transactionTypes: { [TransactionType.moneyAccountDeposit]: true },
+        },
+      });
+
+      expect(
+        isResumeEnabled(
+          messenger,
+          TransactionPayStrategy.Fiat,
+          TransactionType.moneyAccountDeposit,
+        ),
+      ).toBe(true);
+    });
+
+    it('returns false when a type override disables it over a true default', () => {
+      mockResumeFlags({
+        [TransactionPayStrategy.Fiat]: {
+          default: true,
+          transactionTypes: { [TransactionType.moneyAccountDeposit]: false },
+        },
+      });
+
+      expect(
+        isResumeEnabled(
+          messenger,
+          TransactionPayStrategy.Fiat,
+          TransactionType.moneyAccountDeposit,
+        ),
+      ).toBe(false);
+    });
+
+    it('returns false when default is unset and the type has no override', () => {
+      mockResumeFlags({
+        [TransactionPayStrategy.Fiat]: {
+          transactionTypes: { [TransactionType.predictDeposit]: true },
+        },
+      });
+
+      expect(
+        isResumeEnabled(
+          messenger,
+          TransactionPayStrategy.Fiat,
+          TransactionType.moneyAccountDeposit,
+        ),
+      ).toBe(false);
     });
   });
 
@@ -2572,6 +2672,202 @@ describe('Feature Flags Utils', () => {
 
       const result = getStablecoins(messenger);
       expect(result).toHaveProperty('0x1');
+    });
+  });
+
+  describe('Lighter transactions', () => {
+    // Flags keyed by transaction type must be configured for the Lighter types
+    // explicitly. A record for the Hyperliquid `perpsDeposit` /
+    // `perpsDepositAndOrder` / `perpsWithdraw` types never applies to them.
+    const LIGHTER_TRANSACTIONS: [string, TransactionMeta][] = [
+      [
+        'perpsLighterDeposit',
+        { type: TransactionType.perpsLighterDeposit } as TransactionMeta,
+      ],
+      [
+        'perpsLighterDepositAndOrder',
+        {
+          type: TransactionType.perpsLighterDepositAndOrder,
+        } as TransactionMeta,
+      ],
+      [
+        'batch with a nested perpsLighterWithdraw',
+        {
+          type: TransactionType.batch,
+          nestedTransactions: [{ type: TransactionType.perpsLighterWithdraw }],
+        } as TransactionMeta,
+      ],
+    ];
+
+    const HYPERLIQUID_ONLY_TOGGLE = {
+      default: false,
+      transactionTypes: {
+        [TransactionType.perpsDeposit]: true,
+        [TransactionType.perpsDepositAndOrder]: true,
+        [TransactionType.perpsWithdraw]: true,
+      },
+    };
+
+    const typedMessenger = messenger as TransactionPayControllerMessenger;
+    const getRemoteFlagsStateMock =
+      getRemoteFeatureFlagControllerStateMock as MockedFunction<
+        RemoteFeatureFlagControllerGetStateAction['handler']
+      >;
+
+    function mockRemoteFlags(remoteFeatureFlags: Record<string, Json>): void {
+      getRemoteFlagsStateMock.mockReturnValue({
+        ...getDefaultRemoteFeatureFlagControllerState(),
+        remoteFeatureFlags,
+      });
+    }
+
+    function mockExtendedFlags(flags: Json): void {
+      mockRemoteFlags({ confirmations_pay_extended: flags });
+    }
+
+    it.each(LIGHTER_TRANSACTIONS)(
+      'does not enable server validation from Hyperliquid types for %s',
+      (_name, transaction) => {
+        mockRemoteFlags({
+          confirmations_pay_server: {
+            validationEnabled: HYPERLIQUID_ONLY_TOGGLE,
+          },
+        });
+
+        expect(isServerValidationEnabled(typedMessenger, transaction)).toBe(
+          false,
+        );
+      },
+    );
+
+    it.each(LIGHTER_TRANSACTIONS)(
+      'does not enable relay validation from Hyperliquid types for %s',
+      (_name, transaction) => {
+        mockExtendedFlags({
+          payStrategies: {
+            relay: { validationEnabled: HYPERLIQUID_ONLY_TOGGLE },
+          },
+        });
+
+        expect(isRelayValidationEnabled(typedMessenger, transaction)).toBe(
+          false,
+        );
+      },
+    );
+
+    it.each(LIGHTER_TRANSACTIONS)(
+      'does not enable atomic max from Hyperliquid types for %s',
+      (_name, transaction) => {
+        mockExtendedFlags({
+          payStrategies: {
+            relay: { atomicMaxEnabled: HYPERLIQUID_ONLY_TOGGLE },
+          },
+        });
+
+        expect(isAtomicMaxEnabled(typedMessenger, transaction)).toBe(false);
+      },
+    );
+
+    it.each(LIGHTER_TRANSACTIONS)(
+      'does not apply a Hyperliquid max balance refresh interval to %s',
+      (_name, transaction) => {
+        mockExtendedFlags({
+          maxBalanceRefreshInterval: {
+            [TransactionType.perpsDeposit]: 1000,
+            [TransactionType.perpsDepositAndOrder]: 1000,
+            [TransactionType.perpsWithdraw]: 1000,
+          },
+        });
+
+        expect(
+          getMaxBalanceRefreshInterval(typedMessenger, transaction),
+        ).toBeUndefined();
+      },
+    );
+
+    it.each([
+      TransactionType.perpsLighterDeposit,
+      TransactionType.perpsLighterDepositAndOrder,
+      TransactionType.perpsLighterWithdraw,
+    ])('does not enable resume from Hyperliquid types for %s', (type) => {
+      mockExtendedFlags({
+        resume: {
+          [TransactionPayStrategy.Server]: {
+            default: false,
+            transactionTypes: {
+              [TransactionType.perpsDeposit]: true,
+              [TransactionType.perpsDepositAndOrder]: true,
+              [TransactionType.perpsWithdraw]: true,
+            },
+          },
+        },
+      });
+
+      expect(
+        isResumeEnabled(typedMessenger, TransactionPayStrategy.Server, type),
+      ).toBe(false);
+    });
+
+    it.each([
+      TransactionType.perpsLighterDeposit,
+      TransactionType.perpsLighterDepositAndOrder,
+      TransactionType.perpsLighterWithdraw,
+    ])(
+      'does not use the Hyperliquid strategy overrides for %s',
+      (lighterType) => {
+        mockRemoteFlags({
+          confirmations_pay: {
+            payStrategies: { across: { enabled: true } },
+            strategyOverrides: {
+              transactionTypes: {
+                [TransactionType.perpsDeposit]: {
+                  default: [TransactionPayStrategy.Across],
+                },
+                [TransactionType.perpsDepositAndOrder]: {
+                  default: [TransactionPayStrategy.Across],
+                },
+                [TransactionType.perpsWithdraw]: {
+                  default: [TransactionPayStrategy.Across],
+                },
+              },
+            },
+          },
+        });
+
+        expect(
+          getStrategyOrder(typedMessenger, undefined, undefined, lighterType),
+        ).toStrictEqual([
+          TransactionPayStrategy.Relay,
+          TransactionPayStrategy.Across,
+        ]);
+      },
+    );
+
+    it('uses the strategy override of the Lighter type itself', () => {
+      mockRemoteFlags({
+        confirmations_pay: {
+          payStrategies: { across: { enabled: true } },
+          strategyOverrides: {
+            transactionTypes: {
+              [TransactionType.perpsWithdraw]: {
+                default: [TransactionPayStrategy.Relay],
+              },
+              [TransactionType.perpsLighterWithdraw]: {
+                default: [TransactionPayStrategy.Across],
+              },
+            },
+          },
+        },
+      });
+
+      expect(
+        getStrategyOrder(
+          typedMessenger,
+          undefined,
+          undefined,
+          TransactionType.perpsLighterWithdraw,
+        ),
+      ).toStrictEqual([TransactionPayStrategy.Across]);
     });
   });
 });

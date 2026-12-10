@@ -1,13 +1,17 @@
 import {
   array,
   boolean,
+  define,
   enums,
+  literal,
   nullable,
   number,
   optional,
   string,
   type,
+  union,
 } from '@metamask/superstruct';
+import type { Struct } from '@metamask/superstruct';
 
 // Every schema here uses `type()` rather than `object()` so that fields the
 // Money Account API adds later pass validation instead of throwing. Additive
@@ -93,6 +97,99 @@ export const InterestResponseStruct = type({
   indexer_lag_seconds: number(),
 });
 
+export const InterestHistoryRangeKeyStruct = enums([
+  '7d',
+  '30d',
+  '90d',
+  '180d',
+  '365d',
+]);
+
+export const InterestHistoryGranularityStruct = enums(['day', 'week', 'month']);
+
+export const InterestHistoryPeriodStatusStruct = enums([
+  'complete',
+  'partial',
+  'not_applicable',
+]);
+
+export const InterestHistoryAvailabilityStruct = enums([
+  'available',
+  'unavailable',
+  'not_applicable',
+]);
+
+// Plain string so new reasons added by the API do not require a client
+// release. Known values are documented on the TypeScript response type.
+export const InterestHistoryUnavailableReasonStruct = string();
+
+export const InterestHistoryAvailabilityBlockStruct = type({
+  earnings: InterestHistoryAvailabilityStruct,
+  usd_pricing: InterestHistoryAvailabilityStruct,
+});
+
+export const InterestHistoryPerVaultStruct = type({
+  vault_key: string(),
+  vault_address: string(),
+  period_status: InterestHistoryPeriodStatusStruct,
+  availability: InterestHistoryAvailabilityBlockStruct,
+  unavailable_reasons: array(InterestHistoryUnavailableReasonStruct),
+  interest_earned_musd_assets: nullable(string()),
+  interest_earned_usd: nullable(string()),
+});
+
+export const InterestHistoryBucketStruct = type({
+  start: string(),
+  end: string(),
+  period_status: InterestHistoryPeriodStatusStruct,
+  availability: InterestHistoryAvailabilityBlockStruct,
+  unavailable_reasons: array(InterestHistoryUnavailableReasonStruct),
+  interest_earned_musd_assets: nullable(string()),
+  interest_earned_usd: nullable(string()),
+  musd_price_usd: nullable(string()),
+  price_as_of: nullable(string()),
+  price_source: nullable(enums(['metamask_price_api'])),
+  by_vault: array(InterestHistoryPerVaultStruct),
+});
+
+export const InterestHistoryRangeTotalsStruct = type({
+  interest_earned_musd_assets: nullable(string()),
+  interest_earned_usd: nullable(string()),
+});
+
+export const InterestHistoryRangeStruct = type({
+  range: InterestHistoryRangeKeyStruct,
+  granularity: InterestHistoryGranularityStruct,
+  range_start: string(),
+  range_end: string(),
+  period_status: InterestHistoryPeriodStatusStruct,
+  availability: InterestHistoryAvailabilityBlockStruct,
+  unavailable_reasons: array(InterestHistoryUnavailableReasonStruct),
+  totals: InterestHistoryRangeTotalsStruct,
+  buckets: array(InterestHistoryBucketStruct),
+});
+
+export const InterestHistorySourceWatermarkStruct = type({
+  vault_accounting: type({
+    block_number: string(),
+    block_timestamp: string(),
+  }),
+});
+
+export const InterestHistoryResponseStruct = type({
+  address: string(),
+  chain_id: number(),
+  bucket_timezone: enums(['UTC']),
+  updated_through: string(),
+  source_watermark: InterestHistorySourceWatermarkStruct,
+  method: enums(['nav_difference']),
+  denomination: type({
+    asset: enums(['mUSD']),
+    decimals: number(),
+  }),
+  ranges: array(InterestHistoryRangeStruct),
+});
+
 const CashFlowEntryStruct = type({
   type: enums(['deposit', 'withdraw', 'transfer_in', 'transfer_out']),
   chain_id: number(),
@@ -153,6 +250,233 @@ export const VaultRateResponseStruct = type({
   as_of_timestamp: string(),
   data_freshness: DataFreshnessStruct,
   indexer_lag_seconds: number(),
+});
+
+// Known values stay available for completion without closing the set of keys.
+// eslint-disable-next-line @typescript-eslint/ban-types
+type OpenString<Known extends string> = Known | (string & {});
+
+const openString = <Known extends string>(
+  name: string,
+): Struct<OpenString<Known>, null> =>
+  define<OpenString<Known>>(name, (value) => typeof value === 'string');
+
+const VaultCompositionComponentKeyStruct = openString<
+  | 'direct_idle_musd'
+  | 'direct_idle_usdc'
+  | 'aave_v3_musd'
+  | 'morpho_v2_musd'
+  | 'morpho_v2_usdc'
+>('vault composition component key');
+
+const VaultCompositionProtocolKeyStruct = openString<
+  'liquidity_buffer' | 'aave_v3' | 'morpho_v2'
+>('vault composition protocol key');
+
+const VaultCompositionParentComponentKeyStruct = openString<
+  'morpho_v2_musd' | 'morpho_v2_usdc'
+>('vault composition parent component key');
+
+const VaultCompositionVaultKeyStruct = openString<'standard' | 'premium'>(
+  'vault composition vault key',
+);
+
+const VaultCompositionAssetIdentityStruct = type({
+  asset_symbol: string(),
+  asset_id: string(),
+});
+
+const VaultCompositionSourceLinkStruct = type({
+  kind: enums(['contract', 'market']),
+  label: string(),
+  url: string(),
+});
+
+const VaultCompositionPriceStruct = type({
+  ...VaultCompositionAssetIdentityStruct.schema,
+  price_usd: string(),
+  price_as_of: string(),
+  source: string(),
+  read_at: string(),
+});
+
+const VaultCompositionComponentStruct = type({
+  component_key: VaultCompositionComponentKeyStruct,
+  label: string(),
+  protocol: VaultCompositionProtocolKeyStruct,
+  assets: array(
+    type({
+      ...VaultCompositionAssetIdentityStruct.schema,
+      amount: string(),
+      value_usd: string(),
+    }),
+  ),
+  position_asset: VaultCompositionAssetIdentityStruct,
+  allocation_value_usd: string(),
+  allocation_fraction: string(),
+  organic_supply_apy: string(),
+  incentive_apr: nullable(string()),
+  estimated_total_annual_rate: nullable(string()),
+  weighted_organic_apy_contribution: string(),
+  weighted_incentive_apr_contribution: nullable(string()),
+  campaign_ends_at: nullable(string()),
+  source_links: array(VaultCompositionSourceLinkStruct),
+});
+
+const VaultCompositionProtocolStruct = type({
+  protocol_key: VaultCompositionProtocolKeyStruct,
+  allocation_value_usd: string(),
+  allocation_fraction: string(),
+  organic_supply_apy: string(),
+  incentive_apr: nullable(string()),
+  estimated_total_annual_rate: nullable(string()),
+});
+
+const VaultCompositionMarketStruct = type({
+  row_kind: openString<'morpho_market' | 'parent_idle'>(
+    'vault composition market row kind',
+  ),
+  market_key: string(),
+  parent_component_key: VaultCompositionParentComponentKeyStruct,
+  label: string(),
+  collateral_symbol: nullable(string()),
+  collateral_asset_id: nullable(string()),
+  loan_symbol: string(),
+  loan_asset_id: string(),
+  lltv: nullable(string()),
+  maturity: nullable(string()),
+  allocation_assets: string(),
+  allocation_value_usd: string(),
+  allocation_fraction_of_parent: string(),
+  allocation_fraction_of_vault: string(),
+  organic_supply_apy: string(),
+  weighted_organic_apy_contribution: string(),
+  market_url: nullable(string()),
+  source_links: array(VaultCompositionSourceLinkStruct),
+});
+
+const VaultCompositionReconciliationStruct = type({
+  allocation_delta_usd: string(),
+  accountant_implied_aum_usd: string(),
+  accountant_aum_delta_usd: string(),
+  accountant_aum_delta_fraction: string(),
+  weighted_gross_organic_apy: string(),
+  weighted_incentive_apr: nullable(string()),
+  warning: nullable(string()),
+});
+
+export const VaultCompositionResponseStruct = type({
+  chain_id: number(),
+  vault_address: string(),
+  vault_key: VaultCompositionVaultKeyStruct,
+  boundary_at: string(),
+  as_of_block: number(),
+  as_of_timestamp: string(),
+  snapshot_id: string(),
+  snapshot_published_at: string(),
+  incentive_data_status: enums(['available', 'unavailable']),
+  incentives_fetched_at: nullable(string()),
+  incentive_unavailable_reason: nullable(string()),
+  data_freshness: DataFreshnessStruct,
+  snapshot_lag_seconds: number(),
+  stale_reason: nullable(string()),
+  nav_usd: string(),
+  fees: type({
+    platform_fee_bps: number(),
+    performance_fee_bps: number(),
+  }),
+  prices: array(VaultCompositionPriceStruct),
+  components: array(VaultCompositionComponentStruct),
+  protocols: array(VaultCompositionProtocolStruct),
+  markets: array(VaultCompositionMarketStruct),
+  reconciliation: VaultCompositionReconciliationStruct,
+});
+
+const ApyDirectionStruct = enums(['increase', 'decrease', 'unchanged']);
+
+const ApyHistoryDailyApyStruct = union([
+  type({
+    boundary_at: string(),
+    status: literal('available'),
+    apy: string(),
+    unavailable_reason: literal(null),
+  }),
+  type({
+    boundary_at: string(),
+    status: literal('unavailable'),
+    apy: literal(null),
+    unavailable_reason: string(),
+  }),
+]);
+
+const apyHistoryPeriodTimestamps = {
+  start_timestamp: string(),
+  end_timestamp: string(),
+  previous_start_timestamp: string(),
+  previous_end_timestamp: string(),
+};
+
+const ApyHistoryPeriodStruct = union([
+  type({
+    ...apyHistoryPeriodTimestamps,
+    status: literal('available'),
+    average_apy: string(),
+    realized_period_apy: string(),
+    previous_average_apy: nullable(string()),
+    absolute_change: nullable(string()),
+    relative_change: nullable(string()),
+    direction: nullable(ApyDirectionStruct),
+    unavailable_reason: literal(null),
+  }),
+  type({
+    ...apyHistoryPeriodTimestamps,
+    status: literal('unavailable'),
+    average_apy: literal(null),
+    realized_period_apy: literal(null),
+    previous_average_apy: literal(null),
+    absolute_change: literal(null),
+    relative_change: literal(null),
+    direction: literal(null),
+    unavailable_reason: string(),
+  }),
+]);
+
+const ApyHistoryPeriodsStruct = type({
+  '7d': ApyHistoryPeriodStruct,
+  '30d': ApyHistoryPeriodStruct,
+  '90d': ApyHistoryPeriodStruct,
+  '180d': ApyHistoryPeriodStruct,
+});
+
+const ApyHistoryVaultStruct = type({
+  vault_key: string(),
+  vault_address: string(),
+  daily_apy: array(ApyHistoryDailyApyStruct),
+  periods: ApyHistoryPeriodsStruct,
+});
+
+export const ApyHistoryResponseStruct = type({
+  chain_id: number(),
+  vaults: array(ApyHistoryVaultStruct),
+});
+
+export const VaultSummaryStruct = type({
+  chain_id: number(),
+  vault_address: string(),
+  vault_key: string(),
+  name: string(),
+  asset_symbol: string(),
+  asset_decimals: number(),
+  asset_contract_address: string(),
+  current_apy: string(),
+  as_of_block: number(),
+  as_of_timestamp: string(),
+  data_freshness: DataFreshnessStruct,
+  indexer_lag_seconds: number(),
+});
+
+export const VaultsResponseStruct = type({
+  vaults: array(VaultSummaryStruct),
 });
 
 const VaultShareValuationStruct = type({

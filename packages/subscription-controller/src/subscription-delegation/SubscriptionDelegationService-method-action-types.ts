@@ -20,9 +20,9 @@ export type SubscriptionDelegationServiceCheckMoneyAccountBalanceAction = {
 /**
  * Runs the complete Money Account subscription checkout authorization flow.
  *
- * Subscriptions are refreshed first. An active subscription for the product
- * is rejected before Money Account upgrade, delegation signing, persistence,
- * or CHOMP registration.
+ * Subscriptions are refreshed before Money Account upgrade, delegation signing,
+ * persistence, or CHOMP registration. Only `canceled`, `incomplete`, and
+ * `incomplete_expired` subscriptions for the product allow a fresh start.
  *
  * The caller must obtain user consent and initiate funding before calling.
  * `MoneyAccountUpgradeController` ensures the Money Account vault

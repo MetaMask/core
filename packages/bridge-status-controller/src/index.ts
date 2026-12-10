@@ -50,12 +50,14 @@ export { BridgeStatusController } from './bridge-status-controller.js';
 export {
   getBatchSellHistoryItemsForTxHash,
   isBatchSellHistoryItem,
+  getMatchingHistoryEntryForTxMeta,
+  getMatchingHistoryEntryForApprovalTxMeta,
+  getMatchingHistoryEntryForDepositTxMeta,
+  getMatchingHistoryEntryForWithdrawTxMeta,
 } from './utils/history.js';
 
 export {
   getHashPresenceProperties,
-  getStatusFailurePhase,
-  getFailurePropertiesFromHistory,
   getSubmitErrorCode,
   getBroadcastFailureProperties,
 } from './utils/metrics.js';

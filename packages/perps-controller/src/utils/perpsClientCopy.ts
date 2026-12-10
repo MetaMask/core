@@ -88,6 +88,10 @@ export const PERPS_ERROR_COPY: Readonly<
     key: 'perps.errors.marketsFailed',
     defaultMessage: 'Failed to get markets',
   },
+  [PERPS_ERROR_CODES.MARKET_NOT_FOUND]: {
+    key: 'perps.errors.marketNotFound',
+    defaultMessage: 'Market not found',
+  },
   [PERPS_ERROR_CODES.UNKNOWN_ERROR]: {
     key: 'perps.errors.unknownError',
     defaultMessage: 'Unknown error occurred',
@@ -287,6 +291,11 @@ export const PERPS_ERROR_COPY: Readonly<
     defaultMessage:
       'This strategy order can no longer be found. Refresh your orders and try again.',
   },
+  [PERPS_ERROR_CODES.ORDER_STRATEGY_CANCEL_UNSUPPORTED]: {
+    key: 'perps.errors.strategyCancelUnsupported',
+    defaultMessage:
+      'This exchange does not support canceling this strategy in a batch.',
+  },
   [PERPS_ERROR_CODES.ORDER_EDIT_STRATEGY_UNSUPPORTED]: {
     key: 'perps.errors.orderValidation.strategyEditUnsupported',
     defaultMessage:
@@ -395,6 +404,11 @@ export const PERPS_ERROR_COPY: Readonly<
     key: 'perps.errors.exchangeAccountNotFound',
     defaultMessage: 'Add funds to your account before placing an order',
   },
+  [PERPS_ERROR_CODES.ACCOUNT_TIER_CAP_REACHED]: {
+    key: 'perps.errors.accountTierCapReached',
+    defaultMessage:
+      "This account has reached its tier's trading limit. Existing positions can still be closed or reduced.",
+  },
   [PERPS_ERROR_CODES.EXCHANGE_MULTI_SIG_REQUIRED]: {
     key: 'perps.errors.exchangeMultiSigRequired',
     defaultMessage: 'This account needs its multi-signature signers to trade',
@@ -418,6 +432,29 @@ export const PERPS_ERROR_COPY: Readonly<
   [PERPS_ERROR_CODES.ORDERS_FAILED]: {
     key: 'perps.errors.ordersFailed',
     defaultMessage: 'Unable to load orders. Please refresh and try again.',
+  },
+  [PERPS_ERROR_CODES.HISTORY_INVALID_REQUEST]: {
+    key: 'perps.errors.historyInvalidRequest',
+    defaultMessage:
+      'Check the selected account and activity history time range.',
+  },
+  [PERPS_ERROR_CODES.HISTORY_TRUNCATED]: {
+    key: 'perps.errors.historyTruncated',
+    defaultMessage:
+      'Only part of the funding history was loaded. Select a shorter time range.',
+  },
+  [PERPS_ERROR_CODES.HISTORY_FAILED]: {
+    key: 'perps.errors.historyFailed',
+    defaultMessage:
+      'Unable to load activity history. Please refresh and try again.',
+  },
+  [PERPS_ERROR_CODES.HISTORY_UNSUPPORTED]: {
+    key: 'perps.errors.historyUnsupported',
+    defaultMessage: 'Activity history is unavailable for this account.',
+  },
+  [PERPS_ERROR_CODES.ORDERS_STREAM_PAUSED]: {
+    key: 'perps.errors.ordersStreamPaused',
+    defaultMessage: 'Your open orders will appear once trading is set up.',
   },
   [PERPS_ERROR_CODES.LIQUIDATION_PRICE_UNAVAILABLE]: {
     key: 'perps.errors.liquidationPriceUnavailable',
@@ -453,6 +490,11 @@ export const PERPS_ERROR_COPY: Readonly<
   [PERPS_ERROR_CODES.BATCH_CANCEL_FAILED]: {
     key: 'perps.errors.batchCancelFailed',
     defaultMessage: "Some orders couldn't be cancelled. Please try again.",
+  },
+  [PERPS_ERROR_CODES.BATCH_SUBMISSION_UNCONFIRMED]: {
+    key: 'perps.errors.batchSubmissionUnconfirmed',
+    defaultMessage:
+      'The exchange may still be processing this request. Check its status before trying again.',
   },
   [PERPS_ERROR_CODES.BATCH_CLOSE_FAILED]: {
     key: 'perps.errors.batchCloseFailed',

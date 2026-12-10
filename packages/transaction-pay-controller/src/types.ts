@@ -1,6 +1,7 @@
 import type {
   AccountTreeControllerGetAccountContextAction,
   AccountTreeControllerGetAccountGroupObjectAction,
+  AccountTreeControllerGetStateAction,
 } from '@metamask/account-tree-controller';
 import type { AccountsControllerGetStateAction } from '@metamask/accounts-controller';
 import type {
@@ -16,13 +17,18 @@ import type {
   KeyringControllerUnlockEvent,
 } from '@metamask/keyring-controller';
 import type { Messenger } from '@metamask/messenger';
-import type { NetworkControllerFindNetworkClientIdByChainIdAction } from '@metamask/network-controller';
+import type {
+  NetworkControllerFindNetworkClientIdByChainIdAction,
+  NetworkControllerGetStateAction,
+} from '@metamask/network-controller';
 import type { NetworkControllerGetNetworkClientByIdAction } from '@metamask/network-controller';
 import type { NetworkControllerGetNetworkConfigurationByChainIdAction } from '@metamask/network-controller';
+import type { PerpsControllerSubmitLighterTransferAction } from '@metamask/perps-controller';
 import type { Quote as RampsQuote } from '@metamask/ramps-controller';
 import type {
   RampsControllerGetOrderAction,
   RampsControllerGetQuoteWithFeesAction,
+  RampsControllerGetStateAction,
 } from '@metamask/ramps-controller';
 import type { RemoteFeatureFlagControllerGetStateAction } from '@metamask/remote-feature-flag-controller';
 import type { SentinelApiServiceActions } from '@metamask/sentinel-api-service';
@@ -37,6 +43,8 @@ import type {
   BatchTransaction,
   BatchTransactionParams,
   TransactionControllerAddTransactionAction,
+  TransactionControllerFailTransactionAction,
+  TransactionControllerFinalizeResumedTransactionAction,
   TransactionControllerGetGasFeeTokensAction,
   TransactionControllerGetStateAction,
   TransactionControllerStateChangeEvent,
@@ -63,6 +71,7 @@ import type { TransactionPayControllerMethodActions } from './TransactionPayCont
 export type AllowedActions =
   | AccountTreeControllerGetAccountContextAction
   | AccountTreeControllerGetAccountGroupObjectAction
+  | AccountTreeControllerGetStateAction
   | AccountsControllerGetStateAction
   | AssetsControllerGetStateAction
   | GetGasFeeState
@@ -71,14 +80,19 @@ export type AllowedActions =
   | NetworkControllerFindNetworkClientIdByChainIdAction
   | NetworkControllerGetNetworkClientByIdAction
   | NetworkControllerGetNetworkConfigurationByChainIdAction
+  | NetworkControllerGetStateAction
+  | PerpsControllerSubmitLighterTransferAction
   | RampsControllerGetOrderAction
   | RampsControllerGetQuoteWithFeesAction
+  | RampsControllerGetStateAction
   | RemoteFeatureFlagControllerGetStateAction
   | SentinelApiServiceActions
   | TransactionControllerAddTransactionAction
   | TransactionControllerAddTransactionBatchAction
   | TransactionControllerEstimateGasAction
   | TransactionControllerEstimateGasBatchAction
+  | TransactionControllerFailTransactionAction
+  | TransactionControllerFinalizeResumedTransactionAction
   | TransactionControllerGetGasFeeTokensAction
   | TransactionControllerGetStateAction
   | TransactionControllerUpdateTransactionAction;
@@ -133,6 +147,17 @@ export type TransactionConfig = {
 
   /** Whether the source of funds is a Polymarket deposit wallet. */
   isPolymarketDepositWallet?: boolean;
+
+  /**
+   * Whether the recipient must receive exactly the required amount, with any
+   * swap surplus kept by the provider rather than sent to the recipient.
+   * Distinct from an `EXACT_OUTPUT` trade type, which only guarantees a
+   * minimum. Quotes are priced as an exact output, and only the server and
+   * relay strategies support it. Not supported with `isMaxAmount` or
+   * `atomic: false`. Submission fails if the settlement hash is unknown.
+   * Ignored for post-quote transactions.
+   */
+  isTrueExactOutput?: boolean;
 
   /** Whether the user has selected the maximum amount. */
   isMaxAmount?: boolean;
@@ -199,13 +224,24 @@ export type GetAmountDataRequest = {
   /** Raw token amount (atomic units) to encode into calldata. */
   amount: string;
 
+  /**
+   * True only when called from the non-atomic second leg with the settled
+   * amount, after funds landed on the account that submits the calls.
+   */
+  secondLeg?: boolean;
+
   /** Metadata of the transaction whose nested calls need updating. */
   transaction: TransactionMeta;
 };
 
 export type GetAmountDataResponse = {
   /** Per-nested-call data updates; empty when no update is needed. */
-  updates: { nestedTransactionIndex: number; data: Hex }[];
+  updates: {
+    nestedTransactionIndex: number;
+    data: Hex;
+    /** New target for the call. Only applied by the non-atomic second leg. */
+    to?: Hex;
+  }[];
 };
 
 /**
@@ -351,6 +387,12 @@ export type TransactionData = {
   /** Fiat payment method state. */
   fiatPayment?: TransactionFiatPayment;
 
+  /**
+   * Whether the recipient must receive exactly the required amount.
+   * See {@link TransactionConfig.isTrueExactOutput}.
+   */
+  isTrueExactOutput?: boolean;
+
   /** Whether quotes are currently being retrieved. */
   isLoading: boolean;
 
@@ -461,6 +503,18 @@ export type TransactionPayRequiredToken = {
   /** Balance of the required token in USD. */
   balanceUsd: string;
 
+  /**
+   * CAIP-19 asset type the client declared for the required token, when
+   * `address` alone does not identify it, for example a Lighter perps balance
+   * (`lighter:mainnet/perps:usdc`). `address` and `chainId` then stand in for
+   * it in balance, price and amount lookups.
+   *
+   * The required token is the target of a deposit and the source of a
+   * post-quote flow, so this declares the Lighter balance deposited into or
+   * withdrawn from respectively.
+   */
+  assetId?: CaipAssetType;
+
   /** Chain ID of the required token. */
   chainId: Hex;
 
@@ -482,6 +536,12 @@ export type TransactionPaySourceAmount = {
   /** Amount of payment token required in atomic format without factoring token decimals. */
   sourceAmountRaw: string;
 
+  /**
+   * CAIP-19 asset type the client declared for the source token, when it is
+   * not the EVM token below (for post-quote flows).
+   */
+  sourceAssetId?: CaipAssetType;
+
   /** Balance of the source token in atomic format (for post-quote flows). */
   sourceBalanceRaw?: string;
 
@@ -502,11 +562,13 @@ export type TransactionPaySourceAmount = {
  * and `detail` on {@link QuoteErrorInfo}.
  */
 export type QuoteErrorReason =
+  | 'amount-too-high'
   /**
    * @deprecated No longer emitted. An unreadable live balance is treated as
    * unknown rather than insufficient, so it no longer blocks the quote. Kept
    * so existing consumers and historical analytics still type-check.
    */
+  | 'amount-too-low'
   | 'balance-unavailable'
   | 'insufficient-source-balance'
   | 'insufficient-transfer-balance'
@@ -520,6 +582,15 @@ export type QuoteErrorReason =
  * is a machine-readable discriminator for analytics and tests.
  */
 export type QuoteErrorInfo = {
+  /**
+   * CAIP-19 source assets that support a higher amount into the same target,
+   * for clients to suggest. Only set for `amount-too-high`.
+   */
+  alternativeSourceAssets?: CaipAssetType[];
+
+  /** Maximum USD value of a single quote. Only set for `amount-too-high`. */
+  maxAmountUsd?: number;
+
   /** Short, display-ready summary of the failure. */
   message: string;
 
@@ -535,6 +606,15 @@ export type TransactionPaymentToken = {
   /**
    * CAIP-19 asset type of the payment token, as keyed in `AssetsController`
    * state. The chain and, for EVM tokens, the token address are derived from it.
+   *
+   * A Lighter perps balance (`lighter:mainnet/perps:usdc`) is not in
+   * `AssetsController`. Selecting it as the payment token of a flow that is not
+   * post-quote pays from that balance. Pay does not know the balance, so it is
+   * zero here and clients supply it through `getBalance`.
+   *
+   * In a post-quote flow the payment token is the destination, so selecting a
+   * Lighter perps balance or the Hyperliquid perps balance
+   * (`hyperliq:mainnet/perps:usdc`) transfers the withdrawn funds into it.
    */
   assetId: CaipAssetType;
 
@@ -610,6 +690,12 @@ export type QuoteRequest = {
   /** Address of the user's account. */
   from: Hex;
 
+  /**
+   * Whether the recipient must receive exactly the target amount.
+   * See {@link TransactionConfig.isTrueExactOutput}.
+   */
+  isTrueExactOutput?: boolean;
+
   /** Whether the transaction is a maximum amount transaction. */
   isMaxAmount?: boolean;
 
@@ -646,7 +732,8 @@ export type QuoteRequest = {
 
   /**
    * CAIP-19 asset type of the source token. The protocol of its chain selects
-   * the strategy execution path.
+   * the strategy execution path. A source the client declared by asset ID, such
+   * as a Lighter perps balance, is not an EVM asset.
    */
   sourceAssetId: CaipAssetType;
 
@@ -658,6 +745,14 @@ export type QuoteRequest = {
 
   /** Minimum amount required of the target token in atomic format without factoring token decimals. */
   targetAmountMinimum: string;
+
+  /**
+   * CAIP-19 asset type the client declared for the target, when it is not the
+   * EVM token below, for example a Lighter perps balance. `targetChainId` and
+   * `targetTokenAddress` then hold the EVM token that stands in for it.
+   * In a post-quote flow it is the perps balance selected as the destination.
+   */
+  targetAssetIdOverride?: CaipAssetType;
 
   /** Chain ID of the target token. */
   targetChainId: Hex;
@@ -798,6 +893,15 @@ export type PayStrategyExecuteRequest<OriginalQuote> = {
   transaction: TransactionMeta;
 };
 
+/** Request object passed to {@link PayStrategy.resume}. */
+export type PayStrategyResumeRequest = {
+  /** Controller messenger for making actions. */
+  messenger: TransactionPayControllerMessenger;
+
+  /** The transaction to resume. */
+  transaction: TransactionMeta;
+};
+
 /** Request to get batch transactions for quotes. */
 export type PayStrategyGetBatchRequest<OriginalQuote> = {
   /** Controller messenger. */
@@ -879,6 +983,22 @@ export type PayStrategy<OriginalQuote> = {
 
   /** Execute or submit the quotes to obtain required tokens. */
   execute: (request: PayStrategyExecuteRequest<OriginalQuote>) => Promise<{
+    transactionHash?: Hex;
+  }>;
+
+  /**
+   * Returns true if the strategy can resume the given transaction after
+   * an app restart. Sync, tx-only check — no network calls.
+   */
+  canResume?: (transaction: TransactionMeta) => boolean;
+
+  /**
+   * Resume a previously interrupted transaction.
+   * Called only after the wallet is unlocked and resume dependencies are
+   * registered.
+   * Returns the final on-chain hash on success; throws on failure.
+   */
+  resume?: (request: PayStrategyResumeRequest) => Promise<{
     transactionHash?: Hex;
   }>;
 };

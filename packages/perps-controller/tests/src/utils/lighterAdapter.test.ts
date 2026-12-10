@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { PERPS_CONSTANTS } from '../../../src/constants/perpsConfig.js';
+import { convertKeysToCamelCase } from '../../../src/services/LighterClientService.js';
 import type {
   CrossMarginSummary,
   MarketDataFormatters,
@@ -9,7 +11,9 @@ import type {
   LighterApiPosition,
   LighterOrderBookDetail,
   LighterOrderBookMeta,
+  LighterRestTrade,
   LighterSubAccount,
+  LighterWsMarketStat,
   LighterWsUserStats,
 } from '../../../src/types/lighter-types.js';
 import {
@@ -21,7 +25,10 @@ import {
   adaptMarketFromLighter,
   adaptOrderFromLighter,
   adaptPositionFromLighter,
+  adaptPriceUpdateFromLighter,
+  adaptPriceUpdateFromLighterWsStat,
 } from '../../../src/utils/lighterAdapter.js';
+import { CAPTURED_MAINNET_50_TICK_TRADE_WIRE } from '../../fixtures/lighterMainnetSamples.js';
 
 // Built per-test (jest resetMocks wipes module-scope vi.fn implementations).
 const buildFormatters = (): MarketDataFormatters => ({
@@ -82,7 +89,8 @@ describe('lighterAdapter', () => {
       dailyPriceLow: 95000,
       dailyPriceHigh: 101000,
       dailyPriceChange: 2.5,
-      openInterest: 12345678,
+      // Base units: 123.45 BTC, $12,345,000 at the last trade price.
+      openInterest: 123.45,
       dailyChart: {},
       minInitialMarginFraction: 400,
     };
@@ -94,7 +102,22 @@ describe('lighterAdapter', () => {
       expect(data.change24hPercent).toBe('+2.50%');
       expect(data.change24h.startsWith('+$')).toBe(true);
       expect(data.volume).toBe('$2500000');
-      expect(data.openInterest).toBe('$12345678');
+      expect(data.openInterest).toBe('$12345000');
+      expect(data.numericValues).toStrictEqual({
+        price: 100000,
+        change24hPercent: 2.5,
+        volume: 2500000,
+        openInterest: 12345000,
+      });
+    });
+
+    it('leaves open interest out of numericValues without a price', () => {
+      const data = adaptMarketDataFromLighter(
+        { ...detail, lastTradePrice: 0 },
+        buildFormatters(),
+      );
+      expect(data.openInterest).toBe(PERPS_CONSTANTS.FallbackPriceDisplay);
+      expect(data.numericValues).not.toHaveProperty('openInterest');
     });
 
     it('formats negative change with a minus prefix', () => {
@@ -121,6 +144,71 @@ describe('lighterAdapter', () => {
           buildFormatters(),
         ),
       ).toThrow('Invalid Lighter venue data');
+    });
+  });
+
+  describe('price update open interest', () => {
+    const detail: LighterOrderBookDetail = {
+      ...btcMarket,
+      lastTradePrice: 100000,
+      dailyTradesCount: 1000,
+      dailyBaseTokenVolume: 25,
+      dailyQuoteTokenVolume: 2500000,
+      dailyPriceLow: 95000,
+      dailyPriceHigh: 101000,
+      dailyPriceChange: 2.5,
+      // Base units: 123.45 BTC, $12,345,000 at the last trade price.
+      openInterest: 123.45,
+      dailyChart: {},
+    };
+    const stat: LighterWsMarketStat = {
+      symbol: 'BTC',
+      marketId: 1,
+      indexPrice: '99990',
+      markPrice: '100000',
+      midPrice: '100005',
+      bestAskPrice: '100010',
+      bestBidPrice: '100000',
+      lastTradePrice: '99000',
+      // Base units: 123.45 BTC, $12,345,000 at the mark price.
+      openInterest: '123.45',
+      fundingRate: '0.0001',
+      dailyQuoteTokenVolume: 2500000,
+      dailyPriceChange: 2.5,
+    };
+
+    it('converts REST polling open interest to USD at the last trade price', () => {
+      expect(adaptPriceUpdateFromLighter(detail, 1).openInterest).toBe(
+        12345000,
+      );
+    });
+
+    it('leaves REST polling open interest unset without a price', () => {
+      expect(
+        adaptPriceUpdateFromLighter({ ...detail, lastTradePrice: 0 }, 1),
+      ).not.toHaveProperty('openInterest');
+    });
+
+    it('converts WebSocket open interest to USD at the mark price', () => {
+      expect(adaptPriceUpdateFromLighterWsStat(stat, 1).openInterest).toBe(
+        12345000,
+      );
+    });
+
+    it('uses the last trade price without a mark price', () => {
+      expect(
+        adaptPriceUpdateFromLighterWsStat({ ...stat, markPrice: '' }, 1)
+          .openInterest,
+      ).toBe(12221550);
+    });
+
+    it('leaves WebSocket open interest unset without a price', () => {
+      expect(
+        adaptPriceUpdateFromLighterWsStat(
+          { ...stat, markPrice: '', lastTradePrice: '' },
+          1,
+        ),
+      ).not.toHaveProperty('openInterest');
     });
   });
 
@@ -234,6 +322,37 @@ describe('lighterAdapter', () => {
       expect(cross.leverage.type).toBe('cross');
       expect(adaptPositionFromLighter(position).leverage.type).toBe('cross');
     });
+
+    it('carries the allocated margin of an isolated position without changing marginUsed or RoE', () => {
+      const cross = adaptPositionFromLighter({
+        ...position,
+        allocatedMargin: '3.782604',
+      });
+      const isolated = adaptPositionFromLighter({
+        ...position,
+        marginMode: 1,
+        allocatedMargin: '3.782604',
+      });
+
+      expect(isolated.allocatedMargin).toBe('3.782604');
+      expect(isolated.marginUsed).toBe(cross.marginUsed);
+      expect(isolated.returnOnEquity).toBe(cross.returnOnEquity);
+      expect(cross.allocatedMargin).toBeUndefined();
+    });
+
+    it.each([undefined, '', 'oops', '-1'])(
+      'keeps an isolated position with allocated margin %j, leaving the field unset',
+      (allocatedMargin) => {
+        const adapted = adaptPositionFromLighter({
+          ...position,
+          marginMode: 1,
+          allocatedMargin,
+        });
+
+        expect(adapted.leverage.type).toBe('isolated');
+        expect(adapted.allocatedMargin).toBeUndefined();
+      },
+    );
 
     it('returns null liquidation price when zero', () => {
       const adapted = adaptPositionFromLighter({
@@ -534,6 +653,22 @@ describe('lighterAdapter', () => {
       );
     });
 
+    it('returns returnOnEquity over margin used, like the REST account state', () => {
+      // PnL 1000 over margin used 4000 (collateral 10000 - available 6000).
+      expect(adaptAccountStateFromLighterUserStats(stats).returnOnEquity).toBe(
+        '25',
+      );
+    });
+
+    it('returns returnOnEquity 0 when no margin is used', () => {
+      expect(
+        adaptAccountStateFromLighterUserStats({
+          ...stats,
+          availableBalance: '10000',
+        }).returnOnEquity,
+      ).toBe('0');
+    });
+
     it.each([
       ['collateral', { collateral: '10000USD' }],
       ['available balance', { availableBalance: '6000oops' }],
@@ -572,25 +707,40 @@ describe('lighterAdapter', () => {
       makerPositionSignChanged: true,
     };
 
+    // The captured mainnet trade row lives in
+    // tests/fixtures/lighterMainnetSamples.ts and is imported at the top
+    // of this file as `CAPTURED_MAINNET_50_TICK_TRADE_WIRE` (still
+    // snake_case).
+
     describe('omitted venue fill context', () => {
       it.each([true, false])(
         'normalizes omitted fields for maker=%s',
         (isMaker) => {
           for (const isAsk of [true, false]) {
-            for (const [before, size, pnl, expected] of [
+            // The signed position-before makes every lifecycle definitive:
+            // the sell side acts on a long, the buy side on a short, so a
+            // reduce is a close and a bigger reduce is a flip. Each row's
+            // magnitude is the account's position; the side supplies its
+            // sign (a flat row stays flat). The counterparty's slot only
+            // needs a valid value.
+            for (const [magnitude, size, pnl, expected] of [
               ['0', '1', undefined, isAsk ? 'Open Short' : 'Open Long'],
-              ['2', '1', undefined, isAsk ? 'Sell' : 'Buy'],
-              ['2', '1', '0', isAsk ? 'Sell' : 'Buy'],
+              ['2', '1', undefined, isAsk ? 'Close Long' : 'Close Short'],
+              ['2', '1', '0', isAsk ? 'Close Long' : 'Close Short'],
               ['2', '1', '-1', isAsk ? 'Close Long' : 'Close Short'],
               ['2', '2', '1', isAsk ? 'Close Long' : 'Close Short'],
               ['2', '3', '-1', isAsk ? 'Long > Short' : 'Short > Long'],
             ] as const) {
+              // The side supplies the sign of the row's magnitude (+1
+              // selling a long, −1 buying a short); a flat row stays flat.
+              const sign = Number(isAsk) * 2 - 1;
+              const accountBefore = String(sign * Number(magnitude));
               const trade = {
                 ...REAL_TRADE,
                 isMakerAsk: isAsk === isMaker,
                 size,
-                makerPositionSizeBefore: isMaker ? before : '9',
-                takerPositionSizeBefore: isMaker ? '9' : before,
+                makerPositionSizeBefore: isMaker ? accountBefore : '9',
+                takerPositionSizeBefore: isMaker ? '9' : accountBefore,
                 makerPositionSignChanged: undefined,
                 takerPositionSignChanged: undefined,
                 askAccountPnl: isAsk ? pnl : '123',
@@ -687,15 +837,15 @@ describe('lighterAdapter', () => {
       expect(fill.pnl).toBe('0');
     });
 
-    it('derives buy-close, sell-open, flip, and side-only fallbacks', () => {
-      // Buy that flattens a short: before 0.5, bought 0.5, sign changed.
+    it('derives buy-close, sell-open and flip lifecycles from the signed context', () => {
+      // Buy that flattens a short: before −0.5, bought 0.5, sign changed.
       const buyClose = adaptFillFromLighterTrade(
         {
           ...REAL_TRADE,
           isMakerAsk: true,
           bidAccountId: 28,
           askAccountId: 7,
-          takerPositionSizeBefore: '0.5',
+          takerPositionSizeBefore: '-0.5',
           takerPositionSignChanged: true,
           size: '0.5',
           bidAccountPnl: '1.25',
@@ -705,6 +855,7 @@ describe('lighterAdapter', () => {
       );
       expect(buyClose.direction).toBe('Close Short');
       expect(buyClose.pnl).toBe('1.25');
+      expect(buyClose.startPosition).toBe('-0.5');
 
       // Sell from flat opens a short even with zero pnl.
       const sellOpen = adaptFillFromLighterTrade(
@@ -761,10 +912,10 @@ describe('lighterAdapter', () => {
       expect(partial.startPosition).toBe('0.133');
     });
 
-    it('an exactly break-even partial without sign change falls back to side-only', () => {
-      // Zero pnl + no sign change is genuinely ambiguous from this payload
-      // (break-even partial close and an add both fit) — never assert Open
-      // without evidence.
+    it('a break-even partial reduce is a close under the signed convention', () => {
+      // Zero pnl and no sign change used to be ambiguous under the
+      // absolute encoding; the signed position-before makes the reduce
+      // definitive, so the fill reports the close it is.
       const ambiguous = adaptFillFromLighterTrade(
         {
           ...REAL_TRADE,
@@ -776,8 +927,8 @@ describe('lighterAdapter', () => {
         'SOL',
         28,
       );
-      expect(ambiguous.direction).toBe('Sell');
-      expect(ambiguous.startPosition).toBeUndefined();
+      expect(ambiguous.direction).toBe('Close Long');
+      expect(ambiguous.startPosition).toBe('0.133');
     });
 
     it('flips carry a SIGNED startPosition for post-flip sizing', () => {
@@ -795,7 +946,7 @@ describe('lighterAdapter', () => {
       expect(longToShort.direction).toBe('Long > Short');
       expect(longToShort.startPosition).toBe('0.133');
 
-      // Short 0.133 flipped by buying 0.300 → Short > Long, start -0.133.
+      // Short 0.133 flipped by buying 0.300 → Short > Long, start −0.133.
       const shortToLong = adaptFillFromLighterTrade(
         {
           ...REAL_TRADE,
@@ -803,7 +954,7 @@ describe('lighterAdapter', () => {
           bidAccountId: 28,
           askAccountId: 7,
           size: '0.300',
-          takerPositionSizeBefore: '0.133',
+          takerPositionSizeBefore: '-0.133',
           takerPositionSignChanged: true,
           bidAccountPnl: '0.7',
         },
@@ -814,19 +965,139 @@ describe('lighterAdapter', () => {
       expect(shortToLong.startPosition).toBe('-0.133');
     });
 
-    it('refuses nonzero fees loudly instead of coercing them to zero', () => {
-      // Standard accounts pay zero fees (the provider gates Premium); a
-      // present nonzero fee has an unverified wire unit and silently
-      // showing $0 would be financially false.
-      for (const takerFee of [45000, '45000', '0.0450'] as const) {
-        expect(() =>
-          adaptFillFromLighterTrade({ ...REAL_TRADE, takerFee }, 'SOL', 28),
-        ).toThrow('fee unit is unverified');
-      }
+    it('prices the fee from the venue row: usd amount × fee ticks / 1e6', () => {
+      // The venue's documented formula (fee = trade_quote_value ×
+      // fee_value / 1e6, paid in USDC), verified on live mainnet rows:
+      // 50 ticks are 0.5 bps, the fee the MetaMask Base and Plus tiers pay.
+      // 9.998940 × 50/1e6 = 0.000499947 → floored to the USDC ledger's
+      // six decimals.
+      expect(
+        adaptFillFromLighterTrade({ ...REAL_TRADE, takerFee: 50 }, 'SOL', 28)
+          .fee,
+      ).toBe('0.000499');
+      // Ticks also arrive as decimal strings.
+      expect(
+        adaptFillFromLighterTrade(
+          { ...REAL_TRADE, takerFee: '45000' },
+          'SOL',
+          28,
+        ).fee,
+      ).toBe('0.449952');
       // Explicit zeros (any representation) are venue truth.
       expect(
         adaptFillFromLighterTrade(
           { ...REAL_TRADE, takerFee: 0, makerFee: '0.0000' },
+          'SOL',
+          28,
+        ).fee,
+      ).toBe('0');
+    });
+
+    it('prices a maker fill from the maker fee', () => {
+      // Account 28 as the bid-side maker (isMakerAsk false puts the maker
+      // on the bid): 9.998940 × 28/1e6 = 0.0002799703.
+      const fill = adaptFillFromLighterTrade(
+        {
+          ...REAL_TRADE,
+          isMakerAsk: false,
+          bidAccountId: 28,
+          askAccountId: 7,
+          makerFee: 28,
+        },
+        'SOL',
+        28,
+      );
+      expect(fill.fee).toBe('0.000279');
+    });
+
+    it('prices a WebSocket row without usd_amount from size × price', () => {
+      // The account_all_trades channel may omit the quote value; size ×
+      // price is exactly what the venue writes there for perps
+      // (0.133 × 75.180 = 9.998940).
+      const { usdAmount: _omitted, ...wsRow } = REAL_TRADE;
+      expect(
+        adaptFillFromLighterTrade({ ...wsRow, takerFee: 50 }, 'SOL', 28).fee,
+      ).toBe('0.000499');
+    });
+
+    it('prices a captured mainnet 50-tick taker fill from its own row', () => {
+      // Recorded verbatim from GET /api/v1/trades (2026-12-09): the BID
+      // side (account 739666) is the taker and pays taker_fee 50 — 0.5
+      // bps, the fee a Plus-class account pays. Its account row reports
+      // account kind 0. 158.161580 × 50/1e6 = 0.007908079 → floored to the
+      // ledger's six decimals. The row also carries a live integrator fee
+      // (300 ticks to collector 755668), a separate ledger this adapter
+      // leaves to the integrator-fee work.
+      const camelized = convertKeysToCamelCase(
+        CAPTURED_MAINNET_50_TICK_TRADE_WIRE,
+      ) as LighterRestTrade;
+      const fill = adaptFillFromLighterTrade(camelized, 'US100', 739666);
+      expect(fill.fee).toBe('0.007908');
+      expect(fill.feeToken).toBe('USDC');
+      expect(fill.side).toBe('buy');
+      expect(fill.symbol).toBe('US100');
+      // The ask id on this real row (51228445837383122) exceeds the
+      // safe-integer range; the exact decimal-string identities are what
+      // the fill carries.
+      expect(fill.orderId).toBe('51509920659134609');
+      expect(fill.fillId).toBe('43042065818');
+      // The signed context: the taker was short 0.012425 and bought
+      // 0.005956 back — a partial close, with the signed start position.
+      expect(fill.direction).toBe('Close Short');
+      expect(fill.startPosition).toBe('-0.012425');
+    });
+
+    it('takes the exact string identity for an order id the number rounds', () => {
+      // A venue order id above 2^53: the numeric field is the rounded
+      // double (the captured row's parsed ask_id reads ...120), the paired
+      // string form is exact.
+      const rounded = CAPTURED_MAINNET_50_TICK_TRADE_WIRE.ask_id;
+      const fill = adaptFillFromLighterTrade(
+        {
+          ...REAL_TRADE,
+          askId: rounded,
+          askIdStr: '51228445837383122',
+        },
+        'SOL',
+        28,
+      );
+      // Account 28 IS the ask side, so the ask id becomes the order id.
+      expect(fill.orderId).toBe('51228445837383122');
+    });
+
+    it('rejects an order id beyond the safe range without its exact string form', () => {
+      expect(() =>
+        adaptFillFromLighterTrade(
+          { ...REAL_TRADE, askId: CAPTURED_MAINNET_50_TICK_TRADE_WIRE.ask_id },
+          'SOL',
+          28,
+        ),
+      ).toThrow('Invalid Lighter venue data');
+    });
+
+    it('rejects a string form that disagrees with a safe numeric id', () => {
+      expect(() =>
+        adaptFillFromLighterTrade(
+          { ...REAL_TRADE, askIdStr: '844424944383121' },
+          'SOL',
+          28,
+        ),
+      ).toThrow('Invalid Lighter venue data');
+    });
+
+    it('rejects a malformed usd amount only when a fee needs it', () => {
+      expect(() =>
+        adaptFillFromLighterTrade(
+          { ...REAL_TRADE, takerFee: 50, usdAmount: 'oops' },
+          'SOL',
+          28,
+        ),
+      ).toThrow('Invalid Lighter venue data');
+      // A zero-fee row never reads the quote value, so the venue's omitted
+      // amount cannot break an otherwise valid fill.
+      expect(
+        adaptFillFromLighterTrade(
+          { ...REAL_TRADE, usdAmount: 'oops' },
           'SOL',
           28,
         ).fee,
@@ -848,12 +1119,15 @@ describe('lighterAdapter', () => {
       (isMaker) => {
         for (const isAsk of [true, false]) {
           for (const size of ['0.133', '0.2']) {
+            // The sell side acts on a long (+0.133), the buy side on a
+            // short (−0.133); the counterparty starts flat.
+            const accountBefore = isAsk ? '0.133' : '-0.133';
             const trade = {
               ...REAL_TRADE,
               size,
               isMakerAsk: isAsk === isMaker,
-              makerPositionSizeBefore: isMaker ? '0.133' : '0',
-              takerPositionSizeBefore: isMaker ? '0' : '0.133',
+              makerPositionSizeBefore: isMaker ? accountBefore : '0',
+              takerPositionSizeBefore: isMaker ? '0' : accountBefore,
               makerPositionSignChanged: isMaker,
               takerPositionSignChanged: !isMaker,
               askAccountPnl: isAsk ? undefined : '123',
@@ -871,7 +1145,7 @@ describe('lighterAdapter', () => {
             expect(fill.direction).toBe(
               size === '0.133' ? closeDirection : flipDirection,
             );
-            expect(fill.startPosition).toBe(isAsk ? '0.133' : '-0.133');
+            expect(fill.startPosition).toBe(accountBefore);
             expect(fill).not.toHaveProperty('pnl');
           }
         }
@@ -889,7 +1163,9 @@ describe('lighterAdapter', () => {
         28,
       );
 
-      expect(fill.direction).toBe('Sell');
+      // A sell against a signed long is a reduce, pnl or not.
+      expect(fill.direction).toBe('Close Long');
+      expect(fill.startPosition).toBe('0.133');
       expect(fill).not.toHaveProperty('pnl');
     });
 
@@ -954,9 +1230,9 @@ describe('lighterAdapter', () => {
       ).toBe('0');
     });
 
-    it('keeps a Standard fill whose Premium counterparty paid the fee', () => {
+    it('keeps a fill whose counterparty paid the fee', () => {
       // Account 28 is the taker; the MAKER (counterparty) fee being nonzero
-      // must not drop our valid zero-fee fill.
+      // must not drop or alter our zero-fee fill.
       const counterpartyFee = {
         ...REAL_TRADE,
         takerFee: 0,
@@ -1042,6 +1318,12 @@ describe('lighterAdapter', () => {
         expect(adapted.timestamp).toBe(expected);
       },
     );
+
+    it('preserves the TWAP parent type so batch cancel cannot sign a plain cancel for it', () => {
+      expect(
+        adaptOrderFromLighter({ ...order, type: 'twap' }, 'BTC').orderType,
+      ).toBe('twap');
+    });
 
     it('maps an open limit buy order', () => {
       const adapted = adaptOrderFromLighter(order, 'BTC');

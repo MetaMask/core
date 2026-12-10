@@ -1,4 +1,4 @@
-import type { CaipAssetTypeOrId } from '@metamask/utils';
+import type { CaipAssetTypeOrId, CaipChainId } from '@metamask/utils';
 
 // ---------------------------------------------------------------------------
 // Shared sub-types
@@ -31,6 +31,8 @@ export type ProfileIdentity = {
   updatedAt?: string | null;
   /** Whether the owner linked an X account on their MetaMask profile. */
   connectedToX?: boolean | null;
+  /** Whether the MetaMask Profile API verified the owner. */
+  verified?: boolean | null;
   /** The owner's trading privacy. A private profile's addresses are withheld. */
   tradingPrivacy?: TradingPrivacy | null;
 };
@@ -819,6 +821,11 @@ export type FetchTokenFeedOptions = {
   newerThan?: string;
 };
 
+export type FetchFeedItemByCommentIdOptions = {
+  /** UUID of the post's author comment (`authorComment.uid`). */
+  commentId: string;
+};
+
 export type FetchFeedOptions = {
   /**
    * Which feed to fetch: `following` (personalized to the current user,
@@ -1006,6 +1013,18 @@ export type QuoteTokensResponse = {
   natives: string[];
   /** CAIP-19 ids for stablecoins. */
   stablecoins: string[];
+};
+
+/**
+ * Networks social-api supports, as CAIP-2 chain ids.
+ *
+ * Returned by `GET /v1/supportedNetworks`.
+ */
+export type SupportedNetworksResponse = {
+  /** CAIP-2 ids of the networks with full social support. */
+  fullSupport: CaipChainId[];
+  /** CAIP-2 ids of the networks with limited social support. */
+  partialSupport: CaipChainId[];
 };
 
 /**

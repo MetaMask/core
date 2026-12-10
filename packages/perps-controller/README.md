@@ -78,17 +78,39 @@ registered venue, including HyperLiquid-only fallback when Lighter is
 unavailable, accepts these writes without an explicit route because there is
 only one destination.
 
-`cancelOrders` and `closePositions` are venue-attributed rather than refused.
-`cancelOrders({ orders: [{ orderId, providerId }] })` matches both fields,
-so a colliding ID on another venue is not cancelled. Non-empty legacy `orderIds`
-or `symbols` filters without scoped `orders` return `PROVIDER_ROUTE_REQUIRED`
-when multiple venues are registered; use `orders` to identify the intended venue. Cancel-all batches reach every venue holding an order. An empty
-`orders`, `orderIds` or `symbols` filter selects no orders. `closePositions` takes either `closeAll` (fans out to every enabled
-venue) or explicit `targets` of `{ symbol, providerId }`. A supplied
-`targets` list wins over `closeAll` and `symbols`, so an empty one closes
-nothing. A legacy symbols-only close without venue identity still returns
-`PROVIDER_ROUTE_REQUIRED` while multiple venues are registered, because closing
-a symbol that exists on both venues is ambiguous. Results carry a `providerId`
+Before a withdrawal, call `resolveWithdrawalRoute` to learn which venue
+`withdraw` will sign on for the same optional `providerId`. It returns
+`{ status: 'resolved', providerId }` with the venue, or
+`{ status: 'route_required', error: 'PROVIDER_ROUTE_REQUIRED' }` when the
+withdrawal would be refused for not naming one. The route-required outcome is
+returned as a value, not thrown, so a UI cannot fail open around it. Resolve the
+route with this method rather than inferring it from `getAccountSupport()` with
+no arguments, which routes through the aggregated routing default even when
+`withdraw` would refuse.
+
+A resolved route does not establish account support. Check
+`getAccountSupport({ providerId })` for the resolved venue and pass that same
+`providerId` to `withdraw`. Discard preflight results if the account, network or
+provider context changes before submission. An explicit route that conflicts
+with the active direct provider rejects with `PROVIDER_NOT_FOUND` before
+withdrawal tracking or signing begins. `getWithdrawalRoutes()` lists routes
+from every active venue, not the signing venue; filter those routes by the
+resolved `providerId` rather than selecting the first matching asset.
+
+With multiple venues registered, cancel-all and close-all require the exchange
+selected by the trader. For example, `closePositions({ closeAll: true,
+providerId: 'lighter' })` closes Lighter positions only. `cancelOrders({ cancelAll:
+true, providerId: 'hyperliquid' })` cancels only HyperLiquid orders. Neither
+operation defaults to both exchanges: omitting the venue returns
+`PROVIDER_ROUTE_REQUIRED`, including for a legacy symbols-only or order-ID filter.
+An explicit venue that contradicts an item route also returns `PROVIDER_ROUTE_REQUIRED`.
+An unregistered `providerId` throws `PROVIDER_NOT_FOUND`. A single registered venue needs no explicit route.
+
+For individual targets, `cancelOrders({ orders: [{ orderId, providerId }] })`
+matches both fields, and `closePositions({ targets: [{ symbol, providerId }] })`
+closes each named position on its own venue. An empty explicit selection is a
+no-op. A supplied `targets` list takes precedence over `closeAll` and `symbols`.
+Results carry a `providerId`
 per item, so identical symbols or order ids on different venues are never
 conflated: each venue's successes and failures are reported
 separately and one venue's failure never hides another venue's success.
@@ -411,10 +433,10 @@ The result distinguishes `settled`, `unresolved`, and `unsupported`. This is an
 explicit financial operation and must never run as part of review or rendering.
 
 `getRecoveredDispatches()` and `getPendingManualRecoveries()` list local recovery
-state. Confirmed account absence and known Premium accounts retain their local rows without signer setup
+state. Confirmed account absence and pool-kind accounts retain their local rows without signer setup
 or venue reconciliation; a wallet with no recorded obligations returns an empty
-inventory. Premium trading remains unsupported. Transport failures, corrupt or
-unavailable storage, wrong-wallet accounts and unknown account types still reject.
+inventory. Pool-kind accounts are never traded with. Transport failures, corrupt or
+unavailable storage, wrong-wallet accounts and unknown account kinds still reject.
 Verified accounts are indexed before venue mutation so nonce-only obligations
 remain discoverable after restart even if the venue reports account absence.
 Existing protection indices also preserve older account identities. Legacy
@@ -499,7 +521,7 @@ child market execution prices.
 `OrderResult.attachedOrderGroup` separates signed client IDs from observed
 venue IDs and returns an opaque group handle. `getAttachedOrderGroups` lists
 durable local identities across restarts and trading-key changes without signer
-setup. Confirmed absent or known Premium accounts retain local groups through
+setup. Confirmed absent or pool-kind accounts retain local groups through
 the wallet-scoped recovery account index; listing never acknowledges or replays
 them. `reviewAttachedOrderGroups` uses an existing registered local key for
 read-only venue authentication, then matches exact signed IDs against bounded

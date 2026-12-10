@@ -21,6 +21,9 @@
       "path": "../claims-controller/tsconfig.build.json"
     },
     {
+      "path": "../chain-agnostic-permission/tsconfig.build.json"
+    },
+    {
       "path": "../client-controller/tsconfig.build.json"
     },
     {
@@ -85,6 +88,15 @@
     },
     {
       "path": "../geolocation-controller/tsconfig.build.json"
+    },
+    {
+      "path": "../json-rpc-engine/tsconfig.build.json"
+    },
+    {
+      "path": "../signature-controller/tsconfig.build.json"
+    },
+    {
+      "path": "../core-backend/tsconfig.build.json"
     }
   ],
   "include": ["../../types", "./src"]

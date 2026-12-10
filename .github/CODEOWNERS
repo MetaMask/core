@@ -285,12 +285,12 @@
 /packages/earn-controller/vitest.config.*    @MetaMask/core-platform @MetaMask/earn    # maintenance-owner: @MetaMask/core-platform
 
 ### eip-5792-middleware
-/packages/eip-5792-middleware                    @MetaMask/core-platform
-/packages/eip-5792-middleware/CHANGELOG.md       @MetaMask/core-platform
-/packages/eip-5792-middleware/package.json       @MetaMask/core-platform
-/packages/eip-5792-middleware/tsconfig.*         @MetaMask/core-platform
-/packages/eip-5792-middleware/typedoc.json       @MetaMask/core-platform
-/packages/eip-5792-middleware/vitest.config.*    @MetaMask/core-platform
+/packages/eip-5792-middleware                    @MetaMask/confirmations @MetaMask/core-platform
+/packages/eip-5792-middleware/CHANGELOG.md       @MetaMask/confirmations @MetaMask/core-platform
+/packages/eip-5792-middleware/package.json       @MetaMask/confirmations @MetaMask/core-platform
+/packages/eip-5792-middleware/tsconfig.*         @MetaMask/confirmations @MetaMask/core-platform
+/packages/eip-5792-middleware/typedoc.json       @MetaMask/confirmations @MetaMask/core-platform
+/packages/eip-5792-middleware/vitest.config.*    @MetaMask/confirmations @MetaMask/core-platform
 
 ### eip-7702-internal-rpc-middleware
 /packages/eip-7702-internal-rpc-middleware                    @MetaMask/core-platform @MetaMask/delegation
@@ -693,12 +693,12 @@
 /packages/profile-controller/vitest.config.*    @MetaMask/accounts-engineers @MetaMask/core-platform    # maintenance-owner: @MetaMask/core-platform
 
 ### profile-metrics-controller
-/packages/profile-metrics-controller                    @MetaMask/extension-platform @MetaMask/mobile-platform
-/packages/profile-metrics-controller/CHANGELOG.md       @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
-/packages/profile-metrics-controller/package.json       @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
-/packages/profile-metrics-controller/tsconfig.*         @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
-/packages/profile-metrics-controller/typedoc.json       @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
-/packages/profile-metrics-controller/vitest.config.*    @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
+/packages/profile-metrics-controller                    @MetaMask/accounts-engineers @MetaMask/extension-platform @MetaMask/mobile-platform
+/packages/profile-metrics-controller/CHANGELOG.md       @MetaMask/accounts-engineers @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
+/packages/profile-metrics-controller/package.json       @MetaMask/accounts-engineers @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
+/packages/profile-metrics-controller/tsconfig.*         @MetaMask/accounts-engineers @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
+/packages/profile-metrics-controller/typedoc.json       @MetaMask/accounts-engineers @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
+/packages/profile-metrics-controller/vitest.config.*    @MetaMask/accounts-engineers @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
 
 ### profile-sync-controller
 /packages/profile-sync-controller                    @MetaMask/accounts-engineers
@@ -892,14 +892,6 @@
 /packages/type-utils/typedoc.json       @MetaMask/core-platform
 /packages/type-utils/vitest.config.*    @MetaMask/core-platform
 
-### user-operation-controller
-/packages/user-operation-controller                    @MetaMask/confirmations
-/packages/user-operation-controller/CHANGELOG.md       @MetaMask/confirmations @MetaMask/core-platform    # maintenance-owner: @MetaMask/core-platform
-/packages/user-operation-controller/package.json       @MetaMask/confirmations @MetaMask/core-platform    # maintenance-owner: @MetaMask/core-platform
-/packages/user-operation-controller/tsconfig.*         @MetaMask/confirmations @MetaMask/core-platform    # maintenance-owner: @MetaMask/core-platform
-/packages/user-operation-controller/typedoc.json       @MetaMask/confirmations @MetaMask/core-platform    # maintenance-owner: @MetaMask/core-platform
-/packages/user-operation-controller/vitest.config.*    @MetaMask/confirmations @MetaMask/core-platform    # maintenance-owner: @MetaMask/core-platform
-
 ### utils
 /packages/utils                    @MetaMask/core-platform
 /packages/utils/CHANGELOG.md       @MetaMask/core-platform
@@ -929,6 +921,7 @@
 /packages/wallet/src/initialization/instances/selected-network-controller/       @MetaMask/core-platform
 /packages/wallet/src/initialization/instances/shield-api-service/                @MetaMask/web3auth
 /packages/wallet/src/initialization/instances/shield-controller/                 @MetaMask/web3auth
+/packages/wallet/src/initialization/instances/signature-controller/              @MetaMask/confirmations
 /packages/wallet/src/initialization/instances/storage-service/                   @MetaMask/core-platform @MetaMask/extension-platform @MetaMask/mobile-platform
 /packages/wallet/src/initialization/instances/subscription-controller/           @MetaMask/web3auth
 /packages/wallet/src/initialization/instances/subscription-service/              @MetaMask/web3auth

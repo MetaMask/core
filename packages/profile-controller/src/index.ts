@@ -41,6 +41,9 @@ export type {
   XAuthUrlResponse,
   ConnectXResponse,
   XAccountResponse,
+  ProfileSearchResult,
+  SearchProfilesParams,
+  SearchProfilesResponse,
   ProfileServiceActions,
   ProfileServiceEvents,
   ProfileServiceMessenger,
@@ -73,5 +76,6 @@ export type {
   ProfileServiceGetXAccountAction,
   ProfileServiceGetXAuthUrlAction,
   ProfileServiceReplaceProfileAction,
+  ProfileServiceSearchProfilesAction,
   ProfileServiceUpdateProfileAction,
 } from './ProfileService-method-action-types.js';

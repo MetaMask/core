@@ -30,6 +30,7 @@ import type {
 import type { Messenger } from '@metamask/messenger';
 import type {
   BlockTracker,
+  NetworkClient,
   NetworkClientId,
   NetworkController,
   NetworkControllerFindNetworkClientIdByChainIdAction,
@@ -88,6 +89,7 @@ import {
   isTransactionApproving,
   startTransactionApproval,
 } from './lifecycle/state.js';
+import { markTransactionSubmitted } from './lifecycle/submit.js';
 import type {
   TransactionConstructorOptions,
   TransactionStageDependencies,
@@ -141,7 +143,10 @@ import {
   updateEIP7702BatchData,
 } from './utils/eip7702.js';
 import { validateConfirmedExternalTransaction } from './utils/external-transactions.js';
-import { getSubmitHistoryLimit } from './utils/feature-flags.js';
+import {
+  getGasEstimateBuffer as getGasEstimateBufferFromFlags,
+  getSubmitHistoryLimit,
+} from './utils/feature-flags.js';
 import { getGasFeeTokens } from './utils/gas-fee-tokens.js';
 import { getGasFeeFlow } from './utils/gas-flow.js';
 import type { EstimateGasBatchResult } from './utils/gas.js';
@@ -309,6 +314,9 @@ const DEFAULT_IS_AUTOMATIC_GAS_FEE_UPDATE_ENABLED = (): boolean => false;
 const DEFAULT_IS_EIP7702_GAS_FEE_TOKENS_ENABLED = (): Promise<boolean> =>
   Promise.resolve(false);
 
+// Default for the `isResumable` option.
+const DEFAULT_IS_RESUMABLE = (): boolean => false;
+
 // Default for the `isTransactionTrusted` option.
 const DEFAULT_IS_TRANSACTION_TRUSTED = (): boolean => false;
 
@@ -388,6 +396,14 @@ export type TransactionControllerOptions = {
 
   /** Whether the first time interaction check is enabled. */
   isFirstTimeInteractionEnabled?: () => boolean;
+
+  /**
+   * Whether an incomplete (approved or signed) transaction found in state at
+   * startup should be left pending so another controller can resume it.
+   * Called synchronously during construction. Defaults to false, which fails
+   * the transaction.
+   */
+  isResumable?: (transactionMeta: TransactionMeta) => boolean;
 
   /** Whether new transactions will be automatically simulated. */
   isSimulationEnabled?: (transactionMeta?: TransactionMeta) => boolean;
@@ -705,6 +721,7 @@ const MESSENGER_EXPOSED_METHODS = [
   'estimateGasBuffered',
   'estimateGasFee',
   'failTransaction',
+  'finalizeResumedTransaction',
   'getGasFeeTokens',
   'getLayer1GasFee',
   'getNonceLock',
@@ -1267,16 +1284,28 @@ export class TransactionController extends BaseController<
   }
 
   /**
-   * Estimates required gas for a given transaction and add additional gas buffer with the given multiplier.
+   * Estimates gas for a transaction and applies a buffer.
    *
-   * @param transaction - The transaction params to estimate gas for.
-   * @param multiplier - The multiplier to use for the gas buffer.
-   * @param networkClientId - The network client id to use for the estimate.
-   * @returns The buffered estimated gas and whether the estimation failed.
+   * If `multiplier` is `undefined`, the buffer is resolved from the
+   * `confirmations_gas_buffer` feature flags for the network and transaction
+   * shape, as in the controller's own gas estimation.
+   *
+   * `simulationFails` does not disable the buffer, unlike the controller's own
+   * gas estimation. When estimation fails, `estimatedGas` is the fallback (a
+   * fixed value or a percentage of the block gas limit, capped by the chain's
+   * `maxGasLimit`); buffering it keeps callers that size amounts from the
+   * estimate conservative.
+   *
+   * @param transaction - The transaction parameters to estimate.
+   * @param multiplier - The buffer multiplier, or `undefined` to resolve it
+   * from feature flags.
+   * @param networkClientId - The network client to estimate on.
+   * @returns The gas estimate after buffering, and the simulation failure if
+   * the estimate failed.
    */
   async estimateGasBuffered(
     transaction: TransactionParams,
-    multiplier: number,
+    multiplier: number | undefined,
     networkClientId: NetworkClientId,
   ): Promise<{
     gas: string;
@@ -1287,20 +1316,52 @@ export class TransactionController extends BaseController<
       isSimulationEnabled = DEFAULT_IS_SIMULATION_ENABLED,
     } = this.#options;
 
-    const { blockGasLimit, estimatedGas, simulationFails } = await estimateGas({
-      isSimulationEnabled: isSimulationEnabled(),
-      getSimulationConfig,
-      messenger: this.messenger,
-      networkClientId,
-      txParams: transaction,
-    });
+    const { blockGasLimit, estimatedGas, isUpgradeWithData, simulationFails } =
+      await estimateGas({
+        isSimulationEnabled: isSimulationEnabled(),
+        getSimulationConfig,
+        messenger: this.messenger,
+        networkClientId,
+        txParams: transaction,
+      });
 
-    const gas = addGasBuffer(estimatedGas, blockGasLimit, multiplier);
+    const gas = addGasBuffer(
+      estimatedGas,
+      blockGasLimit,
+      multiplier ??
+        this.#getGasEstimateBuffer(isUpgradeWithData, networkClientId),
+    );
 
     return {
       gas,
       simulationFails,
     };
+  }
+
+  /**
+   * Resolves the `confirmations_gas_buffer` value from the network client's
+   * chain ID and type, and whether the transaction is an upgrade with data,
+   * using the same flags as the controller's own gas estimation.
+   *
+   * @param isUpgradeWithData - Whether the transaction is an EIP-7702 upgrade
+   * with data, as returned by `estimateGas`.
+   * @param networkClientId - The network client to resolve the buffer for.
+   * @returns The gas estimate buffer.
+   */
+  #getGasEstimateBuffer(
+    isUpgradeWithData: boolean,
+    networkClientId: NetworkClientId,
+  ): number {
+    const networkClient = this.#multichainTrackingHelper.getNetworkClient({
+      networkClientId,
+    });
+
+    return getGasEstimateBufferFromFlags({
+      chainId: networkClient.configuration.chainId,
+      isCustomRPC: this.#isCustomNetwork(networkClient),
+      isUpgradeWithData,
+      messenger: this.messenger,
+    });
   }
 
   /**
@@ -1362,6 +1423,35 @@ export class TransactionController extends BaseController<
   failTransaction(transactionId: string, error: Error): void {
     const transactionMeta = this.#getTransactionOrThrow(transactionId);
     this.#failTransaction(transactionMeta, error);
+  }
+
+  /**
+   * Marks a pending resumed transaction as submitted, using the same
+   * event path as a normal publish. Only valid when the transaction is
+   * in `approved` or `signed` status; throws otherwise.
+   *
+   * @param transactionId - ID of the transaction to finalise.
+   * @param transactionHash - On-chain hash returned by the resuming controller.
+   */
+  finalizeResumedTransaction(
+    transactionId: string,
+    transactionHash: string,
+  ): void {
+    const transactionMeta = this.#getTransactionOrThrow(transactionId);
+
+    if (
+      transactionMeta.status !== TransactionStatus.approved &&
+      transactionMeta.status !== TransactionStatus.signed
+    ) {
+      throw new Error(
+        `Cannot finalize resumed transaction ${transactionId}: status is ${transactionMeta.status}`,
+      );
+    }
+
+    markTransactionSubmitted(this.#getDependencies(), {
+      hash: transactionHash,
+      transactionId,
+    });
   }
 
   /**
@@ -2564,7 +2654,31 @@ export class TransactionController extends BaseController<
         ),
     );
 
+    const { isResumable = DEFAULT_IS_RESUMABLE } = this.#options;
+
+    const resumableTransactions = incompleteTransactions.filter(
+      (transactionMeta) => {
+        try {
+          return isResumable(transactionMeta);
+        } catch (error) {
+          log('isResumable error', error);
+          return false;
+        }
+      },
+    );
+
+    const skippedTransactionIds = new Set(
+      resumableTransactions.flatMap((transactionMeta) => [
+        transactionMeta.id,
+        ...(transactionMeta.requiredTransactionIds ?? []),
+      ]),
+    );
+
     for (const transactionMeta of incompleteTransactions) {
+      if (skippedTransactionIds.has(transactionMeta.id)) {
+        continue;
+      }
+
       const requiredTransactionIds =
         transactionMeta.requiredTransactionIds ?? [];
 
@@ -2588,6 +2702,7 @@ export class TransactionController extends BaseController<
 
         if (
           !requiredTransactionMeta ||
+          skippedTransactionIds.has(requiredTransactionId) ||
           this.#isFinalState(requiredTransactionMeta.status)
         ) {
           continue;
@@ -3365,12 +3480,23 @@ export class TransactionController extends BaseController<
     });
   }
 
+  /**
+   * Check whether a network client uses a custom RPC endpoint.
+   *
+   * @param networkClient - The network client.
+   * @returns Whether the network client is custom.
+   */
+  #isCustomNetwork(networkClient: NetworkClient): boolean {
+    return networkClient.configuration.type === NetworkClientType.Custom;
+  }
+
   async #updateGasEstimate(transactionMeta: TransactionMeta): Promise<void> {
     const { networkClientId } = transactionMeta;
 
-    const isCustomNetwork =
-      this.#multichainTrackingHelper.getNetworkClient({ networkClientId })
-        .configuration.type === NetworkClientType.Custom;
+    const networkClient = this.#multichainTrackingHelper.getNetworkClient({
+      networkClientId,
+    });
+    const isCustomNetwork = this.#isCustomNetwork(networkClient);
 
     const {
       getSimulationConfig = DEFAULT_GET_SIMULATION_CONFIG,

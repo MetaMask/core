@@ -35,6 +35,24 @@ export const RATE_HISTORY_STALE_TIME_MS = 300_000;
 export const VAULT_RATE_STALE_TIME_MS = 300_000;
 
 /**
+ * Stale time (ms) for vault composition queries.
+ * Matches the API's `Cache-Control: max-age=900` (15 minutes).
+ */
+export const VAULT_COMPOSITION_STALE_TIME_MS = 900_000;
+
+/**
+ * Stale time (ms) for APY history queries.
+ * Matches the API's `Cache-Control: max-age=900` (15 minutes).
+ */
+export const APY_HISTORY_STALE_TIME_MS = 900_000;
+
+/**
+ * Stale time (ms) for vault catalog queries.
+ * Matches the API's `Cache-Control: max-age=300`.
+ */
+export const VAULTS_STALE_TIME_MS = 300_000;
+
+/**
  * Statement embedded in every Money Account VBA SIWE challenge.
  *
  * Pinned to the Money Account API's SIWE template

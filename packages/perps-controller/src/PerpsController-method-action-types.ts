@@ -87,6 +87,46 @@ export type PerpsControllerGetAccountSupportAction = {
 };
 
 /**
+ * Check the selected wallet’s venue registration once, without signing.
+ *
+ * The named ID resolves against the provider registry, so a caller can ask
+ * about a venue that is registered but not active. Unknown IDs and known
+ * but unregistered venues reject with `PROVIDER_NOT_FOUND`; provider
+ * errors propagate rather than reporting the wallet as unregistered.
+ *
+ * @param params - Explicit provider route.
+ * @returns Registration status and the account index when the venue has one.
+ */
+export type PerpsControllerGetExchangeAccountStatusAction = {
+  type: `PerpsController:getExchangeAccountStatus`;
+  handler: PerpsController['getExchangeAccountStatus'];
+};
+
+/**
+ * Report the venue a withdrawal will sign on, using the same provider
+ * resolution and the same refusal as `withdraw`.
+ *
+ * While several venues are registered, a withdrawal without an explicit
+ * venue is refused with `PROVIDER_ROUTE_REQUIRED` rather than falling back
+ * to the routing default. This query reports that refusal as a
+ * `route_required` result instead of throwing, so callers cannot mistake it
+ * for a provider error or fail open around it. An explicit route that names
+ * an unknown venue, or that conflicts with the active direct provider,
+ * still throws `PROVIDER_NOT_FOUND`, matching `getAccountSupport`.
+ *
+ * Note that a no-argument `getAccountSupport` read routes through the
+ * routing default even when `withdraw` would refuse; use this method to
+ * learn which venue a withdrawal would actually use.
+ *
+ * @param params - Optional provider route, matching the route `withdraw` accepts.
+ * @returns The resolved venue, or the route-required refusal.
+ */
+export type PerpsControllerResolveWithdrawalRouteAction = {
+  type: `PerpsController:resolveWithdrawalRoute`;
+  handler: PerpsController['resolveWithdrawalRoute'];
+};
+
+/**
  * Get the currently active provider, returning null if not available
  * Use this method when the caller can gracefully handle a missing provider
  * (e.g., UI components during initialization or reconnection)
@@ -122,6 +162,127 @@ export type PerpsControllerGetOrderCapabilitiesAction = {
 export type PerpsControllerGetMarginModeLockAction = {
   type: `PerpsController:getMarginModeLock`;
   handler: PerpsController['getMarginModeLock'];
+};
+
+/**
+ * Get how much margin an isolated position can take in (`maxAdd`, what the
+ * venue's isolated margin update accepts) and release (`maxRemove`),
+ * through the active provider route used by order placement. Never throws;
+ * failures report an unavailable status.
+ *
+ * @param params - Market and optional provider route.
+ * @returns The limits, or a typed unavailable result.
+ */
+export type PerpsControllerGetMarginAdjustmentLimitsAction = {
+  type: `PerpsController:getMarginAdjustmentLimits`;
+  handler: PerpsController['getMarginAdjustmentLimits'];
+};
+
+/**
+ * Get venue metadata (margin tiers, delisted, max leverage, isolated-only)
+ * for one market, or for every market when `symbol` is omitted. Reads the
+ * provider's own market list, which Hyperliquid builds from its session
+ * `meta` cache, never a Terminal snapshot. In aggregated mode it reads one
+ * venue: `providerId`, else the default provider.
+ *
+ * @param params - Optional market and provider route.
+ * @returns One market's metadata when `symbol` is set, otherwise a list.
+ * @throws `MARKET_NOT_FOUND` when no market has that symbol,
+ * `PROVIDER_NOT_FOUND` when the route conflicts with the active provider or
+ * names an unregistered venue, or the venue's error when its read fails.
+ */
+export type PerpsControllerGetMarketMetaAction = {
+  type: `PerpsController:getMarketMeta`;
+  handler: PerpsController['getMarketMeta'];
+};
+
+/**
+ * Stream every market's metadata (margin tiers, delisting, max leverage,
+ * Cross support) from the routed venue. The callback receives the current
+ * list at once, from the provider's session cache, then a new list when the
+ * venue's own stream shows that its markets changed (a listing or a
+ * delisting) and after a reconnect. There is no timer, and nothing has to be
+ * preloaded. A failed read goes to `onError`, leaves the last list current
+ * and is retried with a bounded backoff; an empty list is never reported for
+ * a failure. In aggregated mode an unrouted stream moves to a new default
+ * provider.
+ *
+ * @param params - Optional provider route, callback and error handler.
+ * @returns Cleanup function.
+ */
+export type PerpsControllerSubscribeToMarketMetaAction = {
+  type: `PerpsController:subscribeToMarketMeta`;
+  handler: PerpsController['subscribeToMarketMeta'];
+};
+
+/**
+ * Stream an isolated position's margin adjustment limits from the routed
+ * provider's live account and position streams, with no venue reads. The
+ * callback receives the current limits at once, then each change: the
+ * same result `getMarginAdjustmentLimits` returns. A provider without the
+ * stream, or a route that conflicts with the active provider, reports
+ * `unavailable`/`provider` once.
+ *
+ * @param params - Market, optional route, callback and error handler.
+ * @returns Cleanup function.
+ */
+export type PerpsControllerSubscribeToMarginAdjustmentLimitsAction = {
+  type: `PerpsController:subscribeToMarginAdjustmentLimits`;
+  handler: PerpsController['subscribeToMarginAdjustmentLimits'];
+};
+
+/**
+ * Stream the routed provider's WebSocket keepalive round trip, in whole
+ * milliseconds. The callback receives the last measurement at once when
+ * there is one, then each new one, at the keepalive's own cadence. A
+ * provider without a keepalive measurement never calls back.
+ *
+ * @param params - Optional provider route, callback and error handler.
+ * @returns Cleanup function.
+ */
+export type PerpsControllerSubscribeToConnectionLatencyAction = {
+  type: `PerpsController:subscribeToConnectionLatency`;
+  handler: PerpsController['subscribeToConnectionLatency'];
+};
+
+/**
+ * Stream a market's post-discount fee rates for the selected account: the
+ * `calculateFees` results for a taker and a maker fill, for `amount` when
+ * given. The callback receives one read at once, then a new read only on
+ * events: one of the account's own fills (its volume tier can change), an
+ * account switch, a default provider change in aggregated mode, a Rewards
+ * change (`rewards.subscribeToPerpsFeeChanges`), the expiry of a trading fee
+ * grant, and `invalidateSubscriptionBenefits`. There is no repeating timer.
+ * A failed read goes to `onError`, leaves the last rates current and is
+ * retried with a bounded backoff; an unchanged read is not delivered.
+ *
+ * `calculateFees` prices the selected account only, so the stream takes no
+ * account.
+ *
+ * @param params - Market, optional order type, amount and route, callback
+ * and error handler.
+ * @returns Cleanup function.
+ */
+export type PerpsControllerSubscribeToFeeRatesAction = {
+  type: `PerpsController:subscribeToFeeRates`;
+  handler: PerpsController['subscribeToFeeRates'];
+};
+
+/**
+ * Report whether the selected (or given) account's trading agent is valid
+ * for the routed venue (`PerpsTradingAgentValidity`). The callback receives
+ * one read at once, then a new value on events only: an agent set or
+ * cleared (`setAgentSigner`, `clearAgentSigners`), a venue rejection of the
+ * agent, an account switch, and the agent's `validUntil` expiry, a single
+ * timeout at that deadline. A venue without an agent step reports
+ * `not_required`.
+ *
+ * @param params - Optional account and route, callback and error handler.
+ * @returns Cleanup function.
+ */
+export type PerpsControllerSubscribeToTradingAgentValidityAction = {
+  type: `PerpsController:subscribeToTradingAgentValidity`;
+  handler: PerpsController['subscribeToTradingAgentValidity'];
 };
 
 /**
@@ -421,10 +582,34 @@ export type PerpsControllerGetWithdrawalProgressAction = {
  *
  * @param params Withdrawal parameters
  * @returns WithdrawResult with withdrawal ID and tracking info
+ * @throws When no provider is initialized or the provider lifecycle changes
+ * while waiting for it, or when the explicit `providerId` route conflicts
+ * with the active direct provider (`PROVIDER_NOT_FOUND`). The aggregated-mode
+ * refusals are returned as `{ success: false, error }` values rather than
+ * thrown.
  */
 export type PerpsControllerWithdrawAction = {
   type: `PerpsController:withdraw`;
   handler: PerpsController['withdraw'];
+};
+
+/**
+ * Send an L2 transfer from the user's Lighter account to another Lighter
+ * account, as a provider that moves funds out of Lighter (for example a
+ * Relay withdrawal) quotes it.
+ *
+ * Always goes through the Lighter provider, whichever provider is active,
+ * as long as it is registered or is the active provider. Exposed as the
+ * `PerpsController:submitLighterTransfer` messenger action.
+ *
+ * @param params - The transfer to sign and send. It fails when `eoa` is not
+ * the selected wallet.
+ * @returns Whether Lighter accepted the transfer.
+ * @throws When no Lighter provider is available (`PROVIDER_NOT_FOUND`).
+ */
+export type PerpsControllerSubmitLighterTransferAction = {
+  type: `PerpsController:submitLighterTransfer`;
+  handler: PerpsController['submitLighterTransfer'];
 };
 
 /**
@@ -639,11 +824,8 @@ export type PerpsControllerGetFundingAction = {
 };
 
 /**
- * Get account state (balances, etc.)
- * Thin delegation to MarketDataService
- *
- * For standalone mode, bypasses getActiveProvider() to allow account state queries
- * without full perps initialization (e.g., for checking if user has perps funds)
+ * Standalone reads without a route skip initialization so callers can discover funds by address.
+ * With `providerId`, read only that registered venue without updating the home account snapshot.
  *
  * @param params - The operation parameters.
  * @returns A promise that resolves to the result.
@@ -738,6 +920,7 @@ export type PerpsControllerGetAvailableDexsAction = {
  * @param options.interval - The candle interval period.
  * @param options.limit - Maximum number of items to fetch.
  * @param options.endTime - End timestamp in milliseconds.
+ * @param options.providerId - Venue to read from in multi-provider mode.
  * @returns The historical candle data for the requested symbol and interval.
  */
 export type PerpsControllerFetchHistoricalCandlesAction = {
@@ -758,9 +941,10 @@ export type PerpsControllerCalculateLiquidationPriceAction = {
 };
 
 /**
- * Project the isolated position that would remain after a proposed order.
+ * Project the position that would remain after a proposed order.
  * Margin and liquidation availability are independent: a missing liquidation
- * does not hide a valid margin projection. Cross-margin returns unsupported.
+ * does not hide a valid margin projection. Hyperliquid projects Cross
+ * positions against the account's Cross collateral.
  *
  * @param params - Live position plus the proposed order.
  * @returns Discriminated preview of the resulting position.
@@ -768,6 +952,20 @@ export type PerpsControllerCalculateLiquidationPriceAction = {
 export type PerpsControllerPreviewPositionModifyAction = {
   type: `PerpsController:previewPositionModify`;
   handler: PerpsController['previewPositionModify'];
+};
+
+/**
+ * Estimate the liquidation price of the Cross position an order would
+ * leave: an opening, or an add, reduce or flip of the market's position.
+ * Never rejects: `price`, `none` when no price liquidates it at the
+ * account's collateral, or `unavailable` with a typed reason.
+ *
+ * @param params - The proposed Cross order.
+ * @returns The typed estimate.
+ */
+export type PerpsControllerEstimateCrossLiquidationAction = {
+  type: `PerpsController:estimateCrossLiquidation`;
+  handler: PerpsController['estimateCrossLiquidation'];
 };
 
 /**
@@ -989,6 +1187,32 @@ export type PerpsControllerReconnectAction = {
 };
 
 /**
+ * The last value a stream's channel delivered, for a synchronous first
+ * render (such as React's `useSyncExternalStore`). Uses the same channel
+ * as a `subscribeTo*` call with these parameters.
+ *
+ * @param stream - Stream name.
+ * @param params - The `subscribeTo*` parameters; callbacks and throttle are
+ * ignored.
+ * @returns The callback arguments last delivered, or `undefined` when the
+ * channel is not open or has no value yet.
+ */
+export type PerpsControllerGetStreamSnapshotAction = {
+  type: `PerpsController:getStreamSnapshot`;
+  handler: PerpsController['getStreamSnapshot'];
+};
+
+/**
+ * Stop and restart every open stream's venue subscription, keeping readers
+ * and last values. For a socket that reports open but no longer delivers,
+ * such as after an app returns to the foreground.
+ */
+export type PerpsControllerResubscribeStreamsAction = {
+  type: `PerpsController:resubscribeStreams`;
+  handler: PerpsController['resubscribeStreams'];
+};
+
+/**
  * Subscribe to live price updates
  *
  * @param params - The operation parameters.
@@ -1024,9 +1248,8 @@ export type PerpsControllerSubscribeToOrderFillsAction = {
 /**
  * Stream TWAP lifecycle updates through the active provider.
  *
- * Providers without a native TWAP push channel do not implement this; the
- * returned no-op cleanup lets a client fall back to polling `getTwapOrders`
- * without branching on provider identity.
+ * Providers without a native TWAP push channel do not implement this, and
+ * the returned cleanup does nothing.
  *
  * @param params - Subscription parameters including callback and account ID.
  * @returns A cleanup function to remove the subscription.
@@ -1037,10 +1260,10 @@ export type PerpsControllerSubscribeToTwapOrdersAction = {
 };
 
 /**
- * Keep one merged, live TWAP list for the active provider: reads and the
- * venue stream merged by schedule, execution totals raised from slice
- * fills, and re-reads while a schedule runs. Split it with
- * `partitionTwapOrders`. Follows the selected account.
+ * Keep one merged, live TWAP list for the active provider: one read and the
+ * venue stream merged by schedule, execution totals raised from the slice
+ * fills the stream carries. Split it with `partitionTwapOrders`. Follows the
+ * selected account.
  *
  * @param params - Listener and optional error listener.
  * @returns A cleanup function that stops reads and the stream.
@@ -1051,7 +1274,8 @@ export type PerpsControllerSubscribeToLiveTwapOrdersAction = {
 };
 
 /**
- * Keep running and history chase lists for the active provider. Ended
+ * Keep running and history chase lists for the active provider, read when
+ * the provider reports a chase change and never on a timer. Ended
  * chases stay in history after the provider drops them, up to
  * `CHASE_ORDER_CONFIG.HistoryLimit`.
  *
@@ -1105,10 +1329,11 @@ export type PerpsControllerSubscribeToOrderBookAction = {
  * new value when the market's position, leverage or mark price changes.
  *
  * The callback only ever receives venue values. Until the first arrives the
- * value is unknown (`undefined` in clients). When no provider is active, the
- * route conflicts with the active provider, or the provider cannot read the
- * value from its venue, this returns a no-op cleanup and the value stays
- * unknown.
+ * value is unknown (`undefined` in clients). A call made while no provider
+ * is active (before init or while reinitializing) opens once one is. When
+ * the route conflicts with the active provider, or the provider cannot read
+ * the value from its venue, `onError` is called so clients can fall back to
+ * the order venue's own spendable balance.
  *
  * @param params - Market, optional route/account, callback and error handler.
  * @returns A cleanup function to remove the subscription.
@@ -1153,10 +1378,8 @@ export type PerpsControllerGetPublicTradesAction = {
  * switch, testnet toggle, reinitialization), or for any other symbol.
  * Subscribe again once the new provider is active. In aggregated mode an
  * unrouted stream follows the default provider: `setDefaultProvider` moves
- * it to the new venue, like `subscribeToCandles`. On Hyperliquid, like
- * `subscribeToCandles`, the stream is not restored after the client
- * service reconnects its WebSocket and `onError` is not called, so
- * resubscribe after a reconnect.
+ * it to the new venue, like `subscribeToCandles`. After a reconnect, and
+ * after a failure, the channel reopens the venue stream itself.
  *
  * When no provider is active, the route conflicts with the active
  * provider, or the provider has no public trade feed, this returns a no-op
@@ -1358,10 +1581,11 @@ export type PerpsControllerRefreshEligibilityAction = {
 };
 
 /**
- * Get block explorer URL for an address or just the base URL
+ * Get block explorer URL for an address or just the base URL.
  *
- * @param address - Optional address to append to the base URL
- * @returns Block explorer URL
+ * @param params - Account address or a venue-qualified explorer request.
+ * @returns Block explorer URL.
+ * @throws If an explicitly requested venue is not registered (`PROVIDER_NOT_FOUND`).
  */
 export type PerpsControllerGetBlockExplorerUrlAction = {
   type: `PerpsController:getBlockExplorerUrl`;
@@ -1716,6 +1940,9 @@ export type PerpsControllerSaveMarginModeAction = {
  * Watchlist markets are stored per network (testnet/mainnet).
  *
  * @param symbol - The trading pair symbol.
+ * @param marketKey - Optional cross-venue key for a grouped market.
+ * @param venues - Original rows from the group, used to match a legacy favorite.
+ * @param legacyProvider - Venue that owned saved symbols before grouping.
  */
 export type PerpsControllerToggleWatchlistMarketAction = {
   type: `PerpsController:toggleWatchlistMarket`;
@@ -1726,7 +1953,10 @@ export type PerpsControllerToggleWatchlistMarketAction = {
  * Check if a market is in the watchlist on the current network
  *
  * @param symbol - The trading pair symbol.
- * @returns True if the condition is met.
+ * @param marketKey - Optional cross-venue key for a grouped market.
+ * @param venues - Original rows from the group, used to match a legacy favorite.
+ * @param legacyProvider - Venue that owned saved symbols before grouping.
+ * @returns Whether the reference is saved.
  */
 export type PerpsControllerIsWatchlistMarketAction = {
   type: `PerpsController:isWatchlistMarket`;
@@ -1736,7 +1966,7 @@ export type PerpsControllerIsWatchlistMarketAction = {
 /**
  * Get all watchlist markets for the current network
  *
- * @returns The resulting string value.
+ * @returns Saved market references for the current network.
  */
 export type PerpsControllerGetWatchlistMarketsAction = {
   type: `PerpsController:getWatchlistMarkets`;
@@ -1746,11 +1976,15 @@ export type PerpsControllerGetWatchlistMarketsAction = {
 /**
  * Record that the user viewed a market.
  *
- * The symbol is prepended to the per-network recently-viewed list (newest-first).
- * Any existing entry for the same symbol is removed first so there are no
- * duplicates. The list is then capped at PERPS_CONSTANTS.RecentlyViewedMarketsLimit.
+ * The market reference is prepended to the per-network recently-viewed list (newest-first).
+ * Any existing entry for the same reference, or for its legacy alias, is
+ * removed first so there are no duplicates. The list is then capped at
+ * PERPS_CONSTANTS.RecentlyViewedMarketsLimit.
  *
  * @param symbol - The trading pair symbol (e.g. 'BTC', 'ETH', 'xyz:TSLA').
+ * @param marketKey - Optional cross-venue key for a grouped market.
+ * @param venues - Original rows from the group, used to match a legacy entry.
+ * @param legacyProvider - Venue that owned saved symbols before grouping.
  */
 export type PerpsControllerRecordMarketViewedAction = {
   type: `PerpsController:recordMarketViewed`;
@@ -1760,12 +1994,12 @@ export type PerpsControllerRecordMarketViewedAction = {
 /**
  * Get recently viewed markets for the current network.
  *
- * Returns up to PERPS_CONSTANTS.RecentlyViewedMarketsLimit symbols, ordered
+ * Returns up to PERPS_CONSTANTS.RecentlyViewedMarketsLimit references, ordered
  * newest-first, filtered to entries within the last
  * PERPS_CONSTANTS.RecentlyViewedMarketsTtlMs (24 hours). Returns an empty
  * array when no qualifying entries exist.
  *
- * @returns Ordered array of market symbols.
+ * @returns Ordered array of saved market references.
  */
 export type PerpsControllerGetRecentlyViewedMarketsAction = {
   type: `PerpsController:getRecentlyViewedMarkets`;
@@ -1792,9 +2026,18 @@ export type PerpsControllerMethodActions =
   | PerpsControllerInitAction
   | PerpsControllerGetActiveProviderAction
   | PerpsControllerGetAccountSupportAction
+  | PerpsControllerGetExchangeAccountStatusAction
+  | PerpsControllerResolveWithdrawalRouteAction
   | PerpsControllerGetActiveProviderOrNullAction
   | PerpsControllerGetOrderCapabilitiesAction
   | PerpsControllerGetMarginModeLockAction
+  | PerpsControllerGetMarginAdjustmentLimitsAction
+  | PerpsControllerGetMarketMetaAction
+  | PerpsControllerSubscribeToMarketMetaAction
+  | PerpsControllerSubscribeToMarginAdjustmentLimitsAction
+  | PerpsControllerSubscribeToConnectionLatencyAction
+  | PerpsControllerSubscribeToFeeRatesAction
+  | PerpsControllerSubscribeToTradingAgentValidityAction
   | PerpsControllerGetScalePriceLadderAction
   | PerpsControllerPlaceOrderAction
   | PerpsControllerEditOrderAction
@@ -1820,6 +2063,7 @@ export type PerpsControllerMethodActions =
   | PerpsControllerUpdateWithdrawalProgressAction
   | PerpsControllerGetWithdrawalProgressAction
   | PerpsControllerWithdrawAction
+  | PerpsControllerSubmitLighterTransferAction
   | PerpsControllerGetPositionsAction
   | PerpsControllerGetOrderFillsAction
   | PerpsControllerGetPendingManualRecoveriesAction
@@ -1845,6 +2089,7 @@ export type PerpsControllerMethodActions =
   | PerpsControllerFetchHistoricalCandlesAction
   | PerpsControllerCalculateLiquidationPriceAction
   | PerpsControllerPreviewPositionModifyAction
+  | PerpsControllerEstimateCrossLiquidationAction
   | PerpsControllerCalculateMaintenanceMarginAction
   | PerpsControllerGetMaxLeverageAction
   | PerpsControllerValidateOrderAction
@@ -1864,6 +2109,8 @@ export type PerpsControllerMethodActions =
   | PerpsControllerGetProviderHealthAction
   | PerpsControllerSubscribeToProviderHealthAction
   | PerpsControllerReconnectAction
+  | PerpsControllerGetStreamSnapshotAction
+  | PerpsControllerResubscribeStreamsAction
   | PerpsControllerSubscribeToPricesAction
   | PerpsControllerSubscribeToPositionsAction
   | PerpsControllerSubscribeToOrderFillsAction

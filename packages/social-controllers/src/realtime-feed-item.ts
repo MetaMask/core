@@ -122,6 +122,7 @@ const PROFILE_IDENTITY_KEYS = [
   'createdAt',
   'updatedAt',
   'connectedToX',
+  'verified',
   'tradingPrivacy',
 ] as const satisfies readonly (keyof ProfileIdentity)[];
 

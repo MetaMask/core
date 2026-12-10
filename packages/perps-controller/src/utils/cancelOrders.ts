@@ -1,9 +1,6 @@
 import { PERPS_ERROR_CODES } from '../perpsErrorCodes.js';
-import type {
-  CancelOrdersParams,
-  CancelOrdersResult,
-  PerpsProvider,
-} from '../types/index.js';
+import { isPerpsProviderType } from '../routing/isPerpsProviderType.js';
+import type { CancelOrdersParams } from '../types/index.js';
 
 /** Normalized cancel selector; empty filters never become cancel-all. */
 export type CancelSelection =
@@ -14,6 +11,40 @@ export type CancelSelection =
   | { kind: 'symbols'; symbols: string[] };
 
 /**
+ * Reject malformed batch filters at the runtime API boundary.
+ *
+ * @param params - Batch cancellation request.
+ */
+function assertCancelOrderFilters(params: CancelOrdersParams): void {
+  for (const key of ['orders', 'orderIds', 'symbols'] as const) {
+    if (params[key] !== undefined && !Array.isArray(params[key])) {
+      throw new Error(PERPS_ERROR_CODES.BATCH_CANCEL_FAILED, {
+        cause: new TypeError(`${key} must be an array`),
+      });
+    }
+  }
+
+  const selection: readonly unknown[] = params.orders ?? [];
+  for (const order of selection) {
+    if (
+      typeof order !== 'object' ||
+      order === null ||
+      !('providerId' in order) ||
+      !isPerpsProviderType(order.providerId) ||
+      !('orderId' in order) ||
+      typeof order.orderId !== 'string' ||
+      !order.orderId.trim()
+    ) {
+      throw new Error(PERPS_ERROR_CODES.BATCH_CANCEL_FAILED, {
+        cause: new TypeError(
+          'Each qualified order requires a venue and order ID',
+        ),
+      });
+    }
+  }
+}
+
+/**
  * Resolve cancel-all > scoped orders > bare IDs > symbols in one place.
  *
  * @param params - The caller's cancellation selectors.
@@ -22,6 +53,7 @@ export type CancelSelection =
 export function resolveCancelSelection(
   params: CancelOrdersParams,
 ): CancelSelection {
+  assertCancelOrderFilters(params);
   if (params.cancelAll === true) {
     return { kind: 'all' };
   }
@@ -41,33 +73,4 @@ export function resolveCancelSelection(
       : { kind: 'symbols', symbols: params.symbols };
   }
   return { kind: 'all' };
-}
-
-/**
- * Refuse legacy selectors that cannot identify one execution venue.
- *
- * @param provider - The resolved execution provider.
- * @param selection - The normalized cancel selection.
- * @returns A stable refusal, or undefined for an unambiguous selection.
- */
-export function getUnroutedCancelOrdersRefusal(
-  provider: PerpsProvider,
-  selection: CancelSelection,
-): CancelOrdersResult | undefined {
-  if (selection.kind !== 'orderIds' && selection.kind !== 'symbols') {
-    return undefined;
-  }
-  const venueCount =
-    provider.getProviderIds?.().length ??
-    (provider.protocolId === 'aggregated' ? 2 : 1);
-  if (venueCount <= 1) {
-    return undefined;
-  }
-  return {
-    success: false,
-    successCount: 0,
-    failureCount: 0,
-    results: [],
-    error: PERPS_ERROR_CODES.PROVIDER_ROUTE_REQUIRED,
-  };
 }

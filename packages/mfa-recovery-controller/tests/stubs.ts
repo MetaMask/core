@@ -1,4 +1,5 @@
 import type { KeyPair } from '@metamask/cryptography';
+import type { AuthenticationControllerRequestMfaApprovalAction } from '@metamask/profile-sync-controller/auth';
 import { AuthConnection } from '@metamask/seedless-onboarding-controller';
 import {
   bytesToBase64,
@@ -36,17 +37,15 @@ import type {
   Mutation,
   MutationPayload,
   MutationReceipt,
-  PendingOperation,
-  PendingOperationEncryptor,
   PoPChallenge,
-  RecoveryApproval,
-  RecoveryAuthProvider,
   RecoveryEscrowProvider,
   RecoveryIdentifierAuthProvider,
   RecoveryLockProvider,
+  RecoveryTrustedIdentifierStore,
   GetRecoverySecretResponse,
   RegisterPayload,
   SeedlessAuthData,
+  TrustedIdentifier,
   UpdateIdentifiersPayload,
   UpdateRecoverySecretPayload,
   WrappedSecret,
@@ -103,10 +102,16 @@ export function createAuthControllerToken({
   return `${encode({ alg: 'none' })}.${encode(payload)}.stub-signature`;
 }
 
+type RequestMfaApprovalHandler =
+  AuthenticationControllerRequestMfaApprovalAction['handler'];
+
+const APPROVAL_TTL_SECS = 5 * 60;
+
 /**
- * In-memory AuthController used in tests.
+ * In-memory AuthenticationController used in tests. Its methods back the
+ * `AuthenticationController:*` action handlers.
  */
-export class StubAuthProvider implements RecoveryAuthProvider {
+export class StubAuthProvider {
   profileId = 'profile-1';
 
   now: () => number = unixNow;
@@ -117,23 +122,25 @@ export class StubAuthProvider implements RecoveryAuthProvider {
     this.identifiers = identifiers;
   }
 
-  async getAuthenticatedProfileId(): Promise<string> {
+  async refreshCanonicalProfileId(): Promise<string> {
     return this.profileId;
   }
 
-  async authorizeRecoveryRequest(params: {
-    requestHash: string;
-    requireTwoFactor?: boolean;
-  }): Promise<RecoveryApproval> {
+  async requestMfaApproval(
+    request: Parameters<RequestMfaApprovalHandler>[0],
+  ): ReturnType<RequestMfaApprovalHandler> {
     return {
       approval: createAuthControllerToken({
         sub: this.profileId,
-        exp: this.now() + 5 * 60,
-        requestHash: params.requestHash,
-        aal: params.requireTwoFactor ? 2 : 1,
+        exp: this.now() + APPROVAL_TTL_SECS,
+        requestHash: request.requestHash,
+        aal: request.requireVerification ? 2 : 1,
         identifiersHash: await hash(this.identifiers),
       }),
-      identifiers: this.identifiers,
+      expiresIn: APPROVAL_TTL_SECS,
+      ...(request.includeIdentifiers === false
+        ? {}
+        : { identifiers: this.identifiers }),
     };
   }
 }
@@ -156,6 +163,29 @@ export class StubRecoveryLockProvider implements RecoveryLockProvider {
       throw new MfaRecoveryError('Lock conflict', 'recovery_lock_conflict');
     }
     this.lockId = null;
+  }
+}
+
+/**
+ * In-memory trusted identifier list.
+ */
+export class StubTrustedIdentifierStore implements RecoveryTrustedIdentifierStore {
+  trusted: TrustedIdentifier[];
+
+  constructor(trusted: TrustedIdentifier[] = []) {
+    this.trusted = trusted;
+  }
+
+  async get(): Promise<TrustedIdentifier[]> {
+    return this.trusted;
+  }
+
+  async add(entry: TrustedIdentifier): Promise<void> {
+    this.trusted.push(entry);
+  }
+
+  async remove(entry: TrustedIdentifier): Promise<void> {
+    this.trusted = this.trusted.filter((item) => item !== entry);
   }
 }
 
@@ -251,8 +281,8 @@ export class StubEscrowProvider implements RecoveryEscrowProvider {
   readonly wrapPublicKey: Uint8Array;
 
   /**
-   * Raw 32-byte Ed25519 receipt public key. Distinct from {@link wrapPublicKey},
-   * matching cubist WRAP_KEY vs RECEIPT_KEY.
+   * Raw 32-byte Ed25519 receipt public key. Distinct from {@link wrapPublicKey}:
+   * the wrap key is X25519 and the receipt key is Ed25519.
    */
   readonly receiptPublicKey: Uint8Array;
 
@@ -854,18 +884,6 @@ export class StubEscrowProvider implements RecoveryEscrowProvider {
     );
   }
 }
-
-/**
- * JSON round-trip encryptor for tests. Production uses wallet secure storage.
- */
-export const passthroughEncryptor: PendingOperationEncryptor = {
-  async encrypt(operation: PendingOperation): Promise<string> {
-    return JSON.stringify(operation);
-  },
-  async decrypt(ciphertext: string): Promise<PendingOperation> {
-    return JSON.parse(ciphertext) as PendingOperation;
-  },
-};
 
 /**
  * @param identifier - Identifier to canonicalize.

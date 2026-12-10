@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import {
   LIGHTER_MAX_WIRE_PRICE,
@@ -14,14 +14,17 @@ import {
   LIGHTER_RECOVERY_ACCOUNT_INDEX_LIMIT,
   LIGHTER_ORDER_TYPE_STOP_LOSS_LIMIT,
   LIGHTER_ORDER_TYPE_TAKE_PROFIT_LIMIT,
+  ORDER_RECONCILIATION_TTL_MS,
 } from '../src/constants/index.js';
 // Checks the account-signer and agent surface through the package entrypoint,
 // the way a client imports it, so a dropped or renamed export fails here.
 import {
   createErrorResult,
+  HistoryDiscoveryError,
   HYPERLIQUID_L1_ACTION_DOMAIN_NAME,
   HYPERLIQUID_L1_ACTION_PRIMARY_TYPE,
   isPerpsErrorCode,
+  LIGHTER_ACCOUNT_DISCOVERY_CONFIG,
   PERPS_ERROR_CODES,
   PERPS_EVENT_PROPERTY,
   PERPS_EVENT_VALUE,
@@ -65,6 +68,12 @@ import type {
   DirectProviderOrderCapabilities,
   DirectProviderOrderCapabilitiesUnavailableReason,
   GetAccountSupportParams,
+  PerpsControllerGetExchangeAccountStatusAction,
+  GetExchangeAccountStatusParams,
+  ExchangeAccountStatus,
+  GetAccountStateParams,
+  ControllerGetAccountStateParams,
+  AccountState,
   UpdatePositionTPSLParams,
   ReplacePositionTPSLLegParams,
   MarketInfo,
@@ -83,6 +92,7 @@ import type {
   PerpsTradingFeeGrant,
   PerpsTypedDataPayload,
 } from '../src/index.js';
+import type { Funding } from '../src/types/index.js';
 import { createGuardedHyperLiquidClient } from '../src/utils/guardedHyperLiquidClient.js';
 import {
   LIGHTER_ATTACHED_MAX_GROUPS,
@@ -94,6 +104,20 @@ import {
 import { assertExpectedPosition } from '../src/utils/positionProtection.js';
 
 describe('@metamask/perps-controller public API', () => {
+  it('exports the strict history discovery error from the package', () => {
+    const error = new HistoryDiscoveryError({
+      partial: { method: 'getFunding', rows: [] },
+      failures: [],
+    });
+    expect(error).toBeInstanceOf(Error);
+    expect(error.name).toBe('HistoryDiscoveryError');
+    expect(error).toHaveProperty('errorCode', 'HISTORY_FAILED');
+    expect(isPerpsErrorCode('HISTORY_FAILED')).toBe(true);
+    expectTypeOf<
+      Extract<typeof error.partial, { method: 'getFunding' }>['rows']
+    >().toEqualTypeOf<readonly Funding[]>();
+  });
+
   it('exports the durable recovery account capacity', () => {
     expect(LIGHTER_RECOVERY_ACCOUNT_INDEX_LIMIT).toBe(64);
   });
@@ -159,6 +183,43 @@ describe('@metamask/perps-controller public API', () => {
     expect(action).toBe('PerpsController:getAccountSupport');
   });
 
+  it('exports the Lighter account discovery cadence for status polling', () => {
+    expect(LIGHTER_ACCOUNT_DISCOVERY_CONFIG).toStrictEqual({
+      InitialIntervalMs: 3_000,
+      MaxIntervalMs: 15_000,
+      DeadlineMs: 180_000,
+    });
+  });
+
+  it('exports the exchange account status method and messenger contract', () => {
+    const action: PerpsControllerGetExchangeAccountStatusAction['type'] =
+      'PerpsController:getExchangeAccountStatus';
+    const handler: (
+      params: GetExchangeAccountStatusParams,
+    ) => Promise<ExchangeAccountStatus> =
+      PerpsController.prototype.getExchangeAccountStatus;
+    expect(typeof handler).toBe('function');
+    expect(action).toBe('PerpsController:getExchangeAccountStatus');
+  });
+
+  it('exports the routed account-state read and keeps provider options venue-local', () => {
+    const handler: (
+      params?: ControllerGetAccountStateParams,
+    ) => Promise<AccountState> = PerpsController.prototype.getAccountState;
+    expect(typeof handler).toBe('function');
+
+    expectTypeOf<ControllerGetAccountStateParams>().toHaveProperty(
+      'providerId',
+    );
+    expectTypeOf<GetAccountStateParams>().not.toHaveProperty('providerId');
+  });
+
+  it('exports the withdrawal route resolution method and action', () => {
+    expect(typeof PerpsController.prototype.resolveWithdrawalRoute).toBe(
+      'function',
+    );
+  });
+
   it('exports the single-leg TP/SL replace method, action and error code', () => {
     const params: ReplacePositionTPSLLegParams = {
       symbol: 'BTC',
@@ -177,6 +238,14 @@ describe('@metamask/perps-controller public API', () => {
     expect(PERPS_ERROR_CODES.TPSL_LEG_REPLACE_UNSUPPORTED).toBe(
       'TPSL_LEG_REPLACE_UNSUPPORTED',
     );
+  });
+
+  it('exports the paused orders stream error code', () => {
+    expect(PERPS_ERROR_CODES.ORDERS_STREAM_PAUSED).toBe('ORDERS_STREAM_PAUSED');
+  });
+
+  it('exports the open-order reconciliation window', () => {
+    expect(ORDER_RECONCILIATION_TTL_MS).toBe(30_000);
   });
 
   it('exports the trading configuration constants', () => {
