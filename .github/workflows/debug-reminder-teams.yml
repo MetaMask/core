@@ -1,0 +1,40 @@
+name: Debug Reminder Teams
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/debug-reminder-teams.yml
+
+permissions: {}
+
+jobs:
+  debug:
+    name: Debug requested teams
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Compare GraphQL and REST
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: '12037'
+        run: |
+          echo "GraphQL reviewRequests:"
+          gh api graphql -F number="$PR_NUMBER" -f query='
+            query($number: Int!) {
+              repository(owner: "MetaMask", name: "core") {
+                pullRequest(number: $number) {
+                  reviewRequests(first: 100) {
+                    totalCount
+                    nodes { requestedReviewer { __typename } }
+                  }
+                }
+              }
+            }' --jq '.data.repository.pullRequest.reviewRequests | {total: .totalCount, resolved: ([.nodes[] | select(.requestedReviewer != null)] | length)}' || echo "GraphQL call failed"
+
+          echo "REST pulls.get:"
+          gh api "repos/MetaMask/core/pulls/$PR_NUMBER" --jq '{requested_teams: (.requested_teams | length), requested_reviewers: (.requested_reviewers | length)}' || echo "REST pulls.get failed"
+
+          echo "REST pulls.list:"
+          gh api "repos/MetaMask/core/pulls?state=open&per_page=100" --jq "[.[] | select(.number == $PR_NUMBER)] | map({requested_teams: (.requested_teams | length)})" || echo "REST pulls.list failed"
