@@ -50,7 +50,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "tar": "^8.1.2",
+    "tar": "^8.1.4",
     "unzipper": "^0.12.5",
     "yargs": "^18.2.0",
     "yargs-parser": "^22.0.0"
