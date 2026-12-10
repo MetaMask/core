@@ -2452,18 +2452,26 @@ describe('LighterProvider', () => {
 
     it('emits the best levels of a deep book in price order', async () => {
       const { provider } = buildProvider({ webSocketCtor: fakeStreamCtor });
+      const socketsBefore = StreamFakeWebSocket.instances.length;
       const bookCallback = vi.fn<(...args: [OrderBookData]) => void>();
       const unsubscribe = provider.subscribeToOrderBook({
         symbol: 'BTC',
         levels: 3,
         callback: bookCallback,
       });
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await vi.waitFor(() =>
+        expect(StreamFakeWebSocket.instances.length).toBeGreaterThan(
+          socketsBefore,
+        ),
+      );
       const socket =
         StreamFakeWebSocket.instances[StreamFakeWebSocket.instances.length - 1];
       socket.open();
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await vi.waitFor(() =>
+        expect(socket.sent).toContain(
+          JSON.stringify({ type: 'subscribe', channel: 'order_book/1' }),
+        ),
+      );
       // Levels arrive unordered, as a deep venue book does.
       const offsets = [7, 2, 9, 0, 5, 1, 8, 3, 6, 4];
       socket.onmessage?.({
@@ -2546,8 +2554,10 @@ describe('LighterProvider', () => {
           order_book: {
             begin_nonce: 10,
             nonce: 11,
-            bids: [{ price: '89990', size: '12.5oops' }],
-            asks: [],
+            // A valid bid change precedes the malformed level: the whole
+            // frame must be rejected before any of it reaches the book.
+            bids: [{ price: '90000', size: '7' }],
+            asks: [{ price: '90010', size: '12.5oops' }],
           },
         }),
       });
@@ -2567,9 +2577,13 @@ describe('LighterProvider', () => {
       });
       expect(bookCallback).toHaveBeenCalledTimes(1);
       const book = bookCallback.mock.calls[0][0];
+      // 90000 keeps its snapshot size: the rejected frame's bid never applied.
       expect(book.bids).toStrictEqual([
         expect.objectContaining({ price: '90000', size: '0.5' }),
         expect.objectContaining({ price: '89990', size: '1.5' }),
+      ]);
+      expect(book.asks).toStrictEqual([
+        expect.objectContaining({ price: '90010', size: '0.4' }),
       ]);
       unsubscribe();
     });

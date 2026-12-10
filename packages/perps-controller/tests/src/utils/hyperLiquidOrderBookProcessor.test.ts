@@ -659,54 +659,86 @@ describe('hyperLiquidOrderBookProcessor', () => {
       ],
     });
 
-    const bboParams = (data: BboWsEvent): ProcessBboDataParams => ({
+    const bboParams = (
+      data: BboWsEvent,
+      scopeToChangedQuote?: boolean,
+    ): ProcessBboDataParams => ({
       symbol: 'BTC',
       data,
       orderBookCache: mockOrderBookCache,
       cachedPriceData: mockCachedPriceData,
-      createPriceUpdate: mockCreatePriceUpdate,
+      // Publishes the cached book quote with the price, as the service does.
+      createPriceUpdate: (symbol, price) => ({
+        symbol,
+        price,
+        timestamp: Date.now(),
+        isTradable: true,
+        bestBid: mockOrderBookCache.get(symbol)?.bestBid,
+        bestAsk: mockOrderBookCache.get(symbol)?.bestAsk,
+        spread: mockOrderBookCache.get(symbol)?.spread,
+      }),
       notifySubscribers: mockNotifySubscribers,
+      ...(scopeToChangedQuote !== undefined && { scopeToChangedQuote }),
     });
 
-    it('notifies only the subscribers of the symbol whose quote changed', () => {
+    const seedPrice = (): void => {
       mockCachedPriceData.set('BTC', {
         symbol: 'BTC',
         price: '50000',
         timestamp: Date.now(),
         isTradable: true,
       });
+    };
+
+    it('publishes every frame and notifies all subscribers by default', () => {
+      seedPrice();
 
       processBboData(bboParams(bboEvent('49900', '50100')));
-
-      expect(mockNotifySubscribers).toHaveBeenCalledWith(new Set(['BTC']));
-    });
-
-    it('does not notify when a tick repeats the best bid and ask', () => {
-      mockCachedPriceData.set('BTC', {
-        symbol: 'BTC',
-        price: '50000',
-        timestamp: Date.now(),
-        isTradable: true,
-      });
-
-      processBboData(bboParams(bboEvent('49900', '50100', '1.5')));
       processBboData(bboParams(bboEvent('49900', '50100', '3.0')));
 
-      expect(mockNotifySubscribers).toHaveBeenCalledTimes(1);
-      expect(mockCreatePriceUpdate).toHaveBeenCalledTimes(1);
-      expect(mockOrderBookCache.get('BTC')?.lastUpdated).toBeGreaterThan(0);
+      expect(mockNotifySubscribers).toHaveBeenCalledTimes(2);
+      expect(mockNotifySubscribers).toHaveBeenLastCalledWith();
     });
 
-    it('notifies again when the best bid or ask moves', () => {
-      mockCachedPriceData.set('BTC', {
-        symbol: 'BTC',
-        price: '50000',
-        timestamp: Date.now(),
-        isTradable: true,
-      });
+    it('notifies only the symbol whose quote changed when scoped', () => {
+      seedPrice();
 
-      processBboData(bboParams(bboEvent('49900', '50100')));
-      processBboData(bboParams(bboEvent('49950', '50100')));
+      processBboData(bboParams(bboEvent('49900', '50100'), true));
+
+      expect(mockNotifySubscribers).toHaveBeenCalledWith(new Set(['BTC']));
+      expect(mockCachedPriceData.get('BTC')?.bestBid).toBe('49900');
+    });
+
+    it('skips a scoped frame that repeats the published quote', () => {
+      seedPrice();
+
+      processBboData(bboParams(bboEvent('49900', '50100', '1.5'), true));
+      processBboData(bboParams(bboEvent('49900', '50100', '3.0'), true));
+
+      expect(mockNotifySubscribers).toHaveBeenCalledTimes(1);
+    });
+
+    it('publishes a repeated quote that the price cache does not hold yet', () => {
+      // The quote arrives before any price, so it only reaches the book cache.
+      processBboData(bboParams(bboEvent('49900', '50100', '1.5'), true));
+      expect(mockNotifySubscribers).not.toHaveBeenCalled();
+      // A mid-price feed then seeds a price without the quote fields.
+      seedPrice();
+
+      processBboData(bboParams(bboEvent('49900', '50100', '3.0'), true));
+
+      expect(mockNotifySubscribers).toHaveBeenCalledTimes(1);
+      expect(mockCachedPriceData.get('BTC')).toMatchObject({
+        bestBid: '49900',
+        bestAsk: '50100',
+      });
+    });
+
+    it('notifies again when the scoped best bid moves', () => {
+      seedPrice();
+
+      processBboData(bboParams(bboEvent('49900', '50100'), true));
+      processBboData(bboParams(bboEvent('49950', '50100'), true));
 
       expect(mockNotifySubscribers).toHaveBeenCalledTimes(2);
       expect(mockOrderBookCache.get('BTC')?.bestBid).toBe('49950');
