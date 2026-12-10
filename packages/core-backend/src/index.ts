@@ -7,6 +7,7 @@
 export {
   BackendWebSocketService,
   getCloseReason,
+  SubscriptionRefusedError,
   WebSocketState,
   WebSocketEventType,
 } from './ws/BackendWebSocketService.js';
@@ -20,6 +21,7 @@ export type {
   ChannelCallback,
   WebSocketSubscription,
   UnsubscribeResult,
+  SharedChannelSubscription,
   WebSocketConnectionInfo,
   BackendWebSocketServiceActions,
   BackendWebSocketServiceConnectionStateChangedEvent,
