@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **BREAKING:** Rename `moneyAccounts` in `MoneyAccountLifecycleControllerState` to `moneyAccountLifecycles`, so it no longer collides with `MoneyAccountController`'s `moneyAccounts` in flattened client state ([#XXXXX](https://github.com/MetaMask/core/pull/XXXXX))
+  - Clients that persist this controller's state must migrate `moneyAccounts` to `moneyAccountLifecycles` and remove the old key.
+
 ## [2.0.0]
 
 ### Added
