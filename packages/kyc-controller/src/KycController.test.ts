@@ -1416,6 +1416,61 @@ describe('KycController', () => {
         },
       );
     });
+
+    it('rethrows non-409 errors without persisting accepted records', async () => {
+      await withController(
+        { options: { state: { sessionStatus: sessionStatus('pending') } } },
+        async ({ controller, handlers }) => {
+          handlers.submitSessionDisclaimers.mockRejectedValueOnce(
+            Object.assign(new Error('Internal Server Error'), {
+              httpStatus: 500,
+            }),
+          );
+
+          await expect(
+            controller.recordSessionDisclaimers({
+              providerDisclaimersAccepted: MOCK_SUMSUB_DISCLAIMERS_ACCEPTED,
+              idosDisclaimersAccepted: MOCK_IDOS_DISCLAIMERS_ACCEPTED,
+              credentialReusabilityConsentGiven: true,
+            }),
+          ).rejects.toThrow('Internal Server Error');
+
+          expect(
+            handlers.fetchSessionDisclaimersBySessionId,
+          ).toHaveBeenCalledTimes(1);
+          expect(
+            controller.state.providerDisclaimersAccepted.sumsub,
+          ).toBeNull();
+          expect(controller.state.idosDisclaimersAccepted).toBeNull();
+          expect(controller.state.credentialReusabilityConsentGiven).toBeNull();
+        },
+      );
+    });
+
+    it('ignores 409 conflict errors and persists accepted records', async () => {
+      await withController(
+        { options: { state: { sessionStatus: sessionStatus('pending') } } },
+        async ({ controller, handlers }) => {
+          handlers.submitSessionDisclaimers.mockRejectedValueOnce(
+            Object.assign(new Error('Conflict'), { httpStatus: 409 }),
+          );
+
+          await controller.recordSessionDisclaimers({
+            providerDisclaimersAccepted: MOCK_SUMSUB_DISCLAIMERS_ACCEPTED,
+            idosDisclaimersAccepted: MOCK_IDOS_DISCLAIMERS_ACCEPTED,
+            credentialReusabilityConsentGiven: true,
+          });
+
+          expect(
+            controller.state.providerDisclaimersAccepted.sumsub,
+          ).toStrictEqual(MOCK_SUMSUB_DISCLAIMERS_ACCEPTED);
+          expect(controller.state.idosDisclaimersAccepted).toStrictEqual(
+            MOCK_IDOS_DISCLAIMERS_ACCEPTED,
+          );
+          expect(controller.state.credentialReusabilityConsentGiven).toBe(true);
+        },
+      );
+    });
   });
 
   describe('hasCompletedSessionDisclaimers', () => {
