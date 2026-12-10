@@ -247,6 +247,14 @@ describe('CAIP Formatters', () => {
       );
     });
 
+    it('preserves case when converting an XRPL issued token reference to an asset ID', () => {
+      const tokenAddress = 'USD.rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh';
+
+      expect(formatAddressToAssetId(tokenAddress, ChainId.XRPL)).toBe(
+        `xrpl:0/token:${tokenAddress}`,
+      );
+    });
+
     it('should return undefined for non-hex EVM addresses', () => {
       expect(
         formatAddressToAssetId('invalid-address', CHAIN_IDS.MAINNET),

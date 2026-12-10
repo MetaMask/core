@@ -172,20 +172,19 @@ describe('Trade utils', () => {
   });
 
   describe('isXrplTrade', () => {
-    it('returns true for txJson object', () => {
-      expect(isXrplTrade({ txJson: '{"TransactionType":"Payment"}' })).toBe(
-        true,
-      );
+    it('returns true for txHex', () => {
+      expect(isXrplTrade({ txHex: '1200002280' })).toBe(true);
     });
 
-    it('returns true for tx_json object', () => {
-      expect(isXrplTrade({ tx_json: '{"TransactionType":"Payment"}' })).toBe(
-        true,
-      );
-    });
-
-    it('returns true for tx_blob object', () => {
-      expect(isXrplTrade({ tx_blob: '1200002280' })).toBe(true);
+    it.each([
+      { txJson: '{"TransactionType":"Payment"}' },
+      { tx_json: '{"TransactionType":"Payment"}' },
+      { tx_blob: '1200002280' },
+      { txHex: '0x1200002280' },
+      { txHex: '120' },
+      { txHex: '' },
+    ])('rejects an unsupported XRPL trade %j', (trade) => {
+      expect(isXrplTrade(trade)).toBe(false);
     });
 
     it('returns false for Stellar trade', () => {
@@ -224,28 +223,8 @@ describe('Trade utils', () => {
       ).toBe('stellarXdrAlt');
     });
 
-    it('returns txJson for XRPL trade object', () => {
-      expect(
-        extractTradeData({
-          txJson: '{"TransactionType":"Payment"}',
-        }),
-      ).toBe('{"TransactionType":"Payment"}');
-    });
-
-    it('returns tx_json for XRPL trade object', () => {
-      expect(
-        extractTradeData({
-          tx_json: '{"TransactionType":"Payment"}',
-        }),
-      ).toBe('{"TransactionType":"Payment"}');
-    });
-
-    it('returns tx_blob for XRPL trade object', () => {
-      expect(
-        extractTradeData({
-          tx_blob: '1200002280',
-        }),
-      ).toBe('1200002280');
+    it('returns XRPL txHex unchanged for the Snap', () => {
+      expect(extractTradeData({ txHex: '120000abCD' })).toBe('120000abCD');
     });
 
     it('extracts data property from EVM TxData object', () => {

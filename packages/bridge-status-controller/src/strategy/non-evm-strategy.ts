@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/explicit-function-return-type */
-import { isTronChainId } from '@metamask/bridge-controller';
+import { isTronChainId, isXrplChainId } from '@metamask/bridge-controller';
 import type {
   BitcoinTradeData,
   StellarTradeData,
@@ -145,7 +145,12 @@ export async function* submitNonEvmHandler(
     },
   };
 
-  if (!isTronChainId(quoteResponse.quote.srcChainId) && !isBridgeTx && !next) {
+  if (
+    !isTronChainId(quoteResponse.quote.srcChainId) &&
+    !isXrplChainId(quoteResponse.quote.srcChainId) &&
+    !isBridgeTx &&
+    !next
+  ) {
     yield {
       type: SubmitStep.PublishCompletedEvent,
       payload: {

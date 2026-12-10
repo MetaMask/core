@@ -181,7 +181,7 @@ export const formatAddressToAssetId = (
   if (isNativeAddress(addressOrAssetId)) {
     return getNativeAssetForChainId(chainIdCaip).assetId;
   }
-  if (chainIdCaip === SolScope.Mainnet) {
+  if (chainIdCaip === SolScope.Mainnet || chainIdCaip === XrpScope.Mainnet) {
     return CaipAssetTypeStruct.create(
       `${chainIdCaip}/token:${addressOrAssetId}`,
     );

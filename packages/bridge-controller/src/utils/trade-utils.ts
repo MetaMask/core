@@ -11,8 +11,8 @@ import {
 /**
  * Extracts the transaction data from different trade formats
  *
- * @param trade - The trade object which can be a TxData, string, Bitcoin trade, or Tron trade
- * @returns The extracted transaction data as a base64 string for SnapController
+ * @param trade - The trade to extract the transaction from
+ * @returns The transaction data in the format expected by its consumer
  */
 export const extractTradeData = (trade: Trade): string => {
   // Check more specific trade types first to prevent misidentification
@@ -37,19 +37,7 @@ export const extractTradeData = (trade: Trade): string => {
   }
 
   if (isXrplTrade(trade)) {
-    if (
-      hasOwnProp(trade, 'txJson') &&
-      typeof (trade as { txJson: unknown }).txJson === 'string'
-    ) {
-      return (trade as { txJson: string }).txJson;
-    }
-    if (
-      hasOwnProp(trade, 'tx_json') &&
-      typeof (trade as { tx_json: unknown }).tx_json === 'string'
-    ) {
-      return (trade as { tx_json: string }).tx_json;
-    }
-    return (trade as { tx_blob: string }).tx_blob;
+    return trade.txHex;
   }
 
   if (typeof trade === 'string') {

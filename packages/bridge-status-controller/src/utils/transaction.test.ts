@@ -1846,9 +1846,7 @@ describe('Bridge Status Controller Transaction Utils', () => {
     });
 
     it('should include XRPL source and destination asset IDs as options when trade is XRPL', () => {
-      const xrplTrade = {
-        txJson: '{"TransactionType":"Payment"}',
-      } as never;
+      const xrplTrade = { txHex: '120000abCD' };
 
       const mockAccount = {
         id: 'test-account-id',
@@ -1878,8 +1876,8 @@ describe('Bridge Status Controller Transaction Utils', () => {
           jsonrpc: '2.0',
           method: 'signAndSendTransaction',
           params: {
-            transaction: '{"TransactionType":"Payment"}',
-            scope: formatChainIdToCaip(ChainId.XRPL),
+            transaction: '120000abCD',
+            scope: 'xrpl:0',
             accountId: 'test-account-id',
             options: {
               sourceAssetId,
@@ -1890,41 +1888,26 @@ describe('Bridge Status Controller Transaction Utils', () => {
       });
     });
 
-    it('should omit destAssetId option for XRPL trades when destination asset ID is not provided', () => {
-      const xrplTrade = {
-        tx_blob: '1200002280',
-      } as never;
-
-      const mockAccount = {
-        id: 'test-account-id',
-        metadata: {
-          snap: { id: 'test-snap-id' },
-        },
-      };
-
-      const sourceAssetId = getNativeAssetForChainId(ChainId.XRPL).assetId;
-
-      const result = snaps.getClientRequest(
-        xrplTrade,
-        ChainId.XRPL,
-        mockAccount.id,
-        mockAccount.metadata.snap.id,
-        sourceAssetId,
-      );
-
-      expect(result).toMatchObject({
-        request: {
-          params: {
-            options: {
-              sourceAssetId,
-            },
-          },
-        },
-      });
-      expect(
-        (result.request.params as { options: Record<string, unknown> }).options,
-      ).not.toHaveProperty('destAssetId');
-    });
+    it.each([
+      ['xrpl:0/slip44:144', undefined],
+      [undefined, 'eip155:1/slip44:60'],
+    ] as const)(
+      'rejects XRPL requests missing either asset ID',
+      (sourceAssetId, destAssetId) => {
+        expect(() =>
+          snaps.getClientRequest(
+            { txHex: '1200002280' },
+            ChainId.XRPL,
+            'test-account-id',
+            'test-snap-id',
+            sourceAssetId,
+            destAssetId,
+          ),
+        ).toThrow(
+          'XRPL submission requires both source and destination asset IDs',
+        );
+      },
+    );
 
     it('should include Bitcoin asset ID options when asset IDs are provided', () => {
       const bitcoinTrade = {

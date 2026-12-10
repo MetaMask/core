@@ -13,6 +13,7 @@ import {
   isNonEvmChainId,
   isTronChainId,
   isTronTrade,
+  isXrplChainId,
 } from '@metamask/bridge-controller';
 import { SnapController } from '@metamask/snaps-controllers';
 import {
@@ -34,7 +35,7 @@ import type {
  * Works for Solana, BTC, Tron, and other non-EVM networks
  *
  * @param snapId - The snap ID to send the request to
- * @param transaction - The base64 encoded transaction string
+ * @param transaction - The encoded transaction string expected by the Snap
  * @param scope - The CAIP-2 chain scope
  * @param accountId - The account ID
  * @param options - Optional network-specific options
@@ -86,6 +87,12 @@ export const getClientRequest = (
   sourceAssetId?: CaipAssetType,
   destAssetId?: CaipAssetType,
 ): Parameters<SnapController['handleRequest']>[0] => {
+  if (isXrplChainId(srcChainId) && (!sourceAssetId || !destAssetId)) {
+    throw new Error(
+      'XRPL submission requires both source and destination asset IDs',
+    );
+  }
+
   const scope = formatChainIdToCaip(srcChainId);
 
   const transaction = extractTradeData(trade);

@@ -22,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add XRPL submit validation and non-EVM snap request support for XRPL trade payloads (`txJson` / `tx_json` / `tx_blob`), including source/destination asset ID options ([#12026](https://github.com/MetaMask/core/pull/12026))
+- Add XRPL swap and bridge submission using the Bridge API's `trade.txHex` payload and both asset IDs required by the Snap. Poll the Bridge API for settlement, including for same-chain swaps. ([#12026](https://github.com/MetaMask/core/pull/12026)) ([#12026](https://github.com/MetaMask/core/pull/12026))
 - Export existing history entry matcher utils: `getMatchingHistoryEntryForTxMeta`, `getMatchingHistoryEntryForApprovalTxMeta`, `getMatchingHistoryEntryForDepositTxMeta`, `getMatchingHistoryEntryForWithdrawTxMeta` ([#11923](https://github.com/MetaMask/core/pull/11923))
 
 ### Changed

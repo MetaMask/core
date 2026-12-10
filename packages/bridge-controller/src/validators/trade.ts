@@ -8,6 +8,7 @@ import {
   array,
   boolean,
   define,
+  pattern,
   union,
 } from '@metamask/superstruct';
 import type { Infer } from '@metamask/superstruct';
@@ -61,14 +62,11 @@ export const StellarTradeDataSchema = union([
 ]);
 
 /**
- * XRPL bridge quote: unsigned transaction as JSON string (`txJson` / `tx_json`)
- * or hex-encoded binary blob (`tx_blob`).
+ * XRPL bridge quote: an unsigned transaction encoded as binary hex without a prefix.
  */
-export const XrplTradeDataSchema = union([
-  type({ txJson: string() }),
-  type({ tx_json: string() }),
-  type({ tx_blob: string() }),
-]);
+export const XrplTradeDataSchema = type({
+  txHex: pattern(string(), /^(?:[0-9a-f]{2})+$/iu),
+});
 
 export type Trade =
   | TxData
@@ -145,35 +143,13 @@ export const isStellarTrade = (trade: Trade): trade is StellarTradeData => {
 };
 
 /**
- * Type guard to check if a trade is an XRPL trade with tx JSON or blob payload
+ * Checks whether a trade has an XRPL transaction payload.
  *
- * @param trade - The trade object to check
- * @returns True if the trade is an XRPL trade with txJson, tx_json, or tx_blob
+ * @param trade - The trade to check
+ * @returns True if the trade contains an XRPL hex payload
  */
-export const isXrplTrade = (trade: Trade): trade is XrplTradeData => {
-  if (typeof trade !== 'object' || trade === null) {
-    return false;
-  }
-  if (
-    hasOwnProp(trade, 'txJson') &&
-    typeof (trade as { txJson: unknown }).txJson === 'string'
-  ) {
-    return true;
-  }
-  if (
-    hasOwnProp(trade, 'tx_json') &&
-    typeof (trade as { tx_json: unknown }).tx_json === 'string'
-  ) {
-    return true;
-  }
-  if (
-    hasOwnProp(trade, 'tx_blob') &&
-    typeof (trade as { tx_blob: unknown }).tx_blob === 'string'
-  ) {
-    return true;
-  }
-  return false;
-};
+export const isXrplTrade = (trade: unknown): trade is XrplTradeData =>
+  XrplTradeDataSchema.is(trade);
 
 export type BitcoinTradeData = Infer<typeof BitcoinTradeDataSchema>;
 

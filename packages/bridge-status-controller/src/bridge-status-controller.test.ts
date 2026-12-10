@@ -3550,6 +3550,100 @@ describe('BridgeStatusController', () => {
       );
     });
 
+    it('polls an XRPL swap using the Snap transaction hash without completing at broadcast', async () => {
+      const sourceAsset = getNativeAssetForChainId(ChainId.XRPL);
+      const destAssetId = 'xrpl:0/token:USD.rHb9CJAWyB4rj91VRWn96DkukG4bwdtyTh';
+      const txHex = '120000abCD';
+      const transactionId = 'AB'.repeat(32);
+      const account = { ...mockSolanaAccount, options: { scope: 'xrpl:0' } };
+      mockMessengerCall.mockReturnValueOnce(account);
+      mockMessengerCall.mockImplementationOnce(vi.fn()); // track event
+      mockMessengerCall.mockResolvedValueOnce({ transactionId });
+      mockMessengerCall.mockReturnValue(account);
+      const srcChain = { txHash: transactionId, chainId: ChainId.XRPL };
+      const fetchFn = vi
+        .fn()
+        .mockResolvedValue({ status: StatusTypes.COMPLETE, srcChain });
+
+      await withController(
+        { mockMessengerCall, options: { fetchFn } },
+        async ({
+          controller,
+          rootMessenger,
+          startPollingForBridgeTxStatusSpy,
+        }) => {
+          const result = await rootMessenger.call(
+            'BridgeStatusController:submitTx',
+            {
+              accountAddress: account.address,
+              quoteResponses: [
+                {
+                  ...mockQuoteResponse,
+                  trade: { txHex },
+                  quote: {
+                    ...mockQuoteResponse.quote,
+                    srcChainId: ChainId.XRPL,
+                    destChainId: ChainId.XRPL,
+                    bridgeId: 'xrpl_native',
+                    bridges: ['xrpl_native'],
+                    srcAsset: sourceAsset,
+                    destAsset: { ...sourceAsset, assetId: destAssetId },
+                  },
+                },
+              ],
+              isStxEnabled: false,
+            },
+          );
+          controller.stopAllPolling();
+
+          expect(mockMessengerCall).toHaveBeenCalledWith(
+            'SnapController:handleRequest',
+            expect.objectContaining({
+              request: expect.objectContaining({
+                method: 'signAndSendTransaction',
+                params: {
+                  accountId: account.id,
+                  scope: 'xrpl:0',
+                  transaction: txHex,
+                  options: { sourceAssetId: sourceAsset.assetId, destAssetId },
+                },
+              }),
+            }),
+          );
+          expect(result.id).toBe(transactionId);
+          expect(
+            controller.state.txHistory[transactionId].status,
+          ).toMatchObject({
+            status: StatusTypes.PENDING,
+            srcChain: { txHash: transactionId, chainId: ChainId.XRPL },
+          });
+          expect(
+            startPollingForBridgeTxStatusSpy,
+          ).toHaveBeenCalledExactlyOnceWith({
+            bridgeTxMetaId: transactionId,
+          });
+          expect(mockMessengerCall).not.toHaveBeenCalledWith(
+            'BridgeController:trackUnifiedSwapBridgeEvent',
+            UnifiedSwapBridgeEventName.Completed,
+            expect.anything(),
+          );
+
+          await controller._executePoll({ bridgeTxMetaId: transactionId });
+
+          expect(fetchFn).toHaveBeenCalledWith(
+            expect.stringContaining(`srcTxHash=${transactionId}&`),
+            expect.anything(),
+          );
+          expect(
+            controller.state.txHistory[transactionId].status,
+          ).toMatchObject({
+            status: StatusTypes.COMPLETE,
+            srcChain,
+          });
+        },
+      );
+    });
+
     it('does not finalize the quote status at broadcast', async () => {
       mockMessengerCall.mockReturnValueOnce(mockSolanaAccount);
       mockMessengerCall.mockImplementationOnce(vi.fn()); // track event

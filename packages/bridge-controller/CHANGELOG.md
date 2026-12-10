@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add XRPL support for bridge token flows: `isXrplChainId`, `ChainId.XRPL`, native XRP metadata, CAIP/decimal formatting aligned with Bridge API (`xrpl:0`), XRPL in `isNonEvmChainId`, `ALLOWED_BRIDGE_CHAIN_IDS`, and `XrplTradeDataSchema` / `isXrplTrade` / `extractTradeData` for `txJson` / `tx_json` / `tx_blob` payloads ([#12026](https://github.com/MetaMask/core/pull/12026))
+- Add XRPL support for bridge token flows: `isXrplChainId`, `ChainId.XRPL`, native XRP metadata, CAIP/decimal formatting aligned with Bridge API (`xrpl:0`), XRPL in `isNonEvmChainId`, `ALLOWED_BRIDGE_CHAIN_IDS`, XRPL issued-token CAIP-19 formatting, and support for Bridge API `trade.txHex` payloads in quote validation and Snap fee estimation ([#12026](https://github.com/MetaMask/core/pull/12026))
 - Keep XRPL out of `DEFAULT_CHAIN_RANKING` until launch ([#12026](https://github.com/MetaMask/core/pull/12026))
 
 ### Changed
