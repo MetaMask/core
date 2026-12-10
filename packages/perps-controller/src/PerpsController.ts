@@ -3844,6 +3844,9 @@ export class PerpsController extends BaseController<
           ? lighter.accountIndexTestnet
           : lighter.accountIndexMainnet,
         apiKeyIndex: lighter.apiKeyIndex,
+        integratorAccountIndex: lighterIsTestnet
+          ? lighter.integratorAccountIndexTestnet
+          : lighter.integratorAccountIndexMainnet,
       },
     });
     const hasFence = typeof lighterProvider.setAccess === 'function';

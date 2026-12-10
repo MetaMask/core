@@ -2067,6 +2067,15 @@ export type LighterCredentials = {
   accountIndexTestnet?: number;
   accountIndexMainnet?: number;
   /**
+   * MetaMask's Lighter fee collector account index — the integrator the
+   * MetaMask fee accrues to — per network. Fees apply only when the
+   * client configured the index for the network it runs on; the index is
+   * never defaulted, so a collector account charging itself is impossible
+   * unless a client explicitly passes its own.
+   */
+  integratorAccountIndexTestnet?: number;
+  integratorAccountIndexMainnet?: number;
+  /**
    * Preferred trading-key slot (defaults to LIGHTER_DEFAULT_API_KEY_INDEX).
    * Discovery-capable bridges may select another matching or unused slot.
    */
@@ -2190,6 +2199,12 @@ export type OrderFill = {
   orderType?: 'take_profit' | 'stop_loss' | 'liquidation' | 'regular';
   detailedOrderType?: string; // Original order type from exchange
   providerId?: PerpsProviderType; // Multi-provider: which provider this fill occurred on (injected by aggregator)
+  /**
+   * The MetaMask builder/integrator fee portion of `fee`, in the fee
+   * token, when the venue reports it separately from its own fee. Absent
+   * means the venue charged no separate MetaMask fee on this fill.
+   */
+  metamaskFee?: string;
 };
 
 // Parameter interfaces - all fully optional for better UX
@@ -3594,6 +3609,24 @@ export type FeeCalculationResult = {
    * Absent under the same rule as `feeSource`.
    */
   undiscountedMetamaskFeeRate?: number;
+
+  /**
+   * Lowest MetaMask fee rate this placement can be charged, as a decimal.
+   * Some venues guarantee a minimum total (venue fee plus the MetaMask
+   * fee), so a deep discount can price below what the venue allows; the
+   * signing path then charges the floor instead of the resolved rate.
+   * The quote reports the same floor the signing path applies, so the
+   * quoted rate is the rate the order pays. Absent when no floor applies.
+   */
+  metamaskFeeFloorRate?: number;
+
+  /**
+   * Highest MetaMask fee rate this placement can carry, as a decimal —
+   * the venue's or the user's approved maximum, whichever is smaller.
+   * A resolved rate above it is clamped on the wire, so the quote reports
+   * the clamp too. Absent when no cap applies beyond the default fee.
+   */
+  metamaskFeeCapRate?: number;
 
   // Optional detailed breakdown for transparency
   breakdown?: {
