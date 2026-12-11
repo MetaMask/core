@@ -1351,6 +1351,22 @@ describe('MultichainAccountWallet', () => {
       );
     });
 
+    it('rethrows a single group status failure unchanged after alignment work finishes', async () => {
+      const { wallet, providers } = setup({
+        accounts: [[MOCK_WALLET_1_EVM_ACCOUNT], []],
+      });
+      const [, solProvider] = providers;
+      const failure = new Error('Could not settle the group');
+      solProvider.createAccounts.mockImplementationOnce(async () => {
+        solProvider.isAligned.mockImplementationOnce(() => {
+          throw failure;
+        });
+        return [];
+      });
+
+      await expect(wallet.alignAccounts()).rejects.toBe(failure);
+    });
+
     it('reports every group status failure after alignment work finishes', async () => {
       const evmAccount1 = MockAccountBuilder.from(MOCK_WALLET_1_EVM_ACCOUNT)
         .withGroupIndex(1)
