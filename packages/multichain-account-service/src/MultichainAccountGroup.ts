@@ -13,7 +13,10 @@ import { projectLogger as log, createModuleLogger } from './logger.js';
 import type { ServiceState, StateKeys } from './MultichainAccountService.js';
 import type { MultichainAccountWallet } from './MultichainAccountWallet.js';
 import type { Bip44AccountProvider } from './providers/index.js';
-import type { MultichainAccountServiceMessenger } from './types.js';
+import type {
+  MultichainAccountGroupStatus,
+  MultichainAccountServiceMessenger,
+} from './types.js';
 
 export type GroupState =
   ServiceState[StateKeys['entropySource']][StateKeys['groupIndex']];
@@ -47,6 +50,8 @@ export class MultichainAccountGroup<
   readonly #log: Logger;
 
   #initialized = false;
+
+  #lastPublishedStatus: MultichainAccountGroupStatus = 'uninitialized';
 
   constructor({
     groupIndex,
@@ -127,11 +132,40 @@ export class MultichainAccountGroup<
     this.#log('Finished updating group state...');
 
     if (this.#initialized) {
+      this.syncStatus();
+
       this.#messenger.publish(
         'MultichainAccountService:multichainAccountGroupUpdated',
         this,
       );
     }
+  }
+
+  /**
+   * Publishes the derived group status if it changed since the last event.
+   */
+  syncStatus(): void {
+    const { status } = this;
+    if (status !== this.#lastPublishedStatus) {
+      this.#lastPublishedStatus = status;
+      this.#messenger.publish(
+        'MultichainAccountService:groupStatusChange',
+        this.#id,
+        status,
+      );
+    }
+  }
+
+  /**
+   * Gets the current status of this group.
+   *
+   * @returns The group status.
+   */
+  get status(): MultichainAccountGroupStatus {
+    if (!this.#initialized) {
+      return 'uninitialized';
+    }
+    return this.isAligned() ? 'aligned' : 'misaligned';
   }
 
   /**

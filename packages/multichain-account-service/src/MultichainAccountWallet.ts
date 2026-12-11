@@ -157,10 +157,16 @@ export class MultichainAccountWallet<
       group.init(groupState);
 
       this.#accountGroups.set(groupIndex, group);
+      group.syncStatus();
     }
     if (!this.#initialized) {
       this.#initialized = true;
       this.#status = 'ready';
+      this.#messenger.publish(
+        'MultichainAccountService:walletStatusChange',
+        this.id,
+        this.#status,
+      );
     }
 
     this.#log('Finished initializing wallet state...');
@@ -479,8 +485,8 @@ export class MultichainAccountWallet<
   /**
    * Create or update a multichain account group state for a given group index and group state.
    *
-   * @param groupIndex The group's index.
-   * @param groupState The group's state to create or update the group with.
+   * @param groupIndex - The group's index.
+   * @param groupState - The group's state to create or update the group with.
    * @returns The created or updated multichain account group.
    */
   #createOrUpdateMultichainAccountGroup(
@@ -488,6 +494,7 @@ export class MultichainAccountWallet<
     groupState: GroupState,
   ): MultichainAccountGroup<Account> {
     let group = this.#accountGroups.get(groupIndex);
+
     if (group) {
       // NOTE: This will publish an update event automatically.
       group.update(groupState);
@@ -503,6 +510,7 @@ export class MultichainAccountWallet<
       group.init(groupState);
 
       this.#accountGroups.set(groupIndex, group);
+      group.syncStatus();
 
       this.#log(`Group created: [${group.id}]`);
 
@@ -1004,7 +1012,7 @@ export class MultichainAccountWallet<
 
     // We need to run a post-alignment since non-EVM accounts have not
     // been created yet.
-    if (!waitForAllProvidersToFinishCreatingAccounts) {
+    if (!waitForAllProvidersToFinishCreatingAccounts && otherProviders.length) {
       const originalGroups = new Map(
         groups.map((group) => [group.groupIndex, group]),
       );
@@ -1269,6 +1277,7 @@ export class MultichainAccountWallet<
         });
         group.init(groupState);
         this.#accountGroups.set(groupIndex, group);
+        group.syncStatus();
       }
 
       // Align missing accounts from group. This is required to create missing account from non-discovered
