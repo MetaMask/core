@@ -264,8 +264,8 @@ function formatAutorampRoute(
 
 /**
  * A create rejected with 409 because the customer already has an open autoramp
- * for this fiat on a different destination. Carries both routes so the client
- * can tell the user which token the stored route funds.
+ * on a different route. Carries both routes so the client can tell the user
+ * which token the stored route funds.
  */
 export class AutorampDestinationConflictError extends Error {
   /** Id of the stored autoramp that blocked the create. */
