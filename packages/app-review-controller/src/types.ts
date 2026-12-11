@@ -4,11 +4,8 @@ import type {
 } from '@metamask/base-controller';
 import type { Messenger } from '@metamask/messenger';
 
-import type {
-  AppReviewBlocker,
-  AppReviewPromptOutcome,
-  AppReviewTrigger,
-} from './constants.js';
+import type { AppReviewControllerMethodActions } from './AppReviewController-method-action-types.js';
+import type { AppReviewBlocker, AppReviewTrigger } from './constants.js';
 
 export const APP_REVIEW_CONTROLLER_NAME = 'AppReviewController';
 
@@ -58,44 +55,9 @@ export type AppReviewControllerGetStateAction = ControllerGetStateAction<
   AppReviewControllerState
 >;
 
-export type AppReviewControllerRecordTriggerAction = {
-  type: `${typeof APP_REVIEW_CONTROLLER_NAME}:recordTrigger`;
-  handler: (params: { trigger: AppReviewTrigger; dedupeKey: string }) => void;
-};
-
-export type AppReviewControllerRecordBlockerAction = {
-  type: `${typeof APP_REVIEW_CONTROLLER_NAME}:recordBlocker`;
-  handler: (blocker: AppReviewBlocker) => void;
-};
-
-export type AppReviewControllerClaimEligiblePromptAction = {
-  type: `${typeof APP_REVIEW_CONTROLLER_NAME}:claimEligiblePrompt`;
-  handler: (onboardingDate?: number | null) => EligibleReviewPrompt | null;
-};
-
-export type AppReviewControllerRecordPromptOutcomeAction = {
-  type: `${typeof APP_REVIEW_CONTROLLER_NAME}:recordPromptOutcome`;
-  handler: (outcome: AppReviewPromptOutcome) => void;
-};
-
-export type AppReviewControllerRecordSurveyToastShownAction = {
-  type: `${typeof APP_REVIEW_CONTROLLER_NAME}:recordSurveyToastShown`;
-  handler: () => void;
-};
-
-export type AppReviewControllerCanShowSurveyToastAction = {
-  type: `${typeof APP_REVIEW_CONTROLLER_NAME}:canShowSurveyToast`;
-  handler: () => boolean;
-};
-
 export type AppReviewControllerActions =
   | AppReviewControllerGetStateAction
-  | AppReviewControllerRecordTriggerAction
-  | AppReviewControllerRecordBlockerAction
-  | AppReviewControllerClaimEligiblePromptAction
-  | AppReviewControllerRecordPromptOutcomeAction
-  | AppReviewControllerRecordSurveyToastShownAction
-  | AppReviewControllerCanShowSurveyToastAction;
+  | AppReviewControllerMethodActions;
 
 export type AppReviewControllerStateChangeEvent = ControllerStateChangeEvent<
   typeof APP_REVIEW_CONTROLLER_NAME,
