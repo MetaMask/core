@@ -52,6 +52,7 @@ import {
 import * as featureFlagUtils from './utils/feature-flags.js';
 import * as fetchUtils from './utils/fetch.js';
 import { AbortReason } from './utils/metrics/constants.js';
+import * as quoteFeesUtils from './utils/quote-fees.js';
 import { FeatureId } from './validators/feature-flags.js';
 import { validateQuoteResponseV1 } from './validators/quote-response-v1.js';
 import { QuoteStreamCompleteReason } from './validators/quote-stream-complete.js';
@@ -2113,6 +2114,148 @@ describe('BridgeController SSE', function () {
       );
     },
   );
+
+  describe('getShouldWriteQuoteBeforeFees', () => {
+    const setUpPendingL1GasFees = (): (() => void) => {
+      let resolveFees: (fee: string) => void = () => undefined;
+      const fees = new Promise<string>((resolve) => {
+        resolveFees = resolve;
+      });
+      getLayer1GasFeeMock.mockImplementation(async () => await fees);
+      return () => resolveFees('0x1');
+    };
+
+    const streamQuotes = async (
+      controller: BridgeController,
+    ): Promise<void> => {
+      mockFetchFn.mockImplementationOnce(async () =>
+        mockSseEventSource(mockBridgeQuotesNativeErc20V1),
+      );
+      await controller.updateBridgeQuoteRequestParams(
+        quoteRequest,
+        metricsContext,
+      );
+      vi.advanceTimersByTime(1000);
+      await advanceToNthTimerThenFlush();
+      vi.advanceTimersByTime(3000);
+      await flushPromises();
+    };
+
+    it.each([
+      { getShouldWriteQuoteBeforeFees: undefined, quotesBeforeFees: 0 },
+      {
+        getShouldWriteQuoteBeforeFees: (): boolean => true,
+        quotesBeforeFees: 2,
+      },
+    ])(
+      'writes $quotesBeforeFees quotes before fees resolve, then the same quotes with fees',
+      async ({ getShouldWriteQuoteBeforeFees, quotesBeforeFees }) => {
+        await withController(
+          { options: { getShouldWriteQuoteBeforeFees } },
+          async ({ controller }) => {
+            const resolveFees = setUpPendingL1GasFees();
+            await streamQuotes(controller);
+
+            expect(controller.state.quotes).toHaveLength(quotesBeforeFees);
+            expect(
+              controller.state.quotes.some(
+                (quote) => 'l1GasFeesInHexWei' in quote,
+              ),
+            ).toBe(false);
+            expect(controller.state.quotesLoadingStatus).toBe(
+              RequestStatus.LOADING,
+            );
+            expect(controller.state.quotesRefreshCount).toBe(0);
+
+            resolveFees();
+            await flushPromises();
+
+            expect(controller.state.quotes).toStrictEqual(
+              getMockBridgeQuotesNativeErc20V2().map((quote) => ({
+                ...quote,
+                l1GasFeesInHexWei: '0x1',
+                resetApproval: undefined,
+                featureId: FeatureId.UNIFIED_SWAP_BRIDGE,
+              })),
+            );
+            expect(controller.state.quotesLoadingStatus).toBe(
+              RequestStatus.FETCHED,
+            );
+            expect(controller.state.quotesRefreshCount).toBe(1);
+          },
+        );
+      },
+    );
+
+    it('does not patch fees after the stream is aborted', async () => {
+      await withController(
+        { options: { getShouldWriteQuoteBeforeFees: (): boolean => true } },
+        async ({ controller }) => {
+          const resolveFees = setUpPendingL1GasFees();
+          await streamQuotes(controller);
+          controller.stopPollingForQuotes();
+
+          resolveFees();
+          await flushPromises();
+
+          expect(controller.state.quotes).toHaveLength(2);
+          expect(
+            controller.state.quotes.some(
+              (quote) => 'l1GasFeesInHexWei' in quote,
+            ),
+          ).toBe(false);
+        },
+      );
+    });
+
+    it('does not patch fees into quotes that were replaced', async () => {
+      await withController(
+        { options: { getShouldWriteQuoteBeforeFees: (): boolean => true } },
+        async ({ controller }) => {
+          const resolveFees = setUpPendingL1GasFees();
+          await streamQuotes(controller);
+          // @ts-expect-error - update is protected
+          controller.update((state) => {
+            state.quotes = [];
+          });
+
+          resolveFees();
+          await flushPromises();
+
+          expect(controller.state.quotes).toStrictEqual([]);
+          expect(controller.state.quotesLoadingStatus).toBe(
+            RequestStatus.FETCHED,
+          );
+        },
+      );
+    });
+
+    it('keeps the quote without fees when the fee lookup throws', async () => {
+      const appendFeesSpy = vi
+        .spyOn(quoteFeesUtils, 'appendFeesToQuotes')
+        .mockRejectedValue(new Error('fee lookup failed'));
+      const consoleErrorSpy = vi
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      await withController(
+        { options: { getShouldWriteQuoteBeforeFees: (): boolean => true } },
+        async ({ controller }) => {
+          await streamQuotes(controller);
+
+          expect(controller.state.quotes).toHaveLength(2);
+          expect(controller.state.quotesLoadingStatus).toBe(
+            RequestStatus.FETCHED,
+          );
+          expect(consoleErrorSpy).toHaveBeenCalledWith(
+            'Error appending fees to quote',
+            expect.any(Error),
+          );
+        },
+      );
+      appendFeesSpy.mockRestore();
+      consoleErrorSpy.mockRestore();
+    });
+  });
 
   it('should not update state after the stream is aborted during the yield', async () => {
     await withController(
