@@ -1102,7 +1102,10 @@ export function formatNumberWithHermesFallbacks(
       getNumberFormat,
       locale,
       baseOptions,
-      decimal,
+      // The core is a bare number, so apply percent's ×100 here (15 is 1.5K%).
+      baseOptions.style === 'percent'
+        ? { ...decimal, scale: decimal.scale - 2 }
+        : decimal,
       !fixCompact || support.compactNumber,
       fixRounding,
     ));
