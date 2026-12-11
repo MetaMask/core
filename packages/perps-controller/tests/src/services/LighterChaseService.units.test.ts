@@ -141,7 +141,12 @@ describe('Lighter Chase basis-point units with a different policy ceiling', () =
             size: env.intent.originalSize,
             price: isBuy ? '1002' : '998',
             quotedAt: env.intent.startedAt,
-            placement: { phase: 'acknowledged', nonce: 1, txHash: 'aa', expiresAt: 99999 },
+            placement: {
+              phase: 'acknowledged',
+              nonce: 1,
+              txHash: 'aa',
+              expiresAt: 99999,
+            },
             cancellations: [],
             observation: {
               orderId: '9123',
@@ -197,7 +202,12 @@ describe('Lighter Chase basis-point units with a different policy ceiling', () =
           size: env.intent.originalSize,
           price: '1000',
           quotedAt: env.intent.startedAt,
-          placement: { phase: 'acknowledged', nonce: 2, txHash: 'bb', expiresAt: 99999 },
+          placement: {
+            phase: 'acknowledged',
+            nonce: 2,
+            txHash: 'bb',
+            expiresAt: 99999,
+          },
           cancellations: [],
           // No observation — submitted but venue has not confirmed
         },
@@ -226,7 +236,12 @@ describe('Lighter Chase basis-point units with a different policy ceiling', () =
           size: env.intent.originalSize,
           price: '1000',
           quotedAt: env.intent.startedAt,
-          placement: { phase: 'acknowledged', nonce: 3, txHash: 'cc', expiresAt: 99999 },
+          placement: {
+            phase: 'acknowledged',
+            nonce: 3,
+            txHash: 'cc',
+            expiresAt: 99999,
+          },
           cancellations: [],
           observation: {
             orderId: '9125',
@@ -263,7 +278,12 @@ describe('Lighter Chase basis-point units with a different policy ceiling', () =
           size: '0.019',
           price: '1005',
           quotedAt: env.intent.startedAt,
-          placement: { phase: 'acknowledged', nonce: 4, txHash: 'dd', expiresAt: 99999 },
+          placement: {
+            phase: 'acknowledged',
+            nonce: 4,
+            txHash: 'dd',
+            expiresAt: 99999,
+          },
           cancellations: [
             {
               phase: 'acknowledged',
@@ -286,7 +306,12 @@ describe('Lighter Chase basis-point units with a different policy ceiling', () =
           size: '0.009',
           price: '1010',
           quotedAt: env.intent.startedAt + 1000,
-          placement: { phase: 'acknowledged', nonce: 6, txHash: 'df', expiresAt: 99999 },
+          placement: {
+            phase: 'acknowledged',
+            nonce: 6,
+            txHash: 'df',
+            expiresAt: 99999,
+          },
           cancellations: [],
           observation: {
             orderId: '9128',
@@ -308,23 +333,28 @@ describe('Lighter Chase basis-point units with a different policy ceiling', () =
     expect(result.restingOrderId).toBeNull();
   });
 
-  it('reports a terminal child with null restingOrderId even when the chase never rested', () => {
+  it('reports a terminal child that was observed (even only terminal) as having rested', () => {
     const env = fixture(true);
     const record: LighterChaseRecord = {
       intent: env.intent,
-      status: 'failed',
+      status: 'canceled',
       repricings: 0,
       lastTickAt: env.intent.startedAt,
       executedSize: '0',
       executedNotional: '0',
-      stopReason: 'failed',
+      stopReason: 'canceled',
       children: [
         {
           clientOrderId: '127',
           size: '0.019',
           price: '1000',
           quotedAt: env.intent.startedAt,
-          placement: { phase: 'acknowledged', nonce: 5, txHash: 'ee', expiresAt: 99999 },
+          placement: {
+            phase: 'acknowledged',
+            nonce: 5,
+            txHash: 'ee',
+            expiresAt: 99999,
+          },
           cancellations: [
             {
               phase: 'failed',
@@ -347,9 +377,11 @@ describe('Lighter Chase basis-point units with a different policy ceiling', () =
 
     const result = toLighterChaseOrder(record);
 
-    // This child's only observation is terminal — the chase never rested
-    expect(result.restingPrice).toBeUndefined();
-    expect(result.distanceChasedBps).toBeUndefined();
+    // The child was observed on the venue (even as terminal), so it counts as rested.
+    // Keep the last chased price per the contract.
+    expect(result.restingPrice).toBe('1000');
+    expect(result.distanceChasedBps).toBe(0);
+    // Terminal child: no current resting order
     expect(result.restingOrderId).toBeNull();
   });
 

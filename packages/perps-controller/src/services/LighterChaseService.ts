@@ -1484,11 +1484,14 @@ export function toLighterChaseOrder(record: LighterChaseRecord): ChaseOrder {
   const adverse = intent.isBuy
     ? amount(price).minus(arrival)
     : arrival.minus(amount(price));
-  // The chase has rested if any child was ever observed as non-terminal;
-  // a submitted child awaiting its first venue observation has not rested.
-  const hasRested = record.children.some(
-    (c) => c.observation && !c.observation.terminal,
-  );
+  // A chase has rested if any child was ever observed on the venue.
+  // A submitted child awaiting its first observation has not rested,
+  // even if the dispatch was acknowledged; cancelled or filled children
+  // keep their last chased price.
+  const hasRested = record.children.some((child) => child.observation);
+  // Whether the last child is terminal, only relevant when hasRested is true.
+  const lastChildTerminal = hasRested && child?.observation?.terminal === true;
+  const lastChildOrderId = child?.observation?.orderId ?? null;
   // Derived from the durable dispatch, never from the free-form error.
   const cancellation = child?.cancellations.at(-1);
   let cancellationFailure: ChaseOrder['cancellationFailure'];
@@ -1534,11 +1537,7 @@ export function toLighterChaseOrder(record: LighterChaseRecord): ChaseOrder {
             .toNumber(),
         }
       : {}),
-    restingOrderId: hasRested
-      ? child?.observation?.terminal
-        ? null
-        : (child?.observation?.orderId ?? null)
-      : null,
+    restingOrderId: lastChildTerminal ? null : lastChildOrderId,
     maxDistanceBps: intent.maxDistanceBps,
     repricings: record.repricings,
     startedAt: intent.startedAt,
