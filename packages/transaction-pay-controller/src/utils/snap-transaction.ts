@@ -17,7 +17,7 @@ import type {
   TransactionPayControllerMessenger,
 } from '../types.js';
 import type { AssetAccount } from './account.js';
-import { getAssetInfo, getEvmAsset, isPerpsBalanceAsset } from './token.js';
+import { getAssetInfo, isNonEvmAsset } from './token.js';
 
 /**
  * How long to wait for the account Snap to report a broadcast transaction
@@ -69,10 +69,7 @@ type SnapFeeResponse = {
 export function isSnapQuoteRequest(
   request: Pick<QuoteRequest, 'sourceAssetId'>,
 ): boolean {
-  return (
-    !getEvmAsset(request.sourceAssetId) &&
-    !isPerpsBalanceAsset(request.sourceAssetId)
-  );
+  return isNonEvmAsset(request.sourceAssetId);
 }
 
 /**

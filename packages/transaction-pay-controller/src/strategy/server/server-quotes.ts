@@ -402,6 +402,7 @@ async function buildServerQuoteRequest(
   // Lighter takes the account index as the recipient, not an address.
   const recipient =
     lighter?.recipient ??
+    getNonEvmTargetRecipient(messenger, normalizedRequest, executionAccount) ??
     (await resolveQuoteRecipient({
       messenger,
       request: {
