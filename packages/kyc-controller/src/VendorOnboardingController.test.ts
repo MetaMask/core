@@ -335,6 +335,85 @@ describe('VendorOnboardingController', () => {
       });
     });
 
+    it('marks stepReadFailed when a step read fails and clears it on the next success', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep
+          .mockRejectedValueOnce(new Error('offline'))
+          .mockResolvedValueOnce({
+            step: { id: 'terms' },
+            status: 'none',
+            sessionId: null,
+            reasons: [],
+          });
+
+        await expect(
+          controller.refreshStep({ vendor: 'kalshi' }),
+        ).rejects.toThrow('offline');
+        expect(controller.state.vendors.kalshi?.stepReadFailed).toBe(true);
+        expect(controller.state.vendors.kalshi?.step).toBeNull();
+
+        await controller.refreshStep({ vendor: 'kalshi' });
+        expect(controller.state.vendors.kalshi?.stepReadFailed).toBeUndefined();
+        expect(controller.state.vendors.kalshi?.step).toStrictEqual({
+          id: 'terms',
+        });
+      });
+    });
+
+    it('keeps the saved step while marking stepReadFailed when a later read fails', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep
+          .mockResolvedValueOnce({
+            step: { id: 'terms' },
+            status: 'none',
+            sessionId: null,
+            reasons: [],
+          })
+          .mockRejectedValueOnce(new Error('offline'));
+
+        await controller.refreshStep({ vendor: 'kalshi' });
+        await expect(
+          controller.refreshStep({ vendor: 'kalshi' }),
+        ).rejects.toThrow('offline');
+        expect(controller.state.vendors.kalshi?.step).toStrictEqual({
+          id: 'terms',
+        });
+        expect(controller.state.vendors.kalshi?.stepReadFailed).toBe(true);
+      });
+    });
+
+    it('does not set stepReadFailed when a silent refresh fails', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep.mockRejectedValueOnce(new Error('offline'));
+
+        await expect(
+          controller.refreshStep({ vendor: 'kalshi', silent: true }),
+        ).rejects.toThrow('offline');
+        expect(controller.state.vendors.kalshi?.stepReadFailed).toBeUndefined();
+      });
+    });
+
+    it('does not persist stepReadFailed', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep.mockRejectedValueOnce(new Error('offline'));
+
+        await expect(
+          controller.refreshStep({ vendor: 'kalshi' }),
+        ).rejects.toThrow('offline');
+        expect(controller.state.vendors.kalshi?.stepReadFailed).toBe(true);
+
+        const persisted = deriveStateFromMetadata(
+          controller.state,
+          controller.metadata,
+          'persist',
+        );
+        expect(
+          (persisted.vendors as Record<string, Record<string, unknown>>).kalshi
+            ?.stepReadFailed,
+        ).toBeUndefined();
+      });
+    });
+
     it('shares one request between overlapping reads', async () => {
       await withController(async ({ controller, handlers }) => {
         let answer: (info: KycStepInfo) => void = () => undefined;
