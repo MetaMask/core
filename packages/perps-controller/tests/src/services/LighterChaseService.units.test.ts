@@ -141,8 +141,15 @@ describe('Lighter Chase basis-point units with a different policy ceiling', () =
             size: env.intent.originalSize,
             price: isBuy ? '1002' : '998',
             quotedAt: env.intent.startedAt,
-            placement: { phase: 'prepared' },
+            placement: { phase: 'acknowledged', nonce: 1, txHash: 'aa', expiresAt: 99999 },
             cancellations: [],
+            observation: {
+              orderId: '9123',
+              terminal: false,
+              filledSize: '0',
+              filledNotional: '0',
+              remainingSize: env.intent.originalSize,
+            },
           },
         ],
       };
@@ -150,8 +157,202 @@ describe('Lighter Chase basis-point units with a different policy ceiling', () =
       const result = toLighterChaseOrder(record);
 
       expect(result.distanceChasedBps).toBe(20);
+      expect(result.restingPrice).toBe(isBuy ? '1002' : '998');
+      expect(result.restingOrderId).toBe('9123');
     },
   );
+  it('omits restingPrice and distanceChasedBps when the chase has never rested (no children)', () => {
+    const env = fixture(true);
+    const record: LighterChaseRecord = {
+      intent: env.intent,
+      status: 'termination_pending',
+      repricings: 0,
+      lastTickAt: env.intent.startedAt,
+      executedSize: '0',
+      executedNotional: '0',
+      children: [],
+      stopReason: 'failed',
+      error: 'Lighter Chase placement failed before any child',
+    };
+
+    const result = toLighterChaseOrder(record);
+
+    expect(result.restingPrice).toBeUndefined();
+    expect(result.distanceChasedBps).toBeUndefined();
+    expect(result.restingOrderId).toBeNull();
+  });
+
+  it('omits restingPrice and distanceChasedBps when a child exists but has not been observed yet', () => {
+    const env = fixture(true);
+    const record: LighterChaseRecord = {
+      intent: env.intent,
+      status: 'active',
+      repricings: 0,
+      lastTickAt: env.intent.startedAt,
+      executedSize: '0',
+      executedNotional: '0',
+      children: [
+        {
+          clientOrderId: '124',
+          size: env.intent.originalSize,
+          price: '1000',
+          quotedAt: env.intent.startedAt,
+          placement: { phase: 'acknowledged', nonce: 2, txHash: 'bb', expiresAt: 99999 },
+          cancellations: [],
+          // No observation — submitted but venue has not confirmed
+        },
+      ],
+    };
+
+    const result = toLighterChaseOrder(record);
+
+    expect(result.restingPrice).toBeUndefined();
+    expect(result.distanceChasedBps).toBeUndefined();
+    expect(result.restingOrderId).toBeNull();
+  });
+
+  it('includes restingPrice and distanceChasedBps when a child is currently resting (non-terminal observation)', () => {
+    const env = fixture(true);
+    const record: LighterChaseRecord = {
+      intent: env.intent,
+      status: 'active',
+      repricings: 0,
+      lastTickAt: env.intent.startedAt,
+      executedSize: '0',
+      executedNotional: '0',
+      children: [
+        {
+          clientOrderId: '125',
+          size: env.intent.originalSize,
+          price: '1000',
+          quotedAt: env.intent.startedAt,
+          placement: { phase: 'acknowledged', nonce: 3, txHash: 'cc', expiresAt: 99999 },
+          cancellations: [],
+          observation: {
+            orderId: '9125',
+            terminal: false,
+            filledSize: '0',
+            filledNotional: '0',
+            remainingSize: env.intent.originalSize,
+          },
+        },
+      ],
+    };
+
+    const result = toLighterChaseOrder(record);
+
+    expect(result.restingPrice).toBe('1000');
+    expect(result.distanceChasedBps).toBe(0);
+    expect(result.restingOrderId).toBe('9125');
+  });
+
+  it('preserves restingPrice from the last child when a previously rested child becomes terminal (fill/cancel)', () => {
+    const env = fixture(true);
+    const record: LighterChaseRecord = {
+      intent: env.intent,
+      status: 'filled',
+      repricings: 1,
+      lastTickAt: env.intent.startedAt + 2000,
+      executedSize: '0.019',
+      executedNotional: '19',
+      stopReason: 'filled',
+      // First child rested (non-terminal), second child is the terminal one
+      children: [
+        {
+          clientOrderId: '126',
+          size: '0.019',
+          price: '1005',
+          quotedAt: env.intent.startedAt,
+          placement: { phase: 'acknowledged', nonce: 4, txHash: 'dd', expiresAt: 99999 },
+          cancellations: [
+            {
+              phase: 'acknowledged',
+              nonce: 5,
+              txHash: 'de',
+              expiresAt: 99999,
+              acknowledged: true,
+            },
+          ],
+          observation: {
+            orderId: '9126',
+            terminal: false,
+            filledSize: '0.01',
+            filledNotional: '10.05',
+            remainingSize: '0.009',
+          },
+        },
+        {
+          clientOrderId: '128',
+          size: '0.009',
+          price: '1010',
+          quotedAt: env.intent.startedAt + 1000,
+          placement: { phase: 'acknowledged', nonce: 6, txHash: 'df', expiresAt: 99999 },
+          cancellations: [],
+          observation: {
+            orderId: '9128',
+            terminal: true,
+            filledSize: '0.009',
+            filledNotional: '9.09',
+            remainingSize: '0',
+          },
+        },
+      ],
+    };
+
+    const result = toLighterChaseOrder(record);
+
+    // Previously rested — keep last chased price from the last child
+    expect(result.restingPrice).toBe('1010');
+    expect(result.distanceChasedBps).toBe(100);
+    // Terminal child: no current resting order
+    expect(result.restingOrderId).toBeNull();
+  });
+
+  it('reports a terminal child with null restingOrderId even when the chase never rested', () => {
+    const env = fixture(true);
+    const record: LighterChaseRecord = {
+      intent: env.intent,
+      status: 'failed',
+      repricings: 0,
+      lastTickAt: env.intent.startedAt,
+      executedSize: '0',
+      executedNotional: '0',
+      stopReason: 'failed',
+      children: [
+        {
+          clientOrderId: '127',
+          size: '0.019',
+          price: '1000',
+          quotedAt: env.intent.startedAt,
+          placement: { phase: 'acknowledged', nonce: 5, txHash: 'ee', expiresAt: 99999 },
+          cancellations: [
+            {
+              phase: 'failed',
+              rejected: true,
+              nonce: 6,
+              txHash: 'ff',
+              expiresAt: 99999,
+            },
+          ],
+          observation: {
+            orderId: '9127',
+            terminal: true,
+            filledSize: '0',
+            filledNotional: '0',
+            remainingSize: '0.019',
+          },
+        },
+      ],
+    };
+
+    const result = toLighterChaseOrder(record);
+
+    // This child's only observation is terminal — the chase never rested
+    expect(result.restingPrice).toBeUndefined();
+    expect(result.distanceChasedBps).toBeUndefined();
+    expect(result.restingOrderId).toBeNull();
+  });
+
   it.each([true, false])(
     'rejects a 20 bps initial quote beyond a 10 bps distance for buy=%s',
     async (isBuy) => {
