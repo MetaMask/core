@@ -29,11 +29,6 @@
       "count": 2
     }
   },
-  "packages/account-tree-controller/src/rules/entropy.test.ts": {
-    "TS2322": {
-      "count": 6
-    }
-  },
   "packages/account-tree-controller/src/rules/keyring.test.ts": {
     "TS2741": {
       "count": 4
