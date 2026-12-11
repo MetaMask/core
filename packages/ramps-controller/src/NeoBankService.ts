@@ -23,6 +23,10 @@ import type {
   UsBankDepositInstructions,
   UsBankDepositRail,
 } from './autoramp-types.js';
+import {
+  readAutorampDestination,
+  readAutorampSourceCurrency,
+} from './autorampAccount.js';
 import type { NeoBankServiceMethodActions } from './NeoBankService-method-action-types.js';
 import { RAMPS_SDK_VERSION, RampsEnvironment } from './RampsService.js';
 import { WalletRegistrationService } from './wallet-registration-service.js';
@@ -157,6 +161,18 @@ export type NeoBankAutorampResponse = {
   };
   // eslint-disable-next-line @typescript-eslint/naming-convention -- MoonPay API field
   deposit_rails?: unknown[];
+  /**
+   * Source fiat of the route. MoonPay lists the create's source currencies, a
+   * fiat entry carrying the code core stores as the route's source currency.
+   */
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- MoonPay API field
+  source_currencies?: { type?: string; code?: string }[];
+  /**
+   * Token and chain the autoramp delivers to. The proxy compares this pair on
+   * create, so it is the authoritative destination of a stored route.
+   */
+  // eslint-disable-next-line @typescript-eslint/naming-convention -- MoonPay API field
+  destination_currency?: { token?: string; blockchain?: string };
   /**
    * Reference senders must include on transfers when the autoramp uses
    * pay-by-reference. Absent or null otherwise.
@@ -398,6 +414,8 @@ export function mapNeoBankAutorampToRemoteSnapshot(
   const hasDepositRails =
     Array.isArray(depositRails) && depositRails.length > 0;
   const currency = readDepositRailCurrency(depositRails);
+  const sourceCurrency = readAutorampSourceCurrency(response.source_currencies);
+  const destination = readAutorampDestination(response.destination_currency);
   const depositRailsSummary: AutorampDepositRailsSummary | undefined =
     hasDepositRails || response.status === 'Approved'
       ? {
@@ -416,6 +434,8 @@ export function mapNeoBankAutorampToRemoteSnapshot(
         : (response.recipient_account?.address ?? response.recipient?.address),
     status: response.status,
     depositRailsSummary,
+    ...(sourceCurrency ? { sourceCurrency } : {}),
+    ...(destination ? { destination } : {}),
   };
 }
 

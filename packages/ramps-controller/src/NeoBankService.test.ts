@@ -130,6 +130,37 @@ describe('NeoBankService', () => {
       });
     });
 
+    it('maps the source fiat and destination of the route', () => {
+      expect(
+        mapNeoBankAutorampToRemoteSnapshot({
+          id: 'ar-1',
+          status: 'Approved',
+          source_currencies: [
+            { type: 'Crypto', code: 'USDC' },
+            { type: 'Fiat', code: ' eur ' },
+          ],
+          destination_currency: {
+            type: 'Crypto',
+            token: ' USDC ',
+            blockchain: ' Monad ',
+          },
+        }),
+      ).toMatchObject({
+        sourceCurrency: 'EUR',
+        destination: { token: 'USDC', blockchain: 'Monad' },
+      });
+    });
+
+    it('leaves the route off the snapshot when the body omits it', () => {
+      const snapshot = mapNeoBankAutorampToRemoteSnapshot({
+        id: 'ar-1',
+        status: 'Approved',
+      });
+
+      expect(snapshot).not.toHaveProperty('sourceCurrency');
+      expect(snapshot).not.toHaveProperty('destination');
+    });
+
     it('falls back to recipient_account.address when wallet_address is absent', () => {
       expect(
         mapNeoBankAutorampToRemoteSnapshot({
