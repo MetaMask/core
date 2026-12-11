@@ -332,6 +332,7 @@ function setup({
     };
     // eslint-disable-next-line @typescript-eslint/naming-convention
     MultichainAccountService: {
+      getMultichainAccountWallets: Mock;
       removeMultichainAccountWallet: Mock;
     };
     // eslint-disable-next-line @typescript-eslint/naming-convention
@@ -366,6 +367,17 @@ function setup({
     },
     MultichainAccountService: {
       removeMultichainAccountWallet: vi.fn().mockResolvedValue(undefined),
+      // Default: wallets are ready, and groups have no record yet (fall back to
+      // 'uninitialized'). Individual tests can override via mockReturnValue.
+      getMultichainAccountWallets: vi.fn().mockImplementation(() =>
+        mocks.KeyringController.keyrings
+          .filter((keyring) => keyring.type === KeyringTypes.hd)
+          .map((keyring) => ({
+            entropySource: keyring.metadata.id,
+            status: 'ready',
+            getMultichainAccountGroup: vi.fn().mockReturnValue(undefined),
+          })),
+      ),
     },
     AccountsController: {
       accounts,
@@ -391,6 +403,11 @@ function setup({
       }),
     },
   };
+
+  messenger.registerActionHandler(
+    'MultichainAccountService:getMultichainAccountWallets',
+    mocks.MultichainAccountService.getMultichainAccountWallets,
+  );
 
   if (accounts) {
     mocks.AccountsController.listMultichainAccounts.mockImplementation(
@@ -890,6 +907,7 @@ describe('AccountTreeController', () => {
                 [expectedWalletId1Group]: {
                   id: expectedWalletId1Group,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   accounts: [MOCK_HD_ACCOUNT_1.id],
                   metadata: {
                     name: 'Account 1',
@@ -917,6 +935,7 @@ describe('AccountTreeController', () => {
                 [expectedWalletId2Group1]: {
                   id: expectedWalletId2Group1,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   accounts: [MOCK_HD_ACCOUNT_2.id],
                   metadata: {
                     name: 'Account 1', // Updated: per-wallet numbering (wallet 2, account 1)
@@ -931,6 +950,7 @@ describe('AccountTreeController', () => {
                 [expectedWalletId2Group2]: {
                   id: expectedWalletId2Group2,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   accounts: [MOCK_SNAP_ACCOUNT_1.id],
                   metadata: {
                     name: 'Account 2', // Updated: per-wallet sequential numbering (wallet 2, account 2)
@@ -1355,6 +1375,154 @@ describe('AccountTreeController', () => {
       expect(groupIds[1]).toBe(toMultichainAccountGroupId(walletId, 1));
       expect(groupIds[2]).toBe(toMultichainAccountGroupId(walletId, 2));
     });
+
+    it('does not expose the wallet before the controller is initialized', () => {
+      const { controller } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+
+      expect(
+        controller.getAccountWalletObject(MOCK_PREPOPULATED_WALLET_ID),
+      ).toBeUndefined();
+    });
+
+    it('reads wallet status from the service when it is already initialized', () => {
+      const { controller, mocks } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+
+      mocks.MultichainAccountService.getMultichainAccountWallets.mockReturnValue(
+        [
+          {
+            entropySource: MOCK_HD_KEYRING_1.metadata.id,
+            status: 'in-progress:alignment',
+            getMultichainAccountGroup: vi.fn().mockReturnValue(undefined),
+          },
+        ],
+      );
+
+      controller.init();
+
+      const walletId = MOCK_PREPOPULATED_WALLET_ID;
+      expect(controller.state.accountTree.wallets[walletId]?.status).toBe(
+        'in-progress:alignment',
+      );
+    });
+
+    it('falls back to uninitialized for wallet when the service has no record yet', () => {
+      const { controller, mocks } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+
+      mocks.MultichainAccountService.getMultichainAccountWallets.mockReturnValue(
+        [],
+      );
+
+      controller.init();
+
+      const walletId = MOCK_PREPOPULATED_WALLET_ID;
+      expect(controller.state.accountTree.wallets[walletId]?.status).toBe(
+        'uninitialized',
+      );
+    });
+
+    it.each(['aligned', 'misaligned'] as const)(
+      'recovers uninitialized wallet and group statuses when the service initializes a %s group',
+      (status) => {
+        const { controller, mocks, messenger } = setup({
+          accounts: [MOCK_HD_ACCOUNT_1],
+          keyrings: [MOCK_HD_KEYRING_1],
+        });
+        mocks.MultichainAccountService.getMultichainAccountWallets.mockReturnValue(
+          [],
+        );
+        controller.init();
+        expect(
+          controller.state.accountTree.wallets[MOCK_PREPOPULATED_WALLET_ID],
+        ).toMatchObject({
+          status: 'uninitialized',
+          groups: { [MOCK_PREPOPULATED_GROUP_ID]: { status: 'uninitialized' } },
+        });
+
+        messenger.publish(
+          'MultichainAccountService:groupStatusChange',
+          MOCK_PREPOPULATED_GROUP_ID,
+          status,
+        );
+        messenger.publish(
+          'MultichainAccountService:walletStatusChange',
+          MOCK_PREPOPULATED_WALLET_ID,
+          'ready',
+        );
+
+        expect(
+          controller.state.accountTree.wallets[MOCK_PREPOPULATED_WALLET_ID],
+        ).toMatchObject({
+          status: 'ready',
+          groups: { [MOCK_PREPOPULATED_GROUP_ID]: { status } },
+        });
+      },
+    );
+
+    it('reads group status from the service when it is already initialized', () => {
+      const { controller, mocks } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+
+      // Simulate the service having already initialized and the group being aligned.
+      mocks.MultichainAccountService.getMultichainAccountWallets.mockReturnValue(
+        [
+          {
+            entropySource: MOCK_HD_KEYRING_1.metadata.id,
+            status: 'ready',
+            getMultichainAccountGroup: vi
+              .fn()
+              .mockReturnValue({ status: 'aligned' }),
+          },
+        ],
+      );
+
+      controller.init();
+
+      const groupId = MOCK_PREPOPULATED_GROUP_ID;
+      const walletId = MOCK_PREPOPULATED_WALLET_ID;
+      expect(
+        controller.state.accountTree.wallets[walletId]?.groups[groupId],
+      ).toMatchObject({ status: 'aligned' });
+    });
+
+    it('falls back to uninitialized when the service has no record for the group yet', () => {
+      const { controller } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      // Default setup returns undefined for getMultichainAccountGroup — fallback should apply.
+      controller.init();
+
+      const groupId = MOCK_PREPOPULATED_GROUP_ID;
+      const walletId = MOCK_PREPOPULATED_WALLET_ID;
+      expect(
+        controller.state.accountTree.wallets[walletId]?.groups[groupId],
+      ).toMatchObject({ status: 'uninitialized' });
+    });
+
+    it('throws when MultichainAccountService:getMultichainAccountWallets is not registered', () => {
+      const { controller, messenger } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      messenger.unregisterActionHandler(
+        'MultichainAccountService:getMultichainAccountWallets',
+      );
+
+      expect(() => controller.init()).toThrow(
+        'A handler for MultichainAccountService:getMultichainAccountWallets has not been registered',
+      );
+    });
   });
 
   describe('getAccountGroupObject', () => {
@@ -1708,6 +1876,7 @@ describe('AccountTreeController', () => {
                   id: nonEvmGroupId,
                   type: AccountGroupType.MultichainAccount,
                   accounts: [MOCK_TRX_ACCOUNT_1.id],
+                  status: 'uninitialized',
                   metadata: {
                     name: 'Tron Group',
                     entropy: { groupIndex: 0 },
@@ -1765,6 +1934,7 @@ describe('AccountTreeController', () => {
                 [emptyGroupId]: {
                   id: emptyGroupId,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   accounts: [],
                   metadata: {
                     name: 'Empty Group',
@@ -1915,6 +2085,7 @@ describe('AccountTreeController', () => {
                 [walletId1Group]: {
                   id: walletId1Group,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   metadata: {
                     name: 'Account 1',
                     entropy: {
@@ -2006,6 +2177,7 @@ describe('AccountTreeController', () => {
                 [walletId1Group2]: {
                   id: walletId1Group2,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   metadata: {
                     name: 'Account 2',
                     entropy: {
@@ -2241,6 +2413,7 @@ describe('AccountTreeController', () => {
                 [walletId1Group]: {
                   id: walletId1Group,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   metadata: {
                     name: 'Account 1',
                     entropy: {
@@ -2392,6 +2565,7 @@ describe('AccountTreeController', () => {
                 [walletId1Group]: {
                   id: walletId1Group,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   metadata: {
                     name: 'Account 1',
                     entropy: {
@@ -2420,6 +2594,7 @@ describe('AccountTreeController', () => {
                 [walletId2Group]: {
                   id: walletId2Group,
                   type: AccountGroupType.MultichainAccount,
+                  status: 'uninitialized',
                   metadata: {
                     name: 'Account 1', // Updated: per-wallet naming (different wallet)
                     entropy: {
@@ -2540,6 +2715,57 @@ describe('AccountTreeController', () => {
       expect(controller.state.accountTree.wallets[walletId]?.status).toBe(
         'ready',
       );
+    });
+  });
+
+  describe('on MultichainAccountService:groupStatusChange', () => {
+    it('updates the group status when the event is published', () => {
+      const { controller, messenger } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      controller.init();
+
+      const walletId = MOCK_PREPOPULATED_WALLET_ID;
+      const groupId = MOCK_PREPOPULATED_GROUP_ID;
+
+      expect(
+        controller.state.accountTree.wallets[walletId]?.groups[groupId],
+      ).toMatchObject({ status: 'uninitialized' });
+
+      messenger.publish(
+        'MultichainAccountService:groupStatusChange',
+        groupId,
+        'in-progress:alignment',
+      );
+      expect(
+        controller.state.accountTree.wallets[walletId]?.groups[groupId],
+      ).toMatchObject({ status: 'in-progress:alignment' });
+
+      messenger.publish(
+        'MultichainAccountService:groupStatusChange',
+        groupId,
+        'aligned',
+      );
+      expect(
+        controller.state.accountTree.wallets[walletId]?.groups[groupId],
+      ).toMatchObject({ status: 'aligned' });
+    });
+
+    it('does nothing when the group ID is unknown', () => {
+      const { controller, messenger } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+      controller.init();
+
+      expect(() =>
+        messenger.publish(
+          'MultichainAccountService:groupStatusChange',
+          'unknown-group-id' as ReturnType<typeof toMultichainAccountGroupId>,
+          'aligned',
+        ),
+      ).not.toThrow();
     });
   });
 
