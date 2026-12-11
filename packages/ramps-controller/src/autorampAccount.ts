@@ -5,12 +5,14 @@
 
 import type {
   AutorampDepositRailsSummary,
+  AutorampDestination,
   AutorampRemoteSnapshot,
 } from './autoramp-types.js';
 import type { NeoBankCustomerAbilities } from './NeoBankService.js';
 
 export type {
   AutorampDepositRailsSummary,
+  AutorampDestination,
   AutorampRemoteSnapshot,
 } from './autoramp-types.js';
 
@@ -55,6 +57,18 @@ export type AutorampAccount = {
   updatedAt: number;
   /** Optional non-PII deposit readiness cache. */
   depositRailsSummary?: AutorampDepositRailsSummary;
+  /**
+   * Source fiat of the route, when the remote named it. Absent when the remote
+   * omitted it, including rows persisted before this change; the fiat then
+   * falls back to `depositRailsSummary.currency`.
+   */
+  sourceCurrency?: string;
+  /**
+   * Token and chain this autoramp delivers to, when the remote named them.
+   * Absent when the remote omitted them, including rows persisted before this
+   * change.
+   */
+  destination?: AutorampDestination;
 };
 
 /**
@@ -67,20 +81,6 @@ export type AutorampAccount = {
  * takes the customer from the id-less caller route.
  */
 export type CreateAutorampRequest = Record<string, unknown>;
-
-/**
- * Crypto token and chain an autoramp delivers to.
- *
- * The {@link RampsController} owns the per-fiat default
- * ({@link getDefaultAutorampDestination}); neobank-proxy enforces the same
- * policy and rejects a mismatch, so the two change together.
- */
-export type AutorampDestination = {
-  /** Crypto token code sent as `destination_currency.token`. */
-  token: string;
-  /** Chain name sent as `destination_currency.blockchain`. */
-  blockchain: string;
-};
 
 /** Destination of BRL and USD autoramps, and of fiats with no default yet. */
 const MUSD_ON_MONAD: AutorampDestination = {
@@ -117,6 +117,180 @@ export function getDefaultAutorampDestination(
     DEFAULT_AUTORAMP_DESTINATIONS[sourceCurrencyCode.toUpperCase()] ??
     MUSD_ON_MONAD
   );
+}
+
+/**
+ * Reads the source fiat of an autoramp route from a MoonPay `source_currencies`
+ * value: the first Fiat entry's code, trimmed and uppercased. Uppercase matches
+ * the codes the deposit-rail summary uses, so both read the same way.
+ *
+ * @param sourceCurrencies - MoonPay `source_currencies` value.
+ * @returns The fiat code, or undefined when no Fiat entry carries a code.
+ */
+export function readAutorampSourceCurrency(
+  sourceCurrencies: unknown,
+): string | undefined {
+  if (!Array.isArray(sourceCurrencies)) {
+    return undefined;
+  }
+  for (const currency of sourceCurrencies) {
+    if (currency === null || typeof currency !== 'object') {
+      continue;
+    }
+    const record = currency as { type?: unknown; code?: unknown };
+    if (record.type !== 'Fiat' || typeof record.code !== 'string') {
+      continue;
+    }
+    const code = record.code.trim();
+    if (code.length > 0) {
+      return code.toUpperCase();
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Reads the destination of an autoramp route from a MoonPay
+ * `destination_currency` value. Both the token and the chain are required; the
+ * case is preserved because the value is stored as the remote named it.
+ *
+ * @param destinationCurrency - MoonPay `destination_currency` value.
+ * @returns The destination, or undefined when the token or chain is missing.
+ */
+export function readAutorampDestination(
+  destinationCurrency: unknown,
+): AutorampDestination | undefined {
+  if (destinationCurrency === null || typeof destinationCurrency !== 'object') {
+    return undefined;
+  }
+  const { token, blockchain } = destinationCurrency as {
+    token?: unknown;
+    blockchain?: unknown;
+  };
+  if (typeof token !== 'string' || typeof blockchain !== 'string') {
+    return undefined;
+  }
+  const trimmedToken = token.trim();
+  const trimmedBlockchain = blockchain.trim();
+  if (trimmedToken.length === 0 || trimmedBlockchain.length === 0) {
+    return undefined;
+  }
+  return { token: trimmedToken, blockchain: trimmedBlockchain };
+}
+
+/**
+ * Normalises a stored or requested fiat code for comparison.
+ *
+ * @param code - Fiat code.
+ * @returns Lowercased code, or undefined when missing or blank.
+ */
+function normalizeRouteFiat(code: string | undefined): string | undefined {
+  const normalized = code?.trim().toLowerCase();
+  return normalized ? normalized : undefined;
+}
+
+/**
+ * Normalises a stored or requested destination for comparison.
+ *
+ * @param destination - Token and chain.
+ * @returns Lowercased token and chain, or undefined unless both are present.
+ */
+function normalizeRouteDestination(
+  destination: AutorampDestination | undefined,
+): { token: string; blockchain: string } | undefined {
+  const token = destination?.token.trim().toLowerCase();
+  const blockchain = destination?.blockchain.trim().toLowerCase();
+  return token && blockchain ? { token, blockchain } : undefined;
+}
+
+/**
+ * Whether a stored autoramp serves a requested route. The route identity is the
+ * `(fiat, destination)` pair, and an unknown value matches: a missing stored
+ * value (a row persisted before the cursor carried the route) and a missing
+ * requested value both match anything.
+ *
+ * @param stored - Stored route fields, e.g. an {@link AutorampAccount}.
+ * @param requested - Route the caller asked for.
+ * @returns Whether the stored route can serve the request.
+ */
+export function autorampRouteMatches(
+  stored: Pick<
+    AutorampAccount,
+    'sourceCurrency' | 'destination' | 'depositRailsSummary'
+  >,
+  requested: Pick<AutorampAccount, 'sourceCurrency' | 'destination'>,
+): boolean {
+  const storedFiat = normalizeRouteFiat(
+    stored.sourceCurrency ?? stored.depositRailsSummary?.currency,
+  );
+  const requestedFiat = normalizeRouteFiat(requested.sourceCurrency);
+  if (storedFiat && requestedFiat && storedFiat !== requestedFiat) {
+    return false;
+  }
+
+  const storedDestination = normalizeRouteDestination(stored.destination);
+  const requestedDestination = normalizeRouteDestination(requested.destination);
+  if (
+    storedDestination &&
+    requestedDestination &&
+    (storedDestination.token !== requestedDestination.token ||
+      storedDestination.blockchain !== requestedDestination.blockchain)
+  ) {
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * Formats a route for the conflict message. The fiat is named, the destination
+ * is named only when it is known.
+ *
+ * @param route - Stored or requested route.
+ * @returns Human-readable route.
+ */
+function formatAutorampRoute(
+  route: Pick<AutorampAccount, 'sourceCurrency' | 'destination'>,
+): string {
+  const fiat = route.sourceCurrency?.trim().toUpperCase() || 'an unknown fiat';
+  const destination = readAutorampDestination(route.destination);
+  return `${fiat} to ${
+    destination
+      ? `${destination.token} on ${destination.blockchain}`
+      : 'an unknown destination'
+  }`;
+}
+
+/**
+ * A create rejected with 409 because the customer already has an open autoramp
+ * for this fiat on a different destination. Carries both routes so the client
+ * can tell the user which token the stored route funds.
+ */
+export class AutorampDestinationConflictError extends Error {
+  /** Id of the stored autoramp that blocked the create. */
+  readonly existingAutorampId: string;
+
+  /** Route of the stored autoramp, as far as the cursor knows it. */
+  readonly existing: Pick<AutorampAccount, 'sourceCurrency' | 'destination'>;
+
+  /** Route the rejected create asked for. */
+  readonly requested: Pick<AutorampAccount, 'sourceCurrency' | 'destination'>;
+
+  constructor(options: {
+    existingAutorampId: string;
+    existing: Pick<AutorampAccount, 'sourceCurrency' | 'destination'>;
+    requested: Pick<AutorampAccount, 'sourceCurrency' | 'destination'>;
+  }) {
+    super(
+      `Autoramp creation returned HTTP 409 (already exists): autoramp ${options.existingAutorampId} is ${formatAutorampRoute(
+        options.existing,
+      )}, but the request is ${formatAutorampRoute(options.requested)}.`,
+    );
+    this.name = 'AutorampDestinationConflictError';
+    this.existingAutorampId = options.existingAutorampId;
+    this.existing = options.existing;
+    this.requested = options.requested;
+  }
 }
 
 /**
@@ -440,6 +614,8 @@ export function normalizeAutorampStatus(
  * @param input.walletAddress - Destination wallet address.
  * @param input.status - Optional remote status (defaults to Authorized).
  * @param input.depositRailsSummary - Optional non-PII deposit readiness cache.
+ * @param input.sourceCurrency - Optional source fiat of the route.
+ * @param input.destination - Optional destination token and chain.
  * @param input.updatedAt - Optional epoch ms timestamp (defaults to now).
  * @returns A new {@link AutorampAccount}.
  */
@@ -449,11 +625,15 @@ export function createAutorampAccount(input: {
   walletAddress: string;
   status?: AutorampStatus | string;
   depositRailsSummary?: AutorampDepositRailsSummary;
+  sourceCurrency?: string;
+  destination?: AutorampDestination;
   updatedAt?: number;
 }): AutorampAccount {
   const status = normalizeAutorampStatus(
     input.status ?? AutorampStatus.Authorized,
   );
+  const sourceCurrency = input.sourceCurrency?.trim();
+  const destination = readAutorampDestination(input.destination);
   return {
     id: input.id,
     customerId: input.customerId,
@@ -462,6 +642,8 @@ export function createAutorampAccount(input: {
     lastSeenStatus: status,
     updatedAt: input.updatedAt ?? Date.now(),
     depositRailsSummary: input.depositRailsSummary,
+    ...(sourceCurrency ? { sourceCurrency } : {}),
+    ...(destination ? { destination } : {}),
   };
 }
 
@@ -511,6 +693,8 @@ export function applyAutorampRemoteStatus(
       walletAddress: remote.walletAddress ?? '',
       status: remoteStatus,
       depositRailsSummary: remote.depositRailsSummary,
+      sourceCurrency: remote.sourceCurrency,
+      destination: remote.destination,
     });
     return {
       account,
@@ -526,6 +710,13 @@ export function applyAutorampRemoteStatus(
     statusChanged &&
     local.notifiedForStatus !== remoteStatus &&
     NOTABLE_AUTORAMP_STATUSES.has(remoteStatus);
+  // A blank or missing remote route field means "not supplied": the proxy
+  // omits the route on partial pushes, so keep the local value rather than
+  // wiping it. Same rule as the identity fields below.
+  const remoteSourceCurrency = remote.sourceCurrency?.trim();
+  const sourceCurrency = remoteSourceCurrency || local.sourceCurrency;
+  const destination =
+    readAutorampDestination(remote.destination) ?? local.destination;
 
   const account: AutorampAccount = {
     ...local,
@@ -548,6 +739,8 @@ export function applyAutorampRemoteStatus(
       local.depositRailsSummary,
       remote.depositRailsSummary,
     ),
+    ...(sourceCurrency ? { sourceCurrency } : {}),
+    ...(destination ? { destination } : {}),
   };
 
   return {
