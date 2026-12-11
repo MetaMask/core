@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Migrate this package from the `eth-json-rpc-infura` repository into the core monorepo ([#0000](https://github.com/MetaMask/core/pull/0000))
+- Migrate this package from the `eth-json-rpc-infura` repository into the core monorepo ([#12116](https://github.com/MetaMask/core/pull/12116))
   - See the [old changelog](https://github.com/MetaMask/eth-json-rpc-infura/blob/main/CHANGELOG.md) for releases before 11.0.0.
 
 [Unreleased]: https://github.com/MetaMask/core/
