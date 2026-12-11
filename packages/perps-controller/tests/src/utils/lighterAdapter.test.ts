@@ -1024,15 +1024,18 @@ describe('lighterAdapter', () => {
       // Recorded verbatim from GET /api/v1/trades (2026-12-09): the BID
       // side (account 739666) is the taker and pays taker_fee 50 — 0.5
       // bps, the fee a Plus-class account pays. Its account row reports
-      // account kind 0. 158.161580 × 50/1e6 = 0.007908079 → floored to the
-      // ledger's six decimals. The row also carries a live integrator fee
-      // (300 ticks to collector 755668), a separate ledger this adapter
-      // leaves to the integrator-fee work.
+      // account kind 0. The row also carries a live integrator fee (300
+      // ticks to collector 755668) — a separate charge on top of the
+      // venue's own rate, so the fill's fee is the sum the side paid
+      // (158.161580 × 350/1e6 = 0.055356553 → floored to the ledger's six
+      // decimals) and the MetaMask-style integrator portion is surfaced
+      // beside it (158.161580 × 300/1e6 → 0.047448).
       const camelized = convertKeysToCamelCase(
         CAPTURED_MAINNET_50_TICK_TRADE_WIRE,
       ) as LighterRestTrade;
       const fill = adaptFillFromLighterTrade(camelized, 'US100', 739666);
-      expect(fill.fee).toBe('0.007908');
+      expect(fill.fee).toBe('0.055356');
+      expect(fill.metamaskFee).toBe('0.047448');
       expect(fill.feeToken).toBe('USDC');
       expect(fill.side).toBe('buy');
       expect(fill.symbol).toBe('US100');
@@ -1102,6 +1105,37 @@ describe('lighterAdapter', () => {
           28,
         ).fee,
       ).toBe('0');
+      // An integrator fee makes the row a fee row even when the venue's
+      // own rate is zero (account 28 is the ask side, the taker here).
+      expect(() =>
+        adaptFillFromLighterTrade(
+          {
+            ...REAL_TRADE,
+            usdAmount: 'oops',
+            integratorTakerFee: 120,
+          },
+          'SOL',
+          28,
+        ),
+      ).toThrow('Invalid Lighter venue data');
+    });
+
+    it('surfaces the integrator fee the maker side paid from its row', () => {
+      // Account 7 is the bid side; with isMakerAsk false the bid side is
+      // the maker, so the row's integrator maker fee is ours. The venue
+      // charged no maker fee of its own, so the fill's fee is the
+      // integrator charge alone (9.998940 × 120/1e6 → 0.001199).
+      const fill = adaptFillFromLighterTrade(
+        {
+          ...REAL_TRADE,
+          integratorMakerFee: 120,
+          integratorMakerFeeCollectorIndex: 768705,
+        },
+        'SOL',
+        7,
+      );
+      expect(fill.fee).toBe('0.001199');
+      expect(fill.metamaskFee).toBe('0.001199');
     });
 
     it('rejects missing maker role instead of manufacturing neutral history', () => {

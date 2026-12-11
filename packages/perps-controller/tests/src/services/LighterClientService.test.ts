@@ -1436,6 +1436,230 @@ describe('LighterClientService', () => {
       );
     });
   });
+
+  describe('changeAccountTier', () => {
+    it('posts form-encoded account_index and new_tier with the account auth token', async () => {
+      fetchMock.mockResolvedValue(mockJsonResponse({ code: 200 }));
+      await buildService().changeAccountTier(
+        768703,
+        'auth-token',
+        'metamask_base',
+      );
+
+      const [url, init] = fetchMock.mock.calls[0] as [
+        string,
+        { method: string; headers: Record<string, string>; body: string },
+      ];
+      expect(url).toBe(
+        'https://api.testnet.lighter.xyz/api/v1/changeAccountTier',
+      );
+      expect(init.method).toBe('POST');
+      expect(init.headers).toStrictEqual({
+        'content-type': 'application/x-www-form-urlencoded',
+        authorization: 'auth-token',
+      });
+      expect(Object.fromEntries(new URLSearchParams(init.body))).toStrictEqual({
+        account_index: '768703',
+        new_tier: 'metamask',
+      });
+    });
+
+    it('accepts a bare success envelope', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({ code: 200, message: 'ok' }),
+      );
+      expect(
+        await buildService().changeAccountTier(
+          28,
+          'auth-token',
+          'metamask_base',
+        ),
+      ).toBeUndefined();
+    });
+
+    it('preserves the application code on a tier-change rejection', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse(
+          { code: 400, message: 'tier change not permitted' },
+          false,
+          400,
+        ),
+      );
+      await expect(
+        buildService().changeAccountTier(28, 'auth-token', 'metamask_base'),
+      ).rejects.toMatchObject({
+        name: 'LighterApiError',
+        code: 400,
+        message: 'tier change not permitted',
+      });
+    });
+
+    it.each([
+      'standard',
+      'plus',
+      'premium',
+      'metamask_vip',
+      'unknown',
+    ] as const)(
+      'refuses to dispatch a %p request without a confirmed new_tier value',
+      async (tier) => {
+        // The endpoint also moves accounts down: an unconfirmed value must
+        // never reach the venue.
+        await expect(
+          buildService().changeAccountTier(28, 'auth-token', tier),
+        ).rejects.toThrow('refusing to change the account tier');
+        expect(fetchMock).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['a negative account index', -1],
+      ['a fractional account index', 1.5],
+    ])('refuses %s before dispatch', async (_label, accountIndex) => {
+      await expect(
+        buildService().changeAccountTier(
+          accountIndex,
+          'auth-token',
+          'metamask_base',
+        ),
+      ).rejects.toThrow('Invalid Lighter account index');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('refuses an empty auth token before dispatch', async () => {
+      await expect(
+        buildService().changeAccountTier(28, '   ', 'metamask_base'),
+      ).rejects.toThrow('Missing Lighter account auth token');
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('never logs the auth token when a request fails', async () => {
+      const infrastructure = createMockInfrastructure();
+      fetchMock.mockRejectedValue(new Error('network unreachable'));
+      await expect(
+        new LighterClientService(infrastructure, {
+          isTestnet: true,
+        }).changeAccountTier(28, 'auth-token', 'metamask_base'),
+      ).rejects.toThrow('network unreachable');
+      for (const call of (infrastructure.debugLogger.log as Mock).mock.calls) {
+        expect(JSON.stringify(call)).not.toContain('auth-token');
+      }
+    });
+  });
+  describe('getSystemConfig', () => {
+    it('reads the integrator fee caps from the public endpoint', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          liquidity_pool_index: 281474976710654,
+          max_integrator_spot_taker_fee: 10000,
+          max_integrator_spot_maker_fee: 10000,
+          max_integrator_perps_taker_fee: 1000,
+          max_integrator_perps_maker_fee: 1000,
+        }),
+      );
+      const config = await buildService().getSystemConfig();
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://api.testnet.lighter.xyz/api/v1/systemConfig',
+        expect.objectContaining({ method: 'GET' }),
+      );
+      expect(config.maxIntegratorPerpsTakerFee).toBe(1000);
+      expect(config.maxIntegratorPerpsMakerFee).toBe(1000);
+      expect(config.maxIntegratorSpotTakerFee).toBe(10000);
+      expect(config.maxIntegratorSpotMakerFee).toBe(10000);
+    });
+
+    it('treats absent caps as unavailable rather than zero', async () => {
+      fetchMock.mockResolvedValue(mockJsonResponse({ code: 200 }));
+      const config = await buildService().getSystemConfig();
+      expect(config.maxIntegratorPerpsTakerFee).toBeUndefined();
+      expect(config.maxIntegratorPerpsMakerFee).toBeUndefined();
+    });
+
+    it('rejects a malformed caps payload instead of parsing it loosely', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          max_integrator_perps_taker_fee: '1000',
+        }),
+      );
+      await expect(buildService().getSystemConfig()).rejects.toThrow(
+        'Invalid Lighter venue data',
+      );
+    });
+  });
+  describe('approved integrators on the account read', () => {
+    it('validates and passes through the account approval rows', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          total: 1,
+          accounts: [
+            {
+              code: 0,
+              account_type: 0,
+              index: 28,
+              l1_address: '0xabc',
+              cancel_all_time: 0,
+              total_order_count: 0,
+              pending_order_count: 0,
+              status: 1,
+              collateral: '10',
+              available_balance: '10',
+              approved_integrators: [
+                {
+                  account_index: 768706,
+                  name: 'MetaMask',
+                  max_perps_taker_fee: 1000,
+                  max_perps_maker_fee: 1000,
+                  max_spot_taker_fee: 0,
+                  max_spot_maker_fee: 0,
+                  approval_expiry: 4102444800000,
+                },
+              ],
+            },
+          ],
+        }),
+      );
+      const response = await buildService().getAccountByIndex(28);
+      const integrators = response.accounts[0]?.approvedIntegrators;
+      expect(integrators).toHaveLength(1);
+      expect(integrators?.[0]).toMatchObject({
+        accountIndex: 768706,
+        name: 'MetaMask',
+        maxPerpsTakerFee: 1000,
+        maxPerpsMakerFee: 1000,
+        approvalExpiry: 4102444800000,
+      });
+    });
+
+    it('rejects a malformed approval row as venue-data corruption', async () => {
+      fetchMock.mockResolvedValue(
+        mockJsonResponse({
+          code: 200,
+          total: 1,
+          accounts: [
+            {
+              code: 0,
+              account_type: 0,
+              index: 28,
+              l1_address: '0xabc',
+              cancel_all_time: 0,
+              total_order_count: 0,
+              pending_order_count: 0,
+              status: 1,
+              collateral: '10',
+              available_balance: '10',
+              approved_integrators: [{ account_index: 'oops' }],
+            },
+          ],
+        }),
+      );
+      await expect(buildService().getAccountByIndex(28)).rejects.toThrow(
+        'Invalid Lighter venue data',
+      );
+    });
+  });
   describe('rate limits and request budget', () => {
     const okDetails = (): ReturnType<typeof mockJsonResponse> =>
       mockJsonResponse({ code: 200, order_book_details: [] });

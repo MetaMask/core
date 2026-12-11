@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [5.0.0]
+
+### Changed
+
+- **BREAKING:** Remove all runtime validation of data received from the Social backend over HTTP (`SocialService`) and WebSocket (`SocialRealtimeService`) ([#12083](https://github.com/MetaMask/core/pull/12083))
+  - `SocialService` methods now return parsed JSON responses directly without schema validation or item filtering.
+  - `SocialRealtimeService` no longer validates WebSocket event payloads; raw hydrated positions are still normalized into `FeedItem`.
+  - `SocialRealtimeService` still checks the event envelope's `kind` and drops an event whose payload cannot be normalized, so a single malformed message neither reaches listeners nor discards the rest of its batch.
+
+### Removed
+
+- **BREAKING:** Remove `TradeStruct` export, internal superstruct schemas, `*_INVALID_RESPONSE` constants from `SocialServiceErrorMessage`, and the `@metamask/superstruct` dependency ([#12083](https://github.com/MetaMask/core/pull/12083))
+
 ## [4.0.0]
 
 ### Added
@@ -492,7 +505,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - `unfollowTrader` — unfollows traders and removes addresses from state
     - `updateFollowing` — fetches following list and replaces addresses in state
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@4.0.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@5.0.0...HEAD
+[5.0.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@4.0.0...@metamask/social-controllers@5.0.0
 [4.0.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.24.1...@metamask/social-controllers@4.0.0
 [3.24.1]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.24.0...@metamask/social-controllers@3.24.1
 [3.24.0]: https://github.com/MetaMask/core/compare/@metamask/social-controllers@3.23.0...@metamask/social-controllers@3.24.0

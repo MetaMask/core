@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `QuoteStreamCompleteReason.MONEY_ACCOUNT_OPERATION` for same-asset Monad mUSD swaps, which have no quotes and must use money-account withdraw/deposit instead ([#12081](https://github.com/MetaMask/core/pull/12081))
+
 ### Changed
 
 - Bump `@metamask/transaction-controller` from `^74.5.0` to `^74.9.0` ([#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840), [#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
@@ -18,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Bump `@metamask/polling-controller` from `^17.0.0` to `^17.1.0` ([#11936](https://github.com/MetaMask/core/pull/11936))
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 - Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
-- Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#11958](https://github.com/MetaMask/core/pull/11958))
+- Bump `@metamask/keyring-api` from `^24.3.0` to `^24.4.0` ([#12058](https://github.com/MetaMask/core/pull/12058))
 
 ## [84.0.1]
 

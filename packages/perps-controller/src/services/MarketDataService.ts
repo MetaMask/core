@@ -1735,6 +1735,8 @@ export class MarketDataService {
         resolution: context.feeResolution,
         amount: params.amount,
         chargesBuilderFee: fees.chargesMetamaskBuilderFee,
+        metamaskFeeFloorRate: fees.metamaskFeeFloorRate,
+        metamaskFeeCapRate: fees.metamaskFeeCapRate,
       });
 
       return {

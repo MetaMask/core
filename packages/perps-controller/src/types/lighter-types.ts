@@ -75,10 +75,25 @@ export type LighterSignChangePubKeyWireParams = [
   apiKeyIndex: number,
 ];
 
+/**
+ * Optional trailing integrator attribution of a create / grouped / modify
+ * transaction: the partner account the fee accrues to and the per-side fee
+ * ticks (1e6 = 100%; 100 = 1 bp). The pinned signer (elliottech/lighter-go
+ * v1.0.16, `web-wasm/main.go` `integratorAttributes`) reads them AFTER the
+ * nonce, omits unset ones from the signed attributes, and rejects a fee
+ * without an index — callers pass all three values or none.
+ */
+export type LighterIntegratorFeeWireArgs = [
+  integratorAccountIndex: number,
+  integratorTakerFee: number,
+  integratorMakerFee: number,
+];
+
 export type LighterSignCreateOrderWireParams = [
   accountIndex: number,
   ...order: LighterCreateOrderWireParams,
   nonce: number,
+  ...integratorFee: Partial<LighterIntegratorFeeWireArgs>,
 ];
 
 /** Native OTO/OCO use two orders; OTOCO uses a parent and two children. */
@@ -89,6 +104,7 @@ export type LighterSignCreateGroupedOrdersWireParams =
       orderCount: 2,
       ...orders: LighterGroupedOrderWireParams,
       nonce: number,
+      ...integratorFee: Partial<LighterIntegratorFeeWireArgs>,
     ]
   | [
       accountIndex: number,
@@ -97,6 +113,7 @@ export type LighterSignCreateGroupedOrdersWireParams =
       ...parentAndFirstChild: LighterGroupedOrderWireParams,
       ...secondChild: LighterCreateOrderWireParams,
       nonce: number,
+      ...integratorFee: Partial<LighterIntegratorFeeWireArgs>,
     ];
 
 /** Seven-argument ModifyOrder ABI of the pinned embedded signer. */
@@ -108,6 +125,37 @@ export type LighterSignModifyOrderWireParams = [
   price: number,
   triggerPrice: number,
   nonce: number,
+  ...integratorFee: Partial<LighterIntegratorFeeWireArgs>,
+];
+
+/**
+ * Wire params of `_getApproveIntegratorTransaction`, which builds the
+ * plaintext the user signs with their L1 account to approve an integrator.
+ * The spot maximums are zero: this approval is perps-only.
+ */
+export type LighterGetApproveIntegratorTransactionWireParams = [
+  accountIndex: number,
+  nonce: number,
+  apiKeyIndex: number,
+  integratorAccountIndex: number,
+  maxPerpsTakerFee: number,
+  maxPerpsMakerFee: number,
+  maxSpotTakerFee: number,
+  maxSpotMakerFee: number,
+  approvalExpiry: number,
+];
+
+export type LighterSignApproveIntegratorWireParams = [
+  accountIndex: number,
+  l1Signature: string,
+  nonce: number,
+  apiKeyIndex: number,
+  integratorAccountIndex: number,
+  maxPerpsTakerFee: number,
+  maxPerpsMakerFee: number,
+  maxSpotTakerFee: number,
+  maxSpotMakerFee: number,
+  approvalExpiry: number,
 ];
 
 export type LighterSignCancelOrderWireParams = [
@@ -266,6 +314,14 @@ export type LighterSignerOperationMap = {
     LighterSignTransferWireParams,
     LighterTxResult
   >;
+  _getApproveIntegratorTransaction: LighterSignerOperationDefinition<
+    LighterGetApproveIntegratorTransactionWireParams,
+    LighterGetTransferTransactionResult
+  >;
+  _signApproveIntegrator: LighterSignerOperationDefinition<
+    LighterSignApproveIntegratorWireParams,
+    LighterTxResult
+  >;
   _createAuthToken: LighterSignerOperationDefinition<
     LighterCreateAuthTokenWireParams,
     LighterCreateAuthTokenResult
@@ -389,7 +445,9 @@ export type LighterCreateClientResult = {
 };
 
 /**
- * Response of `_getTransferTransaction`.
+ * Response of `_getTransferTransaction` and
+ * `_getApproveIntegratorTransaction`: the plaintext the user's L1 account
+ * signs with EIP-191 `personal_sign`.
  */
 export type LighterGetTransferTransactionResult = {
   success?: boolean;
@@ -447,6 +505,13 @@ export type LighterAuthConfig = {
   accountIndex?: number;
   /** API key slot to register/use (0-254). */
   apiKeyIndex?: number;
+  /**
+   * The client's MetaMask fee collector account index — the integrator
+   * Lighter credits the MetaMask fee to (mainnet and testnet resolved
+   * separately by the controller from `providerCredentials.lighter`).
+   * Without one this provider charges no integrator fee.
+   */
+  integratorAccountIndex?: number;
 };
 
 // ============================================================================
@@ -512,6 +577,28 @@ export type LighterOrderBookDetailsResponse = {
 };
 
 /**
+ * One integrator (partner) account the account has approved, from the
+ * account endpoints' `approved_integrators[]`
+ * (https://apidocs.lighter.xyz, `ApprovedIntegrator`). Fields the venue
+ * omits stay unknown, never zero.
+ */
+export type LighterApprovedIntegrator = {
+  /** The integrator (partner) account the fees accrue to. */
+  accountIndex: number;
+  name?: string;
+  /** Approved perps taker fee ceiling, in fee ticks (1e6 = 100%). */
+  maxPerpsTakerFee?: number;
+  /** Approved perps maker fee ceiling, in fee ticks (1e6 = 100%). */
+  maxPerpsMakerFee?: number;
+  /** Approved spot taker fee ceiling, in fee ticks (1e6 = 100%). */
+  maxSpotTakerFee?: number;
+  /** Approved spot maker fee ceiling, in fee ticks (1e6 = 100%). */
+  maxSpotMakerFee?: number;
+  /** Unix milliseconds after which the approval no longer covers orders. */
+  approvalExpiry?: number;
+};
+
+/**
  * One sub-account from `GET /api/v1/accountsByL1Address` or `account`.
  */
 export type LighterSubAccount = {
@@ -526,6 +613,8 @@ export type LighterSubAccount = {
   collateral: string;
   availableBalance: string;
   positions?: LighterApiPosition[];
+  /** Integrators this account has approved; absent until one is approved. */
+  approvedIntegrators?: LighterApprovedIntegrator[];
 };
 
 /**
@@ -587,6 +676,23 @@ export type LighterAccountLimitsResponse = {
   code: number;
   message?: string;
 } & LighterAccountLimits;
+
+/**
+ * Venue-wide configuration from `GET /api/v1/systemConfig` (public;
+ * camelized). The integrator fee maximums are the platform caps an
+ * `ApproveIntegrator` transaction and every integrator fee must respect
+ * (fee ticks, 1e6 = 100%): mainnet currently 1000 (10 bps) perps and
+ * 10000 (100 bps) spot; testnet 10 (0.1 bp) perps. Fields the venue
+ * omits stay unknown, never zero.
+ */
+export type LighterSystemConfig = {
+  code: number;
+  message?: string;
+  maxIntegratorPerpsTakerFee?: number;
+  maxIntegratorPerpsMakerFee?: number;
+  maxIntegratorSpotTakerFee?: number;
+  maxIntegratorSpotMakerFee?: number;
+};
 
 /**
  * One position inside an account payload.
@@ -801,6 +907,16 @@ export type LighterWsTrade = {
    */
   takerFee?: number | string;
   makerFee?: number | string;
+  /**
+   * The side's integrator (partner) fee rate in fee ticks, omitted when
+   * zero, plus the collector account it was credited to. A separate
+   * charge on top of the venue's own rate above
+   * (https://docs.lighter.xyz/developers/integration-guides/partner-attribution).
+   */
+  integratorTakerFee?: number | string;
+  integratorTakerFeeCollectorIndex?: number;
+  integratorMakerFee?: number | string;
+  integratorMakerFeeCollectorIndex?: number;
   /** The trade's quote value in USDC, as in REST trades. */
   usdAmount?: string;
   /**
@@ -861,6 +977,15 @@ export type LighterRestTrade = {
    */
   takerFee?: number | string;
   makerFee?: number | string;
+  /**
+   * The side's integrator (partner) fee rate in fee ticks, omitted when
+   * zero, plus the collector account it was credited to. A separate
+   * charge on top of the venue's own rate above.
+   */
+  integratorTakerFee?: number | string;
+  integratorTakerFeeCollectorIndex?: number;
+  integratorMakerFee?: number | string;
+  integratorMakerFeeCollectorIndex?: number;
   /** Position size (absolute) of each side before the trade executed. */
   takerPositionSizeBefore: string;
   makerPositionSizeBefore: string;

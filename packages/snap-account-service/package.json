@@ -52,9 +52,9 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/account-api": "^2.2.0",
+    "@metamask/account-api": "^2.2.1",
     "@metamask/accounts-controller": "^40.2.2",
-    "@metamask/eth-snap-keyring": "^24.1.2",
+    "@metamask/eth-snap-keyring": "^24.2.0",
     "@metamask/keyring-api": "^24.4.0",
     "@metamask/keyring-controller": "^28.3.0",
     "@metamask/keyring-internal-snap-client": "^11.1.1",
