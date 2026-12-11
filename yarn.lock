@@ -5240,6 +5240,8 @@ __metadata:
   resolution: "@metamask/app-review-controller@workspace:packages/app-review-controller"
   dependencies:
     "@metamask/auto-changelog": "npm:^7.1.0"
+    "@metamask/base-controller": "npm:^10.1.0"
+    "@metamask/messenger": "npm:^3.0.0"
     "@typescript/native": "npm:typescript@^7.0.2"
     rimraf: "npm:^6.1.4"
     typedoc: "npm:^0.28.20"
