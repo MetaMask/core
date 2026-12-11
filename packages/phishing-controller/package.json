@@ -52,11 +52,11 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/address-book-controller": "^8.0.0",
+    "@metamask/address-book-controller": "^8.1.0",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/controller-utils": "^13.1.0",
     "@metamask/messenger": "^3.0.0",
-    "@metamask/transaction-controller": "^74.8.0",
+    "@metamask/transaction-controller": "^74.9.0",
     "@noble/hashes": "^1.8.0",
     "@types/punycode": "^2.1.4",
     "ethereum-cryptography": "^3.2.0",

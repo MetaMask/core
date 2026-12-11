@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.0]
+
 ### Added
 
 - Add optional `sponsorship` field (`enabled`) to `SentinelNetwork` and `SentinelNetworkStruct` ([#11903](https://github.com/MetaMask/core/pull/11903))
@@ -107,7 +109,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Initial commit ([#9466](https://github.com/MetaMask/core/pull/9466))
   - Supports `getNetworks`, `simulateTransactions`, `submitRelayTransaction`, and `getSmartTransaction`
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.4.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.5.0...HEAD
+[2.5.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.4.0...@metamask/sentinel-api-service@2.5.0
 [2.4.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.3.0...@metamask/sentinel-api-service@2.4.0
 [2.3.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.2.0...@metamask/sentinel-api-service@2.3.0
 [2.2.0]: https://github.com/MetaMask/core/compare/@metamask/sentinel-api-service@2.1.0...@metamask/sentinel-api-service@2.2.0

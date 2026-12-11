@@ -9,13 +9,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Bump `@metamask/address-book-controller` from `^8.0.0` to `^8.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/approval-controller` from `^10.0.0` to `^10.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/json-rpc-engine` from `^11.0.0` to `^11.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/logging-controller` from `^10.0.0` to `^10.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/storage-service` from `^2.0.0` to `^2.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+
+## [25.0.0]
+
+### Changed
+
 - **BREAKING:** Wallet instance options now require `claimsService`, `shieldApiService`, and `subscriptionService` to specify a `baseUrl` instead of using `env` or a production default. ([#11703](https://github.com/MetaMask/core/pull/11703))
   - Set each service's `baseUrl` to its trusted API endpoint without a trailing slash. For production, use `https://claims.api.cx.metamask.io`, `https://ruleset-engine.api.cx.metamask.io`, and `https://subscription.api.cx.metamask.io`, respectively.
-- Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.8.0` ([#11997](https://github.com/MetaMask/core/pull/11997))
+- Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.9.0` ([#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
 - Bump `@metamask/accounts-controller` from `^40.2.1` to `^40.2.2` ([#12005](https://github.com/MetaMask/core/pull/12005))
+- Bump `@metamask/chain-agnostic-permission` from `^3.0.1` to `^3.1.0` ([#12050](https://github.com/MetaMask/core/pull/12050))
 - Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
 - Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
 - Bump `@metamask/signature-controller` from `^40.1.2` to `^40.1.3` ([#12033](https://github.com/MetaMask/core/pull/12033))
+- Bump `@metamask/seedless-onboarding-controller` from `^13.0.0` to `^13.0.1` ([#12043](https://github.com/MetaMask/core/pull/12043))
+- Bump `@metamask/subscription-controller` from `^18.0.0` to `^19.0.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
+- Bump `@metamask/claims-controller` from `^1.1.0` to `^2.0.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
+- Bump `@metamask/shield-controller` from `^7.1.2` to `^8.0.0` ([#12070](https://github.com/MetaMask/core/pull/12070))
 
 ## [24.2.1]
 
@@ -583,7 +599,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#8838](https://github.com/MetaMask/core/pull/8838))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.2.1...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/wallet@25.0.0...HEAD
+[25.0.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.2.1...@metamask/wallet@25.0.0
 [24.2.1]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.2.0...@metamask/wallet@24.2.1
 [24.2.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.1.0...@metamask/wallet@24.2.0
 [24.1.0]: https://github.com/MetaMask/core/compare/@metamask/wallet@24.0.0...@metamask/wallet@24.1.0

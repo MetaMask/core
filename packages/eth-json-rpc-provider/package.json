@@ -1,6 +1,6 @@
 {
   "name": "@metamask/eth-json-rpc-provider",
-  "version": "7.0.0",
+  "version": "7.1.0",
   "description": "Create an Ethereum provider using a JSON-RPC engine or middleware",
   "keywords": [
     "Ethereum",
@@ -50,7 +50,7 @@
     "test:watch": "vitest --watch"
   },
   "dependencies": {
-    "@metamask/json-rpc-engine": "^11.0.0",
+    "@metamask/json-rpc-engine": "^11.1.0",
     "@metamask/rpc-errors": "^7.0.3",
     "@metamask/utils": "^12.1.0",
     "@types/lodash": "^4.17.28",

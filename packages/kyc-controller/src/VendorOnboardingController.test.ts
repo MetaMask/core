@@ -1,3 +1,4 @@
+import { deriveStateFromMetadata } from '@metamask/base-controller';
 import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
 import type {
   MessengerActions,
@@ -8,7 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Mock, MockedFunction } from 'vitest';
 
 import { flushPromises } from '../../../tests/vitest/helpers.js';
-import { KycApiError } from './KycApiError.js';
+import { getKycKalshiErrorCode, KycApiError } from './KycApiError.js';
 import type { CreateUkycSessionParams } from './KycService.js';
 import type { KycSumSubLaunchParams } from './providers/sumsub.js';
 import type { KycSessionStatus } from './types.js';
@@ -111,6 +112,26 @@ const KALSHI_SESSION_STEP: KycStepInfo = {
   reasons: [],
 };
 
+const SIGNED_CHALLENGE = signedRequest('users/link/challenge', '');
+
+const VENDOR_MFA = { method: 'sms', hint: '0126' };
+
+/**
+ * What kyc-api answers with for an existing Kalshi account on its MFA step.
+ */
+const KALSHI_MFA_STEP: typeof KALSHI_SESSION_STEP = {
+  ...KALSHI_SESSION_STEP,
+  step: { id: 'kalshi_mfa_challenge' },
+};
+
+/**
+ * The same step once a code has been sent, with where it went.
+ */
+const KALSHI_MFA_SENT_STEP: typeof KALSHI_SESSION_STEP = {
+  ...KALSHI_SESSION_STEP,
+  step: { id: 'kalshi_mfa_challenge', metadata: VENDOR_MFA },
+};
+
 const VENDOR_DEFAULTS = {
   reasons: [],
   mfaCompleted: false,
@@ -182,24 +203,25 @@ describe('VendorOnboardingController', () => {
   });
 
   describe('refreshStep', () => {
-    it.each(['kalshi_email_link', 'kalshi_phone_link'] as const)(
-      'keeps the Kalshi step %s',
-      async (stepName) => {
-        await withController(async ({ controller, handlers }) => {
-          handlers.getStep.mockResolvedValue({
-            step: { id: stepName },
-            status: 'none',
-          });
-
-          const step = await controller.refreshStep({ vendor: 'kalshi' });
-
-          expect(step).toStrictEqual({ id: stepName });
-          expect(controller.state.vendors.kalshi?.step).toStrictEqual({
-            id: stepName,
-          });
+    it.each([
+      'kalshi_email_link',
+      'kalshi_mfa_challenge',
+      'kalshi_phone_link',
+    ] as const)('keeps the Kalshi step %s', async (stepName) => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep.mockResolvedValue({
+          step: { id: stepName },
+          status: 'none',
         });
-      },
-    );
+
+        const step = await controller.refreshStep({ vendor: 'kalshi' });
+
+        expect(step).toStrictEqual({ id: stepName });
+        expect(controller.state.vendors.kalshi?.step).toStrictEqual({
+          id: stepName,
+        });
+      });
+    });
 
     it('saves the step kyc-api answers with', async () => {
       await withController(async ({ controller, handlers }) => {
@@ -1705,7 +1727,7 @@ describe('VendorOnboardingController', () => {
   });
 
   describe('getPartnerEmail', () => {
-    it('reads the verified email from a token for the vendor without recording consent', async () => {
+    it('records identity-sharing consent and reads the verified email from a token for the vendor', async () => {
       await withController(async ({ controller, handlers }) => {
         handlers.getPartnerIdentityToken.mockResolvedValue(
           partnerTokenFor('ann@example.com'),
@@ -1714,7 +1736,10 @@ describe('VendorOnboardingController', () => {
         const email = await controller.getPartnerEmail({ vendor: 'kalshi' });
 
         expect(email).toBe('ann@example.com');
-        expect(handlers.putIdentitySharingConsent).not.toHaveBeenCalled();
+        expect(handlers.putIdentitySharingConsent).toHaveBeenCalledWith({
+          audience: 'kalshi',
+          granted: true,
+        });
         expect(handlers.getPartnerIdentityToken).toHaveBeenCalledWith(
           ['email'],
           'kalshi',
@@ -2518,6 +2543,549 @@ describe('VendorOnboardingController', () => {
     });
   });
 
+  describe('vendor MFA for an existing Kalshi account', () => {
+    it('signs users/link/challenge with an empty body, sends it, and returns the step with where the code went', async () => {
+      const signer = vi.fn(getSigner());
+      await withController(
+        { options: { kalshiRequestSigner: signer } },
+        async ({ controller, handlers }) => {
+          handlers.getStep
+            .mockResolvedValueOnce(KALSHI_MFA_STEP)
+            .mockResolvedValueOnce(KALSHI_MFA_SENT_STEP);
+
+          const step = await controller.sendVendorMfaOtp({ vendor: 'kalshi' });
+
+          expect(signer).toHaveBeenCalledTimes(1);
+          expect(signer.mock.calls[0]).toMatchInlineSnapshot(`
+            [
+              {
+                "requests": [
+                  {
+                    "operation": "users/link/challenge",
+                  },
+                ],
+              },
+            ]
+          `);
+          expect(handlers.sendVendorMfaOtp).toHaveBeenCalledWith({
+            sessionId: 'sid-1',
+            signedRequest: SIGNED_CHALLENGE,
+          });
+          expect(SIGNED_CHALLENGE).toMatchInlineSnapshot(`
+            {
+              "body": "",
+              "headers": {
+                "Signature": "signed:users/link/challenge",
+              },
+              "path": "/trade-api/v2/isv/users/link/challenge",
+            }
+          `);
+          expect(step).toMatchInlineSnapshot(`
+            {
+              "id": "kalshi_mfa_challenge",
+              "metadata": {
+                "hint": "0126",
+                "method": "sms",
+              },
+            }
+          `);
+          expect(controller.state.vendors.kalshi?.step).toStrictEqual(step);
+          // One read for the session id, one for the step once the code went.
+          expect(handlers.getStep).toHaveBeenCalledTimes(2);
+          expect(
+            handlers.sendVendorMfaOtp.mock.invocationCallOrder[0],
+          ).toBeLessThan(handlers.getStep.mock.invocationCallOrder[1]);
+        },
+      );
+    });
+
+    it('resends with a newly signed challenge on every call', async () => {
+      const signer = vi.fn(getSigner());
+      await withController(
+        { options: { kalshiRequestSigner: signer } },
+        async ({ controller, handlers }) => {
+          handlers.getStep
+            .mockResolvedValueOnce(KALSHI_MFA_STEP)
+            .mockResolvedValueOnce(KALSHI_MFA_SENT_STEP)
+            .mockResolvedValueOnce(KALSHI_MFA_SENT_STEP)
+            .mockResolvedValueOnce({
+              ...KALSHI_SESSION_STEP,
+              step: {
+                id: 'kalshi_mfa_challenge',
+                metadata: { method: 'email', hint: 'a***@b.co' },
+              },
+            });
+
+          await controller.sendVendorMfaOtp({ vendor: 'kalshi' });
+          const resent = await controller.sendVendorMfaOtp({
+            vendor: 'kalshi',
+          });
+
+          expect(signer).toHaveBeenCalledTimes(2);
+          expect(handlers.sendVendorMfaOtp).toHaveBeenCalledTimes(2);
+          expect(resent).toMatchInlineSnapshot(`
+            {
+              "id": "kalshi_mfa_challenge",
+              "metadata": {
+                "hint": "a***@b.co",
+                "method": "email",
+              },
+            }
+          `);
+          expect(controller.state.vendors.kalshi?.step).toStrictEqual(resent);
+        },
+      );
+    });
+
+    it('returns the step without metadata when kyc-api does not say where the code went', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep.mockResolvedValue(KALSHI_MFA_STEP);
+
+        expect(
+          await controller.sendVendorMfaOtp({ vendor: 'kalshi' }),
+        ).toStrictEqual({ id: 'kalshi_mfa_challenge' });
+      });
+    });
+
+    it('resolves with the last known challenge and reports the failure when the step read after the send fails', async () => {
+      const captureException = vi.fn();
+      const readError = new KycApiError(502, 'idos_relay_unavailable', 'down');
+      await withController(
+        { options: {}, captureException },
+        async ({ controller, handlers }) => {
+          handlers.getStep
+            .mockResolvedValueOnce(KALSHI_MFA_SENT_STEP)
+            .mockRejectedValueOnce(readError);
+
+          const step = await controller.sendVendorMfaOtp({ vendor: 'kalshi' });
+
+          expect(handlers.sendVendorMfaOtp).toHaveBeenCalledTimes(1);
+          expect(step).toMatchInlineSnapshot(`
+            {
+              "id": "kalshi_mfa_challenge",
+              "metadata": {
+                "hint": "0126",
+                "method": "sms",
+              },
+            }
+          `);
+          expect(controller.state.vendors.kalshi?.step).toStrictEqual(step);
+          expect(captureException).toHaveBeenCalledTimes(1);
+          expect(captureException.mock.calls[0][0]).toMatchObject({
+            message: expect.stringContaining('the vendor MFA code was sent'),
+            cause: readError,
+          });
+        },
+      );
+    });
+
+    it('resolves with the bare challenge step when the read after the send fails and no challenge is known', async () => {
+      const captureException = vi.fn();
+      await withController(
+        { options: {}, captureException },
+        async ({ controller, handlers }) => {
+          handlers.getStep
+            .mockResolvedValueOnce(KALSHI_SESSION_STEP)
+            .mockRejectedValueOnce(new Error('down'));
+
+          const step = await controller.sendVendorMfaOtp({ vendor: 'kalshi' });
+
+          expect(step).toStrictEqual({ id: 'kalshi_mfa_challenge' });
+          expect(controller.state.vendors.kalshi?.step).toStrictEqual({
+            id: 'kalshi_email_link',
+          });
+          expect(captureException).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('lets a later refresh bring the challenge after a failed read', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep
+          .mockResolvedValueOnce(KALSHI_MFA_STEP)
+          .mockRejectedValueOnce(new Error('down'))
+          .mockResolvedValueOnce(KALSHI_MFA_SENT_STEP);
+
+        await controller.sendVendorMfaOtp({ vendor: 'kalshi' });
+        const refreshed = await controller.refreshStep({ vendor: 'kalshi' });
+
+        expect(refreshed).toStrictEqual(KALSHI_MFA_SENT_STEP.step);
+        expect(controller.state.vendors.kalshi?.step).toStrictEqual(
+          KALSHI_MFA_SENT_STEP.step,
+        );
+      });
+    });
+
+    it('still resolves when the failed read has no error reporter, or the reporter throws', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep
+          .mockResolvedValueOnce(KALSHI_MFA_STEP)
+          .mockRejectedValueOnce(new Error('down'));
+
+        expect(
+          await controller.sendVendorMfaOtp({ vendor: 'kalshi' }),
+        ).toStrictEqual({ id: 'kalshi_mfa_challenge' });
+      });
+
+      const captureException = vi.fn().mockImplementation(() => {
+        throw new Error('reporter down');
+      });
+      await withController(
+        { options: {}, captureException },
+        async ({ controller, handlers }) => {
+          handlers.getStep
+            .mockResolvedValueOnce(KALSHI_MFA_STEP)
+            .mockRejectedValueOnce(new Error('down'));
+
+          expect(
+            await controller.sendVendorMfaOtp({ vendor: 'kalshi' }),
+          ).toStrictEqual({ id: 'kalshi_mfa_challenge' });
+          expect(captureException).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('does not resolve when the session id cannot be read before the send', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep.mockRejectedValue(new Error('down'));
+
+        await expect(
+          controller.sendVendorMfaOtp({ vendor: 'kalshi' }),
+        ).rejects.toThrow('down');
+        expect(handlers.sendVendorMfaOtp).not.toHaveBeenCalled();
+      });
+    });
+
+    it('refuses a signer answer for the wrong route and sends nothing', async () => {
+      const signer: KalshiRequestSigner = vi
+        .fn()
+        .mockResolvedValue([signedRequest('users/link', '')]);
+      await withController(
+        { options: { kalshiRequestSigner: signer } },
+        async ({ controller, handlers }) => {
+          handlers.getStep.mockResolvedValue(KALSHI_MFA_STEP);
+
+          await expect(
+            controller.sendVendorMfaOtp({ vendor: 'kalshi' }),
+          ).rejects.toThrow('did not return the requested calls');
+          expect(handlers.sendVendorMfaOtp).not.toHaveBeenCalled();
+        },
+      );
+    });
+
+    it('signs users/link/verify with the code, verifies it, and saves the next step without the metadata', async () => {
+      const signer = vi.fn(getSigner());
+      await withController(
+        { options: { kalshiRequestSigner: signer } },
+        async ({ controller, handlers }) => {
+          handlers.getStep
+            .mockResolvedValueOnce(KALSHI_MFA_SENT_STEP)
+            .mockResolvedValueOnce(KALSHI_MFA_SENT_STEP)
+            .mockResolvedValueOnce({
+              step: { id: 'sumsub' },
+              status: 'none',
+              sessionId: 'sid-1',
+              reasons: [],
+            });
+          await controller.refreshStep({ vendor: 'kalshi' });
+
+          const step = await controller.verifyVendorMfaOtp({
+            vendor: 'kalshi',
+            code: '123456',
+          });
+
+          expect(signer).toHaveBeenCalledWith({
+            requests: [{ operation: 'users/link/verify', code: '123456' }],
+          });
+          expect(handlers.verifyVendorMfaOtp).toHaveBeenCalledWith({
+            sessionId: 'sid-1',
+            signedRequest: SIGNED_VERIFY,
+          });
+          expect(step).toStrictEqual({ id: 'sumsub' });
+          expect(controller.state.vendors.kalshi?.step).toStrictEqual({
+            id: 'sumsub',
+          });
+        },
+      );
+    });
+
+    it('keeps the step and its metadata when the code is wrong', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep.mockResolvedValue(KALSHI_MFA_SENT_STEP);
+        handlers.verifyVendorMfaOtp.mockRejectedValue(
+          new KycApiError(400, 'otp_incorrect', 'otp_incorrect'),
+        );
+
+        await expect(
+          controller.verifyVendorMfaOtp({ vendor: 'kalshi', code: '000000' }),
+        ).rejects.toMatchObject({ code: 'otp_incorrect' });
+        expect(controller.state.vendors.kalshi?.step).toStrictEqual(
+          KALSHI_MFA_SENT_STEP.step,
+        );
+      });
+    });
+
+    it.each([
+      ['verifyEmailOtp', { code: '123456' }],
+      ['sendVendorMfaOtp', {}],
+      ['verifyVendorMfaOtp', { code: '123456' }],
+    ] as const)(
+      '%s surfaces vendor_account_unfinished without moving the step',
+      async (method, args) => {
+        await withController(async ({ controller, handlers }) => {
+          handlers.getStep.mockResolvedValue(KALSHI_MFA_STEP);
+          handlers[method].mockRejectedValue(
+            new KycApiError(
+              409,
+              'vendor_account_unfinished',
+              'vendor_account_unfinished',
+            ),
+          );
+
+          const error = await controller[method]({
+            vendor: 'kalshi',
+            ...args,
+          } as never).catch((caught: unknown) => caught);
+
+          expect(error).toBeInstanceOf(KycApiError);
+          expect(error).toMatchObject({
+            httpStatus: 409,
+            code: 'vendor_account_unfinished',
+          });
+          expect(getKycKalshiErrorCode(error)).toBe(
+            'vendor_account_unfinished',
+          );
+          expect(handlers.getStep).toHaveBeenCalledTimes(1);
+          expect(controller.state.vendors.kalshi?.step).toStrictEqual({
+            id: 'kalshi_mfa_challenge',
+          });
+        });
+      },
+    );
+
+    it('lets a rate-limited send fail with its wait and keeps the step metadata', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep.mockResolvedValue(KALSHI_MFA_SENT_STEP);
+        handlers.sendVendorMfaOtp.mockRejectedValue(
+          new KycApiError(
+            429,
+            'vendor_rate_limited',
+            'vendor_rate_limited',
+            30,
+          ),
+        );
+
+        await expect(
+          controller.sendVendorMfaOtp({ vendor: 'kalshi' }),
+        ).rejects.toMatchObject({
+          code: 'vendor_rate_limited',
+          retryAfterSeconds: 30,
+        });
+        expect(controller.state.vendors.kalshi?.step).toStrictEqual(
+          KALSHI_MFA_SENT_STEP.step,
+        );
+      });
+    });
+
+    it.each([
+      ['sendVendorMfaOtp', {}],
+      ['verifyVendorMfaOtp', { code: '123456' }],
+    ] as const)(
+      '%s refuses a vendor without the step and signs nothing',
+      async (method, args) => {
+        const signer = vi.fn(getSigner());
+        await withController(
+          { options: { kalshiRequestSigner: signer } },
+          async ({ controller, handlers }) => {
+            await expect(
+              controller[method]({ vendor: 'iron', ...args } as never),
+            ).rejects.toThrow('iron has no vendor MFA step');
+            expect(signer).not.toHaveBeenCalled();
+            expect(handlers.getStep).not.toHaveBeenCalled();
+            expect(handlers[method]).not.toHaveBeenCalled();
+          },
+        );
+      },
+    );
+
+    it('saves the step as each read answers, with or without metadata', async () => {
+      await withController(async ({ controller, handlers }) => {
+        handlers.getStep
+          .mockResolvedValueOnce(KALSHI_MFA_SENT_STEP)
+          .mockResolvedValueOnce(KALSHI_MFA_STEP);
+
+        await controller.refreshStep({ vendor: 'kalshi' });
+        expect(controller.state.vendors.kalshi?.step).toStrictEqual(
+          KALSHI_MFA_SENT_STEP.step,
+        );
+
+        await controller.refreshStep({ vendor: 'kalshi' });
+        expect(controller.state.vendors.kalshi?.step).toStrictEqual({
+          id: 'kalshi_mfa_challenge',
+        });
+      });
+    });
+
+    it('is exposed on the messenger', async () => {
+      await withController(async ({ rootMessenger, handlers }) => {
+        handlers.getStep.mockResolvedValue(KALSHI_MFA_SENT_STEP);
+
+        expect(
+          await rootMessenger.call(
+            'VendorOnboardingController:sendVendorMfaOtp',
+            { vendor: 'kalshi' },
+          ),
+        ).toStrictEqual(KALSHI_MFA_SENT_STEP.step);
+        expect(
+          await rootMessenger.call(
+            'VendorOnboardingController:verifyVendorMfaOtp',
+            { vendor: 'kalshi', code: '123456' },
+          ),
+        ).toStrictEqual(KALSHI_MFA_SENT_STEP.step);
+      });
+    });
+  });
+
+  describe('metadata', () => {
+    const state = {
+      vendors: {
+        kalshi: {
+          ...VENDOR_DEFAULTS,
+          step: { id: 'kalshi_mfa_challenge', metadata: VENDOR_MFA },
+          status: 'none',
+        },
+        iron: { ...VENDOR_DEFAULTS, step: null, status: null },
+      },
+    } satisfies VendorOnboardingControllerOptions['state'];
+
+    it('keeps step metadata out of persisted state, logs and debug snapshots', async () => {
+      await withController({ options: { state } }, ({ controller }) => {
+        const metadataProperties = [
+          'includeInDebugSnapshot',
+          'includeInStateLogs',
+          'persist',
+          'usedInUi',
+        ] as const;
+
+        expect(
+          Object.fromEntries(
+            metadataProperties.map((metadataProperty) => [
+              metadataProperty,
+              deriveStateFromMetadata(
+                controller.state,
+                controller.metadata,
+                metadataProperty,
+              ),
+            ]),
+          ),
+        ).toMatchInlineSnapshot(`
+          {
+            "includeInDebugSnapshot": {
+              "vendors": {
+                "iron": {
+                  "acceptedDisclaimerIds": undefined,
+                  "country": undefined,
+                  "mfaCompleted": false,
+                  "pendingConsents": null,
+                  "reasons": [],
+                  "status": null,
+                  "step": null,
+                },
+                "kalshi": {
+                  "acceptedDisclaimerIds": undefined,
+                  "country": undefined,
+                  "mfaCompleted": false,
+                  "pendingConsents": null,
+                  "reasons": [],
+                  "status": "none",
+                  "step": {
+                    "id": "kalshi_mfa_challenge",
+                  },
+                },
+              },
+            },
+            "includeInStateLogs": {
+              "vendors": {
+                "iron": {
+                  "acceptedDisclaimerIds": undefined,
+                  "country": undefined,
+                  "mfaCompleted": false,
+                  "pendingConsents": null,
+                  "reasons": [],
+                  "status": null,
+                  "step": null,
+                },
+                "kalshi": {
+                  "acceptedDisclaimerIds": undefined,
+                  "country": undefined,
+                  "mfaCompleted": false,
+                  "pendingConsents": null,
+                  "reasons": [],
+                  "status": "none",
+                  "step": {
+                    "id": "kalshi_mfa_challenge",
+                  },
+                },
+              },
+            },
+            "persist": {
+              "vendors": {
+                "iron": {
+                  "acceptedDisclaimerIds": undefined,
+                  "country": undefined,
+                  "mfaCompleted": false,
+                  "pendingConsents": null,
+                  "reasons": [],
+                  "status": null,
+                  "step": null,
+                },
+                "kalshi": {
+                  "acceptedDisclaimerIds": undefined,
+                  "country": undefined,
+                  "mfaCompleted": false,
+                  "pendingConsents": null,
+                  "reasons": [],
+                  "status": "none",
+                  "step": {
+                    "id": "kalshi_mfa_challenge",
+                  },
+                },
+              },
+            },
+            "usedInUi": {
+              "vendors": {
+                "iron": {
+                  "acceptedDisclaimerIds": undefined,
+                  "country": undefined,
+                  "mfaCompleted": false,
+                  "pendingConsents": null,
+                  "reasons": [],
+                  "status": null,
+                  "step": null,
+                },
+                "kalshi": {
+                  "acceptedDisclaimerIds": undefined,
+                  "country": undefined,
+                  "mfaCompleted": false,
+                  "pendingConsents": null,
+                  "reasons": [],
+                  "status": "none",
+                  "step": {
+                    "id": "kalshi_mfa_challenge",
+                    "metadata": {
+                      "hint": "0126",
+                      "method": "sms",
+                    },
+                  },
+                },
+              },
+            },
+          }
+        `);
+      });
+    });
+  });
+
   describe('the step an action reads once it has run', () => {
     it('reads and saves the step after submitting Iron terms', async () => {
       await withController(async ({ controller, handlers }) => {
@@ -2548,6 +3116,7 @@ describe('VendorOnboardingController', () => {
       ['verifyPhoneOtp', { code: '888888' }],
       ['verifyEmailOtp', { code: '123456' }],
       ['sendEmailOtp', { email: 'a@b.co' }],
+      ['verifyVendorMfaOtp', { code: '123456' }],
     ] as const)(
       '%s reads the step once the code step has run',
       async (method, args) => {
@@ -2856,6 +3425,8 @@ type ServiceHandlers = {
   verifyEmailOtp: Mock;
   sendPhoneOtp: Mock;
   verifyPhoneOtp: Mock;
+  sendVendorMfaOtp: Mock;
+  verifyVendorMfaOtp: Mock;
   createJourney: Mock;
   fetchSessionDisclaimersBySessionId: Mock;
   submitSessionDisclaimers: Mock;
@@ -2873,6 +3444,7 @@ type ServiceHandlers = {
 
 type WithControllerOptions = {
   options?: Partial<VendorOnboardingControllerOptions>;
+  captureException?: (error: Error) => void;
 };
 
 type WithControllerCallback<ReturnValue> = (payload: {
@@ -2892,7 +3464,7 @@ function withController<ReturnValue>(
     | [WithControllerCallback<ReturnValue>]
     | [WithControllerOptions, WithControllerCallback<ReturnValue>]
 ): ReturnValue | Promise<ReturnValue> {
-  const [{ options = {} }, testFunction] =
+  const [{ options = {}, captureException }, testFunction] =
     args.length === 2 ? args : [{}, args[0]];
 
   const rootMessenger: RootMessenger = new Messenger({
@@ -2901,6 +3473,7 @@ function withController<ReturnValue>(
   const messenger: VendorOnboardingControllerMessenger = new Messenger({
     namespace: 'VendorOnboardingController',
     parent: rootMessenger,
+    captureException,
   });
   rootMessenger.delegate({
     actions: [
@@ -2910,6 +3483,8 @@ function withController<ReturnValue>(
       'KycService:verifyEmailOtp',
       'KycService:sendPhoneOtp',
       'KycService:verifyPhoneOtp',
+      'KycService:sendVendorMfaOtp',
+      'KycService:verifyVendorMfaOtp',
       'KycService:createJourney',
       'KycService:fetchSessionDisclaimersBySessionId',
       'KycService:submitSessionDisclaimers',
@@ -2940,6 +3515,11 @@ function withController<ReturnValue>(
     verifyEmailOtp: vi.fn().mockResolvedValue(SESSION_STATUS),
     sendPhoneOtp: vi.fn().mockResolvedValue(SESSION_STATUS),
     verifyPhoneOtp: vi.fn().mockResolvedValue(SESSION_STATUS),
+    sendVendorMfaOtp: vi.fn().mockResolvedValue({
+      ...SESSION_STATUS,
+      currentStep: 'vendorMfaCollection',
+    }),
+    verifyVendorMfaOtp: vi.fn().mockResolvedValue(SESSION_STATUS),
     createJourney: vi
       .fn()
       .mockResolvedValue({ status: 'ok', applicantAccessToken: 'aat' }),
@@ -2992,6 +3572,14 @@ function withController<ReturnValue>(
   rootMessenger.registerActionHandler(
     'KycService:verifyPhoneOtp',
     handlers.verifyPhoneOtp,
+  );
+  rootMessenger.registerActionHandler(
+    'KycService:sendVendorMfaOtp',
+    handlers.sendVendorMfaOtp,
+  );
+  rootMessenger.registerActionHandler(
+    'KycService:verifyVendorMfaOtp',
+    handlers.verifyVendorMfaOtp,
   );
   rootMessenger.registerActionHandler(
     'KycService:createJourney',

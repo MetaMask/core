@@ -57,7 +57,7 @@
     "@metamask/account-tree-controller": "^11.2.0",
     "@metamask/base-controller": "^10.1.0",
     "@metamask/controller-utils": "^13.1.0",
-    "@metamask/keyring-api": "^24.3.0",
+    "@metamask/keyring-api": "^24.4.0",
     "@metamask/messenger": "^3.0.0",
     "@metamask/network-controller": "^38.0.2",
     "@metamask/stake-sdk": "^3.4.0",
@@ -65,7 +65,7 @@
   },
   "devDependencies": {
     "@metamask/auto-changelog": "^7.1.0",
-    "@metamask/transaction-controller": "^74.8.0",
+    "@metamask/transaction-controller": "^74.9.0",
     "@typescript/native": "npm:typescript@^7.0.2",
     "rimraf": "^6.1.4",
     "typedoc": "^0.28.20",

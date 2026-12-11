@@ -2450,6 +2450,146 @@ describe('LighterProvider', () => {
       unsubscribe();
     });
 
+    it('emits the best levels of a deep book in price order', async () => {
+      const { provider } = buildProvider({ webSocketCtor: fakeStreamCtor });
+      const socketsBefore = StreamFakeWebSocket.instances.length;
+      const bookCallback = vi.fn<(...args: [OrderBookData]) => void>();
+      const unsubscribe = provider.subscribeToOrderBook({
+        symbol: 'BTC',
+        levels: 3,
+        callback: bookCallback,
+      });
+      await vi.waitFor(() =>
+        expect(StreamFakeWebSocket.instances.length).toBeGreaterThan(
+          socketsBefore,
+        ),
+      );
+      const socket =
+        StreamFakeWebSocket.instances[StreamFakeWebSocket.instances.length - 1];
+      socket.open();
+      await vi.waitFor(() =>
+        expect(socket.sent).toContain(
+          JSON.stringify({ type: 'subscribe', channel: 'order_book/1' }),
+        ),
+      );
+      // Levels arrive unordered, as a deep venue book does.
+      const offsets = [7, 2, 9, 0, 5, 1, 8, 3, 6, 4];
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'subscribed/order_book',
+          channel: 'order_book:1',
+          order_book: {
+            nonce: 10,
+            bids: offsets.map((offset) => ({
+              price: String(90000 - offset * 10),
+              size: '1',
+            })),
+            asks: offsets.map((offset) => ({
+              price: String(90010 + offset * 10),
+              size: '1',
+            })),
+          },
+        }),
+      });
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'update/order_book',
+          channel: 'order_book:1',
+          order_book: {
+            begin_nonce: 10,
+            nonce: 11,
+            bids: [
+              { price: '90000', size: '0' },
+              { price: '90005', size: '2' },
+            ],
+            asks: [{ price: '90010', size: '0' }],
+          },
+        }),
+      });
+
+      const book =
+        bookCallback.mock.calls[bookCallback.mock.calls.length - 1][0];
+      expect(book.bids.map((level) => level.price)).toStrictEqual([
+        '90005',
+        '89990',
+        '89980',
+      ]);
+      expect(book.asks.map((level) => level.price)).toStrictEqual([
+        '90020',
+        '90030',
+        '90040',
+      ]);
+      unsubscribe();
+    });
+
+    it('gives each subscriber of one market the depth it asked for', async () => {
+      const { provider } = buildProvider({ webSocketCtor: fakeStreamCtor });
+      const socketsBefore = StreamFakeWebSocket.instances.length;
+      const shallow = vi.fn<(...args: [OrderBookData]) => void>();
+      const deep = vi.fn<(...args: [OrderBookData]) => void>();
+      const shallowTwin = vi.fn<(...args: [OrderBookData]) => void>();
+      const unsubscribers = [
+        provider.subscribeToOrderBook({
+          symbol: 'BTC',
+          levels: 3,
+          callback: shallow,
+        }),
+        provider.subscribeToOrderBook({
+          symbol: 'BTC',
+          levels: 10,
+          callback: deep,
+        }),
+        provider.subscribeToOrderBook({
+          symbol: 'BTC',
+          levels: 3,
+          callback: shallowTwin,
+        }),
+      ];
+      await vi.waitFor(() =>
+        expect(StreamFakeWebSocket.instances.length).toBeGreaterThan(
+          socketsBefore,
+        ),
+      );
+      const socket =
+        StreamFakeWebSocket.instances[StreamFakeWebSocket.instances.length - 1];
+      socket.open();
+      await vi.waitFor(() =>
+        expect(socket.sent).toContain(
+          JSON.stringify({ type: 'subscribe', channel: 'order_book/1' }),
+        ),
+      );
+      const offsets = Array.from({ length: 12 }, (_, offset) => offset);
+      socket.onmessage?.({
+        data: JSON.stringify({
+          type: 'subscribed/order_book',
+          channel: 'order_book:1',
+          order_book: {
+            nonce: 10,
+            bids: offsets.map((offset) => ({
+              price: String(90000 - offset * 10),
+              size: '1',
+            })),
+            asks: offsets.map((offset) => ({
+              price: String(90010 + offset * 10),
+              size: '1',
+            })),
+          },
+        }),
+      });
+
+      const shallowBook = shallow.mock.calls[shallow.mock.calls.length - 1][0];
+      const deepBook = deep.mock.calls[deep.mock.calls.length - 1][0];
+      expect(shallowBook.bids).toHaveLength(3);
+      expect(shallowBook.asks).toHaveLength(3);
+      expect(deepBook.bids).toHaveLength(10);
+      expect(deepBook.asks).toHaveLength(10);
+      expect(deepBook.bids.slice(0, 3)).toStrictEqual(shallowBook.bids);
+      expect(shallowTwin.mock.calls[shallowTwin.mock.calls.length - 1][0]).toBe(
+        shallowBook,
+      );
+      unsubscribers.forEach((unsubscribe) => unsubscribe());
+    });
+
     it('rejects a malformed order book frame without emitting or poisoning its cached nonce', async () => {
       const { provider } = buildProvider({ webSocketCtor: fakeStreamCtor });
       const bookCallback = vi.fn<(...args: [OrderBookData]) => void>();
@@ -2482,8 +2622,10 @@ describe('LighterProvider', () => {
           order_book: {
             begin_nonce: 10,
             nonce: 11,
-            bids: [{ price: '89990', size: '12.5oops' }],
-            asks: [],
+            // A valid bid change precedes the malformed level: the whole
+            // frame must be rejected before any of it reaches the book.
+            bids: [{ price: '90000', size: '7' }],
+            asks: [{ price: '90010', size: '12.5oops' }],
           },
         }),
       });
@@ -2503,9 +2645,13 @@ describe('LighterProvider', () => {
       });
       expect(bookCallback).toHaveBeenCalledTimes(1);
       const book = bookCallback.mock.calls[0][0];
+      // 90000 keeps its snapshot size: the rejected frame's bid never applied.
       expect(book.bids).toStrictEqual([
         expect.objectContaining({ price: '90000', size: '0.5' }),
         expect.objectContaining({ price: '89990', size: '1.5' }),
+      ]);
+      expect(book.asks).toStrictEqual([
+        expect.objectContaining({ price: '90010', size: '0.4' }),
       ]);
       unsubscribe();
     });
@@ -3566,14 +3712,16 @@ describe('LighterProvider', () => {
       await expect(provider.getMaxLeverage('UNKNOWN')).rejects.toThrow(
         'margin metadata unavailable',
       );
-      // Fee rates come from the venue's per-market metadata (currently 0).
+      // Fee rates come from the account's own tier limits (accountLimits):
+      // the standard tier's effective ticks are 0, so the quote is the
+      // venue's own zero — a tiered account's ticks would price its fee.
       const fees = await provider.calculateFees({
         orderType: 'market',
         symbol: 'BTC',
         amount: '100',
       });
-      expect(fees.protocolFeeRate).toBe(parseFloat(BTC_MARKET.takerFee));
-      expect(fees.feeAmount).toBe(100 * parseFloat(BTC_MARKET.takerFee));
+      expect(fees.protocolFeeRate).toBe(0);
+      expect(fees.feeAmount).toBe(0);
       expect(await provider.previewPositionModify({} as never)).toStrictEqual({
         status: 'unsupported',
         reason: 'provider',

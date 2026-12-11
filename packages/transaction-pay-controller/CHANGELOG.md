@@ -9,10 +9,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Quote non-EVM target assets, such as Solana tokens, through `ServerStrategy` when a required asset of the transaction has a non-EVM `assetId` ([#11889](https://github.com/MetaMask/core/pull/11889))
+  - The server quote uses the `assetId` as the target asset, and the required asset `address` only stands in for it.
+  - The recipient is the account on the chain of the `assetId` in the same account group as the account executing the transaction.
+  - The transaction calls are not embedded in the quote or run as a second leg, as they cannot run on a non-EVM chain.
+  - The required token takes its decimals, symbol and fiat rates from the `assetId`, with no balance.
+  - The stand-in is never treated as the payment token, so a quote is always requested.
+  - The server strategy is always used for such transactions, without the `confirmations_pay_server.enabledTransactionTypes` allowlist, as no other strategy can quote a non-EVM target.
+
+### Changed
+
+- Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+
+## [35.0.2]
+
+### Changed
+
+- Bump `@metamask/ramps-controller` from `^31.1.0` to `^32.0.0` ([#12080](https://github.com/MetaMask/core/pull/12080))
+
+## [35.0.1]
+
+### Changed
+
+- Bump `@metamask/perps-controller` from `^28.0.0` to `^29.0.0` ([#12069](https://github.com/MetaMask/core/pull/12069))
+
+## [35.0.0]
+
+### Added
+
 - Withdraw from Lighter through `ServerStrategy` when a required asset of the transaction has a Lighter `assetId` ([#11730](https://github.com/MetaMask/core/pull/11730))
   - The client declares the source with the new optional `assetId` on the transaction's `requiredAssets`, such as `lighter:mainnet/perps:usdc`. It is exposed as `TransactionPayRequiredToken.assetId` and becomes the `sourceAssetId` of the post-quote `QuoteRequest`, so no transaction config is needed.
   - The server quote uses that asset as the source asset and the Lighter account index as the sender.
-  - A `lighterTransfer` step is signed and sent through the `PerpsController:submitLighterTransfer` messenger action, which is now an allowed action of `TransactionPayControllerMessenger`.
+  - A `lighterTransfer` step is signed and sent through the `PerpsController:submitLighterTransfer` messenger action.
   - A failed transfer stops the withdrawal before status polling.
   - `RelayStrategy` and `AcrossStrategy` do not support the Lighter source asset, as it is not an EVM asset.
 - Deposit into and withdraw from Lighter in flows that also use a payment override, such as a Money Account ([#11779](https://github.com/MetaMask/core/pull/11779))
@@ -32,16 +60,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Add `@metamask/perps-controller` as a dependency ([#11730](https://github.com/MetaMask/core/pull/11730))
+- **BREAKING:** `TransactionPayControllerMessenger` now requires the `PerpsController:submitLighterTransfer` action ([#11730](https://github.com/MetaMask/core/pull/11730))
+  - Clients must delegate this action to the controller messenger.
+  - Add `@metamask/perps-controller` as a dependency.
 - Send the Lighter transfer for the account that owns the Lighter balance, which is the payer of the quote, instead of the sender of the transaction ([#11779](https://github.com/MetaMask/core/pull/11779))
   - They are the same account for a withdrawal.
 - Bump `@metamask/controller-utils` from `^13.0.0` to `^13.1.0` ([#11966](https://github.com/MetaMask/core/pull/11966))
 - Bump `@metamask/ramps-controller` from `^31.0.1` to `^31.1.0` ([#11969](https://github.com/MetaMask/core/pull/11969))
 - Bump `immer` from `^11.2.13` to `^11.2.14` ([#11965](https://github.com/MetaMask/core/pull/11965))
-- Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.8.0` ([#11997](https://github.com/MetaMask/core/pull/11997))
+- Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.9.0` ([#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
 - Bump `@metamask/accounts-controller` from `^40.2.1` to `^40.2.2` ([#12005](https://github.com/MetaMask/core/pull/12005))
 - Bump `@metamask/network-controller` from `^38.0.1` to `^38.0.2` ([#12009](https://github.com/MetaMask/core/pull/12009))
 - Bump `@metamask/keyring-controller` from `^28.2.2` to `^28.3.0` ([#12033](https://github.com/MetaMask/core/pull/12033))
+- Bump `@metamask/sentinel-api-service` from `^2.4.0` to `^2.5.0` ([#12040](https://github.com/MetaMask/core/pull/12040))
 
 ## [34.1.0]
 
@@ -2117,7 +2148,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Initial release ([#6820](https://github.com/MetaMask/core/pull/6820))
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@34.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.0.2...HEAD
+[35.0.2]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.0.1...@metamask/transaction-pay-controller@35.0.2
+[35.0.1]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@35.0.0...@metamask/transaction-pay-controller@35.0.1
+[35.0.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@34.1.0...@metamask/transaction-pay-controller@35.0.0
 [34.1.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@34.0.0...@metamask/transaction-pay-controller@34.1.0
 [34.0.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.5.0...@metamask/transaction-pay-controller@34.0.0
 [33.5.0]: https://github.com/MetaMask/core/compare/@metamask/transaction-pay-controller@33.4.0...@metamask/transaction-pay-controller@33.5.0

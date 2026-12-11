@@ -192,10 +192,12 @@ describe('LighterProvider history', () => {
           errorCode: 'HISTORY_UNSUPPORTED',
           message: 'HISTORY_UNSUPPORTED',
           cause: expect.objectContaining({
-            message: expect.stringContaining('Premium accounts'),
+            message: expect.stringContaining('not a regular trading account'),
           }),
         });
-        await expect(provider[method]()).rejects.toThrow('Premium accounts');
+        await expect(provider[method]()).rejects.toThrow(
+          'not a regular trading account',
+        );
         expect(clientInstance[endpoint]).not.toHaveBeenCalled();
       });
 

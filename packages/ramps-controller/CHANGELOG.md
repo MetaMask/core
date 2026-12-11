@@ -9,7 +9,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Bump `@metamask/remote-feature-flag-controller` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+
+## [32.0.0]
+
+### Added
+
+- Added destination support to the autoramp helpers: `AutorampDestination`, `getDefaultAutorampDestination`, `buildAutorampRequest`, `buildBrazilAutorampRequest`, `getAutorampDepositRailReadiness` and `isAutorampDestinationAvailable`. The default destination is USDC on Monad for EUR and mUSD on Monad for every other fiat, and `buildAutorampRequest` and `getAutorampDepositRailReadiness` take the destination as an optional third argument that overrides it ([#12051](https://github.com/MetaMask/core/pull/12051))
+
+### Changed
+
+- **BREAKING**: Stop sending MoonPay `customer_id` and `external_id` to `neobank-proxy` from `NeoBankService`, `WalletRegistrationService`, and `RampsController`; use id-less caller routes (`GET /customers/me`, `GET /customers/me/abilities`, `GET /customers/me/microdeposits`, `GET /addresses/crypto`) and omit `customer_id` from `POST /autoramps`, `POST /addresses/crypto/selfhosted`, and `GET /autoramps` ([#12017](https://github.com/MetaMask/core/pull/12017))
+  - Replace `NeoBankService.getCustomerByExternalId` (and `NeoBankServiceGetCustomerByExternalIdAction`) with `NeoBankService.getCustomer` (`NeoBankServiceGetCustomerAction`)
+  - Remove `customerId` from `GetWalletRegistrationStatusParams`, `RegisterSelfHostedWalletParams`, `GetRegistrationStatusRequest`, `RegisterSelfHostedWalletRequest`, and `NeoBankService.getAutoramps`
+  - Remove `getExternalId` from `WalletRegistrationServiceOptions` and `AuthenticationController:getSessionProfile` from `NeoBankServiceMessenger`
 - Bump `@metamask/profile-sync-controller` from `^36.3.0` to `^36.3.1` ([#12005](https://github.com/MetaMask/core/pull/12005))
+
+### Deprecated
+
+- Deprecated `buildMusdAutorampRequest`, `buildBrazilMusdAutorampRequest`, `getMusdAutorampDepositRailReadiness` and the `MusdAutorampDepositRailReadiness` type in favor of `buildAutorampRequest`, `buildBrazilAutorampRequest`, `getAutorampDepositRailReadiness` and `AutorampDepositRailReadiness`. The deprecated helpers keep mUSD for every fiat; for EUR the replacements use USDC on Monad ([#12051](https://github.com/MetaMask/core/pull/12051))
+
+### Fixed
+
+- Fix `RampsController.createAutoramp` infinite retry loop on HTTP 409 conflict ([#12056](https://github.com/MetaMask/core/pull/12056))
+  - When `createAutoramp` receives a 409 (conflict) response from the neobank-proxy, it now refetches the autoramp list and returns the existing matching autoramp instead of throwing an error. This prevents clients from retrying the create indefinitely.
+  - Matching is now based on recipient wallet address only, ignoring source currency. An existing BRL autoramp will now match a USD create request for the same wallet, preventing loops caused by locale/region-derived currency mismatches.
+  - When a 409 occurs but no matching autoramp is found (e.g., the conflicting autoramp was deleted or belongs to a different wallet), a descriptive error is thrown instead of looping.
+  - This fixes a production issue where Android clients repeatedly called GET `/neobank/autoramps` followed by POST `/neobank/autoramps` every ~10 seconds after a wallet reset, creating an infinite loop due to source currency mismatch (BRL from locale vs USD from bank-transfer flow).
 
 ## [31.1.0]
 
@@ -921,7 +947,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Add `OnRampService` for interacting with the OnRamp API
   - Add geolocation detection via IP address lookup
 
-[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.1.0...HEAD
+[Unreleased]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@32.0.0...HEAD
+[32.0.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.1.0...@metamask/ramps-controller@32.0.0
 [31.1.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.0.1...@metamask/ramps-controller@31.1.0
 [31.0.1]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@31.0.0...@metamask/ramps-controller@31.0.1
 [31.0.0]: https://github.com/MetaMask/core/compare/@metamask/ramps-controller@30.1.0...@metamask/ramps-controller@31.0.0

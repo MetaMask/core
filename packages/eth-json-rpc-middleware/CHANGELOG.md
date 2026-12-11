@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `domain.verifyingContract` is validated before it is normalized, so the values that were accepted before are still accepted.
   - `domain.chainId` is passed as it was sent.
   - V3 and V4 typed data that is an object is always passed as a JSON string, as `SignatureController` does.
+- Bump `@metamask/eth-block-tracker` from `^16.0.0` to `^16.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/eth-json-rpc-provider` from `^7.0.0` to `^7.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
+- Bump `@metamask/json-rpc-engine` from `^11.0.0` to `^11.1.0` ([#12099](https://github.com/MetaMask/core/pull/12099))
 
 ## [26.1.0]
 

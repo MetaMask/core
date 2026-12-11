@@ -121,7 +121,7 @@ describe('Lighter exchange account status', () => {
   });
 
   it.each([
-    [{ ...ACCOUNT, accountType: 1 }, 'Premium'],
+    [{ ...ACCOUNT, accountType: 1 }, 'not a regular trading account'],
     [{ ...ACCOUNT, l1Address: '0xdead' }, 'not owned'],
     [{ ...ACCOUNT, index: -1 }, 'index is invalid'],
   ] as const)(

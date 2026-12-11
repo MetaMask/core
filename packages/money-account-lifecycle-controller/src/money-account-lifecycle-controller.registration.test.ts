@@ -491,7 +491,7 @@ describe('MoneyAccountLifecycleController', () => {
         await controller.upgradeMoneyAccount();
 
         expect(mocks.getDerivedIdentities).toHaveBeenCalledTimes(2);
-        expect(controller.state.moneyAccounts).toStrictEqual({
+        expect(controller.state.moneyAccountLifecycles).toStrictEqual({
           [MONEY_ACCOUNT_KEY]: { type: 'sfa', identity: SFA_IDENTITY },
         });
         expect(mocks.upgradeAccount).toHaveBeenCalledWith(
@@ -539,7 +539,7 @@ describe('MoneyAccountLifecycleController', () => {
         {
           options: {
             state: {
-              moneyAccounts: {
+              moneyAccountLifecycles: {
                 [MONEY_ACCOUNT_KEY]: { type: 'sfa', identity: SFA_IDENTITY },
               },
             },
@@ -635,7 +635,7 @@ describe('MoneyAccountLifecycleController', () => {
           await triggerMoneyAccountChange();
 
           expect(mocks.upgradeAccount).not.toHaveBeenCalled();
-          expect(controller.state.moneyAccounts).toStrictEqual({});
+          expect(controller.state.moneyAccountLifecycles).toStrictEqual({});
         });
       },
     );
