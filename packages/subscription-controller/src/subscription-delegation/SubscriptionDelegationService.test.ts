@@ -1,6 +1,10 @@
 import type { AuthenticatedUserStorageService } from '@metamask/authenticated-user-storage';
 import type { ControllerStateChangedEvent } from '@metamask/base-controller';
 import type {
+  DataServiceCacheUpdatedEvent,
+  DataServiceCacheUpdatedPayload,
+} from '@metamask/base-data-service';
+import type {
   ChompApiService,
   VerifyDelegationParams,
   VerifyDelegationResponse,
@@ -478,6 +482,8 @@ function setup(
         'AuthenticationController',
         AuthenticationController.AuthenticationControllerState
       >
+    | DataServiceCacheUpdatedEvent<'MoneyAccountApiDataService'>
+    | DataServiceCacheUpdatedEvent<'MoneyAccountBalanceService'>
     | KeyringControllerUnlockEvent
     | ControllerStateChangedEvent<
         'SubscriptionController',
@@ -588,6 +594,8 @@ function setup(
     ],
     events: [
       'AuthenticationController:stateChanged',
+      'MoneyAccountApiDataService:cacheUpdated',
+      'MoneyAccountBalanceService:cacheUpdated',
       'KeyringController:unlock',
       'SubscriptionController:stateChanged',
       'TransactionController:transactionConfirmed',
@@ -2018,6 +2026,30 @@ describe('SubscriptionDelegationService charge retry', () => {
     );
   }
 
+  function publishBalanceCacheUpdated(
+    rootMessenger: RootMessenger,
+    {
+      event = 'MoneyAccountBalanceService:cacheUpdated',
+      objectType = 'query',
+      type = 'updated',
+      hash = `["MoneyAccountBalanceService:getMoneyAccountBalance","${PAYER}"]`,
+    }: {
+      event?:
+        | 'MoneyAccountBalanceService:cacheUpdated'
+        | 'MoneyAccountApiDataService:cacheUpdated';
+      objectType?: 'query' | 'mutation';
+      type?: 'added' | 'updated' | 'removed';
+      hash?: string;
+    } = {},
+  ): void {
+    const payload = (
+      type === 'removed'
+        ? { objectType, type, hash, state: null }
+        : { objectType, type, hash, state: { mutations: [], queries: [] } }
+    ) as DataServiceCacheUpdatedPayload;
+    rootMessenger.publish(event, payload);
+  }
+
   function setCachedSubscriptions(
     mocks: Mocks,
     subscriptions: Subscription[],
@@ -2096,6 +2128,125 @@ describe('SubscriptionDelegationService charge retry', () => {
       await flush();
 
       expect(mocks.retryCryptoCharge).not.toHaveBeenCalled();
+    });
+
+    it('requests a fresh balance on deposit and a normal read on the 90s re-check', async () => {
+      const { rootMessenger, mocks } = setup({
+        cachedSubscriptions: [buildStuckSubscription()],
+      });
+      mocks.fetchBalanceWithFallback
+        .mockResolvedValueOnce(INSUFFICIENT_BALANCE)
+        .mockResolvedValueOnce(SUFFICIENT_BALANCE);
+
+      publishConfirmed(rootMessenger);
+      await flush();
+
+      expect(mocks.fetchBalanceWithFallback).toHaveBeenNthCalledWith(1, PAYER, {
+        fresh: true,
+      });
+
+      await vi.advanceTimersByTimeAsync(DEPOSIT_RECHECK_DELAY);
+
+      expect(mocks.fetchBalanceWithFallback).toHaveBeenNthCalledWith(2, PAYER);
+      expect(mocks.retryCryptoCharge).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      [
+        'MoneyAccountBalanceService:cacheUpdated',
+        `["MoneyAccountBalanceService:getMoneyAccountBalance","${PAYER}"]`,
+      ],
+      [
+        'MoneyAccountApiDataService:cacheUpdated',
+        `["MoneyAccountApiDataService:fetchPositions","${PAYER.toLowerCase()}"]`,
+      ],
+    ] as const)(
+      'retries the charge when %s fires for the payer after a short check',
+      async (event, hash) => {
+        const { service, rootMessenger, mocks } = setup({
+          cachedSubscriptions: [buildStuckSubscription()],
+        });
+        mocks.fetchBalanceWithFallback
+          .mockResolvedValueOnce(INSUFFICIENT_BALANCE)
+          .mockResolvedValueOnce(SUFFICIENT_BALANCE);
+
+        service.init();
+        await flush();
+        expect(mocks.retryCryptoCharge).not.toHaveBeenCalled();
+
+        publishBalanceCacheUpdated(rootMessenger, { event, hash });
+        await flush();
+
+        expect(mocks.retryCryptoCharge).toHaveBeenCalledTimes(1);
+        expect(mocks.retryCryptoCharge.mock.calls[0][0]).toStrictEqual(
+          EXPECTED_RETRY_REQUEST,
+        );
+      },
+    );
+
+    it('ignores cache updates before any short check', async () => {
+      const { rootMessenger, mocks } = setup({
+        cachedSubscriptions: [buildStuckSubscription()],
+      });
+
+      publishBalanceCacheUpdated(rootMessenger);
+      await flush();
+
+      expect(mocks.fetchBalanceWithFallback).not.toHaveBeenCalled();
+      expect(mocks.retryCryptoCharge).not.toHaveBeenCalled();
+    });
+
+    it('ignores cache updates for other addresses, removals, and mutations', async () => {
+      const { service, rootMessenger, mocks } = setup({
+        cachedSubscriptions: [buildStuckSubscription()],
+      });
+      mocks.fetchBalanceWithFallback.mockResolvedValue(INSUFFICIENT_BALANCE);
+
+      service.init();
+      await flush();
+      mocks.fetchBalanceWithFallback.mockClear();
+
+      publishBalanceCacheUpdated(rootMessenger, {
+        hash: '["MoneyAccountBalanceService:getMoneyAccountBalance","0x9999999999999999999999999999999999999999"]',
+      });
+      publishBalanceCacheUpdated(rootMessenger, { type: 'removed' });
+      publishBalanceCacheUpdated(rootMessenger, { objectType: 'mutation' });
+      await flush();
+
+      expect(mocks.fetchBalanceWithFallback).not.toHaveBeenCalled();
+    });
+
+    it('ignores cache updates after a failed charge', async () => {
+      const { service, rootMessenger, mocks } = setup({
+        cachedSubscriptions: [buildStuckSubscription()],
+      });
+      mocks.retryCryptoCharge.mockRejectedValueOnce(new Error('charge failed'));
+
+      service.init();
+      await flush();
+      expect(mocks.retryCryptoCharge).toHaveBeenCalledTimes(1);
+      mocks.fetchBalanceWithFallback.mockClear();
+
+      publishBalanceCacheUpdated(rootMessenger);
+      await flush();
+
+      expect(mocks.fetchBalanceWithFallback).not.toHaveBeenCalled();
+      expect(mocks.retryCryptoCharge).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not self-trigger when fetchBalanceWithFallback publishes cacheUpdated', async () => {
+      const { service, rootMessenger, mocks } = setup({
+        cachedSubscriptions: [buildStuckSubscription()],
+      });
+      mocks.fetchBalanceWithFallback.mockImplementation(async () => {
+        publishBalanceCacheUpdated(rootMessenger);
+        return INSUFFICIENT_BALANCE;
+      });
+
+      service.init();
+      await flush();
+
+      expect(mocks.fetchBalanceWithFallback).toHaveBeenCalledTimes(1);
     });
 
     it('reconciles on init when the wallet is already unlocked', async () => {

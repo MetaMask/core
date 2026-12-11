@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING:** `SubscriptionDelegationServiceMessenger` now requires the `MoneyAccountBalanceService:cacheUpdated` and `MoneyAccountApiDataService:cacheUpdated` events.
+  - Delegate both events to `SubscriptionDelegationService` on your root messenger.
+- `SubscriptionDelegationService` now re-checks a stuck Money Account Plus charge when the Money Account balance cache updates while waiting for funds, and requests a fresh balance read after a confirmed deposit.
 - **BREAKING:** `SubscriptionService` now requires `baseUrl` instead of `env` and no longer defaults to production. The `Env` and `SUBSCRIPTION_URL` exports have been removed. ([#11703](https://github.com/MetaMask/core/pull/11703))
   - Pass the API base URL without a trailing slash or `/v1`, for example `https://subscription.api.cx.metamask.io` for production.
 - Bump `@metamask/transaction-controller` from `^74.7.0` to `^74.9.0` ([#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))

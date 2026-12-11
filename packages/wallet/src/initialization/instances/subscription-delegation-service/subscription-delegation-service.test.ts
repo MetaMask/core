@@ -69,6 +69,8 @@ describe('subscriptionDelegationService', () => {
       ],
       events: [
         'TransactionController:transactionConfirmed',
+        'MoneyAccountBalanceService:cacheUpdated',
+        'MoneyAccountApiDataService:cacheUpdated',
         'KeyringController:unlock',
         'AuthenticationController:stateChanged',
         'SubscriptionController:stateChanged',
