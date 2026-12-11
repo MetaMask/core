@@ -5608,7 +5608,7 @@
       "count": 6
     },
     "typescript/prefer-nullish-coalescing": {
-      "count": 6
+      "count": 5
     }
   },
   "packages/phishing-controller/src/PhishingDetector.test.ts": {

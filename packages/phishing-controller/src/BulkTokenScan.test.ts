@@ -781,6 +781,110 @@ describe('PhishingController - Bulk Token Scanning', () => {
         expect(result1).toStrictEqual(result2);
         expect(result2[token]).toBeDefined();
       });
+
+      it('should match hex-keyed Tron results back to base58 input and cache under tron:<base58>', async () => {
+        const qsdtBase58 = 'TTWTMq3jRedLJ8paJLCKvFTgkteSNdSiEy';
+        const qsdtHex = '0xc06304c878cedf476af0b52fd921defc7aa3d7cd';
+        const usdtBase58 = 'TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t';
+        const usdtHex = '0xa614f803b6fd780986a42c78ec9c7f77e6ded13c';
+
+        const mockApiResponse: TokenScanApiResponse = {
+          results: {
+            [qsdtHex]: {
+              result_type: TokenScanResultType.Malicious,
+            },
+            [usdtHex]: {
+              result_type: TokenScanResultType.Benign,
+              chain: 'tron',
+              address: usdtHex,
+            },
+          },
+        };
+
+        const scope = nock(SECURITY_ALERTS_BASE_URL)
+          .post(TOKEN_BULK_SCANNING_ENDPOINT, {
+            chain: 'tron',
+            tokens: [qsdtBase58, usdtBase58],
+          })
+          .reply(201, mockApiResponse);
+
+        const result1 = await controller.bulkScanTokens({
+          chainId: 'tron',
+          tokens: [qsdtBase58, usdtBase58],
+        });
+
+        expect(scope.isDone()).toBe(true);
+        expect(result1[qsdtBase58]).toStrictEqual({
+          result_type: TokenScanResultType.Malicious,
+          chain: 'tron',
+          address: qsdtBase58,
+        });
+        expect(result1[usdtBase58]).toStrictEqual({
+          result_type: TokenScanResultType.Benign,
+          chain: 'tron',
+          address: usdtBase58,
+        });
+        expect(
+          controller.state.tokenScanCache[`tron:${qsdtBase58}`]?.data,
+        ).toStrictEqual({
+          result_type: TokenScanResultType.Malicious,
+        });
+        expect(
+          controller.state.tokenScanCache[`tron:${usdtBase58}`]?.data,
+        ).toStrictEqual({
+          result_type: TokenScanResultType.Benign,
+        });
+
+        // Second call should hit cache without another network request
+        const result2 = await controller.bulkScanTokens({
+          chainId: 'tron',
+          tokens: [qsdtBase58, usdtBase58],
+        });
+        expect(result2).toStrictEqual(result1);
+      });
+
+      it('should scan and cache Stellar classic assets preserving CODE-ISSUER casing', async () => {
+        const stellarUsdc =
+          'USDC-GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
+        const mockApiResponse: TokenScanApiResponse = {
+          results: {
+            [stellarUsdc]: {
+              result_type: TokenScanResultType.Benign,
+            },
+          },
+        };
+
+        const scope = nock(SECURITY_ALERTS_BASE_URL)
+          .post(TOKEN_BULK_SCANNING_ENDPOINT, {
+            chain: 'stellar',
+            tokens: [stellarUsdc],
+          })
+          .reply(201, mockApiResponse);
+
+        const result1 = await controller.bulkScanTokens({
+          chainId: 'stellar',
+          tokens: [stellarUsdc],
+        });
+
+        expect(scope.isDone()).toBe(true);
+        expect(result1[stellarUsdc]).toStrictEqual({
+          result_type: TokenScanResultType.Benign,
+          chain: 'stellar',
+          address: stellarUsdc,
+        });
+        expect(
+          controller.state.tokenScanCache[`stellar:${stellarUsdc}`]?.data,
+        ).toStrictEqual({
+          result_type: TokenScanResultType.Benign,
+        });
+
+        // Second call should hit cache without another network request
+        const result2 = await controller.bulkScanTokens({
+          chainId: 'stellar',
+          tokens: [stellarUsdc],
+        });
+        expect(result2).toStrictEqual(result1);
+      });
     });
 
     describe('maximum tokens boundary', () => {
