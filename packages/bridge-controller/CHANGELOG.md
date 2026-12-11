@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **BREAKING:** The messenger must now allow `AssetsController:getState` instead of `AssetsController:getExchangeRatesForBridge` ([#PR_NUMBER](https://github.com/MetaMask/core/pull/PR_NUMBER))
+- **BREAKING:** The messenger must now allow `AssetsController:getState` instead of `AssetsController:getExchangeRatesForBridge` ([#12102](https://github.com/MetaMask/core/pull/12102))
   - When `getUseAssetsControllerForRates` returns true, the quote fetch reads `selectedCurrency` from `AssetsController` state instead of computing all bridge exchange rates only to read `currentCurrency`.
 - Bump `@metamask/transaction-controller` from `^74.5.0` to `^74.9.0` ([#11789](https://github.com/MetaMask/core/pull/11789), [#11840](https://github.com/MetaMask/core/pull/11840), [#11926](https://github.com/MetaMask/core/pull/11926), [#11997](https://github.com/MetaMask/core/pull/11997), [#12040](https://github.com/MetaMask/core/pull/12040))
 - Bump `@metamask/utils` from `^12.0.2` to `^12.1.0` ([#11796](https://github.com/MetaMask/core/pull/11796))
