@@ -81,6 +81,7 @@ describe('EntropyRule', () => {
         ),
         type: AccountGroupType.MultichainAccount,
         accounts: [MOCK_HD_ACCOUNT_1.id],
+        status: 'uninitialized',
         metadata: {
           name: MOCK_HD_ACCOUNT_1.metadata.name,
           entropy: {
@@ -88,6 +89,7 @@ describe('EntropyRule', () => {
           },
           pinned: false,
           hidden: false,
+          lastSelected: 0,
         },
       };
 
@@ -114,6 +116,7 @@ describe('EntropyRule', () => {
         ),
         type: AccountGroupType.MultichainAccount,
         accounts: [MOCK_HD_ACCOUNT_1.id],
+        status: 'uninitialized',
         metadata: {
           name: MOCK_HD_ACCOUNT_1.metadata.name,
           entropy: {
@@ -121,6 +124,7 @@ describe('EntropyRule', () => {
           },
           pinned: false,
           hidden: false,
+          lastSelected: 0,
         },
       };
 
@@ -175,6 +179,7 @@ describe('EntropyRule', () => {
           },
           pinned: false,
           hidden: false,
+          lastSelected: 0,
         },
       };
 
@@ -207,6 +212,7 @@ describe('EntropyRule', () => {
           },
           pinned: false,
           hidden: false,
+          lastSelected: 0,
         },
       };
 
@@ -254,6 +260,7 @@ describe('EntropyRule', () => {
           },
           pinned: false,
           hidden: false,
+          lastSelected: 0,
         },
       };
 
@@ -312,6 +319,7 @@ describe('EntropyRule', () => {
           },
           pinned: false,
           hidden: false,
+          lastSelected: 0,
         },
       };
 
