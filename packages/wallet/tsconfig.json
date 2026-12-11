@@ -86,6 +86,9 @@
       "path": "../geolocation-controller"
     },
     {
+      "path": "../assets-controllers"
+    },
+    {
       "path": "../json-rpc-engine"
     },
     {
