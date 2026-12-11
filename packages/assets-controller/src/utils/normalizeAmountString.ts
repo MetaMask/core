@@ -1,4 +1,4 @@
-import { BigNumber as BigNumberJS } from 'bignumber.js';
+import { formatDecimal, parseDecimal, setDecimalPlaces } from '@metamask/utils';
 
 /**
  * Normalize an asset balance `amount` string into a canonical plain-decimal
@@ -40,22 +40,17 @@ export function normalizeAmountString(
   if (typeof amount !== 'string' || amount.length === 0) {
     return '0';
   }
-  const bn = new BigNumberJS(amount);
-  if (!bn.isFinite()) {
+  const parsed = parseDecimal(amount);
+  if (!parsed) {
     return '0';
   }
 
-  let fixed: string;
-  if (decimals === undefined || !Number.isFinite(decimals) || decimals < 0) {
-    // Metadata unknown — preserve full precision, just defeat exponent form.
-    fixed = bn.toFixed();
-  } else {
-    fixed = bn.toFixed(Math.floor(decimals), BigNumberJS.ROUND_DOWN);
-  }
+  // Metadata unknown — preserve full precision, just defeat exponent form.
+  const value =
+    decimals !== undefined && Number.isFinite(decimals) && decimals >= 0
+      ? setDecimalPlaces(parsed, Math.floor(decimals), 'down')
+      : parsed;
 
-  if (!fixed.includes('.')) {
-    return fixed;
-  }
-  // Trim trailing zeros and a dangling dot: "1.500" -> "1.5", "1.000" -> "1".
-  return fixed.replace(/0+$/u, '').replace(/\.$/u, '');
+  // Trailing zeros and a dangling dot are trimmed: "1.500" -> "1.5".
+  return formatDecimal(value);
 }

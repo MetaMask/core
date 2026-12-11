@@ -1,22 +1,19 @@
 import {
+  fromTokenMinimalUnit,
   isCaipChainId,
   isStrictHexString,
   numberToHex,
   parseCaipChainId,
 } from '@metamask/utils';
 import type { CaipChainId, Hex } from '@metamask/utils';
-import { BigNumber as BigNumberJS } from 'bignumber.js';
 
 import type { ChainId } from '../types/index.js';
 
 /**
- * Convert wei to human-readable amount with decimals, trim trailing zeros.
- * Uses BigNumber for precision.
+ * Convert wei to a human-readable amount with decimals, trimming trailing
+ * zeros: 1.5 ETH → "1.5", 1 ETH → "1", 100 wei at 0 decimals → "100".
  *
- * Note: `.shiftedBy(-decimals).toFixed()` (no args) rounds to DECIMAL_PLACES (0
- * by default in bignumber.js), producing integers (e.g. 1.5 ETH → "2").
- * We use `.toFixed(decimals)` to preserve fractional precision, then trim
- * trailing zeros so the result is e.g. "1.5" instead of "1.500000000000000000".
+ * Invalid input returns "0".
  *
  * @param wei - Balance in wei as bigint or decimal string.
  * @param decimals - Token decimals (e.g. 18).
@@ -26,10 +23,14 @@ export function weiToHumanReadable(
   wei: string | bigint,
   decimals: number,
 ): string {
-  const weiStr = typeof wei === 'bigint' ? wei.toString() : wei;
-  const fixed = new BigNumberJS(weiStr).shiftedBy(-decimals).toFixed(decimals);
-  const trimmed = fixed.replace(/\.?0+$/u, '');
-  return trimmed === '' ? '0' : trimmed;
+  if (!Number.isInteger(decimals) || decimals < 0) {
+    return '0';
+  }
+  try {
+    return fromTokenMinimalUnit(wei, decimals, false);
+  } catch {
+    return '0';
+  }
 }
 
 /**
