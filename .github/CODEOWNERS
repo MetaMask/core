@@ -76,6 +76,14 @@
 /packages/app-metadata-controller/typedoc.json       @MetaMask/core-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
 /packages/app-metadata-controller/vitest.config.*    @MetaMask/core-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
 
+### app-review-controller
+/packages/app-review-controller                    @MetaMask/mobile-platform
+/packages/app-review-controller/CHANGELOG.md       @MetaMask/core-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
+/packages/app-review-controller/package.json       @MetaMask/core-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
+/packages/app-review-controller/tsconfig.*         @MetaMask/core-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
+/packages/app-review-controller/typedoc.json       @MetaMask/core-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
+/packages/app-review-controller/vitest.config.*    @MetaMask/core-platform @MetaMask/mobile-platform    # maintenance-owner: @MetaMask/core-platform
+
 ### approval-controller
 /packages/approval-controller                    @MetaMask/confirmations
 /packages/approval-controller/CHANGELOG.md       @MetaMask/confirmations @MetaMask/core-platform    # maintenance-owner: @MetaMask/core-platform

@@ -1,0 +1,372 @@
+import { Messenger, MOCK_ANY_NAMESPACE } from '@metamask/messenger';
+import type { MockAnyNamespace } from '@metamask/messenger';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  AppReviewController,
+  getDefaultAppReviewControllerState,
+} from './AppReviewController.js';
+import {
+  APP_REVIEW_DEFAULTS,
+  AppReviewBlocker,
+  AppReviewPromptOutcome,
+  AppReviewTrigger,
+} from './constants.js';
+import { APP_REVIEW_CONTROLLER_NAME } from './types.js';
+import type {
+  AppReviewControllerActions,
+  AppReviewControllerEvents,
+  AppReviewControllerMessenger,
+  AppReviewPlatformHooks,
+  AppReviewStoreInfo,
+} from './types.js';
+
+const SECOND = 1_000;
+const DAY = 24 * 60 * 60 * SECOND;
+const BASE_TIME = 1_700_000_000_000;
+const ELIGIBLE_ONBOARDING_DATE = BASE_TIME - 5 * DAY;
+
+const DEFAULT_STORE_INFO: AppReviewStoreInfo = {
+  store: 'chrome_web_store',
+  displayName: 'Chrome Web Store',
+  reviewUrl: 'https://chromewebstore.google.com/detail/metamask/reviews',
+};
+
+function createPlatformHooks(
+  overrides: Partial<AppReviewPlatformHooks> = {},
+): AppReviewPlatformHooks {
+  return {
+    isEnabled: vi.fn(() => true),
+    resolveStoreReviewInfo: vi.fn(() => DEFAULT_STORE_INFO),
+    isNormalInstall: vi.fn(() => true),
+    ...overrides,
+  };
+}
+
+function createController(
+  state?: ConstructorParameters<typeof AppReviewController>[0]['state'],
+  platform: AppReviewPlatformHooks = createPlatformHooks(),
+): {
+  controller: AppReviewController;
+  messenger: AppReviewControllerMessenger;
+  rootMessenger: Messenger<
+    MockAnyNamespace,
+    AppReviewControllerActions,
+    AppReviewControllerEvents
+  >;
+  platform: AppReviewPlatformHooks;
+} {
+  const rootMessenger = new Messenger<
+    MockAnyNamespace,
+    AppReviewControllerActions,
+    AppReviewControllerEvents
+  >({ namespace: MOCK_ANY_NAMESPACE });
+
+  const messenger: AppReviewControllerMessenger = new Messenger({
+    namespace: APP_REVIEW_CONTROLLER_NAME,
+    parent: rootMessenger,
+  });
+
+  const controller = new AppReviewController({
+    messenger,
+    state,
+    platform,
+  });
+
+  return { controller, messenger, rootMessenger, platform };
+}
+
+describe('AppReviewController', () => {
+  let currentTime: number;
+
+  beforeEach(() => {
+    currentTime = BASE_TIME;
+    vi.spyOn(Date, 'now').mockImplementation(() => currentTime);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const advanceTime = (ms: number): void => {
+    currentTime += ms;
+  };
+
+  const recordTwoTriggers = (
+    controller: AppReviewController,
+    keyPrefix = 'tx',
+  ): void => {
+    controller.recordTrigger({
+      trigger: AppReviewTrigger.SendConfirmed,
+      dedupeKey: `${keyPrefix}-1`,
+    });
+    controller.recordTrigger({
+      trigger: AppReviewTrigger.SendConfirmed,
+      dedupeKey: `${keyPrefix}-2`,
+    });
+  };
+
+  describe('getDefaultAppReviewControllerState', () => {
+    it('returns a fresh default state object', () => {
+      const stateA = getDefaultAppReviewControllerState();
+      const stateB = getDefaultAppReviewControllerState();
+
+      expect(stateA).toStrictEqual({
+        successCount: 0,
+        dedupeKeys: [],
+        pendingTrigger: null,
+        blockerExpiries: {},
+        lastShownAt: null,
+        shownCount: 0,
+        dismissedCount: 0,
+        hasRated: false,
+      });
+      expect(stateA).not.toBe(stateB);
+    });
+  });
+
+  describe('recordTrigger', () => {
+    it('increments successCount, deduplicates by key, and stores pendingTrigger', () => {
+      const { controller } = createController();
+
+      controller.recordTrigger({
+        trigger: AppReviewTrigger.SwapConfirmed,
+        dedupeKey: 'tx-1',
+      });
+      controller.recordTrigger({
+        trigger: AppReviewTrigger.SwapConfirmed,
+        dedupeKey: 'tx-1',
+      });
+
+      expect(controller.state.successCount).toBe(1);
+      expect(controller.state.dedupeKeys).toStrictEqual(['tx-1']);
+      expect(controller.state.pendingTrigger?.trigger).toBe(
+        AppReviewTrigger.SwapConfirmed,
+      );
+    });
+
+    it('caps dedupeKeys at maxDedupeKeys', () => {
+      const { controller } = createController();
+
+      for (let i = 0; i < APP_REVIEW_DEFAULTS.maxDedupeKeys + 10; i += 1) {
+        controller.recordTrigger({
+          trigger: AppReviewTrigger.SendConfirmed,
+          dedupeKey: `tx-${i}`,
+        });
+      }
+
+      expect(controller.state.dedupeKeys).toHaveLength(
+        APP_REVIEW_DEFAULTS.maxDedupeKeys,
+      );
+      expect(controller.state.dedupeKeys[0]).toBe('tx-10');
+    });
+  });
+
+  describe('recordBlocker', () => {
+    it('sets blocker expiry, invalidates pendingTrigger, and resets successCount when configured', () => {
+      const { controller } = createController();
+
+      recordTwoTriggers(controller);
+      controller.recordBlocker(AppReviewBlocker.TransactionFailed);
+
+      expect(controller.state.successCount).toBe(0);
+      expect(controller.state.pendingTrigger).toBeNull();
+      expect(
+        controller.state.blockerExpiries[AppReviewBlocker.TransactionFailed],
+      ).toBe(currentTime + 7 * DAY);
+    });
+
+    it('preserves successCount for non-resetting blockers like SecurityAlert', () => {
+      const { controller } = createController();
+
+      recordTwoTriggers(controller);
+      controller.recordBlocker(AppReviewBlocker.SecurityAlert);
+
+      expect(controller.state.successCount).toBe(2);
+      expect(controller.state.pendingTrigger).toBeNull();
+    });
+  });
+
+  describe('claimEligiblePrompt', () => {
+    it('returns eligible prompt and consumes the pending trigger when gates pass', () => {
+      const { controller } = createController();
+
+      controller.recordTrigger({
+        trigger: AppReviewTrigger.SwapConfirmed,
+        dedupeKey: 'tx-1',
+      });
+      controller.recordTrigger({
+        trigger: AppReviewTrigger.BridgeCompleted,
+        dedupeKey: 'bridge-1',
+      });
+
+      const prompt = controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE);
+
+      expect(prompt).toStrictEqual({
+        trigger: AppReviewTrigger.BridgeCompleted,
+        store: DEFAULT_STORE_INFO.store,
+        storeDisplayName: DEFAULT_STORE_INFO.displayName,
+        reviewUrl: DEFAULT_STORE_INFO.reviewUrl,
+      });
+      expect(controller.state.pendingTrigger).toBeNull();
+      expect(controller.state.shownCount).toBe(1);
+      expect(controller.state.lastShownAt).toBe(BASE_TIME);
+    });
+
+    it('returns null when platform feature flag is disabled', () => {
+      const platform = createPlatformHooks({ isEnabled: vi.fn(() => false) });
+      const { controller } = createController(undefined, platform);
+      recordTwoTriggers(controller);
+
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).toBeNull();
+    });
+
+    it('treats missing onboardingDate as eligible', () => {
+      const { controller } = createController();
+      recordTwoTriggers(controller);
+
+      expect(controller.claimEligiblePrompt(null)).not.toBeNull();
+    });
+
+    it('returns null if onboarding was less than 2 days ago', () => {
+      const { controller } = createController();
+      recordTwoTriggers(controller);
+
+      expect(controller.claimEligiblePrompt(BASE_TIME - DAY)).toBeNull();
+      expect(controller.state.pendingTrigger).not.toBeNull();
+      expect(controller.state.shownCount).toBe(0);
+    });
+
+    it('uses platform store and install hooks', () => {
+      const platform = createPlatformHooks({
+        isNormalInstall: vi.fn(() => false),
+      });
+      const { controller } = createController(undefined, platform);
+      recordTwoTriggers(controller);
+
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).toBeNull();
+
+      vi.mocked(platform.isNormalInstall).mockReturnValue(true);
+      vi.mocked(platform.resolveStoreReviewInfo).mockReturnValue(null);
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).toBeNull();
+    });
+
+    it('expires pendingTrigger after 24 hours', () => {
+      const { controller } = createController();
+      recordTwoTriggers(controller);
+
+      advanceTime(DAY + SECOND);
+
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).toBeNull();
+      expect(controller.state.pendingTrigger).toBeNull();
+    });
+
+    it('enforces 90-day cooldown and permanent caps', () => {
+      const { controller } = createController();
+
+      recordTwoTriggers(controller);
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).not.toBeNull();
+      controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
+
+      controller.recordTrigger({
+        trigger: AppReviewTrigger.SwapConfirmed,
+        dedupeKey: 'tx-3',
+      });
+      advanceTime(10 * DAY);
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).toBeNull();
+
+      advanceTime(81 * DAY);
+      controller.recordTrigger({
+        trigger: AppReviewTrigger.SwapConfirmed,
+        dedupeKey: 'tx-4',
+      });
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).not.toBeNull();
+      controller.recordPromptOutcome(AppReviewPromptOutcome.Dismissed);
+
+      advanceTime(95 * DAY);
+      controller.recordTrigger({
+        trigger: AppReviewTrigger.SwapConfirmed,
+        dedupeKey: 'tx-5',
+      });
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).toBeNull();
+    });
+
+    it('permanently stops after user clicks Rate', () => {
+      const { controller } = createController();
+      recordTwoTriggers(controller);
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).not.toBeNull();
+      controller.recordPromptOutcome(AppReviewPromptOutcome.Rated);
+
+      advanceTime(100 * DAY);
+      controller.recordTrigger({
+        trigger: AppReviewTrigger.SendConfirmed,
+        dedupeKey: 'tx-3',
+      });
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).toBeNull();
+    });
+
+    it('returns null when there is no pending trigger', () => {
+      const { controller } = createController();
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).toBeNull();
+    });
+  });
+
+  describe('SurveyToast mutual exclusion', () => {
+    it('blocks SurveyToast for 7 days after rating prompt is shown', () => {
+      const { controller } = createController();
+      expect(controller.canShowSurveyToast()).toBe(true);
+
+      recordTwoTriggers(controller);
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).not.toBeNull();
+
+      expect(controller.canShowSurveyToast()).toBe(false);
+
+      advanceTime(7 * DAY);
+      expect(controller.canShowSurveyToast()).toBe(true);
+    });
+
+    it('blocks rating prompt in same session when SurveyToast is shown and for 7 days after response', () => {
+      const { controller } = createController();
+      recordTwoTriggers(controller);
+
+      controller.recordSurveyToastShown();
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).toBeNull();
+
+      controller.recordBlocker(AppReviewBlocker.SurveyToastResponded);
+      advanceTime(6 * DAY);
+      controller.recordTrigger({
+        trigger: AppReviewTrigger.SendConfirmed,
+        dedupeKey: 'tx-3',
+      });
+      expect(
+        controller.claimEligiblePrompt(ELIGIBLE_ONBOARDING_DATE),
+      ).toBeNull();
+    });
+  });
+});

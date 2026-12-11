@@ -35,6 +35,9 @@
       "path": "./packages/app-metadata-controller/tsconfig.build.json"
     },
     {
+      "path": "./packages/app-review-controller/tsconfig.build.json"
+    },
+    {
       "path": "./packages/approval-controller/tsconfig.build.json"
     },
     {
@@ -129,6 +132,9 @@
     },
     {
       "path": "./packages/eth-json-rpc-provider/tsconfig.build.json"
+    },
+    {
+      "path": "./packages/eth-sig-util/tsconfig.build.json"
     },
     {
       "path": "./packages/foundryup/tsconfig.build.json"
@@ -342,9 +348,6 @@
     },
     {
       "path": "./packages/watch-only-account-service/tsconfig.build.json"
-    },
-    {
-      "path": "./packages/eth-sig-util/tsconfig.build.json"
     }
   ],
   "files": [],

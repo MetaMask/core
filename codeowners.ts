@@ -34,6 +34,9 @@ const config = {
     'app-metadata-controller': {
       teams: ['@MetaMask/mobile-platform'],
     },
+    'app-review-controller': {
+      teams: ['@MetaMask/mobile-platform'],
+    },
     'approval-controller': {
       teams: ['@MetaMask/confirmations'],
       initializationPath: 'approval-controller',
