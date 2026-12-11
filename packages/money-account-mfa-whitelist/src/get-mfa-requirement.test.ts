@@ -898,6 +898,226 @@ describe('getMfaRequirement', () => {
         );
       });
     });
+
+    describe('MoonPay wallet ownership', () => {
+      const CUSTOMER_ID = '4b85d15e-f343-41c0-809c-85314cae2fa6';
+      const nowDate = new Date(NOW);
+      const todayDay = String(nowDate.getUTCDate()).padStart(2, '0');
+      const todayMonth = String(nowDate.getUTCMonth() + 1).padStart(2, '0');
+      const todayYear = nowDate.getUTCFullYear();
+
+      const yesterdayDate = new Date(NOW - 24 * 60 * 60 * 1000);
+      const yesterdayDay = String(yesterdayDate.getUTCDate()).padStart(2, '0');
+      const yesterdayMonth = String(yesterdayDate.getUTCMonth() + 1).padStart(
+        2,
+        '0',
+      );
+      const yesterdayYear = yesterdayDate.getUTCFullYear();
+
+      const tomorrowDate = new Date(NOW + 24 * 60 * 60 * 1000);
+      const tomorrowDay = String(tomorrowDate.getUTCDate()).padStart(2, '0');
+      const tomorrowMonth = String(tomorrowDate.getUTCMonth() + 1).padStart(
+        2,
+        '0',
+      );
+      const tomorrowYear = tomorrowDate.getUTCFullYear();
+
+      /**
+       * Builds a MoonPay wallet ownership message.
+       *
+       * @param overrides - Fields to override.
+       * @returns The message text.
+       */
+      function buildOwnershipMessage(
+        overrides: Partial<{
+          address: string;
+          customerId: string;
+          day: string;
+          month: string;
+          year: number;
+        }> = {},
+      ): string {
+        const {
+          address = MONEY_ACCOUNT,
+          customerId = CUSTOMER_ID,
+          day = todayDay,
+          month = todayMonth,
+          year = todayYear,
+        } = overrides;
+        return `I am verifying ownership of the wallet address ${address} as customer ${customerId}. This message was signed on ${day}/${month}/${year} to confirm my control over this wallet.`;
+      }
+
+      it('whitelists a message for the Money Account with today UTC', () => {
+        expect(evaluateMessage(buildOwnershipMessage())).toStrictEqual(
+          whitelistedAs('moonpay-wallet-ownership'),
+        );
+      });
+
+      it('whitelists a message with yesterday UTC', () => {
+        expect(
+          evaluateMessage(
+            buildOwnershipMessage({
+              day: yesterdayDay,
+              month: yesterdayMonth,
+              year: yesterdayYear,
+            }),
+          ),
+        ).toStrictEqual(whitelistedAs('moonpay-wallet-ownership'));
+      });
+
+      it('whitelists a message with tomorrow UTC', () => {
+        expect(
+          evaluateMessage(
+            buildOwnershipMessage({
+              day: tomorrowDay,
+              month: tomorrowMonth,
+              year: tomorrowYear,
+            }),
+          ),
+        ).toStrictEqual(whitelistedAs('moonpay-wallet-ownership'));
+      });
+
+      it('compares the address case-insensitively', () => {
+        expect(
+          evaluateMessage(
+            buildOwnershipMessage({
+              address: MONEY_ACCOUNT.toUpperCase().replace('0X', '0x'),
+            }),
+          ),
+        ).toStrictEqual(whitelistedAs('moonpay-wallet-ownership'));
+      });
+
+      it('accepts lowercase address', () => {
+        expect(
+          evaluateMessage(
+            buildOwnershipMessage({
+              address: MONEY_ACCOUNT.toLowerCase(),
+            }),
+          ),
+        ).toStrictEqual(whitelistedAs('moonpay-wallet-ownership'));
+      });
+
+      it('requires MFA for another address', () => {
+        expect(
+          evaluateMessage(buildOwnershipMessage({ address: RECIPIENT })),
+        ).toStrictEqual(
+          mfaRequired('MoonPay ownership message is not for the Money Account'),
+        );
+      });
+
+      it('requires MFA for a date 2 days ago', () => {
+        const twoDaysAgo = new Date(NOW - 2 * 24 * 60 * 60 * 1000);
+        expect(
+          evaluateMessage(
+            buildOwnershipMessage({
+              day: String(twoDaysAgo.getUTCDate()).padStart(2, '0'),
+              month: String(twoDaysAgo.getUTCMonth() + 1).padStart(2, '0'),
+              year: twoDaysAgo.getUTCFullYear(),
+            }),
+          ),
+        ).toStrictEqual(mfaRequired('MoonPay ownership date is not fresh'));
+      });
+
+      it('requires MFA for a date 2 days ahead', () => {
+        const twoDaysAhead = new Date(NOW + 2 * 24 * 60 * 60 * 1000);
+        expect(
+          evaluateMessage(
+            buildOwnershipMessage({
+              day: String(twoDaysAhead.getUTCDate()).padStart(2, '0'),
+              month: String(twoDaysAhead.getUTCMonth() + 1).padStart(2, '0'),
+              year: twoDaysAhead.getUTCFullYear(),
+            }),
+          ),
+        ).toStrictEqual(mfaRequired('MoonPay ownership date is not fresh'));
+      });
+
+      it('requires MFA for an invalid date like 31/02', () => {
+        expect(
+          evaluateMessage(buildOwnershipMessage({ day: '31', month: '02' })),
+        ).toStrictEqual(mfaRequired('MoonPay ownership date is not fresh'));
+      });
+
+      it('requires MFA for an invalid date like 32/01', () => {
+        expect(
+          evaluateMessage(buildOwnershipMessage({ day: '32', month: '01' })),
+        ).toStrictEqual(mfaRequired('MoonPay ownership date is not fresh'));
+      });
+
+      it('requires MFA for an invalid month like 13', () => {
+        expect(
+          evaluateMessage(buildOwnershipMessage({ month: '13', day: '01' })),
+        ).toStrictEqual(mfaRequired('MoonPay ownership date is not fresh'));
+      });
+
+      it.each([
+        ['uppercase UUID', CUSTOMER_ID.toUpperCase()],
+        ['mixed-case UUID', '4B85d15e-f343-41c0-809c-85314CAE2fa6'],
+      ])('requires MFA for %s', (_case, customerId) => {
+        expect(
+          evaluateMessage(buildOwnershipMessage({ customerId })),
+        ).toStrictEqual(
+          mfaRequired('Message does not match a whitelisted format'),
+        );
+      });
+
+      it('requires MFA for a non-UUID customer ID', () => {
+        expect(
+          evaluateMessage(buildOwnershipMessage({ customerId: 'customer123' })),
+        ).toStrictEqual(
+          mfaRequired('Message does not match a whitelisted format'),
+        );
+      });
+
+      it('requires MFA with extra trailing text', () => {
+        expect(
+          evaluateMessage(`${buildOwnershipMessage()} extra`),
+        ).toStrictEqual(
+          mfaRequired('Message does not match a whitelisted format'),
+        );
+      });
+
+      it('requires MFA with a trailing newline', () => {
+        expect(evaluateMessage(`${buildOwnershipMessage()}\n`)).toStrictEqual(
+          mfaRequired('Message does not match a whitelisted format'),
+        );
+      });
+
+      it('requires MFA when the final period is missing', () => {
+        expect(
+          evaluateMessage(
+            buildOwnershipMessage().slice(0, -1), // Remove the period
+          ),
+        ).toStrictEqual(
+          mfaRequired('Message does not match a whitelisted format'),
+        );
+      });
+
+      it('requires MFA when the wording is different', () => {
+        expect(
+          evaluateMessage(
+            buildOwnershipMessage().replace('verifying', 'confirming'),
+          ),
+        ).toStrictEqual(
+          mfaRequired('Message does not match a whitelisted format'),
+        );
+      });
+
+      it('requires MFA when a migrationId is appended', () => {
+        expect(
+          evaluateMessage(`${buildOwnershipMessage()} migrationId: 0xabcd...`),
+        ).toStrictEqual(
+          mfaRequired('Message does not match a whitelisted format'),
+        );
+      });
+
+      it('requires MFA with extra whitespace', () => {
+        expect(
+          evaluateMessage(buildOwnershipMessage().replace('. ', '.  ')),
+        ).toStrictEqual(
+          mfaRequired('Message does not match a whitelisted format'),
+        );
+      });
+    });
   });
 
   describe('signEip7702Authorization', () => {

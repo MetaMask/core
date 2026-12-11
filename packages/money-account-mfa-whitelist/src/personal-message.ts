@@ -1,7 +1,10 @@
 import { hexToNumber } from '@metamask/utils';
 import type { Hex } from '@metamask/utils';
 
-import { CLAIM_PROOF_CLOCK_SKEW } from './constants.js';
+import {
+  CLAIM_PROOF_CLOCK_SKEW,
+  MOONPAY_WALLET_OWNERSHIP_PATTERN,
+} from './constants.js';
 import type { MfaRequirement, MfaWhitelistConfig } from './types.js';
 import {
   decodeUtf8,
@@ -240,6 +243,76 @@ function getRewardsClaimProofRequirement(
 }
 
 /**
+ * Checks whether a date in DD/MM/YYYY format is a valid calendar date and
+ * is within one day of the current time (yesterday, today, or tomorrow UTC).
+ *
+ * @param day - The day string (01-31).
+ * @param month - The month string (01-12).
+ * @param year - The year string.
+ * @param now - The current time in milliseconds.
+ * @returns Whether the date is valid and fresh.
+ */
+function isFreshDate(
+  day: string,
+  month: string,
+  year: string,
+  now: number,
+): boolean {
+  const dayNum = Number(day);
+  const monthNum = Number(month);
+  const yearNum = Number(year);
+
+  const messageDate = new Date(Date.UTC(yearNum, monthNum - 1, dayNum));
+  if (
+    messageDate.getUTCDate() !== dayNum ||
+    messageDate.getUTCMonth() !== monthNum - 1 ||
+    messageDate.getUTCFullYear() !== yearNum
+  ) {
+    return false;
+  }
+
+  const nowDate = new Date(now);
+  const yesterdayDate = new Date(now - 24 * 60 * 60 * 1000);
+  const tomorrowDate = new Date(now + 24 * 60 * 60 * 1000);
+
+  const messageDateStr = `${messageDate.getUTCFullYear()}-${String(messageDate.getUTCMonth() + 1).padStart(2, '0')}-${String(messageDate.getUTCDate()).padStart(2, '0')}`;
+  const yesterdayStr = `${yesterdayDate.getUTCFullYear()}-${String(yesterdayDate.getUTCMonth() + 1).padStart(2, '0')}-${String(yesterdayDate.getUTCDate()).padStart(2, '0')}`;
+  const todayStr = `${nowDate.getUTCFullYear()}-${String(nowDate.getUTCMonth() + 1).padStart(2, '0')}-${String(nowDate.getUTCDate()).padStart(2, '0')}`;
+  const tomorrowStr = `${tomorrowDate.getUTCFullYear()}-${String(tomorrowDate.getUTCMonth() + 1).padStart(2, '0')}-${String(tomorrowDate.getUTCDate()).padStart(2, '0')}`;
+
+  return (
+    messageDateStr === yesterdayStr ||
+    messageDateStr === todayStr ||
+    messageDateStr === tomorrowStr
+  );
+}
+
+/**
+ * Checks the MoonPay wallet ownership message. It proves the Money Account
+ * signed a message for its own address to register it with MoonPay.
+ *
+ * @param groups - The named groups of {@link MOONPAY_WALLET_OWNERSHIP_PATTERN}.
+ * @param context - The request context.
+ * @param context.address - The Money Account address.
+ * @param context.now - The current time in milliseconds.
+ * @returns Whether MFA is required.
+ */
+function getMoonPayOwnershipRequirement(
+  groups: Record<string, string>,
+  { address, now }: PersonalMessageContext,
+): MfaRequirement {
+  if (!isSameHex(groups.address, address)) {
+    return requireMfa('MoonPay ownership message is not for the Money Account');
+  }
+
+  if (!isFreshDate(groups.day, groups.month, groups.year, now)) {
+    return requireMfa('MoonPay ownership date is not fresh');
+  }
+
+  return whitelisted('moonpay-wallet-ownership');
+}
+
+/**
  * Determines whether a personal message requires MFA.
  *
  * Whitelisted are the CHOMP authentication message, the CHOMP successor
@@ -300,6 +373,11 @@ export function getPersonalMessageMfaRequirement(
   const cardSignIn = CARD_SIGN_IN_PATTERN.exec(text)?.groups;
   if (cardSignIn) {
     return getCardSignInRequirement(cardSignIn, context);
+  }
+
+  const moonPayOwnership = MOONPAY_WALLET_OWNERSHIP_PATTERN.exec(text)?.groups;
+  if (moonPayOwnership) {
+    return getMoonPayOwnershipRequirement(moonPayOwnership, context);
   }
 
   return requireMfa('Message does not match a whitelisted format');

@@ -23,6 +23,15 @@ export const ERC20_APPROVE_SELECTOR: Hex = '0x095ea7b3';
  */
 export const RECEIVE_WITH_AUTHORIZATION_SELECTOR: Hex = '0x88b7ab63';
 
+/**
+ * MoonPay's wallet ownership message pattern for self-hosted crypto address
+ * registration. The signed message proves the user controls the address.
+ * The customer id is a UUID, the address is 0x-prefixed, and the date is
+ * UTC DD/MM/YYYY.
+ */
+export const MOONPAY_WALLET_OWNERSHIP_PATTERN =
+  /^I am verifying ownership of the wallet address (?<address>0x[0-9a-fA-F]{40}) as customer (?<customerId>[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\. This message was signed on (?<day>\d{2})\/(?<month>\d{2})\/(?<year>\d{4}) to confirm my control over this wallet\.$/u;
+
 /** `deposit(address,uint256,uint256,address)` on the vault teller. */
 export const TELLER_DEPOSIT_SELECTOR: Hex = '0x8b6099db';
 
