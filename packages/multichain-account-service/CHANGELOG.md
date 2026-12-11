@@ -11,7 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Add `XrpAccountProvider` for XRPL/Ripple account support ([#12024](https://github.com/MetaMask/core/pull/12024))
   - Export `XrpAccountProvider`, `XRP_ACCOUNT_PROVIDER_NAME`, and `XrpAccountProviderConfig`.
-  - Not registered as a built-in `MultichainAccountService` provider yet — clients should pass it via the `providers` option (same rollout path as early Stellar).
+  - Not registered as a built-in `MultichainAccountService` provider yet — clients should pass it via the `providers` option.
 - Register `XlmAccountProvider` in `MultichainAccountService` built-in providers and accept `providerConfigs[XLM_ACCOUNT_PROVIDER_NAME]` ([#10867](https://github.com/MetaMask/core/pull/10867))
 - Add support for Node.js 26 ([#10981](https://github.com/MetaMask/core/pull/10981))
 
