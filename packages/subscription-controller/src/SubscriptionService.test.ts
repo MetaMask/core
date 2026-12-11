@@ -79,6 +79,8 @@ const MOCK_BENEFITS_RESPONSE: SubscriptionBenefitsResponse = {
       consumedMicroUsd: 100_000_000,
       remainingMicroUsd: 400_000_000,
       exhausted: false,
+      lifetimeWaivedFeeMicroUsd: 1_200_000,
+      lifetimeOriginalFeeMicroUsd: 1_500_000,
     },
     perps: {
       builderFeeBips: '0',
@@ -86,6 +88,8 @@ const MOCK_BENEFITS_RESPONSE: SubscriptionBenefitsResponse = {
       consumedMicroUsd: 500_000_000,
       remainingMicroUsd: 1_000_000_000,
       exhausted: false,
+      lifetimeWaivedFeeMicroUsd: 800_000,
+      lifetimeOriginalFeeMicroUsd: 1_000_000,
     },
     predict: {
       builderCode: '<builder-code>',
@@ -93,6 +97,8 @@ const MOCK_BENEFITS_RESPONSE: SubscriptionBenefitsResponse = {
       consumedTxCount: 1,
       remainingTxCount: 2,
       exhausted: false,
+      lifetimeWaivedFeeMicroUsd: 250_000,
+      lifetimeOriginalFeeMicroUsd: 300_000,
     },
   },
 };
@@ -108,16 +114,22 @@ const MOCK_INELIGIBLE_BENEFITS_RESPONSE: SubscriptionBenefitsResponse = {
       feeBips: null,
       remainingMicroUsd: null,
       exhausted: false,
+      lifetimeWaivedFeeMicroUsd: 1_200_000,
+      lifetimeOriginalFeeMicroUsd: 1_500_000,
     },
     perps: {
       builderFeeBips: null,
       remainingMicroUsd: null,
       exhausted: false,
+      lifetimeWaivedFeeMicroUsd: 800_000,
+      lifetimeOriginalFeeMicroUsd: 1_000_000,
     },
     predict: {
       builderCode: null,
       remainingTxCount: null,
       exhausted: false,
+      lifetimeWaivedFeeMicroUsd: 250_000,
+      lifetimeOriginalFeeMicroUsd: 300_000,
     },
   },
 };
@@ -447,6 +459,24 @@ describe('SubscriptionService', () => {
         ),
       ).toThrow(/products/u);
     });
+
+    it('rejects non-numeric lifetime earnings fields', () => {
+      expect(() =>
+        create(
+          {
+            ...MOCK_BENEFITS_RESPONSE,
+            products: {
+              ...MOCK_BENEFITS_RESPONSE.products,
+              swaps: {
+                ...MOCK_BENEFITS_RESPONSE.products.swaps,
+                lifetimeWaivedFeeMicroUsd: '1200000',
+              },
+            },
+          },
+          SubscriptionBenefitsResponseStruct,
+        ),
+      ).toThrow(/lifetimeWaivedFeeMicroUsd/u);
+    });
   });
 
   describe('getBenefits', () => {
@@ -475,6 +505,49 @@ describe('SubscriptionService', () => {
         const result = await service.getBenefits();
 
         expect(result).toStrictEqual(MOCK_INELIGIBLE_BENEFITS_RESPONSE);
+      });
+    });
+
+    it('should accept a response that omits lifetime earnings fields', async () => {
+      // Shape older API versions send, before lifetime earnings existed.
+      const legacyResponse: SubscriptionBenefitsResponse = {
+        ...MOCK_BENEFITS_RESPONSE,
+        products: {
+          swaps: {
+            feeBips: '0',
+            capMicroUsd: 500_000_000,
+            consumedMicroUsd: 100_000_000,
+            remainingMicroUsd: 400_000_000,
+            exhausted: false,
+          },
+          perps: {
+            builderFeeBips: '0',
+            capMicroUsd: 1_500_000_000,
+            consumedMicroUsd: 500_000_000,
+            remainingMicroUsd: 1_000_000_000,
+            exhausted: false,
+          },
+          predict: {
+            builderCode: '<builder-code>',
+            capTxCount: 3,
+            consumedTxCount: 1,
+            remainingTxCount: 2,
+            exhausted: false,
+          },
+        },
+      };
+
+      await withMockSubscriptionService(async ({ service, fetchMock }) => {
+        fetchMock.mockResolvedValue(
+          createMockResponse({ jsonData: legacyResponse }),
+        );
+
+        const result = await service.getBenefits();
+
+        expect(result).toStrictEqual(legacyResponse);
+        expect(
+          result.products.swaps.lifetimeWaivedFeeMicroUsd,
+        ).toBeUndefined();
       });
     });
 

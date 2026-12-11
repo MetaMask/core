@@ -139,7 +139,18 @@ export const GetSubscriptionsResponseStruct = type({
   rewardAccountId: optional(string()),
 });
 
+/**
+ * Lifetime fee sums a metered benefit feature reports (Subscription API doc
+ * 19). Optional for API version skew — the API marks both fields optional,
+ * and older API versions omit them. See `LifetimeFeeFields` in types.ts.
+ */
+const LifetimeFeeFieldsStructProps = {
+  lifetimeWaivedFeeMicroUsd: optional(number()),
+  lifetimeOriginalFeeMicroUsd: optional(number()),
+};
+
 const SwapsBenefitUsageStruct = type({
+  ...LifetimeFeeFieldsStructProps,
   feeBips: nullable(string()),
   capMicroUsd: optional(number()),
   consumedMicroUsd: optional(number()),
@@ -148,6 +159,7 @@ const SwapsBenefitUsageStruct = type({
 });
 
 const PerpsBenefitUsageStruct = type({
+  ...LifetimeFeeFieldsStructProps,
   builderFeeBips: nullable(string()),
   capMicroUsd: optional(number()),
   consumedMicroUsd: optional(number()),
@@ -156,6 +168,7 @@ const PerpsBenefitUsageStruct = type({
 });
 
 const PredictBenefitUsageStruct = type({
+  ...LifetimeFeeFieldsStructProps,
   builderCode: nullable(string()),
   capTxCount: optional(number()),
   consumedTxCount: optional(number()),

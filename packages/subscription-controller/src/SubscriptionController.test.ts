@@ -256,6 +256,8 @@ const MOCK_BENEFITS_RESPONSE: SubscriptionBenefitsResponse = {
       consumedMicroUsd: 100_000_000,
       remainingMicroUsd: 400_000_000,
       exhausted: false,
+      lifetimeWaivedFeeMicroUsd: 1_200_000,
+      lifetimeOriginalFeeMicroUsd: 1_500_000,
     },
     perps: {
       builderFeeBips: '0',
@@ -263,6 +265,8 @@ const MOCK_BENEFITS_RESPONSE: SubscriptionBenefitsResponse = {
       consumedMicroUsd: 500_000_000,
       remainingMicroUsd: 1_000_000_000,
       exhausted: false,
+      lifetimeWaivedFeeMicroUsd: 800_000,
+      lifetimeOriginalFeeMicroUsd: 1_000_000,
     },
     predict: {
       builderCode: '<builder-code>',
@@ -270,6 +274,8 @@ const MOCK_BENEFITS_RESPONSE: SubscriptionBenefitsResponse = {
       consumedTxCount: 1,
       remainingTxCount: 2,
       exhausted: false,
+      lifetimeWaivedFeeMicroUsd: 250_000,
+      lifetimeOriginalFeeMicroUsd: 300_000,
     },
   },
 };
@@ -285,16 +291,22 @@ const MOCK_INELIGIBLE_BENEFITS_RESPONSE: SubscriptionBenefitsResponse = {
       feeBips: null,
       remainingMicroUsd: null,
       exhausted: false,
+      lifetimeWaivedFeeMicroUsd: 1_200_000,
+      lifetimeOriginalFeeMicroUsd: 1_500_000,
     },
     perps: {
       builderFeeBips: null,
       remainingMicroUsd: null,
       exhausted: false,
+      lifetimeWaivedFeeMicroUsd: 800_000,
+      lifetimeOriginalFeeMicroUsd: 1_000_000,
     },
     predict: {
       builderCode: null,
       remainingTxCount: null,
       exhausted: false,
+      lifetimeWaivedFeeMicroUsd: 250_000,
+      lifetimeOriginalFeeMicroUsd: 300_000,
     },
   },
 };
@@ -737,6 +749,34 @@ describe('SubscriptionController', () => {
           expect(result).toStrictEqual(MOCK_BENEFITS_RESPONSE);
           expect(controller.state.benefits).toStrictEqual(MOCK_BENEFITS_STATE);
           expect(mockService.getBenefits).toHaveBeenCalledTimes(1);
+        },
+      );
+    });
+
+    it('should store lifetime earnings in benefits state', async () => {
+      await withController(
+        {
+          state: {
+            subscriptions: [MOCK_MONEY_ACCOUNT_SUBSCRIPTION],
+          },
+        },
+        async ({ controller, rootMessenger, mockService }) => {
+          mockService.getBenefits.mockResolvedValue(MOCK_BENEFITS_RESPONSE);
+
+          await rootMessenger.call('SubscriptionController:getBenefits');
+
+          expect(controller.state.benefits?.swaps).toMatchObject({
+            lifetimeWaivedFeeMicroUsd: 1_200_000,
+            lifetimeOriginalFeeMicroUsd: 1_500_000,
+          });
+          expect(controller.state.benefits?.perps).toMatchObject({
+            lifetimeWaivedFeeMicroUsd: 800_000,
+            lifetimeOriginalFeeMicroUsd: 1_000_000,
+          });
+          expect(controller.state.benefits?.predict).toMatchObject({
+            lifetimeWaivedFeeMicroUsd: 250_000,
+            lifetimeOriginalFeeMicroUsd: 300_000,
+          });
         },
       );
     });
