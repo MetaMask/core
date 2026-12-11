@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Add optional `getShouldWriteQuoteBeforeFees` constructor option. When it returns true, streamed quotes are written to state before their L1 gas or non-EVM Snap fees are appended, and the fees are patched in once they resolve. `quotesLoadingStatus` stays `LOADING` until all fees resolve ([#TBD](https://github.com/MetaMask/core/pull/TBD))
+- Add optional `getShouldWriteQuoteBeforeFees` constructor option. When it returns true, streamed quotes are written to state before their L1 gas or non-EVM Snap fees are appended, and the fees are patched in once they resolve. `quotesLoadingStatus` stays `LOADING` until all fees resolve ([#12104](https://github.com/MetaMask/core/pull/12104))
 - Add `QuoteStreamCompleteReason.MONEY_ACCOUNT_OPERATION` for same-asset Monad mUSD swaps, which have no quotes and must use money-account withdraw/deposit instead ([#12081](https://github.com/MetaMask/core/pull/12081))
 
 ### Changed
