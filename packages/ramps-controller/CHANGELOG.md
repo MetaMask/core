@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Add `sourceCurrency` and `destination` to `AutorampAccount` and `AutorampRemoteSnapshot`, read from the autoramp `source_currencies` and `destination_currency` response fields. Both are optional and absent on rows persisted before this change ([#0000](https://github.com/MetaMask/core/pull/0000))
+- Add `readAutorampSourceCurrency`, `readAutorampDestination` and `autorampRouteMatches` for reading an autoramp route from a MoonPay-shaped value and comparing a stored route with a requested `(fiat, destination)` pair, where an unknown fiat or destination matches anything ([#0000](https://github.com/MetaMask/core/pull/0000))
+- Add `AutorampDestinationConflictError`, thrown by `RampsController.createAutoramp` when the create conflicts with a stored route whose fiat or destination is known and differs. It carries `existingAutorampId`, `existing` and `requested` ([#0000](https://github.com/MetaMask/core/pull/0000))
+
+### Changed
+
+- `RampsController.createAutoramp` now derives the idempotency key from the `(fiat, destination)` route, e.g. `eur-usdc-monad:<customer>:<wallet>`, instead of always using mUSD on Monad. Keys for BRL and USD creates are unchanged, and rejected or cancelled route ids are only appended when their stored route is unknown or matches the request ([#0000](https://github.com/MetaMask/core/pull/0000))
+- `RampsController.createAutoramp` now throws `AutorampDestinationConflictError` on a 409 conflict with a stored route whose known fiat or destination differs, instead of returning that route. A stored route whose fiat or destination is unknown is still returned ([#0000](https://github.com/MetaMask/core/pull/0000))
+- `RampsController.hydrateVbaOnboarding` takes optional `sourceCurrency` and `destination` parameters. A stored route only counts as usable when it serves that fiat and destination, and an unknown stored route is refreshed from `GET /neobank/autoramps` once per session before it is accepted. Callers that pass neither parameter see the previous behaviour ([#0000](https://github.com/MetaMask/core/pull/0000))
+
 ## [32.0.0]
 
 ### Added
