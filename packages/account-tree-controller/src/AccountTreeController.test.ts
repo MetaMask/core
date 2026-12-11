@@ -1376,6 +1376,17 @@ describe('AccountTreeController', () => {
       expect(groupIds[2]).toBe(toMultichainAccountGroupId(walletId, 2));
     });
 
+    it('does not expose the wallet before the controller is initialized', () => {
+      const { controller } = setup({
+        accounts: [MOCK_HD_ACCOUNT_1],
+        keyrings: [MOCK_HD_KEYRING_1],
+      });
+
+      expect(
+        controller.getAccountWalletObject(MOCK_PREPOPULATED_WALLET_ID),
+      ).toBeUndefined();
+    });
+
     it('reads wallet status from the service when it is already initialized', () => {
       const { controller, mocks } = setup({
         accounts: [MOCK_HD_ACCOUNT_1],
